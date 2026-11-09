@@ -107,24 +107,22 @@ pub(crate) fn parse_pre_tool_use(stdout: &str) -> Option<PreToolUseOutput> {
         hook_specific_output,
     } = parse_json(stdout)?;
     let universal = UniversalOutput::from(universal_wire);
-    let hook_specific_output = hook_specific_output.as_ref();
-    let additional_context =
-        hook_specific_output.and_then(|output| output.additional_context.clone());
-    let use_hook_specific_decision = hook_specific_output.is_some_and(|output| {
+    let hook_specific_output_ref = hook_specific_output.as_ref();
+    let use_hook_specific_decision = hook_specific_output_ref.is_some_and(|output| {
         output.permission_decision.is_some()
             || output.permission_decision_reason.is_some()
             || output.updated_input.is_some()
     });
     let invalid_reason = unsupported_pre_tool_use_universal(&universal).or_else(|| {
         if use_hook_specific_decision {
-            hook_specific_output.and_then(unsupported_pre_tool_use_hook_specific_output)
+            hook_specific_output_ref.and_then(unsupported_pre_tool_use_hook_specific_output)
         } else {
             unsupported_pre_tool_use_legacy_decision(decision.as_ref(), reason.as_deref())
         }
     });
     let block_reason = if invalid_reason.is_none() {
         if use_hook_specific_decision {
-            hook_specific_output.and_then(|output| match output.permission_decision {
+            hook_specific_output_ref.and_then(|output| match output.permission_decision {
                 Some(PreToolUsePermissionDecisionWire::Deny) => output
                     .permission_decision_reason
                     .as_deref()
@@ -140,18 +138,23 @@ pub(crate) fn parse_pre_tool_use(stdout: &str) -> Option<PreToolUseOutput> {
     } else {
         None
     };
-    let updated_input = if invalid_reason.is_none() {
-        hook_specific_output.and_then(|output| {
-            matches!(
+    let additional_context;
+    let updated_input;
+    if let Some(output) = hook_specific_output {
+        additional_context = output.additional_context;
+        updated_input = if invalid_reason.is_none()
+            && matches!(
                 output.permission_decision,
                 Some(PreToolUsePermissionDecisionWire::Allow)
-            )
-            .then(|| output.updated_input.clone())
-            .flatten()
-        })
+            ) {
+            output.updated_input
+        } else {
+            None
+        };
     } else {
-        None
-    };
+        additional_context = None;
+        updated_input = None;
+    }
 
     Some(PreToolUseOutput {
         universal,
@@ -476,6 +479,283 @@ mod tests {
     use serde_json::json;
 
     use super::parse_permission_request;
+    use super::parse_pre_tool_use;
+
+    #[test]
+    fn pre_tool_use_preserves_complete_output_contract() {
+        let continue_error = "PreToolUse hook returned unsupported continue:false";
+        let stop_error = "PreToolUse hook returned unsupported stopReason";
+        let suppress_error = "PreToolUse hook returned unsupported suppressOutput";
+        let input_error = "PreToolUse hook returned updatedInput without permissionDecision:allow";
+        let allow_error = "PreToolUse hook returned unsupported permissionDecision:allow";
+        let ask_error = "PreToolUse hook returned unsupported permissionDecision:ask";
+        let deny_error = "PreToolUse hook returned permissionDecision:deny without a non-empty permissionDecisionReason";
+        let orphan_error =
+            "PreToolUse hook returned permissionDecisionReason without permissionDecision";
+        let approve_error = "PreToolUse hook returned unsupported decision:approve";
+        let block_error = "PreToolUse hook returned decision:block without a non-empty reason";
+        let reason_error = "PreToolUse hook returned reason without decision";
+        // Expected fields: continue, stop reason, suppress, system message,
+        // block reason, additional context, updated input, invalid reason.
+        for (stdout, expected) in [
+            ("", None),
+            ("not json", None),
+            ("{", None),
+            ("[]", None),
+            ("null", None),
+            (r#"{"unknown":true}"#, None),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"unknown"}}"#,
+                None,
+            ),
+            (
+                " \n{} \t",
+                Some((true, None, false, None, None, None, None, None)),
+            ),
+            (
+                r#"{"systemMessage":""}"#,
+                Some((true, None, false, Some(""), None, None, None, None)),
+            ),
+            (
+                r#"{"continue":false,"stopReason":"stop","suppressOutput":true,"systemMessage":"warn","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"x"},"additionalContext":"kept"}}"#,
+                Some((
+                    false,
+                    Some("stop"),
+                    true,
+                    Some("warn"),
+                    None,
+                    Some("kept"),
+                    None,
+                    Some(continue_error),
+                )),
+            ),
+            (
+                r#"{"stopReason":"","suppressOutput":true,"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","additionalContext":""}}"#,
+                Some((
+                    true,
+                    Some(""),
+                    true,
+                    None,
+                    None,
+                    Some(""),
+                    None,
+                    Some(stop_error),
+                )),
+            ),
+            (
+                r#"{"suppressOutput":true,"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"deny","additionalContext":"kept"}}"#,
+                Some((
+                    true,
+                    None,
+                    true,
+                    None,
+                    None,
+                    Some("kept"),
+                    None,
+                    Some(suppress_error),
+                )),
+            ),
+            (
+                r#"{"decision":"block","reason":" \n legacy \t","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"context"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    Some("legacy"),
+                    Some("context"),
+                    None,
+                    None,
+                )),
+            ),
+            (
+                r#"{"decision":"approve","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":""}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some(""),
+                    None,
+                    Some(approve_error),
+                )),
+            ),
+            (
+                r#"{"reason":""}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(reason_error),
+                )),
+            ),
+            (
+                r#"{"decision":"block","reason":" \t"}"#,
+                Some((true, None, false, None, None, None, None, Some(block_error))),
+            ),
+            (
+                r#"{"decision":"block"}"#,
+                Some((true, None, false, None, None, None, None, Some(block_error))),
+            ),
+            (
+                r#"{"decision":"approve","reason":"legacy","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":" \n deny \t","additionalContext":"ctx"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    Some("deny"),
+                    Some("ctx"),
+                    None,
+                    None,
+                )),
+            ),
+            (
+                r#"{"decision":"block","reason":"legacy","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecisionReason":"","additionalContext":"invalid context"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some("invalid context"),
+                    None,
+                    Some(orphan_error),
+                )),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","additionalContext":"kept"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some("kept"),
+                    None,
+                    Some(deny_error),
+                )),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":" \t"}}"#,
+                Some((true, None, false, None, None, None, None, Some(deny_error))),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"deny","updatedInput":null,"additionalContext":"kept"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    Some("deny"),
+                    Some("kept"),
+                    None,
+                    None,
+                )),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"deny","updatedInput":{},"additionalContext":"kept"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some("kept"),
+                    None,
+                    Some(input_error),
+                )),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","updatedInput":[]}}"#,
+                Some((true, None, false, None, None, None, None, Some(input_error))),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","additionalContext":"kept"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some("kept"),
+                    None,
+                    Some(ask_error),
+                )),
+            ),
+            (
+                r#"{"decision":"block","reason":"legacy","hookSpecificOutput":{"hookEventName":"PreToolUse","updatedInput":{}}}"#,
+                Some((true, None, false, None, None, None, None, Some(input_error))),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":null,"additionalContext":"kept"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some("kept"),
+                    None,
+                    Some(allow_error),
+                )),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}"#,
+                Some((true, None, false, None, None, None, None, Some(allow_error))),
+            ),
+            (
+                r#"{"decision":"block","reason":"legacy","systemMessage":"warn","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"","updatedInput":{},"additionalContext":""}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    Some("warn"),
+                    None,
+                    Some(""),
+                    Some(json!({})),
+                    None,
+                )),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":[]}}"#,
+                Some((true, None, false, None, None, None, Some(json!([])), None)),
+            ),
+            (
+                r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"echo rewritten","nested":[null,"é",{"n":1}]},"additionalContext":"context"}}"#,
+                Some((
+                    true,
+                    None,
+                    false,
+                    None,
+                    None,
+                    Some("context"),
+                    Some(json!({"command":"echo rewritten","nested":[null,"é",{"n":1}]})),
+                    None,
+                )),
+            ),
+        ] {
+            let parsed = parse_pre_tool_use(stdout);
+            let actual = parsed.as_ref().map(|output| {
+                (
+                    output.universal.continue_processing,
+                    output.universal.stop_reason.as_deref(),
+                    output.universal.suppress_output,
+                    output.universal.system_message.as_deref(),
+                    output.block_reason.as_deref(),
+                    output.additional_context.as_deref(),
+                    output.updated_input.clone(),
+                    output.invalid_reason.as_deref(),
+                )
+            });
+            assert_eq!(actual, expected, "input: {stdout}");
+        }
+    }
 
     #[test]
     fn permission_request_rejects_reserved_updated_input_field() {
