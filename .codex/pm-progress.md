@@ -60,17 +60,19 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round245-hook-output-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: synchronized current branch; read-only
+  branch: `refactor/round245-hook-output-move`
   task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
+  depends_on: historical gate and fixed discovery GO complete
   files: `codex-rs/hooks/src/engine/output_parser.rs`, parse_pre_tool_use closure
   base_commit: `27c5df5a1`
-  status: discovery_in_progress
-  next_action: establish whether owned wire field copies can retire after
-    existing validation; no second candidate or implementation authorization.
-  validation: read-only history/types/necessary callers and fixed review;
-    preserve complete typed output, diagnostic priority and hook blocking.
-    No Rust/Cargo/fmt/build/tests/probe/A-B/cache actions.
+  status: implementation_authorized
+  next_action: move context and valid Allow input after original validation;
+    actual product/test diff fixed review before any Rust/Cargo/fmt.
+  validation: one full typed parser literal table, existing pre-tool event
+    tests and app-server debug after fixed PASS and PM slot approval.
+    Preserve invalid context, diagnostic priority and hook blocking.
+    No A/B, new helper/API/schema, clean or hydrate.
+  pending_sync_from_main: d3ddbe47d documentation only; active checkout not forced
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
