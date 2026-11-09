@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round241-installed-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: R239 merged, R240 closed, owner/reviewer Done
+  files: canonical complete Capsule output; no product changes
+  base_commit: `f4b671dc3`
+  status: capsule_build_in_progress
+  next_action: complete frontend/release producer, six-Done pre snapshot,
+    full restart and installed manifest/signature/process/history verification.
+  validation: R2398tests/debug already passed; no repeat. Eight exactbase
+    formatting debts remain/fullfilefmt false. Evidence /tmp/morpheus-round241-*.
+    Disk20GiB, no clean/hydrate; UI approval/DeepSeek constraints unchanged.
+  commit: candidate source pending; installed3f9224d1/source0a25dd5f4
+
 - id: `round239-edit-image-url-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
