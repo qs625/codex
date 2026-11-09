@@ -92,14 +92,16 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user live inventory/start failure, fixed independent review
   files: electron/computerUseMacNative.swift target geometry binding/tests
   base_commit: `8ca54b0ac`
-  status: implementation_authorized
-  next_action: narrow WS observation producer position/size repair and two-file
-    regression diff, fixed actual review before Swift/node builds/tests.
+  status: actual_review_pass_validation_in_progress
+  next_action: dev3 exclusive Node syntax + four selected tests/Swift helper
+    compilations. Real AXfalse fresh HTTP start/raw scope observation required.
   validation: two live start failures, AXfalse/screen granted; no chat sent.
     One authorized fresh live recheck reproduces failure; exact guard unproven.
     Start/act already return observation in source; verify live without extra
     observe calls after repair. Diagnosis fixed GO; actual diff review then PM
-    validation slot required. No Cargo/hydrate or user-app owner actions.
+    validation slot granted; no Cargo/hydrate or user-app owner actions.
+  reviewed_sha: Swift c17059ddbea7be3be6e4d86b2fe2fd1a1c77fea1c0d517ec52e52ac73f3a6321,
+    tests f1afa271d250fe5d305f00b8cb6ba595e8c1d10f92b513694d7bf4c2a62787ff
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
