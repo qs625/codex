@@ -922,6 +922,30 @@ import Darwin
 @main
 struct Probe {
   static func main() throws {
+    if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "geometry-scope" {
+      let targetRef = CommandLine.arguments[2]
+      let target = try mcpRequireTargetCapability(targetRef)
+      let app = liveRunningApplications().first { $0.processIdentifier == target.processIdentifier }!
+      let forcedWindowServerSummary = appSummary(
+        app, trusted: false, frontmost: false, explicitWindowId: target.windowId
+      )
+      let runtime = InMemoryScopeRuntime()
+      let started = try runtime.handle(operation: "start", arguments: [
+        "targetRef": targetRef, "prepareForeground": false,
+      ])
+      let stopped = try runtime.handle(operation: "stop", arguments: [
+        "scopeRef": started["scopeRef"]!,
+      ])
+      let output: [String: Any] = [
+        "forcedSummary": forcedWindowServerSummary,
+        "observation": started["observation"]!,
+        "stopped": stopped,
+      ]
+      FileHandle.standardOutput.write(
+        try JSONSerialization.data(withJSONObject: mcpJsonValue(output))
+      )
+      return
+    }
     let windows: [[String: Any]] = [
       [
         "windowId": 11,
@@ -3209,6 +3233,100 @@ struct Probe {
       requiresForeground: true
     )
     let descriptorNow = nowUnixTimestampMs()
+    var windowServerGeometryChecks = 0
+    let currentApp = liveRunningApplications().first {
+      $0.bundleIdentifier != nil && mcpProcessStartedAtMs($0) != nil
+    }!
+    let currentBundle = currentApp.bundleIdentifier!
+    for bounds in [
+      ["x": 0, "y": 32, "width": 1728, "height": 1085],
+      ["x": -12.5, "y": -0.25, "width": 100.5, "height": 200.25],
+    ] as [[String: Any]] {
+      let summary: [String: Any] = [
+        "windowId": 123, "title": "Geometry", "bounds": bounds,
+        "minimized": false, "source": "window-server",
+      ]
+      let window = windowServerObservationWindow(summary)!
+      for (key, value) in summary {
+        precondition(mcpJsonObjectsEqual(["value": value], ["value": window[key]!]))
+      }
+      let identity: [String: Any] = [
+        "processIdentifier": Int(currentApp.processIdentifier), "bundleIdentifier": currentBundle,
+        "windowId": 123, "window": window,
+      ]
+      let geometry = mcpWindowGeometry(identity)!
+      precondition(mcpJsonObjectsEqual(bounds, geometry))
+      let token = try mcpEncodeTargetRef(McpTargetCapability(
+        processIdentifier: currentApp.processIdentifier, processStartedAtMs: 1,
+        bundleIdentifier: currentBundle, windowId: 123, geometry: bounds,
+        issuedAtMs: descriptorNow, expiresAtMs: descriptorNow + mcpTargetCapabilityTtlMs
+      ))
+      let decoded = try mcpDecodeTargetRef(token, nowMs: descriptorNow)
+      precondition(mcpJsonObjectsEqual(decoded.geometry, geometry))
+      // The second guard consumes this exact observation shape. Exercise the
+      // live-process checks with the current process, without creating a window.
+      do {
+        let startedAt = mcpProcessStartedAtMs(currentApp)!
+        let session = McpComputerUseSession(id: "geometry-fixture", args: [:])
+        session.bindingIdentity = identity
+        session.observation = ["targetApp": [
+          "processIdentifier": Int(currentApp.processIdentifier), "bundleIdentifier": currentBundle,
+          "window": window,
+        ]]
+        let target = McpTargetCapability(
+          processIdentifier: currentApp.processIdentifier, processStartedAtMs: startedAt,
+          bundleIdentifier: currentBundle, windowId: 123, geometry: decoded.geometry,
+          issuedAtMs: descriptorNow, expiresAtMs: descriptorNow + mcpTargetCapabilityTtlMs
+        )
+        try mcpValidateTargetBinding(target, session: session)
+        for key in ["x", "y", "width", "height"] {
+          var changed = window
+          var changedBounds = bounds
+          changedBounds[key] = number(bounds[key])! + 1
+          changed = windowServerObservationWindow([
+            "windowId": 123, "bounds": changedBounds,
+          ])!
+          session.observation = ["targetApp": [
+            "processIdentifier": Int(currentApp.processIdentifier), "bundleIdentifier": currentBundle,
+            "window": changed,
+          ]]
+          do {
+            try mcpValidateTargetBinding(target, session: session)
+            preconditionFailure("changed geometry accepted: \\(key)")
+          } catch let error as McpServerError {
+            precondition(error.code == -32602)
+            precondition(error.message == "Computer Use target window geometry changed")
+          }
+        }
+      }
+      windowServerGeometryChecks += 1
+    }
+    let validBounds: [String: Any] = ["x": 0, "y": 32, "width": 100, "height": 100]
+    for key in ["x", "y", "width", "height"] {
+      for invalid in [NSNull(), true, "12", Double.nan, Double.infinity] as [Any] {
+        var bounds = validBounds
+        bounds[key] = invalid
+        precondition(windowServerObservationWindow(["bounds": bounds]) == nil)
+        windowServerGeometryChecks += 1
+      }
+      var missing = validBounds
+      missing.removeValue(forKey: key)
+      precondition(windowServerObservationWindow(["bounds": missing]) == nil)
+    }
+    for key in ["width", "height"] {
+      for invalid in [0, -1] {
+        var bounds = validBounds
+        bounds[key] = invalid
+        precondition(windowServerObservationWindow(["bounds": bounds]) == nil)
+      }
+    }
+    precondition(windowServerObservationWindow(["bounds": validBounds, "position": [:]]) == nil)
+    precondition(windowServerObservationWindow(["bounds": validBounds, "size": [:]]) == nil)
+    let axWindow: [String: Any] = [
+      "position": ["x": -12.5, "y": 32], "size": ["width": 100, "height": 200],
+    ]
+    precondition(mcpJsonObjectsEqual(mcpWindowGeometry(["window": axWindow])!,
+      ["x": -12.5, "y": 32, "width": 100, "height": 200]))
     let maxBundleIdentifier = String(repeating: "a", count: 255)
     let nearLimitTargetRef = try mcpEncodeTargetRef(McpTargetCapability(
       processIdentifier: getpid(),
@@ -3552,6 +3670,7 @@ struct Probe {
         "oversizedActAllowed":
           oversizedComponentCompact["actAllowed"] as Any,
       ],
+      "windowServerGeometryChecks": windowServerGeometryChecks,
       "requestLocalCaptureMarkers": capturedMarkers.sorted(),
     ]
     let data = try JSONSerialization.data(withJSONObject: mcpJsonValue(output))
@@ -3950,6 +4069,95 @@ test("long-lived HTTP Swift MCP refreshes application lifecycle facts", async (t
     ),
     true,
   );
+});
+
+test("WindowServer observation starts from one fresh target without geometry retries", async (t) => {
+  const binaryPath = compileNativeHelper(t);
+  if (!binaryPath) return;
+  const fixture = await launchControlledWindowFixture(t, "GeometryRoundtripFixture");
+  const server = await createSwiftHttpMcp(t, binaryPath);
+  const app = await waitForInventoryWindow(server, fixture);
+  const permissions = await server.tool("computer.inventory", {
+    bundle: fixture.bundleIdentifier,
+  });
+  const inventory = permissions.body.result.structuredContent.inventory;
+  assert.equal(inventory.screenRecordingGranted, true);
+  if (inventory.accessibilityTrusted !== false) {
+    t.skip("AX is trusted: AX=false HTTP regression remains unverified");
+    return;
+  }
+  const window = app.windows[0];
+  const descriptor = decodeTargetRef(window.targetRef);
+  // Deliberately do not use callWithFreshInventoryTarget: it retries the bug.
+  const start = await server.tool("computer.start", {
+    targetRef: window.targetRef,
+    prepareForeground: false,
+  });
+  assert.equal(start.body.error, undefined);
+  const started = start.body.result.structuredContent;
+  assert.ok(started.observation);
+  assert.equal(started.target.application.identifier, fixture.bundleIdentifier);
+  assert.equal(started.target.window.id, descriptor.windowId);
+  assert.equal(typeof started.scopeRef, "string");
+  const stop = await server.tool("computer.stop", { scopeRef: started.scopeRef });
+  assert.equal(stop.body.error, undefined);
+  for (const key of ["x", "y", "width", "height"]) {
+    const rejected = await server.tool("computer.start", {
+      targetRef: encodeTargetRef({
+        ...descriptor,
+        geometry: { ...descriptor.geometry, [key]: descriptor.geometry[key] + 1 },
+      }),
+      prepareForeground: false,
+    });
+    assert.equal(rejected.body.error?.code, -32602, key);
+    assert.equal(rejected.body.error?.message,
+      "Computer Use target window geometry changed", key);
+  }
+  const refreshed = await waitForInventoryWindow(server, fixture);
+  const freshStart = await server.tool("computer.start", {
+    targetRef: refreshed.windows[0].targetRef,
+    prepareForeground: false,
+  });
+  assert.equal(freshStart.body.error, undefined);
+  assert.ok(freshStart.body.result.structuredContent.observation);
+  assert.equal(freshStart.body.result.structuredContent.target.application.identifier,
+    fixture.bundleIdentifier);
+  assert.equal(freshStart.body.result.structuredContent.target.window.id,
+    refreshed.windows[0].windowId);
+  const freshStop = await server.tool("computer.stop", {
+    scopeRef: freshStart.body.result.structuredContent.scopeRef,
+  });
+  assert.equal(freshStop.body.error, undefined);
+  // Public compact observations intentionally omit raw window geometry. Read
+  // the actual scope-start return through the existing library fixture, using
+  // the same controlled window, rather than adding a production debug route.
+  const probe = compileNativeProbe(t);
+  assert.ok(probe);
+  const finalApp = await waitForInventoryWindow(server, fixture);
+  const finalWindow = finalApp.windows[0];
+  const raw = spawnSync(probe, ["geometry-scope", finalWindow.targetRef], {
+    encoding: "utf8",
+  });
+  assert.equal(raw.status, 0, raw.stderr);
+  const facts = JSON.parse(raw.stdout);
+  const observed = facts.observation;
+  assert.equal(observed.accessibilityTrusted, false);
+  assert.equal(observed.targetApp.processIdentifier, fixture.processIdentifier);
+  assert.equal(observed.targetApp.bundleIdentifier, fixture.bundleIdentifier);
+  assert.equal(observed.targetApp.windowSelection.source, "window-server");
+  for (const summary of [facts.forcedSummary, observed.targetApp]) {
+    assert.equal(summary.window.windowId, finalWindow.windowId);
+    assert.equal(summary.window.source, "window-server");
+    assert.equal(summary.window.minimized, false);
+    assert.deepEqual(summary.window.bounds, finalWindow.bounds);
+    assert.deepEqual(summary.window.position, {
+      x: finalWindow.bounds.x, y: finalWindow.bounds.y,
+    });
+    assert.deepEqual(summary.window.size, {
+      width: finalWindow.bounds.width, height: finalWindow.bounds.height,
+    });
+  }
+  assert.equal(facts.stopped.ok, true);
 });
 
 test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
@@ -5071,4 +5279,5 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   );
   assert.equal(output.guardedObserveCompactBoundary.oversizedActAllowed, false);
   assert.deepEqual(output.requestLocalCaptureMarkers, ["alpha", "beta"]);
+  assert.equal(output.windowServerGeometryChecks, 22);
 });
