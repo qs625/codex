@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed release3fde4c37/source803eaf8fd（R232/R233完整交付）。
-R232/R233清理及此前R229/R230等已安装生效。
+当前installed release3f9224d1/source0a25dd5f4（R235/R236完整交付）。
+R235/R236清理及此前R232/R233等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3fde4c37, actual source803eaf8fd.
+remain included in complete signed Capsule3f9224d1, actual source0a25dd5f4.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548788, Launcher22263, payload82830, app-server82844.
+Control548791, Launcher22263, payload90483, app-server90491.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source803eaf8fd and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R232/R233 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round234-installed-delivery.md`.
+Candidate/actual source0a25dd5f4 and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R235/R236 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round237-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R234 complete Capsule delivery: available disk about21GiB; no clean/hydrate.
+R237 complete Capsule delivery: available disk about20GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,56 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round237-installed-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: R235/R236 merged and owner/reviewer Done
-  files: canonical complete Capsule output; no product changes
-  base_commit: `2aa229514`
-  status: capsule_build_in_progress
-  next_action: complete frontend/release producer, compare six-Done pre snapshot,
-    one full restart and installed manifest/signature/process/history verification.
-  validation: source checks already passed; no repetition. R235 full-file fmt
-    remains false with13 unchanged baseline debts, not repaired by Capsule.
-    Evidence /tmp/morpheus-round237-*; disk20GiB, no clean/hydrate.
-  commit: candidate source pending; installed3fde4c37/source803eaf8fd
-
-- id: `round236-descriptor-provider-ownership`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: refactor/round236-descriptor-provider-move
-  task_type: bounded_code_health
-  depends_on: complete R237 Capsule batch with R235
-  files: model-service/src/service_api.rs create_client descriptor.provider clone
-  base_commit: `a938ce606` (authorized docs ff from discoveryc0f97a793)
-  status: merged_pending_capsule_delivery
-  next_action: deliver R235/R236 in complete R237 Capsule.
-  validation: fixed actual/proof/script PASS; first fmtcheck/debug0,44.41s.
-    PM verified9 raw size/SHA entries, tar and committed reviewed source SHA.
-    Static branch/capture proof only, no dynamic branch/cancel/E2E or quantified
-    benefit claims. Evidence archive round236-descriptor-provider-move.md.
-  commit: owner4be516101, merge28493869a
-  pending_capsule_delivery: true; installed3fde4c37/source803eaf8fd
-
-- id: `round235-remote-warning-sample`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round235-remote-warning-borrow
-  task_type: bounded_code_health
-  depends_on: next complete Capsule batch
-  files: plugin-service/src/remote/mod.rs sample_missing_plugins warning projection
-  base_commit: `14ac72fe4` (authorized docs ff from discovery4b4d12c79)
-  status: merged_pending_capsule_delivery
-  next_action: include merge0f0821045 in next complete Capsule batch.
-  validation: fixed actual/proof/script/format gate PASS; exact1/debug0.
-    Full-file fmt remains false,13 old-debt hunks equal exactbase; target clean.
-    PM verified24 archive size/SHA entries and committed reviewed source hash.
-    Exact not WARN assertion; coverage limits archived. Cargo released.
-  commit: ownera45b16e65, merge0f0821045
-  pending_capsule_delivery: true; installed3fde4c37/source803eaf8fd
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

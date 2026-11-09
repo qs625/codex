@@ -318,3 +318,4 @@
 - [R234 installed delivery](2026-11-06-closeout/round234-installed-delivery.md): R232/R233 installed3fde4c37/source803eaf8fd; full manifest/signature/process and six full Done snapshots PASS.
 - [R235 warning sample borrow](2026-11-06-closeout/round235-remote-warning-borrow.md): exact1/debug PASS,13 format debts exactbase equal/fullfilefmt false; merged0f0821045 pending Capsule.
 - [R236 descriptor provider move](2026-11-06-closeout/round236-descriptor-provider-move.md): static capture proof/fixed review/fmt/debug PASS; merged28493869a pending R237.
+- [R237 installed delivery](2026-11-06-closeout/round237-installed-delivery.md): R235/R236 installed3f9224d1/source0a25dd5f4; manifest/signature/process and six full Done snapshots PASS.
