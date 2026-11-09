@@ -69,6 +69,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round252-unified-code-cell-events`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: discovery only
+  task_type: runtime_api_discovery
+  depends_on: user request retire wait tool in favor of poll_event, fixed review
+  files: code-mode-api/runtime, tool-service exec/wait, pending-event owner/tests
+  base_commit: `9269fc0ae`
+  status: discovery_in_progress
+  next_action: map yielded cell output/completion/cancel/history lifecycle to
+    existing event authority; define minimal safe wait retirement.
+  validation: read-only; no edits/Rust/Cargo/build/tests/hydrate. Preserve output,
+    errors, concurrent cells, cancellation and provider-neutral recovery.
+  commit: none
+
 - id: `round251-computer-use-geometry`
   owner: `owner_dev_3`
   checkout: `source_workspace-dev-3`
