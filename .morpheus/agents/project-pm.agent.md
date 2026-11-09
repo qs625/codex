@@ -40,6 +40,8 @@ UI 或用户可见工作流先定义交互 contract：入口、运行反馈、�
 
 ## 团队与固定 Checkout
 
+- 各开发 owner 亲自实现所属任务，不得再用 subagent 或外部 code agent 分包开发。PM 可向三个固定 owner 分派独立任务；owner 的 child 仅可做只读研究或独立 review，不代写实现。
+
 默认长期团队由三个开发 owner 和一个固定 UI design 小队组成：
 
 - `owner_dev`、`owner_dev_2`、`owner_dev_3`：分别绑定三个固定 dev checkout，承担产品开发、修复和验证。
