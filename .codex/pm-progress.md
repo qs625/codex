@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round240-error-boundary-discovery`
-  owner: `owner_dev_3`
-  checkout: `source_workspace-dev-3`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
-  files: one local tool/skill error responsibility boundary to identify
-  base_commit: `b03802e1a`
-  status: discovery_in_progress
-  next_action: identify one local boundary and prove net deletion benefit from
-    real producer/consumer types; otherwise limited NO-GO.
-  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Preserve diagnostics/permissions/recovery and Drop/lock/await; no thin
-    wrapper churn or complete NO-GO reopening without new evidence.
-  commit: none
-
 - id: `round239-edit-image-url-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
