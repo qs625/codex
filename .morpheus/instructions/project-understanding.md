@@ -1,5 +1,11 @@
 # Project Understanding
 
+R249 Markdown effort selection moves owned canonical.or(alias) at original
+position; both aliases present still error before selection, sole empty retained.
+Config owned TOML and tools-before-skills errors remain. Full10-row parser table,
+markdown7/runtime1/debug pass; Unicode parser test not runtime enum acceptance,
+std copy retirement/capacity transfer accepted without quantified benefit.
+
 R248 format_exec_output_str non-timeout borrows aggregate into existing truncate;
 timeout original format and final owned output stay. One12-case full-string/
 retained-input table plus timeout1/user-shell3/debug pass; std temporary clone/

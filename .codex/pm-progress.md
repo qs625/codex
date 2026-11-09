@@ -65,14 +65,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: full historical gate and fixed discovery GO complete
   files: agent-roles/src/lib.rs Markdown effort alias owned projection
   base_commit: `3abdf969f`
-  status: actual_review_pass_validation_in_progress
-  next_action: dev2 exclusive serial fmt, markdown7, runtime exact1, appdebug0;
-    first failure stops, raw attempt retained.
-  validation: proposed markdown7/runtime exact1/debug0 after actual review and
-    PM slot. Preserve full config and error order; no A/B/cache actions.
-  pending_sync_from_main: scheduling docs only; active not forced
+  status: pending_capsule_delivery
+  next_action: batch low-risk merged refactor with R248 in complete Capsule.
+  validation: fixed final PASS, first fmt0/markdown7/runtime1/debug0;
+    PM verified18 evidence files, metadata-free exact patch and committed source.
   reviewed_sha: `d9dc8e0bf01747ec0319515e71b6060129a79647b8386cb0e79018bd9a1f0364`
-  commit: none
+  commit: ownerb41004e50, mergefc558e446
+  pending_capsule_delivery: actual R24744fe1dad/sourceaeb4bbf9a predates R249
 
 - id: `round248-exec-output-borrow`
   owner: `owner_dev`
