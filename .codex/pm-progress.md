@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round249-markdown-role-effort`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full historical gate and fixed independent review
+  files: agent-roles/src/lib.rs Markdown effort alias owned projection
+  base_commit: `3abdf969f`
+  status: discovery_in_progress
+  next_action: establish whether owned effort Options can move without changing
+    alias precedence, config or later allowlist diagnostics; one closure only.
+  validation: read-only history/types/callers/fixed review. No edits/Rust/Cargo/
+    fmt/tests/build/probe/A-B/cache actions; preserve parser and role authority.
+  commit: none
+
 - id: `round248-exec-output-borrow`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
