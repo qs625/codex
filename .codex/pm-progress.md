@@ -60,17 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round239-edit-image-url-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
+  branch: refactor/round239-edit-image-url-borrow
+  task_type: bounded_code_health
+  depends_on: actual product/tests/script fixed PASS before Rust
   files: model-service/src/image_generation_client.rs private validated data_url
-  base_commit: `f6f9cd1f6`
-  status: discovery_in_progress
-  next_action: prove input-borrowed data URL can replace temporary owned clone,
-    preserving complete validation/errors and owned JSON/raw body contracts.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    No retry body clone/EndpointSession/provider/image algorithm changes.
-    UI/DeepSeek constraints remain, no quantified benefit.
+  base_commit: `12aedb235` (authorized docs ff from discoveryf6f9cd1f6)
+  status: authorized_implementation
+  next_action: private validated URL lifetime borrow, one literal first-error
+    regression; fixed actual review then fmtcheck/8focused/appdebug.
+  validation: full historical gate/fixed GO; owned JSON/multipart outputs remain,
+    all validation before body/first-error/decode-cache/MIME/order unchanged.
+    No retrybody clone/EndpointSession/provider changes or quantified benefit.
+    Cargo slot R239, no clean/hydrate/new harness; UI/DeepSeek constraints remain.
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
