@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round243-marketplace-projection-discovery`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed reviewer GO
+  files: one local marketplace representation/responsibility boundary to identify
+  base_commit: `2cb8cdf52`
+  status: discovery_in_progress
+  next_action: identify one local closure with real deletion benefit or limited
+    NO-GO; retain IO/freshness/typed diagnostics.
+  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    No old NO-GO reopening without new evidence or thin-wrapper abstraction.
+    Preserve provider neutrality/recovery; UI/DeepSeek constraints remain.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
