@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round244-tool-result-projection`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed reviewer GO
-  files: one local tool-result parsing/projection closure to identify
-  base_commit: `169abd14c`
-  status: discovery_in_progress
-  next_action: identify one non-state-machine result closure with real net
-    deletion or limited NO-GO, no second candidate expansion.
-  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Preserve complete typed output/diagnostics and tool sideeffect/permission/
-    recovery authority. No complete NO-GO reopening without new evidence.
-  commit: none
-
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none

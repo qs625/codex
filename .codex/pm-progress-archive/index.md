@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [R244 function output history gate](2026-11-06-closeout/round244-function-output-history-gate.md): R125 retained ownership still applies; fixed limited NO-GO, zero changes/validation.
+
 - [Round210 installed batch](2026-11-06-closeout/round210-installed-delivery.md): R209/R210 installed92c19d4b/source12b101589; manifest/signature/process and six Done exact persistence PASS.
 
 - [Round210 XML borrowing](2026-11-06-closeout/round210-realtime-xml-borrow.md): plain fields borrowed, original escape retained; actual800/side+11tests/debug/final PASS, installed.

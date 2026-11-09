@@ -1,5 +1,11 @@
 # 清理审计排除项（2026-11-07）
 
+R244 non-MCP FunctionToolOutput → function_tool_response: R125 already retired
+owned single-text clone; remaining &self copies retain repeated-read/independent
+output ownership. No new retirement fact; historical gate stop, fixed limited
+NO-GO. Not whole output.rs/current caller-complete audit; MCP/resource/into_text
+not expanded. See round244-function-output-history-gate.md.
+
 持续清理 goal 首轮审计不以删除行数代替收益。以下路径已调查，
 当前没有足够的无行为变化删除证据；下轮不要无新证据重复调查。
 
