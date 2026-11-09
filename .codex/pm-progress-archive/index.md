@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [R203 File tranche1](2026-11-06-closeout/round203-file-tranche1.md): File unit mergeda3bac2d61;128 distinct tests/typecheck/Vite PASS, native UI and remaining R203 pending.
+
 - [R250 installed batch](2026-11-06-closeout/round250-installed-delivery.md): R248/R249 installedcb282177/source263dcf12c; manifest/signature/process and six Done full persistence equality PASS.
 
 - [R249 Markdown effort move](2026-11-06-closeout/round249-markdown-effort-move.md): selected owned Option moves; fixed review/fmt/markdown7/runtime1/debug PASS, merged pending Capsule.
