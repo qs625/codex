@@ -1,5 +1,11 @@
 # 清理审计排除项（2026-11-07）
 
+R246 parse_permission_request → permission_request_decision: deny trim/to_string
+builds final owned output, no independent temporary copy; Allow ignores message.
+Buffer reuse needs extra trim branches/boundary work, no net simplification in
+this brief. Fixed limited NO-GO, not whole-hooks or all future trim optimization.
+See round246-permission-hook-projection.md; R245 pending delivery remains.
+
 R244 non-MCP FunctionToolOutput → function_tool_response: R125 already retired
 owned single-text clone; remaining &self copies retain repeated-read/independent
 output ownership. No new retirement fact; historical gate stop, fixed limited

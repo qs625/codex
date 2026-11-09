@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round246-permission-hook-projection`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed independent review
-  files: output_parser.rs parse_permission_request / permission_request_decision
-  base_commit: `cb34a7629`
-  status: discovery_in_progress
-  next_action: determine whether deny-message ownership has a net simplification;
-    required trim/output work is not a redundant clone. Stop at limited NO-GO.
-  validation: read-only; no Rust/Cargo/fmt/build/tests/probe/A-B/cache actions.
-    Preserve diagnostic priority, deny default/trim and permission authority.
-    Do not expand parse_json, R245, second parser or public interfaces.
-  commit: none
-
 - id: `round245-hook-output-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`

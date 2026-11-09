@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [R246 permission hook projection](2026-11-06-closeout/round246-permission-hook-projection.md): final owned trimmed deny message is required; fixed limited NO-GO, zero edits/validation.
+
 - [R245 hook output moves](2026-11-06-closeout/round245-hook-output-move.md): two private copies retired, fixed review/fmt/parser1/events15/debug PASS; merged, pending Capsule.
 
 - [R244 function output history gate](2026-11-06-closeout/round244-function-output-history-gate.md): R125 retained ownership still applies; fixed limited NO-GO, zero changes/validation.
