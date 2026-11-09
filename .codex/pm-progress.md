@@ -65,15 +65,13 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: complete historical gate and fixed discovery GO complete
   files: thread-service/src/tool_output_utils.rs format_exec_output_str
   base_commit: `455ee185d`
-  status: actual_review_pass_validation_in_progress
-  next_action: dev1 exclusive serial fmt, actual table1, timeout1, user-shell3,
-    app-server debug0; stop on failure and preserve attempt.
-  validation: independent full-string literal table and retained typed input;
-    existing timeout/user-shell focused tests and app debug after PM slot.
-    No A/B, helper/API/schema/algorithm changes, clean or hydrate.
-  pending_sync_from_main: feda310d1 scheduling docs only; active not forced
+  status: pending_capsule_delivery
+  next_action: batch low-risk merged refactor in next complete Capsule.
+  validation: fixed final PASS, fmt0/table1(12cases)/timeout1/user-shell3/debug0;
+    PM verified13 evidence files, source and exact committed patch.
   reviewed_sha: `f492c321aa701da36319a654fa3c5ec2dcf9676bddd4b94256ba05d7eb756faa`
-  commit: none
+  commit: owner70c890cfa, merged65107a78
+  pending_capsule_delivery: installed R24744fe1dad/sourceaeb4bbf9a predates R248
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

@@ -1,5 +1,10 @@
 # Project Understanding
 
+R248 format_exec_output_str non-timeout borrows aggregate into existing truncate;
+timeout original format and final owned output stay. One12-case full-string/
+retained-input table plus timeout1/user-shell3/debug pass; std temporary clone/
+Drop/OOM retirement accepted, no quantified performance or recovery E2E.
+
 R245 PreToolUse parser keeps owned hook-specific wire through original borrowed
 validation/block selection, then moves context (including invalid output) and
 valid Allow input. JSON top-level updatedInput:null is None, nested null retained.
