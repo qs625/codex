@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round242-responsibility-discovery`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: full historical gate and fixed reviewer GO
+  files: one local plugin/skill responsibility boundary to identify
+  base_commit: `d8f93f318`
+  status: discovery_in_progress
+  next_action: identify one local boundary, prove actual deletion benefit from
+    types/callers, or limited NO-GO without expanding second candidate.
+  validation: read-only; no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    No thin wrapper churn or reopening complete NO-GO without new evidence.
+    Preserve diagnostics/provider neutrality/permissions/recovery/Drop/await.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
