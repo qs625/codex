@@ -6,6 +6,9 @@ mod provider_transport;
 mod provider_runtime;
 mod transport_runtime;
 mod wire;
+mod usage_observation;
+
+pub use usage_observation::*;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -491,6 +494,8 @@ pub struct TurnModelRequest {
     pub turn_metadata_header: Option<String>,
     /// Rollout/inference trace context for the request.
     pub inference_trace: InferenceTraceContext,
+    /// Request-local observation; absent for prewarm and legacy delegates.
+    pub usage_observer: Option<Arc<dyn ModelUsageObserver>>,
 }
 
 impl fmt::Debug for TurnModelRequest {
@@ -904,6 +909,10 @@ pub trait ModelClientApi: Send + Sync {
 /// transport switches, and other per-turn request state. Callers should create
 /// one instance per turn and discard it when that turn completes.
 pub trait ModelTurnClientApi: Send {
+    fn create_usage_observation(&self) -> Box<dyn ModelUsageObservation> {
+        Box::new(UnknownModelUsageObservation)
+    }
+
     /// Return the provider identifier currently bound to this turn-scoped client.
     fn provider(&self) -> Option<&str>;
 

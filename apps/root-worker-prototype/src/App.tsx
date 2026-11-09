@@ -231,6 +231,7 @@ import type {
   RightPanelView,
   Thread,
   ThreadContextUsage,
+  CacheUsageSnapshot,
   ThreadGoal,
   ThreadItem,
   ThreadPlanUpdate,
@@ -2657,6 +2658,17 @@ function App() {
             tokenUsage: notification.tokenUsage,
             contextUsage: notification.contextUsage,
           });
+          break;
+        }
+        case "thread/cacheUsage/updated": {
+          const notification = params as {
+            threadId: string;
+            cacheUsage: CacheUsageSnapshot | null;
+          };
+          updateThreadLocally(notification.threadId, (thread) => ({
+            ...thread,
+            cacheUsage: notification.cacheUsage,
+          }));
           break;
         }
         case "thread/tokenUsage/updated": {

@@ -492,6 +492,7 @@ impl Session {
         let handle = tokio::spawn(
             async move {
                 let _ = start_rx.await;
+                session_ctx.clone_session().begin_cache_turn(&ctx.sub_id).await;
                 let ctx_for_finish = Arc::clone(&ctx);
                 let last_agent_message = task_for_run
                     .run(
@@ -502,6 +503,7 @@ impl Session {
                     )
                     .await;
                 let sess = session_ctx.clone_session();
+                sess.seal_cache_turn(&ctx_for_finish.sub_id).await;
                 if let Err(err) = sess.flush_rollout().await {
                     warn!("failed to flush rollout before completing turn: {err}");
                     sess.send_event(
@@ -1184,6 +1186,7 @@ impl Session {
         }
 
         task.handle.abort();
+        self.seal_cache_turn(&task.turn_context.sub_id).await;
 
         let session_ctx = Arc::new(SessionTaskContext::new(
             Arc::clone(self),

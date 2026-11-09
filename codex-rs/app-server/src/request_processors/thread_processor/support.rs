@@ -402,6 +402,7 @@ pub(super) fn apply_thread_usage_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) {
     let (token_usage, context_usage) = latest_thread_usage_from_rollout_items(rollout_items);
+    apply_thread_cache_usage_from_rollout_items(thread, rollout_items);
     thread.token_usage = token_usage;
     thread.context_usage = context_usage.map(Into::into);
 }
@@ -489,6 +490,7 @@ mod persisted_usage_projection_tests {
 
     fn token_usage_item(total_tokens: Option<i64>) -> RolloutItem {
         RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+            cache_usage: None,
             info: total_tokens.map(TokenUsageInfo::full_context_window),
             rate_limits: None,
         }))
@@ -690,6 +692,7 @@ pub(crate) fn thread_from_stored_thread(
         skills: thread.skills.into_iter().map(Into::into).collect(),
         token_usage: None,
         context_usage: None,
+        cache_usage: None,
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
@@ -746,6 +749,7 @@ mod stored_agent_metadata_tests {
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            cache_usage: None,
             stats: None,
             turns: Vec::new(),
             active_subscription_items: None,
@@ -893,6 +897,7 @@ pub(crate) fn build_thread_from_snapshot(
         skills: Vec::new(),
         token_usage: None,
         context_usage: None,
+        cache_usage: None,
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,

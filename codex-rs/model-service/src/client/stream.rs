@@ -34,6 +34,16 @@ impl Drop for StreamTerminalGuard {
 const RESPONSE_STREAM_CHANNEL_CAPACITY: usize = 1600;
 const STREAM_DROPPED_REASON: &str = "response stream dropped before provider terminal event";
 
+struct StreamUsageGuard(Option<Arc<dyn model_service_api::ModelUsageAttempt>>);
+
+impl Drop for StreamUsageGuard {
+    fn drop(&mut self) {
+        if let Some(attempt) = self.0.as_ref() {
+            attempt.missing_terminal();
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct LastResponse {
     pub(super) response_id: String,
@@ -47,6 +57,7 @@ pub(super) fn map_response_stream(
     probe_lease: Option<Arc<RequestProbeLease>>,
     attempt_timing: Option<ProviderAttemptTiming>,
     first_event_already_timed: bool,
+    usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
 ) -> (ResponseStream, oneshot::Receiver<LastResponse>) {
     let upstream_request_id = api_stream.upstream_request_id().map(str::to_string);
     map_response_events(
@@ -57,6 +68,7 @@ pub(super) fn map_response_stream(
         probe_lease,
         attempt_timing,
         first_event_already_timed,
+        usage_attempt,
     )
 }
 
@@ -68,6 +80,7 @@ fn map_response_events<S>(
     probe_lease: Option<Arc<RequestProbeLease>>,
     attempt_timing: Option<ProviderAttemptTiming>,
     first_event_already_timed: bool,
+    usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
 ) -> (ResponseStream, oneshot::Receiver<LastResponse>)
 where
     S: futures::Stream<Item = std::result::Result<ResponseEvent, ApiError>>
@@ -82,6 +95,7 @@ where
     let consumer_dropped_for_stream = consumer_dropped.clone();
 
     tokio::spawn(async move {
+        let usage_guard = StreamUsageGuard(usage_attempt);
         let mut terminal = StreamTerminalGuard::new(attempt_timing.map(|timing| timing.context));
         let mut first_nonmetadata_seen = first_event_already_timed;
         let mut tx_last_response = Some(tx_last_response);
@@ -145,6 +159,9 @@ where
                     source_usage,
                     end_turn,
                 }) => {
+                    if let Some(attempt) = usage_guard.0.as_ref() {
+                        attempt.source_completed(&source_usage);
+                    }
                     if let Some(probe_lease) = probe_lease.as_ref()
                         && probe_lease.mark_healthy()
                     {
@@ -308,7 +325,7 @@ mod tests {
                 response_id: "source-sentinel".to_string(), token_usage: None,
                 source_usage: expected.clone(), end_turn: Some(true),
             })]),
-            telemetry, InferenceTraceAttempt::disabled(), None, None, false,
+            telemetry, InferenceTraceAttempt::disabled(), None, None, false, None,
         );
         let event = stream.next().await.unwrap().unwrap();
         match event {

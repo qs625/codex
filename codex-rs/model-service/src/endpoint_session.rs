@@ -92,14 +92,18 @@ impl<T: HttpTransport> EndpointSession<T> {
             self.provider.retry.to_policy(),
             self.request_telemetry.clone(),
             make_request,
-            |request| {
+            |request, attempt| {
                 let auth = self.auth.clone();
                 let transport = &self.transport;
+                let telemetry = self.request_telemetry.clone();
                 async move {
                     let request = auth
                         .apply_auth(request)
                         .await
                         .map_err(TransportError::from)?;
+                    if let Some(telemetry) = telemetry {
+                        telemetry.on_request_transport_invoked(attempt);
+                    }
                     transport.execute(request).await
                 }
             },
@@ -129,14 +133,18 @@ impl<T: HttpTransport> EndpointSession<T> {
             self.provider.retry.to_policy(),
             self.request_telemetry.clone(),
             make_request,
-            |request| {
+            |request, attempt| {
                 let auth = self.auth.clone();
                 let transport = &self.transport;
+                let telemetry = self.request_telemetry.clone();
                 async move {
                     let request = auth
                         .apply_auth(request)
                         .await
                         .map_err(TransportError::from)?;
+                    if let Some(telemetry) = telemetry {
+                        telemetry.on_request_transport_invoked(attempt);
+                    }
                     transport.stream(request).await
                 }
             },

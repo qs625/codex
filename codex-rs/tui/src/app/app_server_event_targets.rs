@@ -58,6 +58,9 @@ pub(super) fn server_notification_thread_target(
         ServerNotification::ThreadContextUsageUpdated(notification) => {
             Some(notification.thread_id.as_str())
         }
+        ServerNotification::ThreadCacheUsageUpdated(notification) => {
+            Some(notification.thread_id.as_str())
+        }
         ServerNotification::ThreadSkillsUpdated(notification) => {
             Some(notification.thread_id.as_str())
         }

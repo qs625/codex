@@ -709,6 +709,10 @@ pub(crate) fn apply_thread_stats_from_rollout_items(thread: &mut Thread, items: 
     ));
 }
 
+pub(crate) fn apply_thread_cache_usage_from_rollout_items(thread: &mut Thread, items: &[RolloutItem]) {
+    thread.cache_usage = Some(thread_service::cache_usage_from_rollout(&thread.id, items));
+}
+
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     let initialization_fact = turns.iter().find_map(|turn| {
         turn.items.iter().find_map(|item| {

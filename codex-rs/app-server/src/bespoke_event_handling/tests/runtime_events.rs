@@ -1158,6 +1158,7 @@ use super::*;
             conversation_id,
             turn_id.clone(),
             TokenCountEvent {
+                cache_usage: None,
                 info: Some(info),
                 rate_limits: Some(rate_limits),
             },
@@ -1215,6 +1216,7 @@ use super::*;
             conversation_id,
             turn_id.clone(),
             TokenCountEvent {
+                cache_usage: None,
                 info: None,
                 rate_limits: None,
             },
@@ -1226,6 +1228,52 @@ use super::*;
             rx.try_recv().is_err(),
             "no notifications should be emitted when token usage info is absent"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cache_only_checkpoint_emits_independent_notification() -> Result<()> {
+        let conversation_id = ThreadId::new();
+        let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
+        let outgoing = Arc::new(OutgoingMessageSender::new(
+            tx,
+            codex_analytics::AnalyticsEventsClient::disabled(),
+        ));
+        let outgoing = ThreadScopedOutgoingMessageSender::new(
+            outgoing,
+            vec![ConnectionId(1)],
+            conversation_id,
+        );
+        let snapshot = protocol::protocol::CacheUsageSnapshot {
+            epoch_id: "epoch".into(),
+            reported_requests: "0".into(),
+            ended_requests: Some("0".into()),
+            result: protocol::protocol::CacheUsageResult::Empty,
+        };
+        handle_token_count_event(
+            conversation_id,
+            "turn-cache-only".into(),
+            TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
+                    snapshot: snapshot.clone(),
+                    turn_id: Some("turn-cache-only".into()),
+                    settled: false,
+                }),
+            },
+            &outgoing,
+        ).await;
+        match recv_broadcast_message(&mut rx).await? {
+            OutgoingMessage::AppServerNotification(
+                ServerNotification::ThreadCacheUsageUpdated(payload),
+            ) => {
+                assert_eq!(payload.cache_usage, snapshot);
+                assert_eq!(payload.thread_id, conversation_id.to_string());
+            }
+            other => bail!("unexpected notification: {other:?}"),
+        }
+        assert!(rx.try_recv().is_err(), "cache-only update must not synthesize token/context usage");
         Ok(())
     }
 

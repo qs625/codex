@@ -24,6 +24,7 @@ use crate::outgoing_message::OutgoingMessageSender;
 
 #[derive(Clone, Debug)]
 pub(super) struct ReplayThreadUsageSnapshot {
+    pub(super) cache_usage: protocol::protocol::CacheUsageSnapshot,
     pub(super) token_usage: Option<TokenUsageInfo>,
     pub(super) context_usage: ThreadContextUsage,
 }
@@ -77,6 +78,9 @@ pub(super) async fn usage_snapshot_for_rollout(
         }
     });
     ReplayThreadUsageSnapshot {
+        cache_usage: live_snapshot.cache_usage.unwrap_or_else(|| {
+            thread_service::cache_usage_from_rollout(&thread_id.to_string(), rollout_items)
+        }),
         token_usage: live_snapshot.token_usage,
         context_usage,
     }
@@ -90,6 +94,13 @@ pub(super) async fn send_thread_context_usage_update_to_connection(
     usage_snapshot: &ReplayThreadUsageSnapshot,
     rollout_items: &[RolloutItem],
 ) {
+    send_thread_cache_usage_update_to_connection(
+        outgoing,
+        connection_id,
+        thread_id,
+        thread,
+        &usage_snapshot.cache_usage,
+    ).await;
     let Some(token_usage) = usage_snapshot
         .token_usage
         .clone()
@@ -111,6 +122,27 @@ pub(super) async fn send_thread_context_usage_update_to_connection(
         .send_server_notification_to_connections(
             &[connection_id],
             ServerNotification::ThreadContextUsageUpdated(notification),
+        )
+        .await;
+}
+
+pub(super) async fn send_thread_cache_usage_update_to_connection(
+    outgoing: &Arc<OutgoingMessageSender>,
+    connection_id: ConnectionId,
+    thread_id: ThreadId,
+    thread: &Thread,
+    cache_usage: &protocol::protocol::CacheUsageSnapshot,
+) {
+    outgoing
+        .send_server_notification_to_connections(
+            &[connection_id],
+            ServerNotification::ThreadCacheUsageUpdated(
+                app_server_protocol::ThreadCacheUsageUpdatedNotification {
+                    thread_id: thread_id.to_string(),
+                    turn_id: latest_completed_or_last_turn_id(thread),
+                    cache_usage: cache_usage.clone(),
+                },
+            ),
         )
         .await;
 }

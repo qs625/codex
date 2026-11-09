@@ -566,6 +566,7 @@ pub trait ResponsesWebsocketConnectionRuntime: Send + Sync {
         request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
+        usage_attempt: Option<Arc<dyn crate::ModelUsageAttempt>>,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>>;
 }
 

@@ -171,13 +171,181 @@ fn response_input_text(items: &[ResponseItem]) -> String {
 
 #[derive(Clone, Copy)]
 enum CompactCheckpointFailure {
+    None,
     Append,
     Flush,
+}
+
+async fn session_with_ordered_cache_store() -> (Arc<Session>, Arc<CacheCheckpointControl>, async_channel::Receiver<Event>) {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (tx, rx) = async_channel::unbounded();
+    session.tx_event = tx;
+    let control = Arc::new(CacheCheckpointControl::default());
+    session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+        inner: session.services.live_thread.clone().unwrap(),
+        failure: CompactCheckpointFailure::None,
+        cache_control: Some(Arc::clone(&control)),
+    }));
+    (Arc::new(session), control, rx)
+}
+
+#[tokio::test]
+async fn cache_pending_write_precedes_active_seal_and_same_turn_reopen() {
+    let (session, control, _) = session_with_ordered_cache_store().await;
+    session.begin_cache_turn("turn").await;
+    let pending_session = Arc::clone(&session);
+    let pending = tokio::spawn(async move {
+        pending_session.begin_cache_request(
+            "turn",
+            Box::new(model_service_api::UnknownModelUsageObservation),
+            &CancellationToken::new(),
+        ).await
+    });
+    control.started.notified().await;
+    let closing_session = Arc::clone(&session);
+    let close = tokio::spawn(async move { closing_session.seal_cache_turn("turn").await });
+    assert!(control.writes.lock().unwrap().is_empty());
+    control.release.add_permits(2);
+    let mut guard = pending.await.unwrap().unwrap();
+    close.await.unwrap();
+    assert!(!guard.finish(), "sealed active scope rejects a late receipt");
+    {
+        let writes = control.writes.lock().unwrap();
+        assert_eq!(writes.len(), 2);
+        assert!(!writes[0].settled);
+        assert!(writes[1].settled);
+        assert_eq!(writes[1].snapshot.ended_requests, None);
+    }
+    control.release.add_permits(1);
+    let reopened = session.begin_cache_request(
+        "turn",
+        Box::new(model_service_api::UnknownModelUsageObservation),
+        &CancellationToken::new(),
+    ).await.unwrap();
+    assert!(!control.writes.lock().unwrap()[2].settled);
+    drop(reopened);
+}
+
+#[tokio::test]
+async fn failed_cache_usage_and_close_push_live_unknown_without_settled_claim() {
+    let (session, control, rx) = session_with_ordered_cache_store().await;
+    let initial = crate::cache_usage::CacheUsageState::new("epoch".into()).snapshot();
+    let known = protocol::protocol::CacheUsageSnapshot {
+        epoch_id: "epoch".into(),
+        reported_requests: "1".into(),
+        ended_requests: Some("1".into()),
+        result: protocol::protocol::CacheUsageResult::Known {
+            input_tokens: "10".into(),
+            cached_input_tokens: "5".into(),
+        },
+    };
+    let prior = [(initial, false), (known.clone(), true)].map(|(snapshot, settled)| {
+        RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+            info: None,
+            rate_limits: None,
+            cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
+                snapshot,
+                turn_id: Some("previous".into()),
+                settled,
+            }),
+        }))
+    });
+    *session.cache_usage.lock().unwrap() =
+        crate::cache_usage::CacheUsageState::from_rollout("epoch".into(), &prior);
+    assert_eq!(session.cache_usage.lock().unwrap().snapshot(), known);
+    control.release.add_permits(3);
+    let mut guard = session.begin_cache_request(
+        "turn",
+        Box::new(model_service_api::UnknownModelUsageObservation),
+        &CancellationToken::new(),
+    ).await.unwrap();
+    while rx.try_recv().is_ok() {}
+    guard.finish();
+    control.fail_flush.store(true, std::sync::atomic::Ordering::SeqCst);
+    session.publish_cache_usage("turn").await;
+    session.seal_cache_turn("turn").await;
+    for _ in 0..2 {
+        let event = rx.recv().await.unwrap();
+        let EventMsg::TokenCount(event) = event.msg else { panic!("expected cache-only fact") };
+        assert!(event.info.is_none());
+        let checkpoint = event.cache_usage.unwrap();
+        assert!(!checkpoint.settled, "failed IO cannot publish durable close success");
+        assert_eq!(checkpoint.snapshot.ended_requests, None);
+        assert!(matches!(checkpoint.snapshot.result, protocol::protocol::CacheUsageResult::Unknown { .. }));
+    }
+    assert!(rx.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn cancelled_pending_store_append_never_registers_provider_observation() {
+    let (session, control, _) = session_with_ordered_cache_store().await;
+    let token = CancellationToken::new();
+    let pending_token = token.clone();
+    let pending_session = Arc::clone(&session);
+    let pending = tokio::spawn(async move {
+        pending_session.begin_cache_request(
+            "cancelled",
+            Box::new(model_service_api::UnknownModelUsageObservation),
+            &pending_token,
+        ).await
+    });
+    control.started.notified().await;
+    token.cancel();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(1), pending).await.unwrap().unwrap(),
+        Err(CodexErr::TurnAborted),
+    ));
+    assert!(control.writes.lock().unwrap().is_empty(), "cancelled append never reached durable owner");
+    control.release.add_permits(1);
+    session.seal_cache_turn("cancelled").await;
+    let writes = control.writes.lock().unwrap();
+    assert_eq!(writes.len(), 1);
+    assert!(writes[0].settled);
+    assert_eq!(writes[0].snapshot.result, protocol::protocol::CacheUsageResult::Empty);
+}
+
+#[tokio::test]
+async fn compact_without_store_publishes_actual_unknown_owner_snapshot() {
+    let (mut session, context) = make_session_and_context().await;
+    let (tx, rx) = async_channel::unbounded();
+    session.tx_event = tx;
+    install_test_compact(&session, &context, "ephemeral compact").await;
+    let owner = session.cache_usage.lock().unwrap().snapshot();
+    assert!(matches!(owner.result, protocol::protocol::CacheUsageResult::Unknown { .. }));
+    let mut delivered = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let EventMsg::TokenCount(event) = event.msg
+            && let Some(checkpoint) = event.cache_usage
+        {
+            delivered.push(checkpoint.snapshot);
+        }
+    }
+    assert_eq!(delivered, vec![owner]);
 }
 
 struct FailingCompactCheckpointLiveThread {
     inner: SharedLiveThread,
     failure: CompactCheckpointFailure,
+    cache_control: Option<Arc<CacheCheckpointControl>>,
+}
+
+struct CacheCheckpointControl {
+    started: tokio::sync::Notify,
+    release: tokio::sync::Semaphore,
+    fail_flush: std::sync::atomic::AtomicBool,
+    writes: std::sync::Mutex<Vec<protocol::protocol::CacheUsageCheckpoint>>,
+}
+
+impl Default for CacheCheckpointControl {
+    fn default() -> Self {
+        Self {
+            started: tokio::sync::Notify::new(),
+            release: tokio::sync::Semaphore::new(0),
+            fail_flush: std::sync::atomic::AtomicBool::new(false),
+            writes: std::sync::Mutex::new(Vec::new()),
+        }
+    }
 }
 
 impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
@@ -186,6 +354,16 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
         items: &'a [RolloutItem],
     ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
         Box::pin(async move {
+            if let Some(control) = self.cache_control.as_ref()
+                && let Some(checkpoint) = items.iter().find_map(|item| match item {
+                    RolloutItem::EventMsg(EventMsg::TokenCount(event)) => event.cache_usage.clone(),
+                    _ => None,
+                })
+            {
+                control.started.notify_one();
+                control.release.acquire().await.expect("cache write released").forget();
+                control.writes.lock().unwrap().push(checkpoint);
+            }
             if matches!(self.failure, CompactCheckpointFailure::Append)
                 && items
                     .iter()
@@ -204,7 +382,11 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
     }
 
     fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
-        if matches!(self.failure, CompactCheckpointFailure::Flush) {
+        if matches!(self.failure, CompactCheckpointFailure::Flush)
+            || self.cache_control.as_ref().is_some_and(|control| {
+                control.fail_flush.load(std::sync::atomic::Ordering::SeqCst)
+            })
+        {
             return Box::pin(async {
                 Err(thread_store_api::ThreadStoreError::Internal {
                     message: "injected compact checkpoint flush failure".to_string(),
@@ -1526,6 +1708,7 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
     session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
         inner,
         failure,
+        cache_control: None,
     }));
 
     let result = session

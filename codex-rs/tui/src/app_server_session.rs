@@ -2050,6 +2050,7 @@ mod tests {
                 skills: Vec::new(),
                 token_usage: None,
                 context_usage: None,
+                cache_usage: None,
                 stats: None,
                 active_subscription_items: None,
                 active_command_items: None,

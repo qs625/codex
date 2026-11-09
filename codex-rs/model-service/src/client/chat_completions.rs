@@ -27,6 +27,7 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
         path: ApiChatCompletionsPath,
+        usage_invocation: Option<&Arc<dyn model_service_api::ModelUsageInvocation>>,
     ) -> Result<ResponseStream> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut auth_recovery = auth_manager
@@ -43,11 +44,13 @@ impl ModelClientSession {
                 client_setup.api_auth.as_ref(),
                 pending_retry,
             );
-            let request_telemetry = ModelClient::build_request_telemetry(
+            let (http_telemetry, request_telemetry, _) = Self::build_streaming_telemetry(
                 session_telemetry,
                 request_auth_context,
                 RequestRouteTelemetry::for_endpoint(CHAT_COMPLETIONS_ENDPOINT),
                 self.client.state.auth_env_telemetry.clone(),
+                Some(Arc::clone(&self.logical_request)),
+                usage_invocation.cloned(),
             );
             let mut extra_headers = self
                 .build_chat_completions_headers(turn_metadata_header)
@@ -90,6 +93,7 @@ impl ModelClientSession {
                         None,
                         None,
                         false,
+                        http_telemetry.latest_http_usage_attempt(),
                     );
                     return Ok(stream);
                 }

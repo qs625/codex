@@ -13,6 +13,30 @@ use protocol::protocol::InjectedContextEnvelope;
 
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 
+pub(super) async fn retry_dispatch_durability<F, Fut, E>(
+    cancellation_token: &CancellationToken,
+    mut operation: F,
+) -> CodexResult<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<(), E>>,
+    E: std::fmt::Display,
+{
+    loop {
+        tokio::select! {
+            _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+            result = operation() => match result {
+                Ok(()) => return Ok(()),
+                Err(err) => warn!("retrying pre-dispatch durability barrier: {err}"),
+            }
+        }
+        tokio::select! {
+            _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        }
+    }
+}
+
 pub(crate) fn tool_facts(prepared_tools_json: &[serde_json::Value]) -> Vec<InitContextToolFact> {
     prepared_tools_json
         .iter()
@@ -2404,6 +2428,19 @@ impl Session {
         user_instructions: Option<String>,
     ) -> CodexResult<()> {
         let compact_window_start = items.len();
+        let _cache_write = self.cache_usage_write.lock().await;
+        let cache_reset = match &context_fact {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+                let state = self.cache_usage
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let epoch_id = event.item.id();
+                (state.snapshot().epoch_id != epoch_id).then(|| {
+                    crate::cache_usage::CacheUsageState::reset_candidate(epoch_id, &event.turn_id)
+                })
+            }
+            _ => None,
+        };
         let mut checkpoint_items = vec![RolloutItem::Compacted(compacted_item)];
         checkpoint_items.extend(
             post_compact_response_items
@@ -2414,6 +2451,13 @@ impl Session {
             checkpoint_items.push(RolloutItem::TurnContext(turn_context_item));
         }
         checkpoint_items.push(context_fact);
+        if let Some(reset) = cache_reset.as_ref() {
+            checkpoint_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: Some(reset.checkpoint()),
+            })));
+        }
         if let Some(live_thread) = self.live_thread() {
             live_thread
                 .append_items(&checkpoint_items)
@@ -2424,6 +2468,16 @@ impl Session {
             live_thread.flush().await.map_err(|err| {
                 CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
+        }
+        if let Some(mut reset) = cache_reset {
+            if self.live_thread().is_some() {
+                reset.installed_reset();
+            } else {
+                reset.mark_unknown();
+            }
+            *self.cache_usage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = reset;
         }
         self.append_compact_checkpoint_display_items(&checkpoint_items)
             .await;
@@ -2443,6 +2497,22 @@ impl Session {
         );
         drop(state);
         self.services.model_client_api.advance_window_generation();
+        if let Some(RolloutItem::EventMsg(EventMsg::TokenCount(event))) = checkpoint_items.last() {
+            let turn_id = event.cache_usage.as_ref().and_then(|checkpoint| checkpoint.turn_id.clone());
+            if let Some(turn_id) = turn_id {
+                let mut event = event.clone();
+                if let Some(checkpoint) = event.cache_usage.as_mut() {
+                    checkpoint.snapshot = self.cache_usage
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .snapshot();
+                }
+                self.deliver_event_raw(Event {
+                    id: turn_id,
+                    msg: EventMsg::TokenCount(event),
+                }).await;
+            }
+        }
         Ok(())
     }
 
@@ -3480,7 +3550,7 @@ impl Session {
     }
 
     async fn append_compact_checkpoint_display_items(&self, items: &[RolloutItem]) {
-        let boundary_id = items.last().and_then(|item| match item {
+        let boundary_id = items.iter().rev().find_map(|item| match item {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => Some(event.item.id()),
             _ => None,
         });
@@ -3600,6 +3670,7 @@ impl Session {
             .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
             .await;
         thread_service_api::LiveThreadDisplaySnapshot {
+            cache_usage: usage.cache_usage,
             items,
             token_usage: usage.token_usage,
             context_usage: usage.context_usage,
@@ -4078,21 +4149,7 @@ impl Session {
                             .to_string(),
                     ));
                 };
-                loop {
-                    tokio::select! {
-                        _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
-                        result = live_thread.flush() => match result {
-                            Ok(()) => break,
-                            Err(err) => {
-                                warn!(
-                                    item_id,
-                                    "failed to prove matching prepared-context fact durable; retrying flush: {err}"
-                                );
-                                tokio::time::sleep(Duration::from_millis(100)).await;
-                            }
-                        }
-                    }
-                }
+                retry_dispatch_durability(cancellation_token, || live_thread.flush()).await?;
                 if let Some(reference_context_item) = reference_context_item.clone() {
                     let mut state = self.state.lock().await;
                     state.set_reference_context_item(Some(reference_context_item));
@@ -4189,21 +4246,7 @@ impl Session {
                     "failed to append prepared-context tool audit before dispatch: {err}"
                 ))
             })?;
-        loop {
-            tokio::select! {
-                _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
-                result = live_thread.flush() => match result {
-                    Ok(()) => break,
-                    Err(err) => {
-                        warn!(
-                            item_id,
-                            "failed to flush prepared-context tool audit before dispatch; retrying without appending again: {err}"
-                        );
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                }
-            }
-        }
+        retry_dispatch_durability(cancellation_token, || live_thread.flush()).await?;
         self.install_canonical_prepared_display_fact(&item_id, &rollout_item)
             .await;
         if let Some(reference_context_item) = reference_context_item {
@@ -4463,8 +4506,11 @@ impl Session {
             let state = self.state.lock().await;
             state.token_info_and_rate_limits()
         };
-        let event = EventMsg::TokenCount(TokenCountEvent { info, rate_limits });
+        let event = EventMsg::TokenCount(TokenCountEvent { info, rate_limits, cache_usage: None });
         self.send_event(turn_context, event).await;
+        // Legacy token publication tolerates persistence failures. Cache facts
+        // require their own checked barrier before they may be published.
+        self.publish_cache_usage(&turn_context.sub_id).await;
         self.send_thread_context_usage_event(turn_context).await;
     }
 

@@ -1,0 +1,606 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+use model_service_api::ModelRequestUsage;
+use model_service_api::ModelUsageObservation;
+use model_service_api::ModelUsageObserver;
+use protocol::protocol::CacheUsageCheckpoint;
+use protocol::protocol::CacheUsageResult;
+use protocol::protocol::CacheUsageSnapshot;
+use protocol::protocol::CacheUsageUnavailableReason;
+use protocol::protocol::CacheUsageUnknownReason;
+use protocol::protocol::EventMsg;
+use protocol::protocol::RolloutItem;
+
+#[derive(Default)]
+struct Aggregate {
+    reported: u64,
+    ended: Option<u64>,
+    input: u128,
+    cached: u128,
+    unknown: Option<CacheUsageUnknownReason>,
+    invalid: bool,
+    overflow: bool,
+}
+
+impl Aggregate {
+    fn empty() -> Self {
+        Self { ended: Some(0), ..Self::default() }
+    }
+
+    fn merge(&mut self, usage: ModelRequestUsage) {
+        let reported = self.reported.checked_add(usage.reported_requests);
+        if reported.is_none() {
+            self.ended = None;
+            self.unknown = Some(CacheUsageUnknownReason::UnclosedScope);
+        }
+        self.ended = self.ended.zip(usage.ended_requests).and_then(|(a, b)| a.checked_add(b));
+        if self.ended.is_none() {
+            self.unknown.get_or_insert(CacheUsageUnknownReason::UnprovenTransport);
+        }
+        if usage.missing_usage {
+            self.unknown.get_or_insert(CacheUsageUnknownReason::MissingUsage);
+        }
+        match (
+            reported,
+            self.input.checked_add(usage.input_tokens),
+            self.cached.checked_add(usage.cached_input_tokens),
+        ) {
+            (Some(reported), Some(input), Some(cached)) => {
+                self.reported = reported;
+                self.input = input;
+                self.cached = cached;
+            }
+            (Some(reported), _, _) => {
+                self.reported = reported;
+                self.overflow = true;
+            }
+            _ => {}
+        }
+        self.invalid |= usage.invalid_counts;
+        self.overflow |= usage.overflow;
+    }
+
+    fn snapshot(&self, epoch_id: &str) -> CacheUsageSnapshot {
+        let result = if let Some(reason) = self.unknown.as_ref() {
+            CacheUsageResult::Unknown { reason: reason.clone() }
+        } else if self.overflow {
+            CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow }
+        } else if self.invalid {
+            CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::InvalidCounts }
+        } else if self.ended == Some(0) {
+            CacheUsageResult::Empty
+        } else if self.input == 0 {
+            CacheUsageResult::NotApplicable
+        } else {
+            CacheUsageResult::Known {
+                input_tokens: self.input.to_string(),
+                cached_input_tokens: self.cached.to_string(),
+            }
+        };
+        CacheUsageSnapshot {
+            epoch_id: epoch_id.to_string(),
+            reported_requests: self.reported.to_string(),
+            ended_requests: self.ended.map(|value| value.to_string()),
+            result,
+        }
+    }
+}
+
+pub(crate) struct CacheTurnScope {
+    pub(crate) epoch_id: String,
+    pub(crate) turn_id: String,
+    sealed: AtomicBool,
+    active: AtomicUsize,
+    pub(crate) pending_durable: AtomicBool,
+}
+
+pub(crate) struct CacheUsageState {
+    epoch_id: String,
+    aggregate: Aggregate,
+    scope: Option<Arc<CacheTurnScope>>,
+}
+
+impl CacheUsageState {
+    pub(crate) fn new(epoch_id: String) -> Self {
+        Self { epoch_id, aggregate: Aggregate::empty(), scope: None }
+    }
+
+    pub(crate) fn from_rollout(epoch_id: String, items: &[RolloutItem]) -> Self {
+        let snapshot = cache_usage_from_rollout(&epoch_id, items);
+        let mut state = Self::new(snapshot.epoch_id.clone());
+        state.restore_snapshot(snapshot);
+        state
+    }
+
+    fn restore_snapshot(&mut self, snapshot: CacheUsageSnapshot) {
+        let mut aggregate = Aggregate::empty();
+        let parsed = snapshot.reported_requests.parse::<u64>().ok().zip(
+            snapshot.ended_requests.as_ref().map(|value| value.parse::<u64>().ok()).unwrap_or(Some(0)),
+        );
+        if let Some((reported, ended)) = parsed {
+            aggregate.reported = reported;
+            aggregate.ended = snapshot.ended_requests.as_ref().map(|_| ended);
+        } else {
+            aggregate.ended = None;
+            aggregate.unknown = Some(CacheUsageUnknownReason::UnclosedScope);
+        }
+        match snapshot.result {
+            CacheUsageResult::Empty if aggregate.reported == 0 && aggregate.ended == Some(0) => {}
+            CacheUsageResult::Known { input_tokens, cached_input_tokens }
+                if aggregate.ended == Some(aggregate.reported) && aggregate.reported > 0 => {
+                match input_tokens.parse::<u128>().ok().zip(cached_input_tokens.parse::<u128>().ok()) {
+                    Some((input, cached)) if input > 0 && cached <= input => {
+                        aggregate.input = input;
+                        aggregate.cached = cached;
+                    }
+                    _ => aggregate.unknown = Some(CacheUsageUnknownReason::UnclosedScope),
+                }
+            }
+            CacheUsageResult::NotApplicable
+                if aggregate.ended == Some(aggregate.reported) && aggregate.reported > 0 => {}
+            CacheUsageResult::Unknown { reason } => aggregate.unknown = Some(reason),
+            CacheUsageResult::Unavailable { reason } => match reason {
+                CacheUsageUnavailableReason::InvalidCounts => aggregate.invalid = true,
+                CacheUsageUnavailableReason::Overflow => aggregate.overflow = true,
+            },
+            _ => aggregate.unknown = Some(CacheUsageUnknownReason::UnclosedScope),
+        }
+        if aggregate.ended.is_none() {
+            aggregate.unknown.get_or_insert(CacheUsageUnknownReason::UnprovenTransport);
+        }
+        self.epoch_id = snapshot.epoch_id;
+        self.aggregate = aggregate;
+    }
+
+    pub(crate) fn snapshot(&self) -> CacheUsageSnapshot {
+        self.aggregate.snapshot(&self.epoch_id)
+    }
+
+    pub(crate) fn mark_unknown(&mut self) {
+        self.aggregate.unknown = Some(CacheUsageUnknownReason::UnclosedScope);
+        self.aggregate.ended = None;
+    }
+
+    pub(crate) fn pending(&mut self, turn_id: &str) -> Arc<CacheTurnScope> {
+        if let Some(scope) = self.scope.as_ref()
+            && scope.epoch_id == self.epoch_id
+            && scope.turn_id == turn_id
+            && !scope.sealed.load(Ordering::SeqCst)
+        {
+            return Arc::clone(scope);
+        }
+        if self.scope.as_ref().is_some_and(|scope| scope.active.load(Ordering::SeqCst) != 0) {
+            self.mark_unknown();
+        }
+        let scope = Arc::new(CacheTurnScope {
+            epoch_id: self.epoch_id.clone(),
+            turn_id: turn_id.to_string(),
+            sealed: AtomicBool::new(false),
+            active: AtomicUsize::new(0),
+            pending_durable: AtomicBool::new(false),
+        });
+        self.scope = Some(Arc::clone(&scope));
+        scope
+    }
+
+    pub(crate) fn checkpoint(&self) -> CacheUsageCheckpoint {
+        CacheUsageCheckpoint {
+            snapshot: self.snapshot(),
+            turn_id: self.scope.as_ref().map(|scope| scope.turn_id.clone()),
+            settled: self.scope.as_ref().is_none_or(|scope| scope.sealed.load(Ordering::SeqCst)),
+        }
+    }
+
+    pub(crate) fn seal(&mut self, turn_id: &str) -> Option<CacheUsageCheckpoint> {
+        let scope = self.scope.as_ref()?;
+        if scope.turn_id != turn_id {
+            return None;
+        }
+        scope.sealed.store(true, Ordering::SeqCst);
+        if scope.active.load(Ordering::SeqCst) != 0 {
+            self.mark_unknown();
+        }
+        Some(self.checkpoint())
+    }
+
+    pub(crate) fn reset_candidate(epoch_id: String, turn_id: &str) -> Self {
+        let mut state = Self::new(epoch_id);
+        state.pending(turn_id);
+        state
+    }
+
+    pub(crate) fn installed_reset(&mut self) {
+        if let Some(scope) = self.scope.as_ref() {
+            scope.pending_durable.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+pub(crate) struct CacheUsageGuard {
+    owner: Arc<Mutex<CacheUsageState>>,
+    scope: Arc<CacheTurnScope>,
+    observation: Option<Box<dyn ModelUsageObservation>>,
+}
+
+impl CacheUsageGuard {
+    pub(crate) fn new(
+        owner: Arc<Mutex<CacheUsageState>>,
+        scope: Arc<CacheTurnScope>,
+        observation: Box<dyn ModelUsageObservation>,
+    ) -> Self {
+        // Caller holds the async admission ordering guard until this registration.
+        scope.active.fetch_add(1, Ordering::SeqCst);
+        Self { owner, scope, observation: Some(observation) }
+    }
+
+    pub(crate) fn observer(&self) -> Option<Arc<dyn ModelUsageObserver>> {
+        self.observation.as_ref().and_then(|observation| observation.observer())
+    }
+
+    pub(crate) fn finish(&mut self) -> bool {
+        let Some(observation) = self.observation.take() else {
+            return false;
+        };
+        let usage = observation.finish();
+        let mut owner = self.owner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.scope.active.fetch_sub(1, Ordering::SeqCst);
+        if !owner.scope.as_ref().is_some_and(|scope| Arc::ptr_eq(scope, &self.scope))
+            || self.scope.sealed.load(Ordering::SeqCst)
+        {
+            return false;
+        }
+        let before = owner.snapshot();
+        owner.aggregate.merge(usage);
+        owner.snapshot() != before
+    }
+}
+
+impl Drop for CacheUsageGuard {
+    fn drop(&mut self) {
+        self.finish();
+    }
+}
+
+/// Reconstruct cache facts from exactly this prefix. A later live source
+/// snapshot must never be substituted for a fork's earlier cut.
+pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> CacheUsageSnapshot {
+    if items.iter().all(|item| matches!(item, RolloutItem::SessionMeta(_))) {
+        return CacheUsageState::new(initial_epoch.to_string()).snapshot();
+    }
+    let mut state = CacheUsageState::new(initial_epoch.to_string());
+    let mut found = false;
+    let mut gap = false;
+    let mut compact_pending = false;
+    let mut pre_compact_gap = false;
+    let mut boundary_id: Option<String> = None;
+    let mut sticky_issue: Option<CacheUsageResult> = None;
+    let mut pending: Option<(String, String)> = None;
+    let mut active = HashSet::new();
+    let mut closed_turn: Option<String> = None;
+    for item in items {
+        match item {
+            RolloutItem::Compacted(_) => {
+                pre_compact_gap = gap;
+                compact_pending = true;
+                boundary_id = None;
+                gap = true;
+            }
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) if compact_pending => {
+                boundary_id = Some(event.item.id());
+            }
+            RolloutItem::EventMsg(EventMsg::TurnStarted(event)) => {
+                if !active.is_empty() && !active.contains(&event.turn_id) {
+                    gap = true;
+                }
+                active.insert(event.turn_id.clone());
+                closed_turn = None;
+            }
+            RolloutItem::EventMsg(EventMsg::TurnComplete(event)) => {
+                if closed_turn.as_deref() != Some(event.turn_id.as_str()) {
+                    gap = true;
+                }
+                active.remove(&event.turn_id);
+            }
+            RolloutItem::EventMsg(EventMsg::TurnAborted(event)) => {
+                if event.turn_id.as_deref() != closed_turn.as_deref() || event.turn_id.is_none() {
+                    gap = true;
+                }
+                if let Some(id) = event.turn_id.as_ref() {
+                    active.remove(id);
+                }
+            }
+            RolloutItem::EventMsg(EventMsg::TokenCount(event)) => {
+                let Some(checkpoint) = event.cache_usage.as_ref() else {
+                    continue;
+                };
+                let reset = compact_pending
+                    && boundary_id.as_deref() == Some(checkpoint.snapshot.epoch_id.as_str())
+                    && checkpoint.snapshot.epoch_id != state.epoch_id
+                    && checkpoint.snapshot.result == CacheUsageResult::Empty
+                    && checkpoint.snapshot.reported_requests == "0"
+                    && checkpoint.snapshot.ended_requests.as_deref() == Some("0");
+                if reset {
+                    gap = false;
+                    compact_pending = false;
+                    pending = None;
+                    sticky_issue = None;
+                } else if compact_pending
+                    && boundary_id.as_deref() == Some(state.epoch_id.as_str())
+                    && checkpoint.snapshot.epoch_id == state.epoch_id
+                {
+                    // Repeated delivery of the same committed boundary is not
+                    // another reset and cannot erase later epoch observations.
+                    compact_pending = false;
+                    gap = pre_compact_gap;
+                    continue;
+                } else if found && checkpoint.snapshot.epoch_id != state.epoch_id {
+                    gap = true;
+                    continue;
+                }
+                found = true;
+                let pair = checkpoint.turn_id.as_ref().map(|turn| (
+                    checkpoint.snapshot.epoch_id.clone(), turn.clone(),
+                ));
+                if checkpoint.settled {
+                    // A task that made no eligible model calls has no durable
+                    // pending record. Its close may only repeat the preceding
+                    // full snapshot; it cannot introduce any new usage.
+                    let zero_addition = pending.is_none()
+                        && checkpoint.snapshot == state.snapshot();
+                    if pair.is_some() && pair != pending && !zero_addition {
+                        gap = true;
+                    }
+                    pending = None;
+                    closed_turn = checkpoint.turn_id.clone();
+                } else {
+                    if pending.is_some() && pair != pending {
+                        gap = true;
+                    }
+                    pending = pair;
+                    closed_turn = None;
+                }
+                let mut snapshot = checkpoint.snapshot.clone();
+                match &snapshot.result {
+                    CacheUsageResult::Unknown { .. } => sticky_issue = Some(snapshot.result.clone()),
+                    CacheUsageResult::Unavailable { .. }
+                        if !matches!(sticky_issue, Some(CacheUsageResult::Unknown { .. })) => {
+                        sticky_issue = Some(snapshot.result.clone());
+                    }
+                    _ => {}
+                }
+                if let Some(issue) = sticky_issue.as_ref() {
+                    snapshot.result = issue.clone();
+                    if matches!(issue, CacheUsageResult::Unknown {
+                        reason: CacheUsageUnknownReason::Legacy
+                            | CacheUsageUnknownReason::UnprovenTransport
+                            | CacheUsageUnknownReason::UnclosedScope,
+                    }) {
+                        snapshot.ended_requests = None;
+                    }
+                }
+                state.restore_snapshot(snapshot);
+                if gap {
+                    state.mark_unknown();
+                }
+            }
+            _ => {}
+        }
+    }
+    if !found {
+        state.aggregate.unknown = Some(CacheUsageUnknownReason::Legacy);
+        state.aggregate.ended = None;
+    } else if gap || compact_pending || pending.is_some() || !active.is_empty() {
+        state.mark_unknown();
+    }
+    state.snapshot()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::protocol::TokenCountEvent;
+
+    struct CompletedUsage(ModelRequestUsage);
+
+    impl ModelUsageObservation for CompletedUsage {
+        fn observer(&self) -> Option<Arc<dyn ModelUsageObserver>> {
+            None
+        }
+
+        fn finish(self: Box<Self>) -> ModelRequestUsage {
+            self.0
+        }
+    }
+
+    fn complete_usage() -> Box<dyn ModelUsageObservation> {
+        Box::new(CompletedUsage(ModelRequestUsage {
+            reported_requests: 1,
+            ended_requests: Some(1),
+            input_tokens: 10,
+            cached_input_tokens: 5,
+            ..Default::default()
+        }))
+    }
+
+    fn record(checkpoint: CacheUsageCheckpoint) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+            info: None,
+            rate_limits: None,
+            cache_usage: Some(checkpoint),
+        }))
+    }
+
+    #[test]
+    fn zero_call_close_preserves_empty_without_pending() {
+        let mut state = CacheUsageState::new("epoch".into());
+        state.pending("turn");
+        let closed = state.seal("turn").unwrap();
+        assert_eq!(
+            cache_usage_from_rollout("epoch", &[record(closed.clone())]),
+            closed.snapshot,
+        );
+    }
+
+    #[test]
+    fn metadata_only_new_thread_closes_reloads_and_accepts_first_clean_usage() {
+        let metadata = RolloutItem::SessionMeta(protocol::protocol::SessionMetaLine {
+            meta: protocol::protocol::SessionMeta::default(),
+            git: None,
+        });
+        let mut items = vec![metadata];
+        let mut state = CacheUsageState::from_rollout("epoch".into(), &items);
+        assert_eq!(state.snapshot().result, CacheUsageResult::Empty);
+        state.pending("zero");
+        items.push(record(state.seal("zero").unwrap()));
+        let mut state = CacheUsageState::from_rollout("epoch".into(), &items);
+        assert_eq!(state.snapshot().result, CacheUsageResult::Empty);
+        state.pending("first");
+        items.push(record(state.checkpoint()));
+        state.aggregate.merge(ModelRequestUsage {
+            reported_requests: 1,
+            ended_requests: Some(1),
+            input_tokens: 100,
+            cached_input_tokens: 50,
+            ..Default::default()
+        });
+        items.push(record(state.seal("first").unwrap()));
+        assert_eq!(
+            cache_usage_from_rollout("epoch", &items).result,
+            CacheUsageResult::Known {
+                input_tokens: "100".into(),
+                cached_input_tokens: "50".into(),
+            },
+        );
+    }
+
+    #[test]
+    fn coverage_overflow_is_unknown_but_token_overflow_is_unavailable() {
+        let report = ModelRequestUsage {
+            reported_requests: 1,
+            ended_requests: Some(1),
+            input_tokens: 1,
+            cached_input_tokens: 0,
+            ..Default::default()
+        };
+        let mut coverage = Aggregate { reported: u64::MAX, ended: Some(u64::MAX), ..Default::default() };
+        coverage.merge(report.clone());
+        assert_eq!(coverage.snapshot("epoch").ended_requests, None);
+        assert!(matches!(coverage.snapshot("epoch").result, CacheUsageResult::Unknown { .. }));
+        let mut tokens = Aggregate { input: u128::MAX, ..Aggregate::empty() };
+        tokens.merge(report);
+        assert_eq!(tokens.snapshot("epoch").ended_requests.as_deref(), Some("1"));
+        assert_eq!(
+            tokens.snapshot("epoch").result,
+            CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow },
+        );
+    }
+
+    #[test]
+    fn abort_seals_active_scope_unknown_before_guard_drop() {
+        let owner = Arc::new(Mutex::new(CacheUsageState::new("epoch".into())));
+        let scope = owner.lock().unwrap().pending("turn");
+        let mut guard = CacheUsageGuard::new(Arc::clone(&owner), scope, complete_usage());
+        let sealed = owner.lock().unwrap().seal("turn").unwrap();
+        assert!(sealed.settled);
+        assert_eq!(sealed.snapshot.ended_requests, None);
+        assert!(!guard.finish());
+        assert_eq!(owner.lock().unwrap().snapshot(), sealed.snapshot);
+    }
+
+    #[test]
+    fn reset_rejects_old_scope_contribution_even_when_turn_id_matches() {
+        let owner = Arc::new(Mutex::new(CacheUsageState::new("old-epoch".into())));
+        let scope = owner.lock().unwrap().pending("turn");
+        let mut old = CacheUsageGuard::new(Arc::clone(&owner), scope, complete_usage());
+        *owner.lock().unwrap() = CacheUsageState::reset_candidate("new-epoch".into(), "turn");
+        assert!(!old.finish());
+        let snapshot = owner.lock().unwrap().snapshot();
+        assert_eq!(snapshot.epoch_id, "new-epoch");
+        assert_eq!(snapshot.result, CacheUsageResult::Empty);
+    }
+
+    #[test]
+    fn reopening_same_turn_does_not_accept_late_prior_scope() {
+        let owner = Arc::new(Mutex::new(CacheUsageState::new("epoch".into())));
+        let old_scope = owner.lock().unwrap().pending("turn");
+        let mut old = CacheUsageGuard::new(Arc::clone(&owner), old_scope, complete_usage());
+        owner.lock().unwrap().seal("turn");
+        let next = owner.lock().unwrap().pending("turn");
+        let before = owner.lock().unwrap().snapshot();
+        assert!(!old.finish());
+        assert_eq!(next.active.load(Ordering::SeqCst), 0);
+        assert_eq!(owner.lock().unwrap().snapshot(), before);
+    }
+
+    #[test]
+    fn zero_call_close_retains_known_unknown_and_unavailable() {
+        for result in [
+            CacheUsageResult::Known { input_tokens: "10".into(), cached_input_tokens: "0".into() },
+            CacheUsageResult::Unknown { reason: CacheUsageUnknownReason::MissingUsage },
+            CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::InvalidCounts },
+        ] {
+            let mut state = CacheUsageState::new("epoch".into());
+            let original = CacheUsageSnapshot {
+                epoch_id: "epoch".into(),
+                reported_requests: "1".into(),
+                ended_requests: Some("1".into()),
+                result,
+            };
+            state.restore_snapshot(original);
+            state.pending("turn");
+            let before = state.snapshot();
+            assert_eq!(state.seal("turn").unwrap().snapshot, before);
+        }
+    }
+
+    #[test]
+    fn new_usage_without_pending_is_not_a_closed_proof() {
+        let checkpoint = CacheUsageCheckpoint {
+            snapshot: CacheUsageSnapshot {
+                epoch_id: "epoch".into(),
+                reported_requests: "1".into(),
+                ended_requests: Some("1".into()),
+                result: CacheUsageResult::Known {
+                    input_tokens: "9007199254740993".into(),
+                    cached_input_tokens: "9007199254740992".into(),
+                },
+            },
+            turn_id: Some("turn".into()),
+            settled: true,
+        };
+        let snapshot = cache_usage_from_rollout("epoch", &[record(checkpoint)]);
+        assert_eq!(snapshot.ended_requests, None);
+        assert_eq!(
+            snapshot.result,
+            CacheUsageResult::Unknown { reason: CacheUsageUnknownReason::UnclosedScope },
+        );
+    }
+
+    #[test]
+    fn pending_prefix_is_unknown_and_settled_prefix_preserves_decimal_counts() {
+        let mut state = CacheUsageState::new("epoch".into());
+        state.pending("turn");
+        let pending = record(state.checkpoint());
+        state.aggregate.merge(ModelRequestUsage {
+            reported_requests: 1,
+            ended_requests: Some(1),
+            input_tokens: 9007199254740993,
+            cached_input_tokens: 9007199254740992,
+            ..ModelRequestUsage::default()
+        });
+        let closed = state.seal("turn").unwrap();
+        assert_eq!(
+            cache_usage_from_rollout("epoch", &[pending.clone()]).ended_requests,
+            None,
+        );
+        assert_eq!(
+            cache_usage_from_rollout("epoch", &[pending, record(closed.clone())]),
+            closed.snapshot,
+        );
+    }
+}

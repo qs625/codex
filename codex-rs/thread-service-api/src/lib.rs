@@ -173,6 +173,7 @@ pub struct LiveThreadSnapshot {
 
 #[derive(Clone, Debug, Default)]
 pub struct LiveThreadUsageSnapshot {
+    pub cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
     pub token_usage: Option<TokenUsageInfo>,
     pub context_usage: Option<ThreadContextUsage>,
 }
@@ -191,6 +192,7 @@ pub enum LiveThreadContextUsageMode {
 /// source and must not be merged into this snapshot by consumers.
 #[derive(Clone, Debug, Default)]
 pub struct LiveThreadDisplaySnapshot {
+    pub cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
     pub items: Vec<RolloutItem>,
     pub token_usage: Option<TokenUsageInfo>,
     pub context_usage: Option<ThreadContextUsage>,

@@ -419,6 +419,7 @@ impl ModelClient {
             request_route_telemetry,
             auth_env_telemetry,
             None,
+            None,
         ));
         let request_telemetry: Arc<dyn RequestTelemetry> = telemetry;
         request_telemetry

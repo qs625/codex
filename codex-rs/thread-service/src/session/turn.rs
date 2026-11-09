@@ -2823,6 +2823,24 @@ async fn record_durable_tool_output(
 async fn try_run_sampling_request(
     request: TrySamplingRequest<'_>,
 ) -> Result<SamplingRequestResult, SamplingAttemptError> {
+    let sess = Arc::clone(&request.sess);
+    let turn_id = request.turn_context.sub_id.clone();
+    let mut usage = sess.begin_cache_request(
+        &turn_id,
+        request.client_session.create_usage_observation(),
+        &request.cancellation_token,
+    ).await?;
+    let result = try_run_sampling_request_observed(request, usage.observer()).await;
+    if usage.finish() {
+        sess.publish_cache_usage(&turn_id).await;
+    }
+    result
+}
+
+async fn try_run_sampling_request_observed(
+    request: TrySamplingRequest<'_>,
+    usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
+) -> Result<SamplingRequestResult, SamplingAttemptError> {
     let TrySamplingRequest {
         tool_inputs,
         sess,
@@ -2864,6 +2882,7 @@ async fn try_run_sampling_request(
     );
     let started_response = client_session
         .stream_responses_started(TurnModelRequest {
+            usage_observer,
             request: model_request,
             model_info: turn_context.model_info.clone(),
             session_telemetry: turn_context.session_telemetry.clone(),

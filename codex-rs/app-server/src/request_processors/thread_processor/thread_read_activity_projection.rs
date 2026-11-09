@@ -24,6 +24,7 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
 ) {
+    apply_thread_cache_usage_from_rollout_items(thread, rollout_items);
     let projection_items = compact_display_projection_rollout_items(
         rollout_items,
         thread_id_for_display_projection(thread),
@@ -1316,11 +1317,86 @@ mod restore_persisted_injected_context_turns_tests {
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            cache_usage: None,
             stats: None,
             turns,
             active_subscription_items: None,
             active_command_items: None,
         }
+    }
+
+    #[test]
+    fn cold_fork_cache_uses_parent_compact_prefix_before_display_filtering() {
+        let parent = ThreadId::new();
+        let fork = ThreadId::new();
+        let empty = protocol::protocol::CacheUsageSnapshot {
+            epoch_id: "parent-boundary".into(),
+            reported_requests: "0".into(),
+            ended_requests: Some("0".into()),
+            result: protocol::protocol::CacheUsageResult::Empty,
+        };
+        let known = protocol::protocol::CacheUsageSnapshot {
+            epoch_id: "parent-boundary".into(),
+            reported_requests: "1".into(),
+            ended_requests: Some("1".into()),
+            result: protocol::protocol::CacheUsageResult::Known {
+                input_tokens: "100".into(),
+                cached_input_tokens: "50".into(),
+            },
+        };
+        let cache_record = |snapshot, settled| {
+            RolloutItem::EventMsg(EventMsg::TokenCount(protocol::protocol::TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
+                    snapshot,
+                    turn_id: Some("parent-turn".into()),
+                    settled,
+                }),
+            }))
+        };
+        let mut prefix = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "parent compact".into(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: parent,
+                turn_id: "parent-turn".into(),
+                item: protocol::items::TurnItem::InjectedContext(protocol::items::InjectedContextItem {
+                    id: "parent-boundary".into(),
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    injection_reason: Some("compaction".into()),
+                    title: "Compaction Boundary".into(),
+                    preview: String::new(),
+                    sections: Vec::new(),
+                }),
+                completed_at_ms: 1,
+            })),
+            cache_record(empty, false),
+        ];
+        let mut cut = thread_with_turns(Vec::new());
+        cut.id = fork.to_string();
+        restore_persisted_display_turns_from_rollout_items(&mut cut, &prefix);
+        assert!(matches!(
+            cut.cache_usage.unwrap().result,
+            protocol::protocol::CacheUsageResult::Unknown { .. },
+        ));
+        prefix.push(cache_record(known.clone(), true));
+        let mut cold = thread_with_turns(Vec::new());
+        cold.id = fork.to_string();
+        restore_persisted_display_turns_from_rollout_items(&mut cold, &prefix);
+        assert_eq!(cold.cache_usage, Some(known.clone()));
+        assert_eq!(
+            thread_service::cache_usage_from_rollout(&fork.to_string(), &prefix),
+            known,
+        );
+        // Re-delivery of the same compact boundary cannot reset later counts.
+        let repeated = prefix[..3].to_vec();
+        prefix.extend(repeated);
+        restore_persisted_display_turns_from_rollout_items(&mut cold, &prefix);
+        assert_eq!(cold.cache_usage, Some(known));
     }
 
     fn injected_context_item(id: &str, text: &str) -> ThreadItem {

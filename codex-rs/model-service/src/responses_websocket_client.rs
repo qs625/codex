@@ -90,6 +90,7 @@ enum WsCommand {
     Send {
         message: Message,
         tx_result: oneshot::Sender<Result<(), WsError>>,
+        usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     },
 }
 
@@ -107,10 +108,11 @@ impl WsStream {
                             break;
                         };
                         match command {
-                            WsCommand::Send { message, tx_result } => {
+                            WsCommand::Send { message, tx_result, usage_attempt } => {
                                 let result = inner.send(message).await;
                                 let should_break = result.is_err();
                                 let _ = tx_result.send(result);
+                                drop(usage_attempt);
                                 if should_break {
                                     break;
                                 }
@@ -158,20 +160,36 @@ impl WsStream {
         }
     }
 
-    async fn request(
+    async fn send_observed(
         &self,
-        make_command: impl FnOnce(oneshot::Sender<Result<(), WsError>>) -> WsCommand,
+        message: Message,
+        usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     ) -> Result<(), WsError> {
-        let (tx_result, rx_result) = oneshot::channel();
-        if self.tx_command.send(make_command(tx_result)).await.is_err() {
-            return Err(WsError::ConnectionClosed);
+        struct AdmissionGuard {
+            usage: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
+            admitted: bool,
         }
+        impl Drop for AdmissionGuard {
+            fn drop(&mut self) {
+                if !self.admitted
+                    && let Some(usage) = self.usage.as_ref()
+                {
+                    usage.no_send();
+                }
+            }
+        }
+        let mut admission = AdmissionGuard {
+            usage: usage_attempt.clone(),
+            admitted: false,
+        };
+        if let Some(usage) = usage_attempt.as_ref() {
+            usage.possible_send();
+        }
+        let (tx_result, rx_result) = oneshot::channel();
+        self.tx_command.send(WsCommand::Send { message, tx_result, usage_attempt })
+            .await.map_err(|_| WsError::ConnectionClosed)?;
+        admission.admitted = true;
         rx_result.await.unwrap_or(Err(WsError::ConnectionClosed))
-    }
-
-    async fn send(&self, message: Message) -> Result<(), WsError> {
-        self.request(|tx_result| WsCommand::Send { message, tx_result })
-            .await
     }
 
     async fn next(&mut self) -> Option<Result<Message, WsError>> {
@@ -268,6 +286,7 @@ impl ResponsesWebsocketConnection {
             None,
             /*connection_reused*/ true,
             None,
+            None,
         )
         .await;
         if result.is_err() {
@@ -294,6 +313,7 @@ impl ResponsesWebsocketConnection {
             FinalizedResponsesWsRequest::finalize(request),
             connection_reused,
             context,
+            None,
         )
         .await
     }
@@ -303,6 +323,7 @@ impl ResponsesWebsocketConnection {
         request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
+        usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     ) -> Result<ResponseStream, ApiError> {
         let (tx_event, rx_event, terminal_error) = response_event_channel();
         let stream = Arc::clone(&self.stream);
@@ -354,6 +375,7 @@ impl ResponsesWebsocketConnection {
             telemetry.as_ref(),
             connection_reused,
             Some(context),
+            usage_attempt.clone(),
         )
         .await
         {
@@ -366,6 +388,7 @@ impl ResponsesWebsocketConnection {
         let current_span = Span::current();
         tokio::spawn(
             async move {
+                let _usage_attempt = usage_attempt;
                 if let Some(model) = server_model {
                     let _ = tx_event.send(Ok(ResponseEvent::ServerModel(model))).await;
                 }
@@ -430,6 +453,7 @@ impl ResponsesWebsocketConnectionRuntime for ResponsesWebsocketConnection {
         request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
+        usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>> {
         Box::pin(async move {
             ResponsesWebsocketConnection::stream_finalized_request(
@@ -437,6 +461,7 @@ impl ResponsesWebsocketConnectionRuntime for ResponsesWebsocketConnection {
                 request,
                 connection_reused,
                 context,
+                usage_attempt,
             )
             .await
         })
@@ -900,6 +925,7 @@ async fn send_websocket_request(
     telemetry: Option<&Arc<dyn WebsocketTelemetry>>,
     connection_reused: bool,
     context: Option<ProviderAttemptContext>,
+    usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
 ) -> Result<(), ApiError> {
     let request_text = match serde_json::to_string(&request_body) {
         Ok(text) => text,
@@ -914,7 +940,7 @@ async fn send_websocket_request(
     let request_start = Instant::now();
     let result = tokio::time::timeout(
         idle_timeout,
-        ws_stream.send(Message::Text(request_text.into())),
+        ws_stream.send_observed(Message::Text(request_text.into()), usage_attempt),
     )
     .await
     .map_err(|_| ApiError::Stream("idle timeout sending websocket request".into()))

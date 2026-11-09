@@ -510,6 +510,18 @@ export type ThreadUsage = {
   contextUsage: ThreadContextUsage | null;
 };
 
+export type CacheUsageSnapshot = {
+  epochId: string;
+  reportedRequests: string;
+  endedRequests: string | null;
+  result:
+    | { status: "empty" }
+    | { status: "known"; inputTokens: string; cachedInputTokens: string }
+    | { status: "not_applicable" }
+    | { status: "unknown"; reason: "legacy" | "missing_usage" | "unproven_transport" | "unclosed_scope" }
+    | { status: "unavailable"; reason: "invalid_counts" | "overflow" };
+};
+
 type ThreadStats = {
   compactionCount: number;
 };
@@ -628,6 +640,7 @@ export type Thread = {
   threadUsage?: ThreadUsage | null;
   tokenUsage?: ThreadTokenUsage | null;
   contextUsage?: ThreadContextUsage | null;
+  cacheUsage?: CacheUsageSnapshot | null;
   stats?: ThreadStats | null;
   latestPlan?: ThreadPlanUpdate | null;
   turns: Turn[];
