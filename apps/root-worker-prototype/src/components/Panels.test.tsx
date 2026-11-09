@@ -468,6 +468,16 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.match(markup, /aria-label="Add"/);
   assert.match(markup, /aria-label="Start voice input"/);
   assert.match(markup, /aria-label="Send message"/);
+  const metadata = markup.slice(
+    markup.indexOf('class="composer-metadata-row"'),
+    markup.indexOf('class="composer-file-input"'),
+  );
+  assert.doesNotMatch(metadata, /run-config-trigger/);
+  assert.match(
+    markup,
+    /class="composer-actions"[\s\S]*aria-label="Start voice input"[\s\S]*class="run-config-trigger"[\s\S]*aria-label="Send message"/,
+  );
+  assert.doesNotMatch(markup, /class="run-config-trigger-title"/);
   assert.doesNotMatch(markup, /aria-label="Attach file"/);
   assert.doesNotMatch(markup, /aria-label="Insert code"/);
   assert.doesNotMatch(markup, /aria-label="Open thread details"/);
