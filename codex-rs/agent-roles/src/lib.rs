@@ -584,10 +584,7 @@ fn parse_markdown_agent_role_file_contents(
         ));
     }
     let role_name = markdown_agent_role_name(parsed.name.as_deref(), role_file_label)?;
-    let model_reasoning_effort = parsed
-        .model_reasoning_effort
-        .clone()
-        .or_else(|| parsed.effort.clone());
+    let model_reasoning_effort = parsed.model_reasoning_effort.or(parsed.effort);
     let config = markdown_agent_config_toml(
         body.trim(),
         parsed.model.as_deref(),
@@ -1681,6 +1678,124 @@ mod tests {
                 .and_then(|role| role.description.as_deref()),
             Some("External default.")
         );
+    }
+
+    #[test]
+    fn markdown_agent_effort_preserves_complete_output() {
+        for (fields, expected_effort, expected_config, expected_error) in [
+            (
+                "",
+                None,
+                Some("developer_instructions = 'Review carefully.'\nmodel = 'test-model'\n"),
+                None,
+            ),
+            (
+                "model_reasoning_effort: high\n",
+                Some("high"),
+                Some(
+                    "developer_instructions = 'Review carefully.'\nmodel = 'test-model'\nmodel_reasoning_effort = 'high'\n",
+                ),
+                None,
+            ),
+            (
+                "effort: low\n",
+                Some("low"),
+                Some(
+                    "developer_instructions = 'Review carefully.'\nmodel = 'test-model'\nmodel_reasoning_effort = 'low'\n",
+                ),
+                None,
+            ),
+            (
+                "model_reasoning_effort: \"\"\n",
+                Some(""),
+                Some(
+                    "developer_instructions = 'Review carefully.'\nmodel = 'test-model'\nmodel_reasoning_effort = ''\n",
+                ),
+                None,
+            ),
+            (
+                "effort: ''\n",
+                Some(""),
+                Some(
+                    "developer_instructions = 'Review carefully.'\nmodel = 'test-model'\nmodel_reasoning_effort = ''\n",
+                ),
+                None,
+            ),
+            (
+                "effort: ' 高 é '\n",
+                Some(" 高 é "),
+                Some(
+                    "developer_instructions = 'Review carefully.'\nmodel = 'test-model'\nmodel_reasoning_effort = ' 高 é '\n",
+                ),
+                None,
+            ),
+            (
+                "model_reasoning_effort: high\neffort: low\n",
+                None,
+                None,
+                Some((
+                    std::io::ErrorKind::InvalidInput,
+                    "agent role file at reviewer.md cannot define both `effort` and `model_reasoning_effort`",
+                )),
+            ),
+            (
+                "model_reasoning_effort: \"\"\neffort: ''\n",
+                None,
+                None,
+                Some((
+                    std::io::ErrorKind::InvalidInput,
+                    "agent role file at reviewer.md cannot define both `effort` and `model_reasoning_effort`",
+                )),
+            ),
+            (
+                "effort: high\ntools: ['']\nskills: ['']\n",
+                None,
+                None,
+                Some((
+                    std::io::ErrorKind::InvalidInput,
+                    "agent role file reviewer.md.tools cannot contain blank patterns",
+                )),
+            ),
+            (
+                "model_reasoning_effort: high\ntools: [exec_command]\nskills: ['']\n",
+                None,
+                None,
+                Some((
+                    std::io::ErrorKind::InvalidInput,
+                    "agent role file reviewer.md.skills cannot contain blank patterns",
+                )),
+            ),
+        ] {
+            let contents = format!(
+                "---\nname: reviewer\ndescription: Review code.\nmodel: test-model\n{fields}---\n\n  Review carefully.  \n"
+            );
+            let actual = parse_agent_role_file_contents(
+                &contents,
+                Path::new("reviewer.md"),
+                Path::new("."),
+                /*role_name_hint*/ None,
+            );
+            match (actual, expected_config, expected_error) {
+                (Ok(actual), Some(config), None) => {
+                    let expected = ResolvedAgentRoleFile {
+                        role_name: "reviewer".to_string(),
+                        description: Some("Review code.".to_string()),
+                        nickname_candidates: None,
+                        config: toml::from_str(config).expect("literal expected config"),
+                        tool_allowlist: AgentCapabilityAllowlist::All,
+                        skill_allowlist: AgentCapabilityAllowlist::All,
+                        model: Some("test-model".to_string()),
+                        model_reasoning_effort: expected_effort.map(str::to_string),
+                    };
+                    assert_eq!(actual, expected, "frontmatter: {fields}");
+                }
+                (Err(error), None, Some((kind, message))) => {
+                    assert_eq!(error.kind(), kind, "frontmatter: {fields}");
+                    assert_eq!(error.to_string(), message, "frontmatter: {fields}");
+                }
+                (actual, _, _) => panic!("unexpected result for {fields:?}: {actual:?}"),
+            }
+        }
     }
 
     #[test]
