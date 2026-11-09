@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round247-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: R245 fixed review/parser1/events15/debug PASS and Git merge
+  files: canonical installedArtifactUpdate.cjs producer; no product edits
+  base_commit: `5f45c356f`
+  status: full_capsule_build_in_progress
+  next_action: complete frontend/release producer, fresh six Done pre-restart
+    baseline, exact self full restart and installed manifest/process verification.
+  validation: `/tmp/morpheus-round247-*`; preserve complete state/rollout hashes,
+    bytes and counts. No owner work in flight; no clean/hydrate.
+  commit: none
+
 - id: `round245-hook-output-ownership`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
