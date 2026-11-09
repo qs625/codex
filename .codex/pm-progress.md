@@ -69,6 +69,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round251-computer-use-geometry`
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: diagnosis only
+  task_type: bugfix_discovery
+  depends_on: user live inventory/start failure, fixed independent review
+  files: electron/computerUseMacNative.swift target geometry binding/tests
+  base_commit: `8ca54b0ac`
+  status: diagnosis_in_progress
+  next_action: locate which geometry guard rejects fresh unchanged GPT window;
+    preserve exact target/process/geometry safety and permission boundaries.
+  validation: two live start failures, AXfalse/screen granted; no chat sent.
+    No product edits/build/tests until concrete diagnosis reviewed.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
