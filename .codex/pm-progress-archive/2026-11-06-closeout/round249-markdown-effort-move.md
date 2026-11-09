@@ -31,3 +31,6 @@ arbitrary observer equivalence or quantified performance. Unicode row is parser
 coverage, not runtime enum acceptance. Not whole roles/permission recovery E2E.
 Low-risk pending_capsule_delivery together with R248; actual R24744fe1dad/
 sourceaeb4bbf9a does not include either tranche.
+
+R250 closes both gaps: complete Capsulecb282177/source263dcf12c installed-effective;
+see round250-installed-delivery.md.

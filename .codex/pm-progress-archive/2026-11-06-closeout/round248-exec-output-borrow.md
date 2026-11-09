@@ -29,3 +29,6 @@ verified; no metadata-only repeat review.
 Ordinary shell records effective nested compiler/config/env and command-boundary
 disk snapshots, not live resource/PGID/RSS guard. No clean/hydrate/release.
 Low-risk pending_capsule_delivery; installed remains R24744fe1dad/sourceaeb4bbf9a.
+
+R250 closes this gap: complete Capsulecb282177/source263dcf12c installed-effective;
+see round250-installed-delivery.md.
