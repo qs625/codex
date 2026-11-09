@@ -240,6 +240,7 @@ mod handlers;
 pub(crate) mod history_test_support;
 mod multi_agents;
 mod pending_input;
+mod code_mode_output;
 mod review;
 mod rollout_reconstruction;
 #[allow(clippy::module_inception)]
@@ -498,11 +499,16 @@ impl Session {
         &self,
         request: ExecuteRequest,
         cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-    ) -> Result<RuntimeResponse, String> {
+        host: Arc<dyn codex_code_mode_api::CodeModeTurnHost>,
+    ) -> Result<RuntimeResponse, codex_code_mode_api::CodeModeExecutionError> {
         self.services
             .code_mode_service
-            .execute(request, cancellation)
+            .execute_background(request, cancellation, host)
             .await
+    }
+
+    pub(crate) async fn code_mode_cancel(&self, cell_id: &str) -> Result<bool, String> {
+        self.services.code_mode_service.cancel(cell_id).await
     }
 
     pub(crate) async fn code_mode_wait(&self, request: WaitRequest) -> Result<WaitOutcome, String> {

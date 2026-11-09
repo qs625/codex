@@ -171,6 +171,20 @@ fn project_event_msg_item_with_fallback_time(
             },
             completed_at_ms: event.completed_at_ms,
         }),
+        EventMsg::CodeModeCellNotificationCompleted(event) => {
+            Some(ProjectedEventItem::Completed {
+                turn_id: event.turn_id.clone(),
+                item: ThreadItem::CodeModeCellNotification {
+                    id: event.id.clone(),
+                    origin_turn_id: event.origin_turn_id.clone(),
+                    origin_call_id: event.origin_call_id.clone(),
+                    cell_id: event.cell_id.clone(),
+                    status: event.status,
+                    content: event.content.clone(),
+                },
+                completed_at_ms: event.completed_at_ms,
+            })
+        }
         EventMsg::CommandExecutionNotificationCompleted(event) => {
             Some(ProjectedEventItem::Completed {
                 turn_id: event.turn_id.clone(),

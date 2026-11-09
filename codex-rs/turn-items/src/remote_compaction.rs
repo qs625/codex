@@ -77,6 +77,7 @@ pub fn should_keep_remote_compacted_history_item(item: &ResponseItem) -> bool {
         | ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
         | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }

@@ -147,6 +147,18 @@ export type ThreadItem = ThreadItemTimestamps &
         durationMs: number | null;
       }
     | {
+        type: "codeModeCellNotification";
+        id: string;
+        originTurnId: string;
+        originCallId: string;
+        cellId: string;
+        status: "output" | "completed" | "failed" | "terminated";
+        content: Array<
+          | { type: "input_text" | "output_text"; text: string }
+          | { type: "input_image"; image_url: string; detail?: string | null }
+        >;
+      }
+    | {
         type: "commandExecutionNotification";
         id: string;
         commandItemId: string;
@@ -1026,6 +1038,7 @@ export type ConversationEntry = {
     status: "completed" | "failed" | "received";
     inspectItemId?: string | null;
   };
+  orderedContent?: InterAgentDisplayContentPart[];
   interAgent?: {
     kind: "followup" | "spawn" | "incoming" | "status" | "completion";
     direction: "outgoing" | "incoming" | "event";

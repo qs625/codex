@@ -808,6 +808,10 @@ fn runtime_error_from_tool_error(error: FunctionCallError) -> WorkflowRuntimeErr
             code: "runtime_error".to_string(),
             message,
         },
+        FunctionCallError::AmbiguousToolExecution(message) => WorkflowRuntimeError {
+            code: "ambiguous_tool_execution".to_string(),
+            message,
+        },
     }
 }
 

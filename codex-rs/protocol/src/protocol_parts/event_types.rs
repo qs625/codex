@@ -191,6 +191,7 @@ pub enum EventMsg {
     CommandWaitCompleted(CommandWaitDisplayEvent),
     CommandWriteStdinCompleted(CommandWriteStdinDisplayEvent),
     CommandExecutionNotificationCompleted(CommandExecutionNotificationDisplayEvent),
+    CodeModeCellNotificationCompleted(CodeModeCellNotificationDisplayEvent),
     BuiltinToolCallStarted(BuiltinToolCallDisplayEvent),
     BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent),
     ExternalToolCallStarted(ExternalToolCallDisplayEvent),

@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::Value as JsonValue;
@@ -30,7 +28,50 @@ use crate::runtime::RuntimeEvent;
 use crate::runtime::TurnMessage;
 use crate::runtime::WaitToPendingOutcome;
 use crate::runtime::WaitToPendingRequest;
-use crate::runtime::spawn_runtime;
+use crate::runtime::spawn_legacy_runtime_joinable;
+
+type LegacyTask = Arc<Mutex<Option<tokio::task::JoinHandle<Result<(), String>>>>>;
+
+#[derive(Default)]
+struct LegacyTasks {
+    closed: bool,
+    tasks: Vec<LegacyTask>,
+    error: Option<String>,
+}
+
+impl LegacyTasks {
+    fn reap(&mut self) {
+        use std::future::Future;
+        let mut error = None;
+        self.tasks.retain(|task| {
+            let Ok(mut task) = task.try_lock() else { return true };
+            let Some(join) = task.as_mut() else { return false };
+            if !join.is_finished() { return true }
+            // Consume the actual JoinHandle result, rather than treating
+            // is_finished as success. No live waiter can own this slot's lock.
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            match std::pin::Pin::new(join).poll(&mut context) {
+                std::task::Poll::Pending => true,
+                std::task::Poll::Ready(result) => {
+                    if let Err(failure) = result
+                        .map_err(|failure| crate::runtime::bound_error(format!("legacy exec task failed: {failure}")))
+                        .and_then(|result| result)
+                    {
+                        error = Some(failure);
+                    }
+                    *task = None;
+                    false
+                }
+            }
+        });
+        if error.is_some() { self.error = error; }
+    }
+
+    fn track(&mut self, task: tokio::task::JoinHandle<Result<(), String>>) {
+        self.reap();
+        self.tasks.push(Arc::new(Mutex::new(Some(task))));
+    }
+}
 
 #[derive(Clone)]
 struct SessionHandle {
@@ -39,11 +80,14 @@ struct SessionHandle {
 }
 
 struct Inner {
-    stored_values: Mutex<HashMap<String, JsonValue>>,
+    legacy_tasks: std::sync::Mutex<LegacyTasks>,
+    legacy_shutdown: tokio_util::sync::CancellationToken,
+    legacy_error: Mutex<Option<String>>,
+    background: Arc<Mutex<crate::background::BackgroundCells>>,
+    stored_values: Arc<Mutex<HashMap<String, JsonValue>>>,
     sessions: Mutex<HashMap<String, SessionHandle>>,
     turn_message_tx: async_channel::Sender<TurnMessage>,
     turn_message_rx: async_channel::Receiver<TurnMessage>,
-    next_cell_id: AtomicU64,
 }
 
 pub struct CodeModeService {
@@ -56,11 +100,14 @@ impl CodeModeService {
 
         Self {
             inner: Arc::new(Inner {
-                stored_values: Mutex::new(HashMap::new()),
+                legacy_tasks: std::sync::Mutex::new(LegacyTasks::default()),
+                legacy_shutdown: tokio_util::sync::CancellationToken::new(),
+                legacy_error: Mutex::new(None),
+                background: Arc::new(Mutex::new(crate::background::BackgroundCells::default())),
+                stored_values: Arc::new(Mutex::new(HashMap::new())),
                 sessions: Mutex::new(HashMap::new()),
                 turn_message_tx,
                 turn_message_rx,
-                next_cell_id: AtomicU64::new(1),
             }),
         }
     }
@@ -80,10 +127,7 @@ impl CodeModeService {
     /// nested calls should allocate the cell id up front and pass it back on the
     /// `ExecuteRequest`.
     pub fn allocate_cell_id(&self) -> String {
-        self.inner
-            .next_cell_id
-            .fetch_add(1, Ordering::Relaxed)
-            .to_string()
+        uuid::Uuid::new_v4().to_string()
     }
 
     pub async fn execute(&self, request: ExecuteRequest) -> Result<RuntimeResponse, String> {
@@ -143,14 +187,19 @@ impl CodeModeService {
         let (event_tx, event_rx) = mpsc::unbounded_channel();
         let (control_tx, control_rx) = mpsc::unbounded_channel();
         let cell_cancellation = tokio_util::sync::CancellationToken::new();
-        let (runtime_tx, runtime_control_tx, runtime_terminate_handle) = {
+        {
             let mut sessions = self.inner.sessions.lock().await;
+            let mut legacy = self.inner.legacy_tasks.lock()
+                .map_err(|_| "exec legacy task ownership lock poisoned".to_string())?;
+            if legacy.closed {
+                return Err("exec admission is closed".to_string());
+            }
             if sessions.contains_key(&cell_id) {
                 return Err(format!("exec cell {cell_id} already exists"));
             }
 
-            let (runtime_tx, runtime_control_tx, runtime_terminate_handle) =
-                spawn_runtime(request, event_tx, pending_mode)?;
+            let (runtime_tx, runtime_control_tx, runtime_terminate_handle, runtime_join) =
+                spawn_legacy_runtime_joinable(request, event_tx, pending_mode)?;
 
             // Keep the session registry locked through insertion so a
             // caller-owned cell id cannot race with another execute and replace
@@ -162,10 +211,17 @@ impl CodeModeService {
                     runtime_tx: runtime_tx.clone(),
                 },
             );
-            (runtime_tx, runtime_control_tx, runtime_terminate_handle)
-        };
-
-        tokio::spawn(run_session_control(
+            let shutdown = self.inner.legacy_shutdown.clone();
+            let cancellation = Box::pin(async move {
+                tokio::select! {
+                    _ = cancellation => {}
+                    _ = shutdown.cancelled() => {}
+                }
+            });
+            let panic_runtime = runtime_tx.clone();
+            let panic_control = runtime_control_tx.clone();
+            let panic_isolate = runtime_terminate_handle.clone();
+            let controller = tokio::spawn(run_session_control(
             Arc::clone(&self.inner),
             SessionControlContext {
                 cell_id: cell_id.clone(),
@@ -180,7 +236,21 @@ impl CodeModeService {
             control_rx,
             initial_response_tx,
             initial_yield_time_ms,
-        ));
+            ));
+            legacy.track(tokio::spawn(async move {
+                let controller_result = controller.await;
+                if controller_result.is_err() {
+                    let _ = panic_runtime.send(RuntimeCommand::Terminate);
+                    terminate_paused_runtime(&panic_control, pending_mode);
+                    panic_isolate.terminate_execution();
+                }
+                let runtime_result = tokio::task::spawn_blocking(move || runtime_join.join())
+                    .await.map_err(|error| format!("legacy exec runtime join failed: {error}"))?
+                    .map_err(|_| "legacy exec runtime panicked".to_string());
+                controller_result.map_err(|error| format!("legacy exec controller failed: {error}"))?;
+                runtime_result
+            }));
+        }
 
         Ok(())
     }
@@ -256,11 +326,16 @@ impl CodeModeService {
         let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
         let inner = Arc::clone(&self.inner);
         let turn_message_rx = self.inner.turn_message_rx.clone();
-
-        tokio::spawn(async move {
+        let shutdown = self.inner.legacy_shutdown.clone();
+        let mut tasks = self.inner.legacy_tasks.lock().expect("legacy exec task ownership");
+        if tasks.closed {
+            return V8CodeModeTurnWorker { shutdown_tx: None };
+        }
+        let worker = tokio::spawn(async move {
             loop {
                 let next_message = tokio::select! {
                     _ = &mut shutdown_rx => break,
+                    _ = shutdown.cancelled() => break,
                     message = turn_message_rx.recv() => message.ok(),
                 };
                 let Some(next_message) = next_message else {
@@ -280,19 +355,25 @@ impl CodeModeService {
                             warn!(
                                 "failed to deliver code mode notification for cell {cell_id}: {err}"
                             );
+                            *inner.legacy_error.lock().await = Some(err);
                         }
                     }
                     TurnMessage::ToolCall(invocation, cancellation) => {
                         let host = Arc::clone(&host);
                         let inner = Arc::clone(&inner);
-                        tokio::spawn(async move {
+                        let owner = Arc::clone(&inner);
+                        let mut tasks = owner.legacy_tasks.lock().expect("legacy exec task ownership");
+                        if tasks.closed {
+                            continue;
+                        }
+                        tasks.track(tokio::spawn(async move {
                             let cell_id = invocation.cell_id.clone();
                             let runtime_tool_call_id = invocation.runtime_tool_call_id.clone();
                             if !inner.sessions.lock().await.contains_key(&cell_id) {
-                                return;
+                                return Ok(());
                             }
                             if cancellation.is_cancelled() {
-                                return;
+                                return Ok(());
                             }
                             let response = host
                                 .invoke_tool(invocation, Box::pin(cancellation.cancelled_owned()))
@@ -304,7 +385,7 @@ impl CodeModeService {
                                 .get(&cell_id)
                                 .map(|handle| handle.runtime_tx.clone());
                             let Some(runtime_tx) = runtime_tx else {
-                                return;
+                                return Ok(());
                             };
                             let command = match response {
                                 Ok(result) => RuntimeCommand::ToolResponse {
@@ -317,11 +398,14 @@ impl CodeModeService {
                                 },
                             };
                             let _ = runtime_tx.send(command);
-                        });
+                            Ok(())
+                        }));
                     }
                 }
             }
+            Ok(())
         });
+        tasks.track(worker);
 
         V8CodeModeTurnWorker {
             shutdown_tx: Some(shutdown_tx),
@@ -336,6 +420,68 @@ impl Default for CodeModeService {
 }
 
 impl CodeModeRuntimeService for CodeModeService {
+    fn publish_ready_for_origin<'a>(
+        &'a self, turn_id: &'a str, call_id: &'a str,
+    ) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async move { self.inner.background.lock().await.publish_ready_for_origin(turn_id, call_id) })
+    }
+
+    fn cancel_origin<'a>(
+        &'a self, turn_id: &'a str, call_id: &'a str,
+    ) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async move { self.inner.background.lock().await.cancel_origin(turn_id, call_id).await })
+    }
+    fn execute_background(
+        &self, request: ExecuteRequest, cancellation: CodeModeBoxFuture<'static, ()>,
+        host: Arc<dyn CodeModeTurnHost>,
+    ) -> crate::CodeModeExecutionFuture<'_> {
+        Box::pin(async move {
+            crate::background::execute(&self.inner.background, &self.inner.stored_values, request, cancellation, host).await
+        })
+    }
+
+    fn publish_ready<'a>(&'a self, cell_id: &'a str) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async move { self.inner.background.lock().await.publish_ready(cell_id) })
+    }
+
+    fn cancel<'a>(&'a self, cell_id: &'a str) -> CodeModeBoxResultFuture<'a, bool> {
+        Box::pin(async move { Ok(self.inner.background.lock().await.cancel(cell_id)) })
+    }
+
+    fn shutdown(&self) -> CodeModeBoxResultFuture<'_, ()> {
+        Box::pin(async move {
+            let tasks = {
+                let mut tasks = self.inner.legacy_tasks.lock()
+                    .map_err(|_| "exec legacy task ownership lock poisoned".to_string())?;
+                tasks.closed = true;
+                self.inner.legacy_shutdown.cancel();
+                tasks.reap();
+                tasks.tasks.clone()
+            };
+            let background_result = self.inner.background.lock().await.shutdown().await;
+            for task in tasks {
+                let mut task = task.lock().await;
+                if let Some(join) = task.as_mut() {
+                    let result = join.await.map_err(|error| format!("legacy exec task failed: {error}"))
+                        .and_then(|result| result);
+                    *task = None;
+                    if let Err(error) = result { *self.inner.legacy_error.lock().await = Some(error); }
+                }
+            }
+            let reaped_error = {
+                let mut tasks = self.inner.legacy_tasks.lock()
+                    .map_err(|_| "exec legacy task ownership lock poisoned".to_string())?;
+                tasks.reap();
+                tasks.error.clone()
+            };
+            if let Some(error) = reaped_error { *self.inner.legacy_error.lock().await = Some(error); }
+            background_result?;
+            match self.inner.legacy_error.lock().await.as_ref() {
+                Some(error) => Err(error.clone()),
+                None => Ok(()),
+            }
+        })
+    }
     fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, JsonValue>> {
         Box::pin(async move { CodeModeService::stored_values(self).await })
     }
@@ -776,7 +922,6 @@ fn terminate_paused_runtime(
 mod tests {
     use std::collections::HashMap;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicU64;
     use std::time::Duration;
 
     use pretty_assertions::assert_eq;
@@ -806,6 +951,23 @@ mod tests {
     use crate::runtime::RuntimeEvent;
     use crate::runtime::spawn_runtime;
 
+    #[tokio::test]
+    async fn legacy_reap_consumes_success_and_failure_join_results() {
+        let mut tasks = super::LegacyTasks::default();
+        tasks.track(tokio::spawn(async { Ok(()) }));
+        tasks.track(tokio::spawn(async { Err("legacy failure".to_string()) }));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                tasks.reap();
+                if tasks.tasks.is_empty() { break; }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert_eq!(tasks.error.as_deref(), Some("legacy failure"));
+        tasks.reap();
+        assert_eq!(tasks.error.as_deref(), Some("legacy failure"));
+    }
+
     fn execute_request(source: &str) -> ExecuteRequest {
         ExecuteRequest {
             cell_id: "1".to_string(),
@@ -821,11 +983,14 @@ mod tests {
     fn test_inner() -> Arc<Inner> {
         let (turn_message_tx, turn_message_rx) = async_channel::unbounded();
         Arc::new(Inner {
-            stored_values: Mutex::new(HashMap::new()),
+            legacy_tasks: std::sync::Mutex::new(super::LegacyTasks::default()),
+            legacy_shutdown: tokio_util::sync::CancellationToken::new(),
+            legacy_error: Mutex::new(None),
+            background: Arc::new(Mutex::new(crate::background::BackgroundCells::default())),
+            stored_values: Arc::new(Mutex::new(HashMap::new())),
             sessions: Mutex::new(HashMap::new()),
             turn_message_tx,
             turn_message_rx,
-            next_cell_id: AtomicU64::new(1),
         })
     }
 
@@ -1612,6 +1777,9 @@ text(JSON.stringify(returnsUndefined));
                     FunctionCallOutputContentItem::InputImage {
                         image_url: "https://example.com/image.jpg".to_string(),
                         detail: Some(crate::DEFAULT_IMAGE_DETAIL),
+                    },
+                    FunctionCallOutputContentItem::InputText {
+                        text: "ping".to_string(),
                     },
                     FunctionCallOutputContentItem::InputText {
                         text: "[true,true,true]".to_string(),

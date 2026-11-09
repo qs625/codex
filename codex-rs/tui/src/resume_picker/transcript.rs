@@ -160,6 +160,19 @@ fn fallback_transcript_cell(item: &ThreadItem) -> Option<PlainHistoryCell> {
             }
             lines
         }
+        ThreadItem::CodeModeCellNotification { cell_id, status, content, .. } => {
+            let mut lines = vec![Line::from(format!("exec cell {cell_id}: {status:?}"))];
+            for part in content {
+                match part {
+                    protocol::models::ContentItem::InputText { text }
+                    | protocol::models::ContentItem::OutputText { text } => {
+                        lines.extend(text.lines().map(|line| Line::from(line.to_string())));
+                    }
+                    protocol::models::ContentItem::InputImage { .. } => lines.push(Line::from("[image]")),
+                }
+            }
+            lines
+        }
         ThreadItem::CommandExecutionNotification {
             kind,
             message,

@@ -1605,7 +1605,7 @@ impl UnifiedExecProcessManager {
         let sandbox_runtime = context.session.sandbox_runtime();
         let strict_auto_review = context
             .approval_session
-            .strict_auto_review_enabled_for_turn()
+            .strict_auto_review_enabled_for_turn(context.turn.as_ref())
             .await;
         let use_guardian = strict_auto_review || context.turn.routes_approval_to_guardian();
         let approval_policy = context.turn.approval_policy();

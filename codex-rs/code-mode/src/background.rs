@@ -1,0 +1,997 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_util::sync::CancellationToken;
+
+use crate::{CodeModeBoxFuture, CodeModeNestedToolCall, CodeModeTurnHost, ExecuteRequest,
+    FunctionCallOutputContentItem, RuntimeResponse, DEFAULT_EXEC_YIELD_TIME_MS};
+use crate::CodeModeExecutionError;
+use crate::runtime::{PendingRuntimeMode, RuntimeCommand, RuntimeEvent, spawn_runtime_joinable};
+use crate::runtime::bound_error;
+
+struct Cell {
+    host: Arc<dyn CodeModeTurnHost>,
+    ready: CancellationToken,
+    cancel: CancellationToken,
+    finished: Arc<AtomicBool>,
+    join: Option<JoinHandle<Result<(), String>>>,
+    _failed_delivery: Arc<Mutex<Vec<RuntimeResponse>>>,
+}
+
+#[derive(Default)]
+pub(crate) struct BackgroundCells {
+    closed: bool,
+    cells: HashMap<String, Cell>,
+    shutdown_error: Option<String>,
+}
+
+impl BackgroundCells {
+    fn origin_id(&self, turn_id: &str, call_id: &str) -> Result<Option<String>, String> {
+        let mut matches = self.cells.iter().filter(|(_, cell)| cell.host.matches_origin(turn_id, call_id));
+        let id = matches.next().map(|(id, _)| id.clone());
+        if matches.next().is_some() { return Err("ambiguous exec origin".to_string()) }
+        Ok(id)
+    }
+
+    pub(crate) fn publish_ready_for_origin(&self, turn_id: &str, call_id: &str) -> Result<(), String> {
+        if let Some(id) = self.origin_id(turn_id, call_id)? { self.publish_ready(&id)?; }
+        Ok(())
+    }
+
+    pub(crate) async fn cancel_origin(&mut self, turn_id: &str, call_id: &str) -> Result<(), String> {
+        let Some(id) = self.origin_id(turn_id, call_id)? else { return Ok(()) };
+        let cell = self.cells.get_mut(&id).expect("matched origin");
+        cell.cancel.cancel();
+        if let Some(join) = cell.join.as_mut() {
+            let result = join.await.map_err(|error| format!("exec controller join failed: {error}")).and_then(|result| result);
+            cell.join = None;
+            if let Err(error) = result { self.shutdown_error = Some(error); }
+        }
+        // A rejected/ambiguous initial commit cannot be turned into a successful
+        // shutdown merely because the JavaScript and effects have now settled.
+        let error = match &self.shutdown_error {
+            Some(error) => format!("{error}; exec initial output was not durably committed; script must not be retried"),
+            None => "exec initial output was not durably committed; script must not be retried".to_string(),
+        };
+        let error = bound_error(error);
+        self.shutdown_error = Some(error.clone());
+        Err(error)
+    }
+
+    pub(crate) async fn reap(&mut self) {
+        let ids = self.cells.iter().filter(|(_, cell)| cell.finished.load(Ordering::Acquire))
+            .map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        for id in ids {
+            let Some(cell) = self.cells.get_mut(&id) else { continue };
+            if let Some(join) = cell.join.as_mut() {
+                let result = join.await.map_err(|error| format!("exec controller join failed: {error}")).and_then(|result| result);
+                cell.join = None;
+                match result {
+                    Ok(()) => { self.cells.remove(&id); }
+                    Err(error) => self.shutdown_error = Some(error),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn publish_ready(&self, id: &str) -> Result<(), String> {
+        let cell = self.cells.get(id).ok_or_else(|| format!("exec cell {id} not found"))?;
+        cell.ready.cancel();
+        Ok(())
+    }
+
+    pub(crate) fn cancel(&self, id: &str) -> bool {
+        let Some(cell) = self.cells.get(id) else { return false };
+        if cell.finished.load(Ordering::Acquire) { return false }
+        cell.cancel.cancel();
+        true
+    }
+
+    pub(crate) async fn shutdown(&mut self) -> Result<(), String> {
+        self.closed = true;
+        for cell in self.cells.values() {
+            cell.cancel.cancel();
+        }
+        let mut completed = Vec::new();
+        for (id, cell) in &mut self.cells {
+            if let Some(join) = cell.join.as_mut() {
+                let result = join.await
+                    .map_err(|error| format!("exec controller join failed: {error}"))
+                    .and_then(|result| result);
+                cell.join = None;
+                match result {
+                    Err(error) => self.shutdown_error = Some(error),
+                    Ok(()) => completed.push(id.clone()),
+                }
+            }
+        }
+        for id in completed { self.cells.remove(&id); }
+        match &self.shutdown_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+}
+
+pub(crate) async fn execute(
+    registry: &Arc<Mutex<BackgroundCells>>,
+    values: &Arc<Mutex<HashMap<String, Value>>>,
+    request: ExecuteRequest,
+    cancellation: CodeModeBoxFuture<'static, ()>,
+    host: Arc<dyn CodeModeTurnHost>,
+) -> Result<RuntimeResponse, CodeModeExecutionError> {
+    let mut cells = registry.lock().await;
+    cells.reap().await;
+    if cells.closed { return Err(CodeModeExecutionError::Admission("exec admission is closed".to_string())) }
+    let id = request.cell_id.clone();
+    if cells.cells.contains_key(&id) { return Err(CodeModeExecutionError::Admission(format!("exec cell {id} already exists"))) }
+    let yield_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
+    if std::time::Instant::now().checked_add(Duration::from_millis(yield_ms)).is_none() {
+        return Err(CodeModeExecutionError::Admission("exec yield_time_ms is outside the runtime timer range".to_string()));
+    }
+    let (events, receiver) = mpsc::unbounded_channel();
+    let (runtime, _, isolate, runtime_join) =
+        spawn_runtime_joinable(request, events, PendingRuntimeMode::Continue)
+            .map_err(CodeModeExecutionError::Admission)?;
+    let (initial, response) = oneshot::channel();
+    let ready = CancellationToken::new();
+    let cancel = CancellationToken::new();
+    let finished = Arc::new(AtomicBool::new(false));
+    let values = Arc::clone(values);
+    let task_ready = ready.clone();
+    let task_cancel = cancel.clone();
+    let task_finished = Arc::clone(&finished);
+    let task_id = id.clone();
+    let failed_terminal = Arc::new(Mutex::new(Vec::new()));
+    let task_terminal = Arc::clone(&failed_terminal);
+    let cell_host = Arc::clone(&host);
+    let controller = tokio::spawn(async move {
+        control(task_id, receiver, runtime, isolate, runtime_join, initial,
+            yield_ms, task_ready, task_cancel, cancellation, host, values, task_terminal).await
+    });
+    let registry_ref = Arc::downgrade(registry);
+    let completed_id = id.clone();
+    let join = tokio::spawn(async move {
+        let result = controller.await.map_err(|error| bound_error(format!("exec controller failed: {error}")))
+            .and_then(|result| result);
+        task_finished.store(true, Ordering::Release);
+        if result.is_ok() {
+            if let Some(registry) = registry_ref.upgrade() {
+                // A concurrent shutdown/reap already owns and joins this monitor.
+                // Never wait for its registry lock while it waits for us.
+                if let Ok(mut cells) = registry.try_lock() {
+                    cells.cells.remove(&completed_id);
+                };
+            }
+        }
+        result
+    });
+    cells.cells.insert(id, Cell { host: cell_host, ready, cancel, finished, join: Some(join), _failed_delivery: failed_terminal });
+    drop(cells);
+    response.await.map_err(|_| CodeModeExecutionError::StartedAmbiguous("exec initial response failed".to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CodeModeBoxResultFuture, CodeModeRuntimeService, CodeModeService};
+    use crate::{CodeModeToolKind, ToolDefinition};
+
+    struct BlockingHost {
+        publications: mpsc::UnboundedSender<RuntimeResponse>,
+        calls: mpsc::UnboundedSender<()>,
+        cancelled: mpsc::UnboundedSender<()>,
+        publish_release: tokio::sync::Semaphore,
+        nested_release: tokio::sync::Semaphore,
+        panic_nested: bool,
+    }
+
+    struct ReleaseHostOnDrop(Arc<BlockingHost>);
+    impl Drop for ReleaseHostOnDrop {
+        fn drop(&mut self) {
+            self.0.publish_release.add_permits(512);
+            self.0.nested_release.add_permits(128);
+        }
+    }
+
+    impl CodeModeTurnHost for BlockingHost {
+        fn invoke_tool(&self, _: CodeModeNestedToolCall, cancellation: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, Value> {
+            Box::pin(async move {
+                let _ = self.calls.send(());
+                assert!(!self.panic_nested, "synthetic nested panic");
+                cancellation.await;
+                let _ = self.cancelled.send(());
+                self.nested_release.acquire().await.map_err(|error| error.to_string())?.forget();
+                Ok(Value::Null)
+            })
+        }
+        fn notify(&self, _: String, _: String, _: String) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async { Err("legacy notify".to_string()) })
+        }
+        fn publish(&self, response: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async move {
+                let _ = self.publications.send(response);
+                self.publish_release.acquire().await.map_err(|error| error.to_string())?.forget();
+                Ok(())
+            })
+        }
+    }
+
+    fn blocking_host() -> (Arc<BlockingHost>, mpsc::UnboundedReceiver<RuntimeResponse>, mpsc::UnboundedReceiver<()>, mpsc::UnboundedReceiver<()>) {
+        let (publications, updates) = mpsc::unbounded_channel();
+        let (calls, invocations) = mpsc::unbounded_channel();
+        let (cancelled, cancellations) = mpsc::unbounded_channel();
+        (Arc::new(BlockingHost {
+            publications, calls, cancelled, publish_release: tokio::sync::Semaphore::new(0),
+            nested_release: tokio::sync::Semaphore::new(0), panic_nested: false,
+        }), updates, invocations, cancellations)
+    }
+
+    fn nested_request(source: &str) -> ExecuteRequest {
+        let mut request = request(source);
+        request.yield_time_ms = Some(20);
+        request.enabled_tools.push(ToolDefinition {
+            name: "echo".to_string(), tool_name: protocol::ToolName::plain("echo"),
+            description: String::new(), kind: CodeModeToolKind::Function,
+            input_schema: None, output_schema: None,
+        });
+        request
+    }
+
+    struct Host(mpsc::UnboundedSender<RuntimeResponse>, bool);
+    impl CodeModeTurnHost for Host {
+        fn invoke_tool(&self, _: CodeModeNestedToolCall, _: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, Value> {
+            Box::pin(async { Err("unexpected nested call".to_string()) })
+        }
+        fn notify(&self, _: String, _: String, _: String) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async { Err("legacy notify must not be used".to_string()) })
+        }
+        fn publish(&self, response: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async move {
+                self.0.send(response).map_err(|error| error.to_string())?;
+                if self.1 { Err("delivery failed".to_string()) } else { Ok(()) }
+            })
+        }
+    }
+
+    struct OriginHost(Host);
+    impl CodeModeTurnHost for OriginHost {
+        fn matches_origin(&self, turn_id: &str, call_id: &str) -> bool {
+            turn_id == "origin-turn" && call_id == "origin-call"
+        }
+        fn invoke_tool(&self, invocation: CodeModeNestedToolCall, cancellation: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, Value> {
+            self.0.invoke_tool(invocation, cancellation)
+        }
+        fn notify(&self, call_id: String, cell_id: String, text: String) -> CodeModeBoxResultFuture<'_, ()> {
+            self.0.notify(call_id, cell_id, text)
+        }
+        fn publish(&self, response: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+            self.0.publish(response)
+        }
+    }
+
+    struct LargeFailureHost;
+    impl CodeModeTurnHost for LargeFailureHost {
+        fn invoke_tool(&self, _: CodeModeNestedToolCall, _: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, Value> {
+            Box::pin(async { Err("unexpected invocation".to_string()) })
+        }
+        fn notify(&self, _: String, _: String, _: String) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async { Err("unexpected legacy notify".to_string()) })
+        }
+        fn publish(&self, _: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async { Err("🦀".repeat(20_000)) })
+        }
+    }
+
+    struct BudgetHost {
+        output: Host,
+        call_id: String,
+        _permit: tokio::sync::OwnedSemaphorePermit,
+    }
+    impl CodeModeTurnHost for BudgetHost {
+        fn matches_origin(&self, turn_id: &str, call_id: &str) -> bool {
+            turn_id == "budget-turn" && call_id == self.call_id
+        }
+        fn invoke_tool(&self, invocation: CodeModeNestedToolCall, cancellation: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, Value> {
+            self.output.invoke_tool(invocation, cancellation)
+        }
+        fn notify(&self, call_id: String, cell_id: String, text: String) -> CodeModeBoxResultFuture<'_, ()> {
+            self.output.notify(call_id, cell_id, text)
+        }
+        fn publish(&self, response: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+            self.output.publish(response)
+        }
+    }
+
+    fn request(source: &str) -> ExecuteRequest {
+        ExecuteRequest {
+            cell_id: uuid::Uuid::new_v4().to_string(), tool_call_id: "origin".to_string(),
+            enabled_tools: Vec::new(), source: source.to_string(), stored_values: HashMap::new(),
+            yield_time_ms: Some(60_000), max_output_tokens: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn terminal_waits_for_ready_and_commits_without_wait() {
+        let service = CodeModeService::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let request = request("text('before'); yield_control(); notify('after'); store('key', 42);");
+        let id = request.cell_id.clone();
+        let initial = service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
+        assert!(matches!(initial, RuntimeResponse::Yielded { .. }));
+        assert!(tokio::time::timeout(Duration::from_millis(50), rx.recv()).await.is_err());
+        service.publish_ready(&id).await.unwrap();
+        let mut collected = Vec::new();
+        loop {
+            let update = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+            match update {
+                RuntimeResponse::Yielded { content_items, .. } => collected.extend(content_items),
+                RuntimeResponse::Result { content_items, stored_values, .. } => {
+                    assert!(stored_values.is_empty(), "private store must not enter publication");
+                    collected.extend(content_items);
+                    break;
+                }
+                other => panic!("unexpected terminal: {other:?}"),
+            }
+        }
+        assert_eq!(collected, vec![FunctionCallOutputContentItem::InputText { text: "after".to_string() }]);
+        service.shutdown().await.unwrap();
+        assert_eq!(service.stored_values().await.get("key"), Some(&Value::from(42)));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn terminal_delivery_failure_blocks_repeated_shutdown() {
+        let service = CodeModeService::new();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let request = request("yield_control(); text('done');");
+        let id = request.cell_id.clone();
+        service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx, true))).await.unwrap();
+        service.publish_ready(&id).await.unwrap();
+        rx.recv().await.unwrap();
+        assert!(service.shutdown().await.is_err());
+        assert!(service.shutdown().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn lifetime_output_limit_includes_notify_and_reserves_one_marker() {
+        let service = CodeModeService::new();
+        let request = request("for (let i = 0; i < 10000; i++) notify('x');");
+        let response = service.execute(request).await.unwrap();
+        let RuntimeResponse::Result { content_items, .. } = response else { panic!("expected result") };
+        assert_eq!(content_items.len(), 128);
+        assert!(matches!(content_items.last(), Some(FunctionCallOutputContentItem::InputText { text }) if text.contains("truncated")));
+    }
+
+    #[tokio::test]
+    async fn dropped_initial_receiver_cancels_and_joins_before_shutdown_returns_error() {
+        let service = CodeModeService::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let execution = service.execute_background(
+            request("await new Promise(() => {});"),
+            Box::pin(std::future::pending()),
+            Arc::new(Host(tx, false)),
+        );
+        assert!(tokio::time::timeout(Duration::from_millis(100), execution).await.is_err());
+        let shutdown = tokio::time::timeout(Duration::from_secs(5), service.shutdown())
+            .await.expect("runtime and controller must actually join");
+        assert!(shutdown.is_err());
+    }
+
+    #[tokio::test]
+    async fn pending_publication_keeps_cancellation_live_and_shutdown_can_resume() {
+        let service = CodeModeService::new();
+        let (host, mut updates, mut calls, mut cancellations) = blocking_host();
+        let cancellation = CancellationToken::new();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let _release_on_drop = ReleaseHostOnDrop(host.clone());
+        let request = nested_request("tools.echo({}); yield_control(); await new Promise(r => setTimeout(r, 100)); text('later'); await new Promise(() => {});");
+        let id = request.cell_id.clone();
+        let body: Result<(), String> = async {
+            tokio::time::timeout(Duration::from_secs(5),
+                service.execute_background(request, Box::pin(cancellation.clone().cancelled_owned()), host.clone()),
+            ).await.map_err(|error| format!("initial response: {error}"))?.map_err(|error| error.to_string())?;
+            tokio::time::timeout(Duration::from_secs(5), service.publish_ready(&id))
+                .await.map_err(|error| error.to_string())??;
+            tokio::time::timeout(Duration::from_secs(5), calls.recv())
+                .await.map_err(|error| error.to_string())?.ok_or("no nested invocation")?;
+            let update = tokio::time::timeout(Duration::from_secs(5), updates.recv())
+                .await.map_err(|error| format!("post-initial publication: {error}"))?;
+            if !matches!(update, Some(RuntimeResponse::Yielded { .. })) {
+                return Err(format!("expected incremental publication, got {update:?}"));
+            }
+            if !tokio::time::timeout(Duration::from_secs(5), service.cancel(&id))
+                .await.map_err(|error| error.to_string())??
+            { return Err("targeted cancellation was not accepted".into()); }
+            tokio::time::timeout(Duration::from_secs(5), cancellations.recv())
+                .await.map_err(|error| error.to_string())?.ok_or("effect did not observe cancellation")?;
+            if tokio::time::timeout(Duration::from_millis(50), service.shutdown()).await.is_ok() {
+                return Err("shutdown completed before the effect/publication settled".into());
+            }
+            host.nested_release.add_permits(1);
+            host.publish_release.add_permits(1);
+            let update = tokio::time::timeout(Duration::from_secs(5), updates.recv())
+                .await.map_err(|error| error.to_string())?;
+            if !matches!(update, Some(RuntimeResponse::Terminated { .. })) {
+                return Err(format!("expected terminated publication, got {update:?}"));
+            }
+            host.publish_release.add_permits(1);
+            tokio::time::timeout(Duration::from_secs(5), service.shutdown())
+                .await.map_err(|error| error.to_string())??;
+            Ok(())
+        }.await;
+        // Do not panic while V8 or an effect still needs this test executor.
+        cancellation.cancel();
+        host.nested_release.add_permits(128);
+        host.publish_release.add_permits(512);
+        let cleanup = tokio::time::timeout(Duration::from_secs(5), service.shutdown()).await;
+        assert!(cleanup.is_ok(), "actual runtime/effect cleanup timed out");
+        assert!(body.is_ok(), "{body:?}");
+    }
+
+    #[tokio::test]
+    async fn result_with_unawaited_effect_still_yields_at_deadline_and_polls_external_cancel() {
+        let service = CodeModeService::new();
+        let (host, mut updates, mut calls, mut cancellations) = blocking_host();
+        let cancellation = CancellationToken::new();
+        let request = nested_request("tools.echo({}); text('returned');");
+        let id = request.cell_id.clone();
+        let response = tokio::time::timeout(Duration::from_secs(5), service.execute_background(
+            request, Box::pin(cancellation.clone().cancelled_owned()), host.clone(),
+        )).await.unwrap().unwrap();
+        assert!(matches!(response, RuntimeResponse::Yielded { .. }));
+        calls.recv().await.unwrap();
+        service.publish_ready(&id).await.unwrap();
+        cancellation.cancel();
+        tokio::time::timeout(Duration::from_secs(5), cancellations.recv()).await.unwrap().unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(50), service.shutdown()).await.is_err());
+        host.nested_release.add_permits(1);
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), updates.recv()).await.unwrap(), Some(RuntimeResponse::Terminated { .. })));
+        host.publish_release.add_permits(1);
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn nested_flood_rejects_before_issuing_the_129th_effect() {
+        let service = CodeModeService::new();
+        let (host, mut updates, mut calls, mut cancellations) = blocking_host();
+        let request = nested_request("for (let i=0; i<129; i++) tools.echo({i});");
+        let id = request.cell_id.clone();
+        service.execute_background(request, Box::pin(std::future::pending()), host.clone()).await.unwrap();
+        service.publish_ready(&id).await.unwrap();
+        // Every admitted effect must remain owned until it actually settles.
+        for _ in 0..128 { tokio::time::timeout(Duration::from_secs(5), calls.recv()).await.unwrap().unwrap(); }
+        assert!(calls.try_recv().is_err());
+        service.cancel(&id).await.unwrap();
+        for _ in 0..128 { tokio::time::timeout(Duration::from_secs(5), cancellations.recv()).await.unwrap().unwrap(); }
+        host.nested_release.add_permits(128);
+        tokio::time::timeout(Duration::from_secs(5), updates.recv()).await.unwrap().unwrap();
+        host.publish_release.add_permits(1);
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn oversized_nested_input_is_rejected_and_fast_cell_retains_handoff_until_ready() {
+        let registry = Arc::new(Mutex::new(BackgroundCells::default()));
+        let values = Arc::new(Mutex::new(HashMap::new()));
+        let (host, _updates, mut calls, _cancellations) = blocking_host();
+        let mut request = nested_request("await tools.echo({value:'x'.repeat(65536)});");
+        request.yield_time_ms = Some(60_000);
+        let id = request.cell_id.clone();
+        let response = execute(&registry, &values, request,
+            Box::pin(std::future::pending()), host).await.unwrap();
+        assert!(matches!(response, RuntimeResponse::Result { error_text: Some(error), .. } if error.contains("65536")));
+        assert!(calls.try_recv().is_err());
+        assert!(registry.lock().await.cells.contains_key(&id));
+        registry.lock().await.publish_ready(&id).unwrap();
+        registry.lock().await.shutdown().await.unwrap();
+        assert!(registry.lock().await.cells.is_empty());
+    }
+
+    #[tokio::test]
+    async fn yield_flood_coalesces_without_losing_terminal() {
+        let service = CodeModeService::new();
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        let request = request("for (let i=0;i<100000;i++) yield_control(); text('done');");
+        let id = request.cell_id.clone();
+        service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
+        service.publish_ready(&id).await.unwrap();
+        loop {
+            if matches!(tokio::time::timeout(Duration::from_secs(5), updates.recv()).await.unwrap(), Some(RuntimeResponse::Result { .. })) { break; }
+        }
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn text_image_notify_share_lifetime_byte_budget_without_splitting_image() {
+        let service = CodeModeService::new();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let response = service.execute_background(
+            request("text('🦀'.repeat(175000)); image('https://example.com/'+'x'.repeat(400000)); notify('not admitted');"),
+            Box::pin(std::future::pending()), Arc::new(Host(tx, false)),
+        ).await.unwrap();
+        let RuntimeResponse::Result { cell_id, content_items, .. } = response else { panic!("expected complete result") };
+        assert_eq!(content_items.len(), 2);
+        let total = content_items.iter().map(|item| match item {
+            FunctionCallOutputContentItem::InputText { text } => text.len(),
+            FunctionCallOutputContentItem::InputImage { image_url, .. } => image_url.len(),
+        }).sum::<usize>();
+        assert!(total <= 1_048_576);
+        assert!(matches!(&content_items[1], FunctionCallOutputContentItem::InputText { text } if text.contains("truncated")));
+        service.publish_ready(&cell_id).await.unwrap();
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn nested_panic_is_joined_and_failure_survives_shutdown() {
+        let service = CodeModeService::new();
+        let (mut host, mut updates, mut calls, _cancellations) = blocking_host();
+        Arc::get_mut(&mut host).unwrap().panic_nested = true;
+        host.publish_release.add_permits(10);
+        let request = nested_request("yield_control(); await tools.echo({});");
+        let id = request.cell_id.clone();
+        service.execute_background(request, Box::pin(std::future::pending()), host).await.unwrap();
+        service.publish_ready(&id).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), calls.recv()).await.unwrap().unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(5), service.shutdown()).await.unwrap().is_err());
+        assert!(service.shutdown().await.is_err());
+        // Failure is retained for diagnosis, never replaced by fake success.
+        while let Ok(update) = updates.try_recv() {
+            assert!(!matches!(update, RuntimeResponse::Result { error_text: None, .. }));
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_shutdown_joins_issued_effect_and_survives_timeout() {
+        let service = CodeModeService::new();
+        let (host, _updates, mut calls, mut cancellations) = blocking_host();
+        let _worker = service.start_turn_worker(host.clone());
+        assert!(matches!(service.execute(nested_request("await tools.echo({});")).await.unwrap(), RuntimeResponse::Yielded { .. }));
+        tokio::time::timeout(Duration::from_secs(5), calls.recv()).await.unwrap().unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(50), service.shutdown()).await.is_err());
+        tokio::time::timeout(Duration::from_secs(5), cancellations.recv()).await.unwrap().unwrap();
+        host.nested_release.add_permits(1);
+        tokio::time::timeout(Duration::from_secs(5), service.shutdown()).await.unwrap().unwrap();
+        assert!(service.execute(request("text('late');")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn cancellation_before_durable_ready_retains_terminal_and_blocks_shutdown() {
+        let registry = Arc::new(Mutex::new(BackgroundCells::default()));
+        let values = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        let request = request("yield_control(); await new Promise(() => {});");
+        let id = request.cell_id.clone();
+        execute(&registry, &values, request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
+        assert!(registry.lock().await.cancel(&id));
+        assert!(tokio::time::timeout(Duration::from_secs(5), async {
+            registry.lock().await.shutdown().await
+        }).await.unwrap().is_err());
+        assert!(updates.try_recv().is_err());
+        let registry = registry.lock().await;
+        let retained = registry.cells[&id]._failed_delivery.lock().await;
+        assert!(matches!(retained.last(), Some(RuntimeResponse::Terminated { .. })));
+    }
+
+    #[tokio::test]
+    async fn runtime_join_panic_is_observed_after_actual_v8_thread_settles() {
+        let (events, receiver) = mpsc::unbounded_channel();
+        let (runtime, _, isolate, actual_join) = spawn_runtime_joinable(
+            request("text('done');"), events, PendingRuntimeMode::Continue,
+        ).unwrap();
+        let panicking_join = std::thread::spawn(move || {
+            actual_join.join().unwrap();
+            panic!("synthetic runtime join panic");
+        });
+        let (initial, response) = oneshot::channel();
+        let (tx, _updates) = mpsc::unbounded_channel();
+        let task = tokio::spawn(control(
+            "panic-cell".to_string(), receiver, runtime, isolate, panicking_join, initial, 60_000,
+            CancellationToken::new(), CancellationToken::new(), Box::pin(std::future::pending()),
+            Arc::new(Host(tx, false)), Arc::new(Mutex::new(HashMap::new())),
+            Arc::new(Mutex::new(Vec::new())),
+        ));
+        let initial = response.await.unwrap();
+        assert!(matches!(initial, Err(CodeModeExecutionError::StartedAmbiguous(_))));
+        assert!(tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().is_err());
+    }
+
+    #[tokio::test]
+    async fn origin_ready_uses_same_registry_and_never_matches_another_turn_or_call() {
+        let service = CodeModeService::new();
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        service.execute_background(
+            request("yield_control(); text('completed');"),
+            Box::pin(std::future::pending()), Arc::new(OriginHost(Host(tx, false))),
+        ).await.unwrap();
+        service.publish_ready_for_origin("other-turn", "origin-call").await.unwrap();
+        service.publish_ready_for_origin("origin-turn", "other-call").await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(50), updates.recv()).await.is_err());
+        service.publish_ready_for_origin("origin-turn", "origin-call").await.unwrap();
+        loop {
+            if matches!(tokio::time::timeout(Duration::from_secs(5), updates.recv()).await.unwrap(), Some(RuntimeResponse::Result { .. })) { break; }
+        }
+        service.publish_ready_for_origin("origin-turn", "origin-call").await.unwrap();
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_initial_commit_cancels_exact_origin_and_keeps_shutdown_failed() {
+        let service = CodeModeService::new();
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        service.execute_background(
+            request("yield_control(); await new Promise(() => {});"),
+            Box::pin(std::future::pending()), Arc::new(OriginHost(Host(tx, false))),
+        ).await.unwrap();
+        service.cancel_origin("other-turn", "origin-call").await.unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(5), service.cancel_origin("origin-turn", "origin-call")).await.unwrap();
+        assert!(result.is_err());
+        assert!(service.shutdown().await.is_err());
+        assert!(service.shutdown().await.is_err());
+        assert!(updates.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn before_spawn_rejection_and_after_spawn_settle_failure_have_distinct_types() {
+        let service = CodeModeService::new();
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        let request = request("yield_control(); await new Promise(() => {});");
+        let id = request.cell_id.clone();
+        let duplicate = request.clone();
+        service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx.clone(), false))).await.unwrap();
+        assert!(matches!(service.execute_background(duplicate, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await,
+            Err(CodeModeExecutionError::Admission(_))));
+        service.publish_ready(&id).await.unwrap();
+        service.cancel(&id).await.unwrap();
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), updates.recv()).await.unwrap(), Some(RuntimeResponse::Terminated { .. })));
+        service.shutdown().await.unwrap();
+
+        let service = CodeModeService::new();
+        let (mut host, _updates, _calls, _cancellations) = blocking_host();
+        Arc::get_mut(&mut host).unwrap().panic_nested = true;
+        let mut request = nested_request("await tools.echo({});");
+        request.yield_time_ms = Some(60_000);
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), service.execute_background(
+            request, Box::pin(std::future::pending()), host,
+        )).await.unwrap(), Err(CodeModeExecutionError::StartedAmbiguous(_))));
+        assert!(service.shutdown().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn synchronous_initial_keeps_host_until_origin_ready_without_second_terminal() {
+        let registry = Arc::new(Mutex::new(BackgroundCells::default()));
+        let values = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        let host = Arc::new(OriginHost(Host(tx, false)));
+        let retained_host = Arc::downgrade(&host);
+        let response = execute(&registry, &values, request("store('large', 'x'.repeat(100000)); text('fast');"),
+            Box::pin(std::future::pending()), host).await.unwrap();
+        assert!(matches!(response, RuntimeResponse::Result { stored_values, .. } if stored_values.is_empty()));
+        assert_eq!(values.lock().await["large"].as_str().unwrap().len(), 100000);
+        assert!(retained_host.upgrade().is_some());
+        assert_eq!(registry.lock().await.cells.len(), 1);
+        assert!(updates.try_recv().is_err());
+        registry.lock().await.publish_ready_for_origin("origin-turn", "origin-call").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                registry.lock().await.reap().await;
+                if registry.lock().await.cells.is_empty() { break; }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert!(retained_host.upgrade().is_none());
+        assert!(updates.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn publication_failure_diagnostic_is_bounded_before_task_result_is_retained() {
+        let retained = Arc::new(Mutex::new(Vec::new()));
+        let task = publish(Arc::new(LargeFailureHost), RuntimeResponse::Terminated {
+            cell_id: "failed-publication".to_string(), content_items: Vec::new(),
+        }, Arc::clone(&retained)).await;
+        let error = task.await.unwrap().unwrap_err();
+        assert!(error.len() <= 4096);
+        assert!(error.ends_with("[exec error truncated]"));
+        assert_eq!(error.matches("[exec error truncated]").count(), 1);
+        assert_eq!(retained.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn eight_synchronous_initial_results_hold_all_host_permits_until_durable_ready() {
+        let registry = Arc::new(Mutex::new(BackgroundCells::default()));
+        let values = Arc::new(Mutex::new(HashMap::new()));
+        let permits = Arc::new(tokio::sync::Semaphore::new(8));
+        let (tx, mut updates) = mpsc::unbounded_channel();
+        let mut initial_payloads = Vec::new();
+        for index in 0..8 {
+            let call_id = format!("call-{index}");
+            let host = Arc::new(BudgetHost {
+                output: Host(tx.clone(), false), call_id,
+                _permit: Arc::clone(&permits).try_acquire_owned().unwrap(),
+            });
+            initial_payloads.push(execute(&registry, &values, request("text('initial');"),
+                Box::pin(std::future::pending()), host).await.unwrap());
+        }
+        assert_eq!(permits.available_permits(), 0);
+        assert!(Arc::clone(&permits).try_acquire_owned().is_err());
+        assert_eq!(registry.lock().await.cells.len(), 8);
+        assert!(updates.try_recv().is_err());
+        // Merely moving/dropping an initial result is not a durable commit.
+        initial_payloads.clear();
+        assert_eq!(permits.available_permits(), 0);
+        registry.lock().await.publish_ready_for_origin("budget-turn", "call-0").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while permits.available_permits() != 1 {
+                registry.lock().await.reap().await;
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        for index in 1..8 {
+            registry.lock().await.publish_ready_for_origin("budget-turn", &format!("call-{index}")).unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while permits.available_permits() != 8 {
+                registry.lock().await.reap().await;
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert!(registry.lock().await.cells.is_empty());
+        assert!(updates.try_recv().is_err(), "synchronous initials must not publish a duplicate terminal");
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn control(
+    id: String,
+    mut events: mpsc::UnboundedReceiver<RuntimeEvent>,
+    runtime: std::sync::mpsc::Sender<RuntimeCommand>,
+    isolate: v8::IsolateHandle,
+    runtime_join: std::thread::JoinHandle<()>,
+    initial: oneshot::Sender<Result<RuntimeResponse, CodeModeExecutionError>>,
+    yield_ms: u64,
+    ready: CancellationToken,
+    cancel: CancellationToken,
+    mut cancellation: CodeModeBoxFuture<'static, ()>,
+    host: Arc<dyn CodeModeTurnHost>,
+    values: Arc<Mutex<HashMap<String, Value>>>,
+    failed_delivery: Arc<Mutex<Vec<RuntimeResponse>>>,
+) -> Result<(), String> {
+    let mut initial = Some(initial);
+    let mut content = Vec::new();
+    let mut nested = JoinSet::new();
+    let mut terminal = None;
+    let mut runtime_join = Some(tokio::task::spawn_blocking(move || runtime_join.join()));
+    let mut publication: Option<JoinHandle<Result<(), String>>> = None;
+    let mut terminal_publication = false;
+    let mut initial_terminal_sent = false;
+    let mut initial_audit_pending = false;
+    let mut cancelled = false;
+    let mut explicit_cancel_seen = false;
+    let effects_cancel = CancellationToken::new();
+    let mut failure = None;
+    let timer = tokio::time::sleep(Duration::from_millis(yield_ms));
+    tokio::pin!(timer);
+    let mut flush = tokio::time::interval(Duration::from_millis(50));
+    loop {
+        if initial_audit_pending && ready.is_cancelled() {
+            failed_delivery.lock().await.remove(0);
+            initial_audit_pending = false;
+        }
+        if initial_terminal_sent && (ready.is_cancelled() || cancel.is_cancelled()) {
+            if cancel.is_cancelled() && !ready.is_cancelled() {
+                failure = Some("exec initial output was cancelled without a durable checkpoint".into());
+            }
+            break;
+        }
+        tokio::select! {
+            _ = async {
+                if let Some(sender) = initial.as_mut() {
+                    sender.closed().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }, if !cancelled => {
+                failure = Some("exec initial receiver disappeared".to_string());
+                cancel.cancel();
+            }
+            _ = &mut cancellation, if !cancelled => {
+                // The initial checkpoint may already have a Session-owned
+                // writer. Stop effects, but let that writer resolve ready.
+                cancelled = true;
+                effects_cancel.cancel();
+                let _ = runtime.send(RuntimeCommand::Terminate);
+                isolate.terminate_execution();
+            }
+            _ = cancel.cancelled(), if !explicit_cancel_seen => {
+                explicit_cancel_seen = true;
+                cancelled = true;
+                effects_cancel.cancel();
+                let _ = runtime.send(RuntimeCommand::Terminate);
+                isolate.terminate_execution();
+            }
+            _ = &mut timer, if initial.is_some() => {
+                let response = RuntimeResponse::Yielded { cell_id: id.clone(), content_items: std::mem::take(&mut content) };
+                failed_delivery.lock().await.push(response.clone());
+                initial_audit_pending = true;
+                if initial.take().expect("initial response").send(Ok(response)).is_err() {
+                    failure = Some("exec initial receiver disappeared".to_string());
+                    cancel.cancel();
+                }
+            }
+            event = events.recv(), if terminal.is_none() && !terminal_publication && !initial_terminal_sent => {
+                match event {
+                    Some(RuntimeEvent::ContentItem(item)) => content.push(item),
+                    Some(RuntimeEvent::Notify { text, .. }) => content.push(FunctionCallOutputContentItem::InputText { text }),
+                    Some(RuntimeEvent::YieldRequested) => {
+                        if let Some(initial) = initial.take() {
+                            let response = RuntimeResponse::Yielded {
+                                cell_id: id.clone(), content_items: std::mem::take(&mut content),
+                            };
+                            failed_delivery.lock().await.push(response.clone());
+                            initial_audit_pending = true;
+                            if initial.send(Ok(response)).is_err() {
+                                failure = Some("exec initial receiver disappeared".to_string());
+                                cancel.cancel();
+                            }
+                        }
+                    }
+                    Some(RuntimeEvent::ToolCall { id: call, name, kind, input }) => {
+                        if cancelled || nested.len() >= 128 {
+                            let _ = runtime.send(RuntimeCommand::ToolError {
+                                id: call,
+                                error_text: "exec nested invocation was not admitted (cancelled or 128 tasks in flight)".to_string(),
+                            });
+                        } else {
+                            let host = Arc::clone(&host);
+                            let runtime = runtime.clone();
+                            let cancellation = effects_cancel.clone();
+                            let cell_id = id.clone();
+                            nested.spawn(async move {
+                                if cancellation.is_cancelled() {
+                                    let _ = runtime.send(RuntimeCommand::ToolError {
+                                        id: call, error_text: "exec nested invocation cancelled before dispatch".to_string(),
+                                    });
+                                    return;
+                                }
+                                let invocation = CodeModeNestedToolCall { cell_id, runtime_tool_call_id: call.clone(), tool_name: name, tool_kind: kind, input };
+                                let result = host.invoke_tool(invocation, Box::pin(cancellation.cancelled_owned())).await;
+                                let command = match result {
+                                    Ok(result) => RuntimeCommand::ToolResponse { id: call, result },
+                                    Err(error_text) => RuntimeCommand::ToolError { id: call, error_text },
+                                };
+                                let _ = runtime.send(command);
+                            });
+                        }
+                    }
+                    Some(RuntimeEvent::Result { stored_values, error_text }) => {
+                        let error_text = error_text.map(bound_error);
+                        if !cancelled {
+                            *values.lock().await = stored_values;
+                            terminal = Some(RuntimeResponse::Result {
+                                cell_id: id.clone(), content_items: Vec::new(),
+                                stored_values: HashMap::new(), error_text,
+                            });
+                        } else {
+                            terminal = Some(RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() });
+                        }
+                    }
+                    None => {
+                        terminal = Some(if cancelled {
+                            RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() }
+                        } else {
+                            RuntimeResponse::Result { cell_id: id.clone(), content_items: Vec::new(), stored_values: HashMap::new(), error_text: Some("exec runtime ended unexpectedly".to_string()) }
+                        });
+                    }
+                    _ => {}
+                }
+            }
+            _ = flush.tick(), if initial.is_none() && ready.is_cancelled() && !content.is_empty() && failure.is_none() && publication.is_none() && !terminal_publication => {
+                publication = Some(publish(
+                    Arc::clone(&host),
+                    RuntimeResponse::Yielded { cell_id: id.clone(), content_items: std::mem::take(&mut content) },
+                    Arc::clone(&failed_delivery),
+                ).await);
+            }
+            result = async { publication.as_mut().expect("publication").await }, if publication.is_some() => {
+                publication = None;
+                if let Err(error) = result.map_err(|error| format!("exec publication task failed: {error}")).and_then(|result| result) {
+                    failure = Some(bound_error(error));
+                    cancel.cancel();
+                }
+            }
+            result = async { runtime_join.as_mut().expect("runtime join").await }, if runtime_join.is_some() => {
+                runtime_join = None;
+                if let Err(error) = result
+                    .map_err(|error| format!("exec runtime join failed: {error}"))
+                    .and_then(|result| result.map_err(|_| "exec runtime panicked".to_string()))
+                {
+                    failure = Some(bound_error(error));
+                    cancel.cancel();
+                }
+            }
+            result = nested.join_next(), if !nested.is_empty() => {
+                if let Some(Err(error)) = result {
+                    failure = Some(bound_error(format!("exec nested task failed: {error}")));
+                    cancel.cancel();
+                }
+            }
+            _ = ready.cancelled(), if (terminal.is_some() || initial_terminal_sent) && !ready.is_cancelled() => {}
+        }
+        if initial_terminal_sent && (ready.is_cancelled() || cancel.is_cancelled()) {
+            if cancel.is_cancelled() && !ready.is_cancelled() {
+                failure = Some("exec initial output was cancelled without a durable checkpoint".into());
+            }
+            break;
+        }
+        if cancel.is_cancelled() && terminal.is_some() && initial.is_none() && !ready.is_cancelled() && failure.is_none() {
+            failure = Some("exec cancelled before initial output became durable".to_string());
+        }
+        if terminal_publication && publication.is_none() {
+            break;
+        }
+        if terminal.is_some() && runtime_join.is_none() && nested.is_empty() && publication.is_none()
+            && (initial.is_some() || ready.is_cancelled() || failure.is_some())
+        {
+            let mut response = terminal.take().expect("terminal response");
+            if cancelled {
+                response = RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() };
+            } else if let Some(error) = &failure {
+                response = RuntimeResponse::Result {
+                    cell_id: id.clone(), content_items: Vec::new(),
+                    stored_values: HashMap::new(), error_text: Some(bound_error(error.clone())),
+                };
+            }
+            match &mut response {
+                RuntimeResponse::Yielded { content_items, .. }
+                | RuntimeResponse::Result { content_items, .. }
+                | RuntimeResponse::Terminated { content_items, .. } => {
+                    *content_items = std::mem::take(&mut content);
+                }
+            }
+            if let Some(initial) = initial.take() {
+                if let Some(error) = &failure {
+                    failed_delivery.lock().await.push(response);
+                    let _ = initial.send(Err(CodeModeExecutionError::StartedAmbiguous(error.clone())));
+                    break;
+                }
+                failed_delivery.lock().await.push(response.clone());
+                initial_audit_pending = true;
+                if let Err(Ok(response)) = initial.send(Ok(response)) {
+                    drop(response); // the same bounded initial is retained above
+                    failure = Some("exec initial receiver disappeared".to_string());
+                    break;
+                }
+                // Even a synchronously completed cell owns its original host
+                // and budget permit until the initial result is durably handed off.
+                initial_terminal_sent = true;
+            } else if failure.is_some() {
+                failed_delivery.lock().await.push(response);
+                break;
+            } else {
+                terminal_publication = true;
+                publication = Some(publish(Arc::clone(&host), response, Arc::clone(&failed_delivery)).await);
+            }
+        }
+    }
+    match failure { Some(error) => Err(error), None => Ok(()) }
+}
+
+async fn publish(
+    host: Arc<dyn CodeModeTurnHost>,
+    response: RuntimeResponse,
+    failed_delivery: Arc<Mutex<Vec<RuntimeResponse>>>,
+) -> JoinHandle<Result<(), String>> {
+    failed_delivery.lock().await.push(response.clone());
+    tokio::spawn(async move {
+        // Keep an audit copy while the host may already be appending. Cancellation
+        // never drops or retries this submission; only its actual result settles it.
+        let result = host.publish(response).await.map_err(bound_error);
+        if result.is_ok() { failed_delivery.lock().await.pop(); }
+        result
+    })
+}

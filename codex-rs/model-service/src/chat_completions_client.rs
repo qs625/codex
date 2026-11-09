@@ -234,6 +234,9 @@ fn chat_request_from_responses(
 
 fn chat_message_from_response_item(item: ResponseItem) -> Option<ChatMessage> {
     match item {
+        item @ ResponseItem::CodeModeCellNotification { .. } => {
+            chat_message_from_response_item(protocol::models::code_mode_cell_notification_message(item))
+        }
         ResponseItem::Message { role, content, .. } => {
             let role = if role == "developer" { "system" } else { &role };
             Some(ChatMessage {
@@ -504,3 +507,31 @@ impl From<ChatUsage> for TokenUsage {
 #[cfg(test)]
 #[path = "chat_completions_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod cell_notification_tests {
+    use super::*;
+
+    #[test]
+    fn actual_chat_adapter_keeps_ordered_images_without_tool_result() {
+        let item = ResponseItem::CodeModeCellNotification {
+            id: Some("origin:call:cell:1".into()),
+            origin_turn_id: "origin".into(),
+            origin_call_id: "call".into(),
+            cell_id: "cell".into(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content: vec![
+                ContentItem::InputText { text: "before".into() },
+                ContentItem::InputImage { image_url: "data:image/png;base64,AA==".into(), detail: None },
+                ContentItem::InputText { text: "after".into() },
+            ],
+        };
+        let message = serde_json::to_value(chat_message_from_response_item(item).unwrap()).unwrap();
+        assert_eq!(message["role"], "user");
+        assert!(message.get("tool_call_id").is_none());
+        assert_eq!(message["content"][1]["text"], "before");
+        assert_eq!(message["content"][2]["type"], "image_url");
+        assert_eq!(message["content"][2]["image_url"]["url"], "data:image/png;base64,AA==");
+        assert_eq!(message["content"][3]["text"], "after");
+    }
+}

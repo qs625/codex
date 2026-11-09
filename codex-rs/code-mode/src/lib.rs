@@ -1,8 +1,12 @@
 mod runtime;
 mod service;
+mod background;
 
 pub use codex_code_mode_api::CODE_MODE_PRAGMA_PREFIX;
+pub use codex_code_mode_api::CANCEL_TOOL_NAME;
 pub use codex_code_mode_api::CodeModeBoxFuture;
+pub use codex_code_mode_api::CodeModeExecutionError;
+pub use codex_code_mode_api::CodeModeExecutionFuture;
 pub use codex_code_mode_api::CodeModeBoxResultFuture;
 pub use codex_code_mode_api::CodeModeNestedToolCall;
 pub use codex_code_mode_api::CodeModeRuntimeFactory;
@@ -22,12 +26,11 @@ pub use codex_code_mode_api::PUBLIC_TOOL_NAME;
 pub use codex_code_mode_api::RuntimeResponse;
 pub use codex_code_mode_api::ToolDefinition;
 pub use codex_code_mode_api::ToolNamespaceDescription;
-pub use codex_code_mode_api::WAIT_TOOL_NAME;
 pub use codex_code_mode_api::WaitOutcome;
 pub use codex_code_mode_api::WaitRequest;
 pub use codex_code_mode_api::augment_tool_definition;
 pub use codex_code_mode_api::build_exec_tool_description;
-pub use codex_code_mode_api::build_wait_tool_description;
+pub use codex_code_mode_api::build_cancel_tool_description;
 pub(crate) use codex_code_mode_api::enabled_tool_metadata;
 pub use codex_code_mode_api::is_code_mode_nested_tool;
 pub use codex_code_mode_api::normalize_code_mode_identifier;

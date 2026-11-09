@@ -105,6 +105,7 @@ use crate::ToolRuntimeNetworkApprovalTrigger;
 mod pending_input;
 
 pub use pending_input::PendingInputItem;
+pub use pending_input::CodeModePendingNotification;
 
 /// Preferred PTY size in character cells observed by the client for this live
 /// thread.
@@ -1849,7 +1850,16 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         &self,
         request: ExecuteRequest,
         cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-    ) -> SessionCapabilityFuture<'_, Result<RuntimeResponse, String>>;
+        host: Arc<dyn codex_code_mode_api::CodeModeTurnHost>,
+    ) -> SessionCapabilityFuture<
+        '_,
+        Result<RuntimeResponse, codex_code_mode_api::CodeModeExecutionError>,
+    >;
+
+    fn code_mode_cancel(
+        &self,
+        cell_id: String,
+    ) -> SessionCapabilityFuture<'_, Result<bool, String>>;
 
     /// Wait for one bounded code-mode runtime update.
     fn code_mode_wait(

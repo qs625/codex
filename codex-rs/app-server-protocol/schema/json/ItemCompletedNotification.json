@@ -68,6 +68,15 @@
       ],
       "type": "object"
     },
+    "CodeModeCellStatus": {
+      "enum": [
+        "output",
+        "completed",
+        "failed",
+        "terminated"
+      ],
+      "type": "string"
+    },
     "CollabAgentOperation": {
       "enum": [
         "unknown",
@@ -2055,6 +2064,49 @@
             "type"
           ],
           "title": "CommandExecutionThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cellId": {
+              "type": "string"
+            },
+            "content": {
+              "items": {
+                "$ref": "#/definitions/ContentItem"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "originCallId": {
+              "type": "string"
+            },
+            "originTurnId": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/definitions/CodeModeCellStatus"
+            },
+            "type": {
+              "enum": [
+                "codeModeCellNotification"
+              ],
+              "title": "CodeModeCellNotificationThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cellId",
+            "content",
+            "id",
+            "originCallId",
+            "originTurnId",
+            "status",
+            "type"
+          ],
+          "title": "CodeModeCellNotificationThreadItem",
           "type": "object"
         },
         {

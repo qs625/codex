@@ -1085,6 +1085,142 @@
       ],
       "type": "object"
     },
+    "CacheUsageResult": {
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "empty"
+              ],
+              "title": "EmptyCacheUsageResultStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "EmptyCacheUsageResult",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cached_input_tokens": {
+              "type": "string"
+            },
+            "input_tokens": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "known"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cached_input_tokens",
+            "input_tokens",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "not_applicable"
+              ],
+              "title": "NotApplicableCacheUsageResultStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "NotApplicableCacheUsageResult",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "$ref": "#/definitions/CacheUsageUnknownReason"
+            },
+            "status": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "$ref": "#/definitions/CacheUsageUnavailableReason"
+            },
+            "status": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CacheUsageSnapshot": {
+      "description": "Confirmed cache usage for one compact epoch. Decimal strings preserve exact counts when this fact is projected to JavaScript clients.",
+      "properties": {
+        "endedRequests": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "epochId": {
+          "type": "string"
+        },
+        "reportedRequests": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/definitions/CacheUsageResult"
+        }
+      },
+      "required": [
+        "epochId",
+        "reportedRequests",
+        "result"
+      ],
+      "type": "object"
+    },
+    "CacheUsageUnavailableReason": {
+      "enum": [
+        "invalid_counts",
+        "overflow"
+      ],
+      "type": "string"
+    },
+    "CacheUsageUnknownReason": {
+      "enum": [
+        "legacy",
+        "missing_usage",
+        "unproven_transport",
+        "unclosed_scope"
+      ],
+      "type": "string"
+    },
     "CancelLoginAccountParams": {
       "properties": {
         "loginId": {
@@ -3601,6 +3737,15 @@
         }
       ],
       "title": "ClientRequest"
+    },
+    "CodeModeCellStatus": {
+      "enum": [
+        "output",
+        "completed",
+        "failed",
+        "terminated"
+      ],
+      "type": "string"
     },
     "CodexErrorInfo": {
       "description": "This translation layer make sure that we expose codex error code in camel case.\n\nWhen an upstream HTTP status is available (for example, from the Responses API or a provider), it is forwarded in `httpStatusCode` on the relevant `codexErrorInfo` variant.",
@@ -13574,6 +13719,53 @@
     "ResponseItem": {
       "oneOf": [
         {
+          "description": "Ordered output from an exec cell after its initial tool result.",
+          "properties": {
+            "cell_id": {
+              "type": "string"
+            },
+            "content": {
+              "items": {
+                "$ref": "#/definitions/ContentItem"
+              },
+              "type": "array"
+            },
+            "id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "origin_call_id": {
+              "type": "string"
+            },
+            "origin_turn_id": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/definitions/CodeModeCellStatus"
+            },
+            "type": {
+              "enum": [
+                "code_mode_cell_notification"
+              ],
+              "title": "CodeModeCellNotificationResponseItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cell_id",
+            "content",
+            "origin_call_id",
+            "origin_turn_id",
+            "status",
+            "type"
+          ],
+          "title": "CodeModeCellNotificationResponseItem",
+          "type": "object"
+        },
+        {
           "description": "Model-context record for a `command_wait` tool result.\n\nUI display must be emitted as a display-capable `EventMsg` and projected to `ThreadItem` at the app-server protocol edge.",
           "properties": {
             "command_id": {
@@ -13976,7 +14168,6 @@
         {
           "properties": {
             "content": {
-              "default": null,
               "items": {
                 "$ref": "#/definitions/ReasoningItemContent"
               },
@@ -15110,6 +15301,26 @@
             "params"
           ],
           "title": "Thread/contextUsage/updatedNotification",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "enum": [
+                "thread/cacheUsage/updated"
+              ],
+              "title": "Thread/cacheUsage/updatedNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ThreadCacheUsageUpdatedNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Thread/cacheUsage/updatedNotification",
           "type": "object"
         },
         {
@@ -17389,6 +17600,16 @@
             "null"
           ]
         },
+        "cacheUsage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheUsageSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cliVersion": {
           "description": "Version of the CLI that created the thread.",
           "type": "string"
@@ -17626,6 +17847,25 @@
       },
       "required": [
         "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadCacheUsageUpdatedNotification": {
+      "properties": {
+        "cacheUsage": {
+          "$ref": "#/definitions/CacheUsageSnapshot"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cacheUsage",
+        "threadId",
+        "turnId"
       ],
       "type": "object"
     },
@@ -18610,6 +18850,49 @@
             "type"
           ],
           "title": "CommandExecutionThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cellId": {
+              "type": "string"
+            },
+            "content": {
+              "items": {
+                "$ref": "#/definitions/ContentItem"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "originCallId": {
+              "type": "string"
+            },
+            "originTurnId": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/definitions/CodeModeCellStatus"
+            },
+            "type": {
+              "enum": [
+                "codeModeCellNotification"
+              ],
+              "title": "CodeModeCellNotificationThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cellId",
+            "content",
+            "id",
+            "originCallId",
+            "originTurnId",
+            "status",
+            "type"
+          ],
+          "title": "CodeModeCellNotificationThreadItem",
           "type": "object"
         },
         {

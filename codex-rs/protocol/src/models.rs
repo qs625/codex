@@ -723,6 +723,47 @@ pub enum ContentItem {
     },
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeModeCellStatus {
+    Output,
+    Completed,
+    Failed,
+    Terminated,
+}
+
+/// Projects a backend cell fact to provider-neutral multimodal message content.
+/// The typed notification remains in durable history; providers receive a message,
+/// never a second result for the original exec call.
+pub fn code_mode_cell_notification_message(item: ResponseItem) -> ResponseItem {
+    let ResponseItem::CodeModeCellNotification {
+        origin_turn_id,
+        origin_call_id,
+        cell_id,
+        status,
+        content,
+        ..
+    } = item else {
+        return item;
+    };
+    let mut projected = Vec::with_capacity(content.len() + 1);
+    projected.push(ContentItem::InputText {
+        text: format!(
+            "Exec cell notification (origin turn {origin_turn_id}, call {origin_call_id}, cell {cell_id}, status {status:?}):"
+        ),
+    });
+    projected.extend(content.into_iter().map(|item| match item {
+        ContentItem::OutputText { text } => ContentItem::InputText { text },
+        item => item,
+    }));
+    ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: projected,
+        phase: None,
+    }
+}
+
 /// Joins non-empty input and output text in order with newlines.
 ///
 /// Images are ignored, whitespace is preserved, and no text yields `None`.
@@ -820,6 +861,16 @@ pub struct ThreadGoalUpdateGoal {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ResponseItem {
+    /// Ordered output from an exec cell after its initial tool result.
+    CodeModeCellNotification {
+        #[serde(default)]
+        id: Option<String>,
+        origin_turn_id: String,
+        origin_call_id: String,
+        cell_id: String,
+        status: CodeModeCellStatus,
+        content: Vec<ContentItem>,
+    },
     /// Model-context record for a `command_wait` tool result.
     ///
     /// UI display must be emitted as a display-capable `EventMsg` and
@@ -1912,3 +1963,6 @@ impl std::fmt::Display for FunctionCallOutputPayload {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod code_mode_notification_tests;

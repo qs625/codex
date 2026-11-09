@@ -162,6 +162,7 @@ pub fn realtime_text_for_event(msg: &EventMsg) -> Option<String> {
         | EventMsg::CommandWaitStarted(_)
         | EventMsg::CommandWaitCompleted(_)
         | EventMsg::CommandWriteStdinCompleted(_)
+        | EventMsg::CodeModeCellNotificationCompleted(_)
         | EventMsg::CommandExecutionNotificationCompleted(_)
         | EventMsg::BuiltinToolCallStarted(_)
         | EventMsg::BuiltinToolCallCompleted(_)

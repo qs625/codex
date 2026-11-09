@@ -149,6 +149,81 @@ fn file_system_policy_with_unreadable_glob(turn_context: &TurnContext) -> FileSy
     policy
 }
 
+#[tokio::test]
+async fn cancelled_cell_commit_waiter_preserves_failed_and_successful_outcomes() {
+    for outcome in [0, 1, 2] {
+        let (mut session, mut origin) = make_session_and_context().await;
+        attach_thread_persistence(&mut session).await;
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let resume = Arc::new(tokio::sync::Notify::new());
+        let failure = if outcome == 2 {
+            CompactCheckpointFailure::CellFlushSuccessPause {
+                entered: entered.clone(), resume: resume.clone(),
+            }
+        } else if outcome == 1 {
+            CompactCheckpointFailure::CellFlushPause {
+                entered: entered.clone(), resume: resume.clone(),
+            }
+        } else {
+            CompactCheckpointFailure::CellAppendPause {
+                entered: entered.clone(), resume: resume.clone(),
+            }
+        };
+        session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+            inner: session.services.live_thread.clone().unwrap(),
+            failure,
+            cache_control: None,
+        }));
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        origin.session = Arc::downgrade(&session);
+        let origin = Arc::new(origin);
+        let item = ResponseItem::CodeModeCellNotification {
+            id: Some("origin:call:cell:1".into()),
+            origin_turn_id: origin.sub_id.clone(),
+            origin_call_id: "call".into(),
+            cell_id: "cell".into(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content: vec![ContentItem::InputText { text: "retained terminal".into() }],
+        };
+        let permit = Arc::new(session.code_mode_output_budget.clone().try_acquire_owned().unwrap());
+        let notification = Arc::new(thread_service_api::CodeModePendingNotification::new(
+            item, origin, permit,
+        ));
+        let weak_notification = Arc::downgrade(&notification);
+        let worker_session = Arc::clone(&session);
+        let waiter = tokio::spawn(async move {
+            worker_session.commit_code_mode_notification(notification).await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified())
+            .await.expect("commit reaches injected append/flush boundary");
+        waiter.abort();
+        assert!(waiter.await.unwrap_err().is_cancelled());
+        assert!(weak_notification.upgrade().is_some());
+        resume.notify_one();
+        let result = session.drain_code_mode_notifications_for_shutdown().await;
+        if outcome == 2 {
+            result.expect("successful owned commit survives cancelled waiter");
+            assert!(session.code_mode_output_error.lock().await.is_none());
+            assert!(weak_notification.upgrade().is_none());
+            assert_eq!(session.code_mode_output_budget.available_permits(), 8);
+            let stored = session.services.live_thread.as_ref().unwrap()
+                .load_history(false).await.unwrap();
+            assert_eq!(stored.items.iter().filter(|item| matches!(item,
+                RolloutItem::ResponseItem(ResponseItem::CodeModeCellNotification { .. })
+            )).count(), 1);
+            assert_eq!(stored.items.iter().filter(|item| matches!(item,
+                RolloutItem::EventMsg(EventMsg::CodeModeCellNotificationCompleted(_))
+            )).count(), 1);
+        } else {
+            assert!(result.is_err());
+            assert!(session.code_mode_output_error.lock().await.is_some());
+            assert!(weak_notification.upgrade().is_some(), "failed operation is retained");
+            assert_eq!(session.code_mode_output_budget.available_permits(), 7);
+        }
+    }
+}
+
 fn response_input_text(items: &[ResponseItem]) -> String {
     items
         .iter()
@@ -169,11 +244,15 @@ fn response_input_text(items: &[ResponseItem]) -> String {
         .join("\n")
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum CompactCheckpointFailure {
     None,
     Append,
     Flush,
+    CellAppendPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
+    CellFlushPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
+    CellFlushSuccessPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
+    ShutdownAbortPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify>, fail: bool },
 }
 
 async fn session_with_ordered_cache_store() -> (Arc<Session>, Arc<CacheCheckpointControl>, async_channel::Receiver<Event>) {
@@ -354,6 +433,29 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
         items: &'a [RolloutItem],
     ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
         Box::pin(async move {
+            if let CompactCheckpointFailure::ShutdownAbortPause { entered, resume, fail } = &self.failure
+                && items.iter().any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::TurnAborted(_))))
+            {
+                self.inner.append_items(items).await?;
+                self.inner.flush().await?;
+                entered.notify_one();
+                resume.notified().await;
+                return if *fail {
+                    Err(thread_store_api::ThreadStoreError::Internal { message: "injected shutdown abort ambiguity".into() })
+                } else { Ok(()) };
+            }
+            if let CompactCheckpointFailure::CellAppendPause { entered, resume } = &self.failure
+                && items.iter().any(|item| matches!(item, RolloutItem::ResponseItem(
+                    ResponseItem::CodeModeCellNotification { .. }
+                )))
+            {
+                self.inner.append_items(items).await?;
+                entered.notify_one();
+                resume.notified().await;
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected cell append ambiguity".into(),
+                });
+            }
             if let Some(control) = self.cache_control.as_ref()
                 && let Some(checkpoint) = items.iter().find_map(|item| match item {
                     RolloutItem::EventMsg(EventMsg::TokenCount(event)) => event.cache_usage.clone(),
@@ -382,6 +484,23 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
     }
 
     fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        if let CompactCheckpointFailure::CellFlushSuccessPause { entered, resume } = &self.failure {
+            return Box::pin(async move {
+                self.inner.flush().await?;
+                entered.notify_one();
+                resume.notified().await;
+                Ok(())
+            });
+        }
+        if let CompactCheckpointFailure::CellFlushPause { entered, resume } = &self.failure {
+            return Box::pin(async move {
+                entered.notify_one();
+                resume.notified().await;
+                Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected cell flush ambiguity".into(),
+                })
+            });
+        }
         if matches!(self.failure, CompactCheckpointFailure::Flush)
             || self.cache_control.as_ref().is_some_and(|control| {
                 control.fail_flush.load(std::sync::atomic::Ordering::SeqCst)
@@ -1443,7 +1562,7 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
     let persisted_items = current_segment_raw_items(session.as_ref()).await;
     let checkpoint_start = persisted_items
         .len()
-        .checked_sub(expected_persisted_prefix.len() + 1)
+        .checked_sub(expected_persisted_prefix.len() + 2)
         .expect("persisted segment should contain the compact checkpoint");
     let persisted_checkpoint = &persisted_items[checkpoint_start..];
     assert_eq!(
@@ -1455,7 +1574,7 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
     let RolloutItem::EventMsg(EventMsg::ItemCompleted(boundary_event)) =
         &persisted_checkpoint[expected_persisted_prefix.len()]
     else {
-        panic!("compact checkpoint must end with its context fact");
+        panic!("compact checkpoint must retain its context fact before the cache reset");
     };
     let TurnItem::InjectedContext(boundary) = &boundary_event.item else {
         panic!("compact checkpoint context fact must be injected context");
@@ -1472,8 +1591,18 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
     assert_eq!(boundary.title, "Compaction Boundary");
     assert!(boundary.preview.is_empty());
     assert!(boundary.sections.is_empty());
+    let RolloutItem::EventMsg(EventMsg::TokenCount(reset)) = persisted_checkpoint.last().unwrap() else {
+        panic!("compact checkpoint must end with its cache epoch reset");
+    };
+    let reset = reset.cache_usage.as_ref().expect("typed cache reset");
+    assert_eq!(reset.snapshot.epoch_id, boundary.id);
+    assert_eq!(reset.turn_id.as_deref(), Some("legacy-compaction"));
+    assert!(!reset.settled);
+    assert_eq!(reset.snapshot.reported_requests, "0");
+    assert_eq!(reset.snapshot.ended_requests.as_deref(), Some("0"));
+    assert_eq!(reset.snapshot.result, protocol::protocol::CacheUsageResult::Empty);
     let live_items = session.live_display_snapshot().await.items;
-    assert_eq!(live_items.len(), expected_display_prefix.len() + 1);
+    assert_eq!(live_items.len(), expected_display_prefix.len() + 2);
     assert_eq!(
         serde_json::to_value(&live_items[..expected_display_prefix.len()])
             .expect("serialize live compact checkpoint prefix"),
@@ -1481,9 +1610,9 @@ async fn compact_checkpoint_preserves_large_payload_and_post_item_order() {
             .expect("serialize expected live compact checkpoint prefix")
     );
     assert_eq!(
-        serde_json::to_value(live_items.last()).expect("serialize live compact boundary"),
-        serde_json::to_value(persisted_checkpoint.last())
-            .expect("serialize persisted compact boundary")
+        serde_json::to_value(&live_items[expected_display_prefix.len()..]).expect("serialize live compact boundary and reset"),
+        serde_json::to_value(&persisted_checkpoint[expected_persisted_prefix.len()..])
+            .expect("serialize persisted compact boundary and reset")
     );
     assert_eq!(
         session.clone_history().await.raw_items(),

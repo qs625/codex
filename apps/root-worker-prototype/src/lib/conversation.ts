@@ -720,6 +720,23 @@ function buildConversationItemEntries(
     ];
   }
 
+  if (item.type === "codeModeCellNotification") {
+    return [{
+      id: item.id,
+      kind: "event" as const,
+      author,
+      role: "system" as const,
+      text: `Exec cell ${item.cellId}: ${item.status} · origin ${item.originTurnId} / ${item.originCallId}`,
+      timestamp,
+      attachments: [],
+      orderedContent: item.content.map((part, index) =>
+        part.type === "input_image"
+          ? { type: "image_ref" as const, attachmentId: `${item.id}:${index}`, imageUrl: part.image_url }
+          : { type: "text" as const, text: part.text },
+      ),
+    }];
+  }
+
   if (item.type === "commandExecutionNotification") {
     const completed = item.kind === "exit" && item.exitCode === 0;
     const failed =

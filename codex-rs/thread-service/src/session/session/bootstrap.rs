@@ -668,9 +668,16 @@ impl Session {
                 last_parent_child_notification_status: Mutex::new(None),
                 last_system_error_message: Mutex::new(None),
                 model_observed_display_events: Mutex::new(HashMap::new()),
+                code_mode_output_budget: Arc::new(tokio::sync::Semaphore::new(8)),
+                code_mode_output_error: Mutex::new(None),
+                code_mode_output_wake: Mutex::new(None),
+                code_mode_output_wake_cancellation: tokio_util::sync::CancellationToken::new(),
+                code_mode_output_commit: Mutex::new(Default::default()),
                 display_rollout_items: Mutex::new(display_rollout_items),
                 display_presentation: Mutex::new(display_presentation),
                 scheduler: Mutex::new(()),
+                code_mode_continuations: Mutex::new(Default::default()),
+                code_mode_shutdown_tasks: Mutex::new(Vec::new()),
                 #[cfg(test)]
                 force_wait_command_for_tests: AtomicBool::new(false),
                 #[cfg(test)]

@@ -3,11 +3,54 @@ use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::InterAgentCommunication;
 use protocol::user_input::UserInput;
+use std::sync::Arc;
+
+/// A queued cell fact retains its originating runtime and one shared cell
+/// admission permit until both the producer and all of its queued facts settle.
+pub struct CodeModePendingNotification {
+    item: ResponseItem,
+    origin: Arc<dyn crate::ThreadRuntimeCapability>,
+    _budget: Arc<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl CodeModePendingNotification {
+    pub fn new(
+        item: ResponseItem,
+        origin: Arc<dyn crate::ThreadRuntimeCapability>,
+        budget: Arc<tokio::sync::OwnedSemaphorePermit>,
+    ) -> Self {
+        Self { item, origin, _budget: budget }
+    }
+
+    pub fn item(&self) -> &ResponseItem {
+        &self.item
+    }
+
+    pub fn origin(&self) -> &dyn crate::ThreadRuntimeCapability {
+        self.origin.as_ref()
+    }
+}
+
+impl std::fmt::Debug for CodeModePendingNotification {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodeModePendingNotification")
+            .field("origin_turn_id", &self.origin.runtime_turn_id())
+            .field("item", &self.item)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for CodeModePendingNotification {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.origin, &other.origin) && self.item == other.item
+    }
+}
 
 /// Typed input buffered between mailbox/user/tool events and the next model
 /// request.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PendingInputItem {
+    CodeModeNotification(Arc<CodeModePendingNotification>),
     UserMessage {
         content: Vec<UserInput>,
         response_item: ResponseItem,
@@ -22,12 +65,13 @@ impl PendingInputItem {
     pub fn trigger_turn(&self) -> bool {
         match self {
             Self::InterAgentCommunication(communication) => communication.trigger_turn,
-            Self::UserMessage { .. } | Self::HookInspectable(_) | Self::ResponseItem(_) => true,
+            Self::CodeModeNotification(_) | Self::UserMessage { .. } | Self::HookInspectable(_) | Self::ResponseItem(_) => true,
         }
     }
 
     pub fn into_response_item(self) -> ResponseItem {
         match self {
+            Self::CodeModeNotification(envelope) => envelope.item.clone(),
             Self::UserMessage { response_item, .. } => response_item,
             Self::HookInspectable(item) => item,
             Self::ResponseItem(item) => item,

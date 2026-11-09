@@ -194,7 +194,7 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
         permission_request: PermissionRequestPayload,
     ) -> ApprovalSessionFuture<'a, Option<PermissionRequestDecision>>;
 
-    fn tool_permission_grants<'a>(&'a self) -> ApprovalSessionFuture<'a, ToolPermissionGrants>;
+    fn tool_permission_grants<'a>(&'a self, turn: &'a dyn ThreadTurnCapability) -> ApprovalSessionFuture<'a, ToolPermissionGrants>;
 
     #[allow(clippy::too_many_arguments)]
     fn request_unified_exec_approval<'a>(
@@ -213,7 +213,12 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
         cache_keys: Vec<UnifiedExecApprovalKey>,
     ) -> ApprovalSessionFuture<'a, ReviewDecision>;
 
-    fn strict_auto_review_enabled_for_turn<'a>(&'a self) -> ApprovalSessionFuture<'a, bool>;
+    fn strict_auto_review_enabled_for_turn<'a>(&'a self, turn: &'a dyn ThreadTurnCapability) -> ApprovalSessionFuture<'a, bool>;
+
+    fn active_turn_runtime_for_id<'a>(
+        &'a self,
+        turn_id: &'a str,
+    ) -> ApprovalSessionFuture<'a, Option<std::sync::Arc<dyn ThreadRuntimeCapability>>>;
 
     fn active_turn_runtime<'a>(
         &'a self,

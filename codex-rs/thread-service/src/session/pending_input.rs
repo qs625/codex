@@ -618,7 +618,8 @@ fn matches_child_completion(item: &PendingInputItem, child_thread_id: ThreadId) 
             communication.operation == InterAgentOperation::ChildCompletion
                 && communication.sender_thread_id == Some(child_thread_id)
         }
-        PendingInputItem::UserMessage { .. }
+        PendingInputItem::CodeModeNotification(_)
+        | PendingInputItem::UserMessage { .. }
         | PendingInputItem::ResponseItem(_)
         | PendingInputItem::HookInspectable(_) => false,
     }
@@ -669,7 +670,7 @@ fn thread_wait_source_for_pending_input_item(item: &PendingInputItem) -> ThreadW
             kind: protocol::models::CommandExecutionNotificationKind::Exit,
             ..
         }) => ThreadWaitSource::CommandExit,
-        PendingInputItem::HookInspectable(_) | PendingInputItem::ResponseItem(_) => {
+        PendingInputItem::CodeModeNotification(_) | PendingInputItem::HookInspectable(_) | PendingInputItem::ResponseItem(_) => {
             ThreadWaitSource::AsyncInput
         }
     }
@@ -780,7 +781,8 @@ fn thread_poll_event_for_pending_input(
                 created_at_ms: *created_at_ms,
             },
         ),
-        PendingInputItem::UserMessage { .. }
+        PendingInputItem::CodeModeNotification(_)
+        | PendingInputItem::UserMessage { .. }
         | PendingInputItem::ResponseItem(_)
         | PendingInputItem::HookInspectable(_) => None,
     }

@@ -21,6 +21,46 @@ use protocol::user_input::UserInput;
 
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
+use crate::bound_tool_execution::BoundTurnCapabilities;
+
+pub(crate) struct BoundHookHost<'a>(pub(crate) &'a Session);
+
+impl HookRuntimeTurn for BoundTurnCapabilities {
+    fn turn_id(&self) -> &str { &self.owner.sub_id }
+    fn cwd(&self) -> &AbsolutePathBuf {
+        #[allow(deprecated)]
+        &self.authority.cwd
+    }
+    fn model_slug(&self) -> &str { &self.authority.model_info.slug }
+    fn approval_policy(&self) -> AskForApproval { self.authority.approval_policy.value() }
+}
+
+impl HookRuntimeHost for BoundHookHost<'_> {
+    type Turn = BoundTurnCapabilities;
+    fn session_id(&self) -> protocol::ThreadId { HookRuntimeHost::session_id(self.0) }
+    fn hooks(&self) -> SharedHookRuntime { HookRuntimeHost::hooks(self.0) }
+    async fn take_pending_session_start_source(&self) -> Option<hooks_api::SessionStartSource> {
+        HookRuntimeHost::take_pending_session_start_source(self.0).await
+    }
+    async fn hook_transcript_path(&self) -> Option<PathBuf> { HookRuntimeHost::hook_transcript_path(self.0).await }
+    async fn emit_hook_started(&self, turn: &Self::Turn, run: HookRunSummary) {
+        HookRuntimeHost::emit_hook_started(self.0, turn.owner.as_ref(), run).await
+    }
+    async fn emit_hook_completed(&self, turn: &Self::Turn, completed: HookCompletedEvent) {
+        emit_hook_completed_metrics(&turn.authority, &completed);
+        track_hook_completed_analytics(self.0, &turn.authority, &completed);
+        self.0.send_event(&turn.owner, EventMsg::HookCompleted(completed)).await;
+    }
+    async fn record_conversation_items(&self, turn: &Self::Turn, items: Vec<ResponseItem>) {
+        HookRuntimeHost::record_conversation_items(self.0, turn.owner.as_ref(), items).await
+    }
+    async fn record_model_items_and_emit_display_events(&self, turn: &Self::Turn, items: Vec<ResponseItem>) {
+        HookRuntimeHost::record_model_items_and_emit_display_events(self.0, turn.owner.as_ref(), items).await
+    }
+    async fn record_user_prompt_and_emit_turn_item(&self, turn: &Self::Turn, content: Vec<UserInput>, response_item: ResponseItem, provenance: protocol::items::ModelInputProvenance) {
+        HookRuntimeHost::record_user_prompt_and_emit_turn_item(self.0, turn.owner.as_ref(), content, response_item, provenance).await
+    }
+}
 
 impl HookRuntimeTurn for TurnContext {
     fn turn_id(&self) -> &str {

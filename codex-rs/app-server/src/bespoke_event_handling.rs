@@ -635,6 +635,7 @@ pub(crate) async fn apply_bespoke_event_handling(
             | EventMsg::ItemRetracted(_)
             | EventMsg::CommandWaitStarted(_)
             | EventMsg::CommandWriteStdinCompleted(_)
+            | EventMsg::CodeModeCellNotificationCompleted(_)
             | EventMsg::CommandExecutionNotificationCompleted(_)
             | EventMsg::BuiltinToolCallStarted(_)
             | EventMsg::BuiltinToolCallCompleted(_)

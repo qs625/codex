@@ -64,6 +64,14 @@ pub struct PendingRequestPermissions {
 }
 
 impl TurnState {
+    pub(crate) fn prune_closed_tool_callbacks(&mut self) {
+        self.pending_approvals.retain(|_, sender| !sender.is_closed());
+        self.pending_request_permissions.retain(|_, pending| !pending.tx_response.is_closed());
+        self.pending_user_input.retain(|_, sender| !sender.is_closed());
+        self.pending_elicitations.retain(|_, sender| !sender.is_closed());
+        self.pending_dynamic_tools.retain(|_, sender| !sender.is_closed());
+    }
+
     pub fn mark_terminal_handoff(&mut self) {
         self.terminal_handoff = true;
     }

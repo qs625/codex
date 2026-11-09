@@ -179,6 +179,19 @@ pub struct CommandExecutionNotificationDisplayEvent {
     pub completed_at_ms: i64,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema)]
+pub struct CodeModeCellNotificationDisplayEvent {
+    pub thread_id: ThreadId,
+    pub turn_id: String,
+    pub id: String,
+    pub origin_turn_id: String,
+    pub origin_call_id: String,
+    pub cell_id: String,
+    pub status: crate::models::CodeModeCellStatus,
+    pub content: Vec<crate::models::ContentItem>,
+    pub completed_at_ms: i64,
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]

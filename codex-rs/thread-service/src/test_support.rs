@@ -434,6 +434,30 @@ async fn make_session_and_context_with_auth<F>(
 where
     F: FnOnce(&mut Config),
 {
+    make_session_and_context_with_auth_and_code_mode_runtime(
+        auth, session_source, configure_config, Arc::new(DisabledCodeModeRuntimeFactory),
+    ).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn make_session_and_context_with_code_mode_runtime(
+    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>) {
+    make_session_and_context_with_auth_and_code_mode_runtime(
+        CodexAuth::from_api_key("Test API Key"), None, |_| {}, code_mode_runtime,
+    ).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn make_session_and_context_with_auth_and_code_mode_runtime<F>(
+    auth: CodexAuth,
+    session_source: Option<SessionSource>,
+    configure_config: F,
+    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>)
+where
+    F: FnOnce(&mut Config),
+{
     set_thread_service_test_mode(/*enabled*/ true);
     let codex_home = std::env::temp_dir().join(format!(
         "thread-service-test-support-{}",
@@ -474,7 +498,7 @@ where
         uuid::Uuid::new_v4().to_string(),
         /*attestation_provider*/ None,
         model_provider_factory_for_tests(),
-        Arc::new(DisabledCodeModeRuntimeFactory),
+        code_mode_runtime,
         Arc::new(command_service::CommandService::new()),
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
@@ -501,6 +525,33 @@ where
     let session = Arc::clone(&thread.thread.codex.session);
     let turn = session.new_default_turn().await;
     (session, turn)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub fn code_mode_tool_spec_request<'a>(
+    session: &Arc<ThreadSession>,
+    turn: &'a Arc<ThreadTurnContext>,
+) -> tool_service_api::ToolSpecRequest<'a> {
+    let capability = session.clone() as Arc<dyn thread_service_api::ThreadContextCapability>;
+    tool_service_api::ToolSpecRequest {
+        config: &turn.tools_config,
+        current_agent_path: None,
+        session_capability: Arc::downgrade(&capability),
+        session: capability,
+        approval_session: session.clone(),
+        session_command_state: session.services.command_service_state.clone(),
+        session_command_interaction: session.clone(),
+        session_agent_jobs: session.clone(),
+        turn: turn.clone(),
+        params: tool_service_api::ToolServiceParams {
+            mcp_tools: None,
+            deferred_mcp_tools: None,
+            discoverable_tools: None,
+            extension_tools: None,
+            dynamic_tools: &[],
+            default_agent_type_description: "",
+        },
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]

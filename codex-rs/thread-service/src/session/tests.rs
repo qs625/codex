@@ -277,3 +277,5 @@ include!("tests/turn_flow.rs");
 include!("tests/runtime_features.rs");
 include!("tests/permissions_and_tools.rs");
 include!("tests/context_and_history.rs");
+#[path = "tests/code_mode_cells.rs"]
+mod code_mode_cells;

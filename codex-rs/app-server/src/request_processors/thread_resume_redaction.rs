@@ -40,6 +40,7 @@ pub(super) fn redact_thread_resume_payloads(thread: &mut Thread) {
             | ThreadItem::Plan { .. }
             | ThreadItem::Reasoning { .. }
             | ThreadItem::CommandExecution { .. }
+            | ThreadItem::CodeModeCellNotification { .. }
             | ThreadItem::CommandExecutionNotification { .. }
             | ThreadItem::CommandWait { .. }
             | ThreadItem::CommandWriteStdin { .. }

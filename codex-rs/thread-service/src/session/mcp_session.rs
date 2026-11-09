@@ -111,7 +111,10 @@ impl Session {
         let prev_entry = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
-                Some(at) => {
+                Some(at) if at.tasks.get(&turn_context.sub_id).is_some_and(|task| {
+                    std::ptr::eq(task.turn_context.as_ref(), turn_context)
+                        && !task.cancellation_token.is_cancelled()
+                }) => {
                     let mut ts = at.turn_state.lock().await;
                     ts.insert_pending_elicitation(
                         server_name.clone(),
@@ -119,7 +122,7 @@ impl Session {
                         tx_response,
                     )
                 }
-                None => None,
+                None | Some(_) => return None,
             }
         };
         if prev_entry.is_some() {
@@ -128,7 +131,7 @@ impl Session {
             );
         }
         let event = EventMsg::ElicitationRequest(ElicitationRequestEvent {
-            turn_id: params.turn_id,
+            turn_id: Some(turn_context.sub_id.clone()),
             server_name,
             id: request_id,
             request,

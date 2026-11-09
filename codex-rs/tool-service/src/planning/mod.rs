@@ -70,7 +70,7 @@ pub(crate) use tool_specs::create_apply_patch_freeform_tool;
 pub(crate) use tool_specs::create_close_agent_tool_v2;
 pub(crate) use tool_specs::create_close_external_agent_tool;
 pub(crate) use tool_specs::create_code_mode_tool;
-pub(crate) use tool_specs::create_code_mode_wait_tool;
+pub(crate) use tool_specs::create_code_mode_cancel_tool;
 pub(crate) use tool_specs::create_create_goal_tool;
 pub(crate) use tool_specs::create_exec_command_tool_with_environment_id;
 pub(crate) use tool_specs::create_followup_external_task_tool;

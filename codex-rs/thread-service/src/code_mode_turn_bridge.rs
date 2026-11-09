@@ -1,13 +1,7 @@
 use std::sync::Arc;
 
-use codex_code_mode_api::CodeModeBoxResultFuture;
 use codex_code_mode_api::CodeModeNestedToolCall;
-use codex_code_mode_api::CodeModeRuntimeService;
 use codex_code_mode_api::CodeModeToolKind;
-use codex_code_mode_api::CodeModeTurnHost;
-use codex_code_mode_api::CodeModeTurnWorker;
-use protocol::models::FunctionCallOutputPayload;
-use protocol::models::ResponseInputItem;
 use serde_json::Value as JsonValue;
 use tokio_util::sync::CancellationToken;
 
@@ -33,99 +27,7 @@ pub(crate) struct ExecContext {
     pub(super) turn: Arc<TurnContext>,
 }
 
-pub(crate) fn start_turn_worker(
-    service: &Arc<dyn CodeModeRuntimeService>,
-    session: &Arc<Session>,
-    turn: &Arc<TurnContext>,
-    tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
-    tracker: SharedTurnDiffTracker,
-    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
-    cancellation_token: CancellationToken,
-) -> Box<dyn CodeModeTurnWorker> {
-    // Exec is available alongside direct tools, independently of CodeMode.
-    // Every exposed exec needs a consumer for its nested calls.
-    let exec = ExecContext {
-        session: Arc::clone(session),
-        turn: Arc::clone(turn),
-    };
-    let host = Arc::new(CoreTurnHost {
-        exec,
-        tool_inputs,
-        tracker,
-        attempt_context,
-        cancellation_token,
-    });
-    service.start_turn_worker(host)
-}
-
-struct CoreTurnHost {
-    exec: ExecContext,
-    tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
-    tracker: SharedTurnDiffTracker,
-    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
-    cancellation_token: CancellationToken,
-}
-
-impl CodeModeTurnHost for CoreTurnHost {
-    fn invoke_tool(
-        &self,
-        invocation: CodeModeNestedToolCall,
-        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-    ) -> CodeModeBoxResultFuture<'_, JsonValue> {
-        let exec = self.exec.clone();
-        let tool_inputs = Arc::clone(&self.tool_inputs);
-        let tracker = Arc::clone(&self.tracker);
-        let attempt_context = Arc::clone(&self.attempt_context);
-        let cancellation_token = self.cancellation_token.child_token();
-        Box::pin(async move {
-            let call = call_nested_tool(
-                exec,
-                tool_inputs,
-                tracker,
-                attempt_context,
-                invocation,
-                cancellation_token.clone(),
-            );
-            tokio::pin!(call);
-            let result = tokio::select! {
-                result = &mut call => result,
-                _ = cancellation => {
-                    cancellation_token.cancel();
-                    call.await
-                }
-            };
-            result.map_err(|error| error.to_string())
-        })
-    }
-
-    fn notify(
-        &self,
-        call_id: String,
-        cell_id: String,
-        text: String,
-    ) -> CodeModeBoxResultFuture<'_, ()> {
-        let exec = self.exec.clone();
-        Box::pin(async move {
-            if text.trim().is_empty() {
-                return Ok(());
-            }
-            exec.session
-                .inject_hook_inspectable_items(vec![ResponseInputItem::CustomToolCallOutput {
-                    call_id,
-                    name: Some(PUBLIC_TOOL_NAME.to_string()),
-                    output: FunctionCallOutputPayload::from_text(text),
-                }])
-                .await
-                .map_err(|_| {
-                    format!(
-                        "failed to inject exec notify message for cell {cell_id}: no active turn"
-                    )
-                })
-        })
-    }
-}
-
-async fn call_nested_tool(
+pub(crate) async fn call_nested_tool(
     exec: ExecContext,
     tool_inputs: Arc<crate::session::turn::TurnToolInputs>,
     tracker: SharedTurnDiffTracker,
@@ -157,9 +59,7 @@ async fn call_nested_tool(
         payload,
     };
     let display_item_id = call.call_id.clone();
-    let outcome = crate::session::turn::dispatch_tool_call(
-        Arc::clone(&exec.session.services.tool_service),
-        Arc::clone(&exec.session),
+    let outcome = exec.session.dispatch_code_mode_nested(
         Arc::clone(&exec.turn),
         tool_inputs,
         tracker,
@@ -226,106 +126,52 @@ fn build_freeform_tool_payload(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
     use std::sync::Arc;
-    use std::sync::Mutex;
 
     use super::build_nested_tool_payload;
-    use codex_code_mode_api::CodeModeBoxFuture;
-    use codex_code_mode_api::CodeModeBoxResultFuture;
-    use codex_code_mode_api::CodeModeRuntimeService;
     use codex_code_mode_api::CodeModeToolKind;
-    use codex_code_mode_api::CodeModeTurnHost;
-    use codex_code_mode_api::CodeModeTurnWorker;
-    use codex_code_mode_api::ExecuteRequest;
-    use codex_code_mode_api::RuntimeResponse;
-    use codex_code_mode_api::WaitOutcome;
-    use codex_code_mode_api::WaitRequest;
     use codex_features::Feature;
-    use serde_json::Value;
     use serde_json::json;
-    use tokio_util::sync::CancellationToken;
     use tool_service_api::ToolName;
     use tool_service_api::ToolPayload;
 
-    #[derive(Default)]
-    struct RecordingRuntime {
-        host: Mutex<Option<Arc<dyn CodeModeTurnHost>>>,
-    }
-
-    struct RecordingWorker;
-
-    impl CodeModeTurnWorker for RecordingWorker {}
-
-    impl CodeModeRuntimeService for RecordingRuntime {
-        fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, Value>> {
-            Box::pin(async { HashMap::new() })
-        }
-
-        fn replace_stored_values(
-            &self,
-            _values: HashMap<String, Value>,
-        ) -> CodeModeBoxFuture<'_, ()> {
-            Box::pin(async {})
-        }
-
-        fn allocate_cell_id(&self) -> String {
-            "recorded-cell".to_string()
-        }
-
-        fn execute(
-            &self,
-            _request: ExecuteRequest,
-            _cancellation: CodeModeBoxFuture<'static, ()>,
-        ) -> CodeModeBoxResultFuture<'_, RuntimeResponse> {
-            Box::pin(async { panic!("host regression must not execute JavaScript") })
-        }
-
-        fn wait(&self, _request: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome> {
-            Box::pin(async { panic!("host regression must not wait on JavaScript") })
-        }
-
-        fn start_turn_worker(
-            &self,
-            host: Arc<dyn CodeModeTurnHost>,
-        ) -> Box<dyn CodeModeTurnWorker> {
-            assert!(self.host.lock().expect("host lock").replace(host).is_none());
-            Box::new(RecordingWorker)
-        }
-    }
-
     async fn assert_worker_dispatches_nested_calls(code_mode_enabled: bool) {
-        let (session, turn) = crate::test_support::make_session_and_context_with(None, |config| {
-            if code_mode_enabled {
-                config.features.enable(Feature::CodeMode);
-            } else {
-                config.features.disable(Feature::CodeMode);
-            }
-        })
-        .await;
+        let (mut session, mut turn) = crate::session::tests::make_session_and_context().await;
+        let mut config = (*turn.config).clone();
+        if code_mode_enabled {
+            config.features.enable(Feature::CodeMode).unwrap();
+        } else {
+            config.features.disable(Feature::CodeMode).unwrap();
+        }
+        turn.config = Arc::new(config);
+        let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+            codex_login::CodexAuth::from_api_key("dummy"),
+            turn.config.model_provider.clone(),
+            crate::test_support::model_provider_factory_for_tests(),
+            turn.config.codex_home.to_path_buf(),
+            Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        );
+        session.services.agent_control = manager.agent_control();
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        turn.session = Arc::downgrade(&session);
+        let turn = Arc::new(turn);
+        let _ = turn.self_weak.set(Arc::downgrade(&turn));
         assert_eq!(
             turn.config.features.enabled(Feature::CodeMode),
             code_mode_enabled
         );
-        let runtime = Arc::new(RecordingRuntime::default());
-        let service: Arc<dyn CodeModeRuntimeService> = runtime.clone();
-        let _worker = super::start_turn_worker(
-            &service,
+        let host = crate::code_mode_cell_host::CellHost::new(
             &session,
-            &turn,
+            Arc::clone(&turn),
+            "exec-call".to_string(),
             crate::session::tests::test_tool_inputs(Arc::clone(&session), Arc::clone(&turn)),
             Arc::new(tokio::sync::Mutex::new(
                 thread_service_api::TurnDiffTracker::new(),
             )),
             model_service_api::unavailable_model_attempt_context(),
-            CancellationToken::new(),
-        );
-        let host = runtime
-            .host
-            .lock()
-            .expect("host lock")
-            .clone()
-            .expect("registered host");
+            None,
+        ).expect("cell host");
         let nested_call = |name: &str| codex_code_mode_api::CodeModeNestedToolCall {
             cell_id: "recorded-cell".to_string(),
             runtime_tool_call_id: "nested-call".to_string(),
@@ -341,7 +187,7 @@ mod tests {
             ),
         )
         .await
-        .expect("nested call must complete instead of hanging without a worker")
+        .expect("nested call must complete through the continuation owner")
         .expect_err("the session fixture deliberately disables tool execution");
         assert!(
             dispatch_error
@@ -353,6 +199,9 @@ mod tests {
             .await
             .expect_err("recursive exec");
         assert!(recursion_error.contains("exec cannot invoke itself"));
+        session.close_code_mode_continuations().await;
+        session.join_code_mode_continuations().await.unwrap();
+        session.abort_all_tasks(protocol::protocol::TurnAbortReason::Interrupted).await;
     }
 
     #[tokio::test]

@@ -306,6 +306,16 @@ pub enum ThreadItem {
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+    CodeModeCellNotification {
+        id: String,
+        origin_turn_id: String,
+        origin_call_id: String,
+        cell_id: String,
+        status: protocol::models::CodeModeCellStatus,
+        content: Vec<protocol::models::ContentItem>,
+    },
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     CommandExecutionNotification {
         id: String,
         command_item_id: String,
@@ -691,6 +701,7 @@ impl ThreadItem {
             | ThreadItem::Plan { id, .. }
             | ThreadItem::Reasoning { id, .. }
             | ThreadItem::CommandExecution { id, .. }
+            | ThreadItem::CodeModeCellNotification { id, .. }
             | ThreadItem::CommandExecutionNotification { id, .. }
             | ThreadItem::CommandWait { id, .. }
             | ThreadItem::CommandWriteStdin { id, .. }

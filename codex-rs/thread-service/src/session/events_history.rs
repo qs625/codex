@@ -1637,7 +1637,7 @@ impl Session {
         let prev_entry = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
-                Some(at) => {
+                Some(at) if at.tasks.contains_key(&turn_context.sub_id) => {
                     let mut ts = at.turn_state.lock().await;
                     ts.insert_pending_approval(
                         &turn_context.sub_id,
@@ -1645,7 +1645,7 @@ impl Session {
                         tx_approve,
                     )
                 }
-                None => None,
+                None | Some(_) => return ReviewDecision::Abort,
             }
         };
         if prev_entry.is_some() {
@@ -1712,7 +1712,7 @@ impl Session {
         let prev_entry = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
-                Some(at) => {
+                Some(at) if at.tasks.contains_key(&turn_context.sub_id) => {
                     let mut ts = at.turn_state.lock().await;
                     ts.insert_pending_approval(
                         &turn_context.sub_id,
@@ -1720,7 +1720,7 @@ impl Session {
                         tx_approve,
                     )
                 }
-                None => None,
+                None | Some(_) => return rx_approve,
             }
         };
         if prev_entry.is_some() {
@@ -1770,6 +1770,13 @@ impl Session {
         cwd: AbsolutePathBuf,
         cancellation_token: CancellationToken,
     ) -> Option<RequestPermissionsResponse> {
+        if !crate::session_capability::approval_origin_active(turn_context.as_ref()).await {
+            return Some(RequestPermissionsResponse {
+                permissions: RequestPermissionProfile::default(),
+                scope: PermissionGrantScope::Turn,
+                strict_auto_review: false,
+            });
+        }
         match turn_context.as_ref().approval_policy.value() {
             AskForApproval::Never => {
                 return Some(RequestPermissionsResponse {
@@ -1801,7 +1808,8 @@ impl Session {
         ) {
             let originating_turn_state = {
                 let active = self.active_turn.lock().await;
-                active.as_ref().map(|active| Arc::clone(&active.turn_state))
+                active.as_ref().filter(|active| active.tasks.contains_key(&turn_context.sub_id))
+                    .map(|active| Arc::clone(&active.turn_state))
             };
             let request = codex_guardian::GuardianApprovalRequest::RequestPermissions {
                 id: call_id,
@@ -1878,7 +1886,7 @@ impl Session {
         let prev_entry = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
-                Some(at) => {
+                Some(at) if at.tasks.contains_key(&turn_context.sub_id) => {
                     let mut ts = at.turn_state.lock().await;
                     ts.insert_pending_request_permissions(
                         call_id.clone(),
@@ -1889,7 +1897,7 @@ impl Session {
                         },
                     )
                 }
-                None => None,
+                None | Some(_) => return None,
             }
         };
         if prev_entry.is_some() {
@@ -1935,11 +1943,11 @@ impl Session {
         let prev_entry = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
-                Some(at) => {
+                Some(at) if at.tasks.contains_key(&turn_context.sub_id) => {
                     let mut ts = at.turn_state.lock().await;
                     ts.insert_pending_user_input(sub_id, tx_response)
                 }
-                None => None,
+                None | Some(_) => return None,
             }
         };
         if prev_entry.is_some() {
@@ -2115,17 +2123,18 @@ impl Session {
     )]
     pub(crate) async fn register_pending_dynamic_tool_response(
         &self,
+        owner_id: &str,
         call_id: String,
         tx_response: oneshot::Sender<DynamicToolResponse>,
     ) -> bool {
         let prev_entry = {
             let mut active = self.active_turn.lock().await;
             match active.as_mut() {
-                Some(at) => {
+                Some(at) if at.tasks.contains_key(owner_id) => {
                     let mut ts = at.turn_state.lock().await;
                     ts.insert_pending_dynamic_tool(call_id, tx_response)
                 }
-                None => None,
+                None | Some(_) => return true,
             }
         };
         prev_entry.is_some()
@@ -2183,11 +2192,24 @@ impl Session {
         items: &[ResponseItem],
         require_persistence: bool,
     ) -> CodexResult<()> {
-        let rollout_items = items
+        self.record_conversation_items_with_display_durable(turn_context, items, require_persistence, None).await
+    }
+
+    async fn record_conversation_items_with_display_durable(
+        &self,
+        turn_context: &TurnContext,
+        items: &[ResponseItem],
+        require_persistence: bool,
+        display_event: Option<EventMsg>,
+    ) -> CodexResult<()> {
+        let mut rollout_items = items
             .iter()
             .cloned()
             .map(RolloutItem::ResponseItem)
             .collect::<Vec<_>>();
+        if let Some(event) = &display_event {
+            rollout_items.push(RolloutItem::EventMsg(event.clone()));
+        }
         if let Some(live_thread) = self.live_thread() {
             live_thread
                 .append_items(&rollout_items)
@@ -2210,6 +2232,12 @@ impl Session {
         self.append_display_rollout_items_owned(rollout_items).await;
         self.record_into_history(items, turn_context).await;
         self.send_thread_context_usage_event(turn_context).await;
+        if let Some(msg) = display_event {
+            self.services.rollout_thread_trace.record_codex_turn_event(&turn_context.sub_id, &msg);
+            self.services.rollout_thread_trace.record_tool_call_event(turn_context.sub_id.clone(), &msg);
+            self.services.rollout_thread_trace.record_protocol_event(&msg);
+            self.deliver_event_raw(Event { id: turn_context.sub_id.clone(), msg }).await;
+        }
         Ok(())
     }
 
@@ -2283,6 +2311,7 @@ impl Session {
                 let id = match &mut item {
                     ResponseItem::CommandWait { id, .. }
                     | ResponseItem::CommandWriteStdin { id, .. }
+                    | ResponseItem::CodeModeCellNotification { id, .. }
                     | ResponseItem::CommandExecutionNotification { id, .. }
                     | ResponseItem::WorkflowRunProgress { id, .. }
                     | ResponseItem::EventCommandEvent { id, .. }
@@ -2767,6 +2796,27 @@ impl Session {
         for event in events {
             self.send_event(turn_context, event).await;
         }
+    }
+
+    pub(super) async fn emit_code_mode_notification_durable(
+        &self,
+        turn_context: &TurnContext,
+        item: &ResponseItem,
+    ) -> CodexResult<()> {
+        let event = completed_display_event_from_model_item(
+            self.conversation_id,
+            turn_context.sub_id.clone(),
+            item,
+            now_unix_timestamp_ms(),
+        ).ok_or_else(|| CodexErr::DurableCheckpointFailed(
+            "code-mode notification has no typed display projection".into(),
+        ))?;
+        self.record_conversation_items_with_display_durable(
+            turn_context,
+            std::slice::from_ref(item),
+            true,
+            Some(event),
+        ).await
     }
 
     async fn emit_completed_model_item_display_event(
@@ -4581,6 +4631,7 @@ pub(crate) fn response_item_id(item: &ResponseItem) -> Option<&str> {
     match item {
         ResponseItem::CommandWait { id, .. }
         | ResponseItem::CommandWriteStdin { id, .. }
+        | ResponseItem::CodeModeCellNotification { id, .. }
         | ResponseItem::CommandExecutionNotification { id, .. }
         | ResponseItem::WorkflowRunProgress { id, .. }
         | ResponseItem::EventCommandEvent { id, .. }

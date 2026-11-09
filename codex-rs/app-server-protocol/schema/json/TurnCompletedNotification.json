@@ -68,6 +68,15 @@
       ],
       "type": "object"
     },
+    "CodeModeCellStatus": {
+      "enum": [
+        "output",
+        "completed",
+        "failed",
+        "terminated"
+      ],
+      "type": "string"
+    },
     "CodexErrorInfo": {
       "description": "This translation layer make sure that we expose codex error code in camel case.\n\nWhen an upstream HTTP status is available (for example, from the Responses API or a provider), it is forwarded in `httpStatusCode` on the relevant `codexErrorInfo` variant.",
       "oneOf": [
@@ -2199,6 +2208,49 @@
             "type"
           ],
           "title": "CommandExecutionThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cellId": {
+              "type": "string"
+            },
+            "content": {
+              "items": {
+                "$ref": "#/definitions/ContentItem"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "originCallId": {
+              "type": "string"
+            },
+            "originTurnId": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/definitions/CodeModeCellStatus"
+            },
+            "type": {
+              "enum": [
+                "codeModeCellNotification"
+              ],
+              "title": "CodeModeCellNotificationThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cellId",
+            "content",
+            "id",
+            "originCallId",
+            "originTurnId",
+            "status",
+            "type"
+          ],
+          "title": "CodeModeCellNotificationThreadItem",
           "type": "object"
         },
         {

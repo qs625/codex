@@ -154,29 +154,24 @@ impl NetworkApprovalService {
             return NetworkDecision::Allow;
         }
 
-        let (pending, is_owner) = self.get_or_create_pending_approval(key.clone()).await;
-        if !is_owner {
-            return pending.wait_for_decision().await.to_network_decision();
-        }
-
+        // New authorization belongs to the uniquely registered operation, never
+        // whichever unrelated model turn happens to be active now.
+        let owner_call = self.resolve_single_active_call().await;
+        let Some(owner) = owner_call.as_ref() else {
+            return NetworkDecision::deny(REASON_NOT_ALLOWED);
+        };
+        let Some(turn) = session.active_turn_runtime_for_id(&owner.turn_id).await else {
+            self.record_outcome_for_single_active_call(NetworkApprovalOutcome::DeniedByPolicy(
+                "Network approval origin is no longer active".to_string(),
+            )).await;
+            return NetworkDecision::deny(REASON_NOT_ALLOWED);
+        };
         let target = Self::format_network_target(key.protocol(), request.host.as_str(), key.port());
         let policy_denial_message =
             format!("Network access to \"{target}\" was blocked by policy.");
         let prompt_reason = format!("{} is not in the allowed_domains", request.host);
 
-        let Some(turn) = session.active_turn_runtime().await else {
-            pending.set_decision(PendingApprovalDecision::Deny).await;
-            self.runtime.remove_pending_approval(&key).await;
-            self.record_outcome_for_single_active_call(NetworkApprovalOutcome::DeniedByPolicy(
-                policy_denial_message,
-            ))
-            .await;
-            return NetworkDecision::deny(REASON_NOT_ALLOWED);
-        };
-
         if !permission_profile_allows_network_approval_flow(&turn.permission_profile()) {
-            pending.set_decision(PendingApprovalDecision::Deny).await;
-            self.runtime.remove_pending_approval(&key).await;
             self.record_outcome_for_single_active_call(NetworkApprovalOutcome::DeniedByPolicy(
                 policy_denial_message,
             ))
@@ -184,8 +179,6 @@ impl NetworkApprovalService {
             return NetworkDecision::deny(REASON_NOT_ALLOWED);
         }
         if !allows_network_approval_flow(turn.approval_policy()) {
-            pending.set_decision(PendingApprovalDecision::Deny).await;
-            self.runtime.remove_pending_approval(&key).await;
             self.record_outcome_for_single_active_call(NetworkApprovalOutcome::DeniedByPolicy(
                 policy_denial_message,
             ))
@@ -193,7 +186,11 @@ impl NetworkApprovalService {
             return NetworkDecision::deny(REASON_NOT_ALLOWED);
         }
 
-        let owner_call = self.resolve_single_active_call().await;
+        let (pending, is_owner) = self.get_or_create_pending_approval(key.clone()).await;
+        if !is_owner {
+            return pending.wait_for_decision().await.to_network_decision();
+        }
+
         let network_approval_context = NetworkApprovalContext {
             host: request.host.clone(),
             protocol,

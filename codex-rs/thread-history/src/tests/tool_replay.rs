@@ -371,6 +371,50 @@ use super::*;
     }
 
     #[test]
+    fn replays_code_mode_cell_notification_with_ordered_content() {
+        let content = vec![
+            protocol::models::ContentItem::InputText { text: "before".into() },
+            protocol::models::ContentItem::InputImage {
+                image_url: "data:image/png;base64,AA==".into(),
+                detail: None,
+            },
+            protocol::models::ContentItem::InputText { text: "after".into() },
+        ];
+        let event = EventMsg::CodeModeCellNotificationCompleted(
+            protocol::protocol::CodeModeCellNotificationDisplayEvent {
+                thread_id: ThreadId::new(),
+                turn_id: "delivery-turn".into(),
+                id: "origin:call:cell:1".into(),
+                origin_turn_id: "origin".into(),
+                origin_call_id: "call".into(),
+                cell_id: "cell".into(),
+                status: protocol::models::CodeModeCellStatus::Completed,
+                content: content.clone(),
+                completed_at_ms: 123,
+            },
+        );
+        let encoded = serde_json::to_string(&RolloutItem::EventMsg(event)).unwrap();
+        let decoded: RolloutItem = serde_json::from_str(&encoded).unwrap();
+        let turns = build_turns_from_rollout_items(&[
+            RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "delivery-turn".into(),
+                started_at: None,
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            })),
+            decoded,
+        ]);
+        assert_eq!(turns[0].items, vec![ThreadItem::CodeModeCellNotification {
+            id: "origin:call:cell:1".into(),
+            origin_turn_id: "origin".into(),
+            origin_call_id: "call".into(),
+            cell_id: "cell".into(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content,
+        }]);
+    }
+
+    #[test]
     fn replays_command_execution_notification_completed_item() {
         let items = vec![
             RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {

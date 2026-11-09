@@ -121,6 +121,33 @@ pub(crate) fn spawn_runtime(
     ),
     String,
 > {
+    let (command, control, isolate, _join) =
+        spawn_runtime_with_options(request, event_tx, pending_mode, false)?;
+    Ok((command, control, isolate))
+}
+
+pub(crate) fn spawn_runtime_joinable(
+    request: ExecuteRequest,
+    event_tx: mpsc::UnboundedSender<RuntimeEvent>,
+    pending_mode: PendingRuntimeMode,
+) -> Result<(std_mpsc::Sender<RuntimeCommand>, std_mpsc::Sender<RuntimeControlCommand>, v8::IsolateHandle, thread::JoinHandle<()>), String> {
+    spawn_runtime_with_options(request, event_tx, pending_mode, true)
+}
+
+pub(crate) fn spawn_legacy_runtime_joinable(
+    request: ExecuteRequest,
+    event_tx: mpsc::UnboundedSender<RuntimeEvent>,
+    pending_mode: PendingRuntimeMode,
+) -> Result<(std_mpsc::Sender<RuntimeCommand>, std_mpsc::Sender<RuntimeControlCommand>, v8::IsolateHandle, thread::JoinHandle<()>), String> {
+    spawn_runtime_with_options(request, event_tx, pending_mode, false)
+}
+
+fn spawn_runtime_with_options(
+    request: ExecuteRequest,
+    event_tx: mpsc::UnboundedSender<RuntimeEvent>,
+    pending_mode: PendingRuntimeMode,
+    background: bool,
+) -> Result<(std_mpsc::Sender<RuntimeCommand>, std_mpsc::Sender<RuntimeControlCommand>, v8::IsolateHandle, thread::JoinHandle<()>), String> {
     initialize_v8()?;
 
     let (command_tx, command_rx) = std_mpsc::channel();
@@ -133,13 +160,14 @@ pub(crate) fn spawn_runtime(
         .map(enabled_tool_metadata)
         .collect::<Vec<_>>();
     let config = RuntimeConfig {
+        background,
         tool_call_id: request.tool_call_id,
         enabled_tools,
         source: request.source,
         stored_values: request.stored_values,
     };
 
-    thread::spawn(move || {
+    let join = thread::spawn(move || {
         run_runtime(
             config,
             event_tx,
@@ -151,14 +179,21 @@ pub(crate) fn spawn_runtime(
         );
     });
 
-    let isolate_handle = isolate_handle_rx
-        .recv()
-        .map_err(|_| "failed to initialize code mode runtime".to_string())?;
-    Ok((command_tx, control_tx, isolate_handle))
+    let isolate_handle = match isolate_handle_rx.recv() {
+        Ok(handle) => handle,
+        Err(_) => {
+            return match join.join() {
+                Ok(()) => Err("failed to initialize code mode runtime".to_string()),
+                Err(_) => Err("code mode runtime panicked during initialization".to_string()),
+            };
+        }
+    };
+    Ok((command_tx, control_tx, isolate_handle, join))
 }
 
 #[derive(Clone)]
 struct RuntimeConfig {
+    background: bool,
     tool_call_id: String,
     enabled_tools: Vec<EnabledToolMetadata>,
     source: String,
@@ -166,6 +201,11 @@ struct RuntimeConfig {
 }
 
 pub(super) struct RuntimeState {
+    background: bool,
+    yield_sent: std::cell::Cell<bool>,
+    output_bytes: std::cell::Cell<usize>,
+    output_items: std::cell::Cell<usize>,
+    output_truncated: std::cell::Cell<bool>,
     event_tx: mpsc::UnboundedSender<RuntimeEvent>,
     pending_tool_calls: HashMap<String, v8::Global<v8::PromiseResolver>>,
     pending_timeouts: HashMap<u64, timers::ScheduledTimeout>,
@@ -176,6 +216,32 @@ pub(super) struct RuntimeState {
     tool_call_id: String,
     runtime_command_tx: std_mpsc::Sender<RuntimeCommand>,
     exit_requested: bool,
+}
+
+impl RuntimeState {
+    fn emit_content(&self, item: FunctionCallOutputContentItem) {
+        let bytes = match &item {
+            FunctionCallOutputContentItem::InputText { text } => text.len(),
+            FunctionCallOutputContentItem::InputImage { image_url, .. } => image_url.len(),
+        };
+        if self.output_truncated.get() {
+            return;
+        }
+        if bytes > 1_048_512usize.saturating_sub(self.output_bytes.get())
+            || self.output_items.get() >= 127
+        {
+            self.output_truncated.set(true);
+            let _ = self.event_tx.send(RuntimeEvent::ContentItem(
+                FunctionCallOutputContentItem::InputText {
+                    text: "[exec output truncated: lifetime output limit reached]".to_string(),
+                },
+            ));
+            return;
+        }
+        self.output_bytes.set(self.output_bytes.get() + bytes);
+        self.output_items.set(self.output_items.get() + 1);
+        let _ = self.event_tx.send(RuntimeEvent::ContentItem(item));
+    }
 }
 
 pub(super) enum CompletionState {
@@ -223,6 +289,11 @@ fn run_runtime(
     let scope = &mut v8::ContextScope::new(scope, context);
 
     scope.set_slot(RuntimeState {
+        background: config.background,
+        yield_sent: std::cell::Cell::new(false),
+        output_bytes: std::cell::Cell::new(0),
+        output_items: std::cell::Cell::new(0),
+        output_truncated: std::cell::Cell::new(false),
         event_tx: event_tx.clone(),
         pending_tool_calls: HashMap::new(),
         pending_timeouts: HashMap::new(),
@@ -263,7 +334,7 @@ fn run_runtime(
 
     let mut pending_promise = pending_promise;
     while let Some(command) =
-        next_runtime_command(&event_tx, &command_rx, &control_rx, pending_mode)
+        next_runtime_command(&event_tx, &command_rx, &control_rx, pending_mode, config.background)
     {
         match command {
             RuntimeCommand::Terminate => break,
@@ -317,6 +388,7 @@ fn next_runtime_command(
     command_rx: &std_mpsc::Receiver<RuntimeCommand>,
     control_rx: &std_mpsc::Receiver<RuntimeControlCommand>,
     pending_mode: PendingRuntimeMode,
+    background: bool,
 ) -> Option<RuntimeCommand> {
     loop {
         match command_rx.try_recv() {
@@ -325,7 +397,9 @@ fn next_runtime_command(
             Err(std_mpsc::TryRecvError::Empty) => {}
         }
 
-        let _ = event_tx.send(RuntimeEvent::Pending);
+        if !background {
+            let _ = event_tx.send(RuntimeEvent::Pending);
+        }
         match pending_mode {
             PendingRuntimeMode::Continue => return command_rx.recv().ok(),
             PendingRuntimeMode::PauseUntilResumed => match control_rx.recv().ok()? {
@@ -356,8 +430,20 @@ fn send_result(
 ) {
     let _ = event_tx.send(RuntimeEvent::Result {
         stored_values,
-        error_text,
+        error_text: error_text.map(bound_error),
     });
+}
+
+pub(crate) fn bound_error(mut error: String) -> String {
+    const MAX_ERROR_BYTES: usize = 4096;
+    const MARKER: &str = "\n[exec error truncated]";
+    if error.len() > MAX_ERROR_BYTES {
+        let mut end = MAX_ERROR_BYTES - MARKER.len();
+        while !error.is_char_boundary(end) { end -= 1; }
+        error.truncate(end);
+        error.push_str(MARKER);
+    }
+    error
 }
 
 #[cfg(test)]
@@ -373,6 +459,20 @@ mod tests {
     use super::RuntimeControlCommand;
     use super::RuntimeEvent;
     use super::spawn_runtime;
+
+    #[tokio::test]
+    async fn terminal_error_is_bounded_before_event_channel_admission() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        super::send_result(&tx, HashMap::new(), Some("🦀".repeat(20_000)));
+        let RuntimeEvent::Result { error_text: Some(error), .. } = rx.recv().await.unwrap() else {
+            panic!("expected terminal error");
+        };
+        assert!(error.len() <= 4096);
+        assert!(error.starts_with("🦀"));
+        assert!(error.ends_with("\n[exec error truncated]"));
+        assert_eq!(error.matches("[exec error truncated]").count(), 1);
+        assert!(rx.try_recv().is_err());
+    }
     use crate::ExecuteRequest;
     use crate::FunctionCallOutputContentItem;
 
