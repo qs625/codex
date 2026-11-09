@@ -140,27 +140,19 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: design_revision_in_progress
-  next_action: original designer revises same review.html/assets for user
-    changes: Add/File, footer context bar, provider picker comparison, compact
-    epoch cache ratio/reset, composer-bounded popover and retained request value.
-    New reviewer_composer PASS required, then explicit user approval; no product.
-  validation: actual installed baseline captured; dsh5788 authenticated, default
-    DeepSeek-V4.1-Flash confirmed, no live request. Historical GLM session's real
-    composer5% and token/turn dialogs captured. Credentials safely merged0600,
-    existing entries retained, runtime external to read-only reference source.
-    Both prior reviewer paths unrecoverable through tools; unique native fixed
-    ui_design/reviewer_composer now reviews new16-state composer, old right-panel
-    PASS invalid for revision. Ordinary browser/static PASS; installed host gates
-    completed on a0927f46/source09d122c84 before restart, including canonical
-    link/B/ZoomableImage toolbar/Escape and loaded/no overflow/no fallback.
-    Original baseline remains a51d77ed; same fixed reviewer corrected B PASS,
-    corrected B decode/open/Escape/focus/overflow/console复验PASS；18766 server
-    restart故障已保留并复验恢复，不当installed回归。38refs/29assets已PM核存在。
-    Previous design PASS does not cover current requested revision.
-    Usage presence/request ownership absent from current typed facts; unknown
-    cannot become0 or be reconstructed from totals. No UI implementation.
-  commit: `180ad28860cf2f5e0449f21de548def54f8d636c`
+  status: design_complete_awaiting_user_approval
+  next_action: present final11-state unique design and capability/measurement
+    boundaries for explicit user approval; no product dispatch.
+  validation: same fixed reviewer_composer final graphic/contract and validation
+    text PASS; Chrome390/640/1024/1440 image/keyboard/focus/contain PASS.
+    Installed0552 new visible link→A→real ZoomableImage toolbar→Close/focus PASS.
+    PM verified final HTML SHA63b0d2c43792500abe830362404c349e9856085908c006e082215c38ec56f071,
+    26img/20 unique assets and every asset hash. Evidence correction: no per-call
+    raw JSON archive; actual thread tool returns, two .playwright-cli snapshots
+    and /tmp/r203-final-host-toolbar.png. Invalid placeholder call id withdrawn.
+    File payload/usage presence+compact epoch need backend authority; minimum
+    full layout width remains measured implementation requirement, not560px.
+  commit: `fffd4ed347e43e34e7a8eca7a515f45410926aec`
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
