@@ -4344,6 +4344,7 @@ END
         );
         let items = vec![RolloutItem::EventMsg(EventMsg::TokenCount(
             protocol::protocol::TokenCountEvent {
+                cache_usage: None,
                 info: Some(protocol::protocol::TokenUsageInfo {
                     total_token_usage: protocol::protocol::TokenUsage {
                         input_tokens: 0,

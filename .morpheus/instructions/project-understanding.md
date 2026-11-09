@@ -1,5 +1,11 @@
 # Project Understanding
 
+R203 usage2a preserves source input/cache presence as Missing/Integer/Invalid
+through original completed envelopes and compact output+report. Original strict
+decoders run first; private fixed-path best-effort stats never introduce provider
+errors for ignored duplicate/huge unrelated fields. Fixed review/17 distinct
+tests/debug pass, merge261b6a57a; this is not epoch coverage or a known cache rate.
+
 R203 File tranche1 reuses OS picker and existing Text/Image user inputs:
 metadata draft holds File, captured send snapshot reads bytes, main independently
 classifies signatures/validates UTF8 with shared1MiB text/file4MiB/batch bounds.
@@ -32,7 +38,8 @@ Fixed review, full31-case parser table/events15/debug pass; concrete std copy
 Drop/OOM retirement accepted, no quantified performance or safety/recovery E2E.
 
 ## Stable Working Rules
-- 各固定worktree独立开发，owner自主完成已批准任务内实现/固定review/测试/构建（含Cargo）/提交，完成后通知PM；不设例行Node/Cargo槽或逐阶段重复放行。真阻塞/实质扩域/共享contract或资源冲突才协调。PM负责完成通知验收、Gitmerge、安装/重启；完整Capsule构建执行交owner在canonical完整producer产出，禁止devdebug替代或新增checkout。
+- owner role亲自开发/修复/验证/提交，禁止将实现拆给subagent或外部codeagent；child仅只读探索/独立review，不写产品或测试。已有开发child须停止写入、保diff归属并由owner接管。
+- 各固定worktree独立开发，owner自主完成已批准任务内实现/固定review/测试/普通构建（含Cargo）/提交，完成后通知PM；不设例行Node/Cargo槽或逐阶段重复放行。真阻塞/实质扩域/共享contract或资源冲突才协调。PM负责完成通知验收、Gitmerge；完整Capsule构建/安装/重启只由PM在canonical执行，禁止devdebug替代或新增checkout。
 - 临时测量runner复用需核当前能力，旧轮次PASS不证明门禁完整：启动前保存声明输入/配置哈希和有效工具链，root cwd的rustc版本不能替代nested Cargo实际编译器；guard/异常须有界清理自建进程组、落盘并非零退出，leader退出不代表子进程全退出。优先适配最新已审runner，不从旧版本重复修复已知缺口；监控RSS不作优化收益。
 - 独立review绑定具体文件内容；最终PASS后Git提交只封装相同字节时，owner交已审哈希/committed diff、PM独立核对，不为commit元数据重复唤醒reviewer。格式/测试/临时接线有实际变化仍须同reviewer审增量；已派复审正常收口，不能借此跳过未解决发现。
 - Rust依赖源码匹配先解析manifest dependency rename与目标[lib].name，不能按package名无命中推无consumer；plugin-service的codex-tool-service-api实际路径tool_service_api且discoverable公开输出/测试真实消费，Round92已保留该edge。

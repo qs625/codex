@@ -52,3 +52,5 @@
 - R203最新：Add仅加号图标按钮、不显示文字；空composer初始高度降低，随内容/附件增长；取消专门窄版设计，最小宽度以真实控件完整显示为准，560px只是待测假设。
 - 协作分工：每个worktree独立开发，owner自行完成开发、review、测试和构建（含Cargo），完成后通知PM。不要Node/Cargo槽、逐阶段重复申请/确认；仅真实阻塞、范围变化或冲突升级。PM处理完成通知、验收合并，安装和重启只由PM负责。
 - 用户要求删除build-morpheus skill，后续不再使用该skill；构建仍由各owner自主负责，PM负责安装和重启。
+- 最新分工覆盖此前构建owner说法：完整Capsule只由PM构建、安装和重启；普通worktree开发测试/Cargo/前端构建仍由owner自主，完成后通知PM，不增加日常审批。
+- 开发owner必须亲自实现，不使用subagent或外部agent分包开发；固定reviewer只独立审查、不代写，允许明确只读研究。PM仍按固定worktree分派独立owner任务。

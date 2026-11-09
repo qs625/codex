@@ -2492,10 +2492,12 @@ pub(crate) fn map_model_response_event(
         model_service_api::ModelResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         } => ResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         },
         model_service_api::ModelResponseEvent::OutputTextDelta { delta } => {
@@ -2968,6 +2970,26 @@ pub(super) async fn record_durable_tool_output(
 async fn try_run_sampling_request(
     request: TrySamplingRequest<'_>,
 ) -> Result<SamplingRequestResult, SamplingAttemptError> {
+    let sess = Arc::clone(&request.sess);
+    let turn_id = request.turn_context.sub_id.clone();
+    let mut usage = sess.begin_cache_request(
+        &turn_id,
+        request.client_session.create_usage_observation(),
+        &request.cancellation_token,
+    ).await?;
+    // Keep the transport future out of the outer request-bookkeeping state.
+    // Its large debug poll frames otherwise compound through the turn loop.
+    let result = Box::pin(try_run_sampling_request_observed(request, usage.observer())).await;
+    if usage.finish() {
+        sess.publish_cache_usage(&turn_id).await;
+    }
+    result
+}
+
+async fn try_run_sampling_request_observed(
+    request: TrySamplingRequest<'_>,
+    usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
+) -> Result<SamplingRequestResult, SamplingAttemptError> {
     let TrySamplingRequest {
         tool_inputs,
         sess,
@@ -3009,6 +3031,7 @@ async fn try_run_sampling_request(
     );
     let started_response = client_session
         .stream_responses_started(TurnModelRequest {
+            usage_observer,
             request: model_request,
             model_info: turn_context.model_info.clone(),
             session_telemetry: turn_context.session_telemetry.clone(),
@@ -3504,6 +3527,7 @@ async fn try_run_sampling_request(
                 response_id,
                 token_usage,
                 end_turn,
+                ..
             } => {
                 if provider_output_items_in_progress > 0
                     || active_item.is_some()
@@ -3818,10 +3842,12 @@ fn session_telemetry_response_event(event: &ResponseEvent) -> SessionTelemetryRe
         ResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         } => SessionTelemetryResponseEvent::Completed {
             response_id: response_id.clone(),
             token_usage: token_usage.clone(),
+            source_usage: source_usage.clone(),
             end_turn: *end_turn,
         },
         ResponseEvent::OutputTextDelta(delta) => {

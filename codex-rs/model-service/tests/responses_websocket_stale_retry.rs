@@ -526,6 +526,7 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
         request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
+        _usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
             let previous_response_id = request.previous_response_id().map(str::to_owned);
@@ -560,6 +561,7 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
 
 fn completed_response_items() -> Vec<Result<ResponseEvent, ApiError>> {
     vec![Ok(ResponseEvent::Completed {
+        source_usage: Default::default(),
         response_id: "resp_1".to_string(),
         token_usage: None,
         end_turn: Some(true),
@@ -955,6 +957,7 @@ async fn openai_tool_round_keeps_previous_response_incremental_suffix() -> anyho
         Ok(ResponseEvent::OutputItemDone(reasoning.clone())),
         Ok(ResponseEvent::OutputItemDone(call.clone())),
         Ok(ResponseEvent::Completed {
+            source_usage: Default::default(),
             response_id: "resp_1".to_string(),
             token_usage: None,
             end_turn: Some(false),
@@ -1029,6 +1032,7 @@ async fn full_history_provider_keeps_all_tool_rounds_and_stale_retry() -> anyhow
         Ok(ResponseEvent::OutputItemDone(reasoning_1.clone())),
         Ok(ResponseEvent::OutputItemDone(call_1.clone())),
         Ok(ResponseEvent::Completed {
+            source_usage: Default::default(),
             response_id: "resp_1".to_string(),
             token_usage: None,
             end_turn: Some(false),
@@ -1038,6 +1042,7 @@ async fn full_history_provider_keeps_all_tool_rounds_and_stale_retry() -> anyhow
         Ok(ResponseEvent::OutputItemDone(reasoning_2.clone())),
         Ok(ResponseEvent::OutputItemDone(call_2.clone())),
         Ok(ResponseEvent::Completed {
+            source_usage: Default::default(),
             response_id: "resp_2".to_string(),
             token_usage: None,
             end_turn: Some(false),

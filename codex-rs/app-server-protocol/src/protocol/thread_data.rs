@@ -385,6 +385,7 @@ pub struct Thread {
     pub token_usage: Option<ThreadTokenUsage>,
     /// Restored aggregate thread context usage, when available.
     pub context_usage: Option<ThreadContextUsage>,
+    pub cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
     /// Bounded thread-level historical statistics restored from persisted history.
     pub stats: Option<ThreadStats>,
     /// Populated only on responses that explicitly include display history, such as
@@ -467,6 +468,9 @@ struct ThreadExport {
     token_usage: Option<ThreadTokenUsage>,
     /// Restored aggregate thread context usage, when available.
     context_usage: Option<ThreadContextUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
     /// Bounded thread-level historical statistics restored from persisted history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -578,6 +582,8 @@ struct ThreadWire {
     token_usage: Option<ThreadTokenUsage>,
     context_usage: Option<ThreadContextUsage>,
     #[serde(default)]
+    cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
+    #[serde(default)]
     stats: Option<ThreadStats>,
     turns: Vec<Turn>,
     #[serde(default)]
@@ -625,6 +631,7 @@ impl<'de> Deserialize<'de> for Thread {
             skills: wire.skills,
             token_usage: wire.token_usage,
             context_usage: wire.context_usage,
+            cache_usage: wire.cache_usage,
             stats: wire.stats,
             turns: wire.turns,
             active_subscription_items: wire.active_subscription_items,
@@ -658,7 +665,7 @@ impl Serialize for Thread {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Thread", 38)?;
+        let mut state = serializer.serialize_struct("Thread", 39)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("threadId", &self.id)?;
         state.serialize_field("sessionId", &self.session_id)?;
@@ -685,6 +692,9 @@ impl Serialize for Thread {
         state.serialize_field("skills", &self.skills)?;
         state.serialize_field("tokenUsage", &self.token_usage)?;
         state.serialize_field("contextUsage", &self.context_usage)?;
+        if let Some(cache_usage) = &self.cache_usage {
+            state.serialize_field("cacheUsage", cache_usage)?;
+        }
         if let Some(stats) = &self.stats {
             state.serialize_field("stats", stats)?;
         }

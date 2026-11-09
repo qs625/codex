@@ -242,8 +242,16 @@ pub(super) struct ApiTelemetry {
     last_http_attempt_finished: Mutex<Option<Instant>>,
     logical_request: Option<Arc<StdMutex<LogicalRequestState>>>,
     prepared_http_attempt: Mutex<Option<model_service_api::ProviderAttemptContext>>,
-    http_attempts: Mutex<HashMap<u64, (model_service_api::ProviderAttemptContext, Instant)>>,
-    latest_http_attempt: Mutex<Option<ProviderAttemptTiming>>,
+    usage_invocation: Option<Arc<dyn model_service_api::ModelUsageInvocation>>,
+    http_attempts: Mutex<HashMap<u64, (
+        model_service_api::ProviderAttemptContext,
+        Instant,
+        Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
+    )>>,
+    latest_http_attempt: Mutex<Option<(
+        ProviderAttemptTiming,
+        Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
+    )>>,
 }
 
 impl ApiTelemetry {
@@ -253,6 +261,7 @@ impl ApiTelemetry {
         request_route_telemetry: RequestRouteTelemetry,
         auth_env_telemetry: AuthEnvTelemetry,
         logical_request: Option<Arc<StdMutex<LogicalRequestState>>>,
+        usage_invocation: Option<Arc<dyn model_service_api::ModelUsageInvocation>>,
     ) -> Self {
         Self {
             session_telemetry,
@@ -261,6 +270,7 @@ impl ApiTelemetry {
             auth_env_telemetry,
             last_http_attempt_finished: Mutex::new(None),
             logical_request,
+            usage_invocation,
             prepared_http_attempt: Mutex::new(None),
             http_attempts: Mutex::new(HashMap::new()),
             latest_http_attempt: Mutex::new(None),
@@ -271,7 +281,14 @@ impl ApiTelemetry {
         self.latest_http_attempt
             .lock()
             .ok()
-            .and_then(|context| *context)
+            .and_then(|context| context.as_ref().map(|(timing, _)| *timing))
+    }
+
+    pub(super) fn latest_http_usage_attempt(
+        &self,
+    ) -> Option<Arc<dyn model_service_api::ModelUsageAttempt>> {
+        self.latest_http_attempt.lock().ok()
+            .and_then(|value| value.as_ref().and_then(|(_, usage)| usage.clone()))
     }
 
     fn next_attempt_context(&self) -> Option<model_service_api::ProviderAttemptContext> {
@@ -305,8 +322,19 @@ impl RequestTelemetry for ApiTelemetry {
         let Some(context) = context else {
             return;
         };
+        let usage = self.usage_invocation.as_ref().map(|invocation| {
+            invocation.begin_attempt(context, model_service_api::ModelUsageTransport::Http)
+        });
         if let Ok(mut attempts) = self.http_attempts.lock() {
-            attempts.insert(attempt, (context, Instant::now()));
+            attempts.insert(attempt, (context, Instant::now(), usage));
+        }
+    }
+
+    fn on_request_transport_invoked(&self, attempt: u64) {
+        let usage = self.http_attempts.lock().ok()
+            .and_then(|attempts| attempts.get(&attempt).and_then(|(_, _, usage)| usage.clone()));
+        if let Some(usage) = usage {
+            usage.possible_send();
         }
     }
 
@@ -321,15 +349,20 @@ impl RequestTelemetry for ApiTelemetry {
         // hidden retry-policy attempts.  Keep the trace-safe boundary numeric
         // and fixed-enum only; error payloads remain in the legacy telemetry.
         let completed_at = Instant::now();
-        let attempt_timing = self.http_attempts.lock().ok().and_then(|mut attempts| {
-            attempts
-                .remove(&attempt)
-                .map(|(context, send_started)| ProviderAttemptTiming {
+        let observed = self.http_attempts.lock().ok().and_then(|mut attempts| attempts.remove(&attempt));
+        let usage_attempt = observed.as_ref().and_then(|(_, _, usage)| usage.clone());
+        if let (Some(usage), Some(error)) = (usage_attempt.as_ref(), error) {
+            if matches!(error, TransportError::Build(_)) {
+                usage.no_send();
+            } else {
+                usage.missing_terminal();
+            }
+        }
+        let attempt_timing = observed.map(|(context, send_started, _)| ProviderAttemptTiming {
                     context,
                     send_started,
                     transport_ready: completed_at,
                     transport: "http",
-                })
         });
         let started_at = attempt_timing
             .map(|timing| timing.send_started)
@@ -346,7 +379,7 @@ impl RequestTelemetry for ApiTelemetry {
         if let Some(timing) = attempt_timing {
             if error.is_none() {
                 if let Ok(mut latest) = self.latest_http_attempt.lock() {
-                    *latest = Some(timing);
+                    *latest = Some((timing, usage_attempt));
                 }
             }
             tracing::trace!(target: "codex_otel.trace_safe", event = "provider_attempt_send", transport = "http", logical_request_id = timing.context.logical_request_id, send_ordinal = timing.context.send_ordinal, request_wait_ms = duration.as_millis() as u64, observed_retry_gap_ms, outcome = if error.is_some() { "provider_failure" } else { "sent" });

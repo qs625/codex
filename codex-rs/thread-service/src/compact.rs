@@ -427,6 +427,7 @@ async fn run_compact_task_inner_impl(
                 turn_metadata_header.as_deref(),
                 turn_input,
                 &summary_display_id,
+                &cancellation_token,
             )
             .await
             {
@@ -811,16 +812,27 @@ pub(crate) async fn run_isolated_compact_sampling(
     turn_metadata_header: Option<&str>,
     input: Vec<ResponseItem>,
     summary_display_id: &str,
+    cancellation_token: &CancellationToken,
 ) -> CodexResult<String> {
-    run_isolated_compact_sampling_inner(
+    let mut usage = sess.begin_cache_request(
+        &turn_context.sub_id,
+        client_session.create_usage_observation(),
+        cancellation_token,
+    ).await?;
+    let result = run_isolated_compact_sampling_inner(
         sess,
         turn_context,
         client_session,
         turn_metadata_header,
         input,
         summary_display_id,
+        usage.observer(),
     )
-    .await
+    .await;
+    if usage.finish() {
+        sess.publish_cache_usage(&turn_context.sub_id).await;
+    }
+    result
 }
 
 async fn run_isolated_compact_sampling_inner(
@@ -830,6 +842,7 @@ async fn run_isolated_compact_sampling_inner(
     turn_metadata_header: Option<&str>,
     input: Vec<ResponseItem>,
     summary_display_id: &str,
+    usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
 ) -> CodexResult<String> {
     let base_instructions = sess.get_base_instructions().await;
     let prompt = build_prompt(PromptBuildParams {
@@ -848,6 +861,7 @@ async fn run_isolated_compact_sampling_inner(
     );
     let mut stream = client_session
         .stream_responses(model_service_api::TurnModelRequest {
+            usage_observer,
             request: model_service_api::ResponsesModelRequest {
                 input: prompt.input,
                 tools: prompt.tools,

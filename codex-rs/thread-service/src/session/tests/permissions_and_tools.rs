@@ -2006,6 +2006,10 @@ where
         agent_status: agent_status_tx,
         out_of_band_elicitation_paused: watch::channel(false).0,
         state: Mutex::new(state),
+        cache_usage: Arc::new(std::sync::Mutex::new(
+            crate::cache_usage::CacheUsageState::new(thread_id.to_string()),
+        )),
+        cache_usage_write: Mutex::new(()),
         settings_update_lock: Mutex::new(()),
         managed_network_proxy_refresh_lock: Semaphore::new(/*permits*/ 1),
         features: config.features.clone(),

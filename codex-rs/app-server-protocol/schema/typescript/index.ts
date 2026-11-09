@@ -35,6 +35,10 @@ export type { AttestationGenerateResponse } from "./AttestationGenerateResponse"
 export type { AuthMode } from "./AuthMode";
 export type { AutoReviewDecisionSource } from "./AutoReviewDecisionSource";
 export type { ByteRange } from "./ByteRange";
+export type { CacheUsageResult } from "./CacheUsageResult";
+export type { CacheUsageSnapshot } from "./CacheUsageSnapshot";
+export type { CacheUsageUnavailableReason } from "./CacheUsageUnavailableReason";
+export type { CacheUsageUnknownReason } from "./CacheUsageUnknownReason";
 export type { CancelLoginAccountParams } from "./CancelLoginAccountParams";
 export type { CancelLoginAccountResponse } from "./CancelLoginAccountResponse";
 export type { CancelLoginAccountStatus } from "./CancelLoginAccountStatus";
@@ -439,6 +443,7 @@ export type { ThreadApproveGuardianDeniedActionResponse } from "./ThreadApproveG
 export type { ThreadArchiveParams } from "./ThreadArchiveParams";
 export type { ThreadArchiveResponse } from "./ThreadArchiveResponse";
 export type { ThreadArchivedNotification } from "./ThreadArchivedNotification";
+export type { ThreadCacheUsageUpdatedNotification } from "./ThreadCacheUsageUpdatedNotification";
 export type { ThreadClientRecoveryRecordParams } from "./ThreadClientRecoveryRecordParams";
 export type { ThreadClientRecoveryRecordResponse } from "./ThreadClientRecoveryRecordResponse";
 export type { ThreadClosedNotification } from "./ThreadClosedNotification";

@@ -42,6 +42,10 @@ pub trait RequestTelemetry: Send + Sync {
     /// retry ordinal is stable for the lifetime of this request.
     fn on_request_send_started(&self, _attempt: u64) {}
 
+    /// Observes invocation after authentication; this does not prove a network
+    /// write, request completion, or billing.
+    fn on_request_transport_invoked(&self, _attempt: u64) {}
+
     fn on_request(
         &self,
         attempt: u64,

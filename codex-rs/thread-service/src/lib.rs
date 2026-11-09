@@ -42,6 +42,8 @@ mod codex_delegate;
 pub mod config;
 mod context;
 mod context_usage;
+mod cache_usage;
+pub use cache_usage::cache_usage_from_rollout;
 mod environment_selection;
 mod goal;
 mod turn_runtime_capability;

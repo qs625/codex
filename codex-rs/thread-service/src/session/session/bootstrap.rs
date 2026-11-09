@@ -649,6 +649,12 @@ impl Session {
                 agent_status,
                 out_of_band_elicitation_paused,
                 state: Mutex::new(state),
+                cache_usage: Arc::new(std::sync::Mutex::new(
+                    crate::cache_usage::CacheUsageState::from_rollout(
+                        init.thread_id.to_string(), &display_rollout_items,
+                    ),
+                )),
+                cache_usage_write: Mutex::new(()),
                 settings_update_lock: Mutex::new(()),
                 managed_network_proxy_refresh_lock: Semaphore::new(/*permits*/ 1),
                 features: config.features.clone(),

@@ -6,6 +6,9 @@ mod provider_transport;
 mod provider_runtime;
 mod transport_runtime;
 mod wire;
+mod usage_observation;
+
+pub use usage_observation::*;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -491,6 +494,8 @@ pub struct TurnModelRequest {
     pub turn_metadata_header: Option<String>,
     /// Rollout/inference trace context for the request.
     pub inference_trace: InferenceTraceContext,
+    /// Request-local observation; absent for prewarm and legacy delegates.
+    pub usage_observer: Option<Arc<dyn ModelUsageObserver>>,
 }
 
 impl fmt::Debug for TurnModelRequest {
@@ -583,6 +588,8 @@ pub struct RealtimeWebrtcCallHandle {
 pub struct ModelCompactResult {
     /// Replacement response items returned by compaction.
     pub items: Vec<ResponseItem>,
+    #[serde(default)]
+    pub source_usage: protocol::protocol::SourceTokenUsage,
 }
 
 /// High-level result of a memory summarization operation.
@@ -613,6 +620,8 @@ pub enum ModelResponseEvent {
     Completed {
         response_id: String,
         token_usage: Option<TokenUsage>,
+        #[serde(default)]
+        source_usage: protocol::protocol::SourceTokenUsage,
         end_turn: Option<bool>,
     },
     OutputTextDelta { delta: String },
@@ -900,6 +909,10 @@ pub trait ModelClientApi: Send + Sync {
 /// transport switches, and other per-turn request state. Callers should create
 /// one instance per turn and discard it when that turn completes.
 pub trait ModelTurnClientApi: Send {
+    fn create_usage_observation(&self) -> Box<dyn ModelUsageObservation> {
+        Box::new(UnknownModelUsageObservation)
+    }
+
     /// Return the provider identifier currently bound to this turn-scoped client.
     fn provider(&self) -> Option<&str>;
 
@@ -987,6 +1000,27 @@ mod tests {
     use protocol::auth::RefreshTokenFailedReason;
 
     use super::*;
+
+    #[test]
+    fn source_usage_defaults_only_for_legacy_high_level_json() {
+        let event: ModelResponseEvent = serde_json::from_value(serde_json::json!({
+            "type": "completed", "response_id": "legacy", "token_usage": null,
+            "end_turn": true,
+        })).unwrap();
+        assert!(matches!(event, ModelResponseEvent::Completed { source_usage, .. }
+            if source_usage == protocol::protocol::SourceTokenUsage::default()));
+        let compact: ModelCompactResult = serde_json::from_value(serde_json::json!({"items": []})).unwrap();
+        assert_eq!(compact.source_usage, Default::default());
+        let report = protocol::protocol::SourceTokenUsage {
+            input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 17 },
+            cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+        };
+        let event = ModelResponseEvent::Completed {
+            response_id: "current".to_string(), token_usage: None,
+            source_usage: report, end_turn: None,
+        };
+        assert_eq!(serde_json::from_value::<ModelResponseEvent>(serde_json::to_value(&event).unwrap()).unwrap(), event);
+    }
 
     #[test]
     fn refresh_token_failure_survives_model_request_error_roundtrip() {

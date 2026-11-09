@@ -63,6 +63,13 @@ pub(crate) use user_shell::execute_user_shell_command;
 
 const GRACEFULL_INTERRUPTION_TIMEOUT_MS: u64 = 100;
 
+/// The task retains both real joins across cancellation of a shutdown waiter.
+pub(crate) enum ShutdownTaskSettlement {
+    Execution,
+    AbortCommit(tokio::task::JoinHandle<protocol::error::Result<()>>),
+    Failed(String),
+}
+
 pub(crate) fn interrupted_turn_history_marker_from_config(
     config: &Config,
 ) -> InterruptedTurnHistoryMarker {
@@ -133,6 +140,13 @@ pub(crate) struct BeforeGoalContinuationHook {
 #[cfg(test)]
 pub(crate) struct CompletionWaitHook {
     pub(crate) reached: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct CompletionClaimHook {
+    pub(crate) entered: tokio::sync::Notify,
+    pub(crate) resume: tokio::sync::Notify,
 }
 
 enum FinishedTurnPreparation {
@@ -511,6 +525,7 @@ impl Session {
         let handle = tokio::spawn(
             async move {
                 let _ = start_rx.await;
+                session_ctx.clone_session().begin_cache_turn(&ctx.sub_id).await;
                 let ctx_for_finish = Arc::clone(&ctx);
                 let last_agent_message = task_for_run
                     .run(
@@ -521,6 +536,7 @@ impl Session {
                     )
                     .await;
                 let sess = session_ctx.clone_session();
+                sess.seal_cache_turn(&ctx_for_finish.sub_id).await;
                 if let Err(err) = sess.flush_rollout().await {
                     warn!("failed to flush rollout before completing turn: {err}");
                     sess.send_event(
@@ -550,6 +566,7 @@ impl Session {
             code_mode_tracker: None,
             done,
             handle: AbortOnDropHandle::new(handle),
+            shutdown_settlement: ShutdownTaskSettlement::Execution,
             kind: task_kind,
             records_turn_token_usage_on_span: task.records_turn_token_usage_on_span(),
             task,
@@ -767,10 +784,36 @@ impl Session {
             }
         }
         while let Some(task) = tasks.first_mut() {
-            if let Err(error) = (&mut task.handle).await {
-                let message = format!("session task failed while settling exec output: {error}");
-                *self.code_mode_output_error.lock().await = Some(message.clone());
-                return Err(protocol::error::CodexErr::Fatal(message));
+            match &mut task.shutdown_settlement {
+                ShutdownTaskSettlement::Execution => {
+                    if let Err(error) = (&mut task.handle).await {
+                        task.shutdown_settlement = ShutdownTaskSettlement::Failed(
+                            format!("session task failed while settling exec output: {error}"),
+                        );
+                    } else {
+                        let session = Arc::clone(self);
+                        let turn = Arc::clone(&task.turn_context);
+                        let reason = reason.clone();
+                        task.shutdown_settlement = ShutdownTaskSettlement::AbortCommit(tokio::spawn(async move {
+                            session.commit_shutdown_turn_abort(turn, reason).await
+                        }));
+                    }
+                    continue;
+                }
+                ShutdownTaskSettlement::AbortCommit(writer) => {
+                    match (&mut *writer).await {
+                        Ok(Ok(())) => {}
+                        result => {
+                            task.shutdown_settlement = ShutdownTaskSettlement::Failed(
+                                format!("shutdown turn abort did not commit: {result:?}"),
+                            );
+                            continue;
+                        }
+                    }
+                }
+                ShutdownTaskSettlement::Failed(message) => {
+                    return Err(protocol::error::CodexErr::DurableCheckpointFailed(message.clone()));
+                }
             }
             self.emit_turn_abort_lifecycle(reason.clone(), task.turn_context.extension_data.as_ref());
             tasks.remove(0);
@@ -778,6 +821,31 @@ impl Session {
         if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
             return Err(protocol::error::CodexErr::Fatal(error.clone()));
         }
+        Ok(())
+    }
+
+    async fn commit_shutdown_turn_abort(
+        &self,
+        turn: Arc<TurnContext>,
+        reason: TurnAbortReason,
+    ) -> protocol::error::Result<()> {
+        let (completed_at, duration_ms) = turn.turn_timing_state.completed_at_and_duration_ms().await;
+        let event = EventMsg::TurnAborted(TurnAbortedEvent {
+            turn_id: Some(turn.sub_id.clone()), reason, completed_at, duration_ms,
+        });
+        let items = [RolloutItem::EventMsg(event.clone())];
+        let writer = self.live_thread().ok_or_else(|| protocol::error::CodexErr::DurableCheckpointFailed(
+            "shutdown turn abort requires thread persistence".into(),
+        ))?;
+        writer.append_items(&items).await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
+            format!("failed to append shutdown turn abort: {error}"),
+        ))?;
+        writer.flush().await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
+            format!("failed to flush shutdown turn abort: {error}"),
+        ))?;
+        self.append_display_rollout_items(&items).await;
+        self.services.rollout_thread_trace.record_protocol_event(&event);
+        self.deliver_event_raw(protocol::protocol::Event { id: turn.sub_id.clone(), msg: event }).await;
         Ok(())
     }
 
@@ -961,7 +1029,7 @@ impl Session {
             let mut token_usage_at_turn_start = None;
             let mut turn_had_memory_citation = false;
             let mut turn_tool_calls = 0_u64;
-            let mut records_turn_token_usage_on_span = false;
+            let records_turn_token_usage_on_span;
             let mut terminal_handoff = false;
             let admission = {
                 let active = self.active_turn.lock().await;
@@ -970,6 +1038,11 @@ impl Session {
             };
             if let Some(admission) = admission {
                 admission.close_and_wait().await;
+            }
+            #[cfg(test)]
+            if let Some(hook) = turn_context.extension_data.get::<CompletionClaimHook>() {
+                hook.entered.notify_one();
+                hook.resume.notified().await;
             }
             let turn_state = {
                 let mut active = self.active_turn.lock().await;
@@ -986,7 +1059,9 @@ impl Session {
                         None
                     }
                 } else {
-                    None
+                    // Shutdown/abort has claimed this task while completion
+                    // awaited its effects. Only that owner may publish a terminal.
+                    return;
                 }
             };
             if let Some(turn_state) = turn_state.as_ref() {
@@ -1278,6 +1353,7 @@ impl Session {
         }
 
         task.handle.abort();
+        self.seal_cache_turn(&task.turn_context.sub_id).await;
 
         let session_ctx = Arc::new(SessionTaskContext::new(
             Arc::clone(self),

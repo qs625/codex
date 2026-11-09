@@ -147,6 +147,7 @@ mod tests {
                 memory_citation: None,
             })),
             RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+                cache_usage: None,
                 info: Some(protocol::protocol::TokenUsageInfo {
                     total_token_usage: protocol::protocol::TokenUsage {
                         input_tokens: 120,

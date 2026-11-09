@@ -35,6 +35,7 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() -> an
     let mut cell_origin = None;
     let mut saw_cell_text = false;
     let mut continuation = None;
+    let mut cache_checkpoints = Vec::new();
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             let event = test.codex.next_event().await?;
@@ -48,7 +49,14 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() -> an
                     cell_origin = Some(notification.origin_turn_id);
                 }
                 EventMsg::TurnStarted(turn) => continuation = Some(turn.turn_id),
+                EventMsg::TokenCount(usage) => {
+                    if let Some(checkpoint) = usage.cache_usage {
+                        assert_eq!(checkpoint.turn_id.as_deref(), Some(event.id.as_str()));
+                        cache_checkpoints.push(checkpoint);
+                    }
+                }
                 EventMsg::TurnComplete(turn) if continuation.as_ref() == Some(&turn.turn_id) => break,
+                EventMsg::TurnAborted(abort) => panic!("normal continuation was aborted: {abort:?}"),
                 _ => {}
             }
         }
@@ -58,6 +66,13 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() -> an
     assert!(saw_cell_text);
     assert!(continuation.is_some());
     assert_ne!(cell_origin, continuation);
+    let continuation_cache = cache_checkpoints.iter()
+        .filter(|checkpoint| checkpoint.turn_id.as_ref() == continuation.as_ref())
+        .collect::<Vec<_>>();
+    assert!(continuation_cache.first().is_some_and(|checkpoint| !checkpoint.settled),
+        "the automatic continuation must publish its own pending cache scope");
+    assert!(continuation_cache.last().is_some_and(|checkpoint| checkpoint.settled),
+        "the same continuation must durably close its cache scope before Done");
     let requests = server.received_requests().await.unwrap();
     let responses = requests.iter().filter(|request| request.url.path() == "/v1/responses")
         .map(|request| serde_json::from_slice::<serde_json::Value>(&request.body).unwrap())
@@ -69,6 +84,12 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() -> an
 }
 
 async fn cell_execution_fixture() -> (
+    Arc<Session>, Arc<TurnContext>, async_channel::Receiver<Event>, crate::ThreadService,
+) {
+    cell_execution_fixture_with_failure(None).await
+}
+
+async fn cell_execution_fixture_with_failure(failure: Option<CompactCheckpointFailure>) -> (
     Arc<Session>, Arc<TurnContext>, async_channel::Receiver<Event>, crate::ThreadService,
 ) {
     let (mut session, mut origin) = make_session_and_context().await;
@@ -104,6 +125,11 @@ async fn cell_execution_fixture() -> (
         runtime,
     ));
     attach_thread_persistence(&mut session).await;
+    if let Some(failure) = failure {
+        session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+            inner: session.services.live_thread.clone().unwrap(), failure, cache_control: None,
+        }));
+    }
     let session = Arc::new(session);
     let _ = session.self_weak.set(Arc::downgrade(&session));
     origin.session = Arc::downgrade(&session);
@@ -261,8 +287,38 @@ async fn mcp_elicitation_rechecks_owner_after_manager_wait_and_turn_replacement(
 
 #[tokio::test]
 async fn shutdown_cannot_settle_issued_dynamic_effect_without_its_real_response() {
-    let (session, origin, events, _manager) = cell_execution_fixture().await;
-    start_poll_event_test_turn(&session, &origin).await;
+    for fail in [false, true] {
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let resume = Arc::new(tokio::sync::Notify::new());
+    let (session, origin, events, _manager) = cell_execution_fixture_with_failure(Some(
+        CompactCheckpointFailure::ShutdownAbortPause { entered: entered.clone(), resume: resume.clone(), fail },
+    )).await;
+    let rollout_path = session.current_rollout_path().await.unwrap().unwrap();
+    let known = protocol::protocol::CacheUsageSnapshot {
+        epoch_id: "shared-epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
+        result: protocol::protocol::CacheUsageResult::Known { input_tokens: "10".into(), cached_input_tokens: "5".into() },
+    };
+    let baseline = [
+    RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+        info: None, rate_limits: None,
+        cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
+            snapshot: crate::cache_usage::CacheUsageState::new("shared-epoch".into()).snapshot(),
+            turn_id: Some("previous".into()), settled: false,
+        }),
+    })),
+    RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+        info: None, rate_limits: None,
+        cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
+            snapshot: known.clone(), turn_id: Some("previous".into()), settled: true,
+        }),
+    }))];
+    let writer = session.services.live_thread.clone().unwrap();
+    writer.append_items(&baseline).await.unwrap();
+    writer.flush().await.unwrap();
+    *session.cache_usage.lock().unwrap() = crate::cache_usage::CacheUsageState::from_rollout(
+        "shared-epoch".into(), &baseline,
+    );
+    assert_eq!(session.cache_usage.lock().unwrap().snapshot(), known);
     let caller_session = session.clone();
     let caller_origin = origin.clone();
     let invocation = tokio::spawn(async move {
@@ -281,13 +337,15 @@ async fn shutdown_cannot_settle_issued_dynamic_effect_without_its_real_response(
             CancellationToken::new(),
         ).await
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    let execution_owner = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if matches!(events.recv().await.unwrap().msg, EventMsg::DynamicToolCallRequest(_)) {
-                break;
+            let event = events.recv().await.unwrap();
+            if matches!(event.msg, EventMsg::DynamicToolCallRequest(_)) {
+                break event.id;
             }
         }
     }).await.expect("real domain must register its pending callback");
+    assert_ne!(execution_owner, origin.sub_id, "idle nested work needs its own continuation");
     assert!(tokio::time::timeout(
         Duration::from_millis(100),
         crate::session::handlers::shutdown(&session, "callback-shutdown".into()),
@@ -299,11 +357,104 @@ async fn shutdown_cannot_settle_issued_dynamic_effect_without_its_real_response(
         }],
         success: true,
     }).await;
-    assert!(tokio::time::timeout(
+    let retry_session = session.clone();
+    let waiter = tokio::spawn(async move {
+        crate::session::handlers::shutdown(&retry_session, "callback-shutdown-retry".into()).await
+    });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.unwrap();
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled(),
+        "cancel the waiter only after the real abort writer has entered");
+    resume.notify_one();
+    let completed = tokio::time::timeout(
         Duration::from_secs(5),
-        crate::session::handlers::shutdown(&session, "callback-shutdown-retry".into()),
-    ).await.unwrap());
+        crate::session::handlers::shutdown(&session, "callback-shutdown-final".into()),
+    ).await.unwrap();
+    assert_eq!(completed, !fail);
     assert!(matches!(invocation.await.unwrap(), Ok(tool_service_api::ToolCallOutcome::ReturnToModel(_))));
+    let raw = RolloutRecorder::load_rollout_items(&rollout_path).await.unwrap().0;
+    assert_eq!(raw.iter().filter(|item| matches!(item,
+        RolloutItem::EventMsg(EventMsg::TurnAborted(event)) if event.turn_id.as_deref() == Some(execution_owner.as_str())
+    )).count(), 1, "waiter cancellation must not append the typed terminal twice");
+    let live = session.cache_usage.lock().unwrap().snapshot();
+    assert_eq!(live, known, "zero-model continuation retains the known epoch");
+    if fail {
+        assert!(!tokio::time::timeout(Duration::from_secs(2),
+            crate::session::handlers::shutdown(&session, "failed-abort-retry".into()),
+        ).await.unwrap());
+        assert_eq!(RolloutRecorder::load_rollout_items(&rollout_path).await.unwrap().0.iter().filter(|item| matches!(item,
+            RolloutItem::EventMsg(EventMsg::TurnAborted(_))
+        )).count(), 1, "failed durable operation cannot append again");
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event.msg, EventMsg::TurnAborted(_) | EventMsg::ShutdownComplete));
+        }
+    } else {
+        let cold = crate::cache_usage::CacheUsageState::from_rollout("shared-epoch".into(), &raw).snapshot();
+        assert_eq!(cold, live, "durable terminal must close replay's active turn");
+        assert!(raw.iter().any(|item| matches!(item,
+            RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == execution_owner
+        )));
+    }
+    }
+}
+
+#[tokio::test]
+async fn shutdown_and_normal_completion_claim_exactly_one_terminal() {
+    struct FinishingTask;
+    impl crate::tasks::SessionTask for FinishingTask {
+        fn kind(&self) -> TaskKind { TaskKind::Regular }
+        fn span_name(&self) -> &'static str { "test.shutdown_completion_claim" }
+        async fn run(
+            self: Arc<Self>, context: Arc<crate::tasks::SessionTaskContext>, owner: Arc<TurnContext>,
+            _: Vec<UserInput>, _: CancellationToken,
+        ) -> Option<String> {
+            context.clone_session().send_event(&owner, EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: owner.sub_id.clone(),
+                started_at: owner.turn_timing_state.started_at_unix_secs().await,
+                model_context_window: owner.model_context_window(),
+                collaboration_mode_kind: owner.collaboration_mode.mode,
+            })).await;
+            None
+        }
+    }
+    for shutdown_wins in [true, false] {
+        let (session, origin, events, _manager) = cell_execution_fixture().await;
+        let rollout_path = session.current_rollout_path().await.unwrap().unwrap();
+        origin.extension_data.insert(crate::tasks::CompletionClaimHook::default());
+        let hook = origin.extension_data.get::<crate::tasks::CompletionClaimHook>().unwrap();
+        session.start_task(origin.clone(), Vec::new(), FinishingTask).await;
+        tokio::time::timeout(Duration::from_secs(5), hook.entered.notified()).await.unwrap();
+        if shutdown_wins {
+            let shutdown_session = session.clone();
+            let waiter = tokio::spawn(async move {
+                crate::session::handlers::shutdown(&shutdown_session, "claim-race".into()).await
+            });
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while session.active_turn_id().await.is_some() { tokio::task::yield_now().await; }
+            }).await.unwrap();
+            hook.resume.notify_one();
+            assert!(tokio::time::timeout(Duration::from_secs(5), waiter).await.unwrap().unwrap());
+        } else {
+            hook.resume.notify_one();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if matches!(events.recv().await.unwrap().msg, EventMsg::TurnComplete(_)) { break; }
+                }
+            }).await.unwrap();
+            assert!(crate::session::handlers::shutdown(&session, "already-done".into()).await);
+        }
+        let raw = RolloutRecorder::load_rollout_items(&rollout_path).await.unwrap().0;
+        let done = raw.iter().filter(|item| matches!(item,
+            RolloutItem::EventMsg(EventMsg::TurnComplete(event)) if event.turn_id == origin.sub_id
+        )).count();
+        let aborted = raw.iter().filter(|item| matches!(item,
+            RolloutItem::EventMsg(EventMsg::TurnAborted(event)) if event.turn_id.as_deref() == Some(origin.sub_id.as_str())
+        )).count();
+        assert_eq!((done, aborted), if shutdown_wins { (0, 1) } else { (1, 0) });
+        let live = session.cache_usage.lock().unwrap().snapshot();
+        let cold = crate::cache_usage::CacheUsageState::from_rollout(live.epoch_id.clone(), &raw).snapshot();
+        assert_eq!(cold, live);
+    }
 }
 
 #[tokio::test]
@@ -476,7 +627,7 @@ async fn aborted_initial_commit_waiter_keeps_real_writer_and_resolves_ready_or_a
             }
         };
         session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
-            inner: writer.clone(), failure,
+            inner: writer.clone(), failure, cache_control: None,
         }));
         let session = Arc::new(session);
         let _ = session.self_weak.set(Arc::downgrade(&session));
@@ -697,6 +848,7 @@ async fn shutdown_cell_flush_failure_retains_operation_and_does_not_retry_append
     session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
         inner: persistence.clone(),
         failure: CompactCheckpointFailure::Flush,
+        cache_control: None,
     }));
     let session = Arc::new(session);
     let _ = session.self_weak.set(Arc::downgrade(&session));

@@ -269,7 +269,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
                 output_schema: request.output_schema,
                 output_schema_strict: request.output_schema_strict,
             };
-            let items = client
+            let result = client
                 .compact_conversation_history(
                     &prompt,
                     &model_info,
@@ -283,7 +283,10 @@ impl ModelClientApi for LegacyModelClientAdapter {
                 )
                 .await
                 .map_err(|err| ModelRequestError::new(err.to_string()))?;
-            Ok(ModelCompactResult { items })
+            Ok(ModelCompactResult {
+                items: result.output,
+                source_usage: result.source_usage,
+            })
         })
     }
 
@@ -340,6 +343,10 @@ impl ModelClientApi for LegacyModelClientAdapter {
 }
 
 impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
+    fn create_usage_observation(&self) -> Box<dyn model_service_api::ModelUsageObservation> {
+        crate::usage_observation::create_observation()
+    }
+
     fn provider(&self) -> Option<&str> {
         self.provider.as_deref()
     }
@@ -428,6 +435,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
         request: TurnModelRequest,
     ) -> ModelFuture<'_, Result<model_service_api::StartedModelResponse, ModelRequestError>> {
         Box::pin(async move {
+            let usage_invocation = request.usage_observer.as_ref().map(|observer| observer.enter());
             let prompt = Prompt {
                 input: request.request.input,
                 tools: request.request.tools,
@@ -440,7 +448,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
             let prepared_tools_json = request.request.prepared_tools_json;
             let (stream, attempt_context) = self
                 .session
-                .stream(
+                .stream_observed(
                     &prompt,
                     prepared_tools_json.as_deref(),
                     &request.model_info,
@@ -453,6 +461,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                         .map(|service_tier| service_tier.to_string()),
                     request.turn_metadata_header.as_deref(),
                     &request.inference_trace,
+                    usage_invocation,
                 )
                 .await
                 .map_err(ModelRequestError::from_codex_err)?;
@@ -492,10 +501,12 @@ fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
         LegacyResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         } => ModelResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         },
         LegacyResponseEvent::OutputTextDelta(delta) => {
@@ -529,5 +540,35 @@ fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
         }
         LegacyResponseEvent::RateLimits(snapshot) => ModelResponseEvent::RateLimits { snapshot },
         LegacyResponseEvent::ModelsEtag(etag) => ModelResponseEvent::ModelsEtag { etag },
+    }
+}
+
+#[cfg(test)]
+mod source_usage_tests {
+    use super::*;
+
+    #[test]
+    fn source_usage_survives_legacy_adapter_terminal_mapping() {
+        let expected = protocol::protocol::SourceTokenUsage {
+            input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 23 },
+            cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+        };
+        let event = map_legacy_response_event(LegacyResponseEvent::Completed {
+            response_id: "source-sentinel".to_string(),
+            token_usage: None,
+            source_usage: expected.clone(),
+            end_turn: Some(false),
+        });
+        match event {
+            ModelResponseEvent::Completed {
+                response_id, token_usage, source_usage, end_turn,
+            } => {
+                assert_eq!(response_id, "source-sentinel");
+                assert_eq!(token_usage, None);
+                assert_eq!(source_usage, expected);
+                assert_eq!(end_turn, Some(false));
+            }
+            event => panic!("unexpected {event:?}"),
+        }
     }
 }

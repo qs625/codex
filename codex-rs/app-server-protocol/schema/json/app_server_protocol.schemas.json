@@ -1085,6 +1085,142 @@
       ],
       "type": "object"
     },
+    "CacheUsageResult": {
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "empty"
+              ],
+              "title": "EmptyCacheUsageResultStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "EmptyCacheUsageResult",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cached_input_tokens": {
+              "type": "string"
+            },
+            "input_tokens": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "known"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cached_input_tokens",
+            "input_tokens",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "not_applicable"
+              ],
+              "title": "NotApplicableCacheUsageResultStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "NotApplicableCacheUsageResult",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "$ref": "#/definitions/CacheUsageUnknownReason"
+            },
+            "status": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "$ref": "#/definitions/CacheUsageUnavailableReason"
+            },
+            "status": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CacheUsageSnapshot": {
+      "description": "Confirmed cache usage for one compact epoch. Decimal strings preserve exact counts when this fact is projected to JavaScript clients.",
+      "properties": {
+        "endedRequests": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "epochId": {
+          "type": "string"
+        },
+        "reportedRequests": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/definitions/CacheUsageResult"
+        }
+      },
+      "required": [
+        "epochId",
+        "reportedRequests",
+        "result"
+      ],
+      "type": "object"
+    },
+    "CacheUsageUnavailableReason": {
+      "enum": [
+        "invalid_counts",
+        "overflow"
+      ],
+      "type": "string"
+    },
+    "CacheUsageUnknownReason": {
+      "enum": [
+        "legacy",
+        "missing_usage",
+        "unproven_transport",
+        "unclosed_scope"
+      ],
+      "type": "string"
+    },
     "CancelLoginAccountParams": {
       "properties": {
         "loginId": {
@@ -15171,6 +15307,26 @@
           "properties": {
             "method": {
               "enum": [
+                "thread/cacheUsage/updated"
+              ],
+              "title": "Thread/cacheUsage/updatedNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ThreadCacheUsageUpdatedNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Thread/cacheUsage/updatedNotification",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "method": {
+              "enum": [
                 "workflow/run/updated"
               ],
               "title": "Workflow/run/updatedNotificationMethod",
@@ -17444,6 +17600,16 @@
             "null"
           ]
         },
+        "cacheUsage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheUsageSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cliVersion": {
           "description": "Version of the CLI that created the thread.",
           "type": "string"
@@ -17681,6 +17847,25 @@
       },
       "required": [
         "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadCacheUsageUpdatedNotification": {
+      "properties": {
+        "cacheUsage": {
+          "$ref": "#/definitions/CacheUsageSnapshot"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cacheUsage",
+        "threadId",
+        "turnId"
       ],
       "type": "object"
     },

@@ -4,6 +4,7 @@ const fs = require("node:fs/promises");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
+const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const {
   app,
   BrowserWindow,
@@ -4472,6 +4473,16 @@ function normalizeNotification(notification) {
     };
   }
 
+  if (notification.method === "thread/cacheUsage/updated") {
+    return {
+      ...notification,
+      params: {
+        ...notification.params,
+        cacheUsage: normalizeThreadCacheUsage(notification.params.cacheUsage),
+      },
+    };
+  }
+
   if (notification.method === "thread/status/changed") {
     return {
       ...notification,
@@ -4563,6 +4574,9 @@ function normalizeThread(thread, runtime = null) {
       : {}),
     ...(Object.prototype.hasOwnProperty.call(thread, "contextUsage")
       ? { contextUsage }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(thread, "cacheUsage")
+      ? { cacheUsage: normalizeThreadCacheUsage(thread.cacheUsage) }
       : {}),
     turns: (thread.turns ?? []).map(normalizeTurn),
   });

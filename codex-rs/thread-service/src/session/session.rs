@@ -72,6 +72,8 @@ pub struct Session {
     pub(super) agent_status: watch::Sender<AgentStatus>,
     pub(super) out_of_band_elicitation_paused: watch::Sender<bool>,
     pub(super) state: Mutex<SessionState>,
+    pub(crate) cache_usage: Arc<std::sync::Mutex<crate::cache_usage::CacheUsageState>>,
+    pub(crate) cache_usage_write: Mutex<()>,
     /// Serializes session configuration mutations without holding `state`
     /// across persistence or other async side effects.
     pub(super) settings_update_lock: Mutex<()>,

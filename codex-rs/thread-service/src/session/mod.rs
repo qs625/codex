@@ -231,6 +231,7 @@ use tool_service_api::UPDATE_GOAL_TOOL_NAME;
 
 mod codex_runtime;
 mod config_lock;
+mod cache_usage;
 mod events_history;
 pub(crate) use events_history::response_item_id;
 pub(crate) use events_history::tool_facts;
@@ -1433,6 +1434,10 @@ impl Session {
             )
         });
         thread_service_api::LiveThreadUsageSnapshot {
+            cache_usage: Some(self.cache_usage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .snapshot()),
             token_usage,
             context_usage,
         }

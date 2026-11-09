@@ -114,6 +114,8 @@ struct ChatCompletionsResponse {
     id: Option<String>,
     choices: Vec<ChatChoice>,
     usage: Option<ChatUsage>,
+    #[serde(skip)]
+    source_cache: protocol::protocol::SourceTokenCount,
 }
 
 #[derive(Debug, Deserialize)]
@@ -186,16 +188,21 @@ impl<T: HttpTransport> ChatCompletionsClient<T> {
             .or_else(|| response.headers.get("x-ms-request-id"))
             .and_then(|value| value.to_str().ok())
             .map(ToString::to_string);
-        let response: ChatCompletionsResponse =
-            serde_json::from_slice(&response.body).map_err(|e| {
-                ApiError::Stream(format!(
-                    "failed to decode chat completions response: {e}; body: {}",
-                    String::from_utf8_lossy(&response.body)
-                ))
-            })?;
+        let response = parse_chat_response(&response.body)?;
 
         Ok(stream_from_chat_response(response, upstream_request_id).await)
     }
+}
+
+fn parse_chat_response(body: &[u8]) -> Result<ChatCompletionsResponse, ApiError> {
+    let mut response: ChatCompletionsResponse = serde_json::from_slice(body).map_err(|e| {
+        ApiError::Stream(format!(
+            "failed to decode chat completions response: {e}; body: {}",
+            String::from_utf8_lossy(body)
+        ))
+    })?;
+    response.source_cache = crate::source_usage::chat_cache(body);
+    Ok(response)
 }
 
 fn chat_request_from_responses(
@@ -412,10 +419,21 @@ async fn stream_from_chat_response(
             }
         }
 
+        let source_usage = response.usage.as_ref().map_or_else(
+            protocol::protocol::SourceTokenUsage::default,
+            |usage| protocol::protocol::SourceTokenUsage {
+                input_tokens: usage.prompt_tokens.map_or(
+                    protocol::protocol::SourceTokenCount::Missing,
+                    |value| protocol::protocol::SourceTokenCount::Integer { value },
+                ),
+                cached_input_tokens: response.source_cache.clone(),
+            },
+        );
         let _ = tx_event
             .send(Ok(ResponseEvent::Completed {
                 response_id,
                 token_usage: response.usage.map(TokenUsage::from),
+                source_usage,
                 end_turn: Some(true),
             }))
             .await;

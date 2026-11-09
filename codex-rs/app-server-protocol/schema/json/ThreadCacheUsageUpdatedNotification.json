@@ -1,0 +1,159 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "CacheUsageResult": {
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "empty"
+              ],
+              "title": "EmptyCacheUsageResultStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "EmptyCacheUsageResult",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cached_input_tokens": {
+              "type": "string"
+            },
+            "input_tokens": {
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "known"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cached_input_tokens",
+            "input_tokens",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "status": {
+              "enum": [
+                "not_applicable"
+              ],
+              "title": "NotApplicableCacheUsageResultStatus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "NotApplicableCacheUsageResult",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "$ref": "#/definitions/CacheUsageUnknownReason"
+            },
+            "status": {
+              "enum": [
+                "unknown"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "reason": {
+              "$ref": "#/definitions/CacheUsageUnavailableReason"
+            },
+            "status": {
+              "enum": [
+                "unavailable"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CacheUsageSnapshot": {
+      "description": "Confirmed cache usage for one compact epoch. Decimal strings preserve exact counts when this fact is projected to JavaScript clients.",
+      "properties": {
+        "endedRequests": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "epochId": {
+          "type": "string"
+        },
+        "reportedRequests": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/definitions/CacheUsageResult"
+        }
+      },
+      "required": [
+        "epochId",
+        "reportedRequests",
+        "result"
+      ],
+      "type": "object"
+    },
+    "CacheUsageUnavailableReason": {
+      "enum": [
+        "invalid_counts",
+        "overflow"
+      ],
+      "type": "string"
+    },
+    "CacheUsageUnknownReason": {
+      "enum": [
+        "legacy",
+        "missing_usage",
+        "unproven_transport",
+        "unclosed_scope"
+      ],
+      "type": "string"
+    }
+  },
+  "properties": {
+    "cacheUsage": {
+      "$ref": "#/definitions/CacheUsageSnapshot"
+    },
+    "threadId": {
+      "type": "string"
+    },
+    "turnId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "cacheUsage",
+    "threadId",
+    "turnId"
+  ],
+  "title": "ThreadCacheUsageUpdatedNotification",
+  "type": "object"
+}

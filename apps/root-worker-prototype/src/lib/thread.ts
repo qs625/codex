@@ -1968,6 +1968,9 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
       threadUsage,
       tokenUsage,
       contextUsage,
+      cacheUsage: Object.prototype.hasOwnProperty.call(normalizedNext, "cacheUsage")
+        ? normalizedNext.cacheUsage ?? null
+        : existing.cacheUsage ?? null,
       stats: mergeThreadStats(existing.stats, normalizedNext.stats),
       turns,
       activeCommandItems: mergeActiveCommandItemsForSnapshot(

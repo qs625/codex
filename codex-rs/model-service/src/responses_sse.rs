@@ -409,9 +409,25 @@ pub(crate) fn process_responses_event(
             if let Some(response_val) = event.response {
                 match serde_json::from_value::<ResponseCompleted>(response_val) {
                     Ok(response) => {
+                        let source_usage = protocol::protocol::SourceTokenUsage {
+                            input_tokens: response.usage.as_ref().map_or(
+                                protocol::protocol::SourceTokenCount::Missing,
+                                |usage| protocol::protocol::SourceTokenCount::Integer {
+                                    value: usage.input_tokens,
+                                },
+                            ),
+                            cached_input_tokens: response.usage.as_ref()
+                                .and_then(|usage| usage.input_tokens_details.as_ref())
+                                .map_or(protocol::protocol::SourceTokenCount::Missing, |details| {
+                                    protocol::protocol::SourceTokenCount::Integer {
+                                        value: details.cached_tokens,
+                                    }
+                                }),
+                        };
                         return Ok(Some(ResponseEvent::Completed {
                             response_id: response.id,
                             token_usage: response.usage.map(Into::into),
+                            source_usage,
                             end_turn: response.end_turn,
                         }));
                     }
@@ -695,6 +711,54 @@ fn cyber_policy_message(message: Option<String>) -> String {
     message.unwrap_or_else(|| {
         "This request has been flagged for possible cybersecurity risk.".to_string()
     })
+}
+
+#[cfg(test)]
+mod source_usage_tests {
+    use super::*;
+    use protocol::protocol::SourceTokenCount::*;
+    use serde_json::json;
+
+    #[test]
+    fn source_usage_keeps_strict_responses_decode_and_raw_counts() {
+        let cases = [
+            (json!(null), Missing, Missing),
+            (json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12}), Integer { value: 10 }, Missing),
+            (json!({"input_tokens": 0, "input_tokens_details": null, "output_tokens": 0, "total_tokens": 0}), Integer { value: 0 }, Missing),
+            (json!({"input_tokens": -2, "input_tokens_details": {"cached_tokens": -3}, "output_tokens": 0, "total_tokens": -2}), Integer { value: -2 }, Integer { value: -3 }),
+            (json!({"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 2, "total_tokens": 12}), Integer { value: 10 }, Integer { value: 0 }),
+        ];
+        for (usage, input, cached) in cases {
+            let response = json!({"id": "source-sentinel", "usage": usage});
+            let legacy = serde_json::from_value::<ResponseCompleted>(response.clone()).unwrap()
+                .usage.map(TokenUsage::from);
+            let event = serde_json::from_value(json!({"type": "response.completed", "response": response})).unwrap();
+            match process_responses_event(event).unwrap_or_else(|_| panic!("valid completion failed")) {
+                Some(ResponseEvent::Completed { token_usage, source_usage, .. }) => {
+                    assert_eq!(token_usage, legacy);
+                    assert_eq!(source_usage.input_tokens, input);
+                    assert_eq!(source_usage.cached_input_tokens, cached);
+                }
+                _ => panic!("missing completion"),
+            }
+        }
+        for usage in [
+            json!({}),
+            json!({"input_tokens": "10", "output_tokens": 2, "total_tokens": 12}),
+            json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12, "input_tokens_details": {}}),
+            json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12, "input_tokens_details": {"cached_tokens": 1.0}}),
+        ] {
+            let response = json!({"id": "bad-source", "usage": usage});
+            let original_error = serde_json::from_value::<ResponseCompleted>(response.clone()).unwrap_err();
+            let event = serde_json::from_value(json!({"type": "response.completed", "response": response})).unwrap();
+            match process_responses_event(event) {
+                Err(ResponsesEventError::Api(ApiError::Stream(message))) => {
+                    assert_eq!(message, format!("failed to parse ResponseCompleted: {original_error}"));
+                }
+                _ => panic!("strict error changed"),
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -42,6 +42,7 @@ pub(super) fn project_running_thread_resume_content(
     if include_turns {
         populate_thread_turns_from_history(&mut thread, history_items, active_turn);
     }
+    thread.cache_usage = Some(usage_snapshot.cache_usage.clone());
     thread
 }
 
@@ -86,6 +87,7 @@ pub(crate) fn populate_thread_turns_from_history(
     items: &[RolloutItem],
     active_turn: Option<&Turn>,
 ) {
+    apply_thread_cache_usage_from_rollout_items(thread, items);
     apply_thread_stats_from_rollout_items(thread, items);
     let mut turns = ThreadId::from_string(&thread.id)
         .ok()
@@ -322,6 +324,7 @@ mod tests {
             skills: Vec::new(),
             token_usage: None,
             context_usage: None,
+            cache_usage: None,
             stats: None,
             turns: vec![turn_with_status(TurnStatus::InProgress)],
             active_subscription_items: None,

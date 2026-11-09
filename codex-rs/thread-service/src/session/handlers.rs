@@ -561,8 +561,10 @@ async fn shutdown_session_runtime(
     let initial_commit = sess.join_code_mode_output_commit().await;
     let cells = sess.services.code_mode_service.shutdown().await;
     // Always settle the other real owners even when one reports an error.
-    let nested = sess.join_code_mode_continuations().await;
+    // Capture active execution owners before waiting for their effects. Their
+    // joined shutdown path owns the durable terminal instead of normal Done.
     let consumers = sess.settle_all_tasks_for_code_mode_shutdown(abort_reason).await;
+    let nested = sess.join_code_mode_continuations().await;
     let notifications = sess.drain_code_mode_notifications_for_shutdown().await;
     if let Err(error) = cells {
         return Err(protocol::error::CodexErr::DurableCheckpointFailed(

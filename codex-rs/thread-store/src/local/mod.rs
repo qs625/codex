@@ -632,6 +632,7 @@ mod tests {
         live_thread
             .append_items(&[RolloutItem::EventMsg(EventMsg::TokenCount(
                 protocol::protocol::TokenCountEvent {
+                    cache_usage: None,
                     info: None,
                     rate_limits: None,
                 },
@@ -750,6 +751,7 @@ mod tests {
         live_thread
             .append_items(&[RolloutItem::EventMsg(EventMsg::TokenCount(
                 protocol::protocol::TokenCountEvent {
+                    cache_usage: None,
                     info: None,
                     rate_limits: None,
                 },

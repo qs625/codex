@@ -710,6 +710,7 @@ mod tests {
         accumulator.observe(ModelResponseEvent::Completed {
             response_id: "response".to_string(),
             token_usage: Some(token_usage(12)),
+            source_usage: Default::default(),
             end_turn: Some(true),
         });
 
@@ -731,6 +732,7 @@ mod tests {
             response_id: "response".to_string(),
             token_usage: None,
             end_turn: None,
+            source_usage: Default::default(),
         });
 
         assert_eq!(accumulator.finish(), ("fallback".to_string(), None));
