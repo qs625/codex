@@ -8,7 +8,7 @@ type ThreadGoalActionKind = "set" | "pause" | "resume" | "clear";
 
 type ThreadGoalControllerDependencies = {
   applyGoal: (threadId: string, goal: ThreadGoal | null) => void;
-  clearComposerDraft: (threadId: string) => void;
+  captureComposerDraftCleanup: (threadId: string) => () => void;
   clearGlobalError: () => void;
   clearThreadGoal: (threadId: string) => Promise<{ cleared: boolean }>;
   formatError: (error: unknown) => string;
@@ -31,7 +31,7 @@ type ThreadGoalControllerDependencies = {
 
 export function createThreadGoalController({
   applyGoal,
-  clearComposerDraft,
+  captureComposerDraftCleanup,
   clearGlobalError,
   clearThreadGoal,
   formatError,
@@ -82,10 +82,11 @@ export function createThreadGoalController({
     }
     if (!objective && !getGoal(threadId)) {
       setActionError(threadId, `No active goal to ${action}.`);
-      clearComposerDraft(threadId);
+      captureComposerDraftCleanup(threadId)();
       return;
     }
 
+    const consumeSubmittedDraft = captureComposerDraftCleanup(threadId);
     setAction(threadId, action);
     setActionError(threadId, null);
     clearGlobalError();
@@ -96,7 +97,7 @@ export function createThreadGoalController({
         status,
       });
       updateGoal(threadId, response.goal);
-      clearComposerDraft(threadId);
+      consumeSubmittedDraft();
     } catch (error) {
       setActionError(threadId, formatError(error));
     } finally {
@@ -110,6 +111,7 @@ export function createThreadGoalController({
       return;
     }
 
+    const consumeSubmittedDraft = captureComposerDraftCleanup(threadId);
     setAction(threadId, "clear");
     setActionError(threadId, null);
     clearGlobalError();
@@ -119,7 +121,7 @@ export function createThreadGoalController({
       if (!response.cleared) {
         setActionError(threadId, "No active goal to cancel.");
       }
-      clearComposerDraft(threadId);
+      consumeSubmittedDraft();
     } catch (error) {
       setActionError(threadId, formatError(error));
     } finally {
@@ -172,11 +174,11 @@ export function createThreadGoalController({
 }
 
 export function useThreadGoalController({
-  clearComposerDraft,
+  captureComposerDraftCleanup,
   clearGlobalError,
   selectedThreadId,
 }: {
-  clearComposerDraft: (threadId: string) => void;
+  captureComposerDraftCleanup: (threadId: string) => () => void;
   clearGlobalError: () => void;
   selectedThreadId: string | null;
 }) {
@@ -191,16 +193,16 @@ export function useThreadGoalController({
   >({});
   const selectedThreadIdRef = useRef(selectedThreadId);
   const goalsByThreadIdRef = useRef(goalsByThreadId);
-  const clearComposerDraftRef = useRef(clearComposerDraft);
+  const captureComposerDraftCleanupRef = useRef(captureComposerDraftCleanup);
   const clearGlobalErrorRef = useRef(clearGlobalError);
 
   useLayoutEffect(() => {
     selectedThreadIdRef.current = selectedThreadId;
     goalsByThreadIdRef.current = goalsByThreadId;
-    clearComposerDraftRef.current = clearComposerDraft;
+    captureComposerDraftCleanupRef.current = captureComposerDraftCleanup;
     clearGlobalErrorRef.current = clearGlobalError;
   }, [
-    clearComposerDraft,
+    captureComposerDraftCleanup,
     clearGlobalError,
     goalsByThreadId,
     selectedThreadId,
@@ -214,8 +216,8 @@ export function useThreadGoalController({
           [threadId]: goal,
         }));
       },
-      clearComposerDraft: (threadId) =>
-        clearComposerDraftRef.current(threadId),
+      captureComposerDraftCleanup: (threadId) =>
+        captureComposerDraftCleanupRef.current(threadId),
       clearGlobalError: () => clearGlobalErrorRef.current(),
       clearThreadGoal: (threadId) =>
         window.codexDesktop.clearThreadGoal(threadId),

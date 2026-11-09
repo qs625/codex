@@ -31,6 +31,64 @@ function makeDraft(): ComposerDraft {
   };
 }
 
+test("file reading stays inside the pending gate and uses the captured snapshot/thread", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  let resolveRead!: (bytes: ArrayBuffer) => void;
+  const pendingRead = new Promise<ArrayBuffer>((resolve) => { resolveRead = resolve; });
+  const file = {
+    size: 1,
+    slice: () => new Blob(["x"]),
+    arrayBuffer: () => pendingRead,
+  } as unknown as File;
+  const draft: ComposerDraft = {
+    text: "", skills: [], images: [],
+    files: [{ id: "file-1", name: "same.txt", byteSize: 1, file }],
+  };
+  const attempt = beginThreadMessageSubmission(gate, draft);
+  assert.ok(attempt);
+  const sent: SendMessagePayload[] = [];
+  const consumed: string[] = [];
+  const completion = submitThreadMessage({
+    attempt, thread: makeThread(), threadId: "captured-thread", submissionGate: gate,
+    sendMessage: async (payload) => { sent.push(payload); return {}; },
+    applyTurn: () => {},
+    consumeDraft: (threadId, snapshot) => {
+      assert.equal(snapshot, draft);
+      consumed.push(threadId);
+    },
+  });
+  assert.equal(beginThreadMessageSubmission(gate, draft), null);
+  assert.equal(sent.length, 0);
+  resolveRead(new TextEncoder().encode("x").buffer);
+  assert.equal(await completion, true);
+  assert.equal(sent[0].threadId, "captured-thread");
+  assert.equal(sent[0].files?.[0].name, "same.txt");
+  assert.deepEqual(consumed, ["captured-thread"]);
+});
+
+test("one invalid file prevents IPC, preserves the draft, and releases its submission gate", async () => {
+  const gate = createThreadMessageSubmissionGate();
+  const good = new File(["good"], "good.txt");
+  const bad = new File([Uint8Array.from([0xff])], "bad.bin");
+  const draft: ComposerDraft = {
+    text: "keep", skills: [], images: [],
+    files: [good, bad].map((file, i) => ({ id: String(i), name: file.name, byteSize: file.size, file })),
+  };
+  const attempt = beginThreadMessageSubmission(gate, draft);
+  assert.ok(attempt);
+  let calls = 0;
+  await assert.rejects(submitThreadMessage({
+    attempt, thread: makeThread(), threadId: "a", submissionGate: gate,
+    sendMessage: async () => { calls++; return {}; },
+    applyTurn: () => { calls++; },
+    consumeDraft: () => { calls++; },
+  }), /bad.bin/);
+  assert.equal(calls, 0);
+  assert.equal(draft.text, "keep");
+  assert.equal(draft.files?.length, 2);
+  assert.ok(beginThreadMessageSubmission(gate, draft));
+});
+
 function makeThread(): Thread {
   return {
     id: "cp-http-api-root",

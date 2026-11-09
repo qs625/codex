@@ -701,6 +701,7 @@ declare global {
         listener: (event: TerminalPanelEvent) => void,
       ) => () => void;
       sendMessage: (payload: {
+        files?: Array<{ name: string; bytes: ArrayBuffer }>;
         threadId: string;
         model?: string | null;
         modelProvider?: string | null;

@@ -4,6 +4,7 @@ import test from "node:test";
 
 import type { ThreadGoal } from "../types";
 import { createThreadGoalController } from "./useThreadGoalController";
+import { consumeSubmittedComposerDraft, type ComposerDraftsByThreadId } from "../lib/composerDraft";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -29,6 +30,7 @@ function goal(threadId: string, status: ThreadGoal["status"] = "active") {
 }
 
 function createHarness({
+  captureComposerDraftCleanup,
   clearThreadGoal = async () => ({ cleared: true }),
   getThreadGoal = async (threadId: string) => ({ goal: goal(threadId) }),
   setThreadGoal = async ({
@@ -40,6 +42,7 @@ function createHarness({
     status: ThreadGoal["status"];
   }) => ({ goal: goal(threadId, status) }),
 }: {
+  captureComposerDraftCleanup?: (threadId: string) => () => void;
   clearThreadGoal?: (threadId: string) => Promise<{ cleared: boolean }>;
   getThreadGoal?: (
     threadId: string,
@@ -60,7 +63,8 @@ function createHarness({
       events.push(`goal:${threadId}:${nextGoal?.status ?? "null"}`);
       goals.set(threadId, nextGoal);
     },
-    clearComposerDraft: (threadId) => events.push(`draft:${threadId}`),
+    captureComposerDraftCleanup: captureComposerDraftCleanup ??
+      ((threadId) => () => { events.push(`draft:${threadId}`); }),
     clearGlobalError: () => events.push("global-error:null"),
     clearThreadGoal,
     formatError: (error) =>
@@ -90,6 +94,50 @@ function createHarness({
     },
   };
 }
+
+test("pending goal set and clear consume only their captured draft, preserving later files and text", async () => {
+  for (const action of ["set", "clear"] as const) {
+    const pending = deferred<{ goal: ThreadGoal }>();
+    const pendingClear = deferred<{ cleared: boolean }>();
+    let drafts: ComposerDraftsByThreadId = {
+      "thread-a": { text: "/goal original", skills: [], images: [] },
+    };
+    const consumedFileIds: string[] = [];
+    const harness = createHarness({
+      setThreadGoal: () => pending.promise,
+      clearThreadGoal: () => pendingClear.promise,
+      captureComposerDraftCleanup: (threadId) => {
+        const snapshot = drafts[threadId];
+        return () => {
+          const consumption = consumeSubmittedComposerDraft(drafts, threadId, snapshot);
+          drafts = consumption.draftsByThreadId;
+          consumedFileIds.push(...consumption.consumedFiles.map((file) => file.id));
+        };
+      },
+    });
+    const completion = action === "set"
+      ? harness.controller.runCommand({ type: "set", objective: "original", status: "active" })
+      : harness.controller.clear();
+    const laterFile = new File(["later"], "later.txt");
+    drafts = {
+      ...drafts,
+      "thread-a": {
+        ...drafts["thread-a"],
+        text: "/goal original and later",
+        files: [{ id: "later", name: laterFile.name, byteSize: laterFile.size, file: laterFile }],
+      },
+      "thread-b": { text: "other thread", skills: [], images: [] },
+    };
+    harness.select("thread-b");
+    if (action === "set") pending.resolve({ goal: goal("thread-a") });
+    else pendingClear.resolve({ cleared: true });
+    await completion;
+    assert.equal(drafts["thread-a"].text, " and later");
+    assert.deepEqual(drafts["thread-a"].files?.map((file) => file.id), ["later"]);
+    assert.equal(drafts["thread-b"].text, "other thread");
+    assert.deepEqual(consumedFileIds, []);
+  }
+});
 
 test("refresh applies only selected successes but preserves unfenced failure cleanup", async () => {
   const first = deferred<{ goal: ThreadGoal | null }>();

@@ -1,0 +1,78 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import policy from "../../shared/composerFilePolicy.json";
+import { readComposerFiles } from "./composerFiles";
+import type { ComposerFile } from "../types";
+
+function attachment(content: BlobPart, name = "notes.txt", id = name): ComposerFile {
+  const file = new File([content], name);
+  return { id, name, file, byteSize: file.size };
+}
+
+test("file bytes preserve BOM, whitespace, Unicode, CRLF and empty content", async () => {
+  const contents = ["\ufeff \r\nλ🙂\t ", "", "no final newline", "\n\n"];
+  for (const text of contents) {
+    const [result] = await readComposerFiles([attachment(text)]);
+    assert.equal(
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(result.bytes),
+      text,
+    );
+  }
+});
+
+test("unsupported content rejects the whole read without returning a partial payload", async () => {
+  const invalid = [
+    Uint8Array.from([0xff]),
+    new TextEncoder().encode("a\0b"),
+    new TextEncoder().encode("a\u001bb"),
+  ];
+  for (const bytes of invalid) {
+    await assert.rejects(readComposerFiles([attachment("valid"), attachment(bytes, "bad.bin")]), /bad.bin/);
+  }
+  await assert.rejects(
+    readComposerFiles([attachment("a".repeat(policy.textFileMaxBytes + 1))]),
+    /1 MiB/,
+  );
+});
+
+test("oversized text is rejected before its full File read", async () => {
+  let fullReads = 0;
+  const file = {
+    size: policy.textFileMaxBytes + 1,
+    slice: () => new Blob(["not an image"]),
+    arrayBuffer: async () => { fullReads++; return new ArrayBuffer(0); },
+  } as unknown as File;
+  await assert.rejects(
+    readComposerFiles([{ id: "large", name: "large.txt", byteSize: 0, file }]),
+    /1 MiB/,
+  );
+  assert.equal(fullReads, 0);
+});
+
+test("exact text quotas pass and the next byte exceeds the batch quota", async () => {
+  const oneMiB = "a".repeat(policy.textFileMaxBytes);
+  const files = Array.from({ length: 4 }, (_, i) => attachment(oneMiB, `${i}.txt`));
+  assert.equal((await readComposerFiles(files)).length, 4);
+  await assert.rejects(readComposerFiles([...files, attachment("x")]), /4 MiB/);
+});
+
+test("actual byte mismatch and read failures are actionable, with no draft mutation", async () => {
+  const file = {
+    size: 1,
+    slice: () => new Blob(["x"]),
+    arrayBuffer: async () => new ArrayBuffer(2),
+  } as unknown as File;
+  const selected = { id: "x", name: "changed.txt", byteSize: 1, file };
+  await assert.rejects(readComposerFiles([selected]), /read completely/);
+  assert.equal(selected.file, file);
+  const broken = { ...file, arrayBuffer: async () => { throw new Error("I/O"); } } as unknown as File;
+  await assert.rejects(readComposerFiles([{ ...selected, file: broken }]), /changed.txt: could not read/);
+});
+
+test("real image signature, not declared MIME, chooses the existing image route", async () => {
+  const png = Uint8Array.from(policy.imageSignatures[0].parts[0].bytes);
+  const image = attachment(png, "not-a-png.txt");
+  assert.equal((await readComposerFiles([image]))[0].bytes.byteLength, png.length);
+  const fakeImage = attachment("x".repeat(policy.textFileMaxBytes + 1), "fake.png");
+  await assert.rejects(readComposerFiles([fakeImage]), /1 MiB/);
+});

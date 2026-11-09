@@ -2,6 +2,7 @@ import type { ComposerDraft } from "./composerDraft";
 import type { RunConfigSelection } from "./runConfig";
 import type { Thread } from "../types";
 import type { ConversationAnnotationDraft } from "./browserAnnotation";
+import type { ComposerFilePayload } from "./composerFiles";
 
 type RunConfigOverride = RunConfigSelection;
 export type ConversationAnnotationPayload =
@@ -49,10 +50,12 @@ export function buildSendMessagePayload({
   draft,
   thread,
   threadId,
+  files,
 }: {
   draft: ComposerDraft;
   thread: Thread | null;
   threadId: string;
+  files?: ComposerFilePayload[];
 }) {
   const annotations = draft.annotations?.map((annotation) => {
     if (annotation.threadId !== threadId) {
@@ -79,6 +82,7 @@ export function buildSendMessagePayload({
       mimeType,
       bytes,
     })),
+    ...(files?.length ? { files } : {}),
     ...(annotations?.length ? { annotations } : {}),
   };
 }

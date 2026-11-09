@@ -34,7 +34,6 @@ import {
   ChevronDownIcon,
   GearIcon,
   GridIcon,
-  ImageIcon,
   MicrophoneIcon,
   OpenIcon,
   PlusIcon,
@@ -1362,6 +1361,8 @@ export function ConversationPanel({
   onDraftChange,
   onHandleComposerPaste,
   onHandleImageSelection,
+  onOpenFilePicker,
+  onRemoveDraftFile,
   onOpenLocalFile,
   onOpenArtifactUrl,
   onNavigateToAgent,
@@ -1416,6 +1417,8 @@ export function ConversationPanel({
   onDraftChange: (value: string) => void;
   onHandleComposerPaste: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   onHandleImageSelection: (event: ChangeEvent<HTMLInputElement>) => void;
+  onOpenFilePicker: () => void;
+  onRemoveDraftFile: (fileId: string) => void;
   onOpenLocalFile: (target: string) => void;
   onOpenArtifactUrl: (url: string) => void;
   onNavigateToAgent: (threadId: string, agentPath: string) => void;
@@ -1456,6 +1459,7 @@ export function ConversationPanel({
   const {
     text: draft,
     images: draftImages,
+    files: draftFiles = [],
     skills: draftSkills,
     annotations: draftAnnotations = [],
   } = composerDraft;
@@ -1465,6 +1469,24 @@ export function ConversationPanel({
     isSending,
   });
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const addRef = useRef<HTMLDivElement | null>(null);
+  const addTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const fileMenuItemRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    setIsAddOpen(false);
+  }, [selectedThreadId]);
+  useEffect(() => {
+    if (!isAddOpen) return;
+    fileMenuItemRef.current?.focus();
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !addRef.current?.contains(event.target)) {
+        setIsAddOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [isAddOpen]);
   const [dismissedSlashQuery, setDismissedSlashQuery] = useState<string | null>(
     null,
   );
@@ -1552,7 +1574,7 @@ export function ConversationPanel({
       buildComposerSlashSuggestions({
         availableSkills,
         availableWorkflows,
-        commandsEnabled: draftImages.length === 0 && draftSkills.length === 0,
+        commandsEnabled: draftImages.length === 0 && draftFiles.length === 0 && draftSkills.length === 0,
         draftSkills,
         query: slashQuery,
       }),
@@ -1560,6 +1582,7 @@ export function ConversationPanel({
       availableSkills,
       availableWorkflows,
       draftImages.length,
+      draftFiles.length,
       draftSkills,
       slashQuery,
     ],
@@ -1932,7 +1955,6 @@ export function ConversationPanel({
           <input
             ref={imageInputRef}
             type="file"
-            accept="image/*"
             multiple
             className="composer-file-input"
             onChange={onHandleImageSelection}
@@ -2109,6 +2131,19 @@ export function ConversationPanel({
               ))}
             </div>
           ) : null}
+          {draftFiles.length > 0 ? (
+            <div className="composer-selected-files" aria-label="Attached files">
+              {draftFiles.map((file) => (
+                <div key={file.id} className="composer-selected-file">
+                  {file.previewUrl ? <img src={file.previewUrl} alt={file.name} /> : null}
+                  <span className="composer-selected-file-name" title={file.name}>{file.name}</span>
+                  <span className="composer-selected-file-size">{file.byteSize.toLocaleString()} bytes</span>
+                  <button type="button" className="tool-button" aria-label={`Remove ${file.name}`}
+                    onClick={() => onRemoveDraftFile(file.id)}>×</button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           {draftSkills.length > 0 ? (
             <div className="composer-skill-strip">
               {draftSkills.map((skill) => (
@@ -2140,7 +2175,7 @@ export function ConversationPanel({
               if (event.nativeEvent.isComposing) {
                 return;
               }
-              if (slashMenuVisible) {
+              if (slashMenuVisible && !isAddOpen) {
                 if (event.key === "ArrowDown") {
                   if (slashSuggestions.length === 0) {
                     return;
@@ -2183,7 +2218,7 @@ export function ConversationPanel({
               }
             }}
           />
-          {slashMenuVisible ? (
+          {slashMenuVisible && !isAddOpen ? (
             <div
               className="composer-slash-menu"
               role="listbox"
@@ -2240,15 +2275,52 @@ export function ConversationPanel({
             </div>
           ) : null}
           <div className="composer-toolbar">
-            <div className="composer-tools">
+            <div className="composer-tools" ref={addRef}
+              onBlur={(event) => {
+                if (!(event.relatedTarget instanceof Node) ||
+                  !event.currentTarget.contains(event.relatedTarget)) {
+                  setIsAddOpen(false);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && isAddOpen) {
+                  event.preventDefault();
+                  setIsAddOpen(false);
+                  addTriggerRef.current?.focus();
+                } else if (isAddOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                  event.preventDefault();
+                  fileMenuItemRef.current?.focus();
+                }
+              }}>
               <button
+                ref={addTriggerRef}
                 type="button"
                 className="tool-button"
-                aria-label="Attach image"
-                onClick={() => imageInputRef.current?.click()}
+                aria-label="Add"
+                title="Add"
+                aria-haspopup="menu"
+                aria-expanded={isAddOpen}
+                disabled={!selectedThreadId}
+                onClick={() => setIsAddOpen((open) => !open)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setIsAddOpen(true);
+                  }
+                }}
               >
-                <ImageIcon />
+                <PlusIcon />
               </button>
+              {isAddOpen ? (
+                <div className="composer-add-menu" role="menu" aria-label="Add">
+                  <button ref={fileMenuItemRef} type="button" role="menuitem"
+                    onClick={() => {
+                      setIsAddOpen(false);
+                      addTriggerRef.current?.focus();
+                      onOpenFilePicker();
+                    }}>File…</button>
+                </div>
+              ) : null}
             </div>
             <div className="composer-actions">
               <button
@@ -2280,6 +2352,7 @@ export function ConversationPanel({
                       voiceCaptureActive ||
                       (!draft.trim() &&
                         draftImages.length === 0 &&
+                        draftFiles.length === 0 &&
                         draftSkills.length === 0 &&
                         draftAnnotations.length === 0)
                 }

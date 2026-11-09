@@ -4,6 +4,42 @@ import assert from "node:assert/strict";
 import { readSource, sourceIndex, sourceSlice } from "./test/sourceAssertions";
 
 const appSource = readSource(new URL("./App.tsx", import.meta.url));
+const panelsSource = readSource(new URL("./components/Panels.tsx", import.meta.url));
+
+test("native file chooser captures destination before opening and selection never reads content", () => {
+  const open = sourceSlice(appSource, "  function openFilePicker()", "  function handleFileSelection(");
+  assert.ok(sourceIndex(open, "filePickerThreadIdRef.current = selectedThreadIdRef.current") <
+    sourceIndex(open, "imageInputRef.current.click()"));
+  assert.match(open, /imageInputRef\.current\.value = ""/);
+  const selection = sourceSlice(appSource, "  function handleFileSelection(", "  function removeDraftFile(");
+  assert.match(selection, /const threadId = filePickerThreadIdRef\.current/);
+  assert.match(selection, /updateComposerDraftForThread\(threadId,/);
+  assert.doesNotMatch(selection, /arrayBuffer|readImage|updateSelectedComposerDraft/);
+});
+
+test("Add exposes only File with accessible controls and selected-file removal", () => {
+  const toolbar = sourceSlice(panelsSource, '<div className="composer-tools"', '<div className="composer-actions">');
+  assert.match(toolbar, /aria-label="Add"/);
+  assert.match(toolbar, /title="Add"/);
+  assert.match(toolbar, /role="menuitem"/);
+  assert.match(toolbar, /File…/);
+  assert.match(toolbar, /event\.key === "Escape"/);
+  assert.match(toolbar, /event\.key === "ArrowDown"/);
+  assert.doesNotMatch(panelsSource, /aria-label="Attach image"|accept="image\/\*"/);
+  assert.match(panelsSource, /onClick=\{\(\) => onRemoveDraftFile\(file\.id\)\}/);
+  assert.match(panelsSource, /file\.byteSize\.toLocaleString\(\)/);
+});
+
+test("Add closes on focus leaving its region and slash dispatch matches actual visibility", () => {
+  const toolbar = sourceSlice(panelsSource, '<div className="composer-tools"', '<div className="composer-actions">');
+  const blur = sourceSlice(toolbar, "onBlur=", "onKeyDown=");
+  assert.match(blur, /event\.currentTarget\.contains\(event\.relatedTarget\)/);
+  assert.match(blur, /setIsAddOpen\(false\)/);
+  assert.doesNotMatch(blur, /\.focus\(/);
+  const keyboard = sourceSlice(panelsSource, 'className="composer-input"', '{slashMenuVisible && !isAddOpen ?');
+  assert.match(keyboard, /if \(slashMenuVisible && !isAddOpen\)/);
+  assert.doesNotMatch(keyboard, /if \(slashMenuVisible\)/);
+});
 
 test("composer UI policy starts only after the submission gate accepts", () => {
   const sendMessageSource = sourceSlice(
