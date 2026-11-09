@@ -60,16 +60,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round248-exec-output-borrow`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: complete historical gate and fixed independent GO
+  branch: `refactor/round248-exec-output-borrow`
+  task_type: bounded_code_health_refactor
+  depends_on: complete historical gate and fixed discovery GO complete
   files: thread-service/src/tool_output_utils.rs format_exec_output_str
   base_commit: `455ee185d`
-  status: discovery_in_progress
-  next_action: test ownership evidence for retiring non-timeout text temporary
-    copy; preserve timeout formatting/truncation and all consumers.
-  validation: read-only history/types/callers/fixed review, no Rust/Cargo/fmt/
-    tests/build/probe/A-B/cache actions; no second candidate.
+  status: implementation_authorized
+  next_action: two direct truncate branches, borrow non-timeout text;
+    actual product/test fixed review before any Rust/Cargo/fmt.
+  validation: independent full-string literal table and retained typed input;
+    existing timeout/user-shell focused tests and app debug after PM slot.
+    No A/B, helper/API/schema/algorithm changes, clean or hydrate.
+  pending_sync_from_main: feda310d1 scheduling docs only; active not forced
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
