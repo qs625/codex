@@ -530,7 +530,7 @@ async function createWindow() {
   const window = new BrowserWindow({
     width: 1520,
     height: 980,
-    minWidth: 1280,
+    minWidth: 1400,
     minHeight: 820,
     title: "Root Worker Prototype",
     ...(process.platform === "darwin"
