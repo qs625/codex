@@ -44,6 +44,11 @@ from summed artifact sizes. All three full Git statuses unchanged, including
 dev1's two untracked paths. Canonical target34G, evidence and installed/rollback
 Capsules retained. Dev targets now absent; future builds cold unless separately
 authorized/justified hydration. Raw before statuses /tmp/morpheus-disk-clean-before.json.
+User additionally requested canonical cleanup: explicit cargo clean on canonical
+codex-rs/target removed124449 files/35.9GiB reported; free108→141GiB.
+Canonical full Git status byte-equal before/after; no Cargo/rustc was running.
+Canonical target now absent too; all four checkouts need cold future builds.
+Installed/current/rollback Capsules and raw evidence retained, no restart.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
