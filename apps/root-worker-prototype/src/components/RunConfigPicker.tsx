@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { ChevronDownIcon } from "./icons";
 import {
@@ -6,6 +6,7 @@ import {
   getModelServiceTiers,
   getRunModelLabel,
   getRunModelKey,
+  groupRunModelsByProvider,
   getSupportedReasoningEfforts,
   isSameRunModel,
   resolveRunConfigDisplaySummary,
@@ -16,6 +17,9 @@ import type { RunConfigSelection } from "../lib/runConfig";
 import type { RunModel, Thread } from "../types";
 
 export function RunConfigPicker({
+  boundaryRef,
+  open: controlledOpen,
+  onOpenChange,
   disabled,
   isApplying = false,
   models: sharedModels,
@@ -24,6 +28,9 @@ export function RunConfigPicker({
   onApply,
   selectedThread,
 }: {
+  boundaryRef?: RefObject<HTMLElement | null>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   disabled: boolean;
   isApplying?: boolean;
   models: RunModel[];
@@ -32,7 +39,16 @@ export function RunConfigPicker({
   onApply: (selection: RunConfigSelection) => void;
   selectedThread: Thread | null;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isOpen = controlledOpen ?? internalOpen;
+  function setIsOpen(value: boolean | ((current: boolean) => boolean)) {
+    const next = typeof value === "function" ? value(isOpen) : value;
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  }
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
+  const [spaceMessage, setSpaceMessage] = useState("");
   const models = useMemo(
     () =>
       ensureCurrentModelVisible(
@@ -61,6 +77,41 @@ export function RunConfigPicker({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const openThreadIdRef = useRef<string | null>(null);
   const modelsLoadingRef = useRef(modelsLoading);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const update = () => {
+      const shell = boundaryRef?.current?.querySelector(".composer-input-shell") ??
+        boundaryRef?.current ?? document.documentElement;
+      const bounds = shell.getBoundingClientRect();
+      const anchor = triggerRef.current?.getBoundingClientRect();
+      const parent = pickerRef.current?.getBoundingClientRect();
+      if (!anchor || !parent) return;
+      const maxHeight = Math.min(520, bounds.bottom - anchor.bottom - 12);
+      if (maxHeight < 100) {
+        setSpaceMessage("Increase the available pane height to open configuration.");
+        setIsOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      const width = Math.min(280, bounds.width - 16);
+      setLayout({
+        width,
+        maxHeight,
+        left: Math.max(bounds.left + 8, Math.min(anchor.left, bounds.right - width - 8)) - parent.left,
+        top: anchor.bottom - parent.top + 6,
+      });
+      setSpaceMessage("");
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    if (boundaryRef?.current) observer.observe(boundaryRef.current);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [isOpen]);
 
   const activeSummary = useMemo(
     () => resolveRunConfigDisplaySummary(selectedThread, models),
@@ -101,6 +152,17 @@ export function RunConfigPicker({
           ? activeSelection.reasoningEffort
           : selectedThread.reasoningEffort) ||
       draftServiceTier !== (selectedThread.serviceTier ?? null));
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const body = popoverRef.current?.querySelector<HTMLElement>(".run-config-popover-body");
+    const selected = body?.querySelector<HTMLElement>('.run-config-model-list [aria-checked="true"]');
+    if (!body || !selected) return;
+    const viewport = body.getBoundingClientRect();
+    const item = selected.getBoundingClientRect();
+    if (item.top < viewport.top) body.scrollTop += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) body.scrollTop += item.bottom - viewport.bottom;
+  }, [isOpen, draftModel, draftModelProvider, layout?.maxHeight]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -175,7 +237,7 @@ export function RunConfigPicker({
     if (!isOpen || openThreadIdRef.current === selectedThread?.id) {
       return;
     }
-    closePopover();
+    closePopover(false);
   }, [isOpen, selectedThread?.id]);
 
   useEffect(() => {
@@ -194,7 +256,7 @@ export function RunConfigPicker({
       ) {
         return;
       }
-      closePopover();
+      closePopover(false);
     }
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -241,9 +303,9 @@ export function RunConfigPicker({
     };
   }, [isOpen]);
 
-  function closePopover() {
+  function closePopover(restoreFocus = true) {
     setIsOpen(false);
-    triggerRef.current?.focus();
+    if (restoreFocus) triggerRef.current?.focus();
   }
 
   function syncDraftForModel(
@@ -312,7 +374,7 @@ export function RunConfigPicker({
   }
 
   return (
-    <div className="run-config-picker">
+    <div className="run-config-picker" ref={pickerRef}>
       <button
         ref={triggerRef}
         type="button"
@@ -321,9 +383,10 @@ export function RunConfigPicker({
           activeSpeedLabel ? `，输出速度 ${activeSpeedLabel}` : ""
         }${isApplying ? "，应用中" : ""}`}
         aria-busy={isApplying}
+        title={spaceMessage || `${activeModelLabel} · ${activeReasoningLabel}${activeSpeedLabel ? ` · ${activeSpeedLabel}` : ""}`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
-        disabled={!selectedThread || isApplying}
+        disabled={!selectedThread || disabled || isApplying || modelsLoading}
         onClick={(event) => {
           event.stopPropagation();
           setIsOpen((current) => !current);
@@ -342,6 +405,7 @@ export function RunConfigPicker({
         <div
           ref={popoverRef}
           className="run-config-popover"
+          style={layout ?? undefined}
           role="dialog"
           aria-label="运行配置"
           tabIndex={-1}
@@ -361,7 +425,7 @@ export function RunConfigPicker({
             loadError={modelsError}
             models={models}
             onApply={applySelection}
-            onCancel={closePopover}
+            onCancel={() => closePopover()}
             onSelectModel={selectModel}
             onSelectReasoningEffort={setDraftReasoningEffort}
             onSelectServiceTier={setDraftServiceTier}
@@ -443,9 +507,10 @@ export function RunConfigPopoverContent({
     <>
       <div className="run-config-popover-header">
         <span>运行配置</span>
-        <small>更改后仅影响当前 thread 的后续消息</small>
       </div>
 
+      <div className="run-config-popover-body">
+      <p className="run-config-state">更改后仅影响当前 thread 的后续消息</p>
       {isLoading ? (
         <div className="run-config-state">正在加载模型...</div>
       ) : null}
@@ -467,8 +532,21 @@ export function RunConfigPopoverContent({
               <span>模型</span>
               <small>来自 model/list</small>
             </div>
-            <div className="run-config-model-list" role="radiogroup">
-              {models.map((model) => {
+            <div className="run-config-model-list" role="radiogroup" aria-label="模型"
+              onKeyDown={(event) => {
+                if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+                const candidates = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
+                const current = candidates.indexOf(document.activeElement as HTMLButtonElement);
+                const index = event.key === "Home" ? 0 : event.key === "End" ? candidates.length - 1
+                  : (current + (event.key === "ArrowUp" ? -1 : 1) + candidates.length) % candidates.length;
+                event.preventDefault();
+                candidates[index]?.focus();
+                candidates[index]?.click();
+              }}>
+              {groupRunModelsByProvider(models).map((group) => (
+                <div className="run-config-provider-group" key={JSON.stringify(group.provider)}>
+                  <h4>{group.provider == null ? "Unspecified provider" : group.provider || "Default provider"}</h4>
+              {group.models.map((model) => {
                 const selected = isSameRunModel(
                   model,
                   draftModel,
@@ -480,7 +558,11 @@ export function RunConfigPopoverContent({
                     type="button"
                     className={selected ? "selected" : ""}
                     role="radio"
+                    aria-label={`${group.provider == null ? "Unspecified provider" : group.provider || "Default provider"} · ${getRunModelLabel(model)}`}
+                    title={`${getRunModelLabel(model)}${model.description ? ` — ${model.description}` : ""}`}
                     aria-checked={selected}
+                    tabIndex={selected || (model === models[0] && !models.some((candidate) =>
+                      isSameRunModel(candidate, draftModel, draftModelProvider))) ? 0 : -1}
                     onClick={() => onSelectModel(model)}
                   >
                     <span className="run-config-radio-dot" />
@@ -510,6 +592,8 @@ export function RunConfigPopoverContent({
                   </button>
                 );
               })}
+                </div>
+              ))}
             </div>
           </div>
 
@@ -584,6 +668,7 @@ export function RunConfigPopoverContent({
       ) : disabled ? (
         <div className="run-config-state">正在发送消息，稍后可应用切换</div>
       ) : null}
+      </div>
 
       <div className="run-config-actions">
         <button type="button" onClick={onCancel}>
@@ -608,7 +693,7 @@ function getPopoverFocusableElements(popover: HTMLDivElement | null) {
   }
   return Array.from(
     popover.querySelectorAll<HTMLButtonElement>(
-      'button:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      'button:not(:disabled):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])',
     ),
   );
 }

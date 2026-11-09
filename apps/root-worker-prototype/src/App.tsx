@@ -4068,6 +4068,7 @@ function App() {
               hidden={activeWorkspaceTab?.kind !== "conversation"}
             >
               <ConversationPanel
+                modelContextWindowOverride={selectedModelContextWindow}
                 availableSkills={availableSkills}
                 availableWorkflows={availableWorkflows}
                 approvalRequests={selectedApprovalRequests}
