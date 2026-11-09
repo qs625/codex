@@ -3,6 +3,23 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
 
+test("main window minimum width matches the base renderer width declaration", () => {
+  const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const stylesSource = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
+  const mainWindowOptions = mainSource.match(
+    /async function createWindow\(\) \{\s*const window = new BrowserWindow\(\{([\s\S]*?)\n    title:/,
+  );
+  const baseBodyRule = stylesSource.match(/(?:^|\n)body \{([^}]*)\}/);
+  assert.ok(mainWindowOptions, "the main createWindow options must be present");
+  assert.ok(baseBodyRule, "the base body rule must be present");
+
+  const nativeMinimum = Number(mainWindowOptions[1].match(/\bminWidth: (\d+),/)?.[1]);
+  const rendererMinimum = Number(baseBodyRule[1].match(/\bmin-width: (\d+)px;/)?.[1]);
+  assert.equal(nativeMinimum, 1400);
+  assert.equal(rendererMinimum, 1400);
+  assert.equal(nativeMinimum, rendererMinimum);
+});
+
 test("main window uses minimal macOS titlebar chrome without going frameless", () => {
   const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
   const appSource = readFileSync(join(__dirname, "../src/App.tsx"), "utf8");
