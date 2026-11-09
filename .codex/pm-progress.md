@@ -57,6 +57,20 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round250-capsule-delivery`
+  owner: `owner_main`
+  checkout: `source_workspace`
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: R248/R249 fixed final review and focused/debug PASS, Git merges
+  files: canonical complete Capsule producer; no product edits
+  base_commit: `f0657da1e`
+  status: full_capsule_build_in_progress
+  next_action: frontend/release producer, six Done baseline, full restart,
+    actual manifest/signature/hash/process and persisted snapshot verification.
+  validation: `/tmp/morpheus-round250-*`; no owner work in flight, no clean/hydrate.
+  commit: none
+
 - id: `round249-markdown-role-effort`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
