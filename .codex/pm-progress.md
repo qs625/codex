@@ -145,6 +145,11 @@ Evidence: archive round97-disk-and-candidate.md.
     Owner maps File payload and backend usage/compact epoch authority plus
     approved UI, fixed review concrete tranche/required types before edits.
     Coordinate R253 shared layout; designer retains implementation acceptance.
+  implementation_scope: File native picker, real snapshot bytes at send,
+    UTF8 text through existing UserInput Text and existing images through Image;
+    text1MiB/file and4MiB/batch, atomic failure preserves draft/no truncation.
+    No generic Rust File/path authority/preflight states. Usage exact source/
+    retry/epoch facts reviewed per unit; no parallel statistics ledger.
   validation: same fixed reviewer_composer final graphic/contract and validation
     text PASS; Chrome390/640/1024/1440 image/keyboard/focus/contain PASS.
     Installed0552 new visible link→A→real ZoomableImage toolbar→Close/focus PASS.
