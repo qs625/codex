@@ -61,20 +61,17 @@ Evidence: archive round97-disk-and-candidate.md.
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
   branch: `refactor/round245-hook-output-move`
-  task_type: bounded_code_health_discovery
+  task_type: bounded_code_health_refactor
   depends_on: historical gate and fixed discovery GO complete
   files: `codex-rs/hooks/src/engine/output_parser.rs`, parse_pre_tool_use closure
   base_commit: `27c5df5a1`
-  status: actual_review_pass_validation_in_progress
-  next_action: dev2 exclusive serial fmt, exact parser1, pre-tool events15,
-    app-server debug0; stop on failure and preserve raw attempt.
-  validation: one full typed parser literal table, existing pre-tool event
-    tests and app-server debug after fixed PASS and PM slot approval.
-    Preserve invalid context, diagnostic priority and hook blocking.
-    No A/B, new helper/API/schema, clean or hydrate.
-  pending_sync_from_main: d3ddbe47d documentation only; active checkout not forced
-  reviewed_sha: `08bc88ad5933a3f951cbdc3c52a1ea09f41ef3247664f01ba60b6a6f9e66ad36`
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch low-risk merged ownership refactor in next complete Capsule.
+  validation: fixed final PASS, fmt0/parser1(31cases)/events15/debug0;
+    attempt1 fmt1 retained. PM verified27 evidence files and committed source.
+  reviewed_sha: `82586d5e5ce8a91253ac37eb7fd2c7354657c6c3a9e5a5f593488083ba06b8c9`
+  commit: owner36b857236, merge2672a6d37
+  pending_capsule_delivery: installed d612ca26/source3ba232c4f predates R245
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [R245 hook output moves](2026-11-06-closeout/round245-hook-output-move.md): two private copies retired, fixed review/fmt/parser1/events15/debug PASS; merged, pending Capsule.
+
 - [R244 function output history gate](2026-11-06-closeout/round244-function-output-history-gate.md): R125 retained ownership still applies; fixed limited NO-GO, zero changes/validation.
 
 - [Round210 installed batch](2026-11-06-closeout/round210-installed-delivery.md): R209/R210 installed92c19d4b/source12b101589; manifest/signature/process and six Done exact persistence PASS.
