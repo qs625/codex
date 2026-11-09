@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round239-edit-image-url-ownership`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed reviewer GO
+  files: model-service/src/image_generation_client.rs private validated data_url
+  base_commit: `f6f9cd1f6`
+  status: discovery_in_progress
+  next_action: prove input-borrowed data URL can replace temporary owned clone,
+    preserving complete validation/errors and owned JSON/raw body contracts.
+  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
+    No retry body clone/EndpointSession/provider/image algorithm changes.
+    UI/DeepSeek constraints remain, no quantified benefit.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
