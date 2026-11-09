@@ -1,5 +1,11 @@
 # Project Understanding
 
+R203 revised cache display contract uses compact epoch sum(cached)/sum(input),
+reset on compact, retaining last value during a pending request. This is a design
+requirement, not implemented typed authority: usage presence/epoch boundaries and
+partial coverage must be proven at the owning backend, never inferred as complete
+from client totals or missing fields coerced to zero.
+
 R249 Markdown effort selection moves owned canonical.or(alias) at original
 position; both aliases present still error before selection, sole empty retained.
 Config owned TOML and tools-before-skills errors remain. Full10-row parser table,

@@ -77,9 +77,11 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: design_complete_awaiting_user_approval
-  next_action: present unique integrated composer board and implementation scope
-    for explicit user approval; no product dispatch.
+  status: design_revision_in_progress
+  next_action: original designer revises same review.html/assets for user
+    changes: Add/File, footer context bar, provider picker comparison, compact
+    epoch cache ratio/reset, composer-bounded popover and retained request value.
+    New reviewer_composer PASS required, then explicit user approval; no product.
   validation: actual installed baseline captured; dsh5788 authenticated, default
     DeepSeek-V4.1-Flash confirmed, no live request. Historical GLM session's real
     composer5% and token/turn dialogs captured. Credentials safely merged0600,
@@ -92,6 +94,7 @@ Evidence: archive round97-disk-and-candidate.md.
     Original baseline remains a51d77ed; same fixed reviewer corrected B PASS,
     corrected B decode/open/Escape/focus/overflow/console复验PASS；18766 server
     restart故障已保留并复验恢复，不当installed回归。38refs/29assets已PM核存在。
+    Previous design PASS does not cover current requested revision.
     Usage presence/request ownership absent from current typed facts; unknown
     cannot become0 or be reconstructed from totals. No UI implementation.
   commit: `180ad28860cf2f5e0449f21de548def54f8d636c`

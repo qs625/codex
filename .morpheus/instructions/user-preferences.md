@@ -2,6 +2,7 @@
 
 ## Stable Preferences
 - 请求缓存命中率参考dsh放在composer，与composer整体布局一起设计，不放右侧Thread Analysis面板；保持输入区与usage入口一体化。
+- R203修订：附件入口用Add，先支持File；context usage比例条放composer footer，popover只覆盖composer、不侵conversation。模型选择比较provider tabs与标题分组list。缓存率按compact epoch的sum(cache)/sum(input)，compact后重置，不按turn；发request时保留此前值、不显示Requesting。缺失usage仍须明确unknown/覆盖不完整，不伪造统计。本次为设计修订，非实施批准。
 - 上下文指令刷新按变化的文件加载/发送；只改项目说明中的一个文件时，不重发其它未变文件、角色说明或skill目录，不因整份初始化快照变化而全量追加。
 - 用户要求以持续 active goal 推进代码清理优化，重点减少冗余防御编程、重复校验和复杂错误处理。以真实调用链、类型保证和状态 ownership 证明可删除性；保留外部边界校验、必要诊断与自动恢复活性，不将错误吞掉或用 panic 替代正常错误。按有界 tranche 持续审计、独立 review、验证和交付。
 - 自动 Compact 的正常阈值优先使用模型服务端或显式模型配置返回的正数 `auto_compact_token_limit`，该字段本身就是绝对触发 token 数，不再额外乘比例；字段缺失时才使用 `ceil(model context_window × model_auto_compact_ratio)`，默认比例为 90%。manual Compact 与真正的 context-window exceeded recovery 仍是独立安全路径。
