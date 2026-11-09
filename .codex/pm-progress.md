@@ -140,12 +140,12 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: tranche1_file_implementation_in_progress
+  status: tranche1_actual_review_pass_node_validation
   next_action: user explicitly approved final design with “可以”.
     Tranche1 typed boundary fixed GO, exact12–13 source files plus tests approved.
-    Implement File snapshot/IPC/atomic send and Add attachment contract; fixed
-    complete actual diff review before Node/fmt/build/tests. Usage discovery
-    only, no footer/provider/R253 changes in this unit.
+    File19files/goal deferred cleanup and designer source P2 increments fixed
+    PASS. Exclusive Node slot granted: CJS15+TS69/typecheck/directVite, first
+    failure stops. Usage discovery only, no footer/provider/R253 changes.
   implementation_scope: File native picker, real snapshot bytes at send,
     UTF8 text through existing UserInput Text and existing images through Image;
     text1MiB/file and4MiB/batch, atomic failure preserves draft/no truncation.
