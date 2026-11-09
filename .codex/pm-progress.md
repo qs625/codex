@@ -69,6 +69,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round253-composer-overflow`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: diagnosis only
+  task_type: existing_ui_bugfix_discovery
+  depends_on: user misalignment report, real installed DOM evidence
+  files: existing pane/composer layout CSS/components to identify
+  base_commit: `2427d7486`
+  status: diagnosis_in_progress
+  next_action: coordinate designer renderer reads; find CSS/root container
+    causing viewport1280 scroll1400 and Stop right1327 outside viewport.
+  validation: read-only real viewport/DPR/zoom/thread/computed-style/bboxes,
+    fixed diagnosis review; no product edits/build/Cargo/hydrate.
+    Distinct from unapproved R203 new design and mock anchor inconsistency.
+  commit: none
+
 - id: `round252-unified-code-cell-events`
   owner: `owner_dev`
   checkout: `source_workspace-dev`
@@ -77,9 +93,10 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user request retire wait tool in favor of poll_event, fixed review
   files: code-mode-api/runtime, tool-service exec/wait, pending-event owner/tests
   base_commit: `9269fc0ae`
-  status: discovery_in_progress
-  next_action: map yielded cell output/completion/cancel/history lifecycle to
-    existing event authority; define minimal safe wait retirement.
+  status: design_blocked
+  next_action: preserve wait until targeted continuation execution ownership
+    and full V8/service/pending bounded output policy design are authorized
+    and closed. Fixed direction GO, implementation baseline NO-GO.
   validation: read-only; no edits/Rust/Cargo/build/tests/hydrate. Preserve output,
     errors, concurrent cells, cancellation and provider-neutral recovery.
   commit: none
