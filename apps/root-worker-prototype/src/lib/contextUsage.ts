@@ -381,20 +381,7 @@ function buildEstimatedContextUsageAnalysis(
   };
 }
 
-function buildBackendContextUsageAnalysis(
-  snapshot: ThreadUsageSnapshot & { contextUsage: ThreadContextUsage },
-  totalSkillMetadataCount: number,
-  modelContextWindowOverride?: number | null,
-): ContextUsageAnalysis {
-  const contextUsage = snapshot.contextUsage;
-  const loadedConcreteSkills = mergeLoadedSkills(
-    snapshot.skillLoads,
-    contextUsage,
-  );
-  const totalConcreteLoads = loadedConcreteSkills.reduce(
-    (sum, skill) => sum + skill.loadCount,
-    0,
-  );
+function projectedCategoryUnits(contextUsage: ThreadContextUsage) {
   const rawCategoryUnits = initializeCategoryUnits();
   rawCategoryUnits.compact = contextUsage.categories.compact;
   rawCategoryUnits.skillsMetadata = contextUsage.categories.skillsMetadata;
@@ -413,6 +400,57 @@ function buildBackendContextUsageAnalysis(
   rawCategoryUnits.userMessages = contextUsage.categories.userMessages;
   rawCategoryUnits.llmMessages = contextUsage.categories.llmMessages;
   rawCategoryUnits.reasoning = contextUsage.categories.reasoning;
+  return { rawCategoryUnits, hasToolBuckets: toolBucketUnits != null };
+}
+
+export function buildComposerContextUsage(
+  thread: Thread | null,
+  modelContextWindowOverride?: number | null,
+) {
+  const tokenUsage = thread?.threadUsage?.tokenUsage ?? thread?.tokenUsage;
+  const contextUsage = thread?.threadUsage?.contextUsage ?? thread?.contextUsage;
+  const last = tokenUsage?.last.totalTokens;
+  const window = contextWindowTokensFromTokenUsage(tokenUsage, modelContextWindowOverride);
+  const validCounts = typeof last === "number" && Number.isFinite(last) && last >= 0 &&
+    typeof window === "number" && Number.isFinite(window) && window > 0;
+  const rawPercent = validCounts ? last / window * 100 : null;
+  const percent = rawPercent != null && Number.isFinite(rawPercent) ? rawPercent : null;
+  const known = percent != null;
+  const raw = contextUsage ? projectedCategoryUnits(contextUsage) : null;
+  const total = raw ? sumCategoryUnits(raw.rawCategoryUnits) : 0;
+  const hasMix = raw != null && Number.isFinite(total) && total > 0 &&
+    Object.values(raw.rawCategoryUnits).every((value) => Number.isFinite(value) && value >= 0);
+  const categories = raw && hasMix ? CATEGORY_ORDER
+    .filter((category) => raw.rawCategoryUnits[category.id] > 0)
+    .map((category) => ({
+      ...category,
+      fraction: raw.rawCategoryUnits[category.id] / total,
+      color: CATEGORY_COLORS[category.id],
+    })) : [];
+  return {
+    percent,
+    fillPercent: percent == null ? 0 : Math.min(100, percent),
+    usedTokens: known && typeof last === "number" ? last : null,
+    windowTokens: known ? window : null,
+    categories,
+  };
+}
+
+function buildBackendContextUsageAnalysis(
+  snapshot: ThreadUsageSnapshot & { contextUsage: ThreadContextUsage },
+  totalSkillMetadataCount: number,
+  modelContextWindowOverride?: number | null,
+): ContextUsageAnalysis {
+  const contextUsage = snapshot.contextUsage;
+  const loadedConcreteSkills = mergeLoadedSkills(
+    snapshot.skillLoads,
+    contextUsage,
+  );
+  const totalConcreteLoads = loadedConcreteSkills.reduce(
+    (sum, skill) => sum + skill.loadCount,
+    0,
+  );
+  const { rawCategoryUnits, hasToolBuckets } = projectedCategoryUnits(contextUsage);
 
   const totalUnits = sumCategoryUnits(rawCategoryUnits);
   const totalUsedTokens = categoryDistributionTokensFromTokenUsage(
@@ -430,7 +468,7 @@ function buildBackendContextUsageAnalysis(
     totalUsedTokens,
     lastUsedTokens,
     contextWindowTokens,
-    toolBucketUnits != null,
+    hasToolBuckets,
   );
   const reasoningSharePercent =
     categories.find((category) => category.id === "reasoning")?.sharePercent ??

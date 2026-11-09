@@ -5,6 +5,7 @@ import {
   ensureCurrentModelVisible,
   getModelServiceTiers,
   getRunModelLabel,
+  groupRunModelsByProvider,
   normalizeModelListResponse,
   resolveModelContextWindow,
   resolveRunConfigDisplaySummary,
@@ -12,6 +13,20 @@ import {
   resolveSelectionForModel,
 } from "./runConfig";
 import type { RunModel, Thread } from "../types";
+
+test("provider groups preserve typed identity and catalog order without merging same-name models", () => {
+  const models = [
+    makeModel({ id: "a1", model: "same", modelProvider: "a" }),
+    makeModel({ id: "b1", model: "same", modelProvider: "b" }),
+    makeModel({ id: "a2", model: "other", modelProvider: "a" }),
+    makeModel({ id: "unknown", modelProvider: null }),
+    makeModel({ id: "empty", modelProvider: "" }),
+  ];
+  const groups = groupRunModelsByProvider(models);
+  assert.deepEqual(groups.map((group) => group.provider), ["a", "b", null, ""]);
+  assert.deepEqual(groups.map((group) => group.models.map((model) => model.id)), [["a1", "a2"], ["b1"], ["unknown"], ["empty"]]);
+  assert.equal(groups[0].models[0], models[0]);
+});
 
 function makeModel(overrides: Partial<RunModel>): RunModel {
   return {

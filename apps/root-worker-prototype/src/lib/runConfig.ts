@@ -1,5 +1,16 @@
 import type { RunModel, RunModelListResponse, Thread } from "../types";
 
+export function groupRunModelsByProvider(models: RunModel[]) {
+  const groups = new Map<string | null, RunModel[]>();
+  for (const model of models) {
+    const provider = model.modelProvider ?? null;
+    const group = groups.get(provider);
+    if (group) group.push(model);
+    else groups.set(provider, [model]);
+  }
+  return [...groups].map(([provider, models]) => ({ provider, models }));
+}
+
 export type RunConfigSelection = {
   model: string;
   modelProvider: string | null;

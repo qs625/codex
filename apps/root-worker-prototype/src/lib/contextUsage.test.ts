@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { buildContextUsageAnalysis } from "./contextUsage";
+import { buildComposerContextUsage, buildContextUsageAnalysis } from "./contextUsage";
 import type { Thread } from "../types";
 
 function makeThread(
@@ -64,6 +64,36 @@ test("builds empty analysis when no thread is selected", () => {
     analysis.categories.find((category) => category.id === "compact")?.units,
     0,
   );
+});
+
+test("composer context geometry uses unrounded history mix within last/window fill", () => {
+  const thread = makeThread([]);
+  const breakdown = { totalTokens: 220800, inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
+  thread.tokenUsage = { total: { ...breakdown, totalTokens: 999999 }, last: breakdown, modelContextWindow: 500000 };
+  thread.contextUsage = {
+    totalBytes: 3,
+    budgetUsedPercent: 99,
+    categories: {
+      compact: 0, skillsMetadata: 1, concreteSkills: 1, toolsMetadata: 1,
+      toolCalls: 0, userMessages: 0, llmMessages: 0, reasoning: 0,
+    },
+    loadedSkills: { loadedCount: 0, totalCount: 0, skills: [] },
+  };
+  const result = buildComposerContextUsage(thread);
+  assert.equal(result.percent, 44.16);
+  assert.equal(result.fillPercent, 44.16);
+  assert.deepEqual(result.categories.map((category) => category.fraction), [1 / 3, 1 / 3, 1 / 3]);
+  assert.ok(Math.abs(result.categories.reduce((sum, category) => sum + category.fraction * result.fillPercent, 0) - result.fillPercent) < 1e-10);
+  thread.cacheUsage = { epochId: "unrelated", reportedRequests: "1", endedRequests: "1", result: {
+    status: "known", inputTokens: "1", cachedInputTokens: "1",
+  } };
+  assert.deepEqual(buildComposerContextUsage(thread), result, "cache totals do not affect context");
+  delete thread.contextUsage;
+  const unknownMix = buildComposerContextUsage(thread);
+  assert.equal(unknownMix.fillPercent, 44.16);
+  assert.equal(unknownMix.categories.length, 0);
+  delete thread.tokenUsage;
+  assert.equal(buildComposerContextUsage(thread, 500000).percent, null, "window alone cannot invent zero usage");
 });
 
 test("builds compact context usage analysis with loaded skill ratios and timeline", () => {

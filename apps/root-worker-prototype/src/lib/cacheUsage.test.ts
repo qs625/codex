@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildCacheUsageDisplay } from "./cacheUsage";
+import type { CacheUsageSnapshot } from "../types";
+
+const snapshot = (result: CacheUsageSnapshot["result"]): CacheUsageSnapshot => ({
+  epochId: "epoch",
+  reportedRequests: "3",
+  endedRequests: "3",
+  result,
+});
+
+test("cache display uses weighted complete-input totals and exact decimal counts", () => {
+  const display = buildCacheUsageDisplay(snapshot({
+    status: "known", inputTokens: "30000", cachedInputTokens: "27900",
+  }));
+  assert.equal(display.label, "93.0%");
+  assert.deepEqual(display.counts, { input: "30,000", cached: "27,900", uncached: "2,100" });
+  assert.equal(display.coverage, "3 of 3 ended requests reported");
+  const large = buildCacheUsageDisplay(snapshot({
+    status: "known", inputTokens: "18014398509481986", cachedInputTokens: "9007199254740993",
+  }));
+  assert.equal(large.label, "50.0%");
+  assert.equal(large.counts?.cached, "9,007,199,254,740,993");
+});
+
+test("empty, legacy, missing usage, unknown scope and zero input remain distinct", () => {
+  assert.equal(buildCacheUsageDisplay(null).label, "Unknown");
+  assert.equal(buildCacheUsageDisplay(snapshot({ status: "empty" })).label, "—");
+  assert.equal(buildCacheUsageDisplay(snapshot({ status: "not_applicable" })).label, "N/A");
+  const missing = buildCacheUsageDisplay({
+    ...snapshot({ status: "unknown", reason: "missing_usage" }), endedRequests: "4",
+  });
+  assert.equal(missing.label, "Unknown");
+  assert.equal(missing.counts, null);
+  assert.equal(missing.coverage, "3 of 4 ended requests reported");
+  const unknownScope = buildCacheUsageDisplay({
+    ...snapshot({ status: "unknown", reason: "unproven_transport" }), endedRequests: null,
+  });
+  assert.equal(unknownScope.label, "Unknown");
+  assert.match(unknownScope.coverage, /total request scope unknown/);
+});
+
+test("percentage boundaries preserve real zero/full hits and do not round partials into them", () => {
+  for (const [inputTokens, cachedInputTokens, label] of [
+    ["1000", "0", "0%"],
+    ["1000", "1000", "100%"],
+    ["100000", "1", "<0.1%"],
+    ["100000", "99999", ">99.9%"],
+  ]) {
+    assert.equal(buildCacheUsageDisplay(snapshot({ status: "known", inputTokens, cachedInputTokens })).label, label);
+  }
+  for (const [inputTokens, cachedInputTokens] of [["1", "2"], ["0", "0"], ["-1", "0"]]) {
+    assert.equal(buildCacheUsageDisplay(snapshot({ status: "known", inputTokens, cachedInputTokens })).label, "Unavailable");
+  }
+  assert.equal(buildCacheUsageDisplay(snapshot({ status: "unavailable", reason: "overflow" })).label, "Unavailable");
+});

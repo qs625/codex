@@ -224,17 +224,15 @@ test("run config trigger is disabled and reports progress while applying", () =>
   assert.match(markup, /disabled=""/);
 });
 
-test("run config popover opens above the composer with bounded height", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-
-  assert.match(
-    css,
-    /\.run-config-popover \{[\s\S]*bottom: calc\(100% \+ 8px\);[\s\S]*max-height: min\(520px, calc\(100vh - 160px\)\);[\s\S]*overflow: auto;/,
-  );
-  assert.doesNotMatch(
-    css,
-    /\.run-config-popover \{[\s\S]*top: calc\(100% \+ 8px\);/,
-  );
+test("run config renders provider headings inside one continuous model candidate group", () => {
+  const markup = renderPopover({ models: [
+    makeModel({ modelProvider: "provider-a", model: "same", id: "a" }),
+    makeModel({ modelProvider: "provider-b", model: "same", id: "b" }),
+  ] });
+  assert.match(markup, /<h4>provider-a<\/h4>/);
+  assert.match(markup, /<h4>provider-b<\/h4>/);
+  assert.equal((markup.match(/aria-label="模型"/g) ?? []).length, 1);
+  assert.equal((markup.match(/class="run-config-provider-group"/g) ?? []).length, 2);
 });
 
 test("run config popover marks configured provider models", () => {

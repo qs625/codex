@@ -20,6 +20,7 @@ import { AgentTreeNode } from "./AgentTree";
 import { ApprovalRequestsPanel, ThinkingIndicator } from "./Conversation";
 import { ConversationVirtualList } from "./ConversationVirtualList";
 import { RunConfigPicker } from "./RunConfigPicker";
+import { ComposerUsageFooter } from "./ComposerUsageFooter";
 import {
   getRunModelLabel,
   resolveReasoningEffortForModel,
@@ -1335,6 +1336,7 @@ function ChatSection({
 }
 
 export function ConversationPanel({
+  modelContextWindowOverride,
   availableSkills,
   availableWorkflows,
   approvalRequests,
@@ -1391,6 +1393,7 @@ export function ConversationPanel({
   voiceCaptureMessage,
   voiceCaptureStatus,
 }: {
+  modelContextWindowOverride?: number | null;
   availableSkills: ThreadSkill[];
   availableWorkflows: WorkflowSummary[];
   approvalRequests: ApprovalRequest[];
@@ -1469,12 +1472,38 @@ export function ConversationPanel({
     isSending,
   });
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [composerPopover, setComposerPopover] = useState<"add" | "config" | "context" | "cache" | null>(null);
+  const isAddOpen = composerPopover === "add";
+  function setIsAddOpen(value: boolean | ((open: boolean) => boolean)) {
+    setComposerPopover((current) => {
+      const next = typeof value === "function" ? value(current === "add") : value;
+      return next ? "add" : current === "add" ? null : current;
+    });
+  }
+  const panelRef = useRef<HTMLElement>(null);
+  const composerRef = useRef<HTMLElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [paneHeight, setPaneHeight] = useState(600);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const update = () => setPaneHeight(panel.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const input = textareaRef.current;
+    if (!input) return;
+    input.style.height = "48px";
+    input.style.height = `${Math.max(48, input.scrollHeight)}px`;
+  }, [draft, selectedThreadId]);
   const addRef = useRef<HTMLDivElement | null>(null);
   const addTriggerRef = useRef<HTMLButtonElement | null>(null);
   const fileMenuItemRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    setIsAddOpen(false);
+    setComposerPopover(null);
   }, [selectedThreadId]);
   useEffect(() => {
     if (!isAddOpen) return;
@@ -1611,7 +1640,7 @@ export function ConversationPanel({
       ? focusedSearchItem
       : focusedConversationItem;
   const slashMenuVisible =
-    slashQuery !== null && dismissedSlashQuery !== slashQuery;
+    composerPopover === null && slashQuery !== null && dismissedSlashQuery !== slashQuery;
   const commandSlashSuggestions = slashSuggestions.filter(
     (suggestion) => suggestion.type === "command",
   );
@@ -1828,7 +1857,7 @@ export function ConversationPanel({
   }
 
   return (
-    <section className="conversation-panel">
+    <section className="conversation-panel" ref={panelRef}>
       <GoalStrip
         goal={goal}
         action={goalAction}
@@ -1897,11 +1926,17 @@ export function ConversationPanel({
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
 
-      <footer className="composer-shell">
+      <footer className="composer-shell" ref={composerRef} style={{
+        "--composer-max-height": `${Math.min(440, paneHeight * 0.45)}px`,
+        "--composer-materials-max-height": `${Math.min(200, paneHeight * 0.2)}px`,
+      } as CSSProperties}>
         <div className="composer-input-shell">
           <div className="composer-metadata-row">
             <div className="composer-thread-meta">
               <RunConfigPicker
+                boundaryRef={composerRef}
+                open={composerPopover === "config"}
+                onOpenChange={(open) => setComposerPopover(open ? "config" : null)}
                 disabled={isSending || isApplyingRunConfig}
                 isApplying={isApplyingRunConfig}
                 models={runModels}
@@ -1959,6 +1994,7 @@ export function ConversationPanel({
             className="composer-file-input"
             onChange={onHandleImageSelection}
           />
+          <div className="composer-materials">
           {draftAnnotations.length > 0 ? (
             <div
               className="composer-annotation-strip"
@@ -2161,7 +2197,9 @@ export function ConversationPanel({
               ))}
             </div>
           ) : null}
+          </div>
           <textarea
+            ref={textareaRef}
             className="composer-input"
             placeholder={
               selectedThread
@@ -2169,7 +2207,10 @@ export function ConversationPanel({
                 : "Select an agent to start messaging..."
             }
             value={draft}
-            onChange={(event) => onDraftChange(event.target.value)}
+            onChange={(event) => {
+              setComposerPopover(null);
+              onDraftChange(event.target.value);
+            }}
             onPaste={onHandleComposerPaste}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) {
@@ -2364,6 +2405,13 @@ export function ConversationPanel({
             </div>
           </div>
         </div>
+        <ComposerUsageFooter
+          thread={selectedThread}
+          modelContextWindowOverride={modelContextWindowOverride}
+          shellRef={composerRef}
+          open={composerPopover === "context" || composerPopover === "cache" ? composerPopover : null}
+          onOpenChange={setComposerPopover}
+        />
       </footer>
     </section>
   );

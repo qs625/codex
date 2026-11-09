@@ -1,0 +1,197 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { buildCacheUsageDisplay } from "../lib/cacheUsage";
+import { buildComposerContextUsage } from "../lib/contextUsage";
+import type { Thread } from "../types";
+
+type UsagePanel = "context" | "cache";
+type Position = { left: number; bottom: number; width: number; maxHeight: number };
+
+export function ComposerUsageFooter({
+  thread,
+  modelContextWindowOverride,
+  shellRef,
+  open,
+  onOpenChange,
+}: {
+  thread: Thread | null;
+  modelContextWindowOverride?: number | null;
+  shellRef: RefObject<HTMLElement | null>;
+  open: UsagePanel | null;
+  onOpenChange: (panel: UsagePanel | null) => void;
+}) {
+  const context = useMemo(
+    () => buildComposerContextUsage(thread, modelContextWindowOverride),
+    [thread, modelContextWindowOverride],
+  );
+  const cache = buildCacheUsageDisplay(thread?.cacheUsage);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const contextRef = useRef<HTMLButtonElement>(null);
+  const cacheRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<Position | null>(null);
+  const [spaceMessage, setSpaceMessage] = useState("");
+  const trigger = (panel: UsagePanel) => panel === "context" ? contextRef.current : cacheRef.current;
+
+  function measure(panel: UsagePanel): Position | null {
+    const shell = shellRef.current?.getBoundingClientRect();
+    const anchor = trigger(panel)?.getBoundingClientRect();
+    if (!shell || !anchor) return null;
+    const maxHeight = Math.min(240, anchor.top - shell.top - 8);
+    if (maxHeight < 112) return null;
+    const width = Math.min(354, shell.width - 28);
+    return {
+      width,
+      maxHeight,
+      left: Math.max(14, Math.min(
+        panel === "cache" ? anchor.right - shell.left - width : anchor.left - shell.left,
+        shell.width - width - 14,
+      )),
+      bottom: shell.bottom - anchor.top + 8,
+    };
+  }
+
+  function close(restoreFocus: boolean) {
+    const previous = open;
+    onOpenChange(null);
+    if (restoreFocus && previous) trigger(previous)?.focus();
+  }
+
+  function toggle(panel: UsagePanel) {
+    if (open === panel) {
+      close(true);
+      return;
+    }
+    const next = measure(panel);
+    if (!next) {
+      setSpaceMessage("Increase the available pane height to open usage details.");
+      return;
+    }
+    setSpaceMessage("");
+    setPosition(next);
+    onOpenChange(panel);
+  }
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = () => {
+      const next = measure(open);
+      if (next) setPosition(next);
+      else {
+        setSpaceMessage("Increase the available pane height to open usage details.");
+        close(true);
+      }
+    };
+    update();
+    closeRef.current?.focus();
+    const observer = new ResizeObserver(update);
+    if (shellRef.current) observer.observe(shellRef.current);
+    if (footerRef.current) observer.observe(footerRef.current);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !footerRef.current?.contains(event.target)) close(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  const contextLabel = context.percent == null ? "—" : `${Math.round(context.percent * 10) / 10}%`;
+  return (
+    <div className="composer-usage-footer" ref={footerRef}>
+      <button ref={contextRef} type="button" className="composer-context-trigger"
+        aria-expanded={open === "context"} aria-haspopup="dialog"
+        title={spaceMessage || "Context window estimate"} onClick={() => toggle("context")}>
+        <span>Context <strong>{contextLabel}</strong></span>
+        <span className={`composer-context-track ${context.percent == null ? "is-unknown" : ""}`} aria-hidden="true">
+          {context.percent != null ? (
+            <span className={`composer-context-fill ${context.categories.length === 0 ? "is-unclassified" : ""}`}
+              style={{ width: `${context.fillPercent}%` }}>
+              {context.categories.map((category) => (
+                <i key={category.id} style={{ flex: `${category.fraction} 1 0`, background: category.color }}
+                  title={`${category.label}: estimated ${((context.percent ?? 0) * category.fraction).toFixed(1)}% of window`} />
+              ))}
+            </span>
+          ) : null}
+        </span>
+        <span className="composer-context-counts">
+          {context.usedTokens == null ? "Unknown" : `${tokens(context.usedTokens)} / ${tokens(context.windowTokens)}`}
+        </span>
+      </button>
+      <button ref={cacheRef} type="button" className="composer-cache-trigger"
+        aria-expanded={open === "cache"} aria-haspopup="dialog"
+        title={spaceMessage || "Confirmed cache usage since compact"} onClick={() => toggle("cache")}>
+        Cache <strong aria-live="polite">{cache.label}</strong>
+        <span className="composer-usage-scope">Since compact</span>
+      </button>
+      <span className="sr-only" role="status">{spaceMessage}</span>
+      {open && position ? (
+        <section className="composer-usage-popover" style={position} role="dialog"
+          aria-label={open === "cache" ? "Cache usage details" : "Context window details"}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              close(true);
+            }
+            if (event.key === "Tab") {
+              event.preventDefault();
+              if (document.activeElement === closeRef.current) bodyRef.current?.focus();
+              else closeRef.current?.focus();
+            }
+          }}>
+          <header>
+            <strong>{open === "cache" ? "Cache since compact" : "Context window"}</strong>
+            <button ref={closeRef} type="button" onClick={() => close(true)}>Close</button>
+          </header>
+          <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={0}>
+            {open === "cache" ? (
+              <>
+                <h3>{cache.title}</h3>
+                {cache.counts ? <dl>
+                  <dt>Cache read</dt><dd>{cache.counts.cached}</dd>
+                  <dt>Complete input</dt><dd>{cache.counts.input}</dd>
+                  <dt>Uncached input</dt><dd>{cache.counts.uncached}</dd>
+                  <dt>Ratio</dt><dd>{cache.label}</dd>
+                </dl> : null}
+                <p>{cache.explanation}</p>
+                <p>{cache.coverage}</p>
+                <small>Confirmed ended-request snapshot as of the last update. In-flight requests are not included.</small>
+              </>
+            ) : (
+              <>
+                <h3>{context.percent == null ? "Context usage unknown" : `${contextLabel} · ${tokens(context.usedTokens)} / ${tokens(context.windowTokens)}`}</h3>
+                <p>Estimated window use: last reported tokens ÷ context window.</p>
+                <p>Colors estimate the projected-history mix within that fill. Category values are not exact current token counts; displayed percentages are rounded.</p>
+                {context.categories.length > 0 ? <ul className="composer-context-legend">
+                  {context.categories.map((category) => (
+                    <li key={category.id}>
+                      <i style={{ background: category.color }} />
+                      <span title={category.description}>{category.label}</span>
+                      <span>{context.percent == null ? `${(category.fraction * 100).toFixed(1)}% of mix`
+                        : `${(category.fraction * context.percent).toFixed(1)}%`}</span>
+                    </li>
+                  ))}
+                </ul> : <p>Category mix is not available. Stripes indicate unclassified occupied space.</p>}
+              </>
+            )}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function tokens(value: number | null) {
+  if (value == null) return "—";
+  if (value >= 1_000_000) return `${Math.round(value / 100_000) / 10}M`;
+  if (value >= 1_000) return `${Math.round(value / 100) / 10}K`;
+  return String(value);
+}

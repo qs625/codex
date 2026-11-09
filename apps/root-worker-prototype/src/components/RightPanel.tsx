@@ -1056,12 +1056,6 @@ function ThreadAnalysisPanel({
                 : "Waiting for token usage"}
             </span>
           </div>
-          <div className="context-budget-track" aria-hidden="true">
-            <span
-              className="context-budget-fill"
-              style={{ width: `${contextUsage.budgetUsedPercent}%` }}
-            />
-          </div>
           <div className="context-category-row">
             {contextUsage.categories.map((category) => (
               <div key={category.id} className="context-category-pill">
