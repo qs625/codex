@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed released612ca26/source3ba232c4f（R239完整交付）。
-R239清理及此前R235/R236等已安装生效。
+当前installed release44fe1dad/sourceaeb4bbf9a（R247完整交付）。
+R245及此前R239/R235/R236等已安装生效，无产品待交付差距。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsuled612ca26, actual source3ba232c4f.
+remain included in complete signed Capsule44fe1dad, actual sourceaeb4bbf9a.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548794, Launcher22263, payload97276, app-server97317.
+Control548797, Launcher22263, payload8617, app-server8627.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source3ba232c4f and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R239 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round241-installed-delivery.md`.
+Candidate/actual sourceaeb4bbf9a and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R245 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round247-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R241 complete Capsule delivery: available disk about20GiB; no clean/hydrate.
+R247 complete Capsule delivery: available disk about18GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,37 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round247-capsule-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: R245 fixed review/parser1/events15/debug PASS and Git merge
-  files: canonical installedArtifactUpdate.cjs producer; no product edits
-  base_commit: `5f45c356f`
-  status: full_capsule_build_in_progress
-  next_action: complete frontend/release producer, fresh six Done pre-restart
-    baseline, exact self full restart and installed manifest/process verification.
-  validation: `/tmp/morpheus-round247-*`; preserve complete state/rollout hashes,
-    bytes and counts. No owner work in flight; no clean/hydrate.
-  commit: none
-
-- id: `round245-hook-output-ownership`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: `refactor/round245-hook-output-move`
-  task_type: bounded_code_health_refactor
-  depends_on: historical gate and fixed discovery GO complete
-  files: `codex-rs/hooks/src/engine/output_parser.rs`, parse_pre_tool_use closure
-  base_commit: `27c5df5a1`
-  status: pending_capsule_delivery
-  next_action: batch low-risk merged ownership refactor in next complete Capsule.
-  validation: fixed final PASS, fmt0/parser1(31cases)/events15/debug0;
-    attempt1 fmt1 retained. PM verified27 evidence files and committed source.
-  reviewed_sha: `82586d5e5ce8a91253ac37eb7fd2c7354657c6c3a9e5a5f593488083ba06b8c9`
-  commit: owner36b857236, merge2672a6d37
-  pending_capsule_delivery: installed d612ca26/source3ba232c4f predates R245
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

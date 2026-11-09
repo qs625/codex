@@ -28,3 +28,6 @@ Accept concrete std temporary-copy Drop/OOM retirement and capacity transfer,
 not arbitrary observer equivalence, quantified performance, whole-hooks safety
 or recovery E2E. Low-risk pending_capsule_delivery; installed remains R241
 d612ca26/source3ba232c4f. No restart in this tranche.
+
+R247 delivery closes that gap: complete Capsule44fe1dad/sourceaeb4bbf9a is
+installed-effective; see round247-installed-delivery.md.
