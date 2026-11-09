@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed release3f9224d1/source0a25dd5f4（R235/R236完整交付）。
-R235/R236清理及此前R232/R233等已安装生效。
+当前installed released612ca26/source3ba232c4f（R239完整交付）。
+R239清理及此前R235/R236等已安装生效。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,21 +22,21 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsule3f9224d1, actual source0a25dd5f4.
+remain included in complete signed Capsuled612ca26, actual source3ba232c4f.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548791, Launcher22263, payload90483, app-server90491.
+Control548794, Launcher22263, payload97276, app-server97317.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source0a25dd5f4 and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R235/R236 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round237-installed-delivery.md`.
+Candidate/actual source3ba232c4f and manifest fully equal including metadata.
+Signature,entrypoint and binary hash PASS. R239 installed-effective.
+Latest evidence: `pm-progress-archive/2026-11-06-closeout/round241-installed-delivery.md`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
 
 ## Build Cache Capacity
 
-R237 complete Capsule delivery: available disk about20GiB; no clean/hydrate.
+R241 complete Capsule delivery: available disk about20GiB; no clean/hydrate.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
@@ -56,39 +56,6 @@ Hydrate only for a concrete build task,per build skill,with both codex-rs paths.
 Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
-
-- id: `round241-installed-delivery`
-  owner: `owner_main`
-  checkout: `source_workspace`
-  branch: main
-  task_type: complete_capsule_delivery
-  depends_on: R239 merged, R240 closed, owner/reviewer Done
-  files: canonical complete Capsule output; no product changes
-  base_commit: `f4b671dc3`
-  status: capsule_build_in_progress
-  next_action: complete frontend/release producer, six-Done pre snapshot,
-    full restart and installed manifest/signature/process/history verification.
-  validation: R2398tests/debug already passed; no repeat. Eight exactbase
-    formatting debts remain/fullfilefmt false. Evidence /tmp/morpheus-round241-*.
-    Disk20GiB, no clean/hydrate; UI approval/DeepSeek constraints unchanged.
-  commit: candidate source pending; installed3f9224d1/source0a25dd5f4
-
-- id: `round239-edit-image-url-ownership`
-  owner: `owner_dev_2`
-  checkout: `source_workspace-dev-2`
-  branch: refactor/round239-edit-image-url-borrow
-  task_type: bounded_code_health
-  depends_on: next complete Capsule batch
-  files: model-service/src/image_generation_client.rs private validated data_url
-  base_commit: `12aedb235` (authorized docs ff from discoveryf6f9cd1f6)
-  status: merged_pending_capsule_delivery
-  next_action: include mergeca9d21ddf in next complete Capsule batch.
-  validation: fixed actual/proof/script/format-gate PASS;8focused/countgate/debug0.
-    Fullfilefmt false,8 exactbase old-debt hunks same/target clean; attempt1 kept.
-    PM verified24 archive entries and reviewed committed source SHA.
-    Evidence archive round239-edit-image-url-borrow.md. Cargo released.
-  commit: ownerab979642e, mergeca9d21ddf
-  pending_capsule_delivery: true; installed3f9224d1/source0a25dd5f4
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
