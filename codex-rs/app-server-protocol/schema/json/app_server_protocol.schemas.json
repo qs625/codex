@@ -1194,6 +1194,17 @@
         "reportedRequests": {
           "type": "string"
         },
+        "reportedUsage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ReportedCacheUsage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Valid source-reported pairs, independent of overall request coverage."
+        },
         "result": {
           "$ref": "#/definitions/CacheUsageResult"
         }
@@ -13532,6 +13543,21 @@
       "required": [
         "installationId",
         "status"
+      ],
+      "type": "object"
+    },
+    "ReportedCacheUsage": {
+      "properties": {
+        "cachedInputTokens": {
+          "type": "string"
+        },
+        "inputTokens": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cachedInputTokens",
+        "inputTokens"
       ],
       "type": "object"
     },

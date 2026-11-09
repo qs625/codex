@@ -15,6 +15,7 @@ use protocol::protocol::CacheUsageUnavailableReason;
 use protocol::protocol::CacheUsageUnknownReason;
 use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::ReportedCacheUsage;
 
 #[derive(Default)]
 struct Aggregate {
@@ -25,6 +26,9 @@ struct Aggregate {
     unknown: Option<CacheUsageUnknownReason>,
     invalid: bool,
     overflow: bool,
+    // Older unknown checkpoints omitted their confirmed totals. Do not turn
+    // later additions into a purported sum of all reported epoch requests.
+    incomplete_reported_totals: bool,
 }
 
 impl Aggregate {
@@ -37,6 +41,7 @@ impl Aggregate {
         if reported.is_none() {
             self.ended = None;
             self.unknown = Some(CacheUsageUnknownReason::UnclosedScope);
+            self.incomplete_reported_totals = true;
         }
         self.ended = self.ended.zip(usage.ended_requests).and_then(|(a, b)| a.checked_add(b));
         if self.ended.is_none() {
@@ -66,10 +71,10 @@ impl Aggregate {
     }
 
     fn snapshot(&self, epoch_id: &str) -> CacheUsageSnapshot {
-        let result = if let Some(reason) = self.unknown.as_ref() {
-            CacheUsageResult::Unknown { reason: reason.clone() }
-        } else if self.overflow {
+        let result = if self.overflow {
             CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow }
+        } else if let Some(reason) = self.unknown.as_ref() {
+            CacheUsageResult::Unknown { reason: reason.clone() }
         } else if self.invalid {
             CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::InvalidCounts }
         } else if self.ended == Some(0) {
@@ -86,6 +91,12 @@ impl Aggregate {
             epoch_id: epoch_id.to_string(),
             reported_requests: self.reported.to_string(),
             ended_requests: self.ended.map(|value| value.to_string()),
+            reported_usage: (self.reported > 0
+                && self.cached <= self.input && !self.overflow && !self.incomplete_reported_totals
+                && !matches!(result, CacheUsageResult::Known { .. } | CacheUsageResult::NotApplicable)).then(|| ReportedCacheUsage {
+                    input_tokens: self.input.to_string(),
+                    cached_input_tokens: self.cached.to_string(),
+                }),
             result,
         }
     }
@@ -119,6 +130,11 @@ impl CacheUsageState {
 
     fn restore_snapshot(&mut self, snapshot: CacheUsageSnapshot) {
         let mut aggregate = Aggregate::empty();
+        let restore_reported = !matches!(snapshot.result,
+            CacheUsageResult::Known { .. } | CacheUsageResult::NotApplicable);
+        aggregate.incomplete_reported_totals = snapshot.reported_usage.is_none()
+            && snapshot.reported_requests != "0"
+            && !matches!(snapshot.result, CacheUsageResult::Known { .. } | CacheUsageResult::NotApplicable);
         let parsed = snapshot.reported_requests.parse::<u64>().ok().zip(
             snapshot.ended_requests.as_ref().map(|value| value.parse::<u64>().ok()).unwrap_or(Some(0)),
         );
@@ -152,6 +168,26 @@ impl CacheUsageState {
         }
         if aggregate.ended.is_none() {
             aggregate.unknown.get_or_insert(CacheUsageUnknownReason::UnprovenTransport);
+        }
+        if !aggregate.overflow
+            && restore_reported
+            && aggregate.reported > 0
+            && let Some(reported) = snapshot.reported_usage
+        {
+            match reported.input_tokens.parse::<u128>().ok()
+                .zip(reported.cached_input_tokens.parse::<u128>().ok())
+            {
+                Some((input, cached)) if cached <= input => {
+                    aggregate.input = input;
+                    aggregate.cached = cached;
+                }
+                _ => {
+                    aggregate.input = 0;
+                    aggregate.cached = 0;
+                    aggregate.unknown = Some(CacheUsageUnknownReason::UnclosedScope);
+                    aggregate.incomplete_reported_totals = true;
+                }
+            }
         }
         self.epoch_id = snapshot.epoch_id;
         self.aggregate = aggregate;
@@ -366,9 +402,16 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
                 }
                 let mut snapshot = checkpoint.snapshot.clone();
                 match &snapshot.result {
-                    CacheUsageResult::Unknown { .. } => sticky_issue = Some(snapshot.result.clone()),
+                    CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow } => {
+                        sticky_issue = Some(snapshot.result.clone());
+                    }
+                    CacheUsageResult::Unknown { .. }
+                        if !matches!(sticky_issue, Some(CacheUsageResult::Unavailable {
+                            reason: CacheUsageUnavailableReason::Overflow,
+                        })) => sticky_issue = Some(snapshot.result.clone()),
                     CacheUsageResult::Unavailable { .. }
-                        if !matches!(sticky_issue, Some(CacheUsageResult::Unknown { .. })) => {
+                        if !matches!(sticky_issue, Some(CacheUsageResult::Unknown { .. }
+                            | CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow })) => {
                         sticky_issue = Some(snapshot.result.clone());
                     }
                     _ => {}
@@ -487,10 +530,12 @@ mod tests {
             cached_input_tokens: 0,
             ..Default::default()
         };
-        let mut coverage = Aggregate { reported: u64::MAX, ended: Some(u64::MAX), ..Default::default() };
+        let mut coverage = Aggregate { reported: u64::MAX, ended: Some(u64::MAX),
+            input: 100, cached: 50, ..Default::default() };
         coverage.merge(report.clone());
         assert_eq!(coverage.snapshot("epoch").ended_requests, None);
         assert!(matches!(coverage.snapshot("epoch").result, CacheUsageResult::Unknown { .. }));
+        assert_eq!(coverage.snapshot("epoch").reported_usage, None);
         let mut tokens = Aggregate { input: u128::MAX, ..Aggregate::empty() };
         tokens.merge(report);
         assert_eq!(tokens.snapshot("epoch").ended_requests.as_deref(), Some("1"));
@@ -550,6 +595,7 @@ mod tests {
                 reported_requests: "1".into(),
                 ended_requests: Some("1".into()),
                 result,
+                reported_usage: None,
             };
             state.restore_snapshot(original);
             state.pending("turn");
@@ -565,6 +611,7 @@ mod tests {
                 epoch_id: "epoch".into(),
                 reported_requests: "1".into(),
                 ended_requests: Some("1".into()),
+                reported_usage: None,
                 result: CacheUsageResult::Known {
                     input_tokens: "9007199254740993".into(),
                     cached_input_tokens: "9007199254740992".into(),
@@ -602,5 +649,145 @@ mod tests {
             cache_usage_from_rollout("epoch", &[pending, record(closed.clone())]),
             closed.snapshot,
         );
+    }
+
+    #[test]
+    fn reported_pairs_survive_unknown_coverage_pending_replay_and_reset() {
+        for (ended, missing, invalid, cached) in [
+            (None, false, false, 25),
+            (Some(2), true, false, 25),
+            (Some(2), false, true, 25),
+            (None, true, true, 0),
+        ] {
+            let mut state = CacheUsageState::new("epoch".into());
+            state.pending("first");
+            let pending = record(state.checkpoint());
+            state.aggregate.merge(ModelRequestUsage {
+                reported_requests: 1, ended_requests: ended,
+                input_tokens: 100, cached_input_tokens: cached,
+                missing_usage: missing, invalid_counts: invalid, overflow: false,
+            });
+            let closed = state.seal("first").unwrap();
+            let expected = closed.snapshot.clone();
+            assert_eq!(expected.reported_usage, Some(ReportedCacheUsage {
+                input_tokens: "100".into(), cached_input_tokens: cached.to_string(),
+            }));
+            let wire = serde_json::to_string(&closed).unwrap();
+            let decoded: CacheUsageCheckpoint = serde_json::from_str(&wire).unwrap();
+            let items = [pending, record(decoded)];
+            assert_eq!(cache_usage_from_rollout("epoch", &items), expected);
+            let mut cold = CacheUsageState::from_rollout("epoch".into(), &items);
+            cold.pending("second");
+            assert_eq!(cold.snapshot(), expected);
+            // A pending durable replacement retains the confirmed subset too.
+            let mut extended = items.to_vec();
+            extended.push(record(cold.checkpoint()));
+            assert_eq!(cache_usage_from_rollout("epoch", &extended).reported_usage, expected.reported_usage);
+            cold.aggregate.merge(ModelRequestUsage {
+                reported_requests: 1, ended_requests: Some(1),
+                input_tokens: 100, cached_input_tokens: 50, ..Default::default()
+            });
+            assert_eq!(cold.snapshot().reported_usage, Some(ReportedCacheUsage {
+                input_tokens: "200".into(), cached_input_tokens: (cached + 50).to_string(),
+            }));
+            assert_eq!(CacheUsageState::reset_candidate("new".into(), "second").snapshot().reported_usage, None);
+        }
+    }
+
+    #[test]
+    fn no_positive_pairs_or_overflow_never_project_reported_ratio() {
+        for usage in [
+            ModelRequestUsage { missing_usage: true, ended_requests: Some(1), ..Default::default() },
+            ModelRequestUsage { invalid_counts: true, ended_requests: Some(1), ..Default::default() },
+            ModelRequestUsage { reported_requests: 1, ended_requests: Some(1), ..Default::default() },
+            ModelRequestUsage { reported_requests: 1, ended_requests: None, input_tokens: 100,
+                cached_input_tokens: 50, overflow: true, ..Default::default() },
+        ] {
+            let mut state = CacheUsageState::new("epoch".into());
+            state.aggregate.merge(usage);
+            assert_eq!(state.snapshot().reported_usage, None);
+            let mut cold = CacheUsageState::new("epoch".into());
+            cold.restore_snapshot(state.snapshot());
+            assert_eq!(cold.snapshot().reported_usage, None);
+        }
+        let legacy: CacheUsageSnapshot = serde_json::from_str(
+            r#"{"epochId":"old","reportedRequests":"1","endedRequests":null,"result":{"status":"unknown","reason":"unproven_transport"}}"#,
+        ).unwrap();
+        let mut state = CacheUsageState::new("old".into());
+        state.restore_snapshot(legacy);
+        assert_eq!(state.snapshot().reported_usage, None);
+        state.aggregate.merge(ModelRequestUsage {
+            reported_requests: 1, ended_requests: None, input_tokens: 100,
+            cached_input_tokens: 50, ..Default::default()
+        });
+        assert_eq!(state.snapshot().reported_usage, None);
+    }
+
+    #[test]
+    fn optional_counts_never_override_overall_known_or_zero_input_authority() {
+        for result in [
+            CacheUsageResult::Known { input_tokens: "10".into(), cached_input_tokens: "0".into() },
+            CacheUsageResult::NotApplicable,
+        ] {
+            let mut state = CacheUsageState::new("epoch".into());
+            state.restore_snapshot(CacheUsageSnapshot {
+                epoch_id: "epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
+                result: result.clone(),
+                reported_usage: Some(ReportedCacheUsage { input_tokens: "100".into(), cached_input_tokens: "50".into() }),
+            });
+            assert_eq!(state.snapshot(), CacheUsageSnapshot {
+                epoch_id: "epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
+                result, reported_usage: None,
+            });
+        }
+    }
+
+    #[test]
+    fn http_zero_pairs_preserve_warm_cold_full_snapshots_before_later_positive_input() {
+        let mut warm = CacheUsageState::new("epoch".into());
+        warm.pending("first");
+        let initial = record(warm.checkpoint());
+        warm.aggregate.merge(ModelRequestUsage {
+            reported_requests: 1, ended_requests: None, ..Default::default()
+        });
+        let closed = warm.seal("first").unwrap();
+        assert_eq!(closed.snapshot.reported_usage, Some(ReportedCacheUsage {
+            input_tokens: "0".into(), cached_input_tokens: "0".into(),
+        }));
+        let wire = serde_json::to_string(&closed).unwrap();
+        let mut cold = CacheUsageState::from_rollout("epoch".into(), &[
+            initial, record(serde_json::from_str(&wire).unwrap()),
+        ]);
+        assert_eq!(warm.snapshot(), cold.snapshot());
+        for state in [&mut warm, &mut cold] {
+            state.pending("second");
+            state.aggregate.merge(ModelRequestUsage {
+                reported_requests: 1, ended_requests: None, input_tokens: 100,
+                cached_input_tokens: 50, ..Default::default()
+            });
+            state.seal("second");
+        }
+        assert_eq!(warm.snapshot(), cold.snapshot());
+        assert_eq!(cold.snapshot().reported_usage, Some(ReportedCacheUsage {
+            input_tokens: "100".into(), cached_input_tokens: "50".into(),
+        }));
+    }
+
+    #[test]
+    fn overflow_remains_sticky_across_checkpoints_and_clears_only_on_reset() {
+        let mut state = CacheUsageState::new("epoch".into());
+        state.pending("first");
+        let pending = record(state.checkpoint());
+        state.aggregate.merge(ModelRequestUsage {
+            reported_requests: 1, ended_requests: None, input_tokens: 100,
+            cached_input_tokens: 50, missing_usage: true, overflow: true, ..Default::default()
+        });
+        let overflow = state.seal("first").unwrap();
+        let mut later = overflow.clone();
+        later.snapshot.result = CacheUsageResult::Unknown { reason: CacheUsageUnknownReason::UnprovenTransport };
+        later.snapshot.reported_usage = Some(ReportedCacheUsage { input_tokens: "100".into(), cached_input_tokens: "50".into() });
+        let replay = cache_usage_from_rollout("epoch", &[pending, record(overflow.clone()), record(later)]);
+        assert_eq!(replay, overflow.snapshot);
+        assert_eq!(CacheUsageState::reset_candidate("next".into(), "second").snapshot().result, CacheUsageResult::Empty);
     }
 }

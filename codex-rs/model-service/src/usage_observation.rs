@@ -305,6 +305,14 @@ mod tests {
     fn missing_and_invalid_fields_are_not_normalized_to_zero() {
         for (source, missing, invalid) in [
             (SourceTokenUsage::default(), true, false),
+            (SourceTokenUsage { input_tokens: SourceTokenCount::Missing,
+                cached_input_tokens: SourceTokenCount::Integer { value: 0 } }, true, false),
+            (SourceTokenUsage { input_tokens: SourceTokenCount::Integer { value: 10 },
+                cached_input_tokens: SourceTokenCount::Missing }, true, false),
+            (SourceTokenUsage { input_tokens: SourceTokenCount::Invalid,
+                cached_input_tokens: SourceTokenCount::Integer { value: 0 } }, false, true),
+            (SourceTokenUsage { input_tokens: SourceTokenCount::Integer { value: 10 },
+                cached_input_tokens: SourceTokenCount::Invalid }, false, true),
             (source(-1, 0), false, true),
             (source(1, 2), false, true),
         ] {
@@ -319,6 +327,27 @@ mod tests {
             assert_eq!(usage.reported_requests, 0);
             assert_eq!(usage.missing_usage, missing);
             assert_eq!(usage.invalid_counts, invalid);
+        }
+    }
+
+    #[test]
+    fn mixed_valid_missing_and_invalid_source_pairs_keep_only_confirmed_totals() {
+        for transport in [ModelUsageTransport::Http, ModelUsageTransport::Websocket] {
+            let observation = create_observation();
+            let invocation = observation.observer().unwrap().enter();
+            for usage in [source(100, 0), SourceTokenUsage::default(), source(1, 2), source(100, 50)] {
+                let attempt = invocation.begin_attempt(context(), transport);
+                attempt.possible_send();
+                attempt.source_completed(&usage);
+            }
+            drop(invocation);
+            let usage = observation.finish();
+            assert_eq!(usage.reported_requests, 2);
+            assert_eq!(usage.input_tokens, 200);
+            assert_eq!(usage.cached_input_tokens, 50);
+            assert!(usage.missing_usage);
+            assert!(usage.invalid_counts);
+            assert_eq!(usage.ended_requests, if transport == ModelUsageTransport::Http { None } else { Some(4) });
         }
     }
 
