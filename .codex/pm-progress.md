@@ -62,17 +62,17 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: `source_workspace-dev-2`
   branch: refactor/round239-edit-image-url-borrow
   task_type: bounded_code_health
-  depends_on: actual product/tests/script fixed PASS before Rust
+  depends_on: next complete Capsule batch
   files: model-service/src/image_generation_client.rs private validated data_url
   base_commit: `12aedb235` (authorized docs ff from discoveryf6f9cd1f6)
-  status: authorized_implementation
-  next_action: private validated URL lifetime borrow, one literal first-error
-    regression; fixed actual review then fmtcheck/8focused/appdebug.
-  validation: full historical gate/fixed GO; owned JSON/multipart outputs remain,
-    all validation before body/first-error/decode-cache/MIME/order unchanged.
-    No retrybody clone/EndpointSession/provider changes or quantified benefit.
-    Cargo slot R239, no clean/hydrate/new harness; UI/DeepSeek constraints remain.
-  commit: none
+  status: merged_pending_capsule_delivery
+  next_action: include mergeca9d21ddf in next complete Capsule batch.
+  validation: fixed actual/proof/script/format-gate PASS;8focused/countgate/debug0.
+    Fullfilefmt false,8 exactbase old-debt hunks same/target clean; attempt1 kept.
+    PM verified24 archive entries and reviewed committed source SHA.
+    Evidence archive round239-edit-image-url-borrow.md. Cargo released.
+  commit: ownerab979642e, mergeca9d21ddf
+  pending_capsule_delivery: true; installed3f9224d1/source0a25dd5f4
 
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`

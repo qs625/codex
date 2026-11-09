@@ -53,6 +53,7 @@
 - agent role / thread role mutation 是比 memory 文件更有价值的候选 runtime API，因为 role 已经是 thread metadata/listing/resume 相关事实；如果要支持自进化，应优先让 tool 更新 runtime 认可的 role/revision/effective-from-turn，而不是只修改 `*.agent.md` 后期待当前 thread 自动生效。
 
 ## Stable Architecture Rules
+- Image edit私有ValidatedEditImage借输入dataURL str，bytes/MIME仍owned；两同步body全部校验成功后构造owned JSON/Vec，borrow不跨await，原provider切换/retrybody clone保留。R239原7+两body首错表共8tests/debug通过；8格式旧债exactbase同/全filefmtfalse，非zero-copyJSON/量化性能或provider恢复E2E。
 - create_client descriptor.provider在原位置move provider_hint，前resolve借用及独立identity clone/default来源保留，不把registryID替displayname。R236静态branch/capture proof+fmt/debug通过；unpolled/Nonepending/providerErr无动态覆盖，接受std副本Clone/Drop/OOM退休与容量转移，无量化或任意dyn观察等价声明。
 - Remote sync missingplugin WARN sample保Vec/原前10与macro位置，仅借&String不clone owned样本；source保原，borrow块末结束不跨await。R235具体std Debug/tracing转发静态证明+unknownremote exact1/debug通过，非WARN动态断言或恢复E2E；13格式旧债exactbase相同、目标无差不称全file fmtPASS，无量化性能或任意subscriber观察等价。
 - ModelService create_client在原async首poll位置move owned requested_model，None原defaultlookup/refresh await后provider解析不动，其余clones/descriptor顺序保留。R233静态capture/分支证明+appdebug通过；Nonepending/unpolled/Some空/providerError无动态覆盖，接受std副本Clone/Drop/OOM退休及容量转移，无量化或任意dyn观察等价声明。
