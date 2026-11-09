@@ -70,6 +70,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round254-file-and-layout-delivery`
+  owner: `owner_main` build/install
+  checkout: canonical for complete producer only
+  branch: main
+  task_type: complete_capsule_delivery
+  depends_on: File mergea3bac2d61, R253 mergeaee15eb45 and PM evidence acceptance
+  files: installedArtifactUpdate.cjs full producer; no source edits
+  base_commit: `aee15eb4545d2e457d31f237527caaa09e8db8fc`
+  status: pm_complete_capsule_build
+  next_action: user explicitly reserves Capsule build/install/restart to PM.
+    Prior owner build never started; PM runs canonical producer then validates
+    installed identity and native File/layout checks.
+  validation: preserve old baseline test failure limitations; no new skill,
+    hydrate or debug artifact substitute. Not R203 full completion.
+  commit: none
+
 - id: `round253-composer-overflow`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
@@ -78,32 +94,31 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user misalignment report, real installed DOM evidence
   files: existing pane/composer layout CSS/components to identify
   base_commit: `2427d7486`
-  status: validation_blocked_scope_reassessment
-  next_action: native CDP window API unsupported before any mutation,0/10.
-    User now requests minimum complete layout/no narrow version; read-only
-    compare supported native/page widths before authorizing a revised fix.
+  status: merged_pending_capsule_delivery
+  next_action: installed native width/content/pane acceptance after R254 build.
   validation: real viewport/DPR/zoom/thread/pane identity bound before/after;
     stop invalid pairs on drift, restore only owned changes. No build/Cargo/
     hydrate. Initial browser attempt CLI0/gate1, no mutation or coverage.
-    R203 design not implemented; candidate CSS one line remains unmerged.
-  reviewed_sha: source e8a5ffa7a8cc7f67454f92ab35a2725cdcabff4abbe857ec175e8298e3e32095,
-    script01d5a16879b534ae2895bc59ea3894b0a4df41d51bae6b954710db5520219f5f
-  commit: none
+    Old CSS1280 candidate precisely retired; final native min1400/body1400.
+    Syntax0/new declaration PASS; old selector FAIL exactbase same assertion.
+    Full two-test pass false. PM verified47 evidence files/source/exactpatch.
+  commit: owner01c0fb359 / mergeaee15eb45
 
 - id: `round252-unified-code-cell-events`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: discovery only
-  task_type: runtime_api_discovery
+  owner: `owner_dev_3`
+  checkout: `source_workspace-dev-3`
+  branch: `feature/unified-exec-cell-events`
+  task_type: runtime_api_migration
   depends_on: user request retire wait tool in favor of poll_event, fixed review
   files: code-mode-api/runtime, tool-service exec/wait, pending-event owner/tests
   base_commit: `9269fc0ae`
-  status: design_blocked
-  next_action: preserve wait until targeted continuation execution ownership
-    and full V8/service/pending bounded output policy design are authorized
-    and closed. Fixed direction GO, implementation baseline NO-GO.
-  validation: read-only; no edits/Rust/Cargo/build/tests/hydrate. Preserve output,
-    errors, concurrent cells, cancellation and provider-neutral recovery.
+  status: owner_independent_development
+  next_action: user requests continuation; dev3 owns complete wait→poll_event
+    migration including proven execution ownership and bounded output. Prior
+    design blockers must close, not mere tool hiding; coordinate R203 files.
+  validation: owner autonomous fixed review/tests/build/commit, completion
+    notification to PM. Preserve cross-turn authority/cancel/join/replay and
+    multimodal results; no routine PM slots. Capsule only PM.
   commit: none
 
 - id: `round251-computer-use-geometry`
