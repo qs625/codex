@@ -1,4 +1,4 @@
-import type { ComposerImage, DraftSkill } from "../types";
+import type { ComposerFile, ComposerImage, DraftSkill } from "../types";
 import type { ThreadGoalStatus } from "../types";
 import type { ConversationAnnotationDraft } from "./browserAnnotation";
 
@@ -6,6 +6,7 @@ export type ComposerDraft = {
   text: string;
   skills: DraftSkill[];
   images: ComposerImage[];
+  files?: ComposerFile[];
   annotations?: ConversationAnnotationDraft[];
 };
 
@@ -14,12 +15,14 @@ export type ComposerDraftsByThreadId = Record<string, ComposerDraft>;
 type SubmittedComposerDraftConsumption = {
   remainingDraft: ComposerDraft | null;
   consumedImages: ComposerImage[];
+  consumedFiles: ComposerFile[];
   consumedAnnotations: ConversationAnnotationDraft[];
 };
 
 type ComposerDraftStoreConsumption = {
   draftsByThreadId: ComposerDraftsByThreadId;
   consumedImages: ComposerImage[];
+  consumedFiles: ComposerFile[];
   consumedAnnotations: ConversationAnnotationDraft[];
 };
 
@@ -84,6 +87,7 @@ export function updateComposerDraft(
       text: nextDraft.text,
       skills: nextDraft.skills,
       images: nextDraft.images,
+      ...(nextDraft.files ? { files: nextDraft.files } : {}),
       annotations: nextDraft.annotations ?? [],
     },
   };
@@ -107,6 +111,9 @@ export function planSubmittedComposerDraftConsumption(
 ): SubmittedComposerDraftConsumption {
   const currentAnnotations = currentDraft.annotations ?? [];
   const submittedAnnotations = submittedDraft.annotations ?? [];
+  const submittedFileIds = new Set((submittedDraft.files ?? []).map((file) => file.id));
+  const consumedFiles = (currentDraft.files ?? []).filter((file) => submittedFileIds.has(file.id));
+  const remainingFiles = (currentDraft.files ?? []).filter((file) => !submittedFileIds.has(file.id));
   const consumesText = currentDraft.text.startsWith(submittedDraft.text);
   const consumesSkills = hasSkillPrefix(
     currentDraft.skills,
@@ -135,11 +142,13 @@ export function planSubmittedComposerDraftConsumption(
     !didConsumeText &&
     !didConsumeSkills &&
     !didConsumeImages &&
+    consumedFiles.length === 0 &&
     consumedAnnotations.length === 0
   ) {
     return {
       remainingDraft: currentDraft,
       consumedImages: [],
+      consumedFiles: [],
       consumedAnnotations: [],
     };
   }
@@ -153,6 +162,7 @@ export function planSubmittedComposerDraftConsumption(
     images: consumesImages
       ? currentDraft.images.slice(submittedDraft.images.length)
       : currentDraft.images,
+    ...(currentDraft.files || submittedDraft.files ? { files: remainingFiles } : {}),
     ...(currentDraft.annotations || submittedDraft.annotations
       ? {
           annotations: remainingAnnotations,
@@ -168,10 +178,12 @@ export function planSubmittedComposerDraftConsumption(
       remainingDraft.text.length === 0 &&
       remainingDraft.skills.length === 0 &&
       remainingDraft.images.length === 0 &&
+      (remainingDraft.files?.length ?? 0) === 0 &&
       (remainingDraft.annotations?.length ?? 0) === 0
         ? null
         : remainingDraft,
     consumedImages,
+    consumedFiles,
     consumedAnnotations,
   };
 }
@@ -190,6 +202,7 @@ export function consumeSubmittedComposerDraft(
     return {
       draftsByThreadId,
       consumedImages: [],
+      consumedFiles: [],
       consumedAnnotations: [],
     };
   }
@@ -202,6 +215,7 @@ export function consumeSubmittedComposerDraft(
     return {
       draftsByThreadId,
       consumedImages: [],
+      consumedFiles: [],
       consumedAnnotations: [],
     };
   }
@@ -214,6 +228,7 @@ export function consumeSubmittedComposerDraft(
         }
       : clearComposerDraft(draftsByThreadId, threadId),
     consumedImages: consumption.consumedImages,
+    consumedFiles: consumption.consumedFiles,
     consumedAnnotations: consumption.consumedAnnotations,
   };
 }
@@ -242,6 +257,7 @@ export function removeConversationAnnotationSnapshot(
     !nextDraft.text &&
     nextDraft.skills.length === 0 &&
     nextDraft.images.length === 0 &&
+    (nextDraft.files?.length ?? 0) === 0 &&
     annotations.length === 0
   ) {
     return clearComposerDraft(draftsByThreadId, threadId);
@@ -268,6 +284,7 @@ export function isClearComposerCommand(draft: ComposerDraft) {
     draft.text.trim() === "/clear" &&
     draft.skills.length === 0 &&
     draft.images.length === 0 &&
+    (draft.files?.length ?? 0) === 0 &&
     (draft.annotations?.length ?? 0) === 0
   );
 }
@@ -277,6 +294,7 @@ export function isCompactComposerCommand(draft: ComposerDraft) {
     draft.text.trim() === "/compact" &&
     draft.skills.length === 0 &&
     draft.images.length === 0 &&
+    (draft.files?.length ?? 0) === 0 &&
     (draft.annotations?.length ?? 0) === 0
   );
 }
@@ -291,6 +309,7 @@ export function parseGoalComposerCommand(
   if (
     draft.skills.length > 0 ||
     draft.images.length > 0 ||
+    (draft.files?.length ?? 0) > 0 ||
     (draft.annotations?.length ?? 0) > 0
   ) {
     return null;

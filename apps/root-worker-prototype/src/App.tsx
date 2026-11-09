@@ -81,9 +81,9 @@ import {
 } from "./lib/filePreviewMemory";
 import {
   readImageBlob,
-  readImageFile,
   revokeComposerImage,
 } from "./lib/images";
+import { revokeComposerFile, selectedComposerFile } from "./lib/composerFiles";
 import type { OpenUserLink } from "./lib/markdown";
 import {
   editConversationAnnotationDraftComment,
@@ -222,6 +222,7 @@ import type {
   BootstrapResponse,
   AppServerErrorNotification,
   ComposerImage,
+  ComposerFile,
   DraftSkill,
   FilePanelView,
   FilePreview,
@@ -539,6 +540,7 @@ function App() {
   >({});
   const [filePanelView, setFilePanelView] = useState<FilePanelView>("preview");
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const filePickerThreadIdRef = useRef<string | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
   const conversationStateRef = useRef<ReturnType<
     typeof buildConversationState
@@ -781,6 +783,7 @@ function App() {
         for (const image of draft.images) {
           revokeComposerImage(image);
         }
+        for (const file of draft.files ?? []) revokeComposerFile(file);
       }
     };
   }, []);
@@ -910,7 +913,10 @@ function App() {
     resume: resumeCurrentThreadGoal,
     runCommand: runCurrentThreadGoalCommand,
   } = useThreadGoalController({
-    clearComposerDraft: clearComposerDraftForThread,
+    captureComposerDraftCleanup: (threadId) => {
+      const snapshot = getComposerDraft(composerDraftsRef.current, threadId);
+      return () => consumeSubmittedComposerDraftForThread(threadId, snapshot);
+    },
     clearGlobalError: () => setError(null),
     selectedThreadId,
   });
@@ -1607,10 +1613,6 @@ function App() {
     );
   }
 
-  function clearComposerDraftForThread(threadId: string | null) {
-    replaceComposerDrafts((current) => clearComposerDraft(current, threadId));
-  }
-
   function replaceComposerDrafts(
     update: (current: ComposerDraftsByThreadId) => ComposerDraftsByThreadId,
   ) {
@@ -1624,6 +1626,7 @@ function App() {
     submittedDraft: ComposerDraft,
   ) {
     let consumedImages: ComposerImage[] = [];
+    let consumedFiles: ComposerFile[] = [];
     let consumedAppAnnotations: AppDomAnnotationDraft[] = [];
     replaceComposerDrafts((current) => {
       const consumption = consumeSubmittedComposerDraft(
@@ -1632,6 +1635,7 @@ function App() {
         submittedDraft,
       );
       consumedImages = consumption.consumedImages;
+      consumedFiles = consumption.consumedFiles;
       consumedAppAnnotations = consumption.consumedAnnotations.filter(
         (annotation): annotation is AppDomAnnotationDraft =>
           annotation.source.type === "app_dom",
@@ -1641,6 +1645,7 @@ function App() {
     for (const image of consumedImages) {
       revokeComposerImage(image);
     }
+    for (const file of consumedFiles) revokeComposerFile(file);
     if (consumedAppAnnotations.length > 0) {
       setAppAnnotationConfirmedConsumption((current) => ({
         annotations: consumedAppAnnotations,
@@ -1667,6 +1672,7 @@ function App() {
           for (const image of draft.images) {
             revokeComposerImage(image);
           }
+          for (const file of draft.files ?? []) revokeComposerFile(file);
         }
         next = clearComposerDraft(next, threadId);
       }
@@ -2075,6 +2081,7 @@ function App() {
       !threadId ||
       (!draftToSend.text.trim() &&
         draftToSend.images.length === 0 &&
+        (draftToSend.files?.length ?? 0) === 0 &&
         draftToSend.skills.length === 0 &&
         (draftToSend.annotations?.length ?? 0) === 0)
     ) {
@@ -2307,23 +2314,33 @@ function App() {
     }
   }
 
-  async function handleImageSelection(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    if (files.length === 0) {
-      return;
-    }
+  function openFilePicker() {
+    filePickerThreadIdRef.current = selectedThreadIdRef.current;
+    if (!filePickerThreadIdRef.current || !imageInputRef.current) return;
+    imageInputRef.current.value = "";
+    imageInputRef.current.click();
+  }
 
-    try {
-      const images = await Promise.all(files.map(readImageFile));
-      updateSelectedComposerDraft((draft) => ({
-        ...draft,
-        images: [...draft.images, ...images],
-      }));
-    } catch (loadError) {
-      setError(toErrorMessage(loadError));
-    } finally {
-      event.target.value = "";
-    }
+  function handleFileSelection(event: ChangeEvent<HTMLInputElement>) {
+    const threadId = filePickerThreadIdRef.current;
+    filePickerThreadIdRef.current = null;
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!threadId || !selected.length ||
+      !threadsRef.current.some((thread) => thread.id === threadId)) return;
+    const files = selected.map(selectedComposerFile);
+    updateComposerDraftForThread(threadId, (draft) => ({
+      ...draft,
+      files: [...(draft.files ?? []), ...files],
+    }));
+  }
+
+  function removeDraftFile(fileId: string) {
+    updateSelectedComposerDraft((draft) => {
+      const removed = draft.files?.find((file) => file.id === fileId);
+      if (removed) revokeComposerFile(removed);
+      return { ...draft, files: (draft.files ?? []).filter((file) => file.id !== fileId) };
+    });
   }
 
   function removeDraftImage(imageId: string) {
@@ -4070,9 +4087,9 @@ function App() {
                 onHandleComposerPaste={(event) =>
                   void handleComposerPaste(event)
                 }
-                onHandleImageSelection={(event) =>
-                  void handleImageSelection(event)
-                }
+                onHandleImageSelection={handleFileSelection}
+                onOpenFilePicker={openFilePicker}
+                onRemoveDraftFile={removeDraftFile}
                 onOpenLocalFile={(target) => void handleOpenLocalFile(target)}
                 onOpenArtifactUrl={handleOpenArtifactUrl}
                 onNavigateToAgent={selectThread}

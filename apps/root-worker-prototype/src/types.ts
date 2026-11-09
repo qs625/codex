@@ -1079,6 +1079,14 @@ export type TreeMenuState = {
   y: number;
 };
 
+export type ComposerFile = {
+  id: string;
+  name: string;
+  byteSize: number;
+  file: File;
+  previewUrl?: string;
+};
+
 export type ComposerImage = {
   id: string;
   name: string;

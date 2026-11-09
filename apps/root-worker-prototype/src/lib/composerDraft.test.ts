@@ -33,6 +33,37 @@ function makeImage(id: string) {
   };
 }
 
+function makeFile(id: string) {
+  const file = new File(["content"], "same-name.txt");
+  return { id, name: file.name, file, byteSize: file.size };
+}
+
+test("File-only drafts are retained and consume submitted IDs without losing later files", () => {
+  const first = makeFile("first");
+  const second = makeFile("second");
+  const submitted: ComposerDraft = { text: "", skills: [], images: [], files: [first] };
+  const current = { ...submitted, files: [second, first] };
+  const consumption = planSubmittedComposerDraftConsumption(current, submitted);
+  assert.deepEqual(consumption.consumedFiles, [first]);
+  assert.deepEqual(consumption.remainingDraft?.files, [second]);
+  assert.equal(planSubmittedComposerDraftConsumption(submitted, submitted).remainingDraft, null);
+  const removed = planSubmittedComposerDraftConsumption({ ...submitted, files: [] }, submitted);
+  assert.deepEqual(removed.consumedFiles, []);
+  assert.deepEqual(removed.remainingDraft?.files, []);
+  const store = updateComposerDraft({}, "thread-a", () => current);
+  assert.deepEqual(getComposerDraft(store, "thread-a").files, [second, first]);
+  assert.equal(getComposerDraft(store, "thread-b").files, undefined);
+});
+
+test("files prevent slash text from being interpreted as standalone compact or goal commands", () => {
+  for (const text of ["/compact", "/clear", "/goal objective"]) {
+    const draft: ComposerDraft = { text, skills: [], images: [], files: [makeFile(text)] };
+    assert.equal(isCompactComposerCommand(draft), false);
+    assert.equal(isClearComposerCommand(draft), false);
+    assert.equal(parseGoalComposerCommand(draft), null);
+  }
+});
+
 function makeSubmittedDraft(): ComposerDraft {
   return {
     text: "send this",
@@ -449,6 +480,7 @@ test("reconciles each submitted field independently", () => {
         images: [],
       },
       consumedImages: submitted.images,
+      consumedFiles: [],
       consumedAnnotations: [],
     },
   );
@@ -461,6 +493,7 @@ test("reconciles each submitted field independently", () => {
         images: [],
       },
       consumedImages: submitted.images,
+      consumedFiles: [],
       consumedAnnotations: [],
     },
   );
@@ -473,6 +506,7 @@ test("reconciles each submitted field independently", () => {
         images: replacedImages.images,
       },
       consumedImages: [],
+      consumedFiles: [],
       consumedAnnotations: [],
     },
   );

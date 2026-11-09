@@ -1,4 +1,7 @@
+const { composerFileInputs } = require("./composerFiles.cjs");
+
 function buildTurnInput(payload) {
+  const files = composerFileInputs(payload.files);
   const input = [];
 
   for (const skill of payload.skills ?? []) {
@@ -23,6 +26,8 @@ function buildTurnInput(payload) {
   for (const annotation of payload.annotations ?? []) {
     input.push(normalizeConversationAnnotation(annotation, payload.threadId));
   }
+
+  input.push(...files);
 
   for (const image of payload.images ?? []) {
     if (!image?.bytes || !image?.mimeType) {

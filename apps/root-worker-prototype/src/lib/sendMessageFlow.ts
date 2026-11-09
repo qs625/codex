@@ -1,5 +1,6 @@
 import type { ComposerDraft } from "./composerDraft";
 import { buildSendMessagePayload } from "./sendMessagePayload";
+import { readComposerFiles } from "./composerFiles";
 import type { Thread, Turn } from "../types";
 
 export type SendMessagePayload = ReturnType<typeof buildSendMessagePayload>;
@@ -60,11 +61,13 @@ export async function submitThreadMessage({
   const { draft } = attempt;
   let accepted = false;
   try {
+    const files = draft.files?.length ? await readComposerFiles(draft.files) : undefined;
     const response = await sendMessage(
       buildSendMessagePayload({
         draft,
         thread,
         threadId,
+        files,
       }),
     );
     submissionGate.acceptedDrafts.add(draft);

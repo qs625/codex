@@ -1,0 +1,13 @@
+{
+  "textFileMaxBytes": 1048576,
+  "textBatchMaxBytes": 4194304,
+  "filenameMaxLength": 256,
+  "headerBytes": 12,
+  "imageSignatures": [
+    { "mimeType": "image/png", "parts": [{ "offset": 0, "bytes": [137, 80, 78, 71, 13, 10, 26, 10] }] },
+    { "mimeType": "image/jpeg", "parts": [{ "offset": 0, "bytes": [255, 216, 255] }] },
+    { "mimeType": "image/gif", "parts": [{ "offset": 0, "bytes": [71, 73, 70, 56, 55, 97] }] },
+    { "mimeType": "image/gif", "parts": [{ "offset": 0, "bytes": [71, 73, 70, 56, 57, 97] }] },
+    { "mimeType": "image/webp", "parts": [{ "offset": 0, "bytes": [82, 73, 70, 70] }, { "offset": 8, "bytes": [87, 69, 66, 80] }] }
+  ]
+}

@@ -270,6 +270,7 @@ function renderConversationPanel(
       onDraftChange={() => {}}
       onHandleComposerPaste={() => {}}
       onHandleImageSelection={() => {}}
+      onOpenFilePicker={() => {}}
       onOpenArtifactUrl={() => {}}
       onOpenLocalFile={() => {}}
       onNavigateToAgent={() => {}}
@@ -277,6 +278,7 @@ function renderConversationPanel(
       onEditDraftAnnotationComment={() => {}}
       onRemoveDraftAnnotation={() => {}}
       onRemoveDraftImage={() => {}}
+      onRemoveDraftFile={() => {}}
       onRemoveDraftSkill={() => {}}
       onReopenDraftAnnotation={() => {}}
       onRespondApproval={() => {}}
@@ -463,7 +465,7 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.match(markup, /cwd: .*alpha/);
   assert.match(markup, /run-config-trigger/);
   assert.match(markup, /aria-label="Search conversation"/);
-  assert.match(markup, /aria-label="Attach image"/);
+  assert.match(markup, /aria-label="Add"/);
   assert.match(markup, /aria-label="Start voice input"/);
   assert.match(markup, /aria-label="Send message"/);
   assert.doesNotMatch(markup, /aria-label="Attach file"/);
