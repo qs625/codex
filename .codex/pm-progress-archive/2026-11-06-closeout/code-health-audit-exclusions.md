@@ -1040,3 +1040,9 @@ model-service/src/amazon_bedrock/auth.rs过滤helper保key Vec后remove。
 锁http1.4.0无retain/extract_if，remove删同key全部多值；
 drain重建/重复搜索无简单净收益，禁止套HashMapAPI或为此升级依赖。
 限定NO-GO见round238-bedrock-header-filter.md，实际API/契约变化后再评。
+# Round243 configured Git marketplace snapshot
+
+marketplace_upgrade.rs ConfiguredGitMarketplace保Git-only/requiredsource及
+sparse None归空、忽略last_updated的Eq职责。raw MarketplaceConfig不可替代；
+新增tuple/compare/normalizer只重建原职责，无净删除。限定NO-GO见
+round243-marketplace-snapshot.md，新consumer/契约事实后再评。
