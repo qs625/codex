@@ -507,7 +507,7 @@ async fn run_apply_patch_request(
 ) -> Result<ExecToolCallOutput, ToolError> {
     let approval_policy = turn.approval_policy();
     let file_system_sandbox_policy = turn.file_system_sandbox_policy();
-    let strict_auto_review = session.strict_auto_review_enabled_for_turn().await;
+    let strict_auto_review = session.strict_auto_review_enabled_for_turn(turn.as_ref()).await;
     let mut already_approved = false;
 
     match &req.exec_approval_requirement {
@@ -762,7 +762,7 @@ async fn effective_patch_permissions(
     FileSystemSandboxPolicy,
 ) {
     let file_paths = file_paths_for_action(action);
-    let grants = session.tool_permission_grants().await;
+    let grants = session.tool_permission_grants(turn).await;
     let granted_permissions =
         merge_permission_profiles(grants.session.as_ref(), grants.turn.as_ref());
     let base_file_system_sandbox_policy = turn.file_system_sandbox_policy();

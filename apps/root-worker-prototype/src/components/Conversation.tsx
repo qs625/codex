@@ -17,6 +17,7 @@ import type {
   ApprovalDecision,
   ApprovalRequest,
   ConversationEntry,
+  InterAgentDisplayContentPart,
 } from "../types";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
@@ -621,6 +622,13 @@ export const EventRow = memo(function EventRow({
       <div className="event-pill">
         <span>{entry.text}</span>
         <time>{entry.timestamp}</time>
+        {entry.orderedContent?.length ? (
+          <InterAgentOrderedContent
+            entry={entry}
+            isExpanded={true}
+            contentParts={entry.orderedContent}
+          />
+        ) : null}
       </div>
     </article>
   );
@@ -1009,19 +1017,21 @@ function isLongInterAgentContent(entry: ConversationEntry) {
 
 function InterAgentOrderedContent({
   entry,
+  contentParts,
   className,
   isExpanded,
   maxCollapsedChars = COLLAPSED_INTER_AGENT_CONTENT_MAX_CHARS,
   onOpenUserLink,
 }: {
   entry: ConversationEntry;
+  contentParts?: InterAgentDisplayContentPart[];
   className?: string;
   isExpanded: boolean;
   maxCollapsedChars?: number;
   onOpenUserLink?: OpenUserLink;
 }) {
   const parts = visibleInterAgentContentParts(
-    entry.interAgent?.contentParts ?? [],
+    contentParts ?? entry.interAgent?.contentParts ?? [],
     isExpanded,
     maxCollapsedChars,
   );
@@ -1033,7 +1043,7 @@ function InterAgentOrderedContent({
   return (
     <div
       className={`inter-agent-content${className ? ` ${className}` : ""}`}
-      aria-label="Inter-agent message content"
+      aria-label={contentParts ? "Exec cell output" : "Inter-agent message content"}
     >
       {parts.map((part, index) =>
         part.type === "text" ? (

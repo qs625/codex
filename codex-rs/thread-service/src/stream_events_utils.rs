@@ -205,6 +205,7 @@ async fn record_stage1_output_usage_for_memory_citation(
 /// queuing any tool execution futures. This records items immediately so
 /// history and rollout stay in sync even if the turn is later cancelled.
 pub(crate) enum InFlightToolResult {
+    ExecInitialOutput(ResponseItem),
     ReturnToModel(ResponseItem),
     FinishTurn(ResponseItem),
 }
@@ -532,6 +533,18 @@ pub(crate) async fn handle_output_item_done(
         // A fatal error occurred; surface it back into history.
         Err(FunctionCallError::Fatal(message)) => {
             return Err(CodexErr::Fatal(message));
+        }
+        Err(FunctionCallError::AmbiguousToolExecution(reason)) => {
+            let call_id = match &item {
+                ResponseItem::FunctionCall { call_id, .. }
+                | ResponseItem::CustomToolCall { call_id, .. } => call_id.clone(),
+                _ => {
+                    return Err(CodexErr::Fatal(format!(
+                        "ambiguous tool execution without tool call identity: {reason}"
+                    )));
+                }
+            };
+            return Err(CodexErr::AmbiguousToolExecution { call_id, reason });
         }
     }
 

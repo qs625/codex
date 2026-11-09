@@ -251,6 +251,7 @@ fn build_arc_monitor_message_item(
         | ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
         | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }

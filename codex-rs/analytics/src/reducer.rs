@@ -365,6 +365,7 @@ impl TurnToolCounts {
             | ThreadItem::Reasoning { .. }
             | ThreadItem::CommandWait { .. }
             | ThreadItem::CommandWriteStdin { .. }
+            | ThreadItem::CodeModeCellNotification { .. }
             | ThreadItem::CommandExecutionNotification { .. }
             | ThreadItem::BuiltinToolCall { .. }
             | ThreadItem::EventDrivenToolCall { .. }
@@ -1610,6 +1611,7 @@ fn tracked_tool_item_id(item: &ThreadItem) -> Option<&str> {
         | ThreadItem::Reasoning { .. }
         | ThreadItem::CommandWait { .. }
         | ThreadItem::CommandWriteStdin { .. }
+        | ThreadItem::CodeModeCellNotification { .. }
         | ThreadItem::CommandExecutionNotification { .. }
         | ThreadItem::BuiltinToolCall { .. }
         | ThreadItem::EventDrivenToolCall { .. }

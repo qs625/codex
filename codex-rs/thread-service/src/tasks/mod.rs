@@ -150,7 +150,26 @@ impl FinishedTurnPreparation {
                 leftover_pending_input,
             } => {
                 let mut restart_for_leftover_pending_input = false;
-                for pending_input_item in leftover_pending_input {
+                let mut leftover_pending_input = leftover_pending_input.into_iter();
+                while let Some(pending_input_item) = leftover_pending_input.next() {
+                    let pending_input_item = match pending_input_item {
+                        PendingInputItem::CodeModeNotification(notification) => {
+                            if let Err(error) = sess.commit_code_mode_notification(notification).await {
+                                let remaining = leftover_pending_input.collect::<Vec<_>>();
+                                if !remaining.is_empty() {
+                                    sess.requeue_code_mode_uninspected_input(remaining).await;
+                                }
+                                sess.send_event(
+                                    turn_context,
+                                    EventMsg::Error(error.to_error_event(None)),
+                                ).await;
+                                return Some(false);
+                            }
+                            restart_for_leftover_pending_input = true;
+                            continue;
+                        }
+                        item => item,
+                    };
                     match inspect_pending_input(sess, turn_context, pending_input_item).await {
                         PendingInputHookDisposition::Accepted(pending_input) => {
                             restart_for_leftover_pending_input = true;
@@ -527,6 +546,8 @@ impl Session {
             .session_telemetry
             .start_timer(TURN_E2E_DURATION_METRIC, &[]);
         let running_task = RunningTask {
+            code_mode_admission: Arc::new(Default::default()),
+            code_mode_tracker: None,
             done,
             handle: AbortOnDropHandle::new(handle),
             kind: task_kind,
@@ -579,6 +600,7 @@ impl Session {
         turn_state: &Arc<tokio::sync::Mutex<crate::state::TurnState>>,
     ) -> Option<bool> {
         let _scheduler = self.scheduler.lock().await;
+        let has_code_mode_continuations = self.has_code_mode_continuations().await;
         let mut active = self.active_turn.lock().await;
         let active_turn = active.as_ref()?;
         if !active_turn.tasks.is_empty() || !Arc::ptr_eq(&active_turn.turn_state, turn_state) {
@@ -586,7 +608,8 @@ impl Session {
         }
 
         self.sync_mailbox_pending_buffer().await;
-        let has_thread_pending_work = self.has_thread_pending_work_locked().await;
+        let has_thread_pending_work = self.has_thread_pending_work_locked().await
+            || has_code_mode_continuations;
         *active = None;
         Some(has_thread_pending_work)
     }
@@ -613,6 +636,9 @@ impl Session {
     ) -> BoxFuture<'static, bool> {
         let session = Arc::clone(self);
         Box::pin(async move {
+            if session.code_mode_output_budget.is_closed() {
+                return false;
+            }
             let Ok(_restart_permit) = session
                 .services
                 .agent_control
@@ -623,6 +649,7 @@ impl Session {
             };
             {
                 let _scheduler = session.scheduler.lock().await;
+                if session.code_mode_output_budget.is_closed() { return false; }
                 let mut active_turn = session.active_turn.lock().await;
                 if active_turn.is_some() {
                     return false;
@@ -658,17 +685,38 @@ impl Session {
         self: &Arc<Self>,
         sub_id: String,
     ) {
-        let Ok(_restart_permit) = self
-            .services
-            .agent_control
-            .acquire_runtime_restart_permit()
-            .await
-        else {
+        if self.maybe_start_code_mode_continuation().await { return; }
+        self.maybe_start_turn_for_pending_work_with_cancellable_admission(sub_id, None).await;
+    }
+
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "pending-work admission and active-turn reservation remain scheduler-atomic"
+    )]
+    pub(crate) async fn maybe_start_turn_for_pending_work_with_cancellable_admission(
+        self: &Arc<Self>,
+        sub_id: String,
+        cancellation: Option<CancellationToken>,
+    ) {
+        let admission = self.services.agent_control.acquire_runtime_restart_permit();
+        let permit = if let Some(cancellation) = cancellation {
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => return,
+                permit = admission => permit,
+            }
+        } else {
+            admission.await
+        };
+        let Ok(_restart_permit) = permit else {
             return;
         };
         {
             let _scheduler = self.scheduler.lock().await;
             self.sync_mailbox_pending_buffer().await;
+            if self.code_mode_output_budget.is_closed() {
+                return;
+            }
             let mut active_turn = self.active_turn.lock().await;
             if active_turn.is_some() {
                 return;
@@ -693,6 +741,44 @@ impl Session {
     pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>, reason: TurnAbortReason) {
         self.abort_tasks(reason, /*resume_pending_work*/ false)
             .await;
+    }
+
+    /// Shutdown waits for real task exit, including any durable output commit.
+    /// Handles remain session-owned if the caller's bounded wait is cancelled.
+    pub(crate) async fn settle_all_tasks_for_code_mode_shutdown(
+        self: &Arc<Self>,
+        reason: TurnAbortReason,
+    ) -> protocol::error::Result<()> {
+        if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
+            return Err(protocol::error::CodexErr::Fatal(error.clone()));
+        }
+        let mut tasks = self.code_mode_shutdown_tasks.lock().await;
+        {
+            let _scheduler = self.scheduler.lock().await;
+            let mut active = self.active_turn.lock().await;
+            if let Some(active) = active.as_mut() {
+                for task in active.drain_tasks() {
+                    task.cancellation_token.cancel();
+                    task.turn_context.turn_metadata_state.cancel_git_enrichment_task();
+                    tasks.push(task);
+                }
+                // Keep TurnState (including its owned notification envelopes).
+                // The shutdown drain consumes it only after these joins.
+            }
+        }
+        while let Some(task) = tasks.first_mut() {
+            if let Err(error) = (&mut task.handle).await {
+                let message = format!("session task failed while settling exec output: {error}");
+                *self.code_mode_output_error.lock().await = Some(message.clone());
+                return Err(protocol::error::CodexErr::Fatal(message));
+            }
+            self.emit_turn_abort_lifecycle(reason.clone(), task.turn_context.extension_data.as_ref());
+            tasks.remove(0);
+        }
+        if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
+            return Err(protocol::error::CodexErr::Fatal(error.clone()));
+        }
+        Ok(())
     }
 
     async fn abort_tasks(self: &Arc<Self>, reason: TurnAbortReason, resume_pending_work: bool) {
@@ -833,8 +919,8 @@ impl Session {
                     .as_ref()
                     .and_then(|turn| turn.tasks.get(&turn_context.sub_id))
                     .map(|task| task.cancellation_token.clone())
-                    .unwrap_or_default()
             };
+            let Some(cancellation) = cancellation else { return };
             let acquire = self
                 .services
                 .agent_control
@@ -877,6 +963,14 @@ impl Session {
             let mut turn_tool_calls = 0_u64;
             let mut records_turn_token_usage_on_span = false;
             let mut terminal_handoff = false;
+            let admission = {
+                let active = self.active_turn.lock().await;
+                active.as_ref().and_then(|a| a.tasks.get(&turn_context.sub_id))
+                    .map(|task| Arc::clone(&task.code_mode_admission))
+            };
+            if let Some(admission) = admission {
+                admission.close_and_wait().await;
+            }
             let turn_state = {
                 let mut active = self.active_turn.lock().await;
                 if let Some(at) = active.as_mut()

@@ -187,6 +187,7 @@ pub struct ToolParallelRequest<'a> {
 }
 
 pub struct ToolDispatchRequest<'a> {
+    pub code_mode_host: Option<Arc<dyn codex_code_mode_api::CodeModeTurnHost>>,
     pub tool: ToolSpecRequest<'a>,
     pub attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     pub cancellation_token: CancellationToken,

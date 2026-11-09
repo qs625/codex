@@ -548,9 +548,38 @@ pub async fn set_thread_memory_mode(sess: &Arc<Session>, sub_id: String, mode: T
 }
 
 #[allow(clippy::await_holding_invalid_type)]
-async fn shutdown_session_runtime(sess: &Arc<Session>, abort_reason: TurnAbortReason) {
-    sess.abort_all_tasks_for_shutdown(abort_reason).await;
-    let _ = sess.conversation.shutdown().await;
+async fn shutdown_session_runtime(
+    sess: &Arc<Session>,
+    abort_reason: TurnAbortReason,
+) -> protocol::error::Result<()> {
+    {
+        let _scheduler = sess.scheduler.lock().await;
+        sess.code_mode_output_budget.close();
+    }
+    sess.close_code_mode_continuations().await;
+    let output_wake = sess.join_code_mode_output_wake().await;
+    let initial_commit = sess.join_code_mode_output_commit().await;
+    let cells = sess.services.code_mode_service.shutdown().await;
+    // Always settle the other real owners even when one reports an error.
+    let nested = sess.join_code_mode_continuations().await;
+    let consumers = sess.settle_all_tasks_for_code_mode_shutdown(abort_reason).await;
+    let notifications = sess.drain_code_mode_notifications_for_shutdown().await;
+    if let Err(error) = cells {
+        return Err(protocol::error::CodexErr::DurableCheckpointFailed(
+            format!("exec cells could not settle: {error}"),
+        ));
+    }
+    nested?;
+    output_wake?;
+    initial_commit?;
+    consumers?;
+    notifications?;
+    sess.flush_rollout().await?;
+    sess.conversation.shutdown().await.map_err(|error| {
+        protocol::error::CodexErr::DurableCheckpointFailed(
+            format!("conversation shutdown failed: {error}"),
+        )
+    })?;
     sess.services
         .command_service_state
         .terminate_all_processes()
@@ -558,6 +587,7 @@ async fn shutdown_session_runtime(sess: &Arc<Session>, abort_reason: TurnAbortRe
     let mut manager = sess.services.mcp_connection_manager.write().await;
     manager.shutdown().await;
     sess.guardian_review_session.shutdown().await;
+    Ok(())
 }
 
 fn emit_thread_stop_lifecycle(sess: &Session) {
@@ -580,7 +610,16 @@ async fn shutdown_with_abort_reason(
     restart_interrupted: bool,
 ) -> bool {
     let runtime_restart = matches!(abort_reason, TurnAbortReason::RuntimeRestartInterrupted);
-    shutdown_session_runtime(sess, abort_reason).await;
+    if let Err(error) = shutdown_session_runtime(sess, abort_reason).await {
+        sess.send_event_raw(Event {
+            id: sub_id,
+            msg: EventMsg::Error(ErrorEvent {
+                message: format!("Session shutdown did not complete: {error}"),
+                codex_error_info: Some(CodexErrorInfo::Other),
+            }),
+        }).await;
+        return false;
+    }
     info!("Shutting down Codex instance");
     let history = sess.clone_history().await;
     let turn_count = history
@@ -612,6 +651,7 @@ async fn shutdown_with_abort_reason(
             }),
         };
         sess.send_event_raw(event).await;
+        return false;
     }
 
     let event = Event {
@@ -879,8 +919,10 @@ pub(super) async fn submission_loop(
     // If the submission loop exits because the channel closed without an
     // explicit shutdown op, still run session teardown.
     if !shutdown_received {
-        shutdown_session_runtime(&sess, TurnAbortReason::Interrupted).await;
-        emit_thread_stop_lifecycle(sess.as_ref());
+        match shutdown_session_runtime(&sess, TurnAbortReason::Interrupted).await {
+            Ok(()) => emit_thread_stop_lifecycle(sess.as_ref()),
+            Err(error) => warn!("session teardown did not settle: {error}"),
+        }
     }
     debug!("Agent loop exited");
 }

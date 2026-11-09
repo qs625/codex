@@ -1247,6 +1247,9 @@ fn make_responses_input_items_compatible(
 
 fn responses_compatible_input_item(item: ResponseItem) -> Option<ResponseItem> {
     match item {
+        item @ ResponseItem::CodeModeCellNotification { .. } => {
+            Some(protocol::models::code_mode_cell_notification_message(item))
+        }
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
         | ResponseItem::CommandExecutionNotification { .. }
@@ -1308,6 +1311,32 @@ pub fn create_text_param_for_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn actual_responses_adapter_keeps_cell_images_and_source_alignment() {
+        let item = ResponseItem::CodeModeCellNotification {
+            id: Some("origin:call:cell:1".into()),
+            origin_turn_id: "origin".into(),
+            origin_call_id: "call".into(),
+            cell_id: "cell".into(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content: vec![
+                ContentItem::InputText { text: "before".into() },
+                ContentItem::InputImage { image_url: "data:image/png;base64,AA==".into(), detail: None },
+                ContentItem::InputText { text: "after".into() },
+            ],
+        };
+        let mut input = vec![item];
+        let mut sources = vec![None];
+        make_responses_input_items_compatible(&mut input, &mut sources);
+        assert_eq!(sources, vec![None]);
+        let ResponseItem::Message { role, content, .. } = &input[0] else {
+            panic!("expected normal message");
+        };
+        assert_eq!(role, "user");
+        assert_eq!(content[1], ContentItem::InputText { text: "before".into() });
+        assert!(matches!(&content[2], ContentItem::InputImage { image_url, .. } if image_url == "data:image/png;base64,AA=="));
+        assert_eq!(content[3], ContentItem::InputText { text: "after".into() });
+    }
     use pretty_assertions::assert_eq;
     use protocol::config_types::Verbosity;
     use protocol::error::ModelInputItemKind;

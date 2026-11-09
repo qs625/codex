@@ -16,7 +16,6 @@ use state_api::SharedStateDbRuntime;
 use thread_service_api::AgentJobRunnerOptions;
 use thread_service_api::AgentJobSpawnWorkerError;
 use thread_service_api::SessionAgentJobCaller;
-use thread_service_api::ThreadCapability;
 use thread_service_api::ThreadRuntimeCapability;
 use tokio::sync::watch;
 use tool_service_api::FunctionCallError;
@@ -139,7 +138,6 @@ impl SessionAgentJobCaller for Session {
 }
 
 fn turn_context_from_capability(capability: &dyn ThreadRuntimeCapability) -> &TurnContext {
-    ThreadCapability::as_any(capability)
-        .downcast_ref::<TurnContext>()
+    crate::session_capability::turn_context(capability)
         .unwrap_or_else(|| panic!("agent job turn capability must be backed by TurnContext"))
 }

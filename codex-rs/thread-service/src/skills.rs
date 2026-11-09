@@ -159,6 +159,16 @@ pub(crate) async fn maybe_emit_implicit_skill_invocation(
     command: &str,
     workdir: &AbsolutePathBuf,
 ) {
+    maybe_emit_bound_implicit_skill_invocation(sess, turn_context, turn_context, command, workdir).await;
+}
+
+pub(crate) async fn maybe_emit_bound_implicit_skill_invocation(
+    sess: &Session,
+    turn_context: &TurnContext,
+    execution_owner: &TurnContext,
+    command: &str,
+    workdir: &AbsolutePathBuf,
+) {
     let Some(candidate) = detect_implicit_skill_invocation_for_command(
         turn_context.turn_skills.outcome.as_ref(),
         command,
@@ -183,7 +193,7 @@ pub(crate) async fn maybe_emit_implicit_skill_invocation(
     let skill_name = invocation.skill_name.clone();
     let seen_key = format!("{skill_scope}:{skill_path}:{skill_name}");
     let inserted = {
-        let mut seen_skills = turn_context
+        let mut seen_skills = execution_owner
             .turn_skills
             .implicit_invocation_seen_skills
             .lock()
@@ -209,11 +219,11 @@ pub(crate) async fn maybe_emit_implicit_skill_invocation(
             build_track_events_context(
                 turn_context.model_info.slug.clone(),
                 sess.conversation_id.to_string(),
-                turn_context.sub_id.clone(),
+                execution_owner.sub_id.clone(),
             ),
             vec![invocation.clone()],
         );
-    emit_thread_skills_update(sess, turn_context, &[invocation]).await;
+    emit_thread_skills_update(sess, execution_owner, &[invocation]).await;
 }
 
 pub(crate) async fn emit_thread_skills_update(

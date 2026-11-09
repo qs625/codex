@@ -2250,6 +2250,7 @@ fn codex_thread_item_type_name(item: &app_server_protocol::ThreadItem) -> &'stat
         app_server_protocol::ThreadItem::Plan { .. } => "plan",
         app_server_protocol::ThreadItem::Reasoning { .. } => "reasoning",
         app_server_protocol::ThreadItem::CommandExecution { .. } => "commandExecution",
+        app_server_protocol::ThreadItem::CodeModeCellNotification { .. } => "codeModeCellNotification",
         app_server_protocol::ThreadItem::CommandExecutionNotification { .. } => {
             "commandExecutionNotification"
         }

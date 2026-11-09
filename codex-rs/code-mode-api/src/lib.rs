@@ -10,7 +10,7 @@ use std::sync::Arc;
 use serde_json::Value as JsonValue;
 
 pub const PUBLIC_TOOL_NAME: &str = "exec";
-pub const WAIT_TOOL_NAME: &str = "wait";
+pub const CANCEL_TOOL_NAME: &str = "cancel_exec";
 pub const CODE_MODE_PRAGMA_PREFIX: &str = "// @exec:";
 pub const DEFAULT_EXEC_YIELD_TIME_MS: u64 = 10_000;
 pub const DEFAULT_WAIT_YIELD_TIME_MS: u64 = 10_000;
@@ -28,6 +28,8 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - You may optionally start the tool input with a first-line pragma like `// @exec: {"yield_time_ms": 10000, "max_output_tokens": 1000}`.
 - `yield_time_ms` asks `exec` to yield early after that many milliseconds if the script is still running.
 - `max_output_tokens` sets the token budget for direct `exec` results. By default the result is truncated to 10000 tokens.
+- If a cell keeps running after the initial response, later output and its terminal result arrive automatically as cell notifications. Use `poll_event` to wait for new events when needed.
+- Use `cancel_exec` with the returned `cell_id` to request cancellation. The cell's terminal notification reports its final status.
 - When the JS code is fully evaluated, the isolate's lifetime ends and unawaited promises are silently discarded.
 
 - Global helpers:
@@ -36,19 +38,11 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - `image(imageUrlOrItem: string | { image_url: string; detail?: "auto" | "low" | "high" | "original" | null } | ImageContent, detail?: "auto" | "low" | "high" | "original" | null)`: Appends an image item. `image_url` can be an HTTPS URL or a base64-encoded `data:` URL. To forward an MCP tool image, pass an individual `ImageContent` block from `result.content`, for example `image(result.content[0])`. MCP image blocks may request detail with `_meta: { "codex/imageDetail": "original" }`. When provided, the second `detail` argument overrides any detail embedded in the first argument.
 - `store(key: string, value: any)`: stores a serializable value under a string key for later `exec` calls in the same session.
 - `load(key: string)`: returns the stored value for a string key, or `undefined` if it is missing.
-- `notify(value: string | number | boolean | undefined | null)`: immediately injects an extra `custom_tool_call_output` for the current `exec` call. Values are stringified like `text(...)`.
+- `notify(value: string | number | boolean | undefined | null)`: appends text to the same ordered cell output stream. Values are stringified like `text(...)`.
 - `setTimeout(callback: () => void, delayMs?: number)`: schedules a callback to run later and returns a timeout id. Pending timeouts do not keep `exec` alive by themselves; await an explicit promise if you need to wait for one.
 - `clearTimeout(timeoutId?: number)`: cancels a timeout created by `setTimeout`.
 - `ALL_TOOLS`: metadata for the enabled nested tools as `{ name, description }` entries.
 - `yield_control()`: yields the accumulated output to the model immediately while the script keeps running."#;
-const WAIT_DESCRIPTION_TEMPLATE: &str = r#"- Use `wait` only after `exec` returns `Script running with cell ID ...`.
-- `cell_id` identifies the running `exec` cell to resume.
-- `yield_time_ms` controls how long to wait for more output before yielding again. If omitted, `wait` uses its default wait timeout.
-- `max_tokens` limits how much new output this wait call returns.
-- `terminate: true` stops the running cell instead of waiting for more output.
-- `wait` returns only the new output since the last yield, or the final completion or termination result for that cell.
-- If the cell is still running, `wait` may yield again with the same `cell_id`.
-- If the cell has already finished, `wait` returns the completed result and closes the cell."#;
 // Based off of https://modelcontextprotocol.io/specification/draft/schema#calltoolresult
 const MCP_TYPESCRIPT_PREAMBLE: &str = r#"type Role = "user" | "assistant";
 type MetaObject = Record<string, unknown>;
@@ -158,7 +152,7 @@ pub enum FunctionCallOutputContentItem {
     },
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum RuntimeResponse {
     Yielded {
         cell_id: String,
@@ -255,9 +249,35 @@ pub type CodeModeBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>
 pub type CodeModeBoxResultFuture<'a, T> =
     Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'a>>;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CodeModeExecutionError {
+    Admission(String),
+    StartedAmbiguous(String),
+}
+
+impl std::fmt::Display for CodeModeExecutionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Admission(message) | Self::StartedAmbiguous(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for CodeModeExecutionError {}
+
+pub type CodeModeExecutionFuture<'a> =
+    CodeModeBoxFuture<'a, Result<RuntimeResponse, CodeModeExecutionError>>;
+
 /// Host callbacks that a code-mode runtime uses to deliver nested tool calls
 /// and runtime notifications back into the owning turn.
 pub trait CodeModeTurnHost: Send + Sync {
+    /// Match immutable provenance without consulting the current active turn.
+    fn matches_origin(&self, _turn_id: &str, _call_id: &str) -> bool {
+        false
+    }
+    fn publish(&self, _response: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+        Box::pin(async { Err("code-mode push delivery is not supported".to_string()) })
+    }
     fn invoke_tool(
         &self,
         invocation: CodeModeNestedToolCall,
@@ -283,6 +303,42 @@ pub trait CodeModeTurnWorker: Send {}
 /// Implementations own execution state such as live cells and stored values.
 /// Each model session must receive an independent service instance.
 pub trait CodeModeRuntimeService: Send + Sync {
+    /// Release the initial durable handoff for the uniquely matching cell,
+    /// including a synchronous terminal result. No match means no background work.
+    fn publish_ready_for_origin<'a>(
+        &'a self, _turn_id: &'a str, _call_id: &'a str,
+    ) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async { Err("origin-bound code-mode publication is not supported".to_string()) })
+    }
+
+    fn cancel_origin<'a>(
+        &'a self, _turn_id: &'a str, _call_id: &'a str,
+    ) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async { Err("origin-bound code-mode cancellation is not supported".to_string()) })
+    }
+    /// Returns the initial result while retaining the host until durable ready.
+    /// Errors distinguish rejection before JavaScript starts from ambiguous work
+    /// that must not be dispatched again.
+    fn execute_background(
+        &self,
+        _request: ExecuteRequest,
+        _cancellation: CodeModeBoxFuture<'static, ()>,
+        _host: Arc<dyn CodeModeTurnHost>,
+    ) -> CodeModeExecutionFuture<'_> {
+        Box::pin(async { Err(CodeModeExecutionError::Admission("background code-mode is not supported".to_string())) })
+    }
+
+    fn publish_ready<'a>(&'a self, _cell_id: &'a str) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async { Err("background code-mode is not supported".to_string()) })
+    }
+
+    fn cancel<'a>(&'a self, _cell_id: &'a str) -> CodeModeBoxResultFuture<'a, bool> {
+        Box::pin(async { Err("background code-mode is not supported".to_string()) })
+    }
+
+    fn shutdown(&self) -> CodeModeBoxResultFuture<'_, ()> {
+        Box::pin(async { Err("code-mode settled shutdown is not supported".to_string()) })
+    }
     fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, JsonValue>>;
 
     fn replace_stored_values(
@@ -327,6 +383,20 @@ impl CodeModeRuntimeFactory for DisabledCodeModeRuntimeFactory {
 pub struct DisabledCodeModeRuntimeService;
 
 impl CodeModeRuntimeService for DisabledCodeModeRuntimeService {
+    fn publish_ready_for_origin<'a>(
+        &'a self, _turn_id: &'a str, _call_id: &'a str,
+    ) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn cancel_origin<'a>(
+        &'a self, _turn_id: &'a str, _call_id: &'a str,
+    ) -> CodeModeBoxResultFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn shutdown(&self) -> CodeModeBoxResultFuture<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
     fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, JsonValue>> {
         Box::pin(async { HashMap::new() })
     }
@@ -471,7 +541,14 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
 }
 
 pub fn is_code_mode_nested_tool(tool_name: &str) -> bool {
-    tool_name != crate::PUBLIC_TOOL_NAME && tool_name != crate::WAIT_TOOL_NAME
+    // The historical wait name stays reserved in scripts, but has no public
+    // tool specification or description.
+    tool_name != crate::PUBLIC_TOOL_NAME && tool_name != "wait"
+        && tool_name != crate::CANCEL_TOOL_NAME
+}
+
+pub fn build_cancel_tool_description() -> String {
+    "Request cancellation of a running exec cell by its cell_id. Returns whether a live cell accepted the request. Output and the terminal status arrive through the cell's normal notification stream; cancellation does not rerun the script.".to_string()
 }
 
 pub fn build_exec_tool_description(
@@ -541,10 +618,6 @@ pub fn build_exec_tool_description(
     }
 
     sections.join("\n\n")
-}
-
-pub fn build_wait_tool_description() -> &'static str {
-    WAIT_DESCRIPTION_TEMPLATE
 }
 
 pub fn normalize_code_mode_identifier(tool_key: &str) -> String {

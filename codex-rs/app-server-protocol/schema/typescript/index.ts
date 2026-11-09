@@ -50,6 +50,7 @@ export type { ClientNotification } from "./ClientNotification";
 export type { ClientRelaunchRequestParams } from "./ClientRelaunchRequestParams";
 export type { ClientRelaunchRequestResponse } from "./ClientRelaunchRequestResponse";
 export type { ClientRequest } from "./ClientRequest";
+export type { CodeModeCellStatus } from "./CodeModeCellStatus";
 export type { CodexErrorInfo } from "./CodexErrorInfo";
 export type { CollabAgentOperation } from "./CollabAgentOperation";
 export type { CollabAgentState } from "./CollabAgentState";

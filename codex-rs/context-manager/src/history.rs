@@ -299,6 +299,20 @@ impl ContextManager {
         };
 
         match &mut self.items[index] {
+            ResponseItem::CodeModeCellNotification { content, .. } => {
+                let mut replaced = false;
+                for item in content {
+                    if matches!(item, ContentItem::InputImage { .. }) {
+                        *item = ContentItem::InputText { text: placeholder.to_string() };
+                        replaced = true;
+                    }
+                }
+                if replaced {
+                    self.last_token_usage_history_len = None;
+                    self.history_version = self.history_version.saturating_add(1);
+                }
+                replaced
+            }
             ResponseItem::FunctionCallOutput { output, .. } => {
                 let Some(content_items) = output.content_items_mut() else {
                     return false;
@@ -519,6 +533,7 @@ impl ContextManager {
             | ResponseItem::CommandWait { .. }
             | ResponseItem::CommandWriteStdin { .. }
             | ResponseItem::WorkflowRunProgress { .. }
+            | ResponseItem::CodeModeCellNotification { .. }
             | ResponseItem::CommandExecutionNotification { .. }
             | ResponseItem::EventCommandEvent { .. }
             | ResponseItem::EventDrivenTool { .. }
@@ -616,6 +631,7 @@ fn is_api_message(message: &ResponseItem) -> bool {
         ResponseItem::Message { role, .. } => role.as_str() != "system",
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
@@ -751,6 +767,7 @@ fn is_model_generated_item(item: &ResponseItem) -> bool {
         | ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
         | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
@@ -919,6 +936,7 @@ pub fn is_user_turn_boundary(item: &ResponseItem) -> bool {
     match item {
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
@@ -959,3 +977,56 @@ fn user_message_positions(items: &[ResponseItem]) -> Vec<usize> {
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod cell_notification_tests {
+    use super::*;
+
+    fn notification() -> ResponseItem {
+        ResponseItem::CodeModeCellNotification {
+            id: Some("origin:call:cell:1".into()),
+            origin_turn_id: "origin".into(),
+            origin_call_id: "call".into(),
+            cell_id: "cell".into(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content: vec![
+                ContentItem::InputText { text: "before".into() },
+                ContentItem::InputImage { image_url: "data:image/png;base64,AA==".into(), detail: None },
+                ContentItem::InputText { text: "after".into() },
+            ],
+        }
+    }
+
+    #[test]
+    fn text_only_prompt_replaces_cell_image_in_place_without_rewriting_history() {
+        let item = notification();
+        let mut history = ContextManager::new();
+        history.replace(vec![item.clone()]);
+        let prompt = history.clone().for_prompt(&[InputModality::Text]);
+        let ResponseItem::CodeModeCellNotification { content, .. } = &prompt[0] else {
+            panic!("expected notification");
+        };
+        assert_eq!(content[0], ContentItem::InputText { text: "before".into() });
+        assert!(matches!(&content[1], ContentItem::InputText { text } if !text.is_empty()));
+        assert_eq!(content[2], ContentItem::InputText { text: "after".into() });
+        assert_eq!(history.items[0], item);
+    }
+
+    #[test]
+    fn image_recovery_replaces_latest_cell_image_and_invalidates_estimate() {
+        let mut history = ContextManager::new();
+        history.replace(vec![notification()]);
+        history.last_token_usage_history_len = Some(1);
+        let version = history.history_version;
+        assert!(history.replace_last_turn_images("omitted"));
+        assert_eq!(history.history_version, version + 1);
+        assert_eq!(history.last_token_usage_history_len, None);
+        let ResponseItem::CodeModeCellNotification { content, .. } = &history.items[0] else {
+            panic!("expected notification");
+        };
+        assert_eq!(content[1], ContentItem::InputText { text: "omitted".into() });
+        assert_eq!(content[0], ContentItem::InputText { text: "before".into() });
+        assert_eq!(content[2], ContentItem::InputText { text: "after".into() });
+        assert!(!history.replace_last_turn_images("omitted"));
+    }
+}

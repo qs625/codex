@@ -453,7 +453,7 @@ async fn request_dynamic_tool(
 ) -> Option<DynamicToolResponse> {
     let (tx_response, rx_response) = oneshot::channel();
     if session
-        .register_pending_dynamic_tool_response(call_id.clone(), tx_response)
+        .register_pending_dynamic_tool_response(&turn.sub_id, call_id.clone(), tx_response)
         .await
     {
         return None;
@@ -554,6 +554,16 @@ impl ThreadContextCapability for Session {
         payload: PreToolUsePayload,
     ) -> SessionCapabilityFuture<'a, PreToolUseHookOutcome> {
         Box::pin(async move {
+            if let Some(bound) = turn.as_any().downcast_ref::<crate::bound_tool_execution::BoundTurnCapabilities>() {
+                let outcome = hooks::run_pre_tool_use_hooks(
+                    &crate::hook_runtime::BoundHookHost(self), bound, call_id,
+                    payload.tool_name.name(), payload.tool_name.matcher_aliases().to_vec(), &payload.tool_input,
+                ).await;
+                return match outcome {
+                    PreToolUseHookResult::Blocked(message) => PreToolUseHookOutcome::Blocked(message),
+                    PreToolUseHookResult::Continue { updated_input } => PreToolUseHookOutcome::Continue { updated_input },
+                };
+            }
             let Some(turn) = turn_context(turn) else {
                 return PreToolUseHookOutcome::Blocked(invalid_turn_message());
             };
@@ -581,6 +591,17 @@ impl ThreadContextCapability for Session {
         payload: PostToolUsePayload,
     ) -> SessionCapabilityFuture<'a, PostToolUseHookOutcome> {
         Box::pin(async move {
+            if let Some(bound) = turn.as_any().downcast_ref::<crate::bound_tool_execution::BoundTurnCapabilities>() {
+                let host = crate::hook_runtime::BoundHookHost(self);
+                let outcome = hooks::run_post_tool_use_hooks(
+                    &host, bound, payload.tool_use_id, payload.tool_name.name().to_string(),
+                    payload.tool_name.matcher_aliases().to_vec(), payload.tool_input, payload.tool_response,
+                ).await;
+                hooks::record_additional_contexts(&host, bound, outcome.additional_contexts.clone()).await;
+                return PostToolUseHookOutcome { replacement_text: if outcome.should_stop {
+                    Some(outcome.feedback_message.or(outcome.stop_reason).unwrap_or_else(|| "PostToolUse hook stopped execution".to_string()))
+                } else { outcome.feedback_message } };
+            }
             let Some(turn) = turn_context(turn) else {
                 return PostToolUseHookOutcome {
                     replacement_text: Some(invalid_turn_message()),
@@ -753,7 +774,7 @@ impl ThreadContextCapability for Session {
         event: EventMsg,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            let Some(turn) = execution_turn_context(turn)
             else {
                 tracing::warn!("tool session capability received an unsupported turn context");
                 return;
@@ -768,7 +789,7 @@ impl ThreadContextCapability for Session {
         event: EventMsg,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            let Some(turn) = execution_turn_context(turn)
             else {
                 tracing::warn!("tool session capability received an unsupported turn context");
                 return;
@@ -787,7 +808,7 @@ impl ThreadContextCapability for Session {
         items: Vec<ResponseItem>,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            let Some(turn) = execution_turn_context(turn)
             else {
                 tracing::warn!("tool session capability received an unsupported turn context");
                 return;
@@ -855,12 +876,14 @@ impl ThreadContextCapability for Session {
         params: McpServerElicitationRequestParams,
     ) -> SessionCapabilityFuture<'a, Option<ElicitationResponse>> {
         Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
+            if !approval_origin_active(turn).await { return None; }
+            let Some(owner) = execution_turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return None;
             };
-            self.request_mcp_server_elicitation(turn, request_id, params)
-                .await
+            crate::bound_tool_execution::await_callback(
+                turn, self.request_mcp_server_elicitation(owner, request_id, params),
+            ).await.flatten()
         })
     }
 
@@ -1309,7 +1332,7 @@ impl ThreadContextCapability for Session {
         item: &'a ResponseItem,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
+            let Some(turn) = execution_turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return;
             };
@@ -1323,7 +1346,7 @@ impl ThreadContextCapability for Session {
         event: TerminalInteractionEvent,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
+            let Some(turn) = execution_turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return;
             };
@@ -1367,8 +1390,19 @@ impl ThreadContextCapability for Session {
         &self,
         request: ExecuteRequest,
         cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-    ) -> SessionCapabilityFuture<'_, Result<RuntimeResponse, String>> {
-        Box::pin(async move { Session::code_mode_execute(self, request, cancellation).await })
+        host: Arc<dyn codex_code_mode_api::CodeModeTurnHost>,
+    ) -> SessionCapabilityFuture<
+        '_,
+        Result<RuntimeResponse, codex_code_mode_api::CodeModeExecutionError>,
+    > {
+        Box::pin(async move { Session::code_mode_execute(self, request, cancellation, host).await })
+    }
+
+    fn code_mode_cancel(
+        &self,
+        cell_id: String,
+    ) -> SessionCapabilityFuture<'_, Result<bool, String>> {
+        Box::pin(async move { Session::code_mode_cancel(self, &cell_id).await })
     }
 
     fn code_mode_wait(
@@ -1428,7 +1462,7 @@ impl ThreadContextCapability for Session {
         item: &'a protocol::items::TurnItem,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
+            let Some(turn) = execution_turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return;
             };
@@ -1442,7 +1476,7 @@ impl ThreadContextCapability for Session {
         item: protocol::items::TurnItem,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
+            let Some(turn) = execution_turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return;
             };
@@ -1458,11 +1492,11 @@ impl ApprovalSessionCapability for Session {
         item_ids: Vec<String>,
     ) -> SessionCapabilityFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            let Some(owner) = execution_turn_context(turn)
             else {
                 return Err(invalid_turn_message());
             };
-            self.retract_items_durable(turn, item_ids, /*require_persistence*/ true)
+            self.retract_items_durable(owner, item_ids, /*require_persistence*/ true)
                 .await
                 .map_err(|err| err.to_string())
         })
@@ -1475,7 +1509,8 @@ impl ApprovalSessionCapability for Session {
         permission_request: PermissionRequestPayload,
     ) -> SessionCapabilityFuture<'a, Option<hooks_api::PermissionRequestDecision>> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            if !approval_origin_active(turn).await { return None; }
+            let Some(turn) = turn_context(turn)
             else {
                 tracing::warn!("tool session capability received an unsupported turn context");
                 return None;
@@ -1490,8 +1525,22 @@ impl ApprovalSessionCapability for Session {
         })
     }
 
-    fn strict_auto_review_enabled_for_turn<'a>(&'a self) -> SessionCapabilityFuture<'a, bool> {
-        Box::pin(async move { self.strict_auto_review_enabled_for_turn().await })
+    fn strict_auto_review_enabled_for_turn<'a>(&'a self, turn: &'a dyn ThreadTurnCapability) -> SessionCapabilityFuture<'a, bool> {
+        Box::pin(async move {
+            let Some(owner) = execution_turn_context(turn) else { return false };
+            let active = self.active_turn.lock().await;
+            let Some(active) = active.as_ref().filter(|a| a.tasks.contains_key(&owner.sub_id)) else { return false };
+            active.turn_state.lock().await.strict_auto_review_enabled()
+        })
+    }
+
+    fn active_turn_runtime_for_id<'a>(&'a self, turn_id: &'a str) -> SessionCapabilityFuture<'a, Option<Arc<dyn ThreadRuntimeCapability>>> {
+        Box::pin(async move {
+            let active = self.active_turn.lock().await;
+            let task = active.as_ref()?.tasks.get(turn_id)?;
+            if task.cancellation_token.is_cancelled() { return None; }
+            Some(Arc::clone(&task.turn_context) as Arc<dyn ThreadRuntimeCapability>)
+        })
     }
 
     fn active_turn_runtime<'a>(
@@ -1569,7 +1618,13 @@ impl ApprovalSessionCapability for Session {
         retry_reason: Option<String>,
     ) -> SessionCapabilityFuture<'a, ReviewRuntimeResult> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            if !approval_origin_active(turn).await {
+                return ReviewRuntimeResult {
+                    outcome: ReviewRuntimeOutcome::Error(ReviewRuntimeError::Cancelled),
+                    analytics_result: codex_analytics_api::GuardianReviewAnalyticsResult::without_session(),
+                };
+            }
+            let Some(turn) = turn_context(turn)
             else {
                 tracing::warn!("{}", invalid_turn_message());
                 return ReviewRuntimeResult {
@@ -1792,7 +1847,7 @@ impl ApprovalSessionCapability for Session {
         turn_id: &'a str,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            let Some(turn) = execution_turn_context(turn)
             else {
                 tracing::warn!("{}", invalid_turn_message());
                 return;
@@ -1858,14 +1913,15 @@ impl ApprovalSessionCapability for Session {
         available_decisions: Option<Vec<protocol::protocol::ReviewDecision>>,
     ) -> SessionCapabilityFuture<'a, protocol::protocol::ReviewDecision> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            if !approval_origin_active(turn).await { return ReviewDecision::Abort; }
+            let Some(owner) = execution_turn_context(turn)
             else {
                 tracing::warn!("{}", invalid_turn_message());
                 return protocol::protocol::ReviewDecision::Abort;
             };
-            Session::request_command_approval(
+            crate::bound_tool_execution::await_callback(turn, Session::request_command_approval(
                 self,
-                turn,
+                owner,
                 call_id,
                 display_item_id,
                 approval_id,
@@ -1876,8 +1932,7 @@ impl ApprovalSessionCapability for Session {
                 proposed_execpolicy_amendment,
                 additional_permissions,
                 available_decisions,
-            )
-            .await
+            )).await.unwrap_or(ReviewDecision::Abort)
         })
     }
 
@@ -1891,14 +1946,16 @@ impl ApprovalSessionCapability for Session {
         grant_root: Option<std::path::PathBuf>,
     ) -> SessionCapabilityFuture<'a, protocol::protocol::ReviewDecision> {
         Box::pin(async move {
-            let Some(turn) = ThreadTurnCapability::as_any(turn).downcast_ref::<TurnContext>()
+            if !approval_origin_active(turn).await { return ReviewDecision::Abort; }
+            let Some(owner) = execution_turn_context(turn)
             else {
                 tracing::warn!("{}", invalid_turn_message());
                 return protocol::protocol::ReviewDecision::Abort;
             };
+            crate::bound_tool_execution::await_callback(turn, async {
             let rx_approve = Session::request_patch_approval(
                 self,
-                turn,
+                owner,
                 call_id,
                 display_item_id,
                 changes,
@@ -1907,6 +1964,7 @@ impl ApprovalSessionCapability for Session {
             )
             .await;
             rx_approve.await.unwrap_or_default()
+            }).await.unwrap_or(ReviewDecision::Abort)
         })
     }
 
@@ -1974,7 +2032,7 @@ impl ApprovalSessionCapability for Session {
         amendment: &'a NetworkPolicyAmendment,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
-            let Some(turn) = turn_context(turn) else {
+            let Some(turn) = execution_turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return;
             };
@@ -1983,11 +2041,17 @@ impl ApprovalSessionCapability for Session {
         })
     }
 
-    fn tool_permission_grants<'a>(&'a self) -> SessionCapabilityFuture<'a, ToolPermissionGrants> {
+    fn tool_permission_grants<'a>(&'a self, turn: &'a dyn ThreadTurnCapability) -> SessionCapabilityFuture<'a, ToolPermissionGrants> {
         Box::pin(async move {
+            let turn_grants = if let Some(owner) = execution_turn_context(turn) {
+                let active = self.active_turn.lock().await;
+                if let Some(active) = active.as_ref().filter(|a| a.tasks.contains_key(&owner.sub_id)) {
+                    active.turn_state.lock().await.granted_permissions()
+                } else { None }
+            } else { None };
             ToolPermissionGrants {
                 session: self.granted_session_permissions().await,
-                turn: self.granted_turn_permissions().await,
+                turn: turn_grants,
             }
         })
     }
@@ -2008,6 +2072,7 @@ impl ApprovalSessionCapability for Session {
         cache_keys: Vec<thread_service_api::UnifiedExecApprovalKey>,
     ) -> SessionCapabilityFuture<'a, ReviewDecision> {
         Box::pin(async move {
+            if !approval_origin_active(turn).await { return ReviewDecision::Abort; }
             let Some(turn) = turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
                 return ReviewDecision::Denied;
@@ -2108,8 +2173,26 @@ impl command_service_api::SessionCommandInteractionCaller for Session {
     }
 }
 
-fn turn_context(turn: &dyn ThreadTurnCapability) -> Option<&TurnContext> {
+pub(crate) fn turn_context(turn: &dyn ThreadTurnCapability) -> Option<&TurnContext> {
+    if let Some(bound) = turn.as_any().downcast_ref::<crate::bound_tool_execution::BoundTurnCapabilities>() {
+        return Some(&bound.authority);
+    }
     turn.as_any().downcast_ref::<TurnContext>()
+}
+
+fn execution_turn_context(turn: &dyn ThreadTurnCapability) -> Option<&TurnContext> {
+    if let Some(bound) = turn.as_any().downcast_ref::<crate::bound_tool_execution::BoundTurnCapabilities>() {
+        return Some(&bound.owner);
+    }
+    turn.as_any().downcast_ref::<TurnContext>()
+}
+
+pub(crate) async fn approval_origin_active(turn: &dyn ThreadTurnCapability) -> bool {
+    let Some(origin) = turn_context(turn) else { return false };
+    let session = origin.session_arc();
+    let active = session.active_turn.lock().await;
+    active.as_ref().and_then(|active| active.tasks.get(&origin.sub_id))
+        .is_some_and(|task| Arc::ptr_eq(&task.turn_context, &origin.self_arc()) && !task.cancellation_token.is_cancelled())
 }
 
 fn session_arc(session: &Session) -> Option<Arc<Session>> {

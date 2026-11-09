@@ -384,6 +384,7 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::CommandWaitStarted(_)
                     | EventMsg::CommandWaitCompleted(_)
                     | EventMsg::CommandWriteStdinCompleted(_)
+                    | EventMsg::CodeModeCellNotificationCompleted(_)
                     | EventMsg::CommandExecutionNotificationCompleted(_)
                     | EventMsg::WorkflowRunProgressCompleted(_)
                     | EventMsg::EventCommandEventCompleted(_)

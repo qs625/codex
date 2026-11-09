@@ -172,7 +172,7 @@ async fn request_apply_patch_approval(
     permissions_preapproved: bool,
     retry_reason: Option<String>,
 ) -> Result<(), String> {
-    let strict_auto_review = session_api.strict_auto_review_enabled_for_turn().await;
+    let strict_auto_review = session_api.strict_auto_review_enabled_for_turn(turn.as_ref()).await;
     let review_with_guardian = should_use_guardian(turn.as_ref(), strict_auto_review);
     let decision = if review_with_guardian {
         crate::guardian::review_approval_request(
@@ -240,7 +240,7 @@ async fn request_exec_command_approval(
     turn: Arc<dyn ThreadRuntimeCapability>,
     request: ExecCommandApprovalDispatch,
 ) -> Result<ExecCommandApprovalOutcome, String> {
-    let strict_auto_review = session_api.strict_auto_review_enabled_for_turn().await;
+    let strict_auto_review = session_api.strict_auto_review_enabled_for_turn(turn.as_ref()).await;
     let review_with_guardian = should_use_guardian(turn.as_ref(), strict_auto_review);
 
     match request.exec_approval_requirement {

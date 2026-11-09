@@ -227,6 +227,7 @@ impl ThreadHistoryBuilder {
             EventMsg::CommandWaitStarted(_)
             | EventMsg::CommandWaitCompleted(_)
             | EventMsg::CommandWriteStdinCompleted(_)
+            | EventMsg::CodeModeCellNotificationCompleted(_)
             | EventMsg::CommandExecutionNotificationCompleted(_)
             | EventMsg::BuiltinToolCallStarted(_)
             | EventMsg::BuiltinToolCallCompleted(_)

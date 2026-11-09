@@ -134,6 +134,15 @@
         }
       ]
     },
+    "CodeModeCellStatus": {
+      "enum": [
+        "output",
+        "completed",
+        "failed",
+        "terminated"
+      ],
+      "type": "string"
+    },
     "CommandExecutionNotificationKind": {
       "enum": [
         "output",
@@ -808,6 +817,53 @@
     "ResponseItem": {
       "oneOf": [
         {
+          "description": "Ordered output from an exec cell after its initial tool result.",
+          "properties": {
+            "cell_id": {
+              "type": "string"
+            },
+            "content": {
+              "items": {
+                "$ref": "#/definitions/ContentItem"
+              },
+              "type": "array"
+            },
+            "id": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "origin_call_id": {
+              "type": "string"
+            },
+            "origin_turn_id": {
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/definitions/CodeModeCellStatus"
+            },
+            "type": {
+              "enum": [
+                "code_mode_cell_notification"
+              ],
+              "title": "CodeModeCellNotificationResponseItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cell_id",
+            "content",
+            "origin_call_id",
+            "origin_turn_id",
+            "status",
+            "type"
+          ],
+          "title": "CodeModeCellNotificationResponseItem",
+          "type": "object"
+        },
+        {
           "description": "Model-context record for a `command_wait` tool result.\n\nUI display must be emitted as a display-capable `EventMsg` and projected to `ThreadItem` at the app-server protocol edge.",
           "properties": {
             "command_id": {
@@ -1210,7 +1266,6 @@
         {
           "properties": {
             "content": {
-              "default": null,
               "items": {
                 "$ref": "#/definitions/ReasoningItemContent"
               },

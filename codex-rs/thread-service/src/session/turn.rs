@@ -19,6 +19,7 @@ use skill_service_api::injection::build_skill_injections;
 use skill_service_api::injection::collect_explicit_skill_mentions;
 
 use crate::SharedTurnDiffTracker;
+use crate::PendingInputItem;
 use crate::TurnResolvedConfigFactInput;
 use crate::build_turn_resolved_config_fact;
 use crate::client_common::Prompt;
@@ -707,9 +708,40 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         let mut blocked_pending_input_contexts = Vec::new();
         let mut requeued_pending_input = false;
         let mut accepted_pending_input = Vec::new();
+        let mut recorded_accepted_pending_input = false;
+        let mut accepted_pending_input_start = None;
         if !pending_input.is_empty() {
             let mut pending_input_iter = pending_input.into_iter();
             while let Some(pending_input_item) = pending_input_iter.next() {
+                let pending_input_item = match pending_input_item {
+                    PendingInputItem::CodeModeNotification(notification) => {
+                        if accepted_pending_input_start.is_none() {
+                            accepted_pending_input_start = Some(sess.history_len().await);
+                        }
+                        for accepted in accepted_pending_input.drain(..) {
+                            if pending_input_exceeds_context_window(&accepted, turn_context.as_ref()) {
+                                current_turn_input_exceeds_context_window = true;
+                            }
+                            record_pending_input(sess.as_ref(), turn_context.as_ref(), accepted).await;
+                            recorded_accepted_pending_input = true;
+                        }
+                        if let Err(error) = sess.commit_code_mode_notification(notification).await {
+                            let remaining = pending_input_iter.collect::<Vec<_>>();
+                            if !remaining.is_empty() {
+                                sess.requeue_code_mode_uninspected_input(remaining).await;
+                            }
+                            sess.send_event(
+                                &turn_context,
+                                EventMsg::Error(error.to_error_event(None)),
+                            ).await;
+                            return None;
+                        }
+                        next_tool_inputs = None;
+                        recorded_accepted_pending_input = true;
+                        continue;
+                    }
+                    item => item,
+                };
                 match inspect_pending_input(
                     sess.as_ref(),
                     turn_context.as_ref(),
@@ -736,17 +768,15 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             }
         }
 
-        let has_accepted_pending_input = !accepted_pending_input.is_empty();
+        let has_accepted_pending_input = recorded_accepted_pending_input || !accepted_pending_input.is_empty();
         if has_accepted_pending_input {
             // The pending messages can explicitly enable connector tools, so a tool surface
             // assembled before they entered history is no longer authoritative.
             next_tool_inputs = None;
         }
-        let accepted_pending_input_start = if has_accepted_pending_input {
-            Some(sess.history_len().await)
-        } else {
-            None
-        };
+        if has_accepted_pending_input && accepted_pending_input_start.is_none() {
+            accepted_pending_input_start = Some(sess.history_len().await);
+        }
         for pending_input in accepted_pending_input {
             if pending_input_exceeds_context_window(&pending_input, turn_context.as_ref()) {
                 current_turn_input_exceeds_context_window = true;
@@ -2239,8 +2269,28 @@ pub(crate) async fn dispatch_tool_call(
     attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     cancellation_token: CancellationToken,
 ) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
-    tool_service
-        .dispatch_tool(tool_service_api::ToolDispatchRequest {
+    let code_mode_host = if call.tool_name.namespace.is_none()
+        && call.tool_name.name == codex_code_mode_api::PUBLIC_TOOL_NAME
+    {
+        let max_output_tokens = match &call.payload {
+            tool_service_api::ToolPayload::Custom { input } =>
+                codex_code_mode_api::parse_exec_source(input)
+                    .map_err(FunctionCallError::RespondToModel)?.max_output_tokens,
+            _ => None,
+        };
+        Some(crate::code_mode_cell_host::CellHost::new(
+            &sess,
+            Arc::clone(&turn_context),
+            call.call_id.clone(),
+            Arc::clone(&tool_inputs),
+            Arc::clone(&tracker),
+            Arc::clone(&attempt_context),
+            max_output_tokens,
+        )?)
+    } else {
+        None
+    };
+    dispatch_traced_tool(&sess, &tool_service, tool_service_api::ToolDispatchRequest {
             tool: tool_service_request(&sess, &turn_context, &tool_inputs),
             attempt_context,
             cancellation_token,
@@ -2248,8 +2298,66 @@ pub(crate) async fn dispatch_tool_call(
             call,
             display_item_id,
             source,
-        })
-        .await
+            code_mode_host,
+        }).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn dispatch_bound_tool_call(
+    tool_service: Arc<crate::ToolServiceApi>,
+    sess: Arc<Session>,
+    authority: Arc<TurnContext>,
+    tool_inputs: Arc<TurnToolInputs>,
+    tracker: SharedTurnDiffTracker,
+    call: tool_service_api::ToolCall,
+    display_item_id: String,
+    source: tool_service_api::ToolCallSource,
+    attempt_context: model_service_api::SharedModelAttemptInvocationContext,
+    cancellation_token: CancellationToken,
+    bound_turn: Arc<dyn thread_service_api::ThreadRuntimeCapability>,
+) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
+    let mut tool = tool_service_request(&sess, &authority, &tool_inputs);
+    tool.turn = bound_turn;
+    dispatch_traced_tool(&sess, &tool_service, tool_service_api::ToolDispatchRequest {
+        tool,
+        attempt_context,
+        cancellation_token,
+        tracker,
+        call,
+        display_item_id,
+        source,
+        code_mode_host: None,
+    }).await
+}
+
+async fn dispatch_traced_tool(
+    session: &Session,
+    service: &Arc<crate::ToolServiceApi>,
+    request: tool_service_api::ToolDispatchRequest<'_>,
+) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
+    use thread_service_api::ToolSessionDispatchTrace;
+    let trace = crate::tool_dispatch_trace::ToolDispatchTrace::start_parts(
+        session.conversation_id,
+        request.tool.turn.rollout_turn_id(),
+        &request.call.call_id,
+        &request.call.tool_name,
+        &request.source,
+        &request.call.payload,
+        // The concrete session owns trace persistence; the bound turn only
+        // supplies execution identity, leaving the cell requester untouched.
+        session.services.rollout_thread_trace.clone(),
+    );
+    let terminal_call = trace.is_enabled().then(|| request.call.clone());
+    let result = service.dispatch_tool(request).await;
+    match &result {
+        Ok(tool_service_api::ToolCallOutcome::ReturnToModel(output)) =>
+            trace.record_completed(&output.call_id, &output.payload, output.result.as_ref()),
+        Ok(tool_service_api::ToolCallOutcome::FinishTurn) => {
+            if let Some(call) = terminal_call { trace.record_finished(call); }
+        }
+        Err(error) => trace.record_failed(error),
+    }
+    result
 }
 
 pub(crate) async fn handle_tool_call(
@@ -2278,15 +2386,26 @@ pub(crate) async fn handle_tool_call(
     )
     .await
     {
-        Ok(tool_service_api::ToolCallOutcome::ReturnToModel(response)) => Ok(
-            crate::stream_events_utils::InFlightToolResult::ReturnToModel(
-                response.into_response().into(),
-            ),
-        ),
+        Ok(tool_service_api::ToolCallOutcome::ReturnToModel(response)) => {
+            let item = response.into_response().into();
+            Ok(if error_call.tool_name.namespace.is_none()
+                && error_call.tool_name.name == codex_code_mode_api::PUBLIC_TOOL_NAME
+            {
+                crate::stream_events_utils::InFlightToolResult::ExecInitialOutput(item)
+            } else {
+                crate::stream_events_utils::InFlightToolResult::ReturnToModel(item)
+            })
+        }
         Ok(tool_service_api::ToolCallOutcome::FinishTurn) => {
             Ok(crate::stream_events_utils::InFlightToolResult::FinishTurn(
-                terminal_tool_completion_response(error_call),
+                terminal_tool_completion_response(error_call).into(),
             ))
+        }
+        Err(FunctionCallError::AmbiguousToolExecution(reason)) => {
+            Err(CodexErr::AmbiguousToolExecution {
+                call_id: error_call.call_id,
+                reason,
+            })
         }
         Err(FunctionCallError::Fatal(message)) => Err(CodexErr::Fatal(message)),
         Err(other) => Ok(
@@ -2324,7 +2443,7 @@ fn failure_response(call: tool_service_api::ToolCall, err: FunctionCallError) ->
     }
 }
 
-fn terminal_tool_completion_response(call: tool_service_api::ToolCall) -> ResponseItem {
+pub(crate) fn terminal_tool_completion_response(call: tool_service_api::ToolCall) -> protocol::models::ResponseInputItem {
     let output = protocol::models::FunctionCallOutputPayload {
         body: protocol::models::FunctionCallOutputBody::Text(
             "Terminal tool completed and ended the model turn.".to_string(),
@@ -2332,18 +2451,18 @@ fn terminal_tool_completion_response(call: tool_service_api::ToolCall) -> Respon
         success: Some(true),
     };
     match call.payload {
-        tool_service_api::ToolPayload::ToolSearch { .. } => ResponseItem::ToolSearchOutput {
-            call_id: Some(call.call_id),
+        tool_service_api::ToolPayload::ToolSearch { .. } => protocol::models::ResponseInputItem::ToolSearchOutput {
+            call_id: call.call_id,
             status: "completed".to_string(),
             execution: "client".to_string(),
             tools: Vec::new(),
         },
-        tool_service_api::ToolPayload::Custom { .. } => ResponseItem::CustomToolCallOutput {
+        tool_service_api::ToolPayload::Custom { .. } => protocol::models::ResponseInputItem::CustomToolCallOutput {
             call_id: call.call_id,
             name: None,
             output,
         },
-        _ => ResponseItem::FunctionCallOutput {
+        _ => protocol::models::ResponseInputItem::FunctionCallOutput {
             call_id: call.call_id,
             output,
         },
@@ -2759,6 +2878,10 @@ async fn process_in_flight_result(
     turn_context: &TurnContext,
 ) -> CodexResult<bool> {
     match result {
+        Ok(crate::stream_events_utils::InFlightToolResult::ExecInitialOutput(response_item)) => {
+            sess.commit_code_mode_initial_output(turn_context.self_arc(), response_item).await?;
+            Ok(false)
+        }
         Ok(crate::stream_events_utils::InFlightToolResult::ReturnToModel(response_item)) => {
             record_durable_tool_output(response_item, sess, turn_context).await?;
             Ok(false)
@@ -2771,7 +2894,16 @@ async fn process_in_flight_result(
     }
 }
 
-async fn record_durable_tool_output(
+#[cfg(test)]
+pub(super) async fn record_code_mode_initial_output_for_test(
+    response_item: ResponseItem,
+    sess: &Session,
+    turn_context: &TurnContext,
+) -> CodexResult<()> {
+    sess.commit_code_mode_initial_output(turn_context.self_arc(), response_item).await
+}
+
+pub(super) async fn record_durable_tool_output(
     response_item: ResponseItem,
     sess: &Session,
     turn_context: &TurnContext,
@@ -2797,16 +2929,31 @@ async fn record_durable_tool_output(
             });
         }
     };
-    sess.record_conversation_items_durable(
+    let durable_result = sess.record_conversation_items_durable(
         turn_context,
         std::slice::from_ref(&response_item),
         /*require_persistence*/ true,
     )
-    .await
-    .map_err(|err| CodexErr::AmbiguousToolExecution {
-        call_id,
-        reason: format!("tool completed but its output could not be durably recorded: {err}"),
-    })?;
+    .await;
+    if let Err(error) = durable_result {
+        // The script has already run. Settle its live work; never convert this
+        // uncertain checkpoint into a retry of the tool call.
+        let settled = sess.services.code_mode_service
+            .cancel_origin(&turn_context.sub_id, &call_id).await;
+        return Err(CodexErr::AmbiguousToolExecution {
+            call_id,
+            reason: format!(
+                "tool completed but its output could not be durably recorded: {error}; exec settlement: {settled:?}"
+            ),
+        });
+    }
+    sess.services.code_mode_service
+        .publish_ready_for_origin(&turn_context.sub_id, &call_id)
+        .await
+        .map_err(|error| CodexErr::AmbiguousToolExecution {
+            call_id: call_id.clone(),
+            reason: format!("tool output is durable but exec delivery could not be released: {error}"),
+        })?;
     mark_thread_memory_mode_polluted_if_external_context(sess, turn_context, &response_item).await;
     Ok(())
 }
@@ -2875,15 +3022,6 @@ async fn try_run_sampling_request(
         .map_err(|err| err.into_codex_err())?;
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
-    let _code_mode_worker = crate::code_mode_turn_bridge::start_turn_worker(
-        &sess.services.code_mode_service,
-        &sess,
-        &turn_context,
-        Arc::clone(&tool_inputs),
-        Arc::clone(&turn_diff_tracker),
-        Arc::clone(&attempt_context),
-        cancellation_token.child_token(),
-    );
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();
     let mut completed_tool_results = Vec::new();
     let mut needs_follow_up = false;
@@ -3135,6 +3273,7 @@ async fn try_run_sampling_request(
                     | ResponseItem::CommandWait { .. }
                     | ResponseItem::CommandWriteStdin { .. }
                     | ResponseItem::WorkflowRunProgress { .. }
+                    | ResponseItem::CodeModeCellNotification { .. }
                     | ResponseItem::CommandExecutionNotification { .. }
                     | ResponseItem::EventCommandEvent { .. }
                     | ResponseItem::EventDrivenTool { .. }

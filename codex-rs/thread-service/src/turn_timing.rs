@@ -164,6 +164,7 @@ fn response_item_records_turn_ttft(item: &ResponseItem) -> bool {
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
         | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }

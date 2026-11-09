@@ -224,6 +224,7 @@ impl ToolServiceApi for ToolService {
         let host_lifecycle_direct =
             matches!(request.source, tool_service_api::ToolCallSource::Direct);
         let call = request.call;
+        let code_mode_host = request.code_mode_host;
         Box::pin(async move {
             let tool_name = call.tool_name.clone();
             let result = match domain {
@@ -256,6 +257,7 @@ impl ToolServiceApi for ToolService {
                     domains::code_mode::dispatch(
                         Arc::clone(&session),
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
+                        code_mode_host,
                         code_mode_nested_tool_specs.unwrap_or_default(),
                         call,
                         cancellation_token,

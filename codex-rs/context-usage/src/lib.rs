@@ -421,6 +421,7 @@ fn build_thread_context_usage_inner(
             ResponseItem::CommandWait { .. }
             | ResponseItem::CommandWriteStdin { .. }
             | ResponseItem::WorkflowRunProgress { .. }
+            | ResponseItem::CodeModeCellNotification { .. }
             | ResponseItem::CommandExecutionNotification { .. }
             | ResponseItem::EventCommandEvent { .. }
             | ResponseItem::EventDrivenTool { .. }

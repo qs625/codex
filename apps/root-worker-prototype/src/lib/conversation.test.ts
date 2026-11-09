@@ -77,6 +77,33 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
+test("cell notifications preserve origin status and ordered images on live and replay", () => {
+  const item: Thread["turns"][number]["items"][number] = {
+    type: "codeModeCellNotification",
+    id: "origin:call:cell:3",
+    originTurnId: "origin",
+    originCallId: "call",
+    cellId: "cell",
+    status: "failed",
+    content: [
+      { type: "input_text", text: "before λ" },
+      { type: "input_image", image_url: "data:image/png;base64,AA==" },
+      { type: "output_text", text: "error after" },
+    ],
+  };
+  const live = buildConversationEntries(makeThread([item]));
+  const replay = buildConversationEntries(makeThread(JSON.parse(JSON.stringify([item]))));
+  assert.deepEqual(live, replay);
+  assert.equal(live.length, 1);
+  assert.equal(live[0].kind, "event");
+  assert.match(live[0].text, /failed.*origin.*call/);
+  assert.deepEqual(live[0].orderedContent, [
+    { type: "text", text: "before λ" },
+    { type: "image_ref", attachmentId: `${item.id}:1`, imageUrl: "data:image/png;base64,AA==" },
+    { type: "text", text: "error after" },
+  ]);
+});
+
 function makeInitContext(
   id: string,
 ): Extract<

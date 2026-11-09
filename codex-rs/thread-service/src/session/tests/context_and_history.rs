@@ -149,6 +149,80 @@ fn file_system_policy_with_unreadable_glob(turn_context: &TurnContext) -> FileSy
     policy
 }
 
+#[tokio::test]
+async fn cancelled_cell_commit_waiter_preserves_failed_and_successful_outcomes() {
+    for outcome in [0, 1, 2] {
+        let (mut session, mut origin) = make_session_and_context().await;
+        attach_thread_persistence(&mut session).await;
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let resume = Arc::new(tokio::sync::Notify::new());
+        let failure = if outcome == 2 {
+            CompactCheckpointFailure::CellFlushSuccessPause {
+                entered: entered.clone(), resume: resume.clone(),
+            }
+        } else if outcome == 1 {
+            CompactCheckpointFailure::CellFlushPause {
+                entered: entered.clone(), resume: resume.clone(),
+            }
+        } else {
+            CompactCheckpointFailure::CellAppendPause {
+                entered: entered.clone(), resume: resume.clone(),
+            }
+        };
+        session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+            inner: session.services.live_thread.clone().unwrap(),
+            failure,
+        }));
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        origin.session = Arc::downgrade(&session);
+        let origin = Arc::new(origin);
+        let item = ResponseItem::CodeModeCellNotification {
+            id: Some("origin:call:cell:1".into()),
+            origin_turn_id: origin.sub_id.clone(),
+            origin_call_id: "call".into(),
+            cell_id: "cell".into(),
+            status: protocol::models::CodeModeCellStatus::Completed,
+            content: vec![ContentItem::InputText { text: "retained terminal".into() }],
+        };
+        let permit = Arc::new(session.code_mode_output_budget.clone().try_acquire_owned().unwrap());
+        let notification = Arc::new(thread_service_api::CodeModePendingNotification::new(
+            item, origin, permit,
+        ));
+        let weak_notification = Arc::downgrade(&notification);
+        let worker_session = Arc::clone(&session);
+        let waiter = tokio::spawn(async move {
+            worker_session.commit_code_mode_notification(notification).await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), entered.notified())
+            .await.expect("commit reaches injected append/flush boundary");
+        waiter.abort();
+        assert!(waiter.await.unwrap_err().is_cancelled());
+        assert!(weak_notification.upgrade().is_some());
+        resume.notify_one();
+        let result = session.drain_code_mode_notifications_for_shutdown().await;
+        if outcome == 2 {
+            result.expect("successful owned commit survives cancelled waiter");
+            assert!(session.code_mode_output_error.lock().await.is_none());
+            assert!(weak_notification.upgrade().is_none());
+            assert_eq!(session.code_mode_output_budget.available_permits(), 8);
+            let stored = session.services.live_thread.as_ref().unwrap()
+                .load_history(false).await.unwrap();
+            assert_eq!(stored.items.iter().filter(|item| matches!(item,
+                RolloutItem::ResponseItem(ResponseItem::CodeModeCellNotification { .. })
+            )).count(), 1);
+            assert_eq!(stored.items.iter().filter(|item| matches!(item,
+                RolloutItem::EventMsg(EventMsg::CodeModeCellNotificationCompleted(_))
+            )).count(), 1);
+        } else {
+            assert!(result.is_err());
+            assert!(session.code_mode_output_error.lock().await.is_some());
+            assert!(weak_notification.upgrade().is_some(), "failed operation is retained");
+            assert_eq!(session.code_mode_output_budget.available_permits(), 7);
+        }
+    }
+}
+
 fn response_input_text(items: &[ResponseItem]) -> String {
     items
         .iter()
@@ -169,10 +243,13 @@ fn response_input_text(items: &[ResponseItem]) -> String {
         .join("\n")
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum CompactCheckpointFailure {
     Append,
     Flush,
+    CellAppendPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
+    CellFlushPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
+    CellFlushSuccessPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
 }
 
 struct FailingCompactCheckpointLiveThread {
@@ -186,6 +263,18 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
         items: &'a [RolloutItem],
     ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
         Box::pin(async move {
+            if let CompactCheckpointFailure::CellAppendPause { entered, resume } = &self.failure
+                && items.iter().any(|item| matches!(item, RolloutItem::ResponseItem(
+                    ResponseItem::CodeModeCellNotification { .. }
+                )))
+            {
+                self.inner.append_items(items).await?;
+                entered.notify_one();
+                resume.notified().await;
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected cell append ambiguity".into(),
+                });
+            }
             if matches!(self.failure, CompactCheckpointFailure::Append)
                 && items
                     .iter()
@@ -204,6 +293,23 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
     }
 
     fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        if let CompactCheckpointFailure::CellFlushSuccessPause { entered, resume } = &self.failure {
+            return Box::pin(async move {
+                self.inner.flush().await?;
+                entered.notify_one();
+                resume.notified().await;
+                Ok(())
+            });
+        }
+        if let CompactCheckpointFailure::CellFlushPause { entered, resume } = &self.failure {
+            return Box::pin(async move {
+                entered.notify_one();
+                resume.notified().await;
+                Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected cell flush ambiguity".into(),
+                })
+            });
+        }
         if matches!(self.failure, CompactCheckpointFailure::Flush) {
             return Box::pin(async {
                 Err(thread_store_api::ThreadStoreError::Internal {

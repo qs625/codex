@@ -75,6 +75,7 @@ pub fn should_persist_response_item(item: &ResponseItem) -> bool {
         | ResponseItem::ImageGenerationCall { .. }
         | ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::WorkflowRunProgress { .. }
         | ResponseItem::EventCommandEvent { .. }
@@ -107,6 +108,7 @@ pub fn should_persist_response_item_for_memories(item: &ResponseItem) -> bool {
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
         | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::ThreadGoalUpdate { .. }
         | ResponseItem::ModelContextQuarantine { .. }
@@ -188,6 +190,7 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         | EventMsg::CommandWaitStarted(_)
         | EventMsg::CommandWaitCompleted(_)
         | EventMsg::CommandWriteStdinCompleted(_)
+        | EventMsg::CodeModeCellNotificationCompleted(_)
         | EventMsg::CommandExecutionNotificationCompleted(_)
         | EventMsg::BuiltinToolCallStarted(_)
         | EventMsg::BuiltinToolCallCompleted(_)

@@ -443,6 +443,9 @@ where
     H: HookRuntimeHost,
 {
     let response_item = match pending_input_item {
+        PendingInputItem::CodeModeNotification(_) => {
+            unreachable!("cell notifications require the Session fallible commit path")
+        }
         PendingInputItem::UserMessage {
             content,
             response_item,

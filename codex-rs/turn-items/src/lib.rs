@@ -178,6 +178,7 @@ pub fn parse_turn_item(item: &ResponseItem) -> Option<TurnItem> {
     match item {
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::ThreadGoalUpdate { .. } => None,
         ResponseItem::EventCommandEvent { id, event } => Some(TurnItem::EventCommandEvent(
@@ -279,6 +280,7 @@ pub fn is_structured_display_response_item(item: &ResponseItem) -> bool {
         item,
         ResponseItem::CommandWait { .. }
             | ResponseItem::CommandWriteStdin { .. }
+            | ResponseItem::CodeModeCellNotification { .. }
             | ResponseItem::CommandExecutionNotification { .. }
             | ResponseItem::WorkflowRunProgress { .. }
             | ResponseItem::EventCommandEvent { .. }
@@ -525,6 +527,26 @@ pub fn completed_display_event_from_model_item(
                 bytes_written: *bytes_written,
                 contains_newline: *contains_newline,
                 created_at_ms: *created_at_ms,
+                completed_at_ms,
+            },
+        )),
+        ResponseItem::CodeModeCellNotification {
+            id: Some(id),
+            origin_turn_id,
+            origin_call_id,
+            cell_id,
+            status,
+            content,
+        } => Some(EventMsg::CodeModeCellNotificationCompleted(
+            protocol::protocol::CodeModeCellNotificationDisplayEvent {
+                thread_id,
+                turn_id,
+                id: id.clone(),
+                origin_turn_id: origin_turn_id.clone(),
+                origin_call_id: origin_call_id.clone(),
+                cell_id: cell_id.clone(),
+                status: *status,
+                content: content.clone(),
                 completed_at_ms,
             },
         )),

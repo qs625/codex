@@ -213,6 +213,7 @@ pub fn turn_permission_fields(
 }
 
 pub struct TestCodexBuilder {
+    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
     config_mutators: Vec<Box<ConfigMutator>>,
     auth: CodexAuth,
     pre_build_hooks: Vec<Box<PreBuildHook>>,
@@ -224,6 +225,14 @@ pub struct TestCodexBuilder {
 }
 
 impl TestCodexBuilder {
+    pub fn with_code_mode_runtime(
+        mut self,
+        factory: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+    ) -> Self {
+        self.code_mode_runtime = factory;
+        self
+    }
+
     pub fn with_config<T>(mut self, mutator: T) -> Self
     where
         T: FnOnce(&mut Config) + Send + 'static,
@@ -510,7 +519,7 @@ impl TestCodexBuilder {
                 installation_id,
                 /*attestation_provider*/ None,
                 thread_service::test_support::model_provider_factory_for_tests(),
-                Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+                Arc::clone(&self.code_mode_runtime),
                 command_service,
                 Arc::new(approval_service::ApprovalService),
                 Arc::new(goal_service::GoalService),
@@ -1083,6 +1092,7 @@ fn function_call_output<'a>(bodies: &'a [Value], call_id: &str) -> &'a Value {
 
 pub fn test_codex() -> TestCodexBuilder {
     TestCodexBuilder {
+        code_mode_runtime: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
         config_mutators: vec![],
         auth: CodexAuth::from_api_key("dummy"),
         pre_build_hooks: vec![],

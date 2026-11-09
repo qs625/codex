@@ -61,9 +61,20 @@ use tool_service_api::FunctionCallError;
 fn turn_context(
     turn: Arc<dyn ThreadTurnCapability>,
 ) -> Result<Arc<TurnContext>, FunctionCallError> {
+    if let Some(bound) = turn.as_any().downcast_ref::<crate::bound_tool_execution::BoundTurnCapabilities>() {
+        return Ok(Arc::clone(&bound.authority));
+    }
     turn.into_any_arc().downcast::<TurnContext>().map_err(|_| {
         FunctionCallError::Fatal("thread turn capability must be TurnContext".to_string())
     })
+}
+
+fn bound_turn_context(turn: &dyn ThreadTurnCapability) -> Result<crate::bound_tool_execution::BoundTurnCapabilities, FunctionCallError> {
+    if let Some(bound) = turn.as_any().downcast_ref::<crate::bound_tool_execution::BoundTurnCapabilities>() {
+        return Ok(bound.clone());
+    }
+    crate::session_capability::turn_context(turn).map(|turn| turn.self_arc().into())
+        .ok_or_else(|| FunctionCallError::Fatal("unsupported tool turn capability".to_string()))
 }
 
 fn session(turn: &TurnContext) -> Arc<Session> {
@@ -401,10 +412,11 @@ impl NativeAgentRuntime for ThreadService {
         request: ThreadSpawnAgentRequest,
     ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::spawn_agent_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 to_runtime_spawn_request(request),
             )
@@ -421,10 +433,11 @@ impl NativeAgentRuntime for ThreadService {
         input: thread_service_api::ThreadFollowupTaskInput,
     ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::followup_task_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 target,
                 input.message,
@@ -441,10 +454,11 @@ impl NativeAgentRuntime for ThreadService {
         target: String,
     ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::close_agent_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 target,
             )
@@ -460,10 +474,11 @@ impl NativeAgentRuntime for ThreadService {
         path_prefix: Option<String>,
     ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::list_agents_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 path_prefix,
             )
@@ -510,10 +525,11 @@ impl ThreadCollaborationRuntime for ThreadService {
         request: ThreadSpawnExternalAgentRequest,
     ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::spawn_external_agent_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 to_runtime_spawn_external_request(request),
             )
@@ -530,10 +546,11 @@ impl ThreadCollaborationRuntime for ThreadService {
         input: thread_service_api::ThreadFollowupTaskInput,
     ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::followup_external_task_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 target,
                 input.message,
@@ -550,10 +567,11 @@ impl ThreadCollaborationRuntime for ThreadService {
         target: String,
     ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::close_external_agent_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 target,
             )
@@ -569,10 +587,11 @@ impl ThreadCollaborationRuntime for ThreadService {
         path_prefix: Option<String>,
     ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>> {
         Box::pin(async move {
+            let execution = bound_turn_context(turn.as_ref())?;
             let turn = turn_context(turn)?;
             multi_agent::list_external_agents_tool(
                 session(turn.as_ref()),
-                Arc::clone(&turn),
+                execution,
                 call_id,
                 path_prefix,
             )
@@ -821,7 +840,7 @@ impl NativeTurnEventRuntime for ThreadService {
         items: Vec<ResponseItem>,
     ) -> ThreadServiceFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let turn = turn_context(turn).map_err(|err| err.to_string())?;
+            let turn = bound_turn_context(turn.as_ref()).map_err(|err| err.to_string())?.owner;
             session(turn.as_ref())
                 .record_model_items_and_emit_display_events(turn.as_ref(), items.as_slice())
                 .await;

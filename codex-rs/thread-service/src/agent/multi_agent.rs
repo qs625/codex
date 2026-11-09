@@ -44,14 +44,16 @@ use tool_service_api::FunctionCallError;
 
 pub(crate) async fn spawn_agent_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     request: SpawnAgentToolRequest,
 ) -> Result<SpawnAgentToolResult, FunctionCallError> {
+    let execution = turn.into();
+    let turn = Arc::clone(&execution.authority);
     let prompt = message_content(request.message.clone())?;
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabAgentSpawnBeginEvent {
                 call_id: call_id.clone(),
                 started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -66,12 +68,12 @@ pub(crate) async fn spawn_agent_tool(
             .into(),
         )
         .await;
-    handle_spawn_agent_request(session, turn, call_id, request).await
+    handle_spawn_agent_request(session, execution, call_id, request).await
 }
 
 pub(crate) async fn spawn_external_agent_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     request: SpawnExternalAgentToolRequest,
 ) -> Result<SpawnAgentToolResult, FunctionCallError> {
@@ -98,7 +100,7 @@ pub(crate) async fn spawn_external_agent_tool(
 
 pub(crate) async fn followup_external_task_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     target: String,
     message: String,
@@ -109,7 +111,7 @@ pub(crate) async fn followup_external_task_tool(
 
 pub(crate) async fn close_external_agent_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     target: String,
 ) -> Result<CloseAgentToolResult, FunctionCallError> {
@@ -118,7 +120,7 @@ pub(crate) async fn close_external_agent_tool(
 
 pub(crate) async fn list_external_agents_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     path_prefix: Option<String>,
 ) -> Result<ListAgentsToolResult, FunctionCallError> {
@@ -136,12 +138,14 @@ pub(crate) async fn read_external_agent_tool(
 
 pub(crate) async fn followup_task_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     target: String,
     message: String,
     content_parts: Vec<InterAgentContentPart>,
 ) -> Result<(), FunctionCallError> {
+    let execution = turn.into();
+    let turn = Arc::clone(&execution.authority);
     let visible_attachments =
         visible_image_attachments_from_history(session.clone_history().await.raw_items());
     let (prompt, content_parts) =
@@ -161,7 +165,7 @@ pub(crate) async fn followup_task_tool(
     let receiver_agent_path_string = receiver_agent_path.to_string();
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabAgentInteractionBeginEvent {
                 call_id: call_id.clone(),
                 started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -192,7 +196,7 @@ pub(crate) async fn followup_task_tool(
     let status = session.agent_status(receiver_thread_id).await;
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabAgentInteractionEndEvent {
                 call_id,
                 completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -216,10 +220,12 @@ pub(crate) async fn followup_task_tool(
 
 pub(crate) async fn close_agent_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     target: String,
 ) -> Result<CloseAgentToolResult, FunctionCallError> {
+    let execution = turn.into();
+    let turn = Arc::clone(&execution.authority);
     let sender_thread_id = session.thread_id();
     let sender_agent_path = session.current_agent_path_for_turn(turn.as_ref());
     let (agent_id, receiver_agent) = session
@@ -240,7 +246,7 @@ pub(crate) async fn close_agent_tool(
     })?;
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabCloseBeginEvent {
                 call_id: call_id.clone(),
                 started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -259,7 +265,7 @@ pub(crate) async fn close_agent_tool(
         .map_err(|err| collab_agent_error(agent_id, err));
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabCloseEndEvent {
                 call_id,
                 completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -283,17 +289,19 @@ pub(crate) async fn close_agent_tool(
 
 pub(crate) async fn list_agents_tool(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     path_prefix: Option<String>,
 ) -> Result<ListAgentsToolResult, FunctionCallError> {
+    let execution = turn.into();
+    let turn = Arc::clone(&execution.authority);
     let sender_thread_id = session.thread_id();
     let sender_agent_path = session
         .current_agent_path_for_turn(turn.as_ref())
         .to_string();
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabListAgentsBeginEvent {
                 call_id: call_id.clone(),
                 started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -325,7 +333,7 @@ pub(crate) async fn list_agents_tool(
     );
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabListAgentsEndEvent {
                 call_id,
                 completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -626,10 +634,11 @@ fn sanitized_interaction_content_parts(
 
 async fn handle_spawn_agent_request(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    execution: crate::bound_tool_execution::BoundTurnCapabilities,
     call_id: String,
     request: SpawnAgentToolRequest,
 ) -> Result<SpawnAgentToolResult, FunctionCallError> {
+    let turn = Arc::clone(&execution.authority);
     let role_name = request
         .agent_type
         .as_deref()
@@ -756,7 +765,7 @@ async fn handle_spawn_agent_request(
     let nickname = new_agent_nickname.clone();
     session
         .send_event(
-            &turn,
+            &execution.owner,
             CollabAgentSpawnEndEvent {
                 call_id,
                 completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -795,14 +804,16 @@ async fn handle_spawn_agent_request(
 
 async fn spawn_external_agent_request(
     session: Arc<Session>,
-    turn: Arc<TurnContext>,
+    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
     call_id: String,
     request: SpawnAgentToolRequest,
 ) -> Result<SpawnAgentToolResult, FunctionCallError> {
+    let execution = turn.into();
+    let turn = Arc::clone(&execution.authority);
     let prompt = message_content(request.message.clone())?;
     session
         .send_event(
-            turn.as_ref(),
+            execution.owner.as_ref(),
             CollabAgentSpawnBeginEvent {
                 call_id: call_id.clone(),
                 started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
@@ -880,7 +891,7 @@ async fn spawn_external_agent_request(
     let nickname = new_agent_nickname.clone();
     session
         .send_event(
-            &turn,
+            &execution.owner,
             CollabAgentSpawnEndEvent {
                 call_id,
                 completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),

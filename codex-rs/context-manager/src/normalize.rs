@@ -303,7 +303,8 @@ pub fn strip_images_when_unsupported(
 
     for item in items.iter_mut() {
         match item {
-            ResponseItem::Message { content, .. } => {
+            ResponseItem::Message { content, .. }
+            | ResponseItem::CodeModeCellNotification { content, .. } => {
                 let mut normalized_content = Vec::with_capacity(content.len());
                 for content_item in content.iter() {
                     match content_item {

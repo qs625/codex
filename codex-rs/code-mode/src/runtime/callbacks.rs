@@ -22,6 +22,12 @@ pub(super) fn tool_callback(
             return;
         }
     };
+    if scope.get_slot::<RuntimeState>().is_some_and(|state|
+        state.background && state.pending_tool_calls.len() >= 128
+    ) {
+        throw_type_error(scope, "exec nested tool limit reached (128 in flight); await existing calls before issuing more");
+        return;
+    }
     let input = if args.length() == 0 {
         Ok(None)
     } else {
@@ -34,6 +40,14 @@ pub(super) fn tool_callback(
             return;
         }
     };
+    if scope.get_slot::<RuntimeState>().is_some_and(|state| state.background)
+        && input.as_ref().is_some_and(|input|
+            serde_json::to_vec(input).map_or(true, |bytes| bytes.len() > 65_536)
+        )
+    {
+        throw_type_error(scope, "exec nested tool input exceeds 65536 bytes; invocation was not issued");
+        return;
+    }
 
     let Some(resolver) = v8::PromiseResolver::new(scope) else {
         throw_type_error(scope, "failed to create tool promise");
@@ -89,9 +103,7 @@ pub(super) fn text_callback(
         }
     };
     if let Some(state) = scope.get_slot::<RuntimeState>() {
-        let _ = state.event_tx.send(RuntimeEvent::ContentItem(
-            FunctionCallOutputContentItem::InputText { text },
-        ));
+        state.emit_content(FunctionCallOutputContentItem::InputText { text });
     }
     retval.set(v8::undefined(scope).into());
 }
@@ -124,7 +136,7 @@ pub(super) fn image_callback(
         Err(()) => return,
     };
     if let Some(state) = scope.get_slot::<RuntimeState>() {
-        let _ = state.event_tx.send(RuntimeEvent::ContentItem(image_item));
+        state.emit_content(image_item);
     }
     retval.set(v8::undefined(scope).into());
 }
@@ -210,10 +222,7 @@ pub(super) fn notify_callback(
         return;
     }
     if let Some(state) = scope.get_slot::<RuntimeState>() {
-        let _ = state.event_tx.send(RuntimeEvent::Notify {
-            call_id: state.tool_call_id.clone(),
-            text,
-        });
+        state.emit_content(FunctionCallOutputContentItem::InputText { text });
     }
     retval.set(v8::undefined(scope).into());
 }
@@ -253,6 +262,9 @@ pub(super) fn yield_control_callback(
     _retval: v8::ReturnValue<v8::Value>,
 ) {
     if let Some(state) = scope.get_slot::<RuntimeState>() {
+        if state.background && state.yield_sent.replace(true) {
+            return;
+        }
         let _ = state.event_tx.send(RuntimeEvent::YieldRequested);
     }
 }

@@ -31,6 +31,8 @@ impl Default for ActiveTurn {
 }
 
 pub(crate) struct RunningTask {
+    pub(crate) code_mode_admission: Arc<crate::code_mode_continuation::CodeModeExecutionAdmission>,
+    pub(crate) code_mode_tracker: Option<crate::SharedTurnDiffTracker>,
     pub(crate) done: Arc<Notify>,
     pub(crate) kind: TaskKind,
     pub(crate) records_turn_token_usage_on_span: bool,

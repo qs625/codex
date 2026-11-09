@@ -26,6 +26,22 @@ pub struct ToolDispatchTrace {
 }
 
 impl ToolDispatchTrace {
+    pub(crate) fn is_enabled(&self) -> bool {
+        self.context.is_enabled()
+    }
+
+    pub(crate) fn record_finished(&self, call: tool_service_api::ToolCall) {
+        if !self.context.is_enabled() { return; }
+        let response = crate::session::turn::terminal_tool_completion_response(call);
+        let result = match &self.source {
+            ToolCallSource::Direct => ToolDispatchResult::DirectResponse { response_item: response },
+            ToolCallSource::CodeMode { .. } => ToolDispatchResult::CodeModeResponse {
+                value: serde_json::to_value(response).expect("terminal response serialization"),
+            },
+        };
+        self.context.record_completed(ExecutionStatus::Completed, result);
+    }
+
     pub(crate) fn start_parts(
         thread_id: ThreadId,
         codex_turn_id: String,

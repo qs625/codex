@@ -929,6 +929,7 @@ impl SessionTelemetry {
             ResponseItem::Message { role, .. } => format!("message_from_{role}"),
             ResponseItem::CommandWait { .. } => "command_wait".into(),
             ResponseItem::CommandWriteStdin { .. } => "command_write_stdin".into(),
+            ResponseItem::CodeModeCellNotification { .. } => "code_mode_cell_notification".into(),
             ResponseItem::CommandExecutionNotification { .. } => {
                 "command_execution_notification".into()
             }

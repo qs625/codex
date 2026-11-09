@@ -201,7 +201,7 @@ async fn dispatch_exec_command(
 
     let exec_permission_approvals_enabled = turn_capability.exec_permission_approvals_enabled();
     let requested_additional_permissions = additional_permissions.clone();
-    let grants = approval_session.tool_permission_grants().await;
+    let grants = approval_session.tool_permission_grants(turn_capability).await;
     let effective_additional_permissions = apply_granted_permissions_from_grants(
         grants.session,
         grants.turn,
