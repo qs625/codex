@@ -57,6 +57,22 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round245-hook-output-ownership`
+  owner: `owner_dev_2`
+  checkout: `source_workspace-dev-2`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed reviewer GO
+  files: `codex-rs/hooks/src/engine/output_parser.rs`, parse_pre_tool_use closure
+  base_commit: `27c5df5a1`
+  status: discovery_in_progress
+  next_action: establish whether owned wire field copies can retire after
+    existing validation; no second candidate or implementation authorization.
+  validation: read-only history/types/necessary callers and fixed review;
+    preserve complete typed output, diagnostic priority and hook blocking.
+    No Rust/Cargo/fmt/build/tests/probe/A-B/cache actions.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
