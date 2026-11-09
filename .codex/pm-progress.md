@@ -65,14 +65,15 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: historical gate and fixed discovery GO complete
   files: `codex-rs/hooks/src/engine/output_parser.rs`, parse_pre_tool_use closure
   base_commit: `27c5df5a1`
-  status: implementation_authorized
-  next_action: move context and valid Allow input after original validation;
-    actual product/test diff fixed review before any Rust/Cargo/fmt.
+  status: actual_review_pass_validation_in_progress
+  next_action: dev2 exclusive serial fmt, exact parser1, pre-tool events15,
+    app-server debug0; stop on failure and preserve raw attempt.
   validation: one full typed parser literal table, existing pre-tool event
     tests and app-server debug after fixed PASS and PM slot approval.
     Preserve invalid context, diagnostic priority and hook blocking.
     No A/B, new helper/API/schema, clean or hydrate.
   pending_sync_from_main: d3ddbe47d documentation only; active checkout not forced
+  reviewed_sha: `08bc88ad5933a3f951cbdc3c52a1ea09f41ef3247664f01ba60b6a6f9e66ad36`
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
