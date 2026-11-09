@@ -57,6 +57,21 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
+- id: `round248-exec-output-borrow`
+  owner: `owner_dev`
+  checkout: `source_workspace-dev`
+  branch: synchronized current branch; read-only
+  task_type: bounded_code_health_discovery
+  depends_on: complete historical gate and fixed independent GO
+  files: thread-service/src/tool_output_utils.rs format_exec_output_str
+  base_commit: `455ee185d`
+  status: discovery_in_progress
+  next_action: test ownership evidence for retiring non-timeout text temporary
+    copy; preserve timeout formatting/truncation and all consumers.
+  validation: read-only history/types/callers/fixed review, no Rust/Cargo/fmt/
+    tests/build/probe/A-B/cache actions; no second candidate.
+  commit: none
+
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
