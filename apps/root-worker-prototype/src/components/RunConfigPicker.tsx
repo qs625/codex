@@ -80,14 +80,15 @@ export function RunConfigPicker({
 
   useLayoutEffect(() => {
     if (!isOpen) return;
+    const shell = boundaryRef?.current ?? document.documentElement;
     const update = () => {
-      const shell = boundaryRef?.current?.querySelector(".composer-input-shell") ??
-        boundaryRef?.current ?? document.documentElement;
       const bounds = shell.getBoundingClientRect();
+      const footerTop = shell.querySelector(".composer-usage-footer")?.getBoundingClientRect().top;
+      const bottom = Math.min(bounds.bottom, footerTop ?? bounds.bottom);
       const anchor = triggerRef.current?.getBoundingClientRect();
       const parent = pickerRef.current?.getBoundingClientRect();
       if (!anchor || !parent) return;
-      const maxHeight = Math.min(520, bounds.bottom - anchor.bottom - 12);
+      const maxHeight = Math.min(520, bottom - bounds.top - 16);
       if (maxHeight < 100) {
         setSpaceMessage("Increase the available pane height to open configuration.");
         setIsOpen(false);
@@ -95,23 +96,28 @@ export function RunConfigPicker({
         return;
       }
       const width = Math.min(280, bounds.width - 16);
-      setLayout({
+      const popupHeight = Math.min(popoverRef.current?.getBoundingClientRect().height ?? maxHeight, maxHeight);
+      const next = {
         width,
         maxHeight,
         left: Math.max(bounds.left + 8, Math.min(anchor.left, bounds.right - width - 8)) - parent.left,
-        top: anchor.bottom - parent.top + 6,
-      });
+        top: Math.max(bounds.top + 8, Math.min(anchor.bottom + 6, bottom - popupHeight - 8)) - parent.top,
+      };
+      setLayout((current) => current && current.width === next.width &&
+        current.maxHeight === next.maxHeight && current.left === next.left &&
+        current.top === next.top ? current : next);
       setSpaceMessage("");
     };
     update();
     const observer = new ResizeObserver(update);
-    if (boundaryRef?.current) observer.observe(boundaryRef.current);
+    observer.observe(shell);
+    if (popoverRef.current) observer.observe(popoverRef.current);
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, [isOpen]);
+  }, [isOpen, layout?.maxHeight]);
 
   const activeSummary = useMemo(
     () => resolveRunConfigDisplaySummary(selectedThread, models),
@@ -160,8 +166,12 @@ export function RunConfigPicker({
     if (!body || !selected) return;
     const viewport = body.getBoundingClientRect();
     const item = selected.getBoundingClientRect();
-    if (item.top < viewport.top) body.scrollTop += item.top - viewport.top;
-    else if (item.bottom > viewport.bottom) body.scrollTop += item.bottom - viewport.bottom;
+    const heading = selected.previousElementSibling?.tagName === "H4"
+      ? selected.previousElementSibling.getBoundingClientRect() : null;
+    const top = heading && item.bottom - heading.top <= viewport.height ? heading.top : item.top;
+    if (top < viewport.top) body.scrollTop += top - viewport.top;
+    else if (item.bottom > viewport.bottom) body.scrollTop += heading && top === heading.top
+      ? top - viewport.top : item.bottom - viewport.bottom;
   }, [isOpen, draftModel, draftModelProvider, layout?.maxHeight]);
 
   useEffect(() => {
