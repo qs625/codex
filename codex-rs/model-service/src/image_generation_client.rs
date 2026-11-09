@@ -121,14 +121,14 @@ impl<T: HttpTransport> ImageGenerationClient<T> {
     }
 }
 
-struct ValidatedEditImage {
-    data_url: String,
+struct ValidatedEditImage<'a> {
+    data_url: &'a str,
     content_type: String,
     extension: &'static str,
     bytes: Vec<u8>,
 }
 
-fn validate_edit_images(image_urls: &[String]) -> Result<Vec<ValidatedEditImage>, ApiError> {
+fn validate_edit_images(image_urls: &[String]) -> Result<Vec<ValidatedEditImage<'_>>, ApiError> {
     if image_urls.is_empty() {
         return Err(ApiError::InvalidRequest {
             message: "image edit requires at least one input image".to_string(),
@@ -169,7 +169,7 @@ fn validate_edit_images(image_urls: &[String]) -> Result<Vec<ValidatedEditImage>
                 }
             };
             Ok(ValidatedEditImage {
-                data_url: image_url.clone(),
+                data_url: image_url.as_str(),
                 content_type: image.mime,
                 extension,
                 bytes: image.bytes,
@@ -547,5 +547,40 @@ mod tests {
         let error = edit_multipart_body("edit this", &[], "test-boundary")
             .expect_err("an image edit must contain at least one image");
         assert!(matches!(error, ApiError::InvalidRequest { .. }));
+    }
+
+    #[test]
+    fn edit_bodies_preserve_first_validation_error() {
+        let valid = image_data_url("image/png", image::ImageFormat::Png).0;
+        let mismatched = image_data_url("image/jpeg", image::ImageFormat::Png).0;
+        let malformed = "not-a-data-url".to_string();
+        let prefix_error = "image edit inputs must be base64 data URLs";
+        let mime_error =
+            "image edit media type `image/jpeg` does not match decoded `image/png` image";
+        for (images, expected_message) in [
+            (vec![], "image edit requires at least one input image"),
+            (vec![malformed.clone(), mismatched.clone()], prefix_error),
+            (
+                vec![valid.clone(), mismatched.clone(), malformed.clone()],
+                mime_error,
+            ),
+            (
+                vec![valid.clone(), malformed.clone(), mismatched.clone()],
+                prefix_error,
+            ),
+            (vec![mismatched, valid], mime_error),
+        ] {
+            for result in [
+                edit_json_body("edit", &images).map(|_| ()),
+                edit_multipart_body("edit", &images, "test-boundary").map(|_| ()),
+            ] {
+                match result {
+                    Err(ApiError::InvalidRequest { message }) => {
+                        assert_eq!(message, expected_message);
+                    }
+                    _ => panic!("expected invalid request: {expected_message}"),
+                }
+            }
+        }
     }
 }
