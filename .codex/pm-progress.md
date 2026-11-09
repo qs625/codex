@@ -36,7 +36,14 @@ separately below. Full evidence, migration history and isolated test limitations
 
 ## Build Cache Capacity
 
-R250 complete Capsule delivery: available disk about17GiB; no clean/hydrate.
+User-requested disk cleanup after R250: available17→108GiB (about91GiB freed).
+Explicit cargo clean --manifest-path <dev>/codex-rs/Cargo.toml --target-dir
+<dev>/codex-rs/target completed for all three idle fixed dev checkouts.
+Cargo reported18.2/32.9/49.2GiB removed; physical free-space change differs
+from summed artifact sizes. All three full Git statuses unchanged, including
+dev1's two untracked paths. Canonical target34G, evidence and installed/rollback
+Capsules retained. Dev targets now absent; future builds cold unless separately
+authorized/justified hydration. Raw before statuses /tmp/morpheus-disk-clean-before.json.
 Earlier measurements below are historical, not current capacity.
 
 Latest Round174 dev2 debug target about24GiB, available disk about77GiB;
