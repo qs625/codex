@@ -65,13 +65,14 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: complete historical gate and fixed discovery GO complete
   files: thread-service/src/tool_output_utils.rs format_exec_output_str
   base_commit: `455ee185d`
-  status: implementation_authorized
-  next_action: two direct truncate branches, borrow non-timeout text;
-    actual product/test fixed review before any Rust/Cargo/fmt.
+  status: actual_review_pass_validation_in_progress
+  next_action: dev1 exclusive serial fmt, actual table1, timeout1, user-shell3,
+    app-server debug0; stop on failure and preserve attempt.
   validation: independent full-string literal table and retained typed input;
     existing timeout/user-shell focused tests and app debug after PM slot.
     No A/B, helper/API/schema/algorithm changes, clean or hydrate.
   pending_sync_from_main: feda310d1 scheduling docs only; active not forced
+  reviewed_sha: `f492c321aa701da36319a654fa3c5ec2dcf9676bddd4b94256ba05d7eb756faa`
   commit: none
 
 - id: `round203-request-cache-hit-rate-design`
