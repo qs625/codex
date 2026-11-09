@@ -47,3 +47,4 @@
 - 派发给 owner 的任务 brief 不要只写目标和范围；要写完整设计意图、状态机约束、不变量、预期实现轮廓、禁止路径和验收测试矩阵，避免 owner 自行补全关键设计。
 - owner 完成后，先按设计验收，再看测试验收；如果实现没有按 brief 的设计完成，即使测试通过也要返工。
 - Computer Use正常操作由start直接返回初始observation、act直接返回动作后observation，不额外调用observe作为每步固定流程；只有独立诊断/确有新观察需求才使用。
+- R203追加修订：composer footer放在输入容器外下方，参考dsh的低强调轻量布局；Context bar按类别彩色分段，余下window灰底，估算口径须明示，不能拿category.units充当精确当前token。
