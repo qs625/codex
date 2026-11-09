@@ -133,16 +133,18 @@ Evidence: archive round97-disk-and-candidate.md.
   commit: ownerd8cc22dcf, merged28886a66
 
 - id: `round203-request-cache-hit-rate-design`
-  owner: `ui_design`
-  checkout: none
-  branch: canonical design assets
-  task_type: ui_design
+  owner: `owner_dev`; design authority `ui_design`
+  checkout: `source_workspace-dev`
+  branch: `feature/r203-composer-usage-files`
+  task_type: approved_full_stack_feature
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: design_complete_awaiting_user_approval
-  next_action: present final11-state unique design and capability/measurement
-    boundaries for explicit user approval; no product dispatch.
+  status: user_approved_implementation_planning
+  next_action: user explicitly approved final design with “可以”.
+    Owner maps File payload and backend usage/compact epoch authority plus
+    approved UI, fixed review concrete tranche/required types before edits.
+    Coordinate R253 shared layout; designer retains implementation acceptance.
   validation: same fixed reviewer_composer final graphic/contract and validation
     text PASS; Chrome390/640/1024/1440 image/keyboard/focus/contain PASS.
     Installed0552 new visible link→A→real ZoomableImage toolbar→Close/focus PASS.
@@ -152,6 +154,7 @@ Evidence: archive round97-disk-and-candidate.md.
     and /tmp/r203-final-host-toolbar.png. Invalid placeholder call id withdrawn.
     File payload/usage presence+compact epoch need backend authority; minimum
     full layout width remains measured implementation requirement, not560px.
+    User design approval recorded; do not reinterpret as wait/cell redesign.
   commit: `fffd4ed347e43e34e7a8eca7a515f45410926aec`
 
 - id: `same-release-supervisor-retry-diagnostic`
