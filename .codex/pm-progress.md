@@ -72,17 +72,18 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round253-composer-overflow`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: diagnosis only
-  task_type: existing_ui_bugfix_discovery
+  branch: `fix/round253-supported-window-layout`
+  task_type: existing_ui_bugfix
   depends_on: user misalignment report, real installed DOM evidence
   files: existing pane/composer layout CSS/components to identify
   base_commit: `2427d7486`
-  status: diagnosis_in_progress
-  next_action: coordinate designer renderer reads; find CSS/root container
-    causing viewport1280 scroll1400 and Stop right1327 outside viewport.
-  validation: read-only real viewport/DPR/zoom/thread/computed-style/bboxes,
-    fixed diagnosis review; no product edits/build/Cargo/hydrate.
-    Distinct from unapproved R203 new design and mock anchor inconsistency.
+  status: actual_diff_and_validation_plan_review
+  next_action: fixed review one CSS body min1400→1280 matching native min1280;
+    then PM browser slot for reversible installed CSS override/geometry pairs.
+  validation: real viewport/DPR/zoom/thread/pane identity bound before/after;
+    stop invalid pairs on drift, restore only owned changes. No build/Cargo/
+    hydrate; merge after R251 producer ends. R203 design not implemented.
+  reviewed_sha: candidate e8a5ffa7a8cc7f67454f92ab35a2725cdcabff4abbe857ec175e8298e3e32095
   commit: none
 
 - id: `round252-unified-code-cell-events`
