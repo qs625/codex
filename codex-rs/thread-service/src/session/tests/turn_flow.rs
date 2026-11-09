@@ -802,6 +802,7 @@ async fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
                     model_service_api::ModelResponseEvent::ItemDone { item: malformed },
                     model_service_api::ModelResponseEvent::Completed {
                         response_id: "malformed-response".to_string(),
+                        source_usage: Default::default(),
                         token_usage: Some(provider_usage.clone()),
                         end_turn: Some(true),
                     },
@@ -2405,6 +2406,7 @@ async fn staged_compact_reuses_owning_client_and_streams_canonical_summary() -> 
                         },
                         model_service_api::ModelResponseEvent::Completed {
                             response_id: "resp-compact".to_string(),
+                            source_usage: Default::default(),
                             token_usage: None,
                             end_turn: Some(true),
                         },
@@ -3122,6 +3124,7 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
                 ScriptedTurnResponse::Completed => Ok(Box::pin(futures::stream::iter(vec![Ok(
                     model_service_api::ModelResponseEvent::Completed {
                         response_id: "response-id".to_string(),
+                        source_usage: Default::default(),
                         token_usage: None,
                         end_turn: Some(true),
                     },
@@ -3285,6 +3288,7 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
             Ok(Box::pin(futures::stream::iter(vec![Ok(
                 model_service_api::ModelResponseEvent::Completed {
                     response_id: "response-id".to_string(),
+                    source_usage: Default::default(),
                     token_usage: None,
                     end_turn: Some(true),
                 },
@@ -3878,6 +3882,7 @@ async fn sampling_request_rejects_response_completed_with_an_unfinished_item() {
                     },
                     model_service_api::ModelResponseEvent::Completed {
                         response_id: "invalid-completed-response".to_string(),
+                        source_usage: Default::default(),
                         token_usage: None,
                         end_turn: Some(true),
                     },
@@ -3988,6 +3993,7 @@ async fn sampling_request_continues_from_done_checkpoint_without_partial_payload
                     },
                     model_service_api::ModelResponseEvent::Completed {
                         response_id: "continued-response".to_string(),
+                        source_usage: Default::default(),
                         token_usage: None,
                         end_turn: Some(true),
                     },

@@ -270,9 +270,12 @@ impl ModelClient {
         settings: CompactConversationRequestSettings,
         session_telemetry: &SharedSessionTelemetry,
         compaction_trace: &CompactionTraceContext,
-    ) -> Result<Vec<ResponseItem>> {
+    ) -> Result<model_service_api::CompactionOutput> {
         if prompt.input.is_empty() {
-            return Ok(Vec::new());
+            return Ok(model_service_api::CompactionOutput {
+                output: Vec::new(),
+                source_usage: Default::default(),
+            });
         }
         let client_setup = self.current_client_setup().await?;
         let request_telemetry = Self::build_request_telemetry(
@@ -351,7 +354,7 @@ impl ModelClient {
             })
             .await
             .map_err(map_api_error);
-        trace_attempt.record_result(result.as_deref());
+        trace_attempt.record_result(result.as_ref().map(|value| value.output.as_slice()));
         result
     }
 

@@ -269,7 +269,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
                 output_schema: request.output_schema,
                 output_schema_strict: request.output_schema_strict,
             };
-            let items = client
+            let result = client
                 .compact_conversation_history(
                     &prompt,
                     &model_info,
@@ -283,7 +283,10 @@ impl ModelClientApi for LegacyModelClientAdapter {
                 )
                 .await
                 .map_err(|err| ModelRequestError::new(err.to_string()))?;
-            Ok(ModelCompactResult { items })
+            Ok(ModelCompactResult {
+                items: result.output,
+                source_usage: result.source_usage,
+            })
         })
     }
 
@@ -492,10 +495,12 @@ fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
         LegacyResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         } => ModelResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         },
         LegacyResponseEvent::OutputTextDelta(delta) => {
@@ -529,5 +534,35 @@ fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
         }
         LegacyResponseEvent::RateLimits(snapshot) => ModelResponseEvent::RateLimits { snapshot },
         LegacyResponseEvent::ModelsEtag(etag) => ModelResponseEvent::ModelsEtag { etag },
+    }
+}
+
+#[cfg(test)]
+mod source_usage_tests {
+    use super::*;
+
+    #[test]
+    fn source_usage_survives_legacy_adapter_terminal_mapping() {
+        let expected = protocol::protocol::SourceTokenUsage {
+            input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 23 },
+            cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+        };
+        let event = map_legacy_response_event(LegacyResponseEvent::Completed {
+            response_id: "source-sentinel".to_string(),
+            token_usage: None,
+            source_usage: expected.clone(),
+            end_turn: Some(false),
+        });
+        match event {
+            ModelResponseEvent::Completed {
+                response_id, token_usage, source_usage, end_turn,
+            } => {
+                assert_eq!(response_id, "source-sentinel");
+                assert_eq!(token_usage, None);
+                assert_eq!(source_usage, expected);
+                assert_eq!(end_turn, Some(false));
+            }
+            event => panic!("unexpected {event:?}"),
+        }
     }
 }

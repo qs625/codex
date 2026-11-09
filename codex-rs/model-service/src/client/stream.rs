@@ -142,6 +142,7 @@ where
                 Ok(ResponseEvent::Completed {
                     response_id,
                     token_usage,
+                    source_usage,
                     end_turn,
                 }) => {
                     if let Some(probe_lease) = probe_lease.as_ref()
@@ -177,6 +178,7 @@ where
                         .send(Ok(ResponseEvent::Completed {
                             response_id,
                             token_usage,
+                            source_usage,
                             end_turn,
                         }))
                         .await
@@ -281,6 +283,42 @@ fn record_first_event(timing: ProviderAttemptTiming) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn source_usage_survives_stream_terminal_rebuild() {
+        use session_telemetry_api::SessionTelemetryFactory;
+        let telemetry = session_telemetry_api::DisabledSessionTelemetryFactory.create(
+            session_telemetry_api::SessionTelemetryCreateParams {
+                conversation_id: protocol::ThreadId::new(),
+                model: "test".to_string(), slug: "test".to_string(),
+                account_id: None, account_email: None, auth_mode: None,
+                auth_env: Default::default(), originator: "test".to_string(),
+                log_user_prompts: false, terminal_type: "test".to_string(),
+                session_source: protocol::protocol::SessionSource::Exec,
+                metrics_service_name: None,
+            },
+        );
+        let expected = protocol::protocol::SourceTokenUsage {
+            input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 31 },
+            cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+        };
+        let (mut stream, last) = map_response_events(
+            None,
+            futures::stream::iter(vec![Ok(ResponseEvent::Completed {
+                response_id: "source-sentinel".to_string(), token_usage: None,
+                source_usage: expected.clone(), end_turn: Some(true),
+            })]),
+            telemetry, InferenceTraceAttempt::disabled(), None, None, false,
+        );
+        let event = stream.next().await.unwrap().unwrap();
+        match event {
+            ResponseEvent::Completed { source_usage, .. } =>
+                assert_eq!(source_usage, expected),
+            event => panic!("unexpected {event:?}"),
+        }
+        assert_eq!(last.await.unwrap().response_id, "source-sentinel");
+        assert!(stream.next().await.is_none());
+    }
 
     #[test]
     fn terminal_guard_defaults_to_caller_cancelled() {

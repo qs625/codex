@@ -583,6 +583,8 @@ pub struct RealtimeWebrtcCallHandle {
 pub struct ModelCompactResult {
     /// Replacement response items returned by compaction.
     pub items: Vec<ResponseItem>,
+    #[serde(default)]
+    pub source_usage: protocol::protocol::SourceTokenUsage,
 }
 
 /// High-level result of a memory summarization operation.
@@ -613,6 +615,8 @@ pub enum ModelResponseEvent {
     Completed {
         response_id: String,
         token_usage: Option<TokenUsage>,
+        #[serde(default)]
+        source_usage: protocol::protocol::SourceTokenUsage,
         end_turn: Option<bool>,
     },
     OutputTextDelta { delta: String },
@@ -987,6 +991,27 @@ mod tests {
     use protocol::auth::RefreshTokenFailedReason;
 
     use super::*;
+
+    #[test]
+    fn source_usage_defaults_only_for_legacy_high_level_json() {
+        let event: ModelResponseEvent = serde_json::from_value(serde_json::json!({
+            "type": "completed", "response_id": "legacy", "token_usage": null,
+            "end_turn": true,
+        })).unwrap();
+        assert!(matches!(event, ModelResponseEvent::Completed { source_usage, .. }
+            if source_usage == protocol::protocol::SourceTokenUsage::default()));
+        let compact: ModelCompactResult = serde_json::from_value(serde_json::json!({"items": []})).unwrap();
+        assert_eq!(compact.source_usage, Default::default());
+        let report = protocol::protocol::SourceTokenUsage {
+            input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 17 },
+            cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+        };
+        let event = ModelResponseEvent::Completed {
+            response_id: "current".to_string(), token_usage: None,
+            source_usage: report, end_turn: None,
+        };
+        assert_eq!(serde_json::from_value::<ModelResponseEvent>(serde_json::to_value(&event).unwrap()).unwrap(), event);
+    }
 
     #[test]
     fn refresh_token_failure_survives_model_request_error_roundtrip() {

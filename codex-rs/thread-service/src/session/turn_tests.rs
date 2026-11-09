@@ -14,6 +14,31 @@ use crate::stream_events_utils::InFlightToolResult;
 struct RewriteAgentMessageContributor;
 
 #[test]
+fn source_usage_survives_model_and_telemetry_terminal_mapping() {
+    let expected = protocol::protocol::SourceTokenUsage {
+        input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 19 },
+        cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+    };
+    let event = map_model_response_event(model_service_api::ModelResponseEvent::Completed {
+        response_id: "source-sentinel".to_string(),
+        token_usage: None,
+        source_usage: expected.clone(),
+        end_turn: Some(false),
+    });
+    match session_telemetry_response_event(&event) {
+        SessionTelemetryResponseEvent::Completed {
+            response_id, token_usage, source_usage, end_turn,
+        } => {
+            assert_eq!(response_id, "source-sentinel");
+            assert_eq!(source_usage, expected);
+            assert_eq!(token_usage, None);
+            assert_eq!(end_turn, Some(false));
+        }
+        event => panic!("unexpected {event:?}"),
+    }
+}
+
+#[test]
 fn provider_tool_filter_removes_only_freeform_exec_and_is_request_scoped() {
     let specs = vec![
         tool_service_api::ToolSpec::Freeform(tool_service_api::FreeformTool {
