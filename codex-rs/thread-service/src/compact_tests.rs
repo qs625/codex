@@ -113,6 +113,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
             Ok(Box::pin(futures::stream::iter(vec![Ok(
                 model_service_api::ModelResponseEvent::Completed {
                     response_id: "compact-response".to_string(),
+                    source_usage: Default::default(),
                     token_usage: None,
                     end_turn: Some(true),
                 },

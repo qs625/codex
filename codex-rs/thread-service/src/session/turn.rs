@@ -2373,10 +2373,12 @@ pub(crate) fn map_model_response_event(
         model_service_api::ModelResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         } => ResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         },
         model_service_api::ModelResponseEvent::OutputTextDelta { delta } => {
@@ -3365,6 +3367,7 @@ async fn try_run_sampling_request(
                 response_id,
                 token_usage,
                 end_turn,
+                ..
             } => {
                 if provider_output_items_in_progress > 0
                     || active_item.is_some()
@@ -3679,10 +3682,12 @@ fn session_telemetry_response_event(event: &ResponseEvent) -> SessionTelemetryRe
         ResponseEvent::Completed {
             response_id,
             token_usage,
+            source_usage,
             end_turn,
         } => SessionTelemetryResponseEvent::Completed {
             response_id: response_id.clone(),
             token_usage: token_usage.clone(),
+            source_usage: source_usage.clone(),
             end_turn: *end_turn,
         },
         ResponseEvent::OutputTextDelta(delta) => {

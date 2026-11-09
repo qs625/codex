@@ -6,6 +6,87 @@ use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputPayload;
 use serde_json::json;
 
+#[tokio::test]
+async fn source_usage_new_details_do_not_change_chat_success_or_legacy_usage() {
+    use protocol::protocol::SourceTokenCount::*;
+    let cases = [
+        (json!(null), Missing),
+        (json!({}), Missing),
+        (json!({"cached_tokens": null}), Missing),
+        (json!({"cached_tokens": 0}), Integer { value: 0 }),
+        (json!({"cached_tokens": -1}), Integer { value: -1 }),
+        (json!({"cached_tokens": 7}), Integer { value: 7 }),
+        (json!({"cached_tokens": 1.0}), Invalid),
+        (json!({"cached_tokens": u64::MAX}), Invalid),
+        (json!({"cached_tokens": "7"}), Invalid),
+        (json!([]), Invalid),
+        (json!(true), Invalid),
+    ];
+    for (details, expected) in cases {
+        let response = parse_chat_response(&serde_json::to_vec(&json!({
+            "id": "chat-source",
+            "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12,
+                "prompt_tokens_details": details,
+            },
+        })).unwrap()).unwrap();
+        let mut stream = stream_from_chat_response(response, None).await;
+        assert_matches!(stream.next().await, Some(Ok(ResponseEvent::Created)));
+        assert_matches!(stream.next().await, Some(Ok(ResponseEvent::OutputItemDone(_))));
+        match stream.next().await.unwrap().unwrap() {
+            ResponseEvent::Completed { source_usage, token_usage, .. } => {
+                assert_eq!(source_usage.input_tokens, Integer { value: 10 });
+                assert_eq!(source_usage.cached_input_tokens, expected);
+                assert_eq!(token_usage.unwrap(), TokenUsage {
+                    input_tokens: 10, cached_input_tokens: 0, output_tokens: 2,
+                    reasoning_output_tokens: 0, total_tokens: 12,
+                });
+            }
+            event => panic!("unexpected {event:?}"),
+        }
+        assert!(stream.next().await.is_none());
+    }
+    assert!(serde_json::from_value::<ChatUsage>(json!({"prompt_tokens": "bad"})).is_err());
+}
+
+#[tokio::test]
+async fn source_usage_raw_chat_fields_cannot_add_provider_errors() {
+    use protocol::protocol::SourceTokenCount::*;
+    let details_cases = [
+        r#""prompt_tokens_details":{},"prompt_tokens_details":{}"#.to_string(),
+        r#""prompt_tokens_details":1e400"#.to_string(),
+        r#""prompt_tokens_details":{"cached_tokens":1,"cached_tokens":2}"#.to_string(),
+        r#""prompt_tokens_details":{"cached_tokens":1e400}"#.to_string(),
+        format!(r#""prompt_tokens_details":{}0{}"#, "[".repeat(200), "]".repeat(200)),
+    ];
+    for details in details_cases {
+        let body = format!(
+            r#"{{"id":"raw","choices":[{{"message":{{"content":"ok"}},"finish_reason":"stop"}}],"usage":{{"prompt_tokens":10,{details}}}}}"#
+        );
+        let response = parse_chat_response(body.as_bytes()).expect("old ignored fields still succeed");
+        let mut stream = stream_from_chat_response(response, None).await;
+        let mut completed = false;
+        while let Some(event) = stream.next().await {
+            if let ResponseEvent::Completed { source_usage, .. } = event.unwrap() {
+                assert_eq!(source_usage.input_tokens, Integer { value: 10 });
+                assert_eq!(source_usage.cached_input_tokens, Invalid);
+                completed = true;
+            }
+        }
+        assert!(completed);
+        let invalid_prompt = body.replace(r#""prompt_tokens":10"#, r#""prompt_tokens":"bad""#);
+        let original = serde_json::from_slice::<ChatCompletionsResponse>(invalid_prompt.as_bytes())
+            .unwrap_err();
+        match parse_chat_response(invalid_prompt.as_bytes()) {
+            Err(ApiError::Stream(message)) => assert_eq!(message, format!(
+                "failed to decode chat completions response: {original}; body: {invalid_prompt}"
+            )),
+            _ => panic!("original prompt error changed"),
+        }
+    }
+}
+
 #[test]
 fn maps_responses_request_to_chat_completions_body() {
     let request = ResponsesApiRequest {
@@ -248,8 +329,9 @@ async fn chat_response_stream_uses_complete_items_without_text_delta() {
         ResponseEvent::Completed {
             response_id,
             token_usage: None,
+            source_usage,
             end_turn: Some(true),
-        } if response_id == "chatcmpl_1"
+        } if response_id == "chatcmpl_1" && source_usage == Default::default()
     );
     assert!(stream.next().await.is_none());
 }

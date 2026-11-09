@@ -506,7 +506,10 @@ pub struct ProviderAttemptContext {
 }
 
 pub type ApiRuntimeFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-pub type CompactionOutput = Vec<ResponseItem>;
+pub struct CompactionOutput {
+    pub output: Vec<ResponseItem>,
+    pub source_usage: protocol::protocol::SourceTokenUsage,
+}
 
 type ApiResponseStreamItem = Result<ResponseEvent, ApiError>;
 

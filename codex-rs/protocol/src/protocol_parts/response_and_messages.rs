@@ -487,6 +487,22 @@ pub struct TurnStartedEvent {
     pub collaboration_mode_kind: ModeKind,
 }
 
+/// A provider field's presence, independent of legacy numerical defaults.
+#[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SourceTokenCount {
+    #[default]
+    Missing,
+    Integer { value: i64 },
+    Invalid,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq)]
+pub struct SourceTokenUsage {
+    pub input_tokens: SourceTokenCount,
+    pub cached_input_tokens: SourceTokenCount,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq, JsonSchema, TS)]
 pub struct TokenUsage {
     #[ts(type = "number")]
