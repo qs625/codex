@@ -48,3 +48,4 @@
 - owner 完成后，先按设计验收，再看测试验收；如果实现没有按 brief 的设计完成，即使测试通过也要返工。
 - Computer Use正常操作由start直接返回初始observation、act直接返回动作后observation，不额外调用observe作为每步固定流程；只有独立诊断/确有新观察需求才使用。
 - R203追加修订：composer footer放在输入容器外下方，参考dsh的低强调轻量布局；Context bar按类别彩色分段，余下window灰底，估算口径须明示，不能拿category.units充当精确当前token。
+- R203文件交互最新优先：Add→File直接系统Finder原生文件选择器，不需要Checking/Ready预检状态或文件状态检查工作流；选中附件可移除，读取/不支持仅必要错误反馈。此要求覆盖此前拟定预检展示。
