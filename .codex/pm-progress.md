@@ -77,12 +77,14 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user misalignment report, real installed DOM evidence
   files: existing pane/composer layout CSS/components to identify
   base_commit: `2427d7486`
-  status: browser_validation_in_progress
-  next_action: fixed source/plan/script PASS; unique browser mutation slot
-    granted for ten native window/pane states, single CSS override and restore.
+  status: validation_blocked_scope_reassessment
+  next_action: native CDP window API unsupported before any mutation,0/10.
+    User now requests minimum complete layout/no narrow version; read-only
+    compare supported native/page widths before authorizing a revised fix.
   validation: real viewport/DPR/zoom/thread/pane identity bound before/after;
     stop invalid pairs on drift, restore only owned changes. No build/Cargo/
-    hydrate; merge after R251 producer ends. R203 design not implemented.
+    hydrate. Initial browser attempt CLI0/gate1, no mutation or coverage.
+    R203 design not implemented; candidate CSS one line remains unmerged.
   reviewed_sha: source e8a5ffa7a8cc7f67454f92ab35a2725cdcabff4abbe857ec175e8298e3e32095,
     script01d5a16879b534ae2895bc59ea3894b0a4df41d51bae6b954710db5520219f5f
   commit: none

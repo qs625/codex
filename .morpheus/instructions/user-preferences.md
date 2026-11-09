@@ -49,3 +49,4 @@
 - Computer Use正常操作由start直接返回初始observation、act直接返回动作后observation，不额外调用observe作为每步固定流程；只有独立诊断/确有新观察需求才使用。
 - R203追加修订：composer footer放在输入容器外下方，参考dsh的低强调轻量布局；Context bar按类别彩色分段，余下window灰底，估算口径须明示，不能拿category.units充当精确当前token。
 - R203文件交互最新优先：Add→File直接系统Finder原生文件选择器，不需要Checking/Ready预检状态或文件状态检查工作流；选中附件可移除，读取/不支持仅必要错误反馈。此要求覆盖此前拟定预检展示。
+- R203最新：Add仅加号图标按钮、不显示文字；空composer初始高度降低，随内容/附件增长；取消专门窄版设计，最小宽度以真实控件完整显示为准，560px只是待测假设。
