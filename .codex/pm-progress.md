@@ -6,8 +6,8 @@ User-created active goal: 持续清理优化，减少冗余防御分支、重复
 第173–195轮已完成修改均包含于当前实际source，历史证据见archive/index。
 第184轮sandbox验证仍受既有V8 artifact404阻塞（改后/exact baseline同失败），
 默认Capsule不代表sandbox验证或修复。
-当前installed releasecb282177/source263dcf12c（R250完整交付）。
-R248/R249及此前修改已安装生效，无产品待交付差距。
+当前installed release0552ced3/source98675bfdb（R251完整交付）。
+R251几何修复及此前R248/R249已生效，GPT动作仍受AX权限阻断。
 第190轮曾内容等价且旧source未更新，历史证据归档保留。
 旧same-release supervisor_retry保留独立shell门禁，未修；
 本次新release诊断null不代表修复该旧问题。
@@ -22,14 +22,15 @@ Design review PASS never substitutes for explicit user design approval.
 ## Installed Runtime Verification
 
 `e1ffd33d3` idle shutdown/goal scheduling and `ebee7b81e` cold listener fixes
-remain included in complete signed Capsulecb282177, actual source263dcf12c.
+remain included in complete signed Capsule0552ced3, actual source98675bfdb.
 Latest restart preserves all six full Completed statuses and task/input/abort
 counts exactly, including full rollout hashes/bytes. Active /self resumes.
-Control548800, Launcher22263, payload25665, app-server25674.
+Control548803, Launcher22263, payload50254, app-server50264.
 New-release diagnostic null; old same-release shell issue not repaired.
-Candidate/actual source263dcf12c and manifest fully equal including metadata.
-Signature,entrypoint and binary hash PASS. R248/R249 installed-effective.
-Latest evidence: `pm-progress-archive/2026-11-06-closeout/round250-installed-delivery.md`.
+Candidate source47e0726e9 / actual source98675bfdb; metadata differs,
+non-metadata manifest fully equal, not full manifest equality.
+Signature,entrypoint and binary hash PASS. R251 installed-effective.
+Latest raw verification: `/tmp/morpheus-round251-verification.json`.
 The reproducible same-release supervisor_retry is tracked
 separately below. Full evidence, migration history and isolated test limitations:
 `pm-progress-archive/2026-11-06-closeout/fixed-writer-verification.md`.
@@ -113,9 +114,9 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user live inventory/start failure, fixed independent review
   files: electron/computerUseMacNative.swift target geometry binding/tests
   base_commit: `8ca54b0ac`
-  status: merged_complete_capsule_build
-  next_action: canonical full producer cold build, then quiescent Done baseline/
-    full restart and actual GPT start/act test. R203 design remains unapproved.
+  status: installed_geometry_fixed_action_permission_blocked
+  next_action: user enables runtime Accessibility permission, then PM retries
+    GPT new conversation/你好 using start/act direct observations.
   validation: two live start failures, AXfalse/screen granted; no chat sent.
     One authorized fresh live recheck reproduces failure; exact guard unproven.
     Start/act already return observation in source; verify live without extra
@@ -125,6 +126,10 @@ Evidence: archive round97-disk-and-candidate.md.
     attempt2 HTTP1 PASS/0skip, actual AXfalse/rawscope/no-retry/4geometry coverage.
   reviewed_sha: Swift c17059ddbea7be3be6e4d86b2fe2fd1a1c77fea1c0d517ec52e52ac73f3a6321,
     tests 57325eeee13e453e0cd638b8b55ba2eb79bea24a969e6b4bb838687413c54b1d
+  installed: release0552ced3, actual source98675bfdb vs candidate47e0726e9;
+    manifest non-metadata equal, signature/hash/process/sixDone snapshots PASS.
+    Live GPT start succeeds; act blocked/dispatch none/AXfalse; scope stopped,
+    no new conversation or message. Not user-operation E2E complete.
   commit: ownerd8cc22dcf, merged28886a66
 
 - id: `round203-request-cache-hit-rate-design`
