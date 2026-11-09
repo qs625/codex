@@ -75,13 +75,14 @@ Evidence: archive round97-disk-and-candidate.md.
   checkout: canonical for complete producer only
   branch: main
   task_type: complete_capsule_delivery
-  depends_on: File mergea3bac2d61, R253 mergeaee15eb45 and PM evidence acceptance
+  depends_on: File mergea3bac2d61, R253 mergeaee15eb45, usage2a merge261b6a57a
   files: installedArtifactUpdate.cjs full producer; no source edits
   base_commit: `aee15eb4545d2e457d31f237527caaa09e8db8fc`
   status: pm_complete_capsule_build
   next_action: user explicitly reserves Capsule build/install/restart to PM.
     Prior owner build never started; PM runs canonical producer then validates
-    installed identity and native File/layout checks.
+    installed identity and native File/layout checks. Include source presence
+    facts only; epoch/coverage/final R203 UI still not implemented.
   validation: preserve old baseline test failure limitations; no new skill,
     hydrate or debug artifact substitute. Not R203 full completion.
   commit: none
@@ -116,6 +117,11 @@ Evidence: archive round97-disk-and-candidate.md.
   next_action: user requests continuation; dev3 owns complete wait→poll_event
     migration including proven execution ownership and bounded output. Prior
     design blockers must close, not mere tool hiding; coordinate R203 files.
+    PM explicitly authorizes narrow scheduler continuation execution owner,
+    preserving cross-turn capability rather than blanket idle/other-turn Abort.
+    Immutable original permission/capability ceiling remains; no background grant.
+    Bounded private notification permit may live through commit, with proven
+    shutdown/drain/join release ordering and bounded terminal reservations.
   validation: owner autonomous fixed review/tests/build/commit, completion
     notification to PM. Preserve cross-turn authority/cancel/join/replay and
     multimodal results; no routine PM slots. Capsule only PM.
@@ -155,13 +161,14 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: captured Morpheus/dsh baseline, recovered fixed design reviewer
   files: `.morpheus/design/request-cache-hit-rate/review.html`, `assets/`
   base_commit: `d8283235c`
-  status: tranche1_merged_usage_discovery
+  status: tranche2a_merged_epoch_implementation
   next_action: user explicitly approved final design with “可以”.
     Tranche1 typed boundary fixed GO, exact12–13 source files plus tests approved.
     File20files fixed final PASS,128 distincttests/typecheck/Vite through three
     preserved attempts; PM checked31 evidence files and20 committed blobs.
-    Owner resumes2a exact source presence/terminal/retry design; no usage edits
-    before fixed design GO and PM scope. UI/native acceptance still pending.
+    Source presence2a merged261b6a57a after fixed review/17distincttests/debug;
+    original decoder-first best-effort source extraction preserves provider
+    errors. Owner independently continues2b epoch/coverage and final UI.
   implementation_scope: File native picker, real snapshot bytes at send,
     UTF8 text through existing UserInput Text and existing images through Image;
     text1MiB/file and4MiB/batch, atomic failure preserves draft/no truncation.
@@ -179,7 +186,8 @@ Evidence: archive round97-disk-and-candidate.md.
     User design approval recorded; do not reinterpret as wait/cell redesign.
   commit: `fffd4ed347e43e34e7a8eca7a515f45410926aec`
   implementation_commit: File owner1debcc233 / mergea3bac2d61
-  pending_capsule_delivery: File unit not in installed0552/source98675bfdb
+  usage2a_commit: owner0516d02f5 / merge261b6a57a
+  pending_capsule_delivery: File/sourcepresence not in installed0552/source98675bfdb
 
 - id: `same-release-supervisor-retry-diagnostic`
   owner: `owner_dev_2`
