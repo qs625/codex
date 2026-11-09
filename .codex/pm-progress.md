@@ -60,16 +60,17 @@ Evidence: archive round97-disk-and-candidate.md.
 - id: `round249-markdown-role-effort`
   owner: `owner_dev_2`
   checkout: `source_workspace-dev-2`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed independent review
+  branch: `refactor/round249-markdown-effort-move`
+  task_type: bounded_code_health_refactor
+  depends_on: full historical gate and fixed discovery GO complete
   files: agent-roles/src/lib.rs Markdown effort alias owned projection
   base_commit: `3abdf969f`
-  status: discovery_in_progress
-  next_action: establish whether owned effort Options can move without changing
-    alias precedence, config or later allowlist diagnostics; one closure only.
-  validation: read-only history/types/callers/fixed review. No edits/Rust/Cargo/
-    fmt/tests/build/probe/A-B/cache actions; preserve parser and role authority.
+  status: implementation_authorized
+  next_action: original-position owned or; full parser literal table,
+    fixed actual review before Rust/Cargo/fmt. Both aliases present remain error.
+  validation: proposed markdown7/runtime exact1/debug0 after actual review and
+    PM slot. Preserve full config and error order; no A/B/cache actions.
+  pending_sync_from_main: scheduling docs only; active not forced
   commit: none
 
 - id: `round248-exec-output-borrow`
