@@ -77,13 +77,14 @@ Evidence: archive round97-disk-and-candidate.md.
   depends_on: user misalignment report, real installed DOM evidence
   files: existing pane/composer layout CSS/components to identify
   base_commit: `2427d7486`
-  status: actual_diff_and_validation_plan_review
-  next_action: fixed review one CSS body min1400→1280 matching native min1280;
-    then PM browser slot for reversible installed CSS override/geometry pairs.
+  status: browser_validation_in_progress
+  next_action: fixed source/plan/script PASS; unique browser mutation slot
+    granted for ten native window/pane states, single CSS override and restore.
   validation: real viewport/DPR/zoom/thread/pane identity bound before/after;
     stop invalid pairs on drift, restore only owned changes. No build/Cargo/
     hydrate; merge after R251 producer ends. R203 design not implemented.
-  reviewed_sha: candidate e8a5ffa7a8cc7f67454f92ab35a2725cdcabff4abbe857ec175e8298e3e32095
+  reviewed_sha: source e8a5ffa7a8cc7f67454f92ab35a2725cdcabff4abbe857ec175e8298e3e32095,
+    script01d5a16879b534ae2895bc59ea3894b0a4df41d51bae6b954710db5520219f5f
   commit: none
 
 - id: `round252-unified-code-cell-events`
