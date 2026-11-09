@@ -159,6 +159,7 @@ fn token_count_item(response_items: &[ResponseItem]) -> RolloutItem {
         ..TokenUsage::default()
     };
     RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+        cache_usage: None,
         info: Some(TokenUsageInfo {
             total_token_usage: usage.clone(),
             last_token_usage: usage,

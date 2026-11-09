@@ -420,6 +420,7 @@ impl ThreadRequestProcessor {
                             read_thread_history_items(self.thread_store.as_ref(), thread_id).await
                     {
                         apply_thread_stats_from_rollout_items(&mut thread, &history_items);
+                        apply_thread_cache_usage_from_rollout_items(&mut thread, &history_items);
                     }
                     (thread_id, thread, stored_lifecycle_status)
                 }
@@ -1296,6 +1297,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     include_turns: bool,
 ) -> Thread {
     let thread_service_api::LiveThreadDisplaySnapshot {
+        cache_usage,
         items,
         token_usage,
         context_usage,
@@ -1337,6 +1339,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
         thread.token_usage = Some(token_usage);
     }
     thread.context_usage = context_usage.map(Into::into);
+    thread.cache_usage = cache_usage;
     if !include_turns {
         thread.turns.clear();
     }

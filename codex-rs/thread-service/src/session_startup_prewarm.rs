@@ -304,6 +304,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
     let websocket_warmup_started_at = Instant::now();
     client_session
         .prewarm_websocket(TurnModelRequest {
+            usage_observer: None,
             request: model_service_api::ResponsesModelRequest {
                 input: startup_prompt.input.clone(),
                 tools: startup_prompt.tools.clone(),

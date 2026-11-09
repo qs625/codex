@@ -526,6 +526,7 @@ impl ResponsesWebsocketConnectionRuntime for FakeWebsocketConnection {
         request: FinalizedResponsesWsRequest,
         connection_reused: bool,
         context: ProviderAttemptContext,
+        _usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     ) -> model_service_api::ApiRuntimeFuture<'_, Result<ApiResponseStream, ApiError>> {
         Box::pin(async move {
             let previous_response_id = request.previous_response_id().map(str::to_owned);

@@ -337,7 +337,18 @@ pub(super) async fn handle_token_count_event(
     token_count_event: TokenCountEvent,
     outgoing: &ThreadScopedOutgoingMessageSender,
 ) {
-    let TokenCountEvent { info, rate_limits } = token_count_event;
+    let TokenCountEvent { info, rate_limits, cache_usage } = token_count_event;
+    if let Some(checkpoint) = cache_usage {
+        outgoing
+            .send_server_notification(ServerNotification::ThreadCacheUsageUpdated(
+                app_server_protocol::ThreadCacheUsageUpdatedNotification {
+                    thread_id: conversation_id.to_string(),
+                    turn_id: turn_id.clone(),
+                    cache_usage: checkpoint.snapshot,
+                },
+            ))
+            .await;
+    }
     if let Some(token_usage) = info.map(ThreadTokenUsage::from) {
         let notification = ThreadTokenUsageUpdatedNotification {
             thread_id: conversation_id.to_string(),

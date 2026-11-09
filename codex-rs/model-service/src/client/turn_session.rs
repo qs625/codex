@@ -494,6 +494,7 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
         client_setup: CurrentClientSetup,
+        usage_invocation: Option<&Arc<dyn model_service_api::ModelUsageInvocation>>,
     ) -> Result<(
         ResponseStream,
         model_service_api::SharedModelAttemptInvocationContext,
@@ -520,6 +521,7 @@ impl ModelClientSession {
                     RequestRouteTelemetry::for_endpoint(RESPONSES_ENDPOINT),
                     self.client.state.auth_env_telemetry.clone(),
                     Some(Arc::clone(&self.logical_request)),
+                    usage_invocation.cloned(),
                 );
             let compression = self.responses_request_compression(client_setup.auth.as_ref());
             let mut options = self
@@ -570,6 +572,7 @@ impl ModelClientSession {
                         None,
                         http_telemetry.latest_http_attempt_context(),
                         false,
+                        http_telemetry.latest_http_usage_attempt(),
                     );
                     let attempt_context = Arc::new(AttemptInvocationContext {
                         backend: AttemptInvocationBackend::Bound {
@@ -651,6 +654,7 @@ impl ModelClientSession {
         request_trace: Option<W3cTraceContext>,
         inference_trace: &InferenceTraceContext,
         client_setup: CurrentClientSetup,
+        usage_invocation: Option<&Arc<dyn model_service_api::ModelUsageInvocation>>,
     ) -> Result<WebsocketStreamOutcome> {
         let auth_manager = self.client.state.provider.auth_manager();
         let mut probe_attempt = ProbeAttemptGuard::new(self.active_probe_lease());
@@ -759,6 +763,9 @@ impl ModelClientSession {
             // are known. Each concrete send, including a stale retry, gets a
             // fresh ordinal under the current logical request.
             let context = self.next_provider_attempt_context();
+            let usage_attempt = usage_invocation.map(|invocation| {
+                invocation.begin_attempt(context, model_service_api::ModelUsageTransport::Websocket)
+            });
             let websocket_connection =
                 self.websocket_session.connection.as_ref().ok_or_else(|| {
                     map_api_error(ApiError::Stream(
@@ -768,7 +775,7 @@ impl ModelClientSession {
             let connection_reused = self.websocket_session.connection_reused();
             let send_started = Instant::now();
             let stream_result = websocket_connection
-                .stream_request(ws_request, connection_reused, context)
+                .stream_request(ws_request, connection_reused, context, usage_attempt.clone())
                 .await;
             let stream_result = match stream_result {
                 Ok(stream) => stream,
@@ -836,6 +843,7 @@ impl ModelClientSession {
                 probe_attempt.handoff(),
                 Some(attempt_timing),
                 true,
+                usage_attempt,
             );
             self.websocket_session.last_response_rx = Some(last_request_rx);
             let attempt_context = Arc::new(AttemptInvocationContext {
@@ -853,12 +861,13 @@ impl ModelClientSession {
         }
     }
 
-    fn build_streaming_telemetry(
+    pub(super) fn build_streaming_telemetry(
         session_telemetry: &SharedSessionTelemetry,
         auth_context: AuthRequestTelemetryContext,
         request_route_telemetry: RequestRouteTelemetry,
         auth_env_telemetry: AuthEnvTelemetry,
         logical_request: Option<Arc<StdMutex<LogicalRequestState>>>,
+        usage_invocation: Option<Arc<dyn model_service_api::ModelUsageInvocation>>,
     ) -> (
         Arc<ApiTelemetry>,
         Arc<dyn RequestTelemetry>,
@@ -870,6 +879,7 @@ impl ModelClientSession {
             request_route_telemetry,
             auth_env_telemetry,
             logical_request,
+            usage_invocation,
         ));
         let request_telemetry: Arc<dyn RequestTelemetry> = telemetry.clone();
         let sse_telemetry: Arc<dyn SseTelemetry> = telemetry.clone();
@@ -887,6 +897,7 @@ impl ModelClientSession {
             auth_context,
             request_route_telemetry,
             auth_env_telemetry,
+            None,
             None,
         ));
         let websocket_telemetry: Arc<dyn WebsocketTelemetry> = telemetry;
@@ -950,6 +961,7 @@ impl ModelClientSession {
                 current_span_w3c_trace_context(),
                 &disabled_trace,
                 client_setup,
+                None,
             )
             .await
         {
@@ -994,6 +1006,29 @@ impl ModelClientSession {
         ResponseStream,
         model_service_api::SharedModelAttemptInvocationContext,
     )> {
+        self.stream_observed(
+            prompt, prepared_tools_json, model_info, session_telemetry, effort,
+            summary, service_tier, turn_metadata_header, inference_trace, None,
+        ).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn stream_observed(
+        &mut self,
+        prompt: &Prompt,
+        prepared_tools_json: Option<&[serde_json::Value]>,
+        model_info: &ModelInfo,
+        session_telemetry: &SharedSessionTelemetry,
+        effort: Option<ReasoningEffortConfig>,
+        summary: ReasoningSummaryConfig,
+        service_tier: Option<String>,
+        turn_metadata_header: Option<&str>,
+        inference_trace: &InferenceTraceContext,
+        usage_invocation: Option<Arc<dyn model_service_api::ModelUsageInvocation>>,
+    ) -> Result<(
+        ResponseStream,
+        model_service_api::SharedModelAttemptInvocationContext,
+    )> {
         // Direct model-service consumers do not have thread-service's outer
         // scope; give each call an owned scope which clears on every return.
         let _direct_logical_request = self.direct_logical_request_scope();
@@ -1021,6 +1056,7 @@ impl ModelClientSession {
                             request_trace,
                             inference_trace,
                             client_setup.clone(),
+                            usage_invocation.as_ref(),
                         )
                         .await?
                     {
@@ -1045,6 +1081,7 @@ impl ModelClientSession {
                             turn_metadata_header,
                             inference_trace,
                             client_setup,
+                            usage_invocation.as_ref(),
                         )
                         .await;
                 }
@@ -1063,6 +1100,7 @@ impl ModelClientSession {
                         .as_ref()
                         .cloned()
                         .unwrap_or(client_setup),
+                    usage_invocation.as_ref(),
                 )
                 .await
             }
@@ -1079,6 +1117,7 @@ impl ModelClientSession {
                         turn_metadata_header,
                         inference_trace,
                         ApiChatCompletionsPath::AppendChatCompletions,
+                        usage_invocation.as_ref(),
                     )
                     .await?;
                 Ok((
@@ -1102,6 +1141,7 @@ impl ModelClientSession {
                         turn_metadata_header,
                         inference_trace,
                         ApiChatCompletionsPath::FullEndpoint,
+                        usage_invocation.as_ref(),
                     )
                     .await?;
                 Ok((

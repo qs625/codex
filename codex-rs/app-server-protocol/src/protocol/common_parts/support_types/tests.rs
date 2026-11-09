@@ -600,6 +600,7 @@ fn serialize_client_response() -> Result<()> {
                 name: None,
                 skills: Vec::new(),
                 token_usage: None,
+                cache_usage: None,
                 context_usage: None,
                 stats: None,
                 turns: Vec::new(),

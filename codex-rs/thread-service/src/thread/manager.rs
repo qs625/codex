@@ -3418,6 +3418,10 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                     })
                     .unwrap_or_default();
                 return Ok(thread_service_api::LiveThreadDisplaySnapshot {
+                    cache_usage: Some(crate::cache_usage_from_rollout(
+                        &thread_id.to_string(),
+                        &record.display_items,
+                    )),
                     items: record.display_items.clone(),
                     token_usage: None,
                     context_usage: None,

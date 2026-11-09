@@ -155,7 +155,7 @@ pub(crate) async fn run_with_request_telemetry<T, F, Fut>(
 ) -> Result<T, TransportError>
 where
     T: WithStatus,
-    F: Clone + Fn(Request) -> Fut,
+    F: Clone + Fn(Request, u64) -> Fut,
     Fut: Future<Output = Result<T, TransportError>>,
 {
     run_with_retry(policy, make_request, move |request, attempt| {
@@ -166,7 +166,7 @@ where
             if let Some(telemetry) = telemetry.as_ref() {
                 telemetry.on_request_send_started(attempt);
             }
-            let result = send(request).await;
+            let result = send(request, attempt).await;
             if let Some(telemetry) = telemetry.as_ref() {
                 let (status, error) = match &result {
                     Ok(response) => (Some(response.status()), None),

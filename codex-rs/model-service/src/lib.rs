@@ -25,6 +25,7 @@ mod responses_sse;
 mod responses_websocket_client;
 mod service_api;
 mod source_usage;
+mod usage_observation;
 pub mod test_support;
 mod transport_state;
 mod transport_telemetry;

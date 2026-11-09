@@ -2562,6 +2562,7 @@ async fn isolated_staged_compact_acknowledges_processed_response_when_enabled() 
         None,
         vec![test_user_message("prefix before compact")],
         "compact-test:summary",
+        &CancellationToken::new(),
     )
     .await
     .expect("isolated compact should succeed");
@@ -2598,6 +2599,7 @@ async fn isolated_compact_sampling_sends_artifact_publishing_guidance_as_base_in
         None,
         vec![test_user_message("prefix before compact")],
         "compact-test:summary",
+        &CancellationToken::new(),
     )
     .await
     .expect("isolated compact should succeed");
@@ -4291,6 +4293,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
         None,
         Vec::new(),
         "compact-test:summary",
+        &CancellationToken::new(),
     )
     .await;
 
@@ -6820,24 +6823,28 @@ async fn record_initial_history_seeds_token_info_from_rollout() {
 
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
+            cache_usage: None,
             info: Some(info1),
             rate_limits: None,
         },
     )));
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
+            cache_usage: None,
             info: None,
             rate_limits: None,
         },
     )));
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
+            cache_usage: None,
             info: Some(info2.clone()),
             rate_limits: None,
         },
     )));
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
+            cache_usage: None,
             info: None,
             rate_limits: None,
         },
@@ -6861,6 +6868,7 @@ async fn thread_context_usage_recomputes_after_resume_without_persisted_snapshot
     let (mut rollout_items, _expected) = sample_rollout(&session, &turn_context).await;
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
+            cache_usage: None,
             info: Some(TokenUsageInfo {
                 total_token_usage: TokenUsage {
                     input_tokens: 100,

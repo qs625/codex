@@ -1938,6 +1938,7 @@ impl ThreadRequestProcessor {
             );
         }
         self.attach_thread_name(thread_id, &mut thread).await;
+        thread.cache_usage = Some(usage_snapshot.cache_usage.clone());
         Ok((thread, usage_snapshot, live_snapshot))
     }
 
@@ -2202,6 +2203,7 @@ impl ThreadRequestProcessor {
         if thread.context_usage.is_none() {
             thread.context_usage = Some(usage_snapshot.context_usage.clone().into());
         }
+        thread.cache_usage = Some(usage_snapshot.cache_usage.clone());
 
         self.thread_watch_manager
             .upsert_thread_silently(thread.clone())

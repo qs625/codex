@@ -503,6 +503,54 @@ pub struct SourceTokenUsage {
     pub cached_input_tokens: SourceTokenCount,
 }
 
+/// Confirmed cache usage for one compact epoch. Decimal strings preserve exact
+/// counts when this fact is projected to JavaScript clients.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheUsageSnapshot {
+    pub epoch_id: String,
+    pub reported_requests: String,
+    pub ended_requests: Option<String>,
+    pub result: CacheUsageResult,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(tag = "status", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum CacheUsageResult {
+    Empty,
+    Known {
+        input_tokens: String,
+        cached_input_tokens: String,
+    },
+    NotApplicable,
+    Unknown { reason: CacheUsageUnknownReason },
+    Unavailable { reason: CacheUsageUnavailableReason },
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheUsageUnknownReason {
+    Legacy,
+    MissingUsage,
+    UnprovenTransport,
+    UnclosedScope,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheUsageUnavailableReason {
+    InvalidCounts,
+    Overflow,
+}
+
+/// A full usage replacement, rather than a durable per-request ledger.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+pub struct CacheUsageCheckpoint {
+    pub snapshot: CacheUsageSnapshot,
+    pub turn_id: Option<String>,
+    pub settled: bool,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq, JsonSchema, TS)]
 pub struct TokenUsage {
     #[ts(type = "number")]
@@ -588,6 +636,8 @@ impl TokenUsageInfo {
 pub struct TokenCountEvent {
     pub info: Option<TokenUsageInfo>,
     pub rate_limits: Option<RateLimitSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_usage: Option<CacheUsageCheckpoint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, TS)]

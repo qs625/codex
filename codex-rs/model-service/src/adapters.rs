@@ -343,6 +343,10 @@ impl ModelClientApi for LegacyModelClientAdapter {
 }
 
 impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
+    fn create_usage_observation(&self) -> Box<dyn model_service_api::ModelUsageObservation> {
+        crate::usage_observation::create_observation()
+    }
+
     fn provider(&self) -> Option<&str> {
         self.provider.as_deref()
     }
@@ -431,6 +435,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
         request: TurnModelRequest,
     ) -> ModelFuture<'_, Result<model_service_api::StartedModelResponse, ModelRequestError>> {
         Box::pin(async move {
+            let usage_invocation = request.usage_observer.as_ref().map(|observer| observer.enter());
             let prompt = Prompt {
                 input: request.request.input,
                 tools: request.request.tools,
@@ -443,7 +448,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
             let prepared_tools_json = request.request.prepared_tools_json;
             let (stream, attempt_context) = self
                 .session
-                .stream(
+                .stream_observed(
                     &prompt,
                     prepared_tools_json.as_deref(),
                     &request.model_info,
@@ -456,6 +461,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                         .map(|service_tier| service_tier.to_string()),
                     request.turn_metadata_header.as_deref(),
                     &request.inference_trace,
+                    usage_invocation,
                 )
                 .await
                 .map_err(ModelRequestError::from_codex_err)?;

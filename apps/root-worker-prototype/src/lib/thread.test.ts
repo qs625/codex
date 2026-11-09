@@ -2280,6 +2280,38 @@ test("mergeThreadSnapshot preserves usage fields when thread/read omits them", (
   assert.equal(merged.contextUsage?.budgetUsedPercent, 12);
 });
 
+test("cache snapshots retain exact counts independently of token/context updates", () => {
+  const cacheUsage = {
+    epochId: "compact-epoch",
+    reportedRequests: "9007199254740993",
+    endedRequests: null,
+    result: { status: "unknown" as const, reason: "unproven_transport" as const },
+  };
+  const existing = { ...makeThread(), cacheUsage };
+  const tokenOnly = mergeThreadSnapshot(existing, {
+    ...makeThread(),
+    tokenUsage: {
+      total: { totalTokens: 1, inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 },
+      last: { totalTokens: 1, inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 },
+      modelContextWindow: 100,
+    },
+  });
+  assert.deepEqual(tokenOnly.cacheUsage, cacheUsage);
+  const reset = {
+    epochId: "next-compact",
+    reportedRequests: "0",
+    endedRequests: "0",
+    result: { status: "empty" as const },
+  };
+  const cacheOnly = { ...makeThread(), cacheUsage: reset };
+  delete cacheOnly.tokenUsage;
+  delete cacheOnly.contextUsage;
+  delete cacheOnly.threadUsage;
+  const updated = mergeThreadSnapshot(tokenOnly, cacheOnly);
+  assert.deepEqual(updated.cacheUsage, reset);
+  assert.equal(updated.tokenUsage?.last.inputTokens, 1);
+});
+
 test("mergeThreadSnapshot refreshes stale selected conversation from thread read", () => {
   const stale = {
     ...makeThread(),
