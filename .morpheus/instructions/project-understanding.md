@@ -1,5 +1,11 @@
 # Project Understanding
 
+R203 usage2a preserves source input/cache presence as Missing/Integer/Invalid
+through original completed envelopes and compact output+report. Original strict
+decoders run first; private fixed-path best-effort stats never introduce provider
+errors for ignored duplicate/huge unrelated fields. Fixed review/17 distinct
+tests/debug pass, merge261b6a57a; this is not epoch coverage or a known cache rate.
+
 R203 File tranche1 reuses OS picker and existing Text/Image user inputs:
 metadata draft holds File, captured send snapshot reads bytes, main independently
 classifies signatures/validates UTF8 with shared1MiB text/file4MiB/batch bounds.
