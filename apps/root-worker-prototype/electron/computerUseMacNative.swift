@@ -1046,6 +1046,24 @@ func matchingPressableElements(
   )
 }
 
+func windowServerObservationWindow(_ summary: [String: Any]) -> [String: Any]? {
+  guard summary["position"] == nil, summary["size"] == nil,
+    let bounds = summary["bounds"] as? [String: Any] else { return nil }
+  func coordinate(_ key: String) -> Double? {
+    guard let value = bounds[key] as? NSNumber,
+      CFGetTypeID(value) != CFBooleanGetTypeID(),
+      value.doubleValue.isFinite else { return nil }
+    return value.doubleValue
+  }
+  guard let x = coordinate("x"), let y = coordinate("y"),
+    let width = coordinate("width"), width > 0,
+    let height = coordinate("height"), height > 0 else { return nil }
+  var window = summary
+  window["position"] = ["x": x, "y": y]
+  window["size"] = ["width": width, "height": height]
+  return window
+}
+
 func appSummary(
   _ app: NSRunningApplication,
   trusted: Bool,
@@ -1071,8 +1089,9 @@ func appSummary(
   } else if !trusted, let explicitWindowId = explicitWindowId,
     let selected = mcpWindowServerWindows(pid: app.processIdentifier).first(where: {
       number($0["windowId"]).map(Int.init) == explicitWindowId
-    }) {
-    result["window"] = selected
+    }),
+    let window = windowServerObservationWindow(selected) {
+    result["window"] = window
     result["windowSelection"] = [
       "source": "window-server",
       "candidateCount": 1,
