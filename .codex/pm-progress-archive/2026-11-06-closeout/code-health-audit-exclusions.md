@@ -1034,3 +1034,9 @@ plugin-service/src/marketplace_remove.rs remove_marketplace_root的exists与
 symlink_metadata保独立follow/error/两快照语义；dangling symlink为合并反例。
 resolve/inspect/remove诊断与config先写、typed outcome/error消费保留。
 限定NO-GO见round227-marketplace-remove-checks.md，无新契约证据不重开。
+# Round238 Bedrock underscore-header filter
+
+model-service/src/amazon_bedrock/auth.rs过滤helper保key Vec后remove。
+锁http1.4.0无retain/extract_if，remove删同key全部多值；
+drain重建/重复搜索无简单净收益，禁止套HashMapAPI或为此升级依赖。
+限定NO-GO见round238-bedrock-header-filter.md，实际API/契约变化后再评。

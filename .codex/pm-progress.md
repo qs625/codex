@@ -57,22 +57,6 @@ Evidence: archive round97-disk-and-candidate.md.
 
 ## Active Queue
 
-- id: `round238-bedrock-header-filter`
-  owner: `owner_dev`
-  checkout: `source_workspace-dev`
-  branch: synchronized current branch; read-only
-  task_type: bounded_code_health_discovery
-  depends_on: full historical gate and fixed reviewer GO
-  files: model-service/src/amazon_bedrock/auth.rs underscore-header filter helper
-  base_commit: `cc28674d1`
-  status: discovery_in_progress
-  next_action: inspect actual HeaderMap API and whether temporary key Vec can
-    retire preserving multivalue/order/signing; otherwise limited NO-GO.
-  validation: read-only, no product/tests/Rust/Cargo/fmt/build/bench/probe.
-    Preserve auth/header/body/error authority, no predicate change or new helper.
-    UI/DeepSeek constraints remain, no quantified performance claims.
-  commit: none
-
 - id: `round203-request-cache-hit-rate-design`
   owner: `ui_design`
   checkout: none
