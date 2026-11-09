@@ -323,3 +323,4 @@
 - [R239 edit URL borrow](2026-11-06-closeout/round239-edit-image-url-borrow.md):8focused/debug/fixed review PASS,8format debts exactbase equal/fullfilefmt false; mergedca9d21ddf pending Capsule.
 - [R240 YAML tail validation](2026-11-06-closeout/round240-yaml-tail-validation.md): Round35 gate and distinct comma/comment grammar retained; limited NO-GO, no edits or validation.
 - [R241 installed delivery](2026-11-06-closeout/round241-installed-delivery.md): R239 installedd612ca26/source3ba232c4f; manifest/signature/process and six full Done snapshots PASS.
+- [R242 discoverable boundary](2026-11-06-closeout/round242-discoverable-boundary.md): real gates/nominal output/error/hook projections retained, limited NO-GO; no edits or validation.
