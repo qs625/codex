@@ -111,6 +111,8 @@ export function RunConfigPicker({
     update();
     const observer = new ResizeObserver(update);
     observer.observe(shell);
+    const composer = pickerRef.current?.closest(".composer-shell");
+    if (composer && composer !== shell) observer.observe(composer);
     if (popoverRef.current) observer.observe(popoverRef.current);
     window.addEventListener("resize", update);
     return () => {
@@ -402,7 +404,6 @@ export function RunConfigPicker({
           setIsOpen((current) => !current);
         }}
       >
-        <span className="run-config-trigger-title">运行配置</span>
         <span className="run-config-trigger-meta">
           {activeModelLabel} · {activeReasoningLabel}
           {activeSpeedLabel ? ` · ${activeSpeedLabel}` : ""}

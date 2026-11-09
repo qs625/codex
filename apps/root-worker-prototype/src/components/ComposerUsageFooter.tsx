@@ -148,8 +148,10 @@ export function ComposerUsageFooter({
             }
           }}>
           <header>
-            <strong>{open === "cache" ? "Cache since compact" : "Context window"}</strong>
-            <button ref={closeRef} type="button" onClick={() => close(true)}>Close</button>
+            {open === "cache" ? <strong>Cache since compact</strong> : null}
+            <button ref={closeRef} type="button" aria-label="Close" onClick={() => close(true)}>
+              {open === "cache" ? "Close" : <span aria-hidden="true">×</span>}
+            </button>
           </header>
           <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={0}>
             {open === "cache" ? (
@@ -167,9 +169,6 @@ export function ComposerUsageFooter({
               </>
             ) : (
               <>
-                <h3>{context.percent == null ? "Context usage unknown" : `${contextLabel} · ${tokens(context.usedTokens)} / ${tokens(context.windowTokens)}`}</h3>
-                <p>Estimated window use: last reported tokens ÷ context window.</p>
-                <p>Colors estimate the projected-history mix within that fill. Category values are not exact current token counts; displayed percentages are rounded.</p>
                 {context.categories.length > 0 ? <ul className="composer-context-legend">
                   {context.categories.map((category) => (
                     <li key={category.id}>
@@ -179,7 +178,7 @@ export function ComposerUsageFooter({
                         : `${(category.fraction * context.percent).toFixed(1)}%`}</span>
                     </li>
                   ))}
-                </ul> : <p>Category mix is not available. Stripes indicate unclassified occupied space.</p>}
+                </ul> : null}
               </>
             )}
           </div>

@@ -2098,9 +2098,9 @@ body.macos-window-chrome
   padding: 2px 7px;
   border: 1px solid rgba(16, 24, 40, 0.08);
   border-radius: 8px;
-  background: rgba(28, 25, 23, 0.06);
+  background: rgba(255, 255, 255, 0.72);
   color: #44403c;
-  font-size: 10px;
+  font-size: 11px;
   cursor: pointer;
   min-height: 32px;
 }
@@ -5132,6 +5132,7 @@ button.input-fact-content {
   padding: 0 2px 4px;
   flex: 0 0 auto;
   min-width: 0;
+  min-height: 36px;
 }
 
 .composer-thread-meta {
@@ -5510,13 +5511,14 @@ button.input-fact-content {
 }
 
 .composer-usage-footer strong { color: #57534e; font-weight: 500; }
-.composer-context-trigger { min-width: 0; }
+.composer-context-trigger { min-width: 0; flex: 1 1 auto; }
 .composer-cache-trigger { flex: 0 0 auto; }
 .composer-usage-scope { color: #a8a29e; font-size: 10px; }
 .composer-context-counts { font-variant-numeric: tabular-nums; }
 .composer-context-track {
   display: block;
-  width: clamp(40px, 6vw, 76px);
+  flex: 1 1 76px;
+  min-width: 20px;
   height: 5px;
   overflow: hidden;
   border-radius: 4px;
@@ -5551,6 +5553,7 @@ button.input-fact-content {
   border-bottom: 1px solid #f5f5f4;
   flex: 0 0 auto;
 }
+.composer-usage-popover > header > button:only-child { margin-left: auto; }
 .composer-usage-popover > header button {
   min-height: 32px;
   padding: 0 8px;
@@ -5658,7 +5661,10 @@ button.input-fact-content {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
+.composer-actions > button { flex-shrink: 0; }
+.composer-actions .run-config-trigger { max-width: 100%; }
 
 .composer-status {
   margin-top: 10px;

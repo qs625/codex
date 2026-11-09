@@ -1933,18 +1933,6 @@ export function ConversationPanel({
         <div className="composer-input-shell">
           <div className="composer-metadata-row">
             <div className="composer-thread-meta">
-              <RunConfigPicker
-                boundaryRef={composerRef}
-                open={composerPopover === "config"}
-                onOpenChange={(open) => setComposerPopover(open ? "config" : null)}
-                disabled={isSending || isApplyingRunConfig}
-                isApplying={isApplyingRunConfig}
-                models={runModels}
-                modelsError={runModelsError}
-                modelsLoading={runModelsLoading}
-                onApply={onUpdateRunConfig}
-                selectedThread={selectedThread}
-              />
               {selectedThread?.cwd.trim() ? (
                 <span
                   className="thread-chip thread-chip-cwd"
@@ -2381,6 +2369,18 @@ export function ConversationPanel({
               >
                 {voiceCaptureActive ? <StopIcon /> : <MicrophoneIcon />}
               </button>
+              <RunConfigPicker
+                boundaryRef={panelRef}
+                open={composerPopover === "config"}
+                onOpenChange={(open) => setComposerPopover(open ? "config" : null)}
+                disabled={isSending || isApplyingRunConfig}
+                isApplying={isApplyingRunConfig}
+                models={runModels}
+                modelsError={runModelsError}
+                modelsLoading={runModelsLoading}
+                onApply={onUpdateRunConfig}
+                selectedThread={selectedThread}
+              />
               <button
                 type="button"
                 className={`send-button ${activeTurnId ? "is-stop-button" : ""}`}
