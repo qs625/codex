@@ -491,6 +491,7 @@ dependencies = [
  "shlex",
  "skill-service",
  "skill-service-api",
+ "sqlx",
  "state",
  "state-api",
  "tar",

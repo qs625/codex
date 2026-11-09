@@ -144,6 +144,7 @@ rmcp = { workspace = true, default-features = false, features = [
 serial_test = { workspace = true }
 sha2 = { workspace = true }
 shlex = { workspace = true }
+sqlx = { workspace = true }
 tar = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite = { workspace = true }

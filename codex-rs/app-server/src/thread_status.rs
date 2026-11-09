@@ -274,17 +274,18 @@ impl ThreadWatchManager {
         result: ThreadLifecycleFinalStatus,
     ) {
         self.update_runtime_for_thread(thread_id, move |runtime| {
-            // Session cleanup must not rewrite a completed or durably interrupted turn.
-            let preserve_final = matches!(result, ThreadLifecycleFinalStatus::Shutdown)
+            // Idle session cleanup must not replace an existing outcome or error.
+            let preserve_outcome = matches!(result, ThreadLifecycleFinalStatus::Shutdown)
                 && !runtime.running
-                && runtime.has_system_error.is_none()
-                && matches!(
-                    runtime.final_status,
-                    Some(ThreadLifecycleStatus::Final {
-                        result: ThreadLifecycleFinalStatus::Completed { .. }
-                            | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-                    })
-                );
+                && (runtime.has_system_error.is_some()
+                    || matches!(
+                        runtime.final_status,
+                        Some(ThreadLifecycleStatus::Final {
+                            result: ThreadLifecycleFinalStatus::Completed { .. }
+                                | ThreadLifecycleFinalStatus::Errored { .. }
+                                | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                        })
+                    ));
             runtime.running = false;
             runtime.pending_permission_requests = 0;
             runtime.pending_user_input_requests = 0;
@@ -292,8 +293,8 @@ impl ThreadWatchManager {
             runtime.post_turn_wait_child = false;
             runtime.post_turn_wait_command = false;
             runtime.post_turn_wait_event_subscription = false;
-            runtime.has_system_error = None;
-            if !preserve_final {
+            if !preserve_outcome {
+                runtime.has_system_error = None;
                 runtime.final_status = Some(ThreadLifecycleStatus::Final { result });
             }
         })
@@ -1307,7 +1308,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shutdown_cleanup_does_not_preserve_errored_turn() {
+    async fn shutdown_cleanup_preserves_errored_turn() {
         let manager = ThreadWatchManager::new();
         manager
             .upsert_thread(test_thread(
@@ -1339,10 +1340,159 @@ mod tests {
             manager
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Shutdown
-            },
+            ThreadLifecycleStatus::errored(Some("failed".to_string())),
         );
+    }
+
+    #[tokio::test]
+    async fn shutdown_cleanup_preserves_outcomes_in_both_sqlite_columns() {
+        use sqlx::Connection;
+
+        let home = tempfile::tempdir().expect("temporary state directory");
+        let db = state::StateRuntime::init(home.path().to_path_buf(), "test".to_string())
+            .await
+            .expect("initialize real state database");
+        let mut reader = sqlx::SqliteConnection::connect_with(
+            &sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(state::state_db_path(home.path()))
+                .read_only(true),
+        )
+        .await
+        .expect("open independent SQLite reader");
+        let outcomes = [
+            ThreadLifecycleStatus::errored(Some(
+                "tool execution outcome is ambiguous: checkpoint ENOSPC".to_string(),
+            )),
+            ThreadLifecycleStatus::errored(Some(String::new())),
+            ThreadLifecycleStatus::errored(None),
+            ThreadLifecycleStatus::system_error(Some("checkpoint failed".to_string())),
+            ThreadLifecycleStatus::system_error(Some(String::new())),
+            ThreadLifecycleStatus::system_error(None),
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            },
+        ];
+        let mut cases = Vec::new();
+        for outcome in outcomes {
+            for with_waits in [false, true] {
+                cases.push((
+                    outcome.clone(),
+                    with_waits,
+                    false,
+                    ThreadLifecycleFinalStatus::Shutdown,
+                    outcome.clone(),
+                ));
+            }
+        }
+        for result in [
+            ThreadLifecycleFinalStatus::Shutdown,
+            ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        ] {
+            cases.push((
+                ThreadLifecycleStatus::system_error(Some("stale active error".to_string())),
+                true,
+                true,
+                result.clone(),
+                ThreadLifecycleStatus::Final { result },
+            ));
+        }
+        // Idle rows cover unchanged cleanup and transitions from stale waits.
+        // Active rows must replace stale errors with the actual shutdown result.
+        for (outcome, with_waits, running, result, expected_outcome) in cases {
+            let thread_id = ThreadId::new();
+            let thread_key = thread_id.to_string();
+            let metadata = state::ThreadMetadataBuilder::new(
+                thread_id,
+                home.path().join(format!("{thread_id}.jsonl")),
+                chrono::Utc::now(),
+                protocol::protocol::SessionSource::Cli,
+            )
+            .build("test");
+            db.upsert_thread(&metadata).await.expect("insert thread");
+            let (outgoing_tx, _outgoing_rx) = mpsc::channel(32);
+            let manager = ThreadWatchManager::new_with_outgoing_and_state_db(
+                Arc::new(OutgoingMessageSender::new(
+                    outgoing_tx,
+                    codex_analytics::AnalyticsEventsClient::disabled(),
+                )),
+                Some(db.clone()),
+            );
+            manager
+                .update_runtime_for_thread(&thread_key, |runtime| {
+                    runtime.apply_lifecycle_status(&outcome);
+                    // A system error can overlay an older completed outcome.
+                    // Keep its higher-priority fact and message during cleanup.
+                    if runtime.has_system_error.is_some() {
+                        runtime.final_status = Some(ThreadLifecycleStatus::completed(Some(
+                            "older completion".to_string(),
+                        )));
+                    }
+                })
+                .await;
+            let original = serde_json::to_string(&outcome).expect("serialize outcome");
+            let baseline: (String, String) = sqlx::query_as(
+                "SELECT thread_status, last_run_status FROM threads WHERE id = ?",
+            )
+            .bind(&thread_key)
+            .fetch_one(&mut reader)
+            .await
+            .expect("read original persisted outcome");
+            assert_eq!(baseline, (original.clone(), original));
+            manager
+                .update_runtime_for_thread(&thread_key, |runtime| {
+                    runtime.running = running;
+                    runtime.pending_permission_requests = u32::from(with_waits);
+                    runtime.pending_user_input_requests = u32::from(with_waits);
+                    runtime.pending_event_subscription_count = u32::from(with_waits);
+                    runtime.post_turn_wait_child = with_waits;
+                    runtime.post_turn_wait_command = with_waits;
+                    runtime.post_turn_wait_event_subscription = with_waits;
+                })
+                .await;
+            manager.note_thread_shutdown(&thread_key, result).await;
+            assert_eq!(
+                manager.loaded_status_for_thread(&thread_key).await,
+                expected_outcome,
+                "running={running}, with_waits={with_waits}"
+            );
+            let expected =
+                serde_json::to_string(&expected_outcome).expect("serialize expected outcome");
+            let columns: (String, String) = sqlx::query_as(
+                "SELECT thread_status, last_run_status FROM threads WHERE id = ?",
+            )
+            .bind(&thread_key)
+            .fetch_one(&mut reader)
+            .await
+            .expect("read both columns after real manager writeback");
+            assert_eq!(
+                columns,
+                (expected.clone(), expected),
+                "running={running}, with_waits={with_waits}"
+            );
+            let facts = manager.state.lock().await.runtime_by_thread_id[&thread_key].clone();
+            if running {
+                assert_eq!(facts.has_system_error, None);
+            } else if let ThreadLifecycleStatus::SystemError { message } = &outcome {
+                assert_eq!(facts.has_system_error, Some(message.clone()));
+                assert_eq!(
+                    facts.final_status,
+                    Some(ThreadLifecycleStatus::completed(Some(
+                        "older completion".to_string()
+                    )))
+                );
+            } else {
+                assert_eq!(facts.has_system_error, None);
+                assert_eq!(facts.final_status, Some(outcome));
+            }
+            assert!(!facts.running);
+            assert_eq!(facts.pending_permission_requests, 0);
+            assert_eq!(facts.pending_user_input_requests, 0);
+            assert_eq!(facts.pending_event_subscription_count, 0);
+            assert!(!facts.post_turn_wait_child);
+            assert!(!facts.post_turn_wait_command);
+            assert!(!facts.post_turn_wait_event_subscription);
+        }
     }
 
     #[tokio::test]
@@ -1582,14 +1732,14 @@ mod tests {
             .note_thread_shutdown(INTERACTIVE_THREAD_ID, ThreadLifecycleFinalStatus::Shutdown)
             .await;
         assert_eq!(
-            recv_persisted_status(&mut persisted_rx).await,
-            (
-                ThreadId::from_string(INTERACTIVE_THREAD_ID)
-                    .expect("interactive thread id should parse"),
-                ThreadLifecycleStatus::Final {
-                    result: ThreadLifecycleFinalStatus::Shutdown,
-                },
-            ),
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::system_error(Some("runtime failed".to_string())),
+        );
+        assert!(
+            timeout(Duration::from_millis(100), persisted_rx.recv())
+                .await
+                .is_err(),
+            "unchanged error must not be rewritten by session cleanup"
         );
 
         manager.remove_thread(INTERACTIVE_THREAD_ID).await;
