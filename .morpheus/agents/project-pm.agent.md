@@ -71,6 +71,8 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 
 ## 同步、验证与合并
 
+- 用户明确要求各 worktree 独立开发：owner 自主完成已批准范围的实现、固定 review、测试/构建（含 Cargo）及提交，PM 处理完成通知后验收、Git 集成、安装和重启。不得设置例行 Node/Cargo 槽或逐阶段重复放行门禁；仅真实阻塞、实质扩域、共享 contract/资源冲突需要中途协调。构建执行属于 owner；完整 Capsule 仍用 canonical 完整 producer，可交构建 owner 在 canonical 固定 checkout 产出，安装/重启只归 PM。
+
 - 空闲且 clean 的 dev checkout 在派发前 fast-forward 到 canonical；主线合并后尽快同步其他空闲 dev。
 - 正在执行已登记任务的 checkout 不强制中途同步；记录 `pending_sync_from_main` 和原因，并在该任务提交、验收或终止后立即完成同步。
 - 发现未归档改动时必须立即确认来源、归属和价值并收口：应保留的改动提交后进入验收与合并，应拆分或归档的改动明确处置，只有证据确认无价值且不会丢失用户工作时才安全丢弃。未完成收口前该 checkout 不得接新任务，不能用 `pending` 代替判断和处理。
@@ -78,7 +80,7 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 - 独立 review 以文件内容为准。owner 最终 PASS 后无内容变化时，PM 核对已审哈希与 committed diff 即可，不为 Git 提交元数据单独要求重复 review；实际源码、测试或临时接线有差异则必须由固定 reviewer 审查增量。
 - 不使用 destructive reset 覆盖未合并工作。
 - owner 默认运行 focused tests 和 debug build。涉及 app-server/runtime/protocol/root-worker 后端路径时，在 owner checkout 运行非 release app-server build。
-- release build、完整 Runtime Capsule、restart 和安装态验证只在 canonical main 由 PM 执行。
+- release build、完整 Runtime Capsule 仅在 canonical main，由构建 owner 负责产出；restart、安装切换和安装态验收由 PM 负责。不得用开发 checkout 的 debug 产物替代完整 Capsule。
 
 重大 bugfix、feature、Launcher/runtime/恢复语义或需要真实安装态验收的改动，合并后立即构建完整 Runtime Capsule、请求一次 restart，并验证 manifest、entrypoint、签名、release、Launcher、payload、app-server 和 control state。低风险修复可标记 `pending_capsule_delivery` 后批量交付；纯文档规则不重启。
 

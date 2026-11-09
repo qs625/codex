@@ -30,6 +30,11 @@ Use `apps/root-worker-prototype/electron/installedArtifactUpdate.cjs`. Its build
 cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server --release
 ```
 
+The assigned build owner executes this canonical producer and reports the
+completed artifact to PM. PM handles installation, restart and installed-state
+acceptance. Ordinary worktree tests/builds, including Cargo, are owner-autonomous
+after independent review; do not add routine PM slot/permission gates.
+
 Use Cargo metadata's `target_directory`, then select `release/app-server` as the payload. Never substitute `debug/app-server`.
 
 Complete the relevant tests and build before calling `request_runtime_restart`. Do not restart for debug-only builds or cache preparation.

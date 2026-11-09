@@ -23,6 +23,8 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 
 ## 三、验证规则
 
+- 每个固定 worktree 独立开发。已批准任务内由 owner 自主推进实现、固定 review、修复、测试、构建（包括 Cargo）与提交，完成后通知 PM；不申请 Node/Cargo 槽，不为同范围修正、复审后的必要续验反复等待 PM 放行。只对真实阻塞、实质扩域或共享 contract/资源冲突请求协调。安装和重启只由 PM 执行。
+
 - review 全部通过前，不运行 Rust/Cargo 相关测试、构建、格式化、lint 或 benchmark。
 - review 通过前只允许做非测试性的本地检查、静态文本确认或少量实现辅助检查。
 - review 通过后，再在所属 checkout 内串行执行必要验证。
