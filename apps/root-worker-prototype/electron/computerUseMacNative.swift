@@ -10932,6 +10932,94 @@ func mergeDictionaries(
   }
   return result
 }
+func mcpActionSchema() -> [String: Any] {
+  let coordinate = "Global screen points: origin at the main display's top-left, x right/y down; other displays can have negative coordinates. Use the selected inventory window's bounds. For an unpadded exact-window image W×H pixels, screenX=bounds.x+pixelX*bounds.width/W and screenY=bounds.y+pixelY*bounds.height/H. Example: bounds (100,200,800,600), image 1600×1200, pixel (400,300) -> screen (300,350). Account for image resizing; DPR/pixels are not screen points. If the window moves/resizes, stop the old scope, obtain fresh inventory and start a new scope."
+  let point = objectSchema([
+    "x": ["type": "number", "description": "Global screen x in points."],
+    "y": ["type": "number", "description": "Global screen y in points."],
+  ], required: ["x", "y"])
+  func variant(
+    _ names: [String], _ description: String,
+    _ fields: [String: Any] = [:], _ required: [String] = []
+  ) -> [String: Any] {
+    var properties = fields
+    if properties["componentRef"] == nil {
+      properties["componentRef"] = stringSchema("Optional current componentRef guard from observe query matches; does not replace this action's required fields.")
+    }
+    properties["type"] = enumSchema(names, description)
+    return objectSchema(properties, required: ["type"] + required)
+  }
+  let xy: [String: Any] = [
+    "x": ["type": "number", "description": "Global screen x in points."],
+    "y": ["type": "number", "description": "Global screen y in points."],
+  ]
+  let text = stringSchema("Text payload; setText may use an empty string to clear a control.")
+  let selectorFields: [String: Any] = [
+    "query": stringSchema("Visible text identifying one unique AX control."),
+    "target": stringSchema("Compatibility alias for query."),
+    "componentRef": stringSchema("Opaque current componentRef from computer.observe query matches."),
+  ]
+  func selected(
+    _ name: String, _ description: String, _ fields: [String: Any],
+    _ required: [String], _ aliases: [String: Any] = [:]
+  ) -> [[String: Any]] {
+    var properties = selectorFields.merging(aliases) { _, new in new }
+    properties.merge(fields) { _, new in new }
+    return ["query", "target", "componentRef"].map {
+      variant([name], description, properties, required + [$0])
+    } + aliases.keys.sorted().map {
+      variant([name], description, properties, required + [$0])
+    }
+  }
+  var variants: [[String: Any]] = [
+    variant(["move", "click"], "move updates only the virtual cursor; click targets this screen point using AX or verified coordinate fallback.", xy, ["x", "y"]),
+    variant(["doubleClick", "rightClick", "scroll"], "Recognized compatibility actions currently return typed unsupported with no dispatch; use supported click/key/AX actions.", xy, ["x", "y"]),
+    variant(["drag"], "Recognized compatibility action currently returns typed unsupported with no dispatch.", ["from": point, "to": point], ["from", "to"]),
+    variant(["findText"], "Find visible AX text in the current scope.", [
+      "text": stringSchema("Non-empty visible text to find."),
+      "maxMatches": integerSchema("Match limit 1–20; default 20.", 1, 20),
+    ], ["text"]),
+    variant(["clickText", "pressText"], "Press a uniquely matching visible AX control; pressText also accepts query or target as aliases for text.", [
+      "text": stringSchema("Non-empty visible control text."),
+      "query": stringSchema("pressText-only alias for text."),
+      "target": stringSchema("pressText-only alias for text."),
+    ], ["text"]),
+    variant(["pressText"], "Compatibility query alias for visible AX control text.", ["query": stringSchema("Non-empty visible control text.")], ["query"]),
+    variant(["pressText"], "Compatibility target alias for visible AX control text.", ["target": stringSchema("Non-empty visible control text.")], ["target"]),
+    variant(["pressText"], "Press the uniquely referenced AX control using its visible text.", [
+      "componentRef": stringSchema("Current componentRef from observe query matches; resolves the control's visible text."),
+    ], ["componentRef"]),
+    variant(["type", "typeText", "paste"], "type/typeText post Unicode text to the verified keyboard recipient (non-empty, at most 4096 UTF-16 units). paste is recognized but returns typed unsupported because paste consumption cannot be verified.", ["text": text], ["text"]),
+    variant(["key", "pressKey", "hotkey"], "Attempt one key with separate modifiers; target/foreground/secure-input checks may block dispatch. Example: {\"type\":\"key\",\"key\":\"n\",\"modifiers\":[\"command\"]}. Never combine them into key:\"CMD+N\". Return/Enter and send shortcuts are app-specific; inspect the result rather than assuming a message was sent.", [
+      "key": stringSchema("One case-insensitive key: a–z, 0–9, literal punctuation = - [ ] ' ; \\ , / . `; or return, enter, tab, space, delete, escape, left, right, up, down."),
+      "modifiers": [
+        "type": "array",
+        "description": "Optional case-insensitive modifier names; prefer command/shift/option/control. Aliases cmd/meta/alt/ctrl remain accepted.",
+        "items": stringSchema("command, shift, option, control; aliases cmd, meta, alt, ctrl. Case-insensitive."),
+      ],
+    ], ["key"]),
+    variant(["wait"], "Wait without input dispatch; a subsequent observation is returned.", [
+      "ms": integerSchema("Wait 0–10000 milliseconds; default 1000.", 0, 10000),
+    ]),
+  ]
+  variants += selected("setText", "Replace a uniquely resolved writable AX control's value. Supply query, target, textQuery or componentRef.", ["text": text], ["text"], [
+    "textQuery": stringSchema("Compatibility alias for query."),
+  ])
+  variants += selected("selectText", "Select a unique text occurrence in a writable AX control, or place its caret before/after that text. Supply query, target or componentRef.", [
+    "text": stringSchema("Non-empty text occurrence inside the control."),
+    "selectionType": enumSchema(["text", "cursor_before", "cursor_after"], "Selection or caret placement."),
+    "prefix": stringSchema("Optional text immediately before the occurrence to disambiguate."),
+    "suffix": stringSchema("Optional text immediately after the occurrence to disambiguate."),
+  ], ["text", "selectionType"])
+  variants += selected("confirmText", "Attempt AXConfirm on a uniquely resolved writable AX control; may return typed unsupported. This does not imply sending/submitting. Supply query, target, text or componentRef.", [:], [], [
+    "text": stringSchema("Compatibility alias for query."),
+  ])
+  return [
+    "description": coordinate + " Use a stable query/componentRef where appropriate; elementIndex and executionMode are not supported.",
+    "anyOf": variants,
+  ]
+}
+
 func mcpToolDefinitions() -> [[String: Any]] {
   [
     [
@@ -10950,7 +11038,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.observe",
-      "description": "Observe exactly one targetRef or scopeRef and return current bounded Accessibility and exact-window visual facts. The result is audit data, not an action capability. An optional query returns current text matches.",
+      "description": "Observe exactly one targetRef or scopeRef for a fresh exact-window screenshot and bounded Accessibility facts; optional query returns current text matches. start and act already return observations: call observe when freshness or a text query is needed, not automatically after every call. Screen Recording is required for images; failures are typed. The result is audit data, not an action capability.",
       "annotations": [
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -10965,7 +11053,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.start",
-      "description": "Create the single global Computer Use scope for one exact target and return its initial bounded observation. The scope immediately publishes a persistent exact-window frame and virtual cursor. Foreground preparation is explicit and asynchronous.",
+      "description": "Create the single global scope from an inventory targetRef; returns scopeRef, an initial exact-window screenshot and bounded AX facts. Publishes an exact-window frame/virtual cursor without activating or raising the app; prepareForeground is compatibility-only. Screen Recording is required for images, Accessibility for input. Use this observation to choose the first action; no extra observe is required unless facts need refreshing.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -10978,7 +11066,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.act",
-      "description": "Run one action or bounded sequential batch in an existing Computer Use scope and return the latest bounded post-action observation when available. Target-bound Accessibility actions run in the background; coordinate or keyboard fallback may activate the exact target immediately before dispatch and must re-prove the foreground window. The call never moves the system cursor.",
+      "description": "Supply scopeRef and exactly one of action or actions (1–16 sequential steps; stops on first non-completed step, not atomic). Choose actions from the latest start/act/observe screenshot and AX facts; act returns the latest post-action screenshot when available. Coordinates are global screen points, not screenshot pixels: use the action schema's inventory-bounds conversion. AX actions can run in the background; keyboard/coordinate fallback may activate and re-prove the exact window. Never moves the system cursor. execution/step dispatched facts prove OS dispatch only, not app consumption or task completion; ok is not business success. Inspect the returned screenshot/result; refresh with observe only when needed. If an effect was dispatched before failure, inspect/reconcile before retrying; do not blindly replay.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -10986,11 +11074,11 @@ func mcpToolDefinitions() -> [[String: Any]] {
       ],
       "inputSchema": objectSchema([
         "scopeRef": stringSchema("Opaque 256-bit scope capability returned by computer.start."),
-        "action": ["type": "object", "description": "One typed Computer Use action. Use stable query selectors or coordinates; elementIndex is not supported.", "additionalProperties": true],
+        "action": mcpActionSchema(),
         "actions": [
           "type": "array",
-          "description": "A non-empty sequential batch of typed Computer Use actions.",
-          "items": ["type": "object", "additionalProperties": true],
+          "description": "Exactly one of action/actions; 1–16 sequential typed steps, stopping on the first non-completed step. Not atomic.",
+          "items": mcpActionSchema(),
           "minItems": 1,
           "maxItems": maxMcpBatchActions,
         ],

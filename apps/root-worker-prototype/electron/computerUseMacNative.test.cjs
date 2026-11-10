@@ -9,6 +9,29 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const nativeSourcePath = path.join(__dirname, "computerUseMacNative.swift");
+// Validate examples against the small provider-supported schema subset actually
+// emitted here; no actions or native input are executed.
+function matchesActionSchema(schema, value) {
+  if (schema.anyOf && !schema.anyOf.some((branch) => matchesActionSchema(branch, value))) return false;
+  if (schema.enum && !schema.enum.includes(value)) return false;
+  if (schema.type === "object") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    if ((schema.required || []).some((key) => !(key in value))) return false;
+    const properties = schema.properties || {};
+    if (schema.additionalProperties === false && Object.keys(value).some((key) => !(key in properties))) return false;
+    return Object.entries(value).every(([key, item]) => !properties[key] || matchesActionSchema(properties[key], item));
+  }
+  if (schema.type === "array") {
+    return Array.isArray(value) && value.length >= (schema.minItems || 0) &&
+      value.length <= (schema.maxItems ?? Infinity) &&
+      value.every((item) => matchesActionSchema(schema.items, item));
+  }
+  if (schema.type === "integer") return Number.isInteger(value);
+  if (schema.type === "number") return typeof value === "number" && Number.isFinite(value);
+  if (schema.type === "string") return typeof value === "string";
+  if (schema.type === "boolean") return typeof value === "boolean";
+  return true;
+}
 const repoRoot = path.resolve(__dirname, "../../..");
 const developmentHelperPath = path.join(
   repoRoot,
@@ -2331,6 +2354,62 @@ struct Probe {
     let emptyScopeResult = mcpPreserveCurrentObservationFacts(
       original: ["tool": "computer.observe", "scopeRef": ""], bounded: [:]
     )
+    let publicDefinitions = mcpToolDefinitions()
+    let publicWire = try handleMcpMessageV2(
+      ["method": "tools/list"], state: McpComputerUseRuntimeState()
+    )
+    var schemaExamples: [[String: Any]] = [
+      ["type": "move", "x": 300, "y": 350],
+      ["type": "click", "x": 300, "y": 350],
+      ["type": "doubleClick", "x": 300, "y": 350],
+      ["type": "rightClick", "x": 300, "y": 350],
+      ["type": "scroll", "x": 300, "y": 350],
+      ["type": "drag", "from": ["x": 300, "y": 350], "to": ["x": 320, "y": 360]],
+      ["type": "findText", "text": "Continue", "maxMatches": 2],
+      ["type": "clickText", "text": "Continue"],
+      ["type": "pressText", "text": "Continue"],
+      ["type": "setText", "query": "Name", "text": ""],
+      ["type": "selectText", "query": "Name", "text": "word", "selectionType": "text", "prefix": "a", "suffix": "b"],
+      ["type": "confirmText", "query": "Name"],
+      ["type": "type", "text": "hello"],
+      ["type": "typeText", "text": "hello"],
+      ["type": "paste", "text": "hello"],
+      ["type": "key", "key": "n", "modifiers": ["command"]],
+      ["type": "pressKey", "key": "return"],
+      ["type": "hotkey", "key": "N", "modifiers": ["CMD", "alt", "ctrl", "shift"]],
+      ["type": "wait", "ms": 0],
+      ["type": "pressText", "componentRef": "Name"],
+      ["type": "key", "key": "tab", "componentRef": "Name"],
+    ]
+    for (type, selectors) in [
+      ("setText", ["target", "textQuery", "componentRef"]),
+      ("selectText", ["target", "componentRef"]),
+      ("confirmText", ["target", "text", "componentRef"]),
+      ("pressText", ["query", "target"]),
+    ] {
+      for selector in selectors {
+        var example: [String: Any] = ["type": type, selector: "Name"]
+        if type == "setText" || type == "selectText" { example["text"] = "word" }
+        if type == "selectText" { example["selectionType"] = "cursor_after" }
+        schemaExamples.append(example)
+      }
+    }
+    for example in schemaExamples {
+      _ = try mcpActions(["action": example], allowComponentRefSelector: true)
+    }
+    func acceptsActionEnvelope(_ args: [String: Any]) -> Bool {
+      (try? mcpActions(args, allowComponentRefSelector: true)) != nil
+    }
+    let actionEnvelopeChecks = [
+      "neither": acceptsActionEnvelope([:]),
+      "both": acceptsActionEnvelope(["action": ["type": "wait"], "actions": [["type": "wait"]]]),
+      "empty": acceptsActionEnvelope(["actions": []]),
+      "sixteen": acceptsActionEnvelope(["actions": Array(repeating: ["type": "wait"], count: 16)]),
+      "seventeen": acceptsActionEnvelope(["actions": Array(repeating: ["type": "wait"], count: 17)]),
+      "elementIndex": acceptsActionEnvelope(["action": ["type": "wait", "elementIndex": 1]]),
+      "compoundKeyHasMapping": keyCode("CMD+N") != nil,
+      "singleKeyHasMapping": keyCode("n") != nil,
+    ]
     let compactInventory = mcpCompactResult([
       "ok": true,
       "tool": "computer.inventory",
@@ -3836,6 +3915,10 @@ struct Probe {
       "serializedBoundRows": serializedBoundRows,
       "numericFactRows": numericFactRows,
       "emptyScopeResult": emptyScopeResult,
+      "publicDefinitions": publicDefinitions,
+      "publicWire": publicWire as Any,
+      "schemaExamples": schemaExamples,
+      "actionEnvelopeChecks": actionEnvelopeChecks,
       "uniquePressableMatch": uniquePressableMatch,
       "ambiguousPressableMatch": ambiguousPressableMatch,
       "normalizedText": normalizedText as Any,
@@ -4548,10 +4631,10 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
   assert.match(observeTool.description, /exactly one targetRef or scopeRef/);
   assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
   assert.deepEqual(startTool.inputSchema.required, ["targetRef"]);
-  assert.match(startTool.description, /initial bounded observation/);
+  assert.match(startTool.description, /initial exact-window screenshot/);
   assert.equal(startTool.inputSchema.properties.prepareForeground.type, "boolean");
   assert.deepEqual(actTool.inputSchema.required, ["scopeRef"]);
-  assert.match(actTool.description, /post-action observation/);
+  assert.match(actTool.description, /post-action screenshot/);
   assert.equal(actTool.inputSchema.properties.targetRef, undefined);
   assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
   assert.equal(inventoryTool.annotations.readOnlyHint, true);
@@ -4879,6 +4962,52 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   const result = spawnSync(binaryPath, [], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   const output = JSON.parse(result.stdout);
+
+  assert.deepEqual(output.publicWire.tools, output.publicDefinitions);
+  const definitions = new Map(output.publicDefinitions.map((tool) => [tool.name, tool]));
+  assert.equal(definitions.size, 5);
+  const act = definitions.get("computer.act");
+  const schema = act.inputSchema.properties.action;
+  assert.deepEqual(schema, act.inputSchema.properties.actions.items);
+  assert.deepEqual(act.inputSchema.required, ["scopeRef"]);
+  assert.equal(act.inputSchema.properties.actions.maxItems, 16);
+  assert.match(act.description, /exactly one of action or actions/);
+  assert.match(act.description, /OS dispatch only, not app consumption/);
+  assert.match(schema.description, /inventory window's bounds/);
+  assert.match(schema.description, /screen \(300,350\)/);
+  assert.equal(100 + 400 * 800 / 1600, 300);
+  assert.equal(200 + 300 * 600 / 1200, 350);
+  const expectedTypes = [
+    "move", "click", "doubleClick", "rightClick", "scroll", "drag", "findText",
+    "clickText", "pressText", "setText", "selectText", "confirmText",
+    "type", "typeText", "paste", "key", "pressKey", "hotkey", "wait",
+  ].sort();
+  assert.deepEqual([...new Set(schema.anyOf.flatMap((branch) => branch.properties.type.enum))].sort(), expectedTypes);
+  assert.equal(output.schemaExamples.length, 31);
+  for (const example of output.schemaExamples) {
+    assert.ok(matchesActionSchema(schema, example), JSON.stringify(example));
+  }
+  for (const invalid of [
+    { type: "click", x: 1 }, { type: "key" }, { type: "setText", text: "x" },
+    { type: "wait", elementIndex: 1 }, { type: "unknown" },
+  ]) assert.equal(matchesActionSchema(schema, invalid), false, JSON.stringify(invalid));
+  assert.deepEqual(output.actionEnvelopeChecks, {
+    neither: false, both: false, empty: false, sixteen: true, seventeen: false,
+    elementIndex: false, compoundKeyHasMapping: false, singleKeyHasMapping: true,
+  });
+  const supportedKeywords = new Set([
+    "type", "description", "properties", "required", "additionalProperties",
+    "anyOf", "enum", "items", "minimum", "maximum", "minItems", "maxItems",
+  ]);
+  function checkKeywords(node) {
+    for (const key of Object.keys(node)) assert.ok(supportedKeywords.has(key), key);
+    for (const child of Object.values(node.properties || {})) checkKeywords(child);
+    for (const child of node.anyOf || []) checkKeywords(child);
+    if (node.items) checkKeywords(node.items);
+  }
+  for (const tool of output.publicDefinitions) checkKeywords(tool.inputSchema);
+  assert.match(definitions.get("computer.start").description, /without activating or raising/);
+  assert.match(definitions.get("computer.observe").description, /not automatically/);
 
   assert.equal(output.visualRows.length, 30);
   for (const row of output.visualRows) {
