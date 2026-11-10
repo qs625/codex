@@ -8840,6 +8840,7 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
           "status": $0["status"] ?? "unknown",
           "action": ($0["action"] as? [String: Any])?["type"] ?? "unknown",
           "execution": mcpCompactStepExecution($0),
+          "result": mcpCompactActionResult($0),
         ]
       }
     }
@@ -8902,6 +8903,43 @@ func mcpPreserveCurrentObservationFacts(
     return raw.doubleValue
   }
   var required: [String: Any] = [:]
+  // A sequential scope batch stops at its first failure. Preserve that step's
+  // input-dispatch facts independently of activation's possible focus effects.
+  if let steps = original["steps"] as? [[String: Any]],
+    let step = steps.first(where: { $0["status"] as? String != "completed" }),
+    let result = step["result"] as? [String: Any],
+    result["dispatchAttempted"] != nil || result["dispatched"] != nil ||
+      result["reconciliationRequired"] != nil || result["dispatchState"] != nil ||
+      result["activation"] != nil {
+    var diagnostic: [String: Any] = [:]
+    mcpAssign(&diagnostic, "index", factNumber(step["index"]))
+    if let action = step["action"] as? String, action.utf8.count <= 32,
+      action.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) }) {
+      diagnostic["action"] = action
+    }
+    diagnostic["detailsOmitted"] = true
+    for key in ["dispatchAttempted", "dispatched", "reconciliationRequired"] {
+      mcpAssign(&diagnostic, key, result[key] as? Bool)
+    }
+    mcpAssign(&diagnostic, "dispatchState", machineCode(result["dispatchState"]))
+    if let activation = result["activation"] as? [String: Any] {
+      var proof: [String: Any] = [:]
+      mcpAssign(&proof, "code", machineCode(activation["code"]))
+      for key in ["verified", "retrySafe", "reconciliationRequired"] {
+        mcpAssign(&proof, key, activation[key] as? Bool)
+      }
+      for key in ["recipient", "visibility"] {
+        if let value = activation[key] as? [String: Any] {
+          var summary: [String: Any] = [:]
+          mcpAssign(&summary, "verified", value["verified"] as? Bool)
+          mcpAssign(&summary, "code", machineCode(value["code"]))
+          mcpAssign(&proof, key, summary)
+        }
+      }
+      diagnostic["activation"] = proof
+    }
+    required["failedStep"] = diagnostic
+  }
   if let scopeRef = original["scopeRef"] as? String, !scopeRef.isEmpty,
     scopeRef.utf8.count <= 128,
     scopeRef.utf8.allSatisfy({
@@ -9004,6 +9042,7 @@ func mcpPreserveCurrentObservationFacts(
     "execution": required["execution"] ?? NSNull(),
     "sequence": required["sequence"] ?? NSNull(),
     "observation": required["observation"] ?? NSNull(),
+    "failedStep": required["failedStep"] ?? NSNull(),
   ])
 }
 
@@ -9175,6 +9214,18 @@ func mcpCompactForegroundLeaseActivation(
   ] {
     mcpAssign(&compact, key, value[key])
   }
+  if value["message"] != nil { compact["detailsOmitted"] = true }
+  for key in ["recipient", "visibility"] {
+    if let proof = value[key] as? [String: Any] {
+      var summary: [String: Any] = [:]
+      for field in ["verified", "code", "reason", "foregroundResolution",
+        "targetWindowId", "systemFocusedWindowId", "topmostCoveringPid",
+        "topmostCoveringWindowId"] {
+        mcpAssign(&summary, field, proof[field])
+      }
+      compact[key] = summary
+    }
+  }
   if let foreground = value["foreground"] as? [String: Any] {
     var compactForeground: [String: Any] = [:]
     for key in [
@@ -9218,6 +9269,7 @@ func mcpCompactActionResult(_ result: [String: Any]) -> [String: Any] {
   mcpAssign(&compact, "range", evidence?["range"])
   mcpAssign(&compact, "waitMs", evidence?["waitMs"])
   mcpAssign(&compact, "dispatched", evidence?["dispatched"])
+  mcpAssign(&compact, "dispatchAttempted", evidence?["dispatchAttempted"])
   mcpAssign(&compact, "retrySafe", evidence?["retrySafe"])
   mcpAssign(
     &compact,
@@ -9336,8 +9388,11 @@ func mcpCompactStepExecution(_ step: [String: Any]) -> [String: Any] {
   let evidence = step["evidence"] as? [String: Any]
   var execution: [String: Any] = [
     // Completion/ok is not proof of dispatch, and failure does not undo dispatch.
-    "dispatch": evidence?["dispatchMode"] ?? "unknown",
+    "dispatch": evidence?["dispatchMode"] ??
+      (evidence?["dispatchAttempted"] as? Bool == false &&
+        evidence?["dispatched"] as? Bool == false ? "none" : "unknown"),
   ]
+  mcpAssign(&execution, "dispatchAttempted", evidence?["dispatchAttempted"] as? Bool)
   mcpAssign(&execution, "executed", evidence?["dispatched"] as? Bool)
   mcpAssign(&execution, "dispatchState", evidence?["dispatchState"])
   mcpAssign(&execution, "reconciliationRequired", evidence?["reconciliationRequired"])
