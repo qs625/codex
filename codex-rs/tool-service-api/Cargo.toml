@@ -24,5 +24,6 @@ serde_json = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 tokio-util = { workspace = true }
+tokio = { workspace = true }
 
 [dev-dependencies]

@@ -410,10 +410,10 @@ pub(super) async fn ensure_listener_task_running(
 
                     // Track the event before emitting typed translations so
                     // thread-local state stays synchronized with the conversation.
-                    {
+                    let interrupted_items = {
                         let mut thread_state = thread_state.lock().await;
-                        thread_state.track_current_turn_event(&event.id, &event.msg);
-                    }
+                        thread_state.track_current_turn_event_with_interrupted_items(&event.id, &event.msg)
+                    };
                     let subscribed_connection_ids = thread_state_manager
                         .subscribed_connection_ids(conversation_id)
                         .await;
@@ -423,6 +423,9 @@ pub(super) async fn ensure_listener_task_running(
                         conversation_id,
                     );
 
+                    crate::bespoke_event_handling::emit_interrupted_tool_items(
+                        conversation_id, interrupted_items, &thread_outgoing,
+                    ).await;
                     apply_bespoke_event_handling(
                         event.clone(),
                         conversation_id,

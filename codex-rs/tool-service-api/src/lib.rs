@@ -1,5 +1,6 @@
 mod extension_data;
 mod extension_tools;
+pub mod tool_display_observation;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -103,6 +104,7 @@ pub struct ExtensionToolBuildParams<'a> {
 }
 
 /// Borrowed inputs required to build one turn's tool set.
+#[derive(Clone, Copy)]
 pub struct ToolServiceParams<'a> {
     pub mcp_tools: Option<&'a [ToolInfo]>,
     pub deferred_mcp_tools: Option<&'a [ToolInfo]>,
@@ -162,6 +164,7 @@ pub enum ToolCallOutcome {
     FinishTurn,
 }
 
+#[derive(Clone)]
 pub struct ToolSpecRequest<'a> {
     pub config: &'a ToolsConfig,
     pub current_agent_path: Option<protocol::AgentPath>,

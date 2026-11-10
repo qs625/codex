@@ -994,6 +994,45 @@ use super::*;
     }
 
     #[tokio::test]
+    async fn listener_abort_projection_emits_item_before_turn_completion() -> Result<()> {
+        let conversation_id = ThreadId::new();
+        let thread_state = new_thread_state();
+        let turn_id = "abort-tools";
+        let event = protocol::protocol::BuiltinToolCallDisplayEvent {
+            thread_id: conversation_id, turn_id: turn_id.into(), id: "goal-call".into(),
+            tool: "create_goal".into(), arguments: serde_json::json!({}), output: None,
+            status: protocol::protocol::BuiltinToolCallStatus::InProgress, lifecycle_at_ms: 1,
+        };
+        let abort = turn_aborted_event(turn_id);
+        let projected = {
+            let mut state = thread_state.lock().await;
+            state.track_current_turn_event(turn_id, &EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+                turn_id: turn_id.into(), started_at: Some(1), model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            }));
+            state.track_current_turn_event(turn_id, &EventMsg::BuiltinToolCallStarted(event));
+            state.track_current_turn_event_with_interrupted_items(turn_id, &EventMsg::TurnAborted(abort.clone()))
+        };
+        let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
+        let outgoing = ThreadScopedOutgoingMessageSender::new(
+            Arc::new(OutgoingMessageSender::new(tx, codex_analytics::AnalyticsEventsClient::disabled())),
+            vec![ConnectionId(1)], conversation_id,
+        );
+        emit_interrupted_tool_items(conversation_id, projected, &outgoing).await;
+        handle_turn_interrupted(conversation_id, turn_id.into(), abort, &outgoing, &thread_state).await;
+        assert!(matches!(recv_broadcast_message(&mut rx).await?,
+            OutgoingMessage::AppServerNotification(ServerNotification::ItemCompleted(n))
+                if n.turn_id == turn_id && matches!(n.item, ThreadItem::BuiltinToolCall {
+                    status: app_server_protocol::DynamicToolCallStatus::Failed, ..
+                })));
+        assert!(matches!(recv_broadcast_message(&mut rx).await?,
+            OutgoingMessage::AppServerNotification(ServerNotification::TurnCompleted(n))
+                if n.turn.id == turn_id && n.turn.status == TurnStatus::Interrupted));
+        assert!(rx.try_recv().is_err());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_handle_turn_complete_emits_failed_with_error() -> Result<()> {
         let conversation_id = ThreadId::new();
         let event_turn_id = "complete_err1".to_string();

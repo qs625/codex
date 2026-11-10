@@ -1,4 +1,5 @@
 use crate::error_code::internal_error;
+
 use crate::error_code::invalid_request;
 use crate::outgoing_message::ClientRequestResult;
 use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
@@ -123,6 +124,19 @@ use thread_service_api::ThreadRuntimeStatus;
 use tokio::sync::Mutex;
 use tokio::sync::oneshot;
 use tracing::error;
+
+pub(crate) async fn emit_interrupted_tool_items(
+    thread_id: ThreadId,
+    items: Vec<(String, ThreadItem)>,
+    outgoing: &ThreadScopedOutgoingMessageSender,
+) {
+    for (turn_id, item) in items {
+        outgoing.send_server_notification(ServerNotification::ItemCompleted(ItemCompletedNotification {
+            thread_id: thread_id.to_string(), turn_id, item,
+            completed_at_ms: chrono::Utc::now().timestamp_millis(),
+        })).await;
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_bespoke_event_handling(

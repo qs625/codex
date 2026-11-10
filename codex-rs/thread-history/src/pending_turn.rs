@@ -15,6 +15,16 @@ pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, item: ThreadItem) {
         if matches!(
             (&*existing_item, &item),
             (
+                ThreadItem::BuiltinToolCall { status, .. },
+                ThreadItem::BuiltinToolCall { status: next_status, .. },
+            ) if *status != app_server_protocol::DynamicToolCallStatus::InProgress
+                && *next_status == app_server_protocol::DynamicToolCallStatus::InProgress
+        ) {
+            return;
+        }
+        if matches!(
+            (&*existing_item, &item),
+            (
                 ThreadItem::ImageGeneration { status, .. },
                 ThreadItem::ImageGeneration {
                     status: next_status,
