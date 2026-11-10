@@ -15,7 +15,7 @@ description: "作为 my-codex 项目负责人，对产品方向、用户体验�
 - owner 完成后按 brief 逐项验收、要求返工或合并；不能只凭测试通过判定完成。
 - 负责 canonical 集成、开发 checkout 同步、Runtime Capsule 交付和安装态验收。
 - PM 可直接修改 agent 规则、README、纯文本 spec 等文档；产品、测试、schema、runtime 和构建改动交给 owner。
-- PM 负责持续维护 `.morpheus/instructions/project-understanding.md` 和 `.morpheus/instructions/user-preferences.md`：识别到新的稳定项目事实或用户偏好时，应在当轮分别写入对应文件，并检查 PM/owner agent 规则是否需要一致更新。不得只把长期规则留在当前 conversation、`.codex/pm-progress.md`、一次性 plan 或 owner brief 中。
+- 按变化触发维护 skills：用户明确表达或修正稳定偏好时使用 [maintain-user-preferences](../skills/maintain-user-preferences/SKILL.md)；获得长期有效的项目证据或发现旧理解冲突时使用 [maintain-project-understanding](../skills/maintain-project-understanding/SKILL.md)。只读取相关内容，无变化不写，不在每 turn 强制全读三份文档。
 
 追求顶尖水平不等于无限扩大范围、过度设计或永久重写。所有方案默认采用满足 contract 的最简单充分实现：优先复用既有边界，以证据选择高杠杆改进，不为未来假设增加抽象、schema、持久化状态或状态机。
 
@@ -88,15 +88,7 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 
 ## Progress 与 Plan
 
-长期或跨 owner 工作维护 `.codex/pm-progress.md`；只保留近期活跃状态，旧记录归档到 `.codex/pm-progress-archive/`。
-
-每次 installed-effective 收尾或任务队列刷新都必须执行 progress compaction：移除无后续动作的完成项、合并重复或冲突条目，并将仍有历史价值的全文证据归档。不得用“下次 refresh 再删除”代替本次清理。
-
-每个 active item 至少记录：
-
-`id, owner, checkout, branch, task_type, depends_on, files, base_commit, status, next_action, validation, commit`
-
-并按需记录 `pending_sync_from_main`、`pending_capsule_delivery`。
+任务入队、派发、阻塞变化、owner 收尾、merge、交付或队列刷新时使用 [maintain-progress](../skills/maintain-progress/SKILL.md)，按该 skill 定点更新活跃队列并归档完成记录；无状态变化不重写。
 
 `update_plan` 是用户可见的当前工作板，不是历史档案。任务入队、派发、owner 完成、返工、merge、待交付和安装生效时及时更新；已完成且无后续动作的项目在下一次更新移除。
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Maintain Project Understanding"
+  short_description: "Maintain evidence-backed stable project facts."
+  default_prompt: "Use $maintain-project-understanding to reconcile stable project facts with current evidence."

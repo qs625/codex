@@ -1,0 +1,4 @@
+interface:
+  display_name: "Maintain User Preferences"
+  short_description: "Maintain explicit stable user preferences."
+  default_prompt: "Use $maintain-user-preferences to reconcile stable preferences from explicit user statements."
