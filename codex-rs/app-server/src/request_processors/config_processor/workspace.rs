@@ -1,0 +1,512 @@
+use super::*;
+use app_server_protocol::{
+    ConfigLayerSource, ConfigWorkspaceCompactPreview, ConfigWorkspaceCompactSource,
+    ConfigWorkspaceContext, ConfigWorkspaceProvider, ConfigWorkspaceReadParams,
+    ConfigWorkspaceReadResponse, ConfigWorkspaceScope, ConfigWorkspaceTarget,
+};
+use codex_config_toml::config_toml::ConfigToml;
+use codex_utils_absolute_path::AbsolutePathBuf;
+use config_service::{CompactPromptSource, ConfigLayerEntry, ConfigLayerStackOrdering};
+use protocol::ThreadId;
+use thread_service::config::Config;
+
+const FORM_FIELDS: &[&str] = &[
+    "model", "model_provider", "model_reasoning_effort", "model_verbosity",
+    "approval_policy", "sandbox_mode", "web_search", "personality",
+    "model_auto_compact_ratio", "model_auto_compact_token_limit",
+];
+
+fn safe_workspace_error(error: JSONRPCErrorError) -> JSONRPCErrorError {
+    let code = error.data.as_ref()
+        .and_then(|data| data.get("config_write_error_code"))
+        .and_then(|value| serde_json::from_value::<ConfigWriteErrorCode>(value.clone()).ok());
+    match code {
+        Some(code) => {
+            let message = match code {
+                ConfigWriteErrorCode::ConfigVersionConflict => "Configuration or its thread context changed. Keep the draft, then reload and discard it before retrying.",
+                ConfigWriteErrorCode::ConfigLayerReadonly => "This configuration source cannot be safely edited. Check source access and context, then reload.",
+                _ => "Configuration validation failed. Check the form and provider references, or open the source file.",
+            };
+            config_write_error(code, message)
+        }
+        None => internal_error("Configuration preview or write failed. Check the source file and retry."),
+    }
+}
+
+pub(super) async fn thread_context(
+    runtime: &ThreadService,
+    id: String,
+) -> Result<ConfigWorkspaceContext, JSONRPCErrorError> {
+    let mut context = ConfigWorkspaceContext {
+        thread_id: Some(id.clone()),
+        cwd: None,
+        cwd_identity: None,
+        filesystem: None,
+        unavailable_reason: Some("Thread configuration filesystem could not be verified.".into()),
+    };
+    let thread_id = ThreadId::from_string(&id).map_err(|_| invalid_request("Invalid thread ID."))?;
+    let Ok(thread) = runtime.get_thread(thread_id).await else {
+        // Do not guess an unloaded/legacy thread's filesystem from the local
+        // app-server cwd or from its most recent command.
+        return Ok(context);
+    };
+    let snapshot = thread.config_snapshot().await;
+    context.cwd = Some(snapshot.cwd.clone());
+    let environments = thread.environment_selections().await;
+    let [selection] = environments.as_slice() else {
+        return Ok(context);
+    };
+    if selection.cwd != snapshot.cwd {
+        return Ok(context);
+    }
+    let Some(environment) = runtime.environment_provider().get_environment(&selection.environment_id) else {
+        return Ok(context);
+    };
+    if environment.is_remote() {
+        return Ok(context);
+    }
+    let Ok(canonical) = tokio::fs::canonicalize(snapshot.cwd.as_path()).await else {
+        context.unavailable_reason = Some("Thread cwd is unavailable on its filesystem.".into());
+        return Ok(context);
+    };
+    if canonical != snapshot.cwd.as_path() {
+        context.unavailable_reason = Some("Thread cwd resolves through a different filesystem path.".into());
+        return Ok(context);
+    }
+    context.filesystem = Some(selection.environment_id.clone());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = tokio::fs::metadata(snapshot.cwd.as_path()).await
+            .map_err(|error| invalid_request(format!("Thread cwd identity unavailable: {error}")))?;
+        context.cwd_identity = Some(format!("{}:{}", metadata.dev(), metadata.ino()));
+    }
+    context.unavailable_reason = None;
+    Ok(context)
+}
+
+fn form_values(value: &toml::Value) -> BTreeMap<String, serde_json::Value> {
+    FORM_FIELDS.iter().filter_map(|key| {
+        let value = value.get(*key)?;
+        if !matches!(value, toml::Value::String(_) | toml::Value::Integer(_) | toml::Value::Float(_) | toml::Value::Boolean(_)) {
+            return None;
+        }
+        Some(((*key).into(), serde_json::to_value(value).ok()?))
+    }).collect()
+}
+
+fn layer_path(layer: &ConfigLayerEntry) -> Option<AbsolutePathBuf> {
+    match &layer.name {
+        ConfigLayerSource::User { file, .. } => Some(file.clone()),
+        ConfigLayerSource::Project { dot_codex_folder } => Some(dot_codex_folder.join("config.toml")),
+        _ => None,
+    }
+}
+
+fn project_provider(
+    id: &str,
+    value: &toml::Value,
+    layer: &ConfigLayerEntry,
+    owned: bool,
+) -> ConfigWorkspaceProvider {
+    let simple = ConfigManager::workspace_provider_is_basic(value);
+    let text = |key| simple.then(|| value.get(key).and_then(toml::Value::as_str).map(str::to_owned)).flatten();
+    ConfigWorkspaceProvider {
+        id: id.into(), name: text("name"), base_url: text("base_url"),
+        wire_api: text("wire_api"), env_key: text("env_key"),
+        origin: Some(app_server_protocol::ConfigLayerMetadata {
+            name: layer.name.clone(), version: layer.version.clone(),
+        }),
+        readonly_reason: if !simple { Some("Advanced or sensitive fields; edit the source file.".into()) }
+            else if !owned { Some("Provider belongs to another configuration source.".into()) }
+            else { layer.disabled_reason.clone() },
+    }
+}
+
+async fn target_readonly_reason(path: &AbsolutePathBuf) -> Option<String> {
+    for component in path.as_path().ancestors() {
+        match tokio::fs::symlink_metadata(component).await {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Some("Configuration source resolves through a symlink; open the source file.".into());
+            }
+            Ok(metadata) if metadata.permissions().readonly() => {
+                return Some("Configuration source is read-only.".into());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Some("Configuration source access could not be verified.".into()),
+        }
+    }
+    None
+}
+
+impl ConfigRequestProcessor {
+    pub(crate) async fn workspace_write(
+        &self,
+        params: app_server_protocol::ConfigWorkspaceWriteParams,
+    ) -> Result<ConfigWriteResponse, JSONRPCErrorError> {
+        // Saving defaults does not refresh or mutate an existing thread.
+        self.config_manager.workspace_write(params, self.reload_runtime.clone()).await
+            .map_err(map_error).map_err(safe_workspace_error)
+    }
+
+    pub(crate) async fn workspace_read(
+        &self,
+        params: ConfigWorkspaceReadParams,
+    ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
+        self.workspace_read_prepared(params, || {}).await.map_err(safe_workspace_error)
+    }
+
+    pub(super) async fn workspace_read_prepared(
+        &self,
+        params: ConfigWorkspaceReadParams,
+        before_capture: impl FnOnce(),
+    ) -> Result<ConfigWorkspaceReadResponse, JSONRPCErrorError> {
+        let context = match params.thread_id {
+            Some(id) => self.reload_runtime.config_workspace_context(id).await?,
+            None => ConfigWorkspaceContext {
+                thread_id: None, cwd: None, cwd_identity: None, filesystem: None,
+                unavailable_reason: Some("No thread selected.".into()),
+            },
+        };
+        let verified_cwd = context.unavailable_reason.is_none().then(|| context.cwd.clone()).flatten();
+        let scope_available = params.scope == ConfigWorkspaceScope::User || verified_cwd.is_some();
+        let mut layers = self.config_manager.load_config_layers(verified_cwd.clone()).await
+            .map_err(|error| internal_error(format!("Failed to read config context: {error}")))?;
+        before_capture();
+        let mut protected_snapshot = None;
+        let mut protection_unavailable = false;
+        if params.scope == ConfigWorkspaceScope::Thread && scope_available {
+            let candidate = layers.get_layers(ConfigLayerStackOrdering::HighestPrecedenceFirst, true)
+                .into_iter().find(|layer| matches!(layer.name, ConfigLayerSource::Project { .. }))
+                .and_then(|layer| layer_path(layer).map(|path| (path, layer.name.clone())));
+            if let Some((path, source)) = candidate {
+                let captured_path = path.clone();
+                let captured = tokio::task::spawn_blocking(move || {
+                    config_service::RestrictedConfigTarget::open(captured_path.as_path())
+                }).await.map_err(|error| internal_error(error.to_string()))?;
+                match captured {
+                    Err(_) => protection_unavailable = true,
+                    Ok(capability) => {
+                        // Reload all projections after capture, then prove the
+                        // captured source stayed unchanged through that load.
+                        layers = self.config_manager.load_config_layers(verified_cwd.clone()).await
+                            .map_err(|error| internal_error(error.to_string()))?;
+                        let selected = layers.get_layers(ConfigLayerStackOrdering::HighestPrecedenceFirst, true)
+                            .into_iter().find(|layer| matches!(layer.name, ConfigLayerSource::Project { .. }));
+                        if selected.is_none_or(|layer| layer.name != source || layer_path(layer).as_ref() != Some(&path)) {
+                            return Err(config_write_error(ConfigWriteErrorCode::ConfigVersionConflict, "Thread configuration target changed while reading."));
+                        }
+                        let snapshot = tokio::task::spawn_blocking(move || {
+                            capability.revalidate()?;
+                            let raw: toml::Value = if capability.contents().is_empty() {
+                                toml::Value::Table(Default::default())
+                            } else {
+                                toml::from_str(capability.contents()).map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
+                            };
+                            Ok::<_, std::io::Error>((
+                                ConfigLayerEntry::new(source, raw).version,
+                                capability.exists(), capability.identity()?,
+                            ))
+                        }).await.map_err(|error| internal_error(error.to_string()))?
+                            .map_err(|_| config_write_error(ConfigWriteErrorCode::ConfigVersionConflict, "Thread configuration changed while reading."))?;
+                        protected_snapshot = Some(snapshot);
+                    }
+                }
+            }
+        }
+        let base_user = if params.scope == ConfigWorkspaceScope::User {
+            let captured = self.config_manager.workspace_base_user_layer().await.map_err(map_error)?;
+            layers = self.config_manager.load_config_layers(verified_cwd.clone()).await
+                .map_err(|error| internal_error(error.to_string()))?;
+            let check = self.config_manager.workspace_base_user_layer().await.map_err(map_error)?;
+            if captured.0.version != check.0.version || captured.1 != check.1 {
+                return Err(config_write_error(ConfigWriteErrorCode::ConfigVersionConflict, "User configuration changed while reading."));
+            }
+            Some(captured)
+        } else { None };
+        let selected_layer = match params.scope {
+            ConfigWorkspaceScope::User => base_user.as_ref().map(|(layer, _)| layer),
+            ConfigWorkspaceScope::Thread => layers
+                .get_layers(ConfigLayerStackOrdering::HighestPrecedenceFirst, true)
+                .into_iter().find(|layer| matches!(layer.name, ConfigLayerSource::Project { .. })),
+        }.filter(|_| scope_available);
+        let mut target = if let Some(layer) = selected_layer {
+            let path = layer_path(layer).expect("selected file layer");
+            let exists = base_user.as_ref().map(|(_, exists)| *exists)
+                .or_else(|| protected_snapshot.as_ref().map(|(_, exists, _)| *exists))
+                .unwrap_or(false);
+            let readonly_reason = match &layer.disabled_reason {
+                    Some(reason) => Some(reason.clone()),
+                    None if params.scope == ConfigWorkspaceScope::User => {
+                        tokio::fs::metadata(path.as_path()).await.ok()
+                            .filter(|metadata| metadata.permissions().readonly())
+                            .map(|_| "Configuration source is read-only.".into())
+                    }
+                    None => target_readonly_reason(&path).await,
+                };
+            Some(ConfigWorkspaceTarget {
+                path, version: layer.version.clone(), exists, identity: None, readonly_reason,
+            })
+        } else {
+            None
+        };
+        if let Some(target) = target.as_mut() {
+            if let Some((version, exists, identity)) = protected_snapshot {
+                target.version = version;
+                target.exists = exists;
+                target.identity = Some(identity);
+            } else if protection_unavailable {
+                target.readonly_reason = Some("Protected filesystem access is unavailable for this source.".into());
+            }
+        }
+        let effective = layers.effective_config();
+        let values = selected_layer.map(|layer| form_values(&layer.config)).unwrap_or_default();
+        let effective_values = form_values(&effective);
+        let mut inherited = toml::Value::Table(Default::default());
+        for layer in layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, false) {
+            if selected_layer.is_some_and(|selected| selected.name == layer.name) {
+                let mut without_fields = layer.config.clone();
+                if let Some(table) = without_fields.as_table_mut() {
+                    for field in FORM_FIELDS { table.remove(*field); }
+                }
+                config_service::merge_toml_values(&mut inherited, &without_fields);
+            } else {
+                config_service::merge_toml_values(&mut inherited, &layer.config);
+            }
+        }
+        let inherited_values = form_values(&inherited);
+        let mut providers = BTreeMap::new();
+        let builtins = model_service_api::built_in_model_providers(None);
+        for (id, provider) in &builtins {
+            providers.insert(id.clone(), ConfigWorkspaceProvider {
+                id: id.clone(), name: Some(provider.name.clone()), base_url: None, wire_api: None, env_key: None,
+                origin: None, readonly_reason: Some("Built-in provider".into()),
+            });
+        }
+        for layer in layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, false) {
+            let Some(entries) = layer.config.get("model_providers").and_then(toml::Value::as_table) else {
+                continue;
+            };
+            for (id, provider) in entries {
+                let owned = matches!(layer.name, ConfigLayerSource::User { .. })
+                    && selected_layer.is_some_and(|selected| selected.name == layer.name)
+                    && params.scope == ConfigWorkspaceScope::User
+                    && !builtins.contains_key(id);
+                providers.insert(id.clone(), project_provider(id, provider, layer, owned));
+            }
+        }
+        let cfg: ConfigToml = effective.try_into()
+            .map_err(|error| internal_error(format!("Invalid config context: {error}")))?;
+        for option in &cfg.model_options {
+            if option.has_inline_provider_config() && !providers.contains_key(&option.provider) {
+                providers.insert(option.provider.clone(), ConfigWorkspaceProvider {
+                    id: option.provider.clone(), name: Some(option.provider.clone()),
+                    base_url: None, wire_api: None, env_key: None,
+                    origin: layers.origins().get("model_options").cloned(),
+                    readonly_reason: Some("Provider derived from inline model configuration.".into()),
+                });
+            }
+        }
+        let mut provider_rows: Vec<_> = providers.into_values().collect();
+        if let Some((base, _)) = &base_user
+            && let Some(registry) = base.config.get("model_providers").and_then(toml::Value::as_table)
+        {
+            for (id, provider) in registry {
+                let owned = !builtins.contains_key(id);
+                let row = project_provider(id, provider, base, owned);
+                if let Some(existing) = provider_rows.iter_mut().find(|existing| {
+                    existing.id == *id && existing.origin.as_ref().is_some_and(|origin| origin.name == base.name)
+                }) {
+                    *existing = row;
+                } else { provider_rows.push(row); }
+            }
+        }
+        let model_options = selected_layer.and_then(|layer| layer.config.get("model_options"))
+            .and_then(toml::Value::as_array)
+            .into_iter().flatten().enumerate().filter_map(|(index, option)| {
+                let model = option.get("model")?.as_str()?.to_owned();
+                let provider = option.get("provider")?.as_str()?.to_owned();
+                let simple = option.as_table().is_some_and(|table| table.keys()
+                    .all(|key| matches!(key.as_str(), "model" | "provider")));
+                Some(app_server_protocol::ConfigWorkspaceModelOption {
+                    index, model, provider,
+                    readonly_reason: if params.scope != ConfigWorkspaceScope::User {
+                        Some("Model entries in this source are read-only here.".into())
+                    } else if simple { target.as_ref().and_then(|target| target.readonly_reason.clone()) }
+                        else { Some("Advanced or sensitive model configuration; edit the source file.".into()) },
+                })
+            }).collect();
+        let profile = cfg.get_config_profile(None)
+            .map_err(|error| internal_error(format!("Invalid config profile: {error}")))?;
+        let inline = cfg.compact_prompt.clone().and_then(|value| {
+            let trimmed = value.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        });
+        let explicit = profile.experimental_compact_prompt_file.as_ref()
+            .or(cfg.experimental_compact_prompt_file.as_ref());
+        let home = AbsolutePathBuf::from_absolute_path(self.config_manager.codex_home())
+            .map_err(|error| internal_error(error.to_string()))?;
+        let mut compact_error = None;
+        let compact_preview = if params.scope == ConfigWorkspaceScope::Thread && verified_cwd.is_none() {
+            None
+        } else {
+            let resolution = Config::resolve_compact_prompt_preview(
+                codex_exec_server::LOCAL_FS.as_ref(), inline, explicit,
+                verified_cwd.as_ref(), &home,
+            ).await;
+            match resolution {
+            Err(_) => {
+                compact_error = Some("Compact preview is unavailable. Check the source file and retry.".into());
+                None
+            }
+            Ok((text, source)) => {
+            let (source, path) = match source {
+                CompactPromptSource::Inline => (ConfigWorkspaceCompactSource::Inline, None),
+                CompactPromptSource::ExplicitFile(path) => (ConfigWorkspaceCompactSource::ExplicitFile, Some(path)),
+                CompactPromptSource::WorkspaceFile(path) => (ConfigWorkspaceCompactSource::WorkspaceFile, Some(path)),
+                CompactPromptSource::UserFile(path) => (ConfigWorkspaceCompactSource::UserFile, Some(path)),
+                CompactPromptSource::BuiltIn => (ConfigWorkspaceCompactSource::BuiltIn, None),
+            };
+            let text = if source == ConfigWorkspaceCompactSource::BuiltIn {
+                Some(thread_service::compact::SUMMARIZATION_PROMPT.to_owned())
+            } else { text };
+            Some(ConfigWorkspaceCompactPreview { source, path, text })
+            }
+            }
+        };
+        let (instructions, skills) = self.workspace_resources(
+            params.scope, verified_cwd.as_ref(), &home, &layers,
+        ).await;
+        if let Some(id) = &context.thread_id {
+            let current = self.reload_runtime.config_workspace_context(id.clone()).await?;
+            if current != context {
+                return Err(config_write_error(ConfigWriteErrorCode::ConfigVersionConflict, "Thread configuration context changed while reading."));
+            }
+        }
+        Ok(ConfigWorkspaceReadResponse {
+            context, target, values, effective_values, inherited_values,
+            origins: layers.origins().into_iter().filter(|(key, _)| FORM_FIELDS.contains(&key.as_str())).collect(),
+            providers: provider_rows, model_options, compact_preview, compact_error, instructions, skills,
+        })
+    }
+
+    async fn workspace_resources(
+        &self,
+        scope: ConfigWorkspaceScope,
+        cwd: Option<&AbsolutePathBuf>,
+        home: &AbsolutePathBuf,
+        layers: &config_service::ConfigLayerStack,
+    ) -> (app_server_protocol::ConfigWorkspaceResources, app_server_protocol::ConfigWorkspaceResources) {
+        use app_server_protocol::{ConfigWorkspaceResource, ConfigWorkspaceResources};
+        let empty = || ConfigWorkspaceResources {
+            sources: vec![], roots: vec![], unavailable_reason: None, omissions: vec![],
+        };
+        let mut instructions = empty();
+        let mut skills = empty();
+        let project = scope == ConfigWorkspaceScope::Thread;
+        if project && cwd.is_none() {
+            instructions.unavailable_reason = Some("Thread filesystem context is unavailable.".into());
+            skills.unavailable_reason = instructions.unavailable_reason.clone();
+            return (instructions, skills);
+        }
+        let resource_stack = match config_service::ConfigLayerStack::new(
+            layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, true)
+                .into_iter().filter(|layer| project || !matches!(layer.name, ConfigLayerSource::Project { .. }))
+                .cloned().collect(),
+            layers.requirements().clone(), layers.requirements_toml().clone(),
+        ) {
+            Ok(stack) => stack,
+            Err(_) => {
+                instructions.unavailable_reason = Some("Resource configuration layers could not be resolved.".into());
+                skills.unavailable_reason = instructions.unavailable_reason.clone();
+                return (instructions, skills);
+            }
+        };
+        let resource_cfg: Result<ConfigToml, _> = resource_stack.effective_config().try_into();
+        let paths = if project {
+            match self.load_latest_config(cwd.map(|path| path.as_path().to_path_buf())).await {
+                Ok(config) => thread_service::AgentsMdManager::new(&config)
+                    .instruction_sources(codex_exec_server::LOCAL_FS.as_ref()).await,
+                Err(_) => {
+                    instructions.unavailable_reason = Some("Instruction configuration could not be resolved.".into());
+                    vec![]
+                }
+            }
+        } else {
+            instructions.roots.push(home.join("instructions"));
+            instructions.omissions.push("Repository instruction candidates are omitted in User-only discovery.".into());
+            let configured = match &resource_cfg {
+                Ok(cfg) => cfg.instruction_files.clone().unwrap_or_default(),
+                Err(_) => {
+                    instructions.unavailable_reason = Some("Configured User instruction files could not be resolved.".into());
+                    vec![]
+                }
+            };
+            thread_service::AgentsMdManager::user_instruction_sources(
+                codex_exec_server::LOCAL_FS.as_ref(), home, &configured,
+            ).await.unwrap_or_else(|_| {
+                instructions.unavailable_reason = Some("Some User instruction sources could not be inspected.".into());
+                vec![]
+            })
+        };
+        instructions.omissions.push("Instruction discovery is best effort; unreadable or empty files may be omitted. This is not historical injection evidence.".into());
+        instructions.sources = paths.into_iter().map(|path| ConfigWorkspaceResource {
+            name: path.as_path().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(), path, enabled: true,
+        }).collect();
+        let mut plugin_roots = vec![];
+        match Config::plugin_discovery_input(&resource_stack) {
+            Ok(input) => {
+                if let Ok(cfg) = resource_cfg {
+                    let chatgpt = codex_chatgpt::ChatGptConfig {
+                        codex_home: home.as_path().to_path_buf(),
+                        cli_auth_credentials_store_mode: Config::discovery_auth_credentials_store_mode(
+                            cfg.cli_auth_credentials_store.unwrap_or_default(),
+                        ),
+                        forced_chatgpt_workspace_id: cfg.forced_chatgpt_workspace_id.map(|ids| ids.into_vec()),
+                        chatgpt_base_url: input.chatgpt_base_url.clone(),
+                        apps_feature_enabled: false,
+                        plugins_config_input: input.clone(),
+                    };
+                    let auth = self.auth_manager.auth().await;
+                    let enabled = workspace_settings::codex_plugins_enabled_for_workspace(
+                        &chatgpt, auth.as_ref(), Some(&self.workspace_settings_cache),
+                    ).await;
+                    match enabled {
+                        Ok(true) => {
+                            plugin_roots = self.plugins_manager.effective_skill_roots_for_layer_stack(
+                                &input.config_layer_stack, &input,
+                            ).await;
+                        }
+                        Ok(false) => skills.omissions.push("Plugin skills are disabled by workspace policy.".into()),
+                        Err(_) => skills.omissions.push("Plugin workspace policy could not be verified; plugin roots are unavailable in this preview.".into()),
+                    }
+                } else {
+                    skills.omissions.push("Plugin configuration could not be resolved.".into());
+                }
+            }
+            Err(_) => skills.omissions.push("Plugin configuration could not be resolved.".into()),
+        }
+        let stack = thread_service::config::skill_config_layer_stack_from_config_layer_stack(&resource_stack);
+        let bundled = skill_service_api::bundled_skills_enabled_from_stack(&stack);
+        let mut input = skill_service_api::SkillsLoadInput::new(
+            cwd.cloned().unwrap_or_else(|| home.clone()), plugin_roots, stack, bundled,
+        );
+        input.include_project_sources = project;
+        skills.omissions.push("Disk discovery is best effort; inaccessible roots may be omitted. This does not prove which skills a running thread loaded.".into());
+        skills.roots = self.skill_service.skill_root_paths_for_config(
+            &input, None,
+        ).await;
+        let outcome = self.skill_service.skills_for_cwd(
+            &input, true, None,
+        ).await;
+        if !outcome.errors.is_empty() {
+            skills.omissions.push("Some skill sources could not be read or validated; inspect their source files.".into());
+        }
+        skills.sources = outcome.skills.iter().map(|skill| ConfigWorkspaceResource {
+            path: skill.path_to_skills_md.clone(), name: skill.name.clone(),
+            enabled: outcome.is_skill_enabled(skill),
+        }).collect();
+        (instructions, skills)
+    }
+}

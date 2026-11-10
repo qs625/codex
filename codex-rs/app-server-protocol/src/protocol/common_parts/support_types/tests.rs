@@ -246,6 +246,44 @@ fn client_request_serialization_scope_covers_keyed_families() {
         Some(ClientRequestSerializationScope::GlobalSharedRead("config"))
     );
 
+    let workspace_read = ClientRequest::ConfigWorkspaceRead {
+        request_id: request_id(),
+        params: v2::ConfigWorkspaceReadParams {
+            thread_id: Some("thread-1".into()),
+            scope: v2::ConfigWorkspaceScope::Thread,
+        },
+    };
+    assert_eq!(
+        workspace_read.serialization_scope(),
+        Some(ClientRequestSerializationScope::GlobalSharedRead("config"))
+    );
+    let wire = serde_json::to_value(&workspace_read).unwrap();
+    assert_eq!(wire["method"], "config/workspace/read");
+    assert_eq!(wire["params"], serde_json::json!({"threadId": "thread-1", "scope": "thread"}));
+    assert!(matches!(serde_json::from_value::<ClientRequest>(wire).unwrap(), ClientRequest::ConfigWorkspaceRead { .. }));
+    let workspace_write: ClientRequest = serde_json::from_value(serde_json::json!({
+        "id": 17,
+        "method": "config/workspace/write",
+        "params": {
+            "scope": "user",
+            "context": {
+                "threadId": null, "cwd": null, "cwdIdentity": null,
+                "filesystem": null, "unavailableReason": "No thread selected."
+            },
+            "target": {
+                "path": "/tmp/config.toml", "version": "expected", "exists": false,
+                "identity": null, "readonlyReason": null
+            },
+            "fields": {"model": null},
+            "providers": [],
+            "models": []
+        }
+    })).unwrap();
+    assert_eq!(workspace_write.serialization_scope(), Some(ClientRequestSerializationScope::Global("config")));
+    let wire = serde_json::to_value(&workspace_write).unwrap();
+    assert!(wire["params"]["fields"]["model"].is_null());
+    assert!(matches!(workspace_write, ClientRequest::ConfigWorkspaceWrite { .. }));
+
     let account_read = ClientRequest::GetAccount {
         request_id: request_id(),
         params: v2::GetAccountParams {

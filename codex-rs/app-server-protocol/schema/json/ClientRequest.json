@@ -665,6 +665,219 @@
       ],
       "type": "object"
     },
+    "ConfigWorkspaceContext": {
+      "description": "An owner-verified disk preview context, not a historical loaded snapshot.",
+      "properties": {
+        "cwd": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AbsolutePathBuf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cwdIdentity": {
+          "description": "Transient filesystem identity used to reject a changed association.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "filesystem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unavailableReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ConfigWorkspaceModelEdit": {
+      "properties": {
+        "index": {
+          "description": "None adds a new basic model entry.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "remove": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "model",
+        "provider",
+        "remove"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceProviderEdit": {
+      "properties": {
+        "originalId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigWorkspaceProviderFields"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None removes the original registry key."
+        }
+      },
+      "type": "object"
+    },
+    "ConfigWorkspaceProviderFields": {
+      "properties": {
+        "baseUrl": {
+          "type": "string"
+        },
+        "envKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "wireApi": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "baseUrl",
+        "id",
+        "name",
+        "wireApi"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceReadParams": {
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/ConfigWorkspaceScope"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceScope": {
+      "enum": [
+        "user",
+        "thread"
+      ],
+      "type": "string"
+    },
+    "ConfigWorkspaceTarget": {
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "identity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "$ref": "#/definitions/AbsolutePathBuf"
+        },
+        "readonlyReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exists",
+        "path",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceWriteParams": {
+      "properties": {
+        "context": {
+          "$ref": "#/definitions/ConfigWorkspaceContext"
+        },
+        "fields": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceModelEdit"
+          },
+          "type": "array"
+        },
+        "providers": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceProviderEdit"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/definitions/ConfigWorkspaceScope"
+        },
+        "target": {
+          "$ref": "#/definitions/ConfigWorkspaceTarget"
+        }
+      },
+      "required": [
+        "context",
+        "fields",
+        "models",
+        "providers",
+        "scope",
+        "target"
+      ],
+      "type": "object"
+    },
     "ContentItem": {
       "oneOf": [
         {
@@ -8174,6 +8387,54 @@
         "params"
       ],
       "title": "Config/readRequest",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/workspace/read"
+          ],
+          "title": "Config/workspace/readRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigWorkspaceReadParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Config/workspace/readRequest",
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "config/workspace/write"
+          ],
+          "title": "Config/workspace/writeRequestMethod",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConfigWorkspaceWriteParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "title": "Config/workspace/writeRequest",
       "type": "object"
     },
     {

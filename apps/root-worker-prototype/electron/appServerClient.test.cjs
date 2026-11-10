@@ -1481,6 +1481,28 @@ test("app-server client preserves typed JSON-RPC error facts", async () => {
   });
 });
 
+test("config errors retain only recognized config codes", async () => {
+  for (const code of ["configVersionConflict", "unrecognized-secret-code"]) {
+    const client = Object.create(AppServerClient.prototype);
+    client.pending = new Map();
+    const pending = new Promise((resolve, reject) => client.pending.set(7, { resolve, reject }));
+    client.handleMessage({
+      id: 7,
+      error: { code: -32600, message: "Safe failure", data: {
+        config_write_error_code: code,
+        private_diagnostic: "must-not-be-forwarded",
+      } },
+    });
+    await assert.rejects(pending, (error) => {
+      assert.equal(error.configWriteErrorCode, code === "configVersionConflict" ? code : undefined);
+      assert.equal(error.rpcData, undefined);
+      assert.equal(error.data, undefined);
+      assert.ok(!JSON.stringify(error).includes("must-not-be-forwarded"));
+      return true;
+    });
+  }
+});
+
 test("app-server client writes server request responses and rejections", async () => {
   const client = Object.create(AppServerClient.prototype);
   const writes = [];

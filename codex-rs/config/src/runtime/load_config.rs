@@ -1134,9 +1134,8 @@ impl Config {
             include_environment_context,
             // The config.toml omits "_mode" because it's a config file. However, "_mode"
             // is important in code to differentiate the mode from the store implementation.
-            cli_auth_credentials_store_mode: resolve_cli_auth_credentials_store_mode(
+            cli_auth_credentials_store_mode: Self::discovery_auth_credentials_store_mode(
                 cfg.cli_auth_credentials_store.unwrap_or_default(),
-                env!("CARGO_PKG_VERSION"),
             ),
             mcp_servers,
             // The config.toml omits "_mode" because it's a config file. However, "_mode"

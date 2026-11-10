@@ -19,9 +19,22 @@ pub struct SkillsLoadInput {
     pub config_layer_stack: SkillConfigLayerStack,
     pub bundled_skills_enabled: bool,
     pub allowlist_patterns: Option<Vec<String>>,
+    /// Disk discovery without any cwd/repository/project candidates.
+    pub include_project_sources: bool,
 }
 
 impl SkillsLoadInput {
+    pub fn discovery_layer_stack(&self) -> std::borrow::Cow<'_, SkillConfigLayerStack> {
+        if self.include_project_sources {
+            std::borrow::Cow::Borrowed(&self.config_layer_stack)
+        } else {
+            std::borrow::Cow::Owned(SkillConfigLayerStack::new(self.config_layer_stack
+                .get_layers(crate::SkillConfigLayerStackOrdering::LowestPrecedenceFirst, true)
+                .into_iter().filter(|layer| !matches!(layer.name, codex_config_types::ConfigLayerSource::Project { .. }))
+                .cloned().collect()))
+        }
+    }
+
     pub fn new(
         cwd: AbsolutePathBuf,
         effective_skill_roots: Vec<PluginSkillRoot>,
@@ -34,6 +47,7 @@ impl SkillsLoadInput {
             config_layer_stack,
             bundled_skills_enabled,
             allowlist_patterns: None,
+            include_project_sources: true,
         }
     }
 

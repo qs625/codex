@@ -80,6 +80,65 @@ async fn read_config(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg(unix)]
+async fn config_workspace_uses_native_thread_context_and_keeps_original_target() -> Result<()> {
+    use app_server_protocol::{
+        ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceScope,
+        ConfigWorkspaceWriteParams, ThreadStartParams, ThreadStartResponse,
+    };
+    let home = TempDir::new()?;
+    write_config(&home, "model='gpt-user'\n")?;
+    let workspace_a = TempDir::new()?;
+    let workspace_b = TempDir::new()?;
+    for (workspace, model) in [(&workspace_a, "A"), (&workspace_b, "B")] {
+        std::fs::create_dir(workspace.path().join(".git"))?;
+        std::fs::create_dir(workspace.path().join(".morpheus"))?;
+        std::fs::write(workspace.path().join(".morpheus/config.toml"), format!("model='{model}'\n"))?;
+        set_project_trust_level(home.path(), workspace.path(), TrustLevel::Trusted)?;
+    }
+    let mut mcp = init_mcp(home.path()).await?;
+    let mut ids = Vec::new();
+    for workspace in [&workspace_a, &workspace_b] {
+        let request = mcp.send_thread_start_request(ThreadStartParams {
+            cwd: Some(workspace.path().canonicalize()?.to_string_lossy().into_owned()),
+            ..Default::default()
+        }).await?;
+        let response: ThreadStartResponse = read_response(&mut mcp, request).await?;
+        ids.push(response.thread.id);
+    }
+    let request = mcp.send_config_workspace_read_request(ConfigWorkspaceReadParams {
+        thread_id: Some(ids[0].clone()), scope: ConfigWorkspaceScope::Thread,
+    }).await?;
+    let a: ConfigWorkspaceReadResponse = read_response(&mut mcp, request).await?;
+    assert_eq!(a.context.unavailable_reason, None);
+    assert_eq!(a.context.cwd.as_ref().unwrap().as_path(), workspace_a.path().canonicalize()?);
+    assert_eq!(a.values.get("model"), Some(&json!("A")));
+    assert_eq!(a.inherited_values.get("model"), Some(&json!("gpt-user")));
+    let request = mcp.send_config_workspace_read_request(ConfigWorkspaceReadParams {
+        thread_id: Some(ids[1].clone()), scope: ConfigWorkspaceScope::Thread,
+    }).await?;
+    let b: ConfigWorkspaceReadResponse = read_response(&mut mcp, request).await?;
+    assert_eq!(b.values.get("model"), Some(&json!("B")));
+    let request = mcp.send_config_workspace_write_request(ConfigWorkspaceWriteParams {
+        scope: ConfigWorkspaceScope::Thread, context: a.context, target: a.target.unwrap(),
+        fields: std::collections::BTreeMap::from([("model".into(), json!("saved-A"))]),
+        providers: vec![], models: vec![],
+    }).await?;
+    let written: ConfigWriteResponse = read_response(&mut mcp, request).await?;
+    assert_eq!(written.file_path.as_path(), workspace_a.path().canonicalize()?.join(".morpheus/config.toml"));
+    assert!(std::fs::read_to_string(workspace_a.path().join(".morpheus/config.toml"))?.contains("saved-A"));
+    assert_eq!(std::fs::read_to_string(workspace_b.path().join(".morpheus/config.toml"))?, "model='B'\n");
+    let request = mcp.send_config_workspace_read_request(ConfigWorkspaceReadParams {
+        thread_id: None, scope: ConfigWorkspaceScope::Thread,
+    }).await?;
+    let no_thread: ConfigWorkspaceReadResponse = read_response(&mut mcp, request).await?;
+    assert!(no_thread.target.is_none());
+    assert!(no_thread.instructions.unavailable_reason.is_some());
+    assert!(no_thread.skills.unavailable_reason.is_some());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn config_read_returns_effective_and_layers() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_config(

@@ -522,6 +522,13 @@ class AppServerClient extends EventEmitter {
       );
       error.rpcCode = errorPayload.code;
       error.rpcMessage = errorPayload.message;
+      const configCode = errorPayload.data?.config_write_error_code;
+      if ([
+        "configLayerReadonly", "configVersionConflict", "configValidationError",
+        "configPathNotFound", "configSchemaUnknownKey", "userLayerNotFound",
+      ].includes(configCode)) {
+        error.configWriteErrorCode = configCode;
+      }
       pending.reject(error);
       return;
     }

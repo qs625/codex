@@ -32,6 +32,7 @@ use app_server_protocol::SandboxMode;
 use app_server_protocol::ServerNotification;
 use codex_analytics::AnalyticsEventsClient;
 use codex_chatgpt::connectors as chatgpt_connectors;
+use codex_chatgpt::workspace_settings;
 use codex_config_types::HookEventsToml;
 use codex_config_types::HookHandlerConfig as CoreHookHandlerConfig;
 use codex_config_types::ManagedHooksRequirementsToml;
@@ -59,6 +60,8 @@ use skill_service_api::SharedSkillServiceApi;
 use std::path::PathBuf;
 use thread_service::ThreadService;
 
+mod workspace;
+
 const SUPPORTED_EXPERIMENTAL_FEATURE_ENABLEMENT: &[&str] = &[
     "apps",
     "memories",
@@ -71,6 +74,11 @@ const SUPPORTED_EXPERIMENTAL_FEATURE_ENABLEMENT: &[&str] = &[
 ];
 
 pub(crate) trait ConfigReloadRuntime: Send + Sync {
+    fn config_workspace_context(
+        &self,
+        thread_id: String,
+    ) -> BoxFuture<'_, Result<app_server_protocol::ConfigWorkspaceContext, JSONRPCErrorError>>;
+
     fn refresh_live_threads_runtime_config(
         &self,
         next_config: thread_service::config::Config,
@@ -83,6 +91,13 @@ pub(crate) trait ConfigReloadRuntime: Send + Sync {
 }
 
 impl ConfigReloadRuntime for ThreadService {
+    fn config_workspace_context(
+        &self,
+        thread_id: String,
+    ) -> BoxFuture<'_, Result<app_server_protocol::ConfigWorkspaceContext, JSONRPCErrorError>> {
+        Box::pin(workspace::thread_context(self, thread_id))
+    }
+
     fn refresh_live_threads_runtime_config(
         &self,
         next_config: thread_service::config::Config,
@@ -114,6 +129,7 @@ pub(crate) struct ConfigRequestProcessor {
     skill_service: SharedSkillServiceApi,
     plugins_manager: Arc<PluginsManager>,
     environment_manager: Arc<EnvironmentManager>,
+    workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
     analytics_events_client: AnalyticsEventsClient,
 }
 
@@ -127,6 +143,7 @@ impl ConfigRequestProcessor {
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
         environment_manager: Arc<EnvironmentManager>,
+        workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
         analytics_events_client: AnalyticsEventsClient,
     ) -> Self {
         let plugin_runtime = thread_service.plugin_runtime();
@@ -140,6 +157,7 @@ impl ConfigRequestProcessor {
             skill_service,
             plugins_manager,
             environment_manager,
+            workspace_settings_cache,
             analytics_events_client,
         }
     }
@@ -741,6 +759,7 @@ mod tests {
     struct FakeConfigReloadRuntime {
         runtime_config_refreshes: AtomicUsize,
         mcp_refreshes: AtomicUsize,
+        workspace_context: std::sync::Mutex<Option<app_server_protocol::ConfigWorkspaceContext>>,
     }
 
     impl FakeConfigReloadRuntime {
@@ -748,6 +767,7 @@ mod tests {
             Self {
                 runtime_config_refreshes: AtomicUsize::new(0),
                 mcp_refreshes: AtomicUsize::new(0),
+                workspace_context: std::sync::Mutex::new(None),
             }
         }
 
@@ -761,6 +781,24 @@ mod tests {
     }
 
     impl ConfigReloadRuntime for FakeConfigReloadRuntime {
+        fn config_workspace_context(
+            &self,
+            thread_id: String,
+        ) -> BoxFuture<'_, Result<app_server_protocol::ConfigWorkspaceContext, JSONRPCErrorError>> {
+            Box::pin(async move {
+                if let Some(context) = self.workspace_context.lock().unwrap().as_ref() {
+                    return Ok(context.clone());
+                }
+                Ok(app_server_protocol::ConfigWorkspaceContext {
+                    thread_id: Some(thread_id),
+                    cwd: None,
+                    cwd_identity: None,
+                    filesystem: None,
+                    unavailable_reason: Some("No loaded test thread.".into()),
+                })
+            })
+        }
+
         fn refresh_live_threads_runtime_config(
             &self,
             _next_config: thread_service::config::Config,
@@ -817,9 +855,246 @@ mod tests {
             skill_service,
             plugins_manager,
             environment_manager,
+            workspace_settings_cache: Arc::default(),
             analytics_events_client: AnalyticsEventsClient::disabled(),
         };
         Ok((processor, reload_runtime))
+    }
+
+    #[tokio::test]
+    #[cfg(unix)]
+    async fn workspace_user_resources_do_not_use_selected_project_sources() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceContext, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        use std::os::unix::fs::MetadataExt;
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().canonicalize()?;
+        let cwd = home.join("project");
+        let project = cwd.join(".morpheus");
+        std::fs::create_dir_all(project.join("instructions"))?;
+        std::fs::create_dir_all(home.join("instructions"))?;
+        std::fs::create_dir(cwd.join(".git"))?;
+        let user_file = home.join("instructions/user.md");
+        let configured = home.join("explicit.md");
+        let project_file = project.join("instructions/project.md");
+        std::fs::write(&user_file, "User disk instructions")?;
+        std::fs::write(&configured, "Configured User disk instructions")?;
+        std::fs::write(&project_file, "Project instructions")?;
+        std::fs::write(home.join("config.toml"), format!(
+            "instruction_files=[{}]\n[features]\nplugins=false\n[projects.{}]\ntrust_level='trusted'\n",
+            serde_json::to_string(&configured.to_string_lossy())?,
+            serde_json::to_string(&cwd.to_string_lossy())?,
+        ))?;
+        std::fs::write(project.join("config.toml"), format!(
+            "instruction_files=[{}]\n", serde_json::to_string(&project_file.to_string_lossy())?,
+        ))?;
+        let (mut processor, runtime) = test_processor(&temp)?;
+        processor.config_manager = ConfigManager::without_managed_config_for_tests(home.clone());
+        let metadata = std::fs::metadata(&cwd)?;
+        *runtime.workspace_context.lock().unwrap() = Some(ConfigWorkspaceContext {
+            thread_id: Some("test".into()), cwd: Some(AbsolutePathBuf::from_absolute_path(&cwd)?),
+            cwd_identity: Some(format!("{}:{}", metadata.dev(), metadata.ino())),
+            filesystem: Some("local".into()), unavailable_reason: None,
+        });
+        for thread_id in [None, Some("test".into())] {
+            let response = processor.workspace_read(ConfigWorkspaceReadParams {
+                thread_id, scope: ConfigWorkspaceScope::User,
+            }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+            let paths: Vec<_> = response.instructions.sources.iter().map(|source| source.path.as_path()).collect();
+            assert!(paths.contains(&user_file.as_path()));
+            assert!(paths.contains(&configured.as_path()));
+            assert!(!paths.contains(&project_file.as_path()));
+            assert!(response.skills.roots.iter().all(|root| !root.as_path().starts_with(&cwd)));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_read_keeps_user_available_without_guessing_thread_filesystem() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(app_server_protocol::ConfigWorkspaceReadParams {
+            thread_id: None,
+            scope: app_server_protocol::ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        assert!(response.context.cwd.is_none());
+        assert!(response.context.filesystem.is_none());
+        let target = response.target.expect("absent User target");
+        assert!(!target.exists);
+        assert_eq!(target.path.as_path(), config_path(&temp));
+        assert!(!config_path(&temp).exists());
+        let response = processor.workspace_read(app_server_protocol::ConfigWorkspaceReadParams {
+            thread_id: Some("unloaded".into()),
+            scope: app_server_protocol::ConfigWorkspaceScope::Thread,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        assert!(response.target.is_none());
+        assert!(response.compact_preview.is_none());
+        assert!(response.context.unavailable_reason.is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_provider_projection_never_serializes_advanced_or_url_secrets() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        std::fs::write(config_path(&temp), r#"
+[model_providers.simple]
+name = "Simple"
+base_url = "https://example.test/v1"
+wire_api = "responses"
+env_key = "PROVIDER_API_KEY"
+[model_providers.advanced]
+name = "Advanced"
+experimental_bearer_token = "bearer-never-cross-boundary"
+http_headers = { Authorization = "header-never-cross-boundary" }
+[model_providers.url_secret]
+name = "Secret URL"
+base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(app_server_protocol::ConfigWorkspaceReadParams {
+            thread_id: None,
+            scope: app_server_protocol::ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        let simple = response.providers.iter().find(|provider| provider.id == "simple").unwrap();
+        assert_eq!(simple.base_url.as_deref(), Some("https://example.test/v1"));
+        assert!(simple.readonly_reason.is_none());
+        for id in ["advanced", "url_secret"] {
+            let provider = response.providers.iter().find(|provider| provider.id == id).unwrap();
+            assert!(provider.readonly_reason.is_some());
+            assert!(provider.base_url.is_none());
+            assert!(provider.name.is_none());
+        }
+        let serialized = serde_json::to_string(&response)?;
+        for secret in ["bearer-never-cross-boundary", "header-never-cross-boundary", "query-never-cross-boundary"] {
+            assert!(!serialized.contains(secret));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_error_responses_do_not_include_parser_or_typed_secret_diagnostics() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceReadParams, ConfigWorkspaceScope, ConfigWorkspaceWriteParams};
+        for invalid in [
+            "[model_providers.secret]\nname='Secret'\nexperimental_bearer_token = \"credential-sentinel",
+            "[model_providers.secret]\nname='Secret'\nexperimental_bearer_token = ['credential-sentinel']\n",
+        ] {
+            let temp = tempfile::tempdir()?;
+            std::fs::write(config_path(&temp), "model='valid'\n")?;
+            let (processor, _) = test_processor(&temp)?;
+            let baseline = processor.workspace_read(ConfigWorkspaceReadParams {
+                thread_id: None, scope: ConfigWorkspaceScope::User,
+            }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+            std::fs::write(config_path(&temp), invalid)?;
+            let read_error = processor.workspace_read(ConfigWorkspaceReadParams {
+                thread_id: None, scope: ConfigWorkspaceScope::User,
+            }).await.unwrap_err();
+            assert!(!serde_json::to_string(&read_error)?.contains("credential-sentinel"));
+            let mut target = baseline.target.unwrap();
+            if let Ok(raw) = toml::from_str::<toml::Value>(invalid) {
+                target.version = config_service::ConfigLayerEntry::new(
+                    app_server_protocol::ConfigLayerSource::User {
+                        file: AbsolutePathBuf::from_absolute_path(config_path(&temp))?, profile: None,
+                    }, raw,
+                ).version;
+            }
+            let write_error = processor.workspace_write(ConfigWorkspaceWriteParams {
+                scope: ConfigWorkspaceScope::User, context: baseline.context, target,
+                fields: BTreeMap::from([("model".into(), serde_json::json!("changed"))]),
+                providers: vec![], models: vec![],
+            }).await.unwrap_err();
+            assert!(!serde_json::to_string(&write_error)?.contains("credential-sentinel"));
+            assert_eq!(std::fs::read_to_string(config_path(&temp))?, invalid);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_user_target_remains_base_with_profile_or_explicit_override() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceReadParams, ConfigWorkspaceScope, ConfigWorkspaceWriteParams};
+        for profile in [None, Some("work")] {
+            let temp = tempfile::tempdir()?;
+            let home = temp.path().canonicalize()?;
+            let base = home.join("config.toml");
+            let overridden = home.join("override.toml");
+            std::fs::write(&base, "model='base'\n")?;
+            std::fs::write(&overridden, "model='override'\n")?;
+            let (mut processor, _) = test_processor(&temp)?;
+            let mut overrides = config_service::LoaderOverrides::without_managed_config_for_tests();
+            overrides.user_config_path = Some(AbsolutePathBuf::from_absolute_path(&overridden)?);
+            overrides.user_config_profile = profile.map(|name| name.parse().unwrap());
+            processor.config_manager = ConfigManager::new_for_tests(
+                home, vec![], overrides, config_service::CloudRequirementsLoader::default(),
+            );
+            let response = processor.workspace_read(ConfigWorkspaceReadParams {
+                thread_id: None, scope: ConfigWorkspaceScope::User,
+            }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+            assert_eq!(response.target.as_ref().unwrap().path.as_path(), base);
+            assert_eq!(response.values.get("model"), Some(&serde_json::json!("base")));
+            assert_eq!(response.effective_values.get("model"), Some(&serde_json::json!("override")));
+            assert_eq!(response.inherited_values.get("model"), Some(&serde_json::json!("override")));
+            assert!(!response.inherited_values.contains_key("model_providers"));
+            processor.workspace_write(ConfigWorkspaceWriteParams {
+                scope: ConfigWorkspaceScope::User, context: response.context,
+                target: response.target.unwrap(),
+                fields: BTreeMap::from([("model".into(), serde_json::json!("saved base"))]),
+                providers: vec![], models: vec![],
+            }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+            let saved: toml::Value = toml::from_str(&std::fs::read_to_string(base)?)?;
+            assert_eq!(saved["model"].as_str(), Some("saved base"));
+            assert_eq!(std::fs::read_to_string(overridden)?, "model='override'\n");
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn workspace_thread_read_never_pairs_old_values_with_new_version() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceContext, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        use std::os::unix::fs::MetadataExt;
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().canonicalize()?;
+        let cwd = home.join("project");
+        let folder = cwd.join(".morpheus");
+        std::fs::create_dir_all(&folder)?;
+        std::fs::create_dir(cwd.join(".git"))?;
+        let user_config = |name: &str| format!(
+            "model='user inherited'\n[projects.{}]\ntrust_level='trusted'\n[model_providers.custom]\nname='{name}'\nbase_url='https://example.test/v1'\nwire_api='responses'\n",
+            serde_json::to_string(&cwd.to_string_lossy()).unwrap(),
+        );
+        std::fs::write(home.join("config.toml"), user_config("providerA"))?;
+        let path = folder.join("config.toml");
+        std::fs::write(&path, "model='A'\nmodel_options=[{model='entryA',provider='openai'}]\n")?;
+        let (mut processor, runtime) = test_processor(&temp)?;
+        processor.config_manager = ConfigManager::without_managed_config_for_tests(home.clone());
+        let metadata = std::fs::metadata(&cwd)?;
+        *runtime.workspace_context.lock().unwrap() = Some(ConfigWorkspaceContext {
+            thread_id: Some("test".into()),
+            cwd: Some(AbsolutePathBuf::from_absolute_path(&cwd)?),
+            cwd_identity: Some(format!("{}:{}", metadata.dev(), metadata.ino())),
+            filesystem: Some("local".into()), unavailable_reason: None,
+        });
+        let response = processor.workspace_read_prepared(ConfigWorkspaceReadParams {
+            thread_id: Some("test".into()), scope: ConfigWorkspaceScope::Thread,
+        }, || {
+            std::fs::write(&path, "model='B'\nmodel_options=[{model='entryB',provider='openai'}]\n").unwrap();
+            std::fs::write(home.join("config.toml"), user_config("providerB")).unwrap();
+        })
+            .await.map_err(|error| anyhow::anyhow!(error.message))?;
+        let expected = config_service::ConfigLayerEntry::new(
+            app_server_protocol::ConfigLayerSource::Project {
+                dot_codex_folder: AbsolutePathBuf::from_absolute_path(folder)?,
+            },
+            toml::from_str("model='B'\nmodel_options=[{model='entryB',provider='openai'}]\n")?,
+        );
+        assert_eq!(response.values.get("model"), Some(&serde_json::json!("B")));
+        assert_eq!(response.effective_values.get("model"), Some(&serde_json::json!("B")));
+        assert_eq!(response.inherited_values.get("model"), Some(&serde_json::json!("user inherited")));
+        assert!(!response.inherited_values.contains_key("model_options"));
+        assert!(!response.inherited_values.contains_key("model_providers"));
+        assert_eq!(response.target.unwrap().version, expected.version);
+        assert_eq!(response.origins.get("model").unwrap().version, expected.version);
+        assert_eq!(response.model_options[0].model, "entryB");
+        assert_eq!(response.providers.iter().find(|provider| provider.id == "custom").unwrap().name.as_deref(), Some("providerB"));
+        Ok(())
     }
 
     fn batch_write_params(temp_dir: &TempDir, reload_user_config: bool) -> ConfigBatchWriteParams {

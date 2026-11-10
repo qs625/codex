@@ -13,7 +13,7 @@ use crate::config_rules::resolve_disabled_skill_paths;
 use crate::config_rules::skill_config_rules_from_stack;
 use crate::loader::SkillRoot;
 use crate::loader::load_skills_from_roots;
-use crate::loader::skill_roots;
+use crate::loader::skill_roots_for_scope;
 use crate::system::install_system_skills;
 use crate::system::uninstall_system_skills;
 use skill_service_api::SkillLoadOutcome;
@@ -69,7 +69,7 @@ impl SkillService {
         fs: Option<Arc<dyn ExecutorFileSystem>>,
     ) -> SkillLoadOutcome {
         let roots = self.skill_roots_for_config(input, fs).await;
-        let skill_config_rules = skill_config_rules_from_stack(&input.config_layer_stack);
+        let skill_config_rules = skill_config_rules_from_stack(&input.discovery_layer_stack());
         let cache_key =
             config_skills_cache_key(&roots, &skill_config_rules, &input.allowlist_patterns);
         if let Some(outcome) = self.cached_outcome_for_config(&cache_key) {
@@ -96,14 +96,21 @@ impl SkillService {
         input: &SkillsLoadInput,
         fs: Option<Arc<dyn ExecutorFileSystem>>,
     ) -> Vec<SkillRoot> {
-        let mut roots = skill_roots(
+        let stack = input.discovery_layer_stack();
+        let mut roots = skill_roots_for_scope(
             fs,
-            &input.config_layer_stack,
+            &stack,
             &input.cwd,
             input.effective_skill_roots.clone(),
+            input.include_project_sources,
         )
         .await;
-        if !input.bundled_skills_enabled {
+        let bundled = if input.include_project_sources {
+            input.bundled_skills_enabled
+        } else {
+            bundled_skills_enabled_from_stack(&stack)
+        };
+        if !bundled {
             roots.retain(|root| root.scope != SkillScope::System);
         }
         roots
@@ -115,7 +122,7 @@ impl SkillService {
         force_reload: bool,
         fs: Option<Arc<dyn ExecutorFileSystem>>,
     ) -> SkillLoadOutcome {
-        let use_cwd_cache = fs.is_some();
+        let use_cwd_cache = fs.is_some() && input.include_project_sources;
         if use_cwd_cache
             && !force_reload
             && let Some(outcome) = self.cached_outcome_for_cwd(&input.cwd)
@@ -123,17 +130,19 @@ impl SkillService {
             return outcome;
         }
 
-        let mut roots = skill_roots(
+        let stack = input.discovery_layer_stack();
+        let mut roots = skill_roots_for_scope(
             fs.clone(),
-            &input.config_layer_stack,
+            &stack,
             &input.cwd,
             input.effective_skill_roots.clone(),
+            input.include_project_sources,
         )
         .await;
-        if !bundled_skills_enabled_from_stack(&input.config_layer_stack) {
+        if !bundled_skills_enabled_from_stack(&stack) {
             roots.retain(|root| root.scope != SkillScope::System);
         }
-        let skill_config_rules = skill_config_rules_from_stack(&input.config_layer_stack);
+        let skill_config_rules = skill_config_rules_from_stack(&stack);
         let outcome = self
             .build_skill_outcome(
                 roots,

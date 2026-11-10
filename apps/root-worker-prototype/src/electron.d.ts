@@ -1,4 +1,10 @@
 export {};
+import type {
+  ConfigWorkspaceReadParams,
+  ConfigWorkspaceReadResponse,
+  ConfigWorkspaceWriteParams,
+  ConfigWorkspaceWriteResult,
+} from "./types";
 
 type BrowserPanelTabState = {
   id: string;
@@ -150,6 +156,8 @@ declare global {
         includeLayers?: boolean;
         cwd?: string | null;
       }) => Promise<unknown>;
+      readWorkspaceConfig: (payload: ConfigWorkspaceReadParams) => Promise<ConfigWorkspaceReadResponse>;
+      writeWorkspaceConfig: (payload: ConfigWorkspaceWriteParams) => Promise<ConfigWorkspaceWriteResult>;
       batchWriteConfig: (payload: {
         edits: Array<{
           keyPath: string;

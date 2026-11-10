@@ -1,0 +1,139 @@
+import type {
+  ConfigLayerMetadata,
+  ConfigWorkspaceProvider,
+  ConfigWorkspaceProviderFields,
+  ConfigWorkspaceReadResponse,
+  ConfigWorkspaceScope,
+  ConfigWorkspaceWriteParams,
+  JsonConfigValue,
+} from "../types";
+
+export type ConfigDraft = Pick<ConfigWorkspaceWriteParams, "fields"> & {
+  providers: Record<string, ConfigWorkspaceWriteParams["providers"][number]>;
+  models: Record<string, ConfigWorkspaceWriteParams["models"][number]>;
+};
+
+export function emptyConfigDraft(): ConfigDraft {
+  return { fields: {}, providers: {}, models: {} };
+}
+
+export function providerFields(row: ConfigWorkspaceProvider): ConfigWorkspaceProviderFields {
+  return {
+    id: row.id, name: row.name ?? "", baseUrl: row.baseUrl ?? "",
+    wireApi: row.wireApi ?? "responses", envKey: row.envKey,
+  };
+}
+
+export function sourceFile(origin: ConfigLayerMetadata | null | undefined): string | null {
+  const source = origin?.name;
+  if (!source) return null;
+  if ("file" in source) return source.file;
+  if (source.type === "project") return `${source.dotCodexFolder}/config.toml`;
+  return null;
+}
+
+export function sourceLabel(origin: ConfigLayerMetadata | null | undefined): string {
+  if (!origin) return "Built-in";
+  const source = origin.name;
+  if (source.type === "user") return source.profile ? `User profile · ${source.profile}` : "User";
+  if (source.type === "project") return "Thread configuration source";
+  if (source.type === "sessionFlags") return "Session override";
+  return "Managed configuration";
+}
+
+export function isOwnedProvider(snapshot: ConfigWorkspaceReadResponse, row: ConfigWorkspaceProvider): boolean {
+  return row.origin?.name.type === "user"
+    && row.origin.name.profile === null
+    && row.origin.name.file === snapshot.target?.path;
+}
+
+function same(left: unknown, right: unknown) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+export function buildWorkspaceWrite(
+  scope: ConfigWorkspaceScope,
+  snapshot: ConfigWorkspaceReadResponse,
+  draft: ConfigDraft,
+): ConfigWorkspaceWriteParams | null {
+  if (!snapshot.target) return null;
+  const fields = Object.fromEntries(Object.entries(draft.fields).filter(([key, value]) =>
+    value === null ? snapshot.values[key] !== undefined : !same(value, snapshot.values[key]),
+  ));
+  const providers = Object.values(draft.providers).filter((change) => {
+    if (!change.originalId) return change.value !== null;
+    if (!change.value) return true;
+    const original = snapshot.providers.find((row) =>
+      row.id === change.originalId && isOwnedProvider(snapshot, row));
+    return !original || !same(providerFields(original), change.value);
+  });
+  const models = Object.values(draft.models).filter((change) => {
+    if (change.index === null) return !change.remove;
+    const original = snapshot.modelOptions.find((row) => row.index === change.index);
+    return change.remove || original?.model !== change.model || original?.provider !== change.provider;
+  });
+  if (!Object.keys(fields).length && !providers.length && !models.length) return null;
+  return { scope, context: snapshot.context, target: snapshot.target, fields, providers, models };
+}
+
+export function draftProviderChoices(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft) {
+  const choices = new Map<string, string>();
+  for (const row of snapshot.providers) {
+    const change = isOwnedProvider(snapshot, row)
+      ? Object.values(draft.providers).find((edit) => edit.originalId === row.id)
+      : undefined;
+    if (change) {
+      if (change.value) choices.set(change.value.id, change.value.name || change.value.id);
+    } else choices.set(row.id, row.name ?? row.id);
+  }
+  for (const change of Object.values(draft.providers)) {
+    if (!change.originalId && change.value) choices.set(change.value.id, change.value.name || change.value.id);
+  }
+  return choices;
+}
+
+export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft): string[] {
+  const errors: string[] = [];
+  const choices = draftProviderChoices(snapshot, draft);
+  const ownIds = new Map<string, number>();
+  for (const row of snapshot.providers.filter((row) => isOwnedProvider(snapshot, row))) {
+    const edit = Object.values(draft.providers).find((change) => change.originalId === row.id);
+    const id = edit ? edit.value?.id : row.id;
+    if (id) ownIds.set(id, (ownIds.get(id) ?? 0) + 1);
+  }
+  const editedIds = new Set<string>();
+  for (const change of Object.values(draft.providers)) {
+    const value = change.value;
+    if (!value) continue;
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(value.id)) errors.push("Provider ID must be a lowercase registry key.");
+    if (editedIds.has(value.id) || (ownIds.get(value.id) ?? 0) > (change.originalId ? 1 : 0)) errors.push("Provider ID must be unique.");
+    editedIds.add(value.id);
+    if (!value.name.trim()) errors.push("Provider display name is required.");
+    try {
+      const url = new URL(value.baseUrl);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
+    } catch { errors.push("Provider base URL must be HTTP(S), without credentials or query parameters."); }
+    if (value.envKey && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.envKey)) errors.push("Environment key must be a variable name.");
+  }
+  const selectedProvider = Object.hasOwn(draft.fields, "model_provider")
+    ? draft.fields.model_provider : snapshot.values.model_provider;
+  if (typeof selectedProvider === "string" && !choices.has(selectedProvider)) errors.push("Choose a remaining default provider before saving.");
+  const rows = snapshot.modelOptions.map((row) => draft.models[`model:${row.index}`] ?? { ...row, remove: false });
+  rows.push(...Object.values(draft.models).filter((row) => row.index === null).map((row) => ({ ...row, readonlyReason: null })));
+  const pairs = new Set<string>();
+  for (const row of rows) {
+    if (row.remove) continue;
+    if (!row.model.trim() || !choices.has(row.provider)) errors.push("Each model entry needs a model and a remaining provider.");
+    const pair = JSON.stringify([row.model, row.provider]);
+    if (pairs.has(pair)) errors.push("Model entries must have unique provider/model pairs.");
+    pairs.add(pair);
+  }
+  for (const key of ["model", "model_provider"]) {
+    if (typeof draft.fields[key] === "string" && !(draft.fields[key] as string).trim()) errors.push(`${key === "model" ? "Model" : "Provider"} cannot be empty; use Remove override.`);
+  }
+  return [...new Set(errors)];
+}
+
+export function fieldDraftValue(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft, key: string): JsonConfigValue | undefined {
+  return Object.hasOwn(draft.fields, key) ? draft.fields[key] : snapshot.values[key];
+}

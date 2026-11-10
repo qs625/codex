@@ -35,6 +35,9 @@ use tokio::task;
 use toml::Value as TomlValue;
 use toml_edit::Item as TomlItem;
 
+#[path = "config_manager_workspace.rs"]
+mod workspace;
+
 #[derive(Debug, Error)]
 pub(crate) enum ConfigManagerError {
     #[error("{message}")]
@@ -106,6 +109,7 @@ impl ConfigManagerError {
 
 struct ConfigWriteEdit {
     key_path: String,
+    segments: Option<Vec<String>>,
     value: JsonValue,
     merge_strategy: MergeStrategy,
 }
@@ -123,6 +127,7 @@ impl ConfigWriteRequest {
             expected_version: params.expected_version,
             edits: vec![ConfigWriteEdit {
                 key_path: params.key_path,
+                segments: None,
                 value: params.value,
                 merge_strategy: params.merge_strategy,
             }],
@@ -138,6 +143,7 @@ impl ConfigWriteRequest {
                 .into_iter()
                 .map(|edit| ConfigWriteEdit {
                     key_path: edit.key_path,
+                    segments: None,
                     value: edit.value,
                     merge_strategy: edit.merge_strategy,
                 })
@@ -199,10 +205,11 @@ impl ConfigWritePlan {
     fn apply_edit(&mut self, edit: ConfigWriteEdit) -> Result<(), ConfigManagerError> {
         let ConfigWriteEdit {
             key_path,
+            segments,
             value,
             merge_strategy,
         } = edit;
-        let segments = parse_key_path(&key_path).map_err(|message| {
+        let segments = segments.map(Ok).unwrap_or_else(|| parse_key_path(&key_path)).map_err(|message| {
             ConfigManagerError::write(ConfigWriteErrorCode::ConfigValidationError, message)
         })?;
         let original_value = value_at_path(&self.user_config, &segments).cloned();

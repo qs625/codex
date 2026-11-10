@@ -229,6 +229,7 @@ pub use runtime::AgentCapabilityAllowlist;
 pub use runtime::AgentRoleConfig;
 pub use runtime::AgentRoleSource;
 pub use runtime::Config;
+pub use runtime::CompactPromptSource;
 pub use runtime::ConfigBuilder;
 pub use runtime::ConfigOverrides;
 pub use runtime::EffectiveSessionConfigOverlay;

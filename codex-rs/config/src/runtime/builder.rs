@@ -250,6 +250,42 @@ impl Config {
         }
     }
 
+    /// Resolve credentials using the same build policy as runtime configuration.
+    pub fn discovery_auth_credentials_store_mode(
+        configured: codex_config_types::AuthCredentialsStoreMode,
+    ) -> codex_config_types::AuthCredentialsStoreMode {
+        resolve_cli_auth_credentials_store_mode(configured, env!("CARGO_PKG_VERSION"))
+    }
+
+    /// Resolve plugin discovery without constructing a cwd-dependent runtime Config.
+    pub fn plugin_discovery_input(
+        stack: &ConfigLayerStack,
+    ) -> std::io::Result<PluginsConfigInput> {
+        let cfg: ConfigToml = stack.effective_config().try_into()
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        let profile = cfg.get_config_profile(None)?;
+        let features = Features::from_sources(
+            FeatureConfigSource {
+                features: cfg.features.as_ref(),
+                experimental_use_unified_exec_tool: cfg.experimental_use_unified_exec_tool,
+            },
+            FeatureConfigSource {
+                features: profile.features.as_ref(),
+                experimental_use_unified_exec_tool: profile.experimental_use_unified_exec_tool,
+            },
+            FeatureOverrides::default(),
+        );
+        let features = ManagedFeatures::from_configured(features, stack.requirements().feature_requirements.clone())?;
+        Ok(PluginsConfigInput::new(
+            plugin_config_layer_stack_from_config_layer_stack(stack),
+            features.enabled(Feature::Plugins),
+            features.enabled(Feature::RemotePlugin),
+            features.enabled(Feature::PluginHooks),
+            profile.chatgpt_base_url.or(cfg.chatgpt_base_url)
+                .unwrap_or_else(|| "https://chatgpt.com/backend-api/".into()),
+        ))
+    }
+
     /// Build the plugin-manager input from the effective config.
     pub fn plugins_config_input(&self) -> PluginsConfigInput {
         PluginsConfigInput::new(

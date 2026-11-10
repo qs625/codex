@@ -342,16 +342,19 @@ personality = true
         .apply_edits(vec![
             ConfigWriteEdit {
                 key_path: "model".to_string(),
+                segments: None,
                 value: serde_json::json!("gpt-5.2"),
                 merge_strategy: MergeStrategy::Replace,
             },
             ConfigWriteEdit {
                 key_path: "features.personality".to_string(),
+                segments: None,
                 value: serde_json::json!(false),
                 merge_strategy: MergeStrategy::Replace,
             },
             ConfigWriteEdit {
                 key_path: "features.missing".to_string(),
+                segments: None,
                 value: serde_json::Value::Null,
                 merge_strategy: MergeStrategy::Replace,
             },
