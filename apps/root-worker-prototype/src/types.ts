@@ -528,12 +528,27 @@ export type CacheUsageSnapshot = {
   reportedRequests: string;
   endedRequests: string | null;
   reportedUsage?: { inputTokens: string; cachedInputTokens: string };
+  generation?: GenerationUsageSnapshot;
   result:
     | { status: "empty" }
     | { status: "known"; inputTokens: string; cachedInputTokens: string }
     | { status: "not_applicable" }
     | { status: "unknown"; reason: "legacy" | "missing_usage" | "unproven_transport" | "unclosed_scope" }
     | { status: "unavailable"; reason: "invalid_counts" | "overflow" };
+};
+
+export type GenerationUsageSnapshot = {
+  completedAttempts: string;
+  ttftSamples: string;
+  ttftTotalMicros: string;
+  outputSamples: string;
+  outputTokens: string;
+  outputTotalMicros: string;
+  incomplete: boolean;
+  unknownHistory: boolean;
+  ttftUnavailable: boolean;
+  outputUnavailable: boolean;
+  pending: boolean;
 };
 
 type ThreadStats = {

@@ -23,6 +23,50 @@ pub struct ModelRequestUsage {
     pub missing_usage: bool,
     pub invalid_counts: bool,
     pub overflow: bool,
+    pub generation: ModelGenerationUsage,
+}
+
+/// Bounded, request-local sums. No request identities or content are retained.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelGenerationUsage {
+    pub completed_attempts: u64,
+    pub ttft_samples: u64,
+    pub ttft_total_micros: u128,
+    pub output_samples: u64,
+    pub output_tokens: u128,
+    pub output_total_micros: u128,
+    pub incomplete: bool,
+    pub ttft_overflow: bool,
+    pub output_overflow: bool,
+}
+
+impl ModelGenerationUsage {
+    pub fn merge(&mut self, other: &Self) {
+        if let Some(completed) = self.completed_attempts.checked_add(other.completed_attempts) {
+            self.completed_attempts = completed;
+        } else { self.incomplete = true; }
+        let ttft = (
+            self.ttft_samples.checked_add(other.ttft_samples),
+            self.ttft_total_micros.checked_add(other.ttft_total_micros),
+        );
+        if let (Some(samples), Some(time)) = ttft {
+            self.ttft_samples = samples;
+            self.ttft_total_micros = time;
+        } else { self.ttft_overflow = true; }
+        let output = (
+            self.output_samples.checked_add(other.output_samples),
+            self.output_tokens.checked_add(other.output_tokens),
+            self.output_total_micros.checked_add(other.output_total_micros),
+        );
+        if let (Some(samples), Some(tokens), Some(time)) = output {
+            self.output_samples = samples;
+            self.output_tokens = tokens;
+            self.output_total_micros = time;
+        } else { self.output_overflow = true; }
+        self.incomplete |= other.incomplete;
+        self.ttft_overflow |= other.ttft_overflow;
+        self.output_overflow |= other.output_overflow;
+    }
 }
 
 pub trait ModelUsageObservation: Send {
@@ -51,9 +95,56 @@ pub trait ModelUsageAttempt: Send + Sync {
     fn no_send(&self);
     fn source_completed(&self, usage: &SourceTokenUsage);
     fn missing_terminal(&self);
+    /// Called immediately before the original transport send, not at queue admission.
+    fn send_started(&self) {}
+    /// Responses decode-pump observations, before forwarding into bounded channels.
+    fn responses_output_observed(&self) {}
+    fn responses_completed(&self, _usage: &SourceTokenUsage, _stream_complete: bool) {}
+    fn responses_invalid(&self) {}
 }
 
 pub struct UnknownModelUsageObservation;
+
+#[cfg(test)]
+mod generation_tests {
+    use super::ModelGenerationUsage;
+
+    #[test]
+    fn generation_overflows_do_not_erase_the_other_metric() {
+        let mut ttft_full = ModelGenerationUsage {
+            ttft_total_micros: u128::MAX,
+            ..Default::default()
+        };
+        ttft_full.merge(&ModelGenerationUsage {
+            ttft_samples: 1,
+            ttft_total_micros: 1,
+            output_samples: 1,
+            output_tokens: 7,
+            output_total_micros: 9,
+            ..Default::default()
+        });
+        assert!(ttft_full.ttft_overflow);
+        assert!(!ttft_full.output_overflow);
+        assert_eq!((ttft_full.output_samples, ttft_full.output_tokens), (1, 7));
+
+        let mut output_full = ModelGenerationUsage {
+            output_tokens: u128::MAX,
+            completed_attempts: u64::MAX,
+            ..Default::default()
+        };
+        output_full.merge(&ModelGenerationUsage {
+            completed_attempts: 1,
+            ttft_samples: 1,
+            ttft_total_micros: 3,
+            output_tokens: 1,
+            ..Default::default()
+        });
+        assert!(output_full.incomplete);
+        assert!(output_full.output_overflow);
+        assert!(!output_full.ttft_overflow);
+        assert_eq!((output_full.ttft_samples, output_full.ttft_total_micros), (1, 3));
+    }
+}
 
 impl ModelUsageObservation for UnknownModelUsageObservation {
     fn observer(&self) -> Option<Arc<dyn ModelUsageObserver>> {
@@ -62,6 +153,9 @@ impl ModelUsageObservation for UnknownModelUsageObservation {
 
     fn finish(self: Box<Self>) -> ModelRequestUsage {
         // Capability absence must not default to complete zero requests.
-        ModelRequestUsage::default()
+        ModelRequestUsage {
+            generation: ModelGenerationUsage { incomplete: true, ..Default::default() },
+            ..Default::default()
+        }
     }
 }

@@ -297,6 +297,7 @@ async fn shutdown_cannot_settle_issued_dynamic_effect_without_its_real_response(
     let known = protocol::protocol::CacheUsageSnapshot {
         epoch_id: "shared-epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
         reported_usage: None,
+        generation: None,
         result: protocol::protocol::CacheUsageResult::Known { input_tokens: "10".into(), cached_input_tokens: "5".into() },
     };
     let baseline = [

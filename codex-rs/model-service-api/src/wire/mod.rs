@@ -478,6 +478,7 @@ pub struct ResponsesWebsocketProbe {
 /// Generic telemetry for Responses SSE transport.
 pub trait SseTelemetry: Send + Sync {
     fn on_sse_poll(&self, event: Option<&SseEventTelemetry>, duration: Duration);
+    fn usage_attempt(&self) -> Option<std::sync::Arc<dyn crate::ModelUsageAttempt>> { None }
 }
 
 /// Telemetry for Responses WebSocket transport.

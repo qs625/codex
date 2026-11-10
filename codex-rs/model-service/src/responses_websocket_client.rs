@@ -109,6 +109,7 @@ impl WsStream {
                         };
                         match command {
                             WsCommand::Send { message, tx_result, usage_attempt } => {
+                                if let Some(usage) = usage_attempt.as_ref() { usage.send_started(); }
                                 let result = inner.send(message).await;
                                 let should_break = result.is_err();
                                 let _ = tx_result.send(result);
@@ -388,7 +389,6 @@ impl ResponsesWebsocketConnection {
         let current_span = Span::current();
         tokio::spawn(
             async move {
-                let _usage_attempt = usage_attempt;
                 if let Some(model) = server_model {
                     let _ = tx_event.send(Ok(ResponseEvent::ServerModel(model))).await;
                 }
@@ -409,6 +409,7 @@ impl ResponsesWebsocketConnection {
                                 idle_timeout,
                                 telemetry,
                                 input_sources,
+                                usage_attempt,
                             )
                             .await
                         }
@@ -795,7 +796,9 @@ async fn read_websocket_response_stream(
     idle_timeout: Duration,
     telemetry: Option<Arc<dyn WebsocketTelemetry>>,
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
+    usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
 ) -> Result<(), ApiError> {
+    let mut generation = crate::responses_generation::ResponsesGeneration::default();
     let mut last_server_model: Option<String> = None;
     let mut response_deadline = Instant::now() + idle_timeout;
     loop {
@@ -842,7 +845,18 @@ async fn read_websocket_response_stream(
                     }
                 };
                 let model_verifications = event.model_verifications();
-                if event.kind == "codex.rate_limits" {
+                let response_model = event.response_model();
+                let rate_limits = event.kind == "codex.rate_limits";
+                let (has_output, complete_stream) = event.observe_generation(&mut generation);
+                let processed = process_responses_event(event);
+                if let Some(attempt) = usage_attempt.as_ref() {
+                    if processed.is_err() { attempt.responses_invalid(); }
+                    if has_output && processed.is_ok() { attempt.responses_output_observed(); }
+                    if let Ok(Some(ResponseEvent::Completed { source_usage, .. })) = &processed {
+                        attempt.responses_completed(source_usage, complete_stream);
+                    }
+                }
+                if rate_limits {
                     if let Some(snapshot) = parse_rate_limit_event(&text) {
                         timeout_at(
                             response_deadline,
@@ -856,7 +870,7 @@ async fn read_websocket_response_stream(
                     }
                     continue;
                 }
-                if let Some(model) = event.response_model()
+                if let Some(model) = response_model
                     && last_server_model.as_deref() != Some(model.as_str())
                 {
                     timeout_at(
@@ -877,7 +891,7 @@ async fn read_websocket_response_stream(
                     .map_err(|_| ApiError::Stream("idle timeout waiting for websocket".into()))?
                     .map_err(|_| ApiError::Stream("response event consumer dropped".to_string()))?;
                 }
-                match process_responses_event(event) {
+                match processed {
                     Ok(Some(event)) => {
                         let is_completed = matches!(event, ResponseEvent::Completed { .. });
                         let next_deadline = Instant::now() + idle_timeout;
@@ -958,6 +972,75 @@ async fn send_websocket_request(
     result?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod generation_tests {
+    use super::*;
+    use futures::{SinkExt, StreamExt};
+    use serde_json::json;
+
+    struct NoAuth;
+    impl model_service_api::AuthProvider for NoAuth {
+        fn add_auth_headers(&self, _: &mut HeaderMap) {}
+    }
+
+    #[tokio::test]
+    async fn generation_websocket_uses_original_send_pump_and_completed_decode() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut extensions = tokio_tungstenite::tungstenite::extensions::ExtensionsConfig::default();
+            extensions.permessage_deflate = Some(
+                tokio_tungstenite::tungstenite::extensions::compression::deflate::DeflateConfig::default(),
+            );
+            let mut config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
+            config.extensions = extensions;
+            let mut socket = tokio_tungstenite::accept_async_with_config(socket, Some(config)).await.unwrap();
+            socket.next().await.unwrap().unwrap();
+            for event in [
+                json!({"type":"response.created","response":{"id":"r"}}),
+                json!({"type":"response.function_call_arguments.delta","item_id":"f","delta":"{}"}),
+                json!({"type":"response.completed","response":{"id":"r","usage":{
+                    "input_tokens":1,"output_tokens":3,"total_tokens":4,"output_tokens_details":{"reasoning_tokens":0}},
+                    "output":[{"id":"f","type":"function_call","name":"lookup","call_id":"c","arguments":"{}"}]}}),
+            ] {
+                socket.send(Message::Text(event.to_string().into())).await.unwrap();
+            }
+        });
+        let provider = model_service_api::Provider {
+            name: "fixture".into(), base_url: format!("http://{address}/v1"), query_params: None,
+            headers: HeaderMap::new(), retry: model_service_api::RetryConfig {
+                max_attempts: 1, base_delay: Duration::from_millis(1),
+                retry_429: false, retry_5xx: false, retry_transport: false,
+            }, stream_idle_timeout: Duration::from_secs(2),
+        };
+        let connection = ResponsesWebsocketClient::new(provider, Arc::new(NoAuth))
+            .connect(HeaderMap::new(), HeaderMap::new(), None, None).await.unwrap();
+        let observation = crate::usage_observation::create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let context = ProviderAttemptContext { logical_request_id: 1, send_ordinal: 1 };
+        let attempt = invocation.begin_attempt(context, model_service_api::ModelUsageTransport::Websocket);
+        let request = model_service_api::ResponsesWsRequest::ResponseProcessed(model_service_api::ResponseProcessedWsRequest {
+            response_id: "previous".into(),
+        });
+        let mut stream = connection.stream_finalized_request(
+            FinalizedResponsesWsRequest::finalize(request), false, context, Some(attempt.clone()),
+        ).await.unwrap();
+        while let Some(event) = stream.next().await {
+            if let ResponseEvent::Completed { source_usage, .. } = event.unwrap() {
+                attempt.source_completed(&source_usage);
+            }
+        }
+        server.await.unwrap();
+        drop(invocation);
+        let usage = observation.finish();
+        assert_eq!((usage.generation.completed_attempts, usage.generation.ttft_samples, usage.generation.output_samples), (1,1,1));
+        assert_eq!(usage.generation.output_tokens, 3);
+        assert!(usage.generation.output_total_micros > 0);
+        assert_eq!(usage.ended_requests, Some(1));
+    }
 }
 
 fn record_websocket_presend_failure(

@@ -20,6 +20,7 @@ mod realtime_call_client;
 mod realtime_websocket;
 mod request_headers;
 mod responses_client;
+mod responses_generation;
 mod responses_requests;
 mod responses_sse;
 mod responses_websocket_client;

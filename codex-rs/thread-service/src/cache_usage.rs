@@ -29,6 +29,8 @@ struct Aggregate {
     // Older unknown checkpoints omitted their confirmed totals. Do not turn
     // later additions into a purported sum of all reported epoch requests.
     incomplete_reported_totals: bool,
+    generation: model_service_api::ModelGenerationUsage,
+    generation_unknown: bool,
 }
 
 impl Aggregate {
@@ -37,6 +39,7 @@ impl Aggregate {
     }
 
     fn merge(&mut self, usage: ModelRequestUsage) {
+        self.generation.merge(&usage.generation);
         let reported = self.reported.checked_add(usage.reported_requests);
         if reported.is_none() {
             self.ended = None;
@@ -98,6 +101,22 @@ impl Aggregate {
                     cached_input_tokens: self.cached.to_string(),
                 }),
             result,
+            generation: (!self.generation_unknown || self.generation.completed_attempts > 0
+                || self.generation.ttft_samples > 0 || self.generation.output_samples > 0
+                || self.generation.ttft_overflow || self.generation.output_overflow)
+                .then(|| protocol::protocol::GenerationUsageSnapshot {
+                completed_attempts: self.generation.completed_attempts.to_string(),
+                ttft_samples: self.generation.ttft_samples.to_string(),
+                ttft_total_micros: self.generation.ttft_total_micros.to_string(),
+                output_samples: self.generation.output_samples.to_string(),
+                output_tokens: self.generation.output_tokens.to_string(),
+                output_total_micros: self.generation.output_total_micros.to_string(),
+                incomplete: self.generation.incomplete,
+                unknown_history: self.generation_unknown,
+                ttft_unavailable: self.generation.ttft_overflow,
+                output_unavailable: self.generation.output_overflow,
+                pending: false,
+            }),
         }
     }
 }
@@ -130,6 +149,50 @@ impl CacheUsageState {
 
     fn restore_snapshot(&mut self, snapshot: CacheUsageSnapshot) {
         let mut aggregate = Aggregate::empty();
+        if let Some(generation) = snapshot.generation {
+            if snapshot.epoch_id == self.epoch_id {
+                aggregate.generation = self.aggregate.generation.clone();
+            }
+            aggregate.generation_unknown = generation.unknown_history
+                || (snapshot.epoch_id == self.epoch_id && self.aggregate.generation_unknown);
+            if let Ok(completed) = generation.completed_attempts.parse::<u64>() {
+                aggregate.generation.completed_attempts = completed;
+                let ttft = generation.ttft_samples.parse::<u64>().ok()
+                    .zip(generation.ttft_total_micros.parse::<u128>().ok())
+                    .filter(|(samples, time)| *samples <= completed && (*samples > 0 || *time == 0));
+                if let Some((samples, time)) = ttft {
+                    aggregate.generation.ttft_samples = samples;
+                    aggregate.generation.ttft_total_micros = time;
+                } else { aggregate.generation.ttft_overflow = true; }
+                let output = generation.output_samples.parse::<u64>().ok()
+                    .zip(generation.output_tokens.parse::<u128>().ok())
+                    .zip(generation.output_total_micros.parse::<u128>().ok())
+                    .filter(|((samples, tokens), time)| {
+                        *samples <= completed
+                            && (generation.ttft_unavailable || aggregate.generation.ttft_overflow
+                                || ttft.is_none_or(|(ttft, _)| *samples <= ttft))
+                            && ((*samples == 0 && *tokens == 0 && *time == 0) || (*samples > 0 && *time > 0))
+                    });
+                if let Some(((samples, tokens), time)) = output {
+                    aggregate.generation.output_samples = samples;
+                    aggregate.generation.output_tokens = tokens;
+                    aggregate.generation.output_total_micros = time;
+                } else { aggregate.generation.output_overflow = true; }
+            } else {
+                aggregate.generation.ttft_overflow = true;
+                aggregate.generation.output_overflow = true;
+                aggregate.generation.incomplete = true;
+                aggregate.generation_unknown = true;
+            }
+            aggregate.generation.incomplete |= generation.incomplete;
+            aggregate.generation.ttft_overflow |= generation.ttft_unavailable;
+            aggregate.generation.output_overflow |= generation.output_unavailable;
+        } else {
+            if snapshot.epoch_id == self.epoch_id {
+                aggregate.generation = self.aggregate.generation.clone();
+            }
+            aggregate.generation_unknown = true;
+        }
         let restore_reported = !matches!(snapshot.result,
             CacheUsageResult::Known { .. } | CacheUsageResult::NotApplicable);
         aggregate.incomplete_reported_totals = snapshot.reported_usage.is_none()
@@ -194,12 +257,18 @@ impl CacheUsageState {
     }
 
     pub(crate) fn snapshot(&self) -> CacheUsageSnapshot {
-        self.aggregate.snapshot(&self.epoch_id)
+        let mut snapshot = self.aggregate.snapshot(&self.epoch_id);
+        if let Some(generation) = snapshot.generation.as_mut() {
+            generation.pending = self.scope.as_ref().is_some_and(|scope| !scope.sealed.load(Ordering::SeqCst));
+        }
+        snapshot
     }
 
     pub(crate) fn mark_unknown(&mut self) {
         self.aggregate.unknown = Some(CacheUsageUnknownReason::UnclosedScope);
         self.aggregate.ended = None;
+        self.aggregate.generation_unknown = true;
+        self.aggregate.generation.incomplete = true;
     }
 
     pub(crate) fn pending(&mut self, turn_id: &str) -> Arc<CacheTurnScope> {
@@ -401,6 +470,13 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
                     closed_turn = None;
                 }
                 let mut snapshot = checkpoint.snapshot.clone();
+                if reset && snapshot.generation.as_ref().is_some_and(|generation| {
+                    generation.completed_attempts != "0" || generation.ttft_samples != "0"
+                        || generation.ttft_total_micros != "0" || generation.output_samples != "0"
+                        || generation.output_tokens != "0" || generation.output_total_micros != "0"
+                }) {
+                    snapshot.generation = None;
+                }
                 match &snapshot.result {
                     CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow } => {
                         sticky_issue = Some(snapshot.result.clone());
@@ -437,6 +513,7 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
     if !found {
         state.aggregate.unknown = Some(CacheUsageUnknownReason::Legacy);
         state.aggregate.ended = None;
+        state.aggregate.generation_unknown = true;
     } else if gap || compact_pending || pending.is_some() || !active.is_empty() {
         state.mark_unknown();
     }
@@ -447,6 +524,96 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
 mod tests {
     use super::*;
     use protocol::protocol::TokenCountEvent;
+
+    fn generation_usage() -> ModelRequestUsage {
+        ModelRequestUsage {
+            ended_requests: None,
+            generation: model_service_api::ModelGenerationUsage {
+                completed_attempts: 2, ttft_samples: 2, ttft_total_micros: 40_000,
+                output_samples: 1, output_tokens: 10, output_total_micros: 100_000,
+                incomplete: false, ttft_overflow: false, output_overflow: false,
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn generation_checkpoint_replay_fork_pending_and_epoch_reset_share_original_owner() {
+        let mut state = CacheUsageState::new("epoch".into());
+        let empty = state.snapshot();
+        assert!(!empty.generation.as_ref().unwrap().unknown_history);
+        assert_eq!(empty.generation.as_ref().unwrap().ttft_samples, "0");
+        state.pending("turn");
+        let pending = record(state.checkpoint());
+        state.aggregate.merge(generation_usage());
+        let settled = state.seal("turn").unwrap();
+        let measured = settled.snapshot.generation.as_ref().unwrap();
+        assert_eq!((&measured.ttft_samples, &measured.output_samples), (&"2".to_string(), &"1".to_string()));
+        let wire = serde_json::to_string(&settled).unwrap();
+        let items = [pending.clone(), record(serde_json::from_str(&wire).unwrap())];
+        assert_eq!(cache_usage_from_rollout("epoch", &items).generation, settled.snapshot.generation);
+        let fork_prefix = cache_usage_from_rollout("epoch", &[pending]);
+        assert!(fork_prefix.generation.is_none(), "unclosed prefix has unknown timing, not a measured zero");
+        state.pending("next");
+        assert_eq!(state.snapshot().generation.as_ref().unwrap().ttft_samples, "2");
+        assert!(state.snapshot().generation.as_ref().unwrap().pending);
+        let reset = CacheUsageState::reset_candidate("new-epoch".into(), "next").snapshot();
+        assert_eq!(reset.generation.as_ref().unwrap().ttft_samples, "0");
+        assert!(!reset.generation.as_ref().unwrap().unknown_history);
+        let legacy = cache_usage_from_rollout("legacy", &[RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
+            info: None, rate_limits: None, cache_usage: None,
+        }))]);
+        assert!(legacy.generation.is_none());
+    }
+
+    #[test]
+    fn generation_late_old_scope_and_overflow_do_not_contaminate_new_epoch() {
+        let owner = Arc::new(Mutex::new(CacheUsageState::new("old".into())));
+        let scope = owner.lock().unwrap().pending("turn");
+        let mut guard = CacheUsageGuard::new(owner.clone(), scope, Box::new(CompletedUsage(generation_usage())));
+        *owner.lock().unwrap() = CacheUsageState::reset_candidate("new".into(), "turn");
+        assert!(!guard.finish());
+        assert_eq!(owner.lock().unwrap().snapshot().generation.unwrap().ttft_samples, "0");
+        let mut state = CacheUsageState::new("epoch".into());
+        state.aggregate.generation.ttft_total_micros = u128::MAX;
+        state.aggregate.merge(generation_usage());
+        assert!(state.snapshot().generation.unwrap().ttft_unavailable);
+        assert!(!matches!(state.snapshot().result, CacheUsageResult::Unavailable { reason: CacheUsageUnavailableReason::Overflow }));
+    }
+
+    #[test]
+    fn generation_ttft_overflow_preserves_output_across_checkpoint_restore_and_replay() {
+        let mut state = CacheUsageState::new("epoch".into());
+        state.pending("turn");
+        let pending = record(state.checkpoint());
+        let sample = model_service_api::ModelGenerationUsage {
+            completed_attempts: 1,
+            ttft_samples: 1,
+            ttft_total_micros: u128::MAX,
+            output_samples: 1,
+            output_tokens: 5,
+            output_total_micros: 10,
+            ..Default::default()
+        };
+        state.aggregate.generation.merge(&sample);
+        state.aggregate.generation.merge(&model_service_api::ModelGenerationUsage {
+            ttft_total_micros: 1,
+            ..sample
+        });
+        let checkpoint = state.seal("turn").unwrap();
+        let expected = checkpoint.snapshot.generation.clone().unwrap();
+        assert!(expected.ttft_unavailable);
+        assert!(!expected.output_unavailable);
+        assert_eq!(expected.ttft_samples, "1");
+        assert_eq!(expected.output_samples, "2");
+        let mut restored = CacheUsageState::new("epoch".into());
+        restored.restore_snapshot(checkpoint.snapshot.clone());
+        assert_eq!(restored.snapshot().generation, Some(expected.clone()));
+        assert_eq!(
+            cache_usage_from_rollout("epoch", &[pending, record(checkpoint)]).generation,
+            Some(expected),
+        );
+    }
 
     struct CompletedUsage(ModelRequestUsage);
 
@@ -596,10 +763,12 @@ mod tests {
                 ended_requests: Some("1".into()),
                 result,
                 reported_usage: None,
+                generation: None,
             };
             state.restore_snapshot(original);
             state.pending("turn");
-            let before = state.snapshot();
+            let mut before = state.snapshot();
+            if let Some(generation) = before.generation.as_mut() { generation.pending = false; }
             assert_eq!(state.seal("turn").unwrap().snapshot, before);
         }
     }
@@ -612,6 +781,7 @@ mod tests {
                 reported_requests: "1".into(),
                 ended_requests: Some("1".into()),
                 reported_usage: None,
+                generation: None,
                 result: CacheUsageResult::Known {
                     input_tokens: "9007199254740993".into(),
                     cached_input_tokens: "9007199254740992".into(),
@@ -665,7 +835,7 @@ mod tests {
             state.aggregate.merge(ModelRequestUsage {
                 reported_requests: 1, ended_requests: ended,
                 input_tokens: 100, cached_input_tokens: cached,
-                missing_usage: missing, invalid_counts: invalid, overflow: false,
+                missing_usage: missing, invalid_counts: invalid, overflow: false, ..Default::default()
             });
             let closed = state.seal("first").unwrap();
             let expected = closed.snapshot.clone();
@@ -678,7 +848,9 @@ mod tests {
             assert_eq!(cache_usage_from_rollout("epoch", &items), expected);
             let mut cold = CacheUsageState::from_rollout("epoch".into(), &items);
             cold.pending("second");
-            assert_eq!(cold.snapshot(), expected);
+            let mut pending_expected = expected.clone();
+            pending_expected.generation.as_mut().unwrap().pending = true;
+            assert_eq!(cold.snapshot(), pending_expected);
             // A pending durable replacement retains the confirmed subset too.
             let mut extended = items.to_vec();
             extended.push(record(cold.checkpoint()));
@@ -734,10 +906,12 @@ mod tests {
                 epoch_id: "epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
                 result: result.clone(),
                 reported_usage: Some(ReportedCacheUsage { input_tokens: "100".into(), cached_input_tokens: "50".into() }),
+                generation: None,
             });
             assert_eq!(state.snapshot(), CacheUsageSnapshot {
                 epoch_id: "epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
                 result, reported_usage: None,
+                generation: None,
             });
         }
     }
@@ -787,7 +961,11 @@ mod tests {
         later.snapshot.result = CacheUsageResult::Unknown { reason: CacheUsageUnknownReason::UnprovenTransport };
         later.snapshot.reported_usage = Some(ReportedCacheUsage { input_tokens: "100".into(), cached_input_tokens: "50".into() });
         let replay = cache_usage_from_rollout("epoch", &[pending, record(overflow.clone()), record(later)]);
-        assert_eq!(replay, overflow.snapshot);
+        let mut expected = overflow.snapshot;
+        // The second settled fact lacks a pending admission; generation coverage
+        // is unknown, while the original cache overflow remains sticky.
+        expected.generation = None;
+        assert_eq!(replay, expected);
         assert_eq!(CacheUsageState::reset_candidate("next".into(), "second").snapshot().result, CacheUsageResult::Empty);
     }
 }

@@ -61,7 +61,7 @@ function Harness() {
   const [stopped, setStopped] = useState(0);
   const [filesOpened, setFilesOpened] = useState(0);
   const [guardHeight, setGuardHeight] = useState<number | null>(null);
-  const [guardPanel, setGuardPanel] = useState<"config" | "context" | "cache" | null>(null);
+  const [guardPanel, setGuardPanel] = useState<"config" | "context" | "cache" | "generation" | null>(null);
   const [voiceMessage, setVoiceMessage] = useState<string | null>(null);
   const guardRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -97,7 +97,7 @@ function Harness() {
         onOpenChange={(open) => setGuardPanel(open ? "config" : null)} disabled={false}
         models={models} modelsError={null} modelsLoading={false} onApply={noop} selectedThread={thread} />
       <ComposerUsageFooter shellRef={guardRef} thread={thread}
-        open={guardPanel === "context" || guardPanel === "cache" ? guardPanel : null}
+        open={guardPanel === "context" || guardPanel === "cache" || guardPanel === "generation" ? guardPanel : null}
         onOpenChange={setGuardPanel} />
     </div> :
     <div className="fixture-region" style={{ width }}>

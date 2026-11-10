@@ -75,6 +75,7 @@ pub(crate) fn spawn_response_stream(
     turn_state: Option<Arc<OnceLock<String>>>,
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
 ) -> ResponseStream {
+    let usage_attempt = telemetry.as_ref().and_then(|telemetry| telemetry.usage_attempt());
     let http_status = stream_response.status.as_u16();
     let rate_limit_snapshots = parse_all_rate_limits(&stream_response.headers);
     let models_etag = stream_response
@@ -131,6 +132,7 @@ pub(crate) fn spawn_response_stream(
             input_sources,
             stream_request_id,
             http_status,
+            usage_attempt,
         )
         .await;
     });
@@ -215,6 +217,23 @@ pub(crate) struct ResponsesStreamEvent {
 }
 
 impl ResponsesStreamEvent {
+    pub(crate) fn observe_generation(
+        &self,
+        capture: &mut crate::responses_generation::ResponsesGeneration,
+    ) -> (bool, bool) {
+        let valid_delta = match self.kind.as_str() {
+            "response.reasoning_summary_text.delta" => self.summary_index.is_some(),
+            "response.reasoning_text.delta" => self.content_index.is_some(),
+            "response.custom_tool_call_input.delta" => self.item_id.is_some() || self.call_id.is_some(),
+            _ => true,
+        };
+        let observed = capture.delta(
+            &self.kind, self.item_id.as_deref(), self.content_index, self.delta.as_deref(),
+        );
+        let first = valid_delta && observed;
+        let complete = self.kind == "response.completed" && capture.completed(self.response.as_ref());
+        (first, complete)
+    }
     pub(crate) fn response_model(&self) -> Option<String> {
         let response_headers_model = self
             .response
@@ -423,6 +442,15 @@ pub(crate) fn process_responses_event(
                                         value: details.cached_tokens,
                                     }
                                 }),
+                            output_tokens: response.usage.as_ref().map_or(
+                                protocol::protocol::SourceTokenCount::Missing,
+                                |usage| protocol::protocol::SourceTokenCount::Integer { value: usage.output_tokens },
+                            ),
+                            reasoning_output_tokens: response.usage.as_ref()
+                                .and_then(|usage| usage.output_tokens_details.as_ref())
+                                .map_or(protocol::protocol::SourceTokenCount::Missing, |details| {
+                                    protocol::protocol::SourceTokenCount::Integer { value: details.reasoning_tokens }
+                                }),
                         };
                         return Ok(Some(ResponseEvent::Completed {
                             response_id: response.id,
@@ -501,7 +529,9 @@ async fn process_sse(
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
     upstream_request_id: Option<String>,
     http_status: u16,
+    usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
 ) {
+    let mut generation = crate::responses_generation::ResponsesGeneration::default();
     let mut stream = stream.eventsource();
     let mut response_error: Option<ApiError> = None;
     let mut last_server_model: Option<String> = None;
@@ -575,8 +605,18 @@ async fn process_sse(
         received_events += 1;
         last_event_type = Some(event.kind.clone());
         let model_verifications = event.model_verifications();
+        let response_model = event.response_model();
+        let (has_output, complete_stream) = event.observe_generation(&mut generation);
+        let processed = process_responses_event(event);
+        if let Some(attempt) = usage_attempt.as_ref() {
+            if processed.is_err() { attempt.responses_invalid(); }
+            if has_output && processed.is_ok() { attempt.responses_output_observed(); }
+            if let Ok(Some(ResponseEvent::Completed { source_usage, .. })) = &processed {
+                attempt.responses_completed(source_usage, complete_stream);
+            }
+        }
 
-        if let Some(model) = event.response_model()
+        if let Some(model) = response_model
             && last_server_model.as_deref() != Some(model.as_str())
         {
             match timeout_at(
@@ -612,7 +652,7 @@ async fn process_sse(
             }
         }
 
-        match process_responses_event(event) {
+        match processed {
             Ok(Some(event)) => {
                 let is_completed = matches!(event, ResponseEvent::Completed { .. });
                 let next_deadline = Instant::now() + idle_timeout;
@@ -720,6 +760,100 @@ mod source_usage_tests {
     use serde_json::json;
 
     #[test]
+    fn generation_malformed_opaque_deltas_exclude_output_without_changing_parser() {
+        for kind in [
+            "response.reasoning_text.delta",
+            "response.reasoning_summary_text.delta",
+            "response.custom_tool_call_input.delta",
+        ] {
+            let mut capture = crate::responses_generation::ResponsesGeneration::default();
+            let malformed: ResponsesStreamEvent = serde_json::from_value(json!({
+                "type": kind, "delta": "opaque",
+            })).unwrap();
+            assert_eq!(malformed.observe_generation(&mut capture), (false, false));
+            assert!(matches!(process_responses_event(malformed), Ok(None)));
+            let text: ResponsesStreamEvent = serde_json::from_value(json!({
+                "type": "response.output_text.delta", "item_id": "m",
+                "content_index": 0, "delta": "hello",
+            })).unwrap();
+            assert_eq!(text.observe_generation(&mut capture), (true, false));
+            assert!(matches!(process_responses_event(text), Ok(Some(ResponseEvent::OutputTextDelta(_)))));
+            let completed: ResponsesStreamEvent = serde_json::from_value(json!({
+                "type": "response.completed", "response": {"id": "r",
+                    "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2,
+                        "output_tokens_details": {"reasoning_tokens": 0}},
+                    "output": [{"id": "m", "type": "message", "role": "assistant",
+                        "content": [{"type": "output_text", "text": "hello"}]}]},
+            })).unwrap();
+            assert_eq!(completed.observe_generation(&mut capture), (false, false));
+            assert!(matches!(process_responses_event(completed), Ok(Some(ResponseEvent::Completed { .. }))));
+        }
+    }
+
+    #[test]
+    fn generation_raw_reasoning_presence_is_not_default_zero() {
+        for (details, expected) in [
+            (None, Missing), (Some(json!(null)), Missing),
+            (Some(json!({"reasoning_tokens":0})), Integer { value: 0 }),
+            (Some(json!({"reasoning_tokens":7})), Integer { value: 7 }),
+            (Some(json!({"reasoning_tokens":-1})), Integer { value: -1 }),
+        ] {
+            let mut usage = json!({"input_tokens":1,"output_tokens":2,"total_tokens":3});
+            if let Some(details) = details { usage["output_tokens_details"] = details; }
+            let event = serde_json::from_value(json!({"type":"response.completed",
+                "response":{"id":"r","usage":usage}})).unwrap();
+            let Some(ResponseEvent::Completed { source_usage, .. }) = process_responses_event(event)
+                .unwrap_or_else(|_| panic!("valid source completion")) else { panic!("completion"); };
+            assert_eq!(source_usage.output_tokens, Integer { value: 2 });
+            assert_eq!(source_usage.reasoning_output_tokens, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn generation_sse_pump_captures_real_decode_before_forwarding() {
+        struct Telemetry(Arc<dyn model_service_api::ModelUsageAttempt>);
+        impl SseTelemetry for Telemetry {
+            fn on_sse_poll(&self, _: Option<&model_service_api::SseEventTelemetry>, _: Duration) {}
+            fn usage_attempt(&self) -> Option<Arc<dyn model_service_api::ModelUsageAttempt>> { Some(self.0.clone()) }
+        }
+        let observation = crate::usage_observation::create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let attempt = invocation.begin_attempt(model_service_api::ProviderAttemptContext {
+            logical_request_id: 1, send_ordinal: 1,
+        }, model_service_api::ModelUsageTransport::Http);
+        attempt.possible_send();
+        attempt.send_started();
+        let events = [
+            json!({"type":"response.created","response":{"id":"r"}}),
+            json!({"type":"response.output_text.delta","item_id":"m","content_index":0,"delta":""}),
+            json!({"type":"response.output_text.delta","item_id":"m","content_index":0,"delta":"hello"}),
+            json!({"type":"response.completed","response":{"id":"r","usage":{
+                "input_tokens":1,"output_tokens":2,"total_tokens":3,"output_tokens_details":{"reasoning_tokens":0}},
+                "output":[{"id":"m","type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]}}),
+        ];
+        let data = events.iter().map(|event| format!("data: {event}\n\n")).collect::<String>();
+        let response = StreamResponse {
+            status: http::StatusCode::OK, headers: http::HeaderMap::new(),
+            bytes: Box::pin(futures::stream::iter([Ok(bytes::Bytes::from(data))])),
+        };
+        let mut stream = spawn_response_stream(response, Duration::from_secs(1),
+            Some(Arc::new(Telemetry(attempt.clone()))), None, vec![]);
+        while let Some(event) = stream.next().await {
+            if let ResponseEvent::Completed { source_usage, .. } = event.unwrap() {
+                attempt.source_completed(&source_usage);
+            }
+        }
+        drop(invocation);
+        let usage = observation.finish();
+        assert_eq!(usage.generation.completed_attempts, 1);
+        assert_eq!(usage.generation.ttft_samples, 1);
+        assert_eq!(usage.generation.output_samples, 1);
+        assert_eq!(usage.generation.output_tokens, 2);
+        assert!(usage.generation.output_total_micros > 0);
+        assert_eq!(usage.ended_requests, None);
+    }
+
+    #[test]
     fn source_usage_keeps_strict_responses_decode_and_raw_counts() {
         let cases = [
             (json!(null), Missing, Missing),
@@ -747,6 +881,8 @@ mod source_usage_tests {
             json!({"input_tokens": "10", "output_tokens": 2, "total_tokens": 12}),
             json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12, "input_tokens_details": {}}),
             json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12, "input_tokens_details": {"cached_tokens": 1.0}}),
+            json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12, "output_tokens_details": {}}),
+            json!({"input_tokens": 10, "output_tokens": 2, "total_tokens": 12, "output_tokens_details": {"reasoning_tokens": 18446744073709551615u64}}),
         ] {
             let response = json!({"id": "bad-source", "usage": usage});
             let original_error = serde_json::from_value::<ResponseCompleted>(response.clone()).unwrap_err();

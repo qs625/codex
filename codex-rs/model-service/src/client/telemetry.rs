@@ -335,6 +335,7 @@ impl RequestTelemetry for ApiTelemetry {
             .and_then(|attempts| attempts.get(&attempt).and_then(|(_, _, usage)| usage.clone()));
         if let Some(usage) = usage {
             usage.possible_send();
+            usage.send_started();
         }
     }
 
@@ -452,6 +453,9 @@ impl RequestTelemetry for ApiTelemetry {
 }
 
 impl SseTelemetry for ApiTelemetry {
+    fn usage_attempt(&self) -> Option<Arc<dyn model_service_api::ModelUsageAttempt>> {
+        self.latest_http_usage_attempt()
+    }
     fn on_sse_poll(&self, event: Option<&SseEventTelemetry>, duration: Duration) {
         self.session_telemetry.log_sse_event(event, duration);
     }

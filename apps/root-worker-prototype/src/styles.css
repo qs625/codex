@@ -5496,7 +5496,16 @@ button.input-fact-content {
   font-size: 11px;
 }
 
-.composer-usage-footer > button {
+.composer-usage-readings {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.composer-usage-readings > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -5511,8 +5520,15 @@ button.input-fact-content {
 }
 
 .composer-usage-footer strong { color: #57534e; font-weight: 500; }
-.composer-context-trigger { min-width: 0; flex: 1 1 auto; }
+.composer-context-trigger { min-width: min-content; flex: 1 1 auto; }
 .composer-cache-trigger { flex: 0 0 auto; }
+.composer-generation-trigger { flex: 0 0 auto; gap: 12px !important; font-variant-numeric: tabular-nums; }
+.composer-context-short-name { display: none; }
+.composer-usage-footer[data-compact="true"] .composer-context-counts,
+.composer-usage-footer[data-compact="true"] .composer-usage-scope { display: none; }
+.composer-usage-footer[data-small="true"] .composer-context-name { display: none; }
+.composer-usage-footer[data-small="true"] .composer-context-short-name { display: inline; }
+.composer-usage-footer[data-small="true"] .composer-generation-trigger { gap: 6px !important; }
 .composer-usage-scope { color: #a8a29e; font-size: 10px; }
 .composer-context-counts { font-variant-numeric: tabular-nums; }
 .composer-context-track {

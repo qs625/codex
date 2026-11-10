@@ -352,6 +352,20 @@ async fn cache_pending_write_precedes_active_seal_and_same_turn_reopen() {
 
 #[tokio::test]
 async fn failed_cache_usage_and_close_push_live_unknown_without_settled_claim() {
+    struct GenerationObservation;
+    impl model_service_api::ModelUsageObservation for GenerationObservation {
+        fn observer(&self) -> Option<Arc<dyn model_service_api::ModelUsageObserver>> { None }
+        fn finish(self: Box<Self>) -> model_service_api::ModelRequestUsage {
+            model_service_api::ModelRequestUsage {
+                generation: model_service_api::ModelGenerationUsage {
+                    completed_attempts: 1, ttft_samples: 1, ttft_total_micros: 20,
+                    output_samples: 1, output_tokens: 7, output_total_micros: 30,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        }
+    }
     let (session, control, rx) = session_with_ordered_cache_store().await;
     let initial = crate::cache_usage::CacheUsageState::new("epoch".into()).snapshot();
     let known = protocol::protocol::CacheUsageSnapshot {
@@ -359,6 +373,7 @@ async fn failed_cache_usage_and_close_push_live_unknown_without_settled_claim() 
         reported_requests: "1".into(),
         ended_requests: Some("1".into()),
         reported_usage: None,
+        generation: None,
         result: protocol::protocol::CacheUsageResult::Known {
             input_tokens: "10".into(),
             cached_input_tokens: "5".into(),
@@ -381,7 +396,7 @@ async fn failed_cache_usage_and_close_push_live_unknown_without_settled_claim() 
     control.release.add_permits(3);
     let mut guard = session.begin_cache_request(
         "turn",
-        Box::new(model_service_api::UnknownModelUsageObservation),
+        Box::new(GenerationObservation),
         &CancellationToken::new(),
     ).await.unwrap();
     while rx.try_recv().is_ok() {}
@@ -397,8 +412,16 @@ async fn failed_cache_usage_and_close_push_live_unknown_without_settled_claim() 
         assert!(!checkpoint.settled, "failed IO cannot publish durable close success");
         assert_eq!(checkpoint.snapshot.ended_requests, None);
         assert!(matches!(checkpoint.snapshot.result, protocol::protocol::CacheUsageResult::Unknown { .. }));
+        let generation = checkpoint.snapshot.generation.unwrap();
+        assert_eq!(generation.ttft_samples, "1");
+        assert_eq!(generation.ttft_total_micros, "20");
+        assert_eq!(generation.output_tokens, "7");
+        assert_eq!(generation.output_total_micros, "30");
+        assert!(generation.unknown_history && generation.incomplete);
     }
     assert!(rx.try_recv().is_err());
+    let reload = crate::cache_usage::CacheUsageState::from_rollout("epoch".into(), &prior);
+    assert_eq!(reload.snapshot(), known, "only the durable prefix survives reload");
 }
 
 #[tokio::test]
