@@ -212,6 +212,45 @@ test("context inspector renders structured facts and exact model-visible text", 
   assert.doesNotMatch(detail, /provenance|complete source/i);
 });
 
+test("permission summaries distinguish policy absence from unknown without changing exact text", () => {
+  for (const [approvalPolicy, approvalsReviewer, sandboxPolicy, writableRoots, reviewer, roots, networkAccess] of [
+    ["never", undefined, "danger-full-access", [], "Not applicable", "Full disk access", true],
+    ["never", null, "danger-full-access", [], "Not applicable", "Full disk access", false],
+    ["on-request", undefined, "workspace-write", [], "Unknown", "None", true],
+    ["unknown-policy", undefined, "read-only", [], "Unknown", "None", false],
+    ["never", "guardian", "workspace-write", ["/workspace"], "guardian", "/workspace", true],
+    ["on-request", "auto_review", "danger-full-access", ["/explicit"], "auto_review", "/explicit", false],
+  ] as const) {
+    const text = `Captured approval=${approvalPolicy}; sandbox=${sandboxPolicy}; network ${networkAccess ? "enabled" : "disabled"}.`;
+    const item = {
+      type: "injectedContext" as const, id: "same-snapshot", title: "Init Context", preview: "",
+      sections: [{
+        id: "permission-section", label: "Permissions", text,
+        structured: {
+          type: "permissions" as const, approvalPolicy, approvalsReviewer, sandboxPolicy,
+          writableRoots: [...writableRoots], networkAccess,
+          execPermissionApprovals: false, requestPermissionsTool: false,
+        },
+      }],
+    };
+    const before = JSON.stringify(item);
+    const structured = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={0} />);
+    const exact = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={0}
+      modes={{ "same-snapshot:0:permission-section:permissions": "exact" }} />);
+    assert.ok(structured.includes(`<dt>Reviewer</dt><dd>${reviewer}</dd>`));
+    assert.ok(structured.includes(roots.startsWith("/") ? `<span>${roots}</span>` : `<dt>Writable roots</dt><dd>${roots}</dd>`));
+    assert.ok(structured.includes(`<dt>Access</dt><dd><span class="context-status-badge ${networkAccess ? "enabled" : "disabled"}">${networkAccess ? "Enabled" : "Disabled"}`));
+    assert.match(structured, /<dt>Interactive approval<\/dt><dd><span class="context-status-badge disabled">Disabled/);
+    assert.match(structured, /<dt>Permission requests<\/dt><dd><span class="context-status-badge disabled">Disabled/);
+    assert.ok(structured.includes(`<dt>Policy</dt><dd>${approvalPolicy}</dd>`));
+    assert.ok(structured.includes(`<dt>Policy</dt><dd>${sandboxPolicy}</dd>`));
+    assert.ok(structured.includes(`<pre>${text}</pre>`));
+    assert.ok(exact.includes(`<pre>${text}</pre>`));
+    assert.doesNotMatch(exact, /<dt>Reviewer/);
+    assert.equal(JSON.stringify(item), before);
+  }
+});
+
 test("init context panel is a persistent route without a close control", () => {
   const item = {
     type: "injectedContext" as const,
