@@ -2222,6 +2222,36 @@ struct Probe {
         "steps": steps,
       ])
     }
+    let diagnosticEvidence: [[String: Any]] = [
+      ["dispatchAttempted": false, "dispatched": false],
+      ["dispatchAttempted": false, "dispatched": false, "foregroundLease": [
+        "activation": ["code": "activation-target-replaced", "verified": false],
+      ]],
+      ["dispatchAttempted": false, "dispatched": false, "reconciliationRequired": true,
+        "foregroundLease": ["activation": [
+          "code": "activation-reconciliation-required", "verified": false,
+          "reconciliationRequired": true,
+          "recipient": ["verified": false],
+          "visibility": ["verified": false, "code": "target-window-occluded"],
+          "message": String(repeating: "human detail ", count: 400),
+        ]]],
+      [:],
+      ["dispatched": true, "dispatchState": "partial",
+        "reconciliationRequired": true],
+      ["dispatched": false],
+    ]
+    let diagnosticRows = diagnosticEvidence.enumerated().map { index, evidence in
+      mcpCompactResult([
+        "tool": "computer.act", "scopeRef": "fixture-scope", "status": "stopped",
+        "steps": [
+          ["index": 0, "status": "completed", "action": ["type": "wait"],
+            "evidence": ["dispatched": false]],
+          ["index": 1, "status": "failed", "action": ["type": "key"],
+            "evidence": evidence],
+        ],
+        "error": String(repeating: "budget pressure ", count: index >= 2 ? 400 : 0),
+      ])
+    }
     let staleSession = McpComputerUseSession(
       id: "post-observe-failure",
       args: ["windowId": 123, "includeScreenshotData": true]
@@ -3909,6 +3939,7 @@ struct Probe {
       ],
       "visualRows": visualRows,
       "auditRows": auditRows,
+      "diagnosticRows": diagnosticRows,
       "failedPostObservation": failedPostObservation,
       "stalePostResult": stalePostResult,
       "budgetRows": budgetRows,
@@ -5078,6 +5109,32 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.auditRows[8].execution.stepCount, 16);
   assert.equal(output.auditRows[8].execution.dispatchState, "partial");
   assert.equal(output.auditRows[8].execution.reconciliationRequired, true);
+  output.diagnosticRows.forEach((row) => {
+    assert.ok(Buffer.byteLength(JSON.stringify(row)) <= 1200);
+  });
+  assert.equal(output.diagnosticRows[0].failedStep.dispatchAttempted, false);
+  assert.equal(output.diagnosticRows[0].failedStep.dispatched, false);
+  assert.equal(output.diagnosticRows[0].failedStep.index, 1);
+  assert.equal(output.diagnosticRows[0].failedStep.action, "key");
+  assert.equal(output.diagnosticRows[1].failedStep.activation.code, "activation-target-replaced");
+  const activationFailure = output.diagnosticRows[2];
+  assert.equal(activationFailure.failedStep.activation.code, "activation-reconciliation-required");
+  assert.equal(activationFailure.failedStep.dispatched, false);
+  assert.equal(activationFailure.failedStep.activation.reconciliationRequired, true);
+  assert.equal(activationFailure.failedStep.activation.recipient.verified, false);
+  assert.equal(activationFailure.failedStep.activation.visibility.verified, false);
+  assert.equal(activationFailure.failedStep.detailsOmitted, true);
+  assert.equal(output.diagnosticRows[3].failedStep, undefined);
+  assert.equal(output.diagnosticRows[3].execution.executed, undefined);
+  assert.equal(output.diagnosticRows[4].failedStep.dispatched, true);
+  assert.equal(output.diagnosticRows[4].execution.executed, true);
+  assert.equal(output.diagnosticRows[4].execution.dispatchState, "partial");
+  assert.equal(output.diagnosticRows[4].failedStep.dispatchState, "partial");
+  assert.equal(output.diagnosticRows[4].failedStep.index, 1);
+  assert.equal(output.diagnosticRows[4].failedStep.action, "key");
+  assert.equal(output.diagnosticRows[4].failedStep.dispatchAttempted, undefined);
+  assert.equal(output.diagnosticRows[5].failedStep.dispatched, false);
+  assert.equal(output.diagnosticRows[5].failedStep.dispatchAttempted, undefined);
   assert.equal(output.failedPostObservation, false);
   assert.equal(
     output.stalePostResult.content.filter((item) => item.type === "image").length,
