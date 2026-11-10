@@ -13,7 +13,7 @@ description: "基于当前真实 UI baseline 和相关参考 App 设计 Morpheus
 2. 为关键交互状态取得 1–3 个相关 App 的真实参考截图；优先实际运行，其次用户提供、官方或仓库可验证来源。记录 provenance、采用点和拒绝点。
 3. 只定义本需求实际需要的交互 contract。入口、反馈、确认/取消/接管、错误恢复、完成证明、键盘/无障碍、响应式和 typed ownership 都是检查维度，不要求为了凑齐章节而添加与任务无关的内容。
 4. 生成“用户动作 → 独立状态图 → 下一动作”的 storyboard。生成状态图时必须把该步骤的 baseline 和参考截图作为真实图像输入，并保留 Morpheus shell、布局与视觉密度。
-5. 在浏览器中验证 review board；交给 designer 自己的固定 reviewer，按阻塞项修订同一设计直到 PASS。
+5. 静态检查 review board 的结构、图片、引用和交互实现，并交给 designer 自己的固定 reviewer 做独立视觉与 contract 审查，按阻塞项原地修订直到 PASS。产物验证不要求启动浏览器、CDP、Computer Use 或 installed host，不把这些运行验证设为设计交付门禁。
 
 ## 交付
 
@@ -37,7 +37,7 @@ description: "基于当前真实 UI baseline 和相关参考 App 设计 Morpheus
 - Host-first：只有 exact canonical `.morpheus/design/<slug>/review.html` top-frame trusted local review host 会消费 marker，并复用 Conversation `ZoomableImage` 的缩放、复制、关闭和焦点体验。marker 不能自授权；普通 Browser panel 网页无发行或调用能力。typed reject 必须 fail closed，禁止 fallback、Open anyway、提权或路径泄露。
 - Standalone fallback：普通浏览器或 host capability absent/unsupported 时，每份 `review.html` 只挂载一个共享 `<dialog class="review-lightbox">`，所有图片复用它；不要为每张图创建 modal。固定使用 `review-lightbox`、`review-lightbox__dialog`、`review-lightbox__image`、`review-lightbox__caption`、`review-lightbox__close` class。fallback 只打开浏览器已经正常加载的同 document 图片，不得成为 host typed reject 的绕过路径。
 - Fallback 必须在可用视口内完整展示原图：容器不超过 `96vw × 94vh`，图片使用 `max-width:100%`、`max-height:100%`、`object-fit:contain`，不得裁切、拉伸或触发横向溢出；窄屏全屏。caption 复用 `alt` 和可选来源说明；打开时锁定背景滚动，关闭后恢复并把焦点返回原触发器。
-- 交付验证必须同时覆盖：静态 marker/ref/alt/metadata 一致性、每页恰好一个 fallback dialog；普通浏览器 mouse/Enter/Space、Escape/Close/backdrop、focus return、窄屏和 console 0 error；已安装 trusted host 至少打开一张图并确认 `ZoomableImage` toolbar。typed reject 用自动化或实现测试证明 fail closed。
+- 设计产物验证采用静态检查：marker/ref/alt/metadata 一致性、图片存在且可解码、每页恰好一个 fallback dialog、键盘/关闭/焦点返回与窄屏约束的实现检查；固定 reviewer 独立核对最终图像、层级与交互 contract。不要求浏览器操作、console 检查、installed host 工具栏或 typed reject 运行测试。未实际运行的交互不得写成运行验证 PASS。
 - 一张图只表达一个状态。禁止 montage、inset、线框、孤立组件、品牌复制、虚构参考或暗示不存在的 runtime 能力。
-- 交付前确认所有图片存在且非空，并验证加载、滚动、窄屏、键盘焦点、横向溢出和 console。需要批注时运行 `playwright-cli show --annotate`。
+- 浏览器仍可按需用于真实 baseline 或参考 App 取证；这与设计产物验证分开。用户明确要求演示、浏览器批注或运行交互测试时才为该要求使用浏览器，不再例行为产物验证启动浏览器或申请 host/CU 槽。产品实现后的真实安装态验收保持独立职责。
 - Reviewer PASS 后，设计才可交付实现；实现完成后按 storyboard 在真实 UI 中逐步重放验收。
