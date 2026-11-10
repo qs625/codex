@@ -134,17 +134,38 @@ fn mcp_tool_to_deferred_responses_api_tool_sets_defer_loading() {
 
 #[test]
 fn computer_act_schema_converts_for_responses_api() {
-    let tool = McpTool {
+    let mut tool = McpTool {
         name: "computer.act".to_string(),
         title: None,
         description: Some("Run one action or a bounded batch.".to_string()),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "targetRef": {"type": "string"},
+                "scopeRef": {"type": "string"},
                 "action": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "description": "Coordinates are global screen points; convert exact-window pixels using inventory bounds.",
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "type": {"type": "string", "enum": ["click", "move"]},
+                                "x": {"type": "number"},
+                                "y": {"type": "number"}
+                            },
+                            "required": ["type", "x", "y"],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "type": {"type": "string", "enum": ["key", "pressKey", "hotkey"]},
+                                "key": {"type": "string"},
+                                "modifiers": {"type": "array", "items": {"type": "string"}}
+                            },
+                            "required": ["type", "key"],
+                            "additionalProperties": false
+                        }
+                    ]
                 },
                 "actions": {
                     "type": "array",
@@ -156,7 +177,7 @@ fn computer_act_schema_converts_for_responses_api() {
                     "maxItems": 16
                 }
             },
-            "required": ["targetRef"],
+            "required": ["scopeRef"],
             "additionalProperties": false
         }),
         output_schema: None,
@@ -165,6 +186,9 @@ fn computer_act_schema_converts_for_responses_api() {
         icons: None,
         meta: None,
     };
+    // The helper exposes the same typed action schema for single and batch calls.
+    tool.input_schema["properties"]["actions"]["items"] =
+        tool.input_schema["properties"]["action"].clone();
 
     let converted = mcp_tool_to_responses_api_tool(
         &ToolName::namespaced("mcp__computer_use__", "computer_act"),
@@ -176,13 +200,25 @@ fn computer_act_schema_converts_for_responses_api() {
     let parameters =
         serde_json::to_value(&converted.parameters).expect("serialize converted parameters");
     assert_eq!(parameters["type"], json!("object"));
-    assert_eq!(parameters["required"], json!(["targetRef"]));
+    assert_eq!(parameters["required"], json!(["scopeRef"]));
     assert_eq!(
-        parameters["properties"]["targetRef"]["type"],
+        parameters["properties"]["scopeRef"]["type"],
         json!("string")
     );
-    assert_eq!(parameters["properties"]["action"]["type"], json!("object"));
+    let action = &parameters["properties"]["action"];
+    assert_eq!(action["anyOf"][0]["required"], json!(["type", "x", "y"]));
+    assert_eq!(
+        action["anyOf"][1]["properties"]["type"]["enum"],
+        json!(["key", "pressKey", "hotkey"])
+    );
+    assert_eq!(
+        action["anyOf"][1]["properties"]["modifiers"]["items"]["type"],
+        json!("string")
+    );
+    assert_eq!(action["anyOf"][1]["additionalProperties"], json!(false));
+    assert!(action["description"].as_str().unwrap().contains("inventory bounds"));
     assert_eq!(parameters["properties"]["actions"]["type"], json!("array"));
+    assert_eq!(parameters["properties"]["actions"]["items"], *action);
 }
 
 #[test]
