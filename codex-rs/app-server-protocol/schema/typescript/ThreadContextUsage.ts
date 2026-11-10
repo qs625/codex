@@ -5,4 +5,4 @@ import type { ThreadContextUsageCategoryBreakdown } from "./ThreadContextUsageCa
 import type { ThreadContextUsageLoadedSkills } from "./ThreadContextUsageLoadedSkills";
 import type { ThreadContextUsageToolBreakdown } from "./ThreadContextUsageToolBreakdown";
 
-export type ThreadContextUsage = { totalBytes: number, budgetUsedPercent: number | null, categories: ThreadContextUsageCategoryBreakdown, loadedSkills: ThreadContextUsageLoadedSkills, toolBreakdown: ThreadContextUsageToolBreakdown, };
+export type ThreadContextUsage = { toolsMetadataSource?: "registeredTools", totalBytes: number, budgetUsedPercent: number | null, categories: ThreadContextUsageCategoryBreakdown, loadedSkills: ThreadContextUsageLoadedSkills, toolBreakdown: ThreadContextUsageToolBreakdown, };

@@ -1914,6 +1914,16 @@ async fn run_sampling_request_inner(
             &cancellation_token,
         )
         .await?;
+        // Logical prepared definitions, not provider-acknowledged or suffix bytes.
+        if cancellation_token.is_cancelled() {
+            return Err(CodexErr::TurnAborted);
+        }
+        let definition_bytes =
+            crate::context_usage::prepared_tool_metadata_bytes(&prepared_tools_json);
+        sess.state.lock().await.history
+            .set_registered_tool_metadata_bytes(definition_bytes);
+        // Existing history/token usage publication will carry this projection.
+        // Statistics must not add persistence or UI backpressure before dispatch.
         let err = match try_run_sampling_request(TrySamplingRequest {
             tool_inputs: Arc::clone(&tool_inputs),
             sess: Arc::clone(&sess),

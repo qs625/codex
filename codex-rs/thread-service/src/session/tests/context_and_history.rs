@@ -132,6 +132,50 @@ fn observed_response_item_id_preserves_variant_and_borrowed_id_semantics() {
     }
 }
 
+#[tokio::test]
+async fn registered_metadata_uses_effective_tool_projection_including_hidden_override() {
+    let (mut session, mut turn) = make_session_and_context().await;
+    let runtime = std::sync::Weak::<crate::ThreadService>::new();
+    session.services.tool_service = Arc::new(codex_tool_service::ToolService::new(
+        Arc::clone(&session.services.approval_service),
+        Arc::clone(&session.services.command_service_api),
+        Arc::clone(&session.services.goal_service),
+        Arc::clone(&session.services.mcp_service),
+        Arc::new(permissions_service::PermissionsService),
+        Arc::new(codex_workflow::WorkflowService::new(
+            turn.config.codex_home.clone(), runtime.clone(),
+        )),
+        runtime,
+    ));
+    turn.dynamic_tools = vec![DynamicToolSpec {
+        namespace: None, name: "r268_registered_probe".into(),
+        description: "Dynamic registered definition".into(),
+        input_schema: serde_json::json!({"type": "object", "properties": {}}),
+        defer_loading: false,
+    }];
+    let session = Arc::new(session);
+    let turn = Arc::new(turn);
+    let mut inputs = test_tool_inputs(Arc::clone(&session), Arc::clone(&turn));
+    let specs = crate::session::turn::model_visible_tool_specs(&session, &turn, &inputs);
+    let prepared = tool_service_api::create_tools_json_for_responses_api(&specs).unwrap();
+    assert!(serde_json::to_string(&prepared).unwrap().contains("r268_registered_probe"));
+    let registered = crate::context_usage::prepared_tool_metadata_bytes(&prepared).unwrap();
+    assert!(registered > 0);
+    session.state.lock().await.history.set_registered_tool_metadata_bytes(Some(registered));
+    let visible = session.usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include).await.context_usage.unwrap();
+    assert_eq!(visible.categories.tools_metadata, registered);
+    Arc::get_mut(&mut inputs).unwrap().expose_model_visible_tools = false;
+    let hidden = crate::session::turn::model_visible_tool_specs(&session, &turn, &inputs);
+    assert!(hidden.is_empty(), "effective override hides all registered definitions");
+    let prepared = tool_service_api::create_tools_json_for_responses_api(&hidden).unwrap();
+    session.state.lock().await.history.set_registered_tool_metadata_bytes(
+        crate::context_usage::prepared_tool_metadata_bytes(&prepared),
+    );
+    let hidden = session.usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include).await.context_usage.unwrap();
+    assert_eq!(hidden.categories.tools_metadata, 0);
+    assert_eq!(hidden.tools_metadata_source, Some(protocol::protocol::ToolsMetadataSource::RegisteredTools));
+}
+
 fn file_system_policy_with_unreadable_glob(turn_context: &TurnContext) -> FileSystemSandboxPolicy {
     #[allow(deprecated)]
     let mut policy = FileSystemSandboxPolicy::from_legacy_sandbox_policy_for_cwd(

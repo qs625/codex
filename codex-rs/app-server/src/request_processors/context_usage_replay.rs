@@ -191,6 +191,7 @@ pub(super) fn latest_completed_or_last_turn_id(thread: &Thread) -> String {
 
 fn empty_thread_context_usage() -> ThreadContextUsage {
     ThreadContextUsage {
+        tools_metadata_source: None,
         total_bytes: 0,
         budget_used_percent: None,
         categories: ThreadContextUsageCategoryBreakdown {
@@ -239,9 +240,10 @@ pub(super) fn thread_context_usage_from_rollout_item(
     item: &RolloutItem,
 ) -> Option<Option<ThreadContextUsage>> {
     match item {
-        RolloutItem::Compacted(_) => Some(None),
+        RolloutItem::Compacted(_)
+        | RolloutItem::EventMsg(EventMsg::ThreadRolledBack(_)) => Some(None),
         RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(event)) => {
-            Some(Some(event.usage.clone()))
+            Some(event.usage.tools_metadata_source.map(|_| event.usage.clone()))
         }
         RolloutItem::ResponseItem(_)
         | RolloutItem::TurnContext(_)
@@ -254,12 +256,21 @@ pub(super) fn latest_nonzero_thread_context_usage_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) -> Option<ThreadContextUsage> {
     latest_thread_context_usage_from_rollout_items(rollout_items)
-        .filter(|usage| usage.total_bytes > 0)
+        .filter(|usage| usage.total_bytes > 0 || usage.tools_metadata_source.is_some())
 }
 
 pub(super) fn legacy_thread_context_usage_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) -> Option<ThreadContextUsage> {
+    let recomputed = thread_service::context_usage_from_rollout(rollout_items);
+    let has_model_history = rollout_items.iter().any(|item| matches!(
+        item,
+        RolloutItem::ResponseItem(_) | RolloutItem::Compacted(_)
+            | RolloutItem::EventMsg(EventMsg::ThreadRolledBack(_))
+    ));
+    if has_model_history || recomputed.tools_metadata_source.is_some() {
+        return Some(recomputed);
+    }
     let mut categories = ThreadContextUsageCategoryBreakdown {
         compact: 0,
         skills_metadata: 0,
@@ -327,6 +338,7 @@ pub(super) fn legacy_thread_context_usage_from_rollout_items(
     }
 
     Some(ThreadContextUsage {
+        tools_metadata_source: None,
         total_bytes,
         budget_used_percent: context_budget_percent(token_info.as_ref()),
         categories,
@@ -515,6 +527,34 @@ mod tests {
     }
 
     #[test]
+    fn empty_reconstructed_history_does_not_resurrect_rolled_back_event_text() {
+        use protocol::models::{ContentItem, ResponseItem};
+        let mut items = context_usage_history();
+        items.push(RolloutItem::ResponseItem(ResponseItem::Message {
+            id: None, role: "user".into(),
+            content: vec![ContentItem::InputText { text: "discarded".into() }], phase: None,
+        }));
+        items.push(RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+        )));
+        let usage = super::legacy_thread_context_usage_from_rollout_items(&items).unwrap();
+        assert_eq!(usage.total_bytes, 0);
+        assert_eq!(usage.tools_metadata_source, None);
+        assert_eq!(super::latest_thread_context_usage_from_rollout_items(&items), None);
+    }
+
+    #[test]
+    fn known_empty_definitions_survive_replay_even_with_empty_history() {
+        let mut usage = super::empty_thread_context_usage();
+        usage.tools_metadata_source = Some(protocol::protocol::ToolsMetadataSource::RegisteredTools);
+        let items = [RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
+            ThreadContextUsageUpdatedEvent { usage: usage.clone() },
+        ))];
+        assert_eq!(super::latest_nonzero_thread_context_usage_from_rollout_items(&items), Some(usage.clone()));
+        assert_eq!(super::legacy_thread_context_usage_from_rollout_items(&items), Some(usage));
+    }
+
+    #[test]
     fn replay_ignores_context_usage_before_latest_compact() {
         let mut rollout_items = context_usage_history();
         rollout_items.push(RolloutItem::Compacted(CompactedItem {
@@ -639,6 +679,7 @@ mod tests {
             RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
                 ThreadContextUsageUpdatedEvent {
                     usage: ThreadContextUsage {
+                        tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                         total_bytes: 123,
                         budget_used_percent: Some(64),
                         categories: ThreadContextUsageCategoryBreakdown {
@@ -667,6 +708,7 @@ mod tests {
         RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes,
                     budget_used_percent: Some(64),
                     categories: ThreadContextUsageCategoryBreakdown {

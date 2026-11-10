@@ -42,6 +42,7 @@ mod codex_delegate;
 pub mod config;
 mod context;
 mod context_usage;
+pub use context_usage::context_usage_from_rollout;
 mod cache_usage;
 pub use cache_usage::cache_usage_from_rollout;
 mod environment_selection;

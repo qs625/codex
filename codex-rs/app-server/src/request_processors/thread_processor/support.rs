@@ -430,7 +430,9 @@ fn latest_thread_usage_from_rollout_items(
             && let Some(usage) =
                 super::context_usage_replay::thread_context_usage_from_rollout_item(item)
         {
-            context_usage = usage.filter(|usage| usage.total_bytes > 0);
+            context_usage = usage.filter(|usage| {
+                usage.total_bytes > 0 || usage.tools_metadata_source.is_some()
+            });
             context_usage_resolved = true;
         }
         if token_usage_resolved && context_usage_resolved {
@@ -488,6 +490,19 @@ mod persisted_usage_projection_tests {
         }
     }
 
+    #[test]
+    fn combined_projection_preserves_known_empty_registered_definitions() {
+        let mut known = context_usage_item(0);
+        if let RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(event)) = &mut known {
+            event.usage.tools_metadata_source = Some(protocol::protocol::ToolsMetadataSource::RegisteredTools);
+        }
+        let (_, usage) = latest_thread_usage_from_rollout_items(&[known]);
+        let usage = usage.expect("observed empty definitions must survive list/read projection");
+        assert_eq!(usage.total_bytes, 0);
+        assert_eq!(usage.categories.tools_metadata, 0);
+        assert!(usage.tools_metadata_source.is_some());
+    }
+
     fn token_usage_item(total_tokens: Option<i64>) -> RolloutItem {
         RolloutItem::EventMsg(EventMsg::TokenCount(TokenCountEvent {
             cache_usage: None,
@@ -500,6 +515,7 @@ mod persisted_usage_projection_tests {
         RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    tools_metadata_source: (total_bytes > 0).then_some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes,
                     budget_used_percent: None,
                     categories: ThreadContextUsageCategoryBreakdown {

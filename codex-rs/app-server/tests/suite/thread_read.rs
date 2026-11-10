@@ -1780,6 +1780,7 @@ async fn thread_read_restores_usage_without_notifications() -> Result<()> {
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
                     budget_used_percent: Some(61),
                     categories: ThreadContextUsageCategoryBreakdown {
@@ -1847,7 +1848,7 @@ async fn thread_read_restores_usage_without_notifications() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_read_keeps_restored_context_usage_after_thread_resume() -> Result<()> {
+async fn thread_read_recomputes_context_usage_preserving_registered_definitions_after_resume() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -1869,6 +1870,7 @@ async fn thread_read_keeps_restored_context_usage_after_thread_resume() -> Resul
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
                     budget_used_percent: Some(61),
                     categories: ThreadContextUsageCategoryBreakdown {
@@ -1940,12 +1942,19 @@ async fn thread_read_keeps_restored_context_usage_after_thread_resume() -> Resul
 
     let context_usage = thread
         .context_usage
-        .expect("thread/read should preserve restored context usage after resume");
-    assert_eq!(context_usage.total_bytes, 123456);
-    assert_eq!(context_usage.budget_used_percent, Some(61));
-    assert_eq!(context_usage.categories.tool_calls, 14);
-    assert_eq!(context_usage.loaded_skills.loaded_count, 1);
-    assert_eq!(context_usage.tool_breakdown.commands.input, 42);
+        .expect("thread/read should project live history after resume");
+    let expected_history_bytes = serde_json::to_vec(&protocol::models::ResponseItem::Message {
+        id: None, role: "user".into(), phase: None,
+        content: vec![protocol::models::ContentItem::InputText {
+            text: "Saved user message".into(),
+        }],
+    })?.len() as i64;
+    assert_eq!(context_usage.categories.user_messages, expected_history_bytes);
+    assert_eq!(context_usage.categories.tools_metadata, 13);
+    assert_eq!(context_usage.tools_metadata_source.as_deref(), Some("registeredTools"));
+    assert_eq!(context_usage.total_bytes, expected_history_bytes + 13);
+    assert_eq!(context_usage.categories.tool_calls, 0);
+    assert_eq!(context_usage.loaded_skills.loaded_count, 0);
 
     Ok(())
 }

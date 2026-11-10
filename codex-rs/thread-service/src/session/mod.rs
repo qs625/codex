@@ -1577,6 +1577,9 @@ impl Session {
                 reconstructed_rollout.reference_context_item.clone(),
                 Self::last_compact_window_start_from_rollout(rollout_items),
             );
+            state.history.set_registered_tool_metadata_bytes(
+                crate::context_usage::registered_tool_metadata_from_rollout(rollout_items),
+            );
             if let Some(reference_context_item) = reconstructed_rollout.reference_context_item {
                 if reference_context_item.user_instructions.is_some() {
                     state.session_configuration.user_instructions =
@@ -1598,7 +1601,7 @@ impl Session {
         previous_turn_settings
     }
 
-    fn last_compact_window_start_from_rollout(rollout_items: &[RolloutItem]) -> Option<usize> {
+    pub(crate) fn last_compact_window_start_from_rollout(rollout_items: &[RolloutItem]) -> Option<usize> {
         let (compact_index, compacted) =
             rollout_items
                 .iter()
