@@ -6443,12 +6443,6 @@ button.input-fact-content {
   gap: 10px;
 }
 
-.thread-analysis-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 8px;
-}
-
 .context-budget-card,
 .context-section-card {
   border: 1px solid rgba(16, 24, 40, 0.07);
@@ -7040,10 +7034,6 @@ button.input-fact-content {
   margin-top: 10px;
 }
 
-.schedule-agenda + .monitor-section-list {
-  margin-top: 10px;
-}
-
 .schedule-agenda {
   margin-top: 10px;
   border-top: 1px solid rgba(16, 24, 40, 0.06);
@@ -7092,37 +7082,6 @@ button.input-fact-content {
   margin-top: 8px;
 }
 
-.schedule-agenda-group {
-  margin-top: 8px;
-}
-
-.schedule-agenda-date {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #a16207;
-  cursor: pointer;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.2;
-  padding: 3px 2px;
-  text-align: left;
-  text-transform: uppercase;
-}
-
-.schedule-agenda-date:hover {
-  background: rgba(161, 98, 7, 0.08);
-}
-
-.schedule-agenda-date:focus-visible {
-  outline: 2px solid rgba(161, 98, 7, 0.35);
-  outline-offset: 1px;
-}
-
 .schedule-agenda-chevron {
   width: 0;
   height: 0;
@@ -7131,10 +7090,6 @@ button.input-fact-content {
   border-left: 4px solid transparent;
   transform: rotate(0deg);
   transition: transform 0.12s ease;
-}
-
-.schedule-agenda-date[aria-expanded="false"] .schedule-agenda-chevron {
-  transform: rotate(-90deg);
 }
 
 .schedule-agenda-count {
@@ -7150,8 +7105,9 @@ button.input-fact-content {
 }
 
 .schedule-agenda-row {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: 2px 8px;
   padding: 5px 0;
   border-top: 1px solid rgba(16, 24, 40, 0.05);
@@ -7162,30 +7118,41 @@ button.input-fact-content {
 }
 
 .schedule-agenda-row time {
-  color: #171717;
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
+  color: #78716c;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 
 .schedule-agenda-label,
 .schedule-agenda-rule {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .schedule-agenda-label {
+  flex: 1 1 min(100%, 12rem);
   color: #171717;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .schedule-agenda-rule {
-  grid-column: 2;
+  flex: 1 0 100%;
   color: #78716c;
-  font-size: 10px;
+  font-size: 11px;
+}
+
+.schedule-agenda-timezone {
+  margin: 6px 2px;
+  color: #78716c;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .monitor-section {
@@ -8491,6 +8458,78 @@ button.input-fact-content {
 .right-panel .workflow-status-pill {
   border: 0;
 }
+
+/* Thread Analysis hierarchy; other right-panel routes keep their own surfaces. */
+.context-usage-panel > .panel-content-header {
+  flex: none;
+  padding: 8px 12px 12px;
+}
+.context-usage-panel .panel-content-copy h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.thread-analysis-metadata {
+  display: block;
+  margin-top: 5px;
+  color: #78716c;
+  font-size: 11px;
+}
+.context-usage-panel .skills-scroll { gap: 0; padding-top: 0; }
+.context-usage-panel .context-section-card:not(.runtime-restart-card),
+.context-usage-panel .context-budget-card,
+.context-usage-panel .schedule-agenda {
+  flex: none;
+  margin: 0;
+  padding: 16px 2px;
+  border: 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.06);
+  border-radius: 0;
+  background: transparent;
+}
+.context-usage-panel .skills-scroll > .goal-detail-card:first-child { border-top: 0; }
+.analysis-section-title {
+  margin: 0;
+  color: #171717;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.context-usage-panel .context-section-header,
+.context-usage-panel .context-budget-header { flex-wrap: wrap; gap: 6px 12px; }
+.context-usage-panel .context-budget-header strong { margin-top: 2px; }
+.context-usage-panel .current-plan-step { font-size: 12px; }
+.context-usage-panel .current-plan-count,
+.context-usage-panel .current-plan-explanation,
+.context-usage-panel .context-category-pill { font-size: 11px; }
+.context-usage-panel .monitor-section { border-top: 0; padding-top: 0; }
+.context-usage-panel .monitor-section + .monitor-section { margin-top: 14px; }
+.context-usage-panel .monitor-row-main strong,
+.context-usage-panel .monitor-row-main span {
+  display: inline;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
+  font-weight: 400;
+}
+.context-usage-panel .monitor-row-main span { margin: 0 0 0 6px; }
+.context-usage-panel .monitor-row-main span + span { display: block; margin-left: 0; }
+.context-usage-panel .context-skill-list { margin-top: 6px; }
+.context-usage-panel .context-skill-row {
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px 0;
+  gap: 4px 8px;
+  border-top: 1px solid rgba(16, 24, 40, 0.05);
+}
+.context-usage-panel .context-skill-copy { flex: 1 1 8rem; }
+.context-usage-panel .context-skill-copy strong { overflow-wrap: anywhere; font-weight: 400; }
+.context-usage-panel .skill-kind-badge { flex: 0 1 auto; max-width: 100%; overflow-wrap: anywhere; font-size: 11px; }
+.context-usage-panel .schedule-agenda-count { font-size: 11px; }
+.context-usage-panel .schedule-agenda-title { font-size: 12px; font-weight: 600; }
+.context-usage-panel .schedule-agenda-header { background: rgba(28, 25, 23, 0.04); }
 
 .right-panel .git-commit-files,
 .right-panel .git-commit-files-state {

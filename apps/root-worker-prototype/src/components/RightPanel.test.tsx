@@ -43,7 +43,7 @@ import {
 const {
   RightPanel,
   ScheduleAgendaLayout,
-  ScheduleAgendaDateGroup,
+  SkillLoadBadge,
   beginFilePreviewEdit,
   beginFilePreviewSave,
   browserBoundsMatch,
@@ -1708,28 +1708,12 @@ function makeScheduleAgendaGroups() {
   ];
 }
 
-function makeScheduleAgendaGroup(index: number) {
-  return makeScheduleAgendaGroups()[index]!;
-}
-
 function renderScheduleAgendaLayout(collapsed: boolean) {
   return renderToStaticMarkup(
     <ScheduleAgendaLayout
       groups={makeScheduleAgendaGroups()}
       collapsed={collapsed}
-      collapsedDateKeys={new Set()}
       onToggleCollapsed={() => {}}
-      onToggleDateKey={() => {}}
-    />,
-  );
-}
-
-function renderScheduleAgendaDateGroup(index: number, collapsed: boolean) {
-  return renderToStaticMarkup(
-    <ScheduleAgendaDateGroup
-      group={makeScheduleAgendaGroup(index)}
-      collapsed={collapsed}
-      onToggle={() => {}}
     />,
   );
 }
@@ -1790,7 +1774,7 @@ test("renders thread analysis title and monitor empty states", () => {
   assert.match(markup, /Thread Analysis/);
   assert.match(markup, /context-section-card current-plan-card/);
   assert.match(markup, /No plan published yet\./);
-  assert.match(markup, /Context Window Used/);
+  assert.match(markup, /<h3 class="analysis-section-title">Context<\/h3>/);
   assert.match(
     markup,
     /<div class="monitor-section-title"><span class="monitor-kind-dot command"><\/span><span>Live Commands<\/span><\/div><div class="monitor-empty">No live commands\.<\/div>/,
@@ -3444,7 +3428,7 @@ test("renders thread goal details in thread analysis", () => {
     />,
   );
 
-  assert.match(markup, /Thread Goal/);
+  assert.match(markup, /<h3 class="analysis-section-title">Goal<\/h3>/);
   assert.match(markup, /Goal active/);
   assert.match(markup, /Pause/);
   assert.match(markup, /Ship the slash goal display\./);
@@ -3519,7 +3503,7 @@ test("keeps live commands visible without output while rendering schedules", () 
   assert.match(markup, /tail -f \/tmp\/out\.log/);
   assert.match(markup, /Open terminal for tail -f \/tmp\/out\.log/);
   assert.match(markup, /Lifetime/);
-  assert.match(markup, /<span>Compactions<\/span><strong>2<\/strong>/);
+  assert.match(markup, /2 compactions/);
   assert.doesNotMatch(markup, /changed:\/tmp\/out\.log/);
   assert.doesNotMatch(markup, /UNBOUNDED_RIGHT_PANEL_OUTPUT/);
   assert.doesNotMatch(markup, /No live commands\./);
@@ -3530,6 +3514,13 @@ test("keeps live commands visible without output while rendering schedules", () 
   assert.match(markup, /2 items/);
   assert.match(markup, /Every 6 hours/);
   assert.doesNotMatch(markup, /every 21600000 ms/);
+  assert.match(markup, /2 items · 0 events/);
+  const sectionPositions = ["Goal", "Plan", "Context", "Monitors", "Skills"]
+    .map((name) => markup.indexOf(`class="analysis-section-title">${name}</h3>`));
+  assert.ok(sectionPositions.every((position, i) => position >= 0 && (i === 0 || position > sectionPositions[i - 1]!)));
+  assert.ok(markup.indexOf('class="schedule-agenda"') > sectionPositions.at(-1)!);
+  assert.equal((markup.match(/aria-label="Upcoming schedule events"/g) ?? []).length, 1);
+  assert.doesNotMatch(markup, /Live Index|Monitor Activity|Loaded Skills|Skills Analysis|Current Thread|thread-analysis-summary/);
   assert.deepEqual(
     resolveThreadAnalysisCommandFocus(thread, {
       id: "command-1",
@@ -4398,12 +4389,12 @@ test("renders backend tool I/O buckets as top-level context categories", () => {
   assert.doesNotMatch(markup, /in 1\.2 KB \/ out 300 B/);
 });
 
-test("renders schedule agenda groups expanded by default", () => {
-  const markup = renderScheduleAgendaDateGroup(0, false);
-
-  assert.match(markup, /aria-expanded="true"/);
-  assert.match(markup, /aria-controls="schedule-agenda-items-2026-07-13"/);
-  assert.match(markup, /Today/);
+test("renders flat agenda occurrences with full accessible dates and original rules", () => {
+  const markup = renderScheduleAgendaLayout(false);
+  assert.equal((markup.match(/<button/g) ?? []).length, 1);
+  assert.match(markup, /dateTime="2026-07-13T09:00:00.000Z"/i);
+  assert.match(markup, /aria-label="[^"]*2026[^"]*"/);
+  assert.doesNotMatch(markup, /schedule-agenda-date|Today|Tomorrow/);
   assert.match(markup, /standup ping/);
   assert.match(markup, /Every 6 hours/);
 });
@@ -4500,8 +4491,8 @@ test("renders schedule agenda with an overall disclosure header", () => {
   assert.match(markup, /aria-controls="schedule-agenda-groups"/);
   assert.match(markup, /Upcoming/);
   assert.match(markup, /2 items/);
-  assert.match(markup, /Today/);
-  assert.match(markup, /Tomorrow/);
+  assert.match(markup, /schedule-agenda-timezone/);
+  assert.match(markup, /2026/);
   assert.match(markup, /standup ping/);
   assert.match(markup, /daily digest/);
 });
@@ -4523,11 +4514,9 @@ test("toggles the whole schedule agenda from the agenda header", () => {
   const element = ScheduleAgendaLayout({
     groups: makeScheduleAgendaGroups(),
     collapsed: false,
-    collapsedDateKeys: new Set(),
     onToggleCollapsed: () => {
       clicked = true;
     },
-    onToggleDateKey: () => {},
   });
   if (element === null) {
     throw new Error("schedule agenda layout should render");
@@ -4540,31 +4529,34 @@ test("toggles the whole schedule agenda from the agenda header", () => {
   assert.equal(clicked, true);
 });
 
-test("toggles schedule agenda groups from the date header", () => {
-  let clicked = false;
-  const element = ScheduleAgendaDateGroup({
-    group: makeScheduleAgendaGroup(0),
-    collapsed: false,
-    onToggle: () => {
-      clicked = true;
-    },
-  });
-  const [button] = React.Children.toArray(
-    (element.props as { children: React.ReactNode }).children,
-  ) as React.ReactElement<{ onClick: () => void }>[];
-
-  button.props.onClick();
-  assert.equal(clicked, true);
+test("flat agenda preserves separate same-day events and occurrence identities", () => {
+  const groups = makeScheduleAgendaGroups();
+  groups[0]!.items.push({ ...groups[0]!.items[0]!, id: "other", startsAt: "2026-07-13T10:00:00.000Z" });
+  const markup = renderToStaticMarkup(<ScheduleAgendaLayout groups={groups} collapsed={false} onToggleCollapsed={() => {}} />);
+  assert.equal((markup.match(/class="schedule-agenda-row"/g) ?? []).length, 3);
+  assert.equal((markup.match(/class="schedule-agenda-label">standup ping/g) ?? []).length, 2);
+  assert.ok(markup.indexOf('data-occurrence-id="other"') > markup.indexOf('data-occurrence-id="schedule-1:'));
+  assert.match(markup, /3 items/);
 });
 
-test("collapses one schedule agenda date without hiding other dates", () => {
-  const collapsedMarkup = renderScheduleAgendaDateGroup(0, true);
-  const expandedMarkup = renderScheduleAgendaDateGroup(1, false);
+test("empty agenda groups hide the entire upcoming surface", () => {
+  assert.equal(renderToStaticMarkup(<ScheduleAgendaLayout groups={[]} collapsed={false} onToggleCollapsed={() => {}} />), "");
+});
 
-  assert.match(collapsedMarkup, /aria-expanded="false"/);
-  assert.doesNotMatch(collapsedMarkup, /standup ping/);
-  assert.match(expandedMarkup, /aria-expanded="true"/);
-  assert.match(expandedMarkup, /daily digest/);
+test("skill kind and actual load count share one badge with complete accessible meaning", () => {
+  for (const kind of ["implicit", "explicit"] as const) {
+    for (const loadCount of [0, 1, 2, 1000000]) {
+      const markup = renderToStaticMarkup(<SkillLoadBadge skill={{ kind, loadCount }} />);
+      assert.match(markup, new RegExp(`aria-hidden="true">${kind === "implicit" ? "Implicit" : "Explicit"} · ${loadCount}`));
+      assert.ok(markup.includes(`skill, loaded ${loadCount} time${loadCount === 1 ? "" : "s"}`));
+      assert.doesNotMatch(markup, /tabindex|title=/);
+    }
+    for (const loadCount of [undefined, null, NaN, Infinity, -1, 1.5]) {
+      const markup = renderToStaticMarkup(<SkillLoadBadge skill={{ kind, loadCount }} />);
+      assert.match(markup, /load count unavailable/);
+      assert.doesNotMatch(markup, / · |loaded [01] time/);
+    }
+  }
 });
 
 test("renders the current thread plan in thread analysis", () => {
