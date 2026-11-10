@@ -541,7 +541,6 @@ pub fn code_mode_tool_spec_request<'a>(
         approval_session: session.clone(),
         session_command_state: session.services.command_service_state.clone(),
         session_command_interaction: session.clone(),
-        session_agent_jobs: session.clone(),
         turn: turn.clone(),
         params: tool_service_api::ToolServiceParams {
             mcp_tools: None,

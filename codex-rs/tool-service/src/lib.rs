@@ -232,7 +232,6 @@ impl ToolServiceApi for ToolService {
                     domains::agent::dispatch(
                         Arc::clone(&session)
                             as Arc<dyn thread_service_api::ThreadContextCapability>,
-                        Arc::clone(&tool_request.session_agent_jobs),
                         self.agent_runtime()?,
                         Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         call,

@@ -97,19 +97,3 @@ pub use tool_session_api::SpawnExternalAgentToolRequest;
 pub use tool_session_api::WaitAgentReason;
 pub use tool_session_api::WaitAgentToolResult;
 pub use tool_session_api::wait_agent_result_from_message;
-
-const DEFAULT_AGENT_JOB_CONCURRENCY: usize = 16;
-const MAX_AGENT_JOB_CONCURRENCY: usize = 64;
-
-pub fn bounded_agent_job_concurrency(
-    requested: Option<usize>,
-    max_threads: Option<usize>,
-) -> usize {
-    let requested = requested.unwrap_or(DEFAULT_AGENT_JOB_CONCURRENCY).max(1);
-    let requested = requested.min(MAX_AGENT_JOB_CONCURRENCY);
-    if let Some(max_threads) = max_threads {
-        requested.min(max_threads.max(1))
-    } else {
-        requested
-    }
-}

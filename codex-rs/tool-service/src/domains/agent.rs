@@ -1,5 +1,3 @@
-mod agent_jobs;
-
 use std::sync::Arc;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
@@ -17,9 +15,7 @@ use crate::planning::create_poll_event_tool;
 use crate::planning::create_poll_external_event_tool;
 use crate::planning::create_read_agent_tool;
 use crate::planning::create_read_external_agent_tool;
-use crate::planning::create_report_agent_job_result_tool;
 use crate::planning::create_spawn_agent_tool_v2;
-use crate::planning::create_spawn_agents_on_csv_tool;
 use crate::planning::create_spawn_external_agent_tool;
 use codex_agent_runtime::SpawnAgentProvider;
 use codex_agent_runtime::SpawnAgentToolRequest;
@@ -37,7 +33,6 @@ use serde::Serialize;
 use serde_json::json;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
-use thread_service_api::SessionAgentJobCaller;
 use thread_service_api::ThreadAgentRoleLoadResult;
 use thread_service_api::ThreadCloseAgentResult;
 use thread_service_api::ThreadCollaborationRuntime;
@@ -70,8 +65,6 @@ const POLL_EVENT_TOOL_NAME: &str = "poll_event";
 const LIST_AGENTS_TOOL_NAME: &str = "list_agents";
 const READ_AGENT_TOOL_NAME: &str = "read_agent";
 const CLOSE_AGENT_TOOL_NAME: &str = "close_agent";
-const SPAWN_AGENTS_ON_CSV_TOOL_NAME: &str = "spawn_agents_on_csv";
-const REPORT_AGENT_JOB_RESULT_TOOL_NAME: &str = "report_agent_job_result";
 const SPAWN_EXTERNAL_AGENT_TOOL_NAME: &str = "spawn_external_agent";
 const FOLLOWUP_EXTERNAL_TASK_TOOL_NAME: &str = "followup_external_task";
 const POLL_EXTERNAL_EVENT_TOOL_NAME: &str = "poll_external_event";
@@ -396,8 +389,6 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
         create_list_external_agents_tool(),
         create_read_external_agent_tool(),
         create_close_external_agent_tool(),
-        create_spawn_agents_on_csv_tool(),
-        create_report_agent_job_result_tool(),
     ]
 }
 
@@ -418,8 +409,6 @@ pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &To
                 | LIST_EXTERNAL_AGENTS_TOOL_NAME
                 | READ_EXTERNAL_AGENT_TOOL_NAME
                 | CLOSE_EXTERNAL_AGENT_TOOL_NAME
-                | SPAWN_AGENTS_ON_CSV_TOOL_NAME
-                | REPORT_AGENT_JOB_RESULT_TOOL_NAME
         )
 }
 
@@ -436,7 +425,6 @@ pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &Too
 
 pub(crate) async fn dispatch(
     session_capability: Arc<dyn ThreadContextCapability>,
-    session: Arc<dyn SessionAgentJobCaller>,
     agent_runtime: Arc<dyn AgentToolRuntime>,
     turn: Arc<dyn ThreadRuntimeCapability>,
     call: ToolCall,
@@ -736,14 +724,6 @@ pub(crate) async fn dispatch(
                     return Err(err);
                 }
             }
-        }
-        SPAWN_AGENTS_ON_CSV_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            agent_jobs::handle_spawn_agents_on_csv(session, turn, arguments).await?
-        }
-        REPORT_AGENT_JOB_RESULT_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            agent_jobs::handle_report_agent_job_result(session, arguments).await?
         }
         _ => {
             return Err(FunctionCallError::Fatal(format!(
@@ -1202,6 +1182,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn retired_csv_job_tools_are_absent_and_rejected() {
+        let (session, turn) = test_support::make_session_and_context().await;
+        let request = TypedToolSpecRequest::from_request(
+            test_support::code_mode_tool_spec_request(&session, &turn),
+        );
+        let agent_specs = specs(&request);
+        for name in [
+            "spawn_agent", "followup_task", "poll_event", "list_agents",
+            "read_agent", "close_agent", "agent_role_load", "spawn_external_agent",
+            "followup_external_task", "poll_external_event", "list_external_agents",
+            "read_external_agent", "close_external_agent",
+        ] {
+            assert!(agent_specs.iter().any(|spec| spec.name() == name), "{name}");
+            assert!(owns_tool_name(&request, &ToolName::plain(name)), "{name}");
+        }
+        let all_specs = serde_json::to_string(
+            &crate::domains::model_visible_nested_specs(&request),
+        ).expect("model-visible specs");
+        for name in ["spawn_agents_on_csv", "report_agent_job_result"] {
+            assert!(!all_specs.contains(name), "retired schema leaked: {name}");
+            assert!(!owns_tool_name(&request, &ToolName::plain(name)));
+            assert_eq!(
+                crate::domains::classify_tool_name(&request, &ToolName::plain(name)),
+                crate::domains::ToolDomain::Legacy,
+            );
+            let result = Box::pin(dispatch(
+                Arc::clone(&session) as Arc<dyn ThreadContextCapability>,
+                Arc::new(StubAgentToolRuntime),
+                Arc::clone(&turn) as Arc<dyn ThreadRuntimeCapability>,
+                ToolCall {
+                    call_id: "retired-job".to_string(),
+                    tool_name: ToolName::plain(name),
+                    payload: ToolPayload::Function { arguments: "{}".to_string() },
+                },
+            )).await;
+            assert!(matches!(result, Err(FunctionCallError::Fatal(message))
+                if message == format!("unsupported agent tool {name}")));
+        }
+    }
+
+    #[tokio::test]
     async fn builtin_tool_display_lifecycle_preserves_event_shape_and_sequence() {
         let (session, turn) = test_support::make_session_and_context().await;
         let arguments = json!({"target": "/root/worker"});
@@ -1416,7 +1437,6 @@ mod tests {
 
         let response = dispatch(
             Arc::clone(&session) as Arc<dyn ThreadContextCapability>,
-            Arc::clone(&session) as Arc<dyn SessionAgentJobCaller>,
             Arc::new(StubAgentToolRuntime),
             Arc::clone(&turn_context) as Arc<dyn ThreadRuntimeCapability>,
             ToolCall {

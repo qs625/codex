@@ -311,10 +311,6 @@ impl TurnContext {
         )
     }
 
-    pub(crate) fn default_agent_job_max_runtime_seconds(&self) -> Option<u64> {
-        self.config.agent_job_max_runtime_seconds
-    }
-
     pub(crate) fn service_tier(&self) -> Option<&str> {
         self.config.service_tier.as_deref()
     }
@@ -338,24 +334,6 @@ impl TurnContext {
             }
         }
         environments
-    }
-
-    pub(crate) fn single_local_environment_cwd(
-        &self,
-    ) -> Result<AbsolutePathBuf, FunctionCallError> {
-        let [turn_environment] = self.environments.turn_environments.as_slice() else {
-            return Err(FunctionCallError::RespondToModel(
-                "spawn_agents_on_csv requires exactly one local environment".to_string(),
-            ));
-        };
-
-        if turn_environment.environment.is_remote() {
-            return Err(FunctionCallError::RespondToModel(
-                "spawn_agents_on_csv is not supported for remote environments".to_string(),
-            ));
-        }
-
-        Ok(turn_environment.cwd.clone())
     }
 
     pub(crate) fn record_multi_agent_spawn_metric(&self, role_tag: &str) {

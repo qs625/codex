@@ -718,14 +718,6 @@ impl Session {
             .map(|_| ())
     }
 
-    pub(crate) async fn shutdown_agent_job_worker(&self, thread_id: ThreadId) {
-        let _ = self
-            .services
-            .agent_control
-            .shutdown_live_agent(thread_id)
-            .await;
-    }
-
     pub(crate) async fn agent_config_snapshot(
         &self,
         thread_id: ThreadId,

@@ -2204,7 +2204,6 @@ pub(crate) fn tool_service_request<'a>(
             as Arc<dyn command_service_api::CommandServiceSessionState>,
         session_command_interaction: Arc::clone(sess)
             as Arc<dyn command_service_api::SessionCommandInteractionCaller>,
-        session_agent_jobs: Arc::clone(sess) as Arc<dyn thread_service_api::SessionAgentJobCaller>,
         turn: Arc::clone(turn_context) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
         params: ToolServiceParams {
             mcp_tools: Some(tool_inputs.mcp_tools.as_slice()),
