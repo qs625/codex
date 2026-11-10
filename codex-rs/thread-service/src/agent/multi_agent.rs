@@ -22,6 +22,7 @@ use codex_utils_image::dimensions_from_memory;
 use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::models::ContentItem;
+use protocol::models::FunctionCallOutputContentItem;
 use protocol::models::ResponseItem;
 use protocol::models::image_attachment_id_from_open_tag_text;
 use protocol::protocol::CollabAgentInteractionBeginEvent;
@@ -146,8 +147,17 @@ pub(crate) async fn followup_task_tool(
 ) -> Result<(), FunctionCallError> {
     let execution = turn.into();
     let turn = Arc::clone(&execution.authority);
-    let visible_attachments =
-        visible_image_attachments_from_history(session.clone_history().await.raw_items());
+    let visible_attachments = if turn.supports_image_input() {
+        let model_history = session
+            .clone_history()
+            .await
+            .for_prompt(&turn.model_info.input_modalities);
+        visible_image_attachments_from_history(&model_history)
+    } else {
+        // Forwarded inter-agent images also require an image-capable sender;
+        // normalization does not currently strip that history variant.
+        Vec::new()
+    };
     let (prompt, content_parts) =
         followup_message_content(message, content_parts, &visible_attachments)?;
     let begin_content_parts = sanitized_interaction_content_parts(&content_parts);
@@ -479,6 +489,27 @@ fn visible_image_attachments_from_history(items: &[ResponseItem]) -> Vec<Visible
     let mut attachments = Vec::new();
     for item in items {
         match item {
+            ResponseItem::FunctionCallOutput { output, .. }
+            | ResponseItem::CustomToolCallOutput { output, .. } => {
+                // Tool images use the same adjacent attachment tag as user images.
+                // Plain text containing a tag or JSON is never an image authority.
+                if let Some(content) = output.content_items() {
+                    for pair in content.windows(2) {
+                        let [
+                            FunctionCallOutputContentItem::InputText { text },
+                            FunctionCallOutputContentItem::InputImage { image_url, .. },
+                        ] = pair else {
+                            continue;
+                        };
+                        if let Some(attachment_id) = image_attachment_id_from_open_tag_text(text) {
+                            attachments.push(VisibleImageAttachment {
+                                attachment_id: attachment_id.to_string(),
+                                image_url: image_url.clone(),
+                            });
+                        }
+                    }
+                }
+            }
             ResponseItem::Message { content, .. } => {
                 for (index, content_item) in content.iter().enumerate() {
                     let ContentItem::InputImage { image_url, .. } = content_item else {
@@ -926,6 +957,118 @@ mod tests {
     use super::*;
 
     const VALID_PNG_DATA_URL: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+    fn tool_image_history(custom: bool) -> Vec<ResponseItem> {
+        let call = if custom {
+            serde_json::json!({"type":"custom_tool_call","call_id":"source","name":"image","input":""})
+        } else {
+            serde_json::json!({"type":"function_call","call_id":"source","name":"imagegen","arguments":"{}"})
+        };
+        let output = serde_json::json!({
+            "type": if custom { "custom_tool_call_output" } else { "function_call_output" },
+            "call_id":"source",
+            "output":[
+                {"type":"input_text","text":"<image attachment_id=img-current>"},
+                {"type":"input_image","image_url":VALID_PNG_DATA_URL},
+                {"type":"input_text","text":"Saved image."}
+            ]
+        });
+        vec![
+            serde_json::from_value(call).expect("source call"),
+            serde_json::from_value(output).expect("native typed image output"),
+        ]
+    }
+
+    #[test]
+    fn followup_tool_images_resolve_only_from_current_model_visible_history() {
+        use codex_context_manager::ContextManager;
+        use protocol::openai_models::InputModality;
+
+        for custom in [false, true] {
+            let mut history = ContextManager::new();
+            history.replace(tool_image_history(custom));
+            let visible = visible_image_attachments_from_history(
+                &history.clone().for_prompt(&[InputModality::Text, InputModality::Image]),
+            );
+            let (_, parts) = followup_message_content(
+                String::new(),
+                vec![InterAgentContentPart::ImageRef {
+                    attachment_id: "img-current".to_string(),
+                    image_url: None,
+                }],
+                &visible,
+            )
+            .expect("current thread typed tool image can be forwarded");
+            assert_eq!(
+                parts,
+                vec![InterAgentContentPart::ImageRef {
+                    attachment_id: "img-current".to_string(),
+                    image_url: Some(VALID_PNG_DATA_URL.to_string()),
+                }]
+            );
+            // A different thread's history and a text-only projection confer no authority.
+            for items in [
+                Vec::new(),
+                history.for_prompt(&[InputModality::Text]),
+            ] {
+                assert!(resolve_visible_image_ref(
+                    "img-current",
+                    &visible_image_attachments_from_history(&items),
+                ).is_err());
+            }
+            assert!(resolve_visible_image_ref("img-unknown", &visible).is_err());
+            let mut ambiguous = visible.clone();
+            ambiguous.extend(visible);
+            assert!(resolve_visible_image_ref("img-current", &ambiguous).is_err());
+            let mut quarantined_items = tool_image_history(custom);
+            quarantined_items.push(ResponseItem::ModelContextQuarantine {
+                target: protocol::error::ModelInputItemReference {
+                    kind: if custom {
+                        protocol::error::ModelInputItemKind::CustomToolCall
+                    } else {
+                        protocol::error::ModelInputItemKind::FunctionCall
+                    },
+                    call_id: "source".to_string(),
+                }.into(),
+                reason: "provider rejected transaction".to_string(),
+                error_code: None,
+                error_param: None,
+            });
+            let mut quarantined = ContextManager::new();
+            quarantined.replace(quarantined_items);
+            let raw_before = quarantined.raw_items().to_vec();
+            assert!(visible_image_attachments_from_history(
+                &quarantined.clone().for_prompt(&[InputModality::Text, InputModality::Image])
+            ).is_empty());
+            assert_eq!(quarantined.raw_items(), raw_before);
+            quarantined.replace(Vec::new());
+            assert!(visible_image_attachments_from_history(
+                &quarantined.for_prompt(&[InputModality::Text, InputModality::Image])
+            ).is_empty());
+        }
+    }
+
+    #[test]
+    fn followup_tool_images_require_adjacent_typed_image_not_text_claims() {
+        for output in [
+            serde_json::json!("<image attachment_id=img-current>"),
+            serde_json::json!([
+                {"type":"input_text","text":"<image attachment_id=img-current>"},
+                {"type":"input_text","text":"intervening text"},
+                {"type":"input_image","image_url":VALID_PNG_DATA_URL}
+            ]),
+            serde_json::json!([{"type":"input_image","image_url":VALID_PNG_DATA_URL}]),
+        ] {
+            let item: ResponseItem = serde_json::from_value(serde_json::json!({
+                "type":"function_call_output","call_id":"source","output":output,
+            })).unwrap();
+            assert!(visible_image_attachments_from_history(&[item]).is_empty());
+        }
+        assert_eq!(
+            followup_message_content("plain text".to_string(), Vec::new(), &[]).unwrap(),
+            ("plain text".to_string(), Vec::new())
+        );
+    }
 
     #[test]
     fn followup_message_content_uses_structured_preview_without_image_payload() {

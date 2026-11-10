@@ -8776,6 +8776,95 @@ async fn tree_resume_restores_completed_child_status_for_parent_wait_child() {
 }
 
 #[tokio::test]
+async fn followup_task_current_tool_image_delivers_to_child_without_cross_thread_lookup() {
+    let harness = Box::pin(AgentControlHarness::new()).await;
+    let (root_id, root) = Box::pin(harness.start_thread()).await;
+    let child_id = Box::pin(harness.control.spawn_agent(
+        harness.config.clone(),
+        text_input("inspect images"),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: root_id,
+            depth: 1,
+            agent_path: Some(AgentPath::root().join("image_reviewer").unwrap()),
+            agent_nickname: None,
+            agent_role: None,
+        })),
+    )).await.unwrap();
+    let turn = root.codex.session.new_default_turn().await;
+    assert!(turn.supports_image_input());
+    let image_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let items: Vec<ResponseItem> = serde_json::from_value(serde_json::json!([
+        {"type":"function_call","name":"imagegen","arguments":"{}","call_id":"source-image"},
+        {"type":"function_call_output","call_id":"source-image","output":[
+            {"type":"input_text","text":"<image attachment_id=img-parent-visible>"},
+            {"type":"input_image","image_url":image_url},
+            {"type":"input_text","text":"Generated image."}
+        ]}
+    ])).unwrap();
+    root.codex.session.record_conversation_items(&turn, &items).await;
+    Box::pin(crate::agent::multi_agent::followup_task_tool(
+        Arc::clone(&root.codex.session), Arc::clone(&turn),
+        "forward-image".to_string(), child_id.to_string(), String::new(),
+        vec![protocol::protocol::InterAgentContentPart::ImageRef {
+            attachment_id: "img-parent-visible".to_string(), image_url: None,
+        }],
+    )).await.expect("current parent model-visible tool image must reach child");
+    assert!(harness.manager.captured_ops().iter().any(|(id, op)| {
+        *id == child_id && matches!(op, Op::InterAgentCommunication { communication }
+            if communication.content_parts == vec![protocol::protocol::InterAgentContentPart::ImageRef {
+                attachment_id: "img-parent-visible".to_string(),
+                image_url: Some(image_url.to_string()),
+            }])
+    }));
+    let unrelated_id = Box::pin(harness.control.spawn_agent(
+        harness.config.clone(),
+        text_input("unrelated thread"),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: root_id,
+            depth: 1,
+            agent_path: Some(AgentPath::root().join("unrelated").unwrap()),
+            agent_nickname: None,
+            agent_role: None,
+        })),
+    )).await.unwrap();
+    let unrelated = harness.manager.get_thread(unrelated_id).await.unwrap();
+    let unrelated_turn = unrelated.codex.session.new_default_turn().await;
+    let error = Box::pin(crate::agent::multi_agent::followup_task_tool(
+        Arc::clone(&unrelated.codex.session), unrelated_turn,
+        "unrelated-image".to_string(), child_id.to_string(), String::new(),
+        vec![protocol::protocol::InterAgentContentPart::ImageRef {
+            attachment_id: "img-parent-visible".to_string(), image_url: None,
+        }],
+    )).await.expect_err("another thread must not resolve parent's attachment");
+    assert!(error.to_string().contains("not visible in the parent thread"));
+    let child = harness.manager.get_thread(child_id).await.unwrap();
+    // New turns retain their own Weak reference, so Arc::get_mut cannot apply.
+    let mut child_turn = Arc::try_unwrap(child.codex.session.new_default_turn().await)
+        .expect("new turn has no other strong owners");
+    child_turn.model_info.input_modalities = vec![protocol::openai_models::InputModality::Text];
+    child_turn.self_weak = std::sync::OnceLock::new();
+    let child_turn = Arc::new(child_turn);
+    child_turn.self_weak.set(Arc::downgrade(&child_turn)).unwrap();
+    let communication = harness.manager.captured_ops().into_iter().find_map(|(id, op)| {
+        match op {
+            Op::InterAgentCommunication { communication } if id == child_id => Some(communication),
+            _ => None,
+        }
+    }).expect("forwarded image communication");
+    child.codex.session.record_conversation_items(&child_turn, &[
+        ResponseItem::InterAgentCommunication { id: None, communication },
+    ]).await;
+    let error = Box::pin(crate::agent::multi_agent::followup_task_tool(
+        Arc::clone(&child.codex.session), child_turn,
+        "text-only-forward".to_string(), child_id.to_string(), String::new(),
+        vec![protocol::protocol::InterAgentContentPart::ImageRef {
+            attachment_id: "img-parent-visible".to_string(), image_url: None,
+        }],
+    )).await.expect_err("forwarded images cannot be reauthorized by a text-only sender");
+    assert!(error.to_string().contains("not visible in the parent thread"));
+}
+
+#[tokio::test]
 async fn followup_task_by_thread_id_restores_persisted_child_after_restart() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, root_thread) = harness.start_thread().await;

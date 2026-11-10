@@ -33,6 +33,8 @@ use protocol::models::FunctionCallOutputContentItem;
 use protocol::models::FunctionCallOutputPayload;
 use protocol::models::ImageDetail;
 use protocol::models::ResponseInputItem;
+use protocol::models::image_open_tag_text_with_attachment_id;
+use protocol::models::new_image_attachment_id;
 use protocol::plan_tool::UpdatePlanArgs;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ViewImageToolCallEvent;
@@ -399,6 +401,7 @@ async fn dispatch_view_image(
     .await;
 
     Ok(ViewImageOutput {
+        attachment_id: new_image_attachment_id(),
         image_url: image.into_data_url(),
         image_detail,
     })
@@ -553,6 +556,7 @@ impl ToolOutput for PlanToolOutput {
 }
 
 struct ViewImageOutput {
+    attachment_id: String,
     image_url: String,
     image_detail: Option<ImageDetail>,
 }
@@ -563,11 +567,15 @@ impl ToolOutput for ViewImageOutput {
     }
 
     fn to_response_item(&self, call_id: &str, _payload: &ToolPayload) -> ResponseInputItem {
-        let body =
-            FunctionCallOutputBody::ContentItems(vec![FunctionCallOutputContentItem::InputImage {
+        let body = FunctionCallOutputBody::ContentItems(vec![
+            FunctionCallOutputContentItem::InputText {
+                text: image_open_tag_text_with_attachment_id(&self.attachment_id),
+            },
+            FunctionCallOutputContentItem::InputImage {
                 image_url: self.image_url.clone(),
                 detail: self.image_detail,
-            }]);
+            },
+        ]);
         let output = FunctionCallOutputPayload {
             body,
             success: Some(true),
@@ -580,6 +588,7 @@ impl ToolOutput for ViewImageOutput {
 
     fn code_mode_result(&self, _payload: &ToolPayload) -> JsonValue {
         serde_json::json!({
+            "attachment_id": self.attachment_id,
             "image_url": self.image_url,
             "detail": self.image_detail
         })
@@ -630,6 +639,32 @@ fn default_timeout_ms() -> u64 {
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn view_image_output_exposes_stable_attachment_with_typed_pixels() {
+        let output = ViewImageOutput {
+            attachment_id: new_image_attachment_id(),
+            image_url: "data:image/png;base64,pixels".to_string(),
+            image_detail: Some(DEFAULT_IMAGE_DETAIL),
+        };
+        let payload = ToolPayload::Function { arguments: "{}".to_string() };
+        let first = output.to_response_item("view-call", &payload);
+        assert_eq!(first, output.to_response_item("view-call", &payload));
+        let ResponseInputItem::FunctionCallOutput { output: body, .. } = first else {
+            panic!("expected native function output");
+        };
+        assert_eq!(body.content_items(), Some([
+            FunctionCallOutputContentItem::InputText {
+                text: image_open_tag_text_with_attachment_id(&output.attachment_id),
+            },
+            FunctionCallOutputContentItem::InputImage {
+                image_url: output.image_url.clone(),
+                detail: output.image_detail,
+            },
+        ].as_slice()));
+        assert_eq!(output.code_mode_result(&payload)["attachment_id"], output.attachment_id);
+        assert_ne!(new_image_attachment_id(), output.attachment_id);
+    }
 
     fn dynamic_tool(name: &str, input_schema: JsonValue, defer_loading: bool) -> DynamicToolSpec {
         DynamicToolSpec {
