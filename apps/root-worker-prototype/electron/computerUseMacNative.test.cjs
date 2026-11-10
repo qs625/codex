@@ -260,7 +260,7 @@ test("Swift MCP action post visual captures only exact post-dispatch target wind
   );
   assert.match(
     visualSource,
-    /status == "completed" && evidenceObject\?\["dispatched"\] as\? Bool == true/,
+    /let executed = evidenceObject\?\["dispatched"\] as\? Bool == true/,
   );
   assert.match(
     visualSource,
@@ -276,7 +276,7 @@ test("Swift MCP action post visual captures only exact post-dispatch target wind
   );
   assert.match(
     visualSource,
-    /bounds: \["windowId": expectedWindowId\],[\s\S]*includeScreenshotData: true/,
+    /mcpCaptureScreenshot\(bounds: \["windowId": \$0\], includeScreenshotData: true\)/,
   );
   assert.match(visualSource, /"capturePhase": "post-action"/);
   assert.match(visualSource, /"stability": "immediate"/);
@@ -287,6 +287,35 @@ test("Swift MCP action post visual captures only exact post-dispatch target wind
   );
   assert.match(visualSource, /"post-action-capture-failed"/);
   assert.match(visualSource, /feedback\["source"\] = "exact-target-window"/);
+});
+
+test("public scoped Computer Use always publishes bounded exact-window images", () => {
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
+  const boundSession = source.slice(
+    source.indexOf("func mcpBoundSession("),
+    source.indexOf("func mcpObserveCapability("),
+  );
+  assert.match(boundSession, /"includeScreenshotData": true/);
+  assert.doesNotMatch(boundSession, /AXIsProcessTrusted/);
+  for (const operation of ["start", "observe", "act"]) {
+    assert.match(
+      source,
+      new RegExp(
+        `state\\.scopes\\.handle\\(operation: "${operation}", arguments: args\\),\\s*includeImageContent: true`,
+      ),
+    );
+  }
+  const capture = source.slice(
+    source.indexOf("func mcpAttachScreenshots("),
+    source.indexOf("func mcpCaptureScreenshot("),
+  );
+  assert.match(capture, /let cropBounds: \[String: Any\] = \["windowId": windowId\]/);
+  assert.doesNotMatch(capture, /bounds: nil|mcpCropBounds|captureDesktop/);
+  const nativeCapture = source.slice(
+    source.indexOf("func captureImage(bounds:"),
+    source.indexOf("func captureScreenshot("),
+  );
+  assert.match(nativeCapture, /SCContentFilter\(desktopIndependentWindow: window\)/);
 });
 
 test("Swift coordinate click prefers AX and narrowly gates exact-window coordinate fallback", () => {
@@ -2053,6 +2082,255 @@ struct Probe {
       includeImageContent: false,
       includeDiagnostics: true
     )
+    var visualRows: [[String: Any]] = []
+    for trusted in [false, true] {
+      for tool in ["computer.start", "computer.observe", "computer.act"] {
+        for captureStatus in ["success", "denied", "failed", "oversized", "stale"] {
+          var observation: [String: Any] = [
+            "ok": true,
+            "sequence": 17,
+            "accessibilityTrusted": trusted,
+            "screenRecordingGranted": captureStatus != "denied",
+            "targetWindowId": 123,
+            "targetVisibility": "background",
+            "targetApp": [
+              "processIdentifier": 456,
+              "bundleIdentifier": "fixture.target",
+              "window": [
+                "windowId": captureStatus == "stale" ? 999 : 123,
+                "position": ["x": 10.0, "y": 20.0],
+                "size": ["width": 800.0, "height": 600.0],
+              ],
+            ],
+            "perception": ["accessibilityElements": trusted ? Array(
+              repeating: ["role": "AXButton", "title": String(repeating: "control", count: 80)],
+              count: 8
+            ) : []],
+          ]
+          var captures: [[String: Any]] = []
+          mcpAttachScreenshots(
+            to: &observation,
+            includeScreenshotData: true,
+            capture: { bounds, includeData in
+              captures.append(bounds ?? [:])
+              precondition(includeData)
+              if captureStatus == "failed" {
+                return ["ok": false, "error": "fixture capture failed"]
+              }
+              return [
+                "ok": true,
+                "screenshot": mcpScreenshotOutput(
+                  data: captureStatus == "oversized"
+                    ? Data(count: maxMcpScreenshotBytes + 1) : Data([0, 1, 2]),
+                  mimeType: "image/png",
+                  includeScreenshotData: includeData
+                ),
+              ]
+            }
+          )
+          var postVisual: [String: Any] = [:]
+          if tool == "computer.act" {
+            let session = McpComputerUseSession(
+              id: "fixture-post-action",
+              args: ["windowId": 123, "includeScreenshotData": true]
+            )
+            session.observation = observation
+            postVisual = mcpPostActionVisualFeedback(
+              mode: "auto",
+              status: captureStatus == "failed" ? "failed" : "completed",
+              evidence: ["dispatched": true, "dispatchMode": "fixture"],
+              session: session,
+              postObservationSucceeded: true,
+              capture: { windowId in
+                captures.append(["windowId": windowId])
+                return ["ok": false, "error": "unexpected duplicate capture"]
+              }
+            )
+            observation = session.observation!
+          }
+          let formatted = formatMcpToolResult([
+            "ok": true,
+            "tool": tool,
+            "status": "completed",
+            "state": "ready",
+            "scopeRef": "fixture-scope",
+            "observation": observation,
+          ], includeImageContent: true)
+          visualRows.append([
+            "trusted": trusted,
+            "tool": tool,
+            "captureStatus": captureStatus,
+            "captures": captures,
+            "postVisual": postVisual,
+            "result": formatted,
+          ])
+        }
+      }
+    }
+    let auditSteps: [[String: Any]] = [
+      ["status": "completed", "evidence": [
+        "ok": true, "dispatched": true, "dispatchMode": "verified-foreground-fallback",
+        "dispatchState": "complete",
+      ]],
+      ["status": "completed", "evidence": [
+        "ok": true, "dispatched": false, "dispatchMode": "none",
+      ]],
+      ["status": "blocked", "evidence": [
+        "ok": false, "dispatched": false, "dispatchMode": "unsupported",
+      ]],
+      ["status": "failed", "evidence": [
+        "ok": false, "dispatched": true, "dispatchMode": "verified-foreground-fallback",
+        "dispatchState": "partial", "reconciliationRequired": true,
+      ]],
+      ["status": "completed", "evidence": ["ok": true]],
+    ]
+    let auditBatches = auditSteps.map { [$0] } + [
+      [auditSteps[0], auditSteps[2]],
+      [auditSteps[1], auditSteps[3]],
+      [auditSteps[1], auditSteps[4]],
+      Array(repeating: auditSteps[3], count: maxMcpBatchActions),
+    ]
+    let auditRows = auditBatches.map { steps in
+      mcpCompactResult([
+        "ok": true,
+        "tool": "computer.act",
+        "status": "completed",
+        "scopeRef": "fixture-scope",
+        "steps": steps,
+      ])
+    }
+    let staleSession = McpComputerUseSession(
+      id: "post-observe-failure",
+      args: ["windowId": 123, "includeScreenshotData": true]
+    )
+    let priorImage: [String: Any] = [
+      "mimeType": "image/png", "byteSize": 3,
+      "dataUrl": "data:image/png;base64,AAEC",
+    ]
+    staleSession.sequence = 17
+    staleSession.observation = [
+      "ok": true,
+      "sequence": 17,
+      "screenshot": priorImage,
+      "perception": ["windowCrop": ["screenshot": priorImage]],
+    ]
+    let failedPostObservation = observeMcpSession(
+      staleSession,
+      reason: "post-action",
+      nativeObserve: { request in
+        precondition(request["targetWindowId"] as? Int == 123)
+        return ["ok": false, "error": "fixture target disappeared"]
+      }
+    )
+    let stalePostResult = formatMcpToolResult([
+      "ok": true,
+      "tool": "computer.act",
+      "status": "completed",
+      "scopeRef": "fixture-scope",
+      "state": "ready",
+      "steps": [auditSteps[0]],
+      "observation": staleSession.observation as Any,
+    ], includeImageContent: true)
+    var budgetRows: [[String: Any]] = []
+    for opaqueBytes in [600, 2400] {
+      for unknown in [false, true] {
+        for oversized in [false, true] {
+          let execution: [String: Any] = unknown ? [
+            "dispatch": "unknown", "confirmedDispatchedCount": 0, "stepCount": 1,
+          ] : [
+            "executed": true, "dispatch": "verified-foreground-fallback",
+            "dispatchState": "partial", "reconciliationRequired": true,
+            "confirmedDispatchedCount": 1, "stepCount": 1,
+          ]
+          let visual: [String: Any] = oversized ? [
+            "screenshot": [
+              "imageContentIncluded": false,
+              "omission": ["code": "screenshot-too-large"],
+            ],
+          ] : [
+            "screenshotError": [
+              "code": "current-observation-unavailable",
+              "lastSuccessfulSequence": 17, "failedSequence": 18,
+            ],
+          ]
+          let original: [String: Any] = [
+            "protocol": "computer-use-facts-v1",
+            "tool": "computer.act", "ok": false, "status": "stopped",
+            "sequence": 17, "scopeRef": "fixture-scope",
+            "observation": visual, "execution": execution,
+            "matches": [["componentRef": String(repeating: "x", count: opaqueBytes)]],
+          ]
+          let bounded = mcpFitEssentialFactsToBudget(
+            original, budgetBytes: mcpCompactBudgetBytes
+          )
+          budgetRows.append([
+            "opaqueBytes": opaqueBytes, "unknown": unknown, "oversized": oversized,
+            "rawBudget": bounded,
+            "result": mcpPreserveCurrentObservationFacts(original: original, bounded: bounded),
+          ])
+        }
+      }
+    }
+    var serializedBoundRows: [[String: Any]] = []
+    for code in [
+      "current-observation-unavailable",
+      String(repeating: "a", count: 80),
+      String(repeating: "a", count: 81),
+      String(repeating: "\\u{0001}", count: 80),
+    ] {
+      let original: [String: Any] = [
+        "tool": "computer.act", "status": "completed", "ok": true,
+        "scopeRef": String(repeating: "A", count: 128), "sequence": 18,
+        "execution": [
+          "executed": true, "dispatchState": "partial",
+          "reconciliationRequired": true, "confirmedDispatchedCount": 1, "stepCount": 2,
+        ],
+        "observation": ["screenshotError": [
+          "code": code, "lastSuccessfulSequence": 17, "failedSequence": 18,
+        ]],
+      ]
+      let bounded: [String: Any] = [
+        "tool": String(repeating: "\\u{0001}", count: 2000),
+        "status": String(repeating: "x", count: 2000),
+        "scopeRef": String(repeating: "A", count: 128),
+      ]
+      let projected = mcpPreserveCurrentObservationFacts(original: original, bounded: bounded)
+      serializedBoundRows.append([
+        "code": code,
+        "serializedBytes": try JSONSerialization.data(withJSONObject: projected).count,
+        "result": projected,
+      ])
+    }
+    var numericFactRows: [[String: Any]] = []
+    for (label, value) in [
+      ("fraction", 1.5 as Any), ("string", "2" as Any),
+      ("bool", true as Any), ("negative", -1 as Any),
+      ("infinity", Double.infinity as Any), ("nan", Double.nan as Any),
+      ("zero", 0 as Any),
+    ] {
+      let original: [String: Any] = [
+        "tool": "computer.act", "scopeRef": "fixture-scope", "sequence": value,
+        "execution": [
+          "executed": true, "dispatchState": "partial", "reconciliationRequired": true,
+          "confirmedDispatchedCount": value, "stepCount": value,
+        ],
+        "observation": [
+          "screenshot": ["byteSize": value],
+          "screenshotError": [
+            "code": "current-observation-unavailable",
+            "lastSuccessfulSequence": value, "failedSequence": value,
+          ],
+        ],
+      ]
+      let projected = mcpPreserveCurrentObservationFacts(original: original, bounded: [:])
+      numericFactRows.append([
+        "label": label, "result": projected,
+        "serializedBytes": try JSONSerialization.data(withJSONObject: projected).count,
+      ])
+    }
+    let emptyScopeResult = mcpPreserveCurrentObservationFacts(
+      original: ["tool": "computer.observe", "scopeRef": ""], bounded: [:]
+    )
     let compactInventory = mcpCompactResult([
       "ok": true,
       "tool": "computer.inventory",
@@ -3550,6 +3828,14 @@ struct Probe {
         screenshotOmittedAfterEnable,
         screenshotExplicitlyDisabled,
       ],
+      "visualRows": visualRows,
+      "auditRows": auditRows,
+      "failedPostObservation": failedPostObservation,
+      "stalePostResult": stalePostResult,
+      "budgetRows": budgetRows,
+      "serializedBoundRows": serializedBoundRows,
+      "numericFactRows": numericFactRows,
+      "emptyScopeResult": emptyScopeResult,
       "uniquePressableMatch": uniquePressableMatch,
       "ambiguousPressableMatch": ambiguousPressableMatch,
       "normalizedText": normalizedText as Any,
@@ -4593,6 +4879,157 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   const result = spawnSync(binaryPath, [], { encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   const output = JSON.parse(result.stdout);
+
+  assert.equal(output.visualRows.length, 30);
+  for (const row of output.visualRows) {
+    const label = `${row.trusted}/${row.tool}/${row.captureStatus}`;
+    const images = row.result.content.filter((item) => item.type === "image");
+    const structured = row.result.structuredContent;
+    assert.equal(structured.sequence, 17, label);
+    assert.equal(structured.scopeRef, "fixture-scope", label);
+    const shouldCapture = !["denied", "stale"].includes(row.captureStatus);
+    assert.deepEqual(row.captures, shouldCapture ? [{ windowId: 123 }] : [], label);
+    assert.equal(images.length, row.captureStatus === "success" ? 1 : 0, label);
+    assert.ok(!JSON.stringify(structured).includes("dataUrl"), label);
+    assert.ok(!JSON.stringify(structured).includes("AAEC"), label);
+    const observation = structured.observation;
+    if (row.captureStatus === "success") {
+      assert.equal(images[0].data, "AAEC", label);
+      assert.equal(images[0]._meta["computerUse/source"], "target-window", label);
+      assert.equal(observation.screenshot.imageContentIncluded, true, label);
+      assert.equal(observation.screenshot.source, "target-window", label);
+    } else if (row.captureStatus === "oversized") {
+      assert.equal(
+        observation.screenshot.omission.code,
+        "screenshot-too-large",
+        label,
+      );
+    } else {
+      assert.equal(
+        observation.screenshotError.code,
+        {
+          denied: "screen-recording-permission-required",
+          stale: "exact-target-window-unavailable",
+          failed: "exact-target-window-capture-failed",
+        }[row.captureStatus],
+        label,
+      );
+    }
+    if (row.tool === "computer.act" && row.captureStatus === "success") {
+      assert.equal(row.postVisual.status, "captured", label);
+      assert.equal(row.postVisual.source, "existing-post-action-observation", label);
+      assert.equal(images[0]._meta["computerUse/capturePhase"], "post-action", label);
+    } else if (row.tool === "computer.act") {
+      assert.equal(row.postVisual.status, "omitted", label);
+      assert.equal(row.postVisual.executed, true, label);
+      assert.equal(
+        row.postVisual.omission.code,
+        {
+          denied: "screen-recording-permission-required",
+          stale: "exact-target-window-unavailable",
+          failed: "exact-target-window-capture-failed",
+          oversized: "screenshot-too-large",
+        }[row.captureStatus],
+        label,
+      );
+    }
+  }
+  const expectedAudit = [
+    [true, 1], [false, 0], [false, 0], [true, 1], [undefined, 0],
+    [true, 1], [true, 1], [undefined, 0], [true, 16],
+  ];
+  assert.equal(output.auditRows.length, expectedAudit.length);
+  output.auditRows.forEach((row, index) => {
+    assert.equal(row.execution.executed, expectedAudit[index][0], `audit ${index}`);
+    assert.equal(row.execution.confirmedDispatchedCount, expectedAudit[index][1], `audit ${index}`);
+  });
+  assert.equal(output.auditRows[3].steps[0].execution.dispatchState, "partial");
+  assert.equal(output.auditRows[3].steps[0].execution.reconciliationRequired, true);
+  assert.equal(output.auditRows[5].execution.dispatch, "mixed");
+  assert.equal(output.auditRows[8].execution.stepCount, 16);
+  assert.equal(output.auditRows[8].execution.dispatchState, "partial");
+  assert.equal(output.auditRows[8].execution.reconciliationRequired, true);
+  assert.equal(output.failedPostObservation, false);
+  assert.equal(
+    output.stalePostResult.content.filter((item) => item.type === "image").length,
+    0,
+  );
+  assert.equal(output.stalePostResult.structuredContent.execution.executed, true);
+  assert.equal(output.stalePostResult.structuredContent.sequence, 17);
+  assert.deepEqual(
+    output.stalePostResult.structuredContent.observation.screenshotError,
+    {
+      code: "current-observation-unavailable",
+      lastSuccessfulSequence: 17,
+      failedSequence: 18,
+    },
+  );
+  assert.ok(!JSON.stringify(output.stalePostResult).includes("AAEC"));
+  assert.equal(output.budgetRows.length, 8);
+  for (const row of output.budgetRows) {
+    assert.ok(Buffer.byteLength(JSON.stringify(row.result)) <= 1200);
+    assert.equal(row.result.sequence, 17);
+    if (row.opaqueBytes === 2400) {
+      assert.equal(
+        row.rawBudget.error.code,
+        "component-capability-exceeds-compact-budget",
+        "fixture must reach the terminal safety budget branch",
+      );
+    }
+    assert.equal(row.result.execution.executed, row.unknown ? undefined : true);
+    assert.equal(row.result.execution.dispatch, row.unknown ? "unknown" : "verified-foreground-fallback");
+    if (!row.unknown) {
+      assert.equal(row.result.execution.dispatchState, "partial");
+      assert.equal(row.result.execution.reconciliationRequired, true);
+    }
+    if (row.oversized) {
+      assert.equal(row.result.observation.screenshot.omission.code, "screenshot-too-large");
+    } else {
+      assert.deepEqual(row.result.observation.screenshotError, {
+        code: "current-observation-unavailable",
+        lastSuccessfulSequence: 17, failedSequence: 18,
+      });
+    }
+  }
+  assert.equal(output.serializedBoundRows.length, 4);
+  for (const row of output.serializedBoundRows) {
+    assert.ok(row.serializedBytes <= 1200, `serialized bytes ${row.serializedBytes}`);
+    assert.equal(row.result.scopeRef, "A".repeat(128));
+    assert.equal(row.result.sequence, 18);
+    assert.equal(row.result.execution.executed, true);
+    assert.equal(row.result.execution.dispatchState, "partial");
+    assert.equal(row.result.execution.reconciliationRequired, true);
+    assert.equal(row.result.actAllowed, false);
+    if (row.code.length <= 80 && /^[a-z-]+$/.test(row.code)) {
+      assert.equal(row.result.observation.screenshotError.code, row.code);
+      assert.equal(row.result.observation.screenshotError.failedSequence, 18);
+    } else {
+      assert.equal(row.result.error.code, "invalid-observation-machine-fact");
+    }
+  }
+  assert.equal(output.numericFactRows.length, 7);
+  for (const row of output.numericFactRows) {
+    assert.ok(row.serializedBytes <= 1200, row.label);
+    assert.equal(row.result.execution.executed, true, row.label);
+    assert.equal(row.result.execution.dispatchState, "partial", row.label);
+    assert.equal(row.result.execution.reconciliationRequired, true, row.label);
+    if (row.label === "zero") {
+      assert.equal(row.result.sequence, 0);
+      assert.equal(row.result.execution.confirmedDispatchedCount, 0);
+      assert.equal(row.result.execution.stepCount, 0);
+      assert.equal(row.result.observation.screenshot.byteSize, 0);
+      assert.equal(row.result.observation.screenshotError.failedSequence, 0);
+    } else {
+      assert.equal(row.result.error.code, "invalid-observation-machine-fact", row.label);
+      assert.equal(row.result.sequence, undefined, row.label);
+      assert.equal(row.result.execution.confirmedDispatchedCount, undefined, row.label);
+      assert.equal(row.result.execution.stepCount, undefined, row.label);
+      assert.equal(row.result.observation.screenshot.byteSize, undefined, row.label);
+      assert.equal(row.result.observation.screenshotError.failedSequence, undefined, row.label);
+    }
+  }
+  assert.equal(output.emptyScopeResult.error.code, "invalid-observation-machine-fact");
+  assert.equal(output.emptyScopeResult.scopeRef, undefined);
 
   assert.equal(output.rankedIndex, 0);
   assert.equal(output.explicitIndex, 1);

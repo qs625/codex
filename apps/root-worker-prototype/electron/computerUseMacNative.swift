@@ -5989,7 +5989,7 @@ func mcpBoundSession(
       "app": target.bundleIdentifier,
       "pid": Int(target.processIdentifier),
       "windowId": target.windowId,
-      "includeScreenshotData": !AXIsProcessTrusted(),
+      "includeScreenshotData": true,
       "includePerception": true,
       "perceptionLimit": 80,
       "axDetail": "bounded",
@@ -6276,13 +6276,15 @@ func handleMcpMessageV2(
           )
         }
         return formatMcpToolResult(
-          try state.scopes.handle(operation: "observe", arguments: args)
+          try state.scopes.handle(operation: "observe", arguments: args),
+          includeImageContent: true
         )
       }
       return try mcpObserveExactFive(args)
     case "computer.start":
       return formatMcpToolResult(
-        try state.scopes.handle(operation: "start", arguments: args)
+        try state.scopes.handle(operation: "start", arguments: args),
+        includeImageContent: true
       )
     case "computer.act":
       guard args["targetRef"] == nil, args["scopeRef"] is String else {
@@ -6294,7 +6296,8 @@ func handleMcpMessageV2(
       _ = try scopeRequiredRef(args)
       _ = try mcpActions(args, allowComponentRefSelector: true)
       return formatMcpToolResult(
-        try state.scopes.handle(operation: "act", arguments: args)
+        try state.scopes.handle(operation: "act", arguments: args),
+        includeImageContent: true
       )
     case "computer.stop":
       _ = try scopeRequiredRef(args)
@@ -6778,7 +6781,13 @@ func mcpValidateBindingGuard(
 }
 
 @discardableResult
-func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool {
+func observeMcpSession(
+  _ session: McpComputerUseSession,
+  reason: String,
+  nativeObserve: ([String: Any]) -> [String: Any] = {
+    runNativeCommandInProcess("observe", $0)
+  }
+) -> Bool {
   var request: [String: Any] = [
     "includePerception": session.includePerception,
     "perceptionLimit": session.perceptionLimit,
@@ -6793,13 +6802,32 @@ func observeMcpSession(_ session: McpComputerUseSession, reason: String) -> Bool
   if let targetWindowId = session.targetWindowId {
     request["targetWindowId"] = targetWindowId
   }
-  var result = runNativeCommandInProcess("observe", request)
+  var result = nativeObserve(request)
   if session.includeScreenshotData {
     mcpAttachScreenshots(to: &result, includeScreenshotData: true)
   }
   let hadObservation = session.observation != nil
   session.sequence += 1
   if (result["ok"] as? Bool) == false {
+    // Retain identity/overlay continuity, but never publish cached pixels as a
+    // current observation after a failed attempt (especially after dispatch).
+    if var previous = session.observation {
+      previous.removeValue(forKey: "screenshot")
+      if var perception = previous["perception"] as? [String: Any],
+        var crop = perception["windowCrop"] as? [String: Any] {
+        crop.removeValue(forKey: "screenshot")
+        perception["windowCrop"] = crop
+        previous["perception"] = perception
+      }
+      previous["screenshotError"] = [
+        "code": "current-observation-unavailable",
+        "message": "The current observation failed; cached visual content was invalidated.",
+        "lastSuccessfulSequence": previous["sequence"] ?? NSNull(),
+        "failedSequence": session.sequence,
+        "reason": reason,
+      ]
+      session.observation = previous
+    }
     session.status = "error"
     session.error = [
       "phase": "observe",
@@ -7377,10 +7405,13 @@ func mcpPostActionVisualFeedback(
   status: String,
   evidence: Any,
   session: McpComputerUseSession,
-  postObservationSucceeded: Bool
+  postObservationSucceeded: Bool,
+  capture: (Int) -> [String: Any] = {
+    mcpCaptureScreenshot(bounds: ["windowId": $0], includeScreenshotData: true)
+  }
 ) -> [String: Any] {
   let evidenceObject = evidence as? [String: Any]
-  let executed = status == "completed" && evidenceObject?["dispatched"] as? Bool == true
+  let executed = evidenceObject?["dispatched"] as? Bool == true
   var feedback: [String: Any] = [
     "capturePhase": "post-action",
     "mode": mode,
@@ -7405,11 +7436,14 @@ func mcpPostActionVisualFeedback(
   guard postObservationSucceeded, var observation = session.observation else {
     return omitted("post-action-observation-unavailable", "The post-action observation was unavailable.")
   }
+  if let error = observation["screenshotError"] as? [String: Any] {
+    feedback["status"] = "omitted"
+    feedback["source"] = "existing-post-action-observation"
+    feedback["omission"] = error
+    return feedback
+  }
   let accessibilityElements =
     (observation["perception"] as? [String: Any])?["accessibilityElements"] as? [[String: Any]] ?? []
-  if mode == "auto" && !accessibilityElements.isEmpty {
-    return omitted("accessibility-content-available", "Post-action Accessibility content is available, so adaptive visual capture was not needed.")
-  }
   guard let identity = mcpExactBindingIdentity(observation) else {
     return omitted("exact-target-window-unavailable", "The exact target application/window identity was unavailable after dispatch.")
   }
@@ -7441,27 +7475,27 @@ func mcpPostActionVisualFeedback(
     "coordinateSpace": "screen",
     "bounds": bounds,
   ]
-  if var existing = windowCrop["screenshot"] as? [String: Any],
-    existing["dataUrl"] != nil {
+  if var existing = windowCrop["screenshot"] as? [String: Any] {
     existing["capturePhase"] = "post-action"
     windowCrop["screenshot"] = existing
     perception["windowCrop"] = windowCrop
     observation["perception"] = perception
     session.observation = observation
-    feedback["status"] = "captured"
+    feedback["status"] = existing["dataUrl"] == nil ? "omitted" : "captured"
+    feedback["omission"] = existing["imageContentOmitted"]
     feedback["source"] = "existing-post-action-observation"
     return feedback
+  }
+  if mode == "auto" && !accessibilityElements.isEmpty {
+    return omitted("accessibility-content-available", "Post-action Accessibility content is available, so adaptive visual capture was not needed.")
   }
   guard observation["screenRecordingGranted"] as? Bool == true else {
     return omitted("screen-recording-permission-required", "Screen Recording permission is required for post-action visual feedback.")
   }
-  let capture = mcpCaptureScreenshot(
-    bounds: ["windowId": expectedWindowId],
-    includeScreenshotData: true
-  )
-  guard var screenshot = capture["screenshot"] as? [String: Any] else {
+  let captured = capture(expectedWindowId)
+  guard var screenshot = captured["screenshot"] as? [String: Any] else {
     var result = omitted("post-action-capture-failed", "The exact target-window post-action capture failed.")
-    result["captureError"] = capture["error"] ?? "unknown"
+    result["captureError"] = captured["error"] ?? "unknown"
     return result
   }
   screenshot["capturePhase"] = "post-action"
@@ -8103,28 +8137,42 @@ func mcpPermissions(from observation: [String: Any]?) -> [String: Any] {
   ]
 }
 
-func mcpAttachScreenshots(to observation: inout [String: Any], includeScreenshotData: Bool) {
-  let fullScreenshot = mcpCaptureScreenshot(bounds: nil, includeScreenshotData: includeScreenshotData)
-  if let screenshot = fullScreenshot["screenshot"] as? [String: Any] {
-    observation["screenshot"] = screenshot
-  } else if fullScreenshot["ok"] as? Bool == false {
-    observation["screenshotError"] = fullScreenshot["error"] ?? "Screen Recording permission is required before observing the desktop"
+func mcpAttachScreenshots(
+  to observation: inout [String: Any],
+  includeScreenshotData: Bool,
+  capture: ([String: Any]?, Bool) -> [String: Any] = {
+    mcpCaptureScreenshot(bounds: $0, includeScreenshotData: $1)
   }
-
+) {
+  // Never substitute desktop pixels or a screen rectangle for the bound window.
   guard
     (observation["ok"] as? Bool) != false,
-    let cropBounds = mcpCropBounds(from: observation)
+    let windowId = number(observation["targetWindowId"]).map(Int.init),
+    let targetApp = observation["targetApp"] as? [String: Any],
+    let window = targetApp["window"] as? [String: Any],
+    number(window["windowId"]).map(Int.init) == windowId
   else {
+    observation["screenshotError"] = [
+      "code": "exact-target-window-unavailable",
+      "message": "The exact target window could not be verified for visual capture.",
+    ]
     return
   }
-  let cropResult = mcpCaptureScreenshot(bounds: cropBounds, includeScreenshotData: includeScreenshotData)
+  guard observation["screenRecordingGranted"] as? Bool == true else {
+    observation["screenshotError"] = [
+      "code": "screen-recording-permission-required",
+      "message": "Screen Recording permission is required for exact-window visual capture.",
+    ]
+    return
+  }
+  let cropBounds: [String: Any] = ["windowId": windowId]
+  let cropResult = capture(cropBounds, includeScreenshotData)
   guard let cropScreenshot = cropResult["screenshot"] as? [String: Any] else {
-    if observation["targetVisibility"] as? String == "background" {
-      mcpAppendPerceptionLimitation(to: &observation, [
-        "code": "background-window-capture-unavailable",
-        "message": "Background target window bounds were available, but a native window screenshot was not available.",
-      ])
-    }
+    observation["screenshotError"] = [
+      "code": "exact-target-window-capture-failed",
+      "message": "The exact target-window screenshot was unavailable.",
+      "captureError": cropResult["error"] ?? "unknown",
+    ]
     return
   }
   var perception = observation["perception"] as? [String: Any] ?? [:]
@@ -8767,11 +8815,31 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
       compact["summary"] = summary
     }
     if let steps = result["steps"] as? [[String: Any]] {
+      let executions = steps.map(mcpCompactStepExecution)
+      let dispatchedCount = executions.filter { $0["executed"] as? Bool == true }.count
+      let unknown = executions.contains { $0["executed"] == nil }
+      let modes = Set(executions.compactMap { $0["dispatch"] as? String })
+      var execution: [String: Any] = [
+        "dispatch": modes.count <= 1 ? (modes.first ?? "none") : "mixed",
+        "confirmedDispatchedCount": dispatchedCount,
+        "stepCount": steps.count,
+      ]
+      if dispatchedCount > 0 || !unknown {
+        execution["executed"] = dispatchedCount > 0
+      }
+      if executions.contains(where: { $0["dispatchState"] as? String == "partial" }) {
+        execution["dispatchState"] = "partial"
+      }
+      if executions.contains(where: { $0["reconciliationRequired"] as? Bool == true }) {
+        execution["reconciliationRequired"] = true
+      }
+      compact["execution"] = execution
       compact["steps"] = Array(steps.prefix(maxMcpBatchActions)).map {
         [
           "index": $0["index"] ?? NSNull(),
           "status": $0["status"] ?? "unknown",
           "action": ($0["action"] as? [String: Any])?["type"] ?? "unknown",
+          "execution": mcpCompactStepExecution($0),
         ]
       }
     }
@@ -8793,7 +8861,150 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
   if !limitations.isEmpty {
     compact["limitations"] = Array(limitations.prefix(3)).map(mcpCompactLimitation)
   }
-  return mcpEnforceCompactBudget(mcpPrunedJsonObject(compact))
+  let facts = mcpPrunedJsonObject(compact)
+  let bounded = mcpEnforceCompactBudget(facts)
+  guard result["scopeRef"] != nil || result["observation"] != nil else {
+    return bounded
+  }
+  return mcpPreserveCurrentObservationFacts(
+    original: facts,
+    bounded: bounded
+  )
+}
+
+// Preserve fixed-size machine facts after the generic string/detail budget.
+// A budget failure is not evidence that an already dispatched action was undone.
+func mcpPreserveCurrentObservationFacts(
+  original: [String: Any],
+  bounded: [String: Any]
+) -> [String: Any] {
+  var invalidMachineFact = false
+  func machineCode(_ value: Any?) -> String? {
+    guard let code = value as? String else { return nil }
+    guard !code.isEmpty, code.utf8.count <= 80,
+      code.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 })
+    else {
+      invalidMachineFact = true
+      return nil
+    }
+    return code
+  }
+  func factNumber(_ value: Any?) -> Double? {
+    guard let value else { return nil }
+    guard let raw = value as? NSNumber,
+      CFGetTypeID(raw) != CFBooleanGetTypeID(),
+      raw.doubleValue.isFinite, raw.doubleValue >= 0,
+      raw.doubleValue.rounded(.towardZero) == raw.doubleValue,
+      raw.doubleValue <= 9_007_199_254_740_991 else {
+      invalidMachineFact = true
+      return nil
+    }
+    return raw.doubleValue
+  }
+  var required: [String: Any] = [:]
+  if let scopeRef = original["scopeRef"] as? String, !scopeRef.isEmpty,
+    scopeRef.utf8.count <= 128,
+    scopeRef.utf8.allSatisfy({
+      (65...90).contains($0) || (97...122).contains($0) ||
+        (48...57).contains($0) || $0 == 45 || $0 == 95
+    }) {
+    required["scopeRef"] = scopeRef
+  } else if original["scopeRef"] != nil {
+    invalidMachineFact = true
+  }
+  if let sequence = factNumber(original["sequence"]) {
+    required["sequence"] = sequence
+  }
+  if let execution = original["execution"] as? [String: Any] {
+    var audit: [String: Any] = [:]
+    for key in ["executed", "reconciliationRequired"] {
+      mcpAssign(&audit, key, execution[key] as? Bool)
+    }
+    for key in ["confirmedDispatchedCount", "stepCount"] {
+      mcpAssign(&audit, key, factNumber(execution[key]))
+    }
+    for key in ["dispatch", "dispatchState"] {
+      if let value = machineCode(execution[key]) {
+        audit[key] = value
+      }
+    }
+    required["execution"] = audit
+  }
+  if let observation = original["observation"] as? [String: Any] {
+    var visual: [String: Any] = [:]
+    if let error = observation["screenshotError"] as? [String: Any],
+      let code = machineCode(error["code"]) {
+      var diagnostic: [String: Any] = ["code": code]
+      for key in ["lastSuccessfulSequence", "failedSequence"] {
+        mcpAssign(&diagnostic, key, factNumber(error[key]))
+      }
+      visual["screenshotError"] = diagnostic
+    }
+    if let screenshot = observation["screenshot"] as? [String: Any] {
+      var imageFact: [String: Any] = [:]
+      mcpAssign(&imageFact, "imageContentIncluded", screenshot["imageContentIncluded"] as? Bool)
+      mcpAssign(&imageFact, "byteSize", factNumber(screenshot["byteSize"]))
+      if screenshot["source"] as? String == "target-window" {
+        imageFact["source"] = "target-window"
+      }
+      if let omission = screenshot["omission"] as? [String: Any],
+        let code = machineCode(omission["code"]) {
+        imageFact["omission"] = ["code": code]
+      }
+      visual["screenshot"] = imageFact
+    }
+    if !visual.isEmpty { required["observation"] = visual }
+  }
+  var restored = bounded
+  for (key, fact) in required {
+    if key == "execution" {
+      restored[key] = fact
+    } else if let fact = fact as? [String: Any],
+      var existing = restored[key] as? [String: Any] {
+      existing.merge(fact) { _, current in current }
+      restored[key] = existing
+    } else {
+      restored[key] = fact
+    }
+  }
+  if !invalidMachineFact, mcpJsonByteCount(restored) <= mcpCompactBudgetBytes { return restored }
+  var failure: [String: Any] = [
+    "protocol": "computer-use-facts-v1",
+    "ok": false,
+    "tool": ["computer.start", "computer.observe", "computer.act"].contains(
+      original["tool"] as? String ?? ""
+    ) ? (original["tool"] as? String ?? "computer.unknown") : "computer.unknown",
+    "status": "failed",
+    "actAllowed": false,
+    "error": ["code": invalidMachineFact
+      ? "invalid-observation-machine-fact" : "observation-facts-exceed-compact-budget"],
+  ]
+  failure.merge(required) { _, current in current }
+  // Bound serialization too: fixed ASCII machine fields cannot grow through
+  // JSON escaping. If even those do not fit, omit optional routing/mode facts.
+  if mcpJsonByteCount(failure) > mcpCompactBudgetBytes {
+    failure.removeValue(forKey: "scopeRef")
+    if var execution = failure["execution"] as? [String: Any] {
+      execution.removeValue(forKey: "dispatch")
+      failure["execution"] = execution
+    }
+  }
+  if mcpJsonByteCount(failure) > mcpCompactBudgetBytes {
+    failure["observation"] = [
+      "screenshotError": ["code": "visual-facts-exceed-compact-budget"],
+    ]
+  }
+  if mcpJsonByteCount(failure) <= mcpCompactBudgetBytes { return failure }
+  // Last-resort fixed envelope retains known effects without opaque routing or
+  // arbitrary source strings. Its fields have already passed finite/ASCII bounds.
+  return mcpPrunedJsonObject([
+    "protocol": "computer-use-facts-v1", "tool": "computer.unknown",
+    "ok": false, "status": "failed", "actAllowed": false,
+    "error": ["code": "observation-facts-exceed-compact-budget"],
+    "execution": required["execution"] ?? NSNull(),
+    "sequence": required["sequence"] ?? NSNull(),
+    "observation": required["observation"] ?? NSNull(),
+  ])
 }
 
 func mcpCompactInventory(_ value: Any?) -> [String: Any] {
@@ -9121,6 +9332,18 @@ func mcpCompactExecution(_ result: [String: Any]) -> [String: Any] {
   ]
 }
 
+func mcpCompactStepExecution(_ step: [String: Any]) -> [String: Any] {
+  let evidence = step["evidence"] as? [String: Any]
+  var execution: [String: Any] = [
+    // Completion/ok is not proof of dispatch, and failure does not undo dispatch.
+    "dispatch": evidence?["dispatchMode"] ?? "unknown",
+  ]
+  mcpAssign(&execution, "executed", evidence?["dispatched"] as? Bool)
+  mcpAssign(&execution, "dispatchState", evidence?["dispatchState"])
+  mcpAssign(&execution, "reconciliationRequired", evidence?["reconciliationRequired"])
+  return execution
+}
+
 func mcpCompactOverlay(_ overlay: [String: Any]) -> [String: Any] {
   var compact: [String: Any] = [
     "visible": overlay["visible"] as? Bool == true,
@@ -9369,9 +9592,7 @@ func mcpEnforceAppInterfaceCompactBudget(_ value: [String: Any]) -> [String: Any
         safetyCandidate["safetyEvidence"] = safetyEvidence
       }
       if let execution = essential["execution"] as? [String: Any] {
-        safetyCandidate["execution"] = [
-          "executed": execution["executed"] as? Bool == true,
-        ]
+        safetyCandidate["execution"] = execution
       }
       safetyCandidate = mcpPrunedJsonObject(safetyCandidate)
       if mcpJsonByteCount(safetyCandidate) <= mcpCompactBudgetBytes {
@@ -9550,7 +9771,10 @@ func mcpEssentialCompactFacts(_ value: [String: Any]) -> [String: Any] {
   }
   if let execution = execution {
     var executionFact: [String: Any] = [:]
-    for key in ["executed", "dispatch"] {
+    for key in [
+      "executed", "dispatch", "confirmedDispatchedCount", "stepCount",
+      "dispatchState", "reconciliationRequired",
+    ] {
       mcpAssign(&executionFact, key, execution[key])
     }
     mcpAssign(&essential, "execution", executionFact)
@@ -9675,9 +9899,7 @@ func mcpFitEssentialFactsToBudget(
     safetyMinimal["safetyEvidence"] = safetyEvidence
   }
   if let execution = essential["execution"] as? [String: Any] {
-    safetyMinimal["execution"] = [
-      "executed": execution["executed"] as? Bool == true,
-    ]
+    safetyMinimal["execution"] = execution
   }
   var boundedSafetyMinimal = mcpBoundCompactUtf8Strings(
     mcpPrunedJsonObject(safetyMinimal),
@@ -9944,6 +10166,11 @@ func mcpCompactObservation(
   if let screenshot = observation?["screenshot"] as? [String: Any] {
     compact["screenshot"] = mcpCompactScreenshot(screenshot)
   }
+  if let windowCrop = perception?["windowCrop"] as? [String: Any],
+    let screenshot = windowCrop["screenshot"] as? [String: Any] {
+    compact["screenshot"] = mcpCompactScreenshot(screenshot)
+  }
+  mcpAssign(&compact, "screenshotError", observation?["screenshotError"])
   return mcpPrunedJsonObject(compact)
 }
 
@@ -10057,8 +10284,9 @@ func mcpExtractImageContent(
   from result: inout [String: Any],
   includeImageContent: Bool
 ) -> [[String: Any]] {
-  guard var state = result["state"] as? [String: Any],
-    var observation = state["observation"] as? [String: Any] else {
+  let nested = result["observation"] == nil
+  var state = nested ? (result["state"] as? [String: Any] ?? [:]) : result
+  guard var observation = state["observation"] as? [String: Any] else {
     return []
   }
   var images: [[String: Any]] = []
@@ -10087,7 +10315,11 @@ func mcpExtractImageContent(
     observation["perception"] = perception
   }
   state["observation"] = observation
-  result["state"] = state
+  if nested {
+    result["state"] = state
+  } else {
+    result = state
+  }
   return Array(images.prefix(2))
 }
 
