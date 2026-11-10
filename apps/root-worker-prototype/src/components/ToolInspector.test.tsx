@@ -71,12 +71,12 @@ test("tool inspector Escape handlers yield to an already-consumed top overlay", 
   );
   assert.match(
     source,
-    /querySelector\("\.tool-inspector-full-view"\) != null[\s\S]*return;/,
+    /querySelector\("\.tool-inspector-full-view"\) != null[\s\S]*querySelector\("\.image-lightbox"\) != null[\s\S]*return;/,
   );
   assert.equal(source.match(/event\.stopImmediatePropagation\(\)/g)?.length, 2);
 });
 
-test("ordinary inspector has only Parameters and Result primary sections", () => {
+test("ordinary inspector has Input and Result plus a disclosed redacted audit", () => {
   const item = {
     type: "builtinToolCall",
     id: "tool-1",
@@ -90,14 +90,14 @@ test("ordinary inspector has only Parameters and Result primary sections", () =>
   );
   assert.equal(
     [...markup.matchAll(/class="tool-inspector-section"/g)].length,
-    2,
+    5,
   );
-  assert.match(markup, />Parameters</);
+  assert.match(markup, />Input</);
   assert.match(markup, />Result</);
   assert.match(markup, /Open full result/);
   assert.match(markup, /Copy full/);
   assert.doesNotMatch(markup, />Overview</);
-  assert.doesNotMatch(markup, />Audit</);
+  assert.match(markup, /<details class="tool-inspector-audit"><summary>Raw audit · captured values · redacted/);
 });
 
 test("pending, empty, and error result states stay distinct", () => {
@@ -168,4 +168,50 @@ test("unknown result format is explicitly labeled", () => {
   );
   assert.match(markup, /Unknown result format/);
   assert.match(markup, /Symbol\(opaque\)/);
+});
+
+test("exec projects escaped exact JavaScript and running partial result from redacted captured values", () => {
+  const code = "  const text = '<script>never execute</script>';\r\nawait tools.x();";
+  const markup = renderToStaticMarkup(<ToolInspectorPanel item={{
+    type: "builtinToolCall", id: "exec1", tool: "exec", arguments: { code, api_key: "hide-me" },
+    status: "running", output: { content: "partial result" },
+  }} onClose={() => {}} />);
+  assert.match(markup, /Input · JavaScript/);
+  assert.match(markup, /tool-js-keyword/);
+  assert.match(markup, /&lt;script&gt;/);
+  assert.doesNotMatch(markup, /<script>|hide-me/);
+  assert.match(markup, /Partial — waiting for completion/);
+  assert.match(markup, /partial result/);
+  assert.match(markup, /Copy code/);
+});
+
+test("known native images use recorded URL, paths and arbitrary objects remain generic", () => {
+  const render = (output: unknown) => renderToStaticMarkup(<ToolInspectorPanel item={{
+    type: "builtinToolCall", id: "display-attempt", tool: "functions.view_image", arguments: { path: "/private/image.png" },
+    status: "completed", output,
+  }} onClose={() => {}} />);
+  const image = render({ type: "function_call_output", call_id: "provider-call", output: [
+    { type: "input_image", image_url: "https://example.test/image.jpg", detail: "original" },
+  ] });
+  assert.match(image, /src="https:\/\/example.test\/image.jpg"/);
+  assert.match(image, /image-zoom-trigger/);
+  assert.match(image, /original/);
+  for (const value of [{ path: "/private/image.png" }, { image_url: "https://example.test/x.jpg" }]) {
+    const markup = render(value);
+    assert.doesNotMatch(markup, /image-zoom-trigger/);
+    assert.match(markup, /No supported typed image content/);
+  }
+  assert.match(render({ type: "function_call_output", call_id: "provider-call", output: [] }), /empty array/);
+  assert.match(render({ type: "function_call_output", call_id: "provider-call", output: "" }), /empty string/);
+  assert.match(render({ type: "function_call_output", call_id: "provider-call", output: [{ type: "input_text", text: "attachment tag only" }] }), /No typed image content was recorded/);
+});
+
+test("unknown status remains neutral and bounded fallback does not claim original completeness", () => {
+  const markup = renderToStaticMarkup(<ToolInspectorPanel item={{
+    type: "builtinToolCall", id: "b", tool: "custom", arguments: { unparsed: "short" },
+    status: "brand_new_status", output: null,
+  }} onClose={() => {}} />);
+  assert.match(markup, /tool-inspector-status unknown/);
+  assert.match(markup, /Original completeness unknown/);
+  assert.doesNotMatch(markup, /· complete</);
 });
