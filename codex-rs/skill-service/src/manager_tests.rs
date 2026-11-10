@@ -496,6 +496,67 @@ async fn skills_for_config_excludes_bundled_skills_when_disabled_in_config() {
 }
 
 #[tokio::test]
+async fn user_only_discovery_excludes_project_roots_and_project_disable_rules() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    write_user_skill(&home, "user", "user-skill", "user");
+    let project_folder = cwd.path().join(".morpheus");
+    let repo_skill = project_folder.join("skills/repo/SKILL.md");
+    fs::create_dir_all(repo_skill.parent().unwrap()).unwrap();
+    fs::write(&repo_skill, "---\nname: repo-skill\ndescription: repo\n---\nbody").unwrap();
+    let mut entries = skill_stack(&config_stack(&home, ""))
+        .get_layers(skill_service_api::SkillConfigLayerStackOrdering::LowestPrecedenceFirst, true)
+        .into_iter().cloned().collect::<Vec<_>>();
+    entries.push(skill_service_api::SkillConfigLayerEntry::new_with_config_folder(
+        ConfigLayerSource::Project { dot_codex_folder: project_folder.abs() },
+        toml::from_str("[[skills.config]]\nname='user-skill'\nenabled=false\n").unwrap(),
+        Some(project_folder.abs()), false,
+    ));
+    let mut input = SkillsLoadInput::new(
+        cwd.path().abs(), vec![], SkillConfigLayerStack::new(entries), true,
+    );
+    input.include_project_sources = false;
+    let service = SkillService::new(home.path().abs(), false);
+    let roots = service.skill_roots_for_config(&input, None).await;
+    assert!(roots.iter().all(|root| !root.path.starts_with(cwd.path())));
+    let preview = service.skills_for_cwd(&input, true, None).await;
+    assert!(preview.skills.iter().all(|skill| skill.name != "repo-skill"));
+    let user = preview.skills.iter().find(|skill| skill.name == "user-skill").unwrap();
+    assert!(preview.is_skill_enabled(user));
+    let configured = service.skills_for_config(&input, None).await;
+    let user = configured.skills.iter().find(|skill| skill.name == "user-skill").unwrap();
+    assert!(configured.is_skill_enabled(user));
+}
+
+#[tokio::test]
+async fn local_disk_preview_does_not_replace_shared_plugin_cwd_cache() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let stack = config_stack(&home, "");
+    let service = SkillService::new(home.path().abs(), false);
+    let plugin_path = write_plugin_skill(&home, "market", "plugin", "demo", "plugin-skill", "plugin");
+    let plugin_root = plugin_path.parent().unwrap().parent().unwrap().abs();
+    let normal = SkillsLoadInput::new(
+        cwd.path().abs(),
+        vec![PluginSkillRoot { path: plugin_root, plugin_id: "plugin@market".into() }],
+        skill_stack(&stack), false,
+    );
+    let before = service.skills_for_cwd(&normal, false, Some(Arc::clone(&LOCAL_FS))).await;
+    assert!(before.skills.iter().any(|skill| skill.name == "plugin:plugin-skill"));
+    let preview = SkillsLoadInput::new(cwd.path().abs(), vec![], skill_stack(&stack), false);
+    let preview_result = service.skills_for_cwd(&preview, true, None).await;
+    assert!(preview_result.skills.iter().all(|skill| skill.name != "plugin:plugin-skill"));
+    let after = service.skills_for_cwd(&normal, false, Some(Arc::clone(&LOCAL_FS))).await;
+    assert!(after.skills.iter().any(|skill| skill.name == "plugin:plugin-skill"));
+    // The fresh local preview also bypasses reads of the old cwd cache.
+    write_user_skill(&home, "new", "fresh-user-skill", "fresh");
+    let fresh = service.skills_for_cwd(&preview, true, None).await;
+    assert!(fresh.skills.iter().any(|skill| skill.name == "fresh-user-skill"));
+    let still_cached = service.skills_for_cwd(&normal, false, Some(Arc::clone(&LOCAL_FS))).await;
+    assert!(still_cached.skills.iter().all(|skill| skill.name != "fresh-user-skill"));
+}
+
+#[tokio::test]
 async fn skills_for_cwd_uses_cached_result_until_force_reload() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let cwd = tempfile::tempdir().expect("tempdir");

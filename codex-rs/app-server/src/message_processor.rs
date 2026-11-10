@@ -572,7 +572,7 @@ impl MessageProcessor {
             analytics_events_client.clone(),
             config_manager.clone(),
             Arc::clone(&environment_manager),
-            workspace_settings_cache,
+            Arc::clone(&workspace_settings_cache),
         );
         let remote_control_processor = RemoteControlRequestProcessor::new(remote_control_handle);
         let search_processor = SearchRequestProcessor::new(outgoing.clone());
@@ -645,6 +645,7 @@ impl MessageProcessor {
             Arc::clone(&skill_service),
             Arc::clone(&plugins_manager),
             Arc::clone(&environment_manager),
+            Arc::clone(&workspace_settings_cache),
             analytics_events_client,
         );
         let external_agent_config_processor = ExternalAgentConfigRequestProcessor::new(
@@ -1207,6 +1208,16 @@ impl MessageProcessor {
                 .read(params)
                 .await
                 .map(|response| Some(response.into())),
+            ClientRequest::ConfigWorkspaceRead { params, .. } => self
+                .config_processor
+                .workspace_read(params)
+                .await
+                .map(|response| Some(response.into())),
+            ClientRequest::ConfigWorkspaceWrite { params, .. } => self
+                .config_processor
+                .workspace_write(params)
+                .await
+                .map(|response| Some(app_server_protocol::ClientResponsePayload::ConfigWorkspaceWrite(response))),
             ClientRequest::WindowsSandboxReadiness { .. } => self
                 .windows_sandbox_processor
                 .windows_sandbox_readiness()

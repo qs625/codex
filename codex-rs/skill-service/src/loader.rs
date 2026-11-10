@@ -230,6 +230,16 @@ pub(crate) async fn skill_roots(
     cwd: &AbsolutePathBuf,
     plugin_skill_roots: Vec<PluginSkillRoot>,
 ) -> Vec<SkillRoot> {
+    skill_roots_for_scope(fs, config_layer_stack, cwd, plugin_skill_roots, true).await
+}
+
+pub(crate) async fn skill_roots_for_scope(
+    fs: Option<Arc<dyn ExecutorFileSystem>>,
+    config_layer_stack: &SkillConfigLayerStack,
+    cwd: &AbsolutePathBuf,
+    plugin_skill_roots: Vec<PluginSkillRoot>,
+    include_project_sources: bool,
+) -> Vec<SkillRoot> {
     let home_dir =
         home_dir().and_then(|path| AbsolutePathBuf::from_absolute_path_checked(path).ok());
     skill_roots_with_home_dir(
@@ -238,6 +248,7 @@ pub(crate) async fn skill_roots(
         cwd,
         home_dir.as_ref(),
         plugin_skill_roots,
+        include_project_sources,
     )
     .await
 }
@@ -248,6 +259,7 @@ async fn skill_roots_with_home_dir(
     cwd: &AbsolutePathBuf,
     home_dir: Option<&AbsolutePathBuf>,
     plugin_skill_roots: Vec<PluginSkillRoot>,
+    include_project_sources: bool,
 ) -> Vec<SkillRoot> {
     let repo_fs = fs.unwrap_or_else(|| Arc::clone(&LOCAL_FS));
     let mut roots =
@@ -258,8 +270,10 @@ async fn skill_roots_with_home_dir(
         file_system: Arc::clone(&LOCAL_FS),
         plugin_id: Some(root.plugin_id),
     }));
-    roots.extend(repo_dot_codex_skill_roots(Arc::clone(&repo_fs), config_layer_stack, cwd).await);
-    roots.extend(repo_agents_skill_roots(repo_fs, config_layer_stack, cwd).await);
+    if include_project_sources {
+        roots.extend(repo_dot_codex_skill_roots(Arc::clone(&repo_fs), config_layer_stack, cwd).await);
+        roots.extend(repo_agents_skill_roots(repo_fs, config_layer_stack, cwd).await);
+    }
     dedupe_skill_roots_by_path(&mut roots);
     roots
 }
@@ -1771,7 +1785,7 @@ pub(crate) async fn skill_roots_from_layer_stack(
     home_dir: Option<&AbsolutePathBuf>,
 ) -> Vec<SkillRoot> {
     let config_layer_stack = skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
-    skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, Vec::new()).await
+    skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, Vec::new(), true).await
 }
 
 #[cfg(test)]

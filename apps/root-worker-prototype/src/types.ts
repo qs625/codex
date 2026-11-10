@@ -1273,6 +1273,91 @@ export type ConfigWriteResponse = {
   } | null;
 };
 
+export type ConfigWorkspaceScope = "user" | "thread";
+export type ConfigWorkspaceContext = {
+  threadId: string | null;
+  cwd: string | null;
+  cwdIdentity: string | null;
+  filesystem: string | null;
+  unavailableReason: string | null;
+};
+export type ConfigWorkspaceTarget = {
+  path: string;
+  version: string;
+  exists: boolean;
+  identity: string | null;
+  readonlyReason: string | null;
+};
+export type ConfigWorkspaceProvider = {
+  id: string;
+  name: string | null;
+  baseUrl: string | null;
+  wireApi: string | null;
+  envKey: string | null;
+  origin: ConfigLayerMetadata | null;
+  readonlyReason: string | null;
+};
+export type ConfigWorkspaceModelOption = {
+  index: number;
+  model: string;
+  provider: string;
+  readonlyReason: string | null;
+};
+export type ConfigWorkspaceReadParams = {
+  threadId: string | null;
+  scope: ConfigWorkspaceScope;
+};
+export type ConfigWorkspaceReadResponse = {
+  context: ConfigWorkspaceContext;
+  target: ConfigWorkspaceTarget | null;
+  values: Record<string, JsonConfigValue>;
+  effectiveValues: Record<string, JsonConfigValue>;
+  inheritedValues: Record<string, JsonConfigValue>;
+  origins: Record<string, ConfigLayerMetadata>;
+  providers: ConfigWorkspaceProvider[];
+  modelOptions: ConfigWorkspaceModelOption[];
+  compactPreview: {
+    source: "inline" | "explicitFile" | "workspaceFile" | "userFile" | "builtIn";
+    path: string | null;
+    text: string | null;
+  } | null;
+  compactError: string | null;
+  instructions: ConfigWorkspaceResources;
+  skills: ConfigWorkspaceResources;
+};
+export type ConfigWorkspaceResources = {
+  sources: Array<{ path: string; name: string; enabled: boolean }>;
+  roots: string[];
+  unavailableReason: string | null;
+  omissions: string[];
+};
+export type ConfigWorkspaceProviderFields = {
+  id: string;
+  name: string;
+  baseUrl: string;
+  wireApi: string;
+  envKey: string | null;
+};
+export type ConfigWorkspaceWriteParams = {
+  scope: ConfigWorkspaceScope;
+  context: ConfigWorkspaceContext;
+  target: ConfigWorkspaceTarget;
+  fields: Record<string, JsonConfigValue>;
+  providers: Array<{
+    originalId: string | null;
+    value: ConfigWorkspaceProviderFields | null;
+  }>;
+  models: Array<{
+    index: number | null;
+    model: string;
+    provider: string;
+    remove: boolean;
+  }>;
+};
+export type ConfigWorkspaceWriteResult =
+  | { ok: true; response: ConfigWriteResponse }
+  | { ok: false; error: { code: string | null; message: string } };
+
 export type Account =
   | { type: "apiKey" }
   | { type: "chatgpt"; email: string; planType: string }

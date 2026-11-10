@@ -27,6 +27,14 @@ function makeStorage(initialValue: string | null = null) {
   };
 }
 
+test("Config remains a singleton object tab through conversation sync and sanitization", () => {
+  const config: WorkspaceObjectTab = { id: "config", kind: "config", title: "Config" };
+  const tabs = upsertWorkspaceTab(upsertWorkspaceTab([], config), config);
+  assert.deepEqual(tabs, [config]);
+  assert.deepEqual(syncConversationWorkspaceTabs(tabs, new Map()), [config]);
+  assert.deepEqual(sanitizeWorkspaceTabs([...tabs, config]), [config]);
+});
+
 function tab(id: string, kind: WorkspaceObjectTab["kind"]): WorkspaceObjectTab {
   return {
     id,

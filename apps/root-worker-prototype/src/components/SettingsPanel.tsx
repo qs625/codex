@@ -59,9 +59,11 @@ type AndroidConnectionDraft = {
 export function SettingsPanel({
   onClose,
   workspacePath,
+  accountOnly = false,
 }: {
   onClose: () => void;
   workspacePath: string;
+  accountOnly?: boolean;
 }) {
   const [status, setStatus] = useState<SettingsPanelStatus>("loading");
   const [fields, setFields] = useState<ConfigFieldState[]>([]);
@@ -163,6 +165,10 @@ export function SettingsPanel({
   }, [pendingLogin?.loginId]);
 
   useEffect(() => {
+    if (accountOnly) {
+      setStatus("ready");
+      return;
+    }
     let cancelled = false;
     async function loadConfig() {
       setStatus("loading");
@@ -190,7 +196,7 @@ export function SettingsPanel({
     return () => {
       cancelled = true;
     };
-  }, [workspacePath]);
+  }, [workspacePath, accountOnly]);
 
   useEffect(() => {
     void loadAccount();
@@ -420,10 +426,10 @@ export function SettingsPanel({
       >
         <header className="settings-header">
           <div className="settings-title-block">
-            <h2>Settings</h2>
-            <span title={userConfigPath ?? undefined}>
+            <h2>{accountOnly ? "Account & connections" : "Settings"}</h2>
+            {!accountOnly && <span title={userConfigPath ?? undefined}>
               {userConfigPath ?? "User config.toml"}
-            </span>
+            </span>}
           </div>
           <button type="button" className="settings-close" onClick={onClose}>
             Close
@@ -434,10 +440,10 @@ export function SettingsPanel({
           <nav className="settings-nav" aria-label="Settings sections">
             <a href="#settings-android-companion">Android Companion</a>
             <a href="#settings-providers">Providers</a>
-            <a href="#settings-models">Models</a>
+            {!accountOnly && <><a href="#settings-models">Models</a>
             <a href="#settings-editable">Editable Config</a>
             <a href="#settings-all-config">All Config</a>
-            <a href="#settings-resources">Resources</a>
+            <a href="#settings-resources">Resources</a></>}
           </nav>
 
           <div className="settings-content">
@@ -488,7 +494,7 @@ export function SettingsPanel({
               </div>
             </div>
 
-            <div className="settings-section" id="settings-models">
+            {!accountOnly && <><div className="settings-section" id="settings-models">
               <div className="settings-section-heading settings-section-heading-row">
                 <h3>Configured Models</h3>
                 <button
@@ -577,11 +583,11 @@ export function SettingsPanel({
             </div>
 
             <ReadonlyConfigSection rows={configInventory} />
-            <ResourceOverview sections={resourceOverview} />
+            <ResourceOverview sections={resourceOverview} /></>}
           </div>
         </div>
 
-        <footer className="settings-actions">
+        {!accountOnly && <footer className="settings-actions">
           <div className="settings-status">
             {dirty ? "Unsaved changes" : "Up to date"}
           </div>
@@ -611,7 +617,7 @@ export function SettingsPanel({
               {status === "saving" ? "Saving" : "Save"}
             </button>
           </div>
-        </footer>
+        </footer>}
       </section>
     </div>
   );

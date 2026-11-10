@@ -292,6 +292,174 @@ pub struct ConfigReadResponse {
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfigWorkspaceScope {
+    User,
+    Thread,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceReadParams {
+    pub thread_id: Option<String>,
+    pub scope: ConfigWorkspaceScope,
+}
+
+/// An owner-verified disk preview context, not a historical loaded snapshot.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceContext {
+    pub thread_id: Option<String>,
+    pub cwd: Option<AbsolutePathBuf>,
+    /// Transient filesystem identity used to reject a changed association.
+    pub cwd_identity: Option<String>,
+    pub filesystem: Option<String>,
+    pub unavailable_reason: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceTarget {
+    pub path: AbsolutePathBuf,
+    pub version: String,
+    pub exists: bool,
+    pub identity: Option<String>,
+    pub readonly_reason: Option<String>,
+}
+
+/// Only safe editable provider fields cross this boundary. Unknown/secret
+/// fields are represented by a readonly reason, never copied into the response.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceProvider {
+    pub id: String,
+    pub name: Option<String>,
+    pub base_url: Option<String>,
+    pub wire_api: Option<String>,
+    pub env_key: Option<String>,
+    pub origin: Option<ConfigLayerMetadata>,
+    pub readonly_reason: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceModelOption {
+    pub index: usize,
+    pub model: String,
+    pub provider: String,
+    pub readonly_reason: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfigWorkspaceCompactSource {
+    Inline,
+    ExplicitFile,
+    WorkspaceFile,
+    UserFile,
+    BuiltIn,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceCompactPreview {
+    pub source: ConfigWorkspaceCompactSource,
+    pub path: Option<AbsolutePathBuf>,
+    pub text: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceReadResponse {
+    pub context: ConfigWorkspaceContext,
+    pub target: Option<ConfigWorkspaceTarget>,
+    /// A bounded allowlist of form fields in the selected writable layer.
+    pub values: BTreeMap<String, JsonValue>,
+    pub effective_values: BTreeMap<String, JsonValue>,
+    /// Disk projection after removing each form field from the selected layer.
+    pub inherited_values: BTreeMap<String, JsonValue>,
+    pub origins: HashMap<String, ConfigLayerMetadata>,
+    pub providers: Vec<ConfigWorkspaceProvider>,
+    pub model_options: Vec<ConfigWorkspaceModelOption>,
+    pub compact_preview: Option<ConfigWorkspaceCompactPreview>,
+    pub compact_error: Option<String>,
+    pub instructions: ConfigWorkspaceResources,
+    pub skills: ConfigWorkspaceResources,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceResources {
+    pub sources: Vec<ConfigWorkspaceResource>,
+    pub roots: Vec<AbsolutePathBuf>,
+    /// Discovery facts only; never historical thread loading facts.
+    pub unavailable_reason: Option<String>,
+    pub omissions: Vec<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceResource {
+    pub path: AbsolutePathBuf,
+    pub name: String,
+    pub enabled: bool,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceProviderFields {
+    pub id: String,
+    pub name: String,
+    pub base_url: String,
+    pub wire_api: String,
+    pub env_key: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceProviderEdit {
+    pub original_id: Option<String>,
+    /// None removes the original registry key.
+    pub value: Option<ConfigWorkspaceProviderFields>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceModelEdit {
+    /// None adds a new basic model entry.
+    pub index: Option<usize>,
+    pub model: String,
+    pub provider: String,
+    pub remove: bool,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceWriteParams {
+    pub scope: ConfigWorkspaceScope,
+    pub context: ConfigWorkspaceContext,
+    pub target: ConfigWorkspaceTarget,
+    pub fields: BTreeMap<String, JsonValue>,
+    pub providers: Vec<ConfigWorkspaceProviderEdit>,
+    pub models: Vec<ConfigWorkspaceModelEdit>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, ExperimentalApi)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]

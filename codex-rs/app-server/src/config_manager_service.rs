@@ -31,10 +31,12 @@ use thread_service::config::validate_feature_requirements_for_config_toml;
 use thread_service::path_utils;
 use thread_service::path_utils::SymlinkWritePaths;
 use thread_service::path_utils::resolve_symlink_write_paths;
-use thread_service::path_utils::write_atomically;
 use tokio::task;
 use toml::Value as TomlValue;
 use toml_edit::Item as TomlItem;
+
+#[path = "config_manager_workspace.rs"]
+mod workspace;
 
 #[derive(Debug, Error)]
 pub(crate) enum ConfigManagerError {
@@ -107,6 +109,7 @@ impl ConfigManagerError {
 
 struct ConfigWriteEdit {
     key_path: String,
+    segments: Option<Vec<String>>,
     value: JsonValue,
     merge_strategy: MergeStrategy,
 }
@@ -124,6 +127,7 @@ impl ConfigWriteRequest {
             expected_version: params.expected_version,
             edits: vec![ConfigWriteEdit {
                 key_path: params.key_path,
+                segments: None,
                 value: params.value,
                 merge_strategy: params.merge_strategy,
             }],
@@ -139,6 +143,7 @@ impl ConfigWriteRequest {
                 .into_iter()
                 .map(|edit| ConfigWriteEdit {
                     key_path: edit.key_path,
+                    segments: None,
                     value: edit.value,
                     merge_strategy: edit.merge_strategy,
                 })
@@ -200,10 +205,11 @@ impl ConfigWritePlan {
     fn apply_edit(&mut self, edit: ConfigWriteEdit) -> Result<(), ConfigManagerError> {
         let ConfigWriteEdit {
             key_path,
+            segments,
             value,
             merge_strategy,
         } = edit;
-        let segments = parse_key_path(&key_path).map_err(|message| {
+        let segments = segments.map(Ok).unwrap_or_else(|| parse_key_path(&key_path)).map_err(|message| {
             ConfigManagerError::write(ConfigWriteErrorCode::ConfigValidationError, message)
         })?;
         let original_value = value_at_path(&self.user_config, &segments).cloned();
@@ -324,6 +330,18 @@ impl ConfigManager {
         &self,
         request: ConfigWriteRequest,
     ) -> Result<ConfigWriteResponse, ConfigManagerError> {
+        let manager = self.clone();
+        // A disconnected request must not release the lock while the blocking
+        // persistence worker is still committing the accepted write.
+        tokio::spawn(async move { manager.apply_edits_locked(request).await })
+            .await
+            .map_err(|err| ConfigManagerError::anyhow("config write task failed", err.into()))?
+    }
+
+    async fn apply_edits_locked(
+        &self,
+        request: ConfigWriteRequest,
+    ) -> Result<ConfigWriteResponse, ConfigManagerError> {
         let ConfigWriteRequest {
             file_path,
             expected_version,
@@ -333,6 +351,52 @@ impl ConfigManager {
             .user_config_path()
             .map_err(|err| ConfigManagerError::io("failed to resolve user config path", err))?;
         let target = ConfigWriteTarget::resolve(file_path, allowed_path.clone())?;
+        // Keep the same filesystem lock across reload, version check, validation
+        // and commit. Atomic rename alone does not make expected_version a CAS.
+        // This coordinates ConfigManager writers in separate app-server processes;
+        // external editors that ignore the lock are not serialized by it.
+        let write_paths = resolve_symlink_write_paths(target.path.as_path())
+            .map_err(|err| ConfigManagerError::io("failed to resolve config write target", err))?;
+        let lock_target = write_paths.write_path.clone();
+        let _write_lock = task::spawn_blocking(move || {
+            let lock_path = lock_target.with_extension("toml.lock");
+            // Match the existing atomic writer's first-write behavior. A
+            // rejected request may leave this directory and stable lock file,
+            // but must never create or truncate the config itself.
+            if let Some(parent) = lock_path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(lock_path)?;
+            // Do not park a blocking-pool worker waiting for another write:
+            // the lock holder itself needs that pool for filesystem IO.
+            file.try_lock().map_err(std::io::Error::from)?;
+            Ok::<_, std::io::Error>(file)
+        })
+        .await
+        .map_err(|err| ConfigManagerError::anyhow("config lock task panicked", err.into()))?
+        .map_err(|err| {
+            if err.kind() == std::io::ErrorKind::WouldBlock {
+                ConfigManagerError::write(
+                    ConfigWriteErrorCode::ConfigVersionConflict,
+                    "Another configuration write is in progress. Read the latest configuration before retrying.",
+                )
+            } else {
+                ConfigManagerError::io("failed to lock config write target", err)
+            }
+        })?;
+        let locked_paths = resolve_symlink_write_paths(target.path.as_path())
+            .map_err(|err| ConfigManagerError::io("failed to resolve locked config target", err))?;
+        if locked_paths.write_path != write_paths.write_path {
+            return Err(ConfigManagerError::write(
+                ConfigWriteErrorCode::ConfigVersionConflict,
+                "Configuration target changed while acquiring its write lock.",
+            ));
+        }
 
         let layers = self
             .load_thread_agnostic_config()
@@ -388,7 +452,15 @@ impl ConfigManager {
         })?;
 
         if !plan.config_edits.is_empty() {
-            ConfigEditsBuilder::for_config_path(target.path.as_path())
+            let current_paths = resolve_symlink_write_paths(target.path.as_path())
+                .map_err(|err| ConfigManagerError::io("failed to revalidate config target", err))?;
+            if current_paths.write_path != write_paths.write_path {
+                return Err(ConfigManagerError::write(
+                    ConfigWriteErrorCode::ConfigVersionConflict,
+                    "Configuration target changed before commit.",
+                ));
+            }
+            ConfigEditsBuilder::for_config_path(&write_paths.write_path)
                 .with_edits(plan.config_edits)
                 .apply()
                 .await
@@ -431,7 +503,7 @@ async fn create_empty_user_layer(
 ) -> Result<ConfigLayerEntry, ConfigManagerError> {
     let SymlinkWritePaths {
         read_path,
-        write_path,
+        write_path: _,
     } = resolve_symlink_write_paths(config_toml.as_path())
         .map_err(|err| ConfigManagerError::io("failed to resolve user config path", err))?;
     let toml_value = match read_path {
@@ -440,7 +512,6 @@ async fn create_empty_user_layer(
                 ConfigManagerError::toml("failed to parse existing user config.toml", e)
             })?,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                write_empty_user_config(write_path.clone()).await?;
                 TomlValue::Table(toml::map::Map::new())
             }
             Err(err) => {
@@ -450,10 +521,7 @@ async fn create_empty_user_layer(
                 ));
             }
         },
-        None => {
-            write_empty_user_config(write_path).await?;
-            TomlValue::Table(toml::map::Map::new())
-        }
+        None => TomlValue::Table(toml::map::Map::new()),
     };
     Ok(ConfigLayerEntry::new(
         ConfigLayerSource::User {
@@ -462,13 +530,6 @@ async fn create_empty_user_layer(
         },
         toml_value,
     ))
-}
-
-async fn write_empty_user_config(write_path: PathBuf) -> Result<(), ConfigManagerError> {
-    task::spawn_blocking(move || write_atomically(&write_path, ""))
-        .await
-        .map_err(|err| ConfigManagerError::anyhow("config persistence task panicked", err.into()))?
-        .map_err(|err| ConfigManagerError::io("failed to create empty user config.toml", err))
 }
 
 fn parse_value(value: JsonValue) -> Result<Option<TomlValue>, String> {

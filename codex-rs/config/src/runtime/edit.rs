@@ -4,6 +4,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 pub use crate::editing::ConfigEdit;
+pub use crate::editing::RestrictedConfigTarget;
 pub use crate::editing::apply;
 pub use crate::editing::apply_blocking;
 pub use crate::editing::keymap_binding_clear_edit;
@@ -201,6 +202,10 @@ impl ConfigEditsBuilder {
 
     pub async fn apply(self) -> anyhow::Result<()> {
         self.inner.apply().await
+    }
+
+    pub async fn apply_restricted(self, target: RestrictedConfigTarget) -> anyhow::Result<()> {
+        self.inner.apply_restricted(target).await
     }
 }
 

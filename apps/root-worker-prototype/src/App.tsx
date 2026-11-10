@@ -281,6 +281,8 @@ function lazyRightPanelComponent(exportName: LazyRightPanelExport) {
 const FilePreviewPanel = lazyRightPanelComponent("FilePreviewPanel");
 const GitDiffPreviewPanel = lazyRightPanelComponent("GitDiffPreviewPanel");
 const RightPanel = lazyRightPanelComponent("RightPanel");
+import { ConfigWorkspace, type ConfigWorkspaceHandle } from "./components/ConfigWorkspace";
+
 const SettingsPanel = lazy(async () => {
   const module = await import("./components/SettingsPanel");
   return { default: module.SettingsPanel };
@@ -453,6 +455,7 @@ function App() {
   const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
   const [error, setError] = useState<string | null>(null);
   const [threadTreeExpansionPreferences, setThreadTreeExpansionPreferences] =
@@ -3072,6 +3075,21 @@ function App() {
     activateWorkspaceTab(tab);
   }
 
+  function openConfigWorkspace() {
+    upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
+  }
+
+  useEffect(() => {
+    function openSettings(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
+        event.preventDefault();
+        openConfigWorkspace();
+      }
+    }
+    window.addEventListener("keydown", openSettings);
+    return () => window.removeEventListener("keydown", openSettings);
+  });
+
   function activateWorkspaceTab(tab: WorkspaceObjectTab) {
     if (tab.kind === "conversation" && tab.threadId) {
       if (!threads.some((thread) => thread.id === tab.threadId)) {
@@ -3562,6 +3580,7 @@ function App() {
     options: {
       closeOwnedBrowserTab?: boolean;
       closeOwnedTerminalTab?: boolean;
+      configCloseApproved?: boolean;
     } = {},
   ) {
     const currentTabs = workspaceTabsRef.current;
@@ -3570,6 +3589,11 @@ function App() {
       return;
     }
     const closingTab = currentTabs[closingIndex];
+    if (closingTab?.kind === "config" && !options.configCloseApproved) {
+      setActiveWorkspaceTabId(closingTab.id);
+      configWorkspaceRef.current?.requestClose();
+      return;
+    }
     const currentVisibleWorkspaceTabId = resolveActiveWorkspaceTabId(
       currentTabs,
       activeWorkspaceTabId,
@@ -3892,7 +3916,7 @@ function App() {
           onSelectProject={selectProject}
           onSelectThread={selectThread}
           onSetNewProjectName={setNewProjectName}
-          onOpenSettings={() => setIsSettingsOpen(true)}
+          onOpenSettings={openConfigWorkspace}
           onSubmitNewThreadDraft={(draft) => void submitNewThreadDraft(draft)}
           onToggleProject={toggleProject}
           onToggleTreeNode={toggleTreeNode}
@@ -4063,6 +4087,21 @@ function App() {
             </div>
           ) : null}
           <div className="workspace-tab-content">
+            {workspaceTabs.some((tab) => tab.kind === "config") && <div
+              className="workspace-tab-panel"
+              hidden={activeWorkspaceTab?.kind !== "config"}
+            >
+              <ConfigWorkspace
+                ref={configWorkspaceRef}
+                selectedThreadId={selectedThreadId}
+                isActive={activeWorkspaceTab?.kind === "config" && !isSettingsOpen}
+                onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
+                onOpenFile={(path) => void openFilePathInWorkspace(path)}
+                onShowThread={selectThread}
+                onOpenAccount={() => setIsSettingsOpen(true)}
+                onBusyChange={() => {}}
+              />
+            </div>}
             <div
               className="workspace-tab-panel"
               hidden={activeWorkspaceTab?.kind !== "conversation"}
@@ -4416,6 +4455,7 @@ function App() {
       {isSettingsOpen ? (
         <Suspense fallback={null}>
           <SettingsPanel
+            accountOnly
             onClose={() => setIsSettingsOpen(false)}
             workspacePath={workspace}
           />

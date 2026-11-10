@@ -24,6 +24,187 @@ fn unmanaged_service(tmp: &TempDir) -> ConfigManager {
     ConfigManager::without_managed_config_for_tests(tmp.path().to_path_buf())
 }
 
+#[tokio::test]
+async fn rejected_absent_config_write_does_not_create_config() -> Result<()> {
+    let tmp = tempdir()?;
+    let service = unmanaged_service(&tmp);
+    let mut stale = config_write_params(&tmp, "model", serde_json::json!("changed"));
+    stale.expected_version = Some("stale".into());
+    assert_eq!(
+        service.write_value(stale).await.unwrap_err().write_error_code(),
+        Some(ConfigWriteErrorCode::ConfigVersionConflict)
+    );
+    assert!(!config_path(&tmp).exists());
+    let invalid = config_write_params(&tmp, "model", serde_json::json!({}));
+    assert_eq!(
+        service.write_value(invalid).await.unwrap_err().write_error_code(),
+        Some(ConfigWriteErrorCode::ConfigValidationError)
+    );
+    assert!(!config_path(&tmp).exists());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn independent_managers_serialize_same_version_writes() -> Result<()> {
+    let tmp = tempdir()?;
+    std::fs::write(config_path(&tmp), "model = 'initial'\n")?;
+    let first = unmanaged_service(&tmp);
+    let second = unmanaged_service(&tmp);
+    let version = first
+        .read(read_params(true))
+        .await?
+        .layers.unwrap().into_iter()
+        .find(|layer| matches!(layer.name, ConfigLayerSource::User { .. }))
+        .unwrap().version;
+    let mut a = config_write_params(&tmp, "model", serde_json::json!("first"));
+    let mut b = config_write_params(&tmp, "model", serde_json::json!("second"));
+    a.expected_version = Some(version.clone());
+    b.expected_version = Some(version);
+    let (a, b) = tokio::join!(first.write_value(a), second.write_value(b));
+    assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
+    let conflict = a.err().or_else(|| b.err()).unwrap();
+    assert_eq!(conflict.write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
+    Ok(())
+}
+
+async fn assert_absent_target_matrix(home: &Path, actual_target: &Path) -> Result<()> {
+    let service = ConfigManager::without_managed_config_for_tests(home.to_path_buf());
+    let mut stale = write_params(None, "model", serde_json::json!("changed"));
+    stale.expected_version = Some("stale".into());
+    assert_eq!(
+        service.write_value(stale).await.unwrap_err().write_error_code(),
+        Some(ConfigWriteErrorCode::ConfigVersionConflict)
+    );
+    assert!(!actual_target.exists());
+    let invalid = write_params(None, "model", serde_json::json!({}));
+    assert_eq!(
+        service.write_value(invalid).await.unwrap_err().write_error_code(),
+        Some(ConfigWriteErrorCode::ConfigValidationError)
+    );
+    assert!(!actual_target.exists());
+    service.write_value(write_params(None, "model", serde_json::Value::Null)).await?;
+    assert!(!actual_target.exists());
+    service.write_value(write_params(None, "model", serde_json::json!("created"))).await?;
+    assert!(std::fs::read_to_string(actual_target)?.contains("created"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn absent_nested_home_retains_first_write_behavior() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("missing").join("home");
+    assert_absent_target_matrix(&home, &home.join(CONFIG_TOML_FILE)).await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn dangling_config_symlink_retains_first_write_behavior() -> Result<()> {
+    let tmp = tempdir()?;
+    let home = tmp.path().join("home");
+    std::fs::create_dir_all(&home)?;
+    let target = tmp.path().join("missing").join("target").join(CONFIG_TOML_FILE);
+    std::os::unix::fs::symlink(&target, home.join(CONFIG_TOML_FILE))?;
+    assert_absent_target_matrix(&home, &target).await?;
+    assert!(std::fs::symlink_metadata(home.join(CONFIG_TOML_FILE))?.file_type().is_symlink());
+    Ok(())
+}
+
+#[test]
+fn contended_writes_finish_with_one_blocking_worker() -> Result<()> {
+    let tmp = tempdir()?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()?;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(async {
+        let service = unmanaged_service(&tmp);
+        let mut writes = tokio::task::JoinSet::new();
+        for index in 0..24 {
+            let service = service.clone();
+            writes.spawn(async move {
+                service.write_value(write_params(None, "model", serde_json::json!(format!("model-{index}")))).await
+            });
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let mut succeeded = 0;
+            while let Some(result) = writes.join_next().await {
+                match result.unwrap() {
+                    Ok(_) => succeeded += 1,
+                    Err(error) => assert_eq!(error.write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict)),
+                }
+            }
+            assert!(succeeded > 0);
+        }).await
+    })));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    match result {
+        Ok(result) => result?,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+    Ok(())
+}
+
+#[test]
+fn config_lock_subprocess_helper() -> Result<()> {
+    use std::io::Write;
+    let Some(path) = std::env::var_os("CONFIG_MANAGER_TEST_LOCK") else {
+        return Ok(());
+    };
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    file.try_lock()?;
+    println!("CONFIG_MANAGER_LOCK_READY");
+    std::io::stdout().flush()?;
+    let mut release = String::new();
+    std::io::stdin().read_line(&mut release)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn external_process_lock_rejects_write_without_waiting() -> Result<()> {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+    struct ChildGuard(std::process::Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let tmp = tempdir()?;
+    let lock_path = config_path(&tmp).with_extension("toml.lock");
+    std::fs::write(&lock_path, "")?;
+    let mut child = ChildGuard(Command::new(std::env::current_exe()?)
+        .args(["--exact", "config_manager_service::tests::config_lock_subprocess_helper", "--nocapture"])
+        .env("CONFIG_MANAGER_TEST_LOCK", &lock_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?);
+    let stdout = child.0.stdout.take().unwrap();
+    let (ready_sender, ready_receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ready = std::io::BufReader::new(stdout).lines()
+            .any(|line| matches!(line.as_deref(), Ok("CONFIG_MANAGER_LOCK_READY")));
+        let _ = ready_sender.send(ready);
+    });
+    let ready = ready_receiver.recv_timeout(std::time::Duration::from_secs(5))?;
+    assert!(ready, "child did not acquire the config lock");
+    let service = unmanaged_service(&tmp);
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        service.write_value(write_params(None, "model", serde_json::json!("blocked"))),
+    ).await?;
+    assert_eq!(result.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
+    assert!(!config_path(&tmp).exists());
+    drop(child);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        service.write_value(write_params(None, "model", serde_json::json!("released"))),
+    ).await??;
+    assert!(config_path(&tmp).exists());
+    Ok(())
+}
+
 fn managed_service(tmp: &TempDir, managed_path: std::path::PathBuf) -> ConfigManager {
     ConfigManager::new_for_tests(
         tmp.path().to_path_buf(),
@@ -161,16 +342,19 @@ personality = true
         .apply_edits(vec![
             ConfigWriteEdit {
                 key_path: "model".to_string(),
+                segments: None,
                 value: serde_json::json!("gpt-5.2"),
                 merge_strategy: MergeStrategy::Replace,
             },
             ConfigWriteEdit {
                 key_path: "features.personality".to_string(),
+                segments: None,
                 value: serde_json::json!(false),
                 merge_strategy: MergeStrategy::Replace,
             },
             ConfigWriteEdit {
                 key_path: "features.missing".to_string(),
+                segments: None,
                 value: serde_json::Value::Null,
                 merge_strategy: MergeStrategy::Replace,
             },

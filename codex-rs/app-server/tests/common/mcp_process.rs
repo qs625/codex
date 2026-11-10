@@ -985,6 +985,20 @@ impl McpProcess {
         self.send_params_request("config/read", params).await
     }
 
+    pub async fn send_config_workspace_read_request(
+        &mut self,
+        params: app_server_protocol::ConfigWorkspaceReadParams,
+    ) -> anyhow::Result<i64> {
+        self.send_params_request("config/workspace/read", params).await
+    }
+
+    pub async fn send_config_workspace_write_request(
+        &mut self,
+        params: app_server_protocol::ConfigWorkspaceWriteParams,
+    ) -> anyhow::Result<i64> {
+        self.send_params_request("config/workspace/write", params).await
+    }
+
     pub async fn send_config_value_write_request(
         &mut self,
         params: ConfigValueWriteParams,

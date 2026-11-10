@@ -117,6 +117,7 @@ pub mod edit;
 mod feature_resolvers;
 mod layer_stacks;
 mod load_config;
+pub use load_config::CompactPromptSource;
 mod managed_features;
 mod mcp_requirements;
 mod model_settings;

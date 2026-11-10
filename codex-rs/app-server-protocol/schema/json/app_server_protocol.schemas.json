@@ -3453,6 +3453,54 @@
             },
             "method": {
               "enum": [
+                "config/workspace/read"
+              ],
+              "title": "Config/workspace/readRequestMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ConfigWorkspaceReadParams"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ],
+          "title": "Config/workspace/readRequest",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "$ref": "#/definitions/RequestId"
+            },
+            "method": {
+              "enum": [
+                "config/workspace/write"
+              ],
+              "title": "Config/workspace/writeRequestMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/ConfigWorkspaceWriteParams"
+            }
+          },
+          "required": [
+            "id",
+            "method",
+            "params"
+          ],
+          "title": "Config/workspace/writeRequest",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "$ref": "#/definitions/RequestId"
+            },
+            "method": {
+              "enum": [
                 "externalAgentConfig/detect"
               ],
               "title": "ExternalAgentConfig/detectRequestMethod",
@@ -5377,6 +5425,474 @@
       },
       "required": [
         "summary"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceCompactPreview": {
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AbsolutePathBuf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/definitions/ConfigWorkspaceCompactSource"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceCompactSource": {
+      "enum": [
+        "inline",
+        "explicitFile",
+        "workspaceFile",
+        "userFile",
+        "builtIn"
+      ],
+      "type": "string"
+    },
+    "ConfigWorkspaceContext": {
+      "description": "An owner-verified disk preview context, not a historical loaded snapshot.",
+      "properties": {
+        "cwd": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AbsolutePathBuf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cwdIdentity": {
+          "description": "Transient filesystem identity used to reject a changed association.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "filesystem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unavailableReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ConfigWorkspaceModelEdit": {
+      "properties": {
+        "index": {
+          "description": "None adds a new basic model entry.",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "remove": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "model",
+        "provider",
+        "remove"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceModelOption": {
+      "properties": {
+        "index": {
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "readonlyReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceProvider": {
+      "description": "Only safe editable provider fields cross this boundary. Unknown/secret fields are represented by a readonly reason, never copied into the response.",
+      "properties": {
+        "baseUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "envKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigLayerMetadata"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "readonlyReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wireApi": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceProviderEdit": {
+      "properties": {
+        "originalId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigWorkspaceProviderFields"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None removes the original registry key."
+        }
+      },
+      "type": "object"
+    },
+    "ConfigWorkspaceProviderFields": {
+      "properties": {
+        "baseUrl": {
+          "type": "string"
+        },
+        "envKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "wireApi": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "baseUrl",
+        "id",
+        "name",
+        "wireApi"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceReadParams": {
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/ConfigWorkspaceScope"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceReadResponse": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "properties": {
+        "compactError": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "compactPreview": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigWorkspaceCompactPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "context": {
+          "$ref": "#/definitions/ConfigWorkspaceContext"
+        },
+        "effectiveValues": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "inheritedValues": {
+          "additionalProperties": true,
+          "description": "Disk projection after removing each form field from the selected layer.",
+          "type": "object"
+        },
+        "instructions": {
+          "$ref": "#/definitions/ConfigWorkspaceResources"
+        },
+        "modelOptions": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceModelOption"
+          },
+          "type": "array"
+        },
+        "origins": {
+          "additionalProperties": {
+            "$ref": "#/definitions/ConfigLayerMetadata"
+          },
+          "type": "object"
+        },
+        "providers": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceProvider"
+          },
+          "type": "array"
+        },
+        "skills": {
+          "$ref": "#/definitions/ConfigWorkspaceResources"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigWorkspaceTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "additionalProperties": true,
+          "description": "A bounded allowlist of form fields in the selected writable layer.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "context",
+        "effectiveValues",
+        "inheritedValues",
+        "instructions",
+        "modelOptions",
+        "origins",
+        "providers",
+        "skills",
+        "values"
+      ],
+      "title": "ConfigWorkspaceReadResponse",
+      "type": "object"
+    },
+    "ConfigWorkspaceResource": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "$ref": "#/definitions/AbsolutePathBuf"
+        }
+      },
+      "required": [
+        "enabled",
+        "name",
+        "path"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceResources": {
+      "properties": {
+        "omissions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "roots": {
+          "items": {
+            "$ref": "#/definitions/AbsolutePathBuf"
+          },
+          "type": "array"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceResource"
+          },
+          "type": "array"
+        },
+        "unavailableReason": {
+          "description": "Discovery facts only; never historical thread loading facts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "omissions",
+        "roots",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceScope": {
+      "enum": [
+        "user",
+        "thread"
+      ],
+      "type": "string"
+    },
+    "ConfigWorkspaceTarget": {
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "identity": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "$ref": "#/definitions/AbsolutePathBuf"
+        },
+        "readonlyReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exists",
+        "path",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ConfigWorkspaceWriteParams": {
+      "properties": {
+        "context": {
+          "$ref": "#/definitions/ConfigWorkspaceContext"
+        },
+        "fields": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceModelEdit"
+          },
+          "type": "array"
+        },
+        "providers": {
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceProviderEdit"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/definitions/ConfigWorkspaceScope"
+        },
+        "target": {
+          "$ref": "#/definitions/ConfigWorkspaceTarget"
+        }
+      },
+      "required": [
+        "context",
+        "fields",
+        "models",
+        "providers",
+        "scope",
+        "target"
       ],
       "type": "object"
     },

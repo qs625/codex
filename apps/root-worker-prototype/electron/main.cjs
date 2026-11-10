@@ -957,6 +957,25 @@ ipcMain.handle("codex:bootstrap", async () => {
   registerAppServerRequestHandler(channel, method, buildParams),
 );
 
+ipcMain.handle("codex:readWorkspaceConfig", (_event, payload) =>
+  appServerClient.request("config/workspace/read", payload),
+);
+ipcMain.handle("codex:writeWorkspaceConfig", async (_event, payload) => {
+  try {
+    return { ok: true, response: await appServerClient.request("config/workspace/write", payload) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: error?.configWriteErrorCode ?? null,
+        message: error?.configWriteErrorCode
+          ? error.rpcMessage
+          : "Configuration could not be saved. Check the connection and retry.",
+      },
+    };
+  }
+});
+
 ipcMain.handle("codex:androidConnectionInfo", async () => {
   await ensureDefaultWorkspace();
   await appServerClient.ready();

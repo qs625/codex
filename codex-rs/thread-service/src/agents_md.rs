@@ -219,7 +219,7 @@ impl<'a> AgentsMdManager<'a> {
     ) -> io::Result<Vec<AbsolutePathBuf>> {
         let mut candidates = self.agents_md_sources(fs).await?;
         candidates.extend(
-            self.instruction_dir_sources(
+            Self::instruction_dir_sources(
                 fs,
                 self.config
                     .codex_home
@@ -259,7 +259,7 @@ impl<'a> AgentsMdManager<'a> {
                 continue;
             };
             sources.extend(
-                self.instruction_dir_sources(
+                Self::instruction_dir_sources(
                     fs,
                     dot_codex_folder.join(PROJECT_INSTRUCTIONS_DIR_NAME),
                 )
@@ -311,8 +311,27 @@ impl<'a> AgentsMdManager<'a> {
         sources
     }
 
+    /// User-only disk discovery; does not resolve cwd or repository candidates.
+    pub async fn user_instruction_sources(
+        fs: &dyn ExecutorFileSystem,
+        home: &AbsolutePathBuf,
+        configured: &[AbsolutePathBuf],
+    ) -> io::Result<Vec<AbsolutePathBuf>> {
+        let mut sources = Self::instruction_dir_sources(fs, home.join(MORPHEUS_HOME_INSTRUCTIONS_DIR_NAME)).await?;
+        for path in configured {
+            match fs.get_metadata(path, None).await {
+                Ok(metadata) if metadata.is_file => {
+                    if !sources.contains(path) { sources.push(path.clone()); }
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(sources)
+    }
+
     async fn instruction_dir_sources(
-        &self,
         fs: &dyn ExecutorFileSystem,
         instructions_dir: AbsolutePathBuf,
     ) -> io::Result<Vec<AbsolutePathBuf>> {
