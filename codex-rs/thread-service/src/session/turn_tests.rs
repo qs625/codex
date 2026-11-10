@@ -18,6 +18,7 @@ fn source_usage_survives_model_and_telemetry_terminal_mapping() {
     let expected = protocol::protocol::SourceTokenUsage {
         input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 19 },
         cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+        ..Default::default()
     };
     let event = map_model_response_event(model_service_api::ModelResponseEvent::Completed {
         response_id: "source-sentinel".to_string(),

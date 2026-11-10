@@ -1472,7 +1472,7 @@ export function ConversationPanel({
     isSending,
   });
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
-  const [composerPopover, setComposerPopover] = useState<"add" | "config" | "context" | "cache" | null>(null);
+  const [composerPopover, setComposerPopover] = useState<"add" | "config" | "context" | "cache" | "generation" | null>(null);
   const isAddOpen = composerPopover === "add";
   function setIsAddOpen(value: boolean | ((open: boolean) => boolean)) {
     setComposerPopover((current) => {
@@ -2409,7 +2409,7 @@ export function ConversationPanel({
           thread={selectedThread}
           modelContextWindowOverride={modelContextWindowOverride}
           shellRef={composerRef}
-          open={composerPopover === "context" || composerPopover === "cache" ? composerPopover : null}
+          open={composerPopover === "context" || composerPopover === "cache" || composerPopover === "generation" ? composerPopover : null}
           onOpenChange={setComposerPopover}
         />
       </footer>

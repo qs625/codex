@@ -552,6 +552,7 @@ mod source_usage_tests {
         let expected = protocol::protocol::SourceTokenUsage {
             input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 23 },
             cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+            ..Default::default()
         };
         let event = map_legacy_response_event(LegacyResponseEvent::Completed {
             response_id: "source-sentinel".to_string(),

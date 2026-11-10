@@ -514,6 +514,10 @@ pub enum SourceTokenCount {
 pub struct SourceTokenUsage {
     pub input_tokens: SourceTokenCount,
     pub cached_input_tokens: SourceTokenCount,
+    #[serde(default)]
+    pub output_tokens: SourceTokenCount,
+    #[serde(default)]
+    pub reasoning_output_tokens: SourceTokenCount,
 }
 
 /// Confirmed cache usage for one compact epoch. Decimal strings preserve exact
@@ -529,6 +533,27 @@ pub struct CacheUsageSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reported_usage: Option<ReportedCacheUsage>,
+    /// Independent completed-attempt measurements in this same compact epoch.
+    /// Absence in older history is unknown, never a measured empty epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub generation: Option<GenerationUsageSnapshot>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationUsageSnapshot {
+    pub completed_attempts: String,
+    pub ttft_samples: String,
+    pub ttft_total_micros: String,
+    pub output_samples: String,
+    pub output_tokens: String,
+    pub output_total_micros: String,
+    pub incomplete: bool,
+    pub unknown_history: bool,
+    pub ttft_unavailable: bool,
+    pub output_unavailable: bool,
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]

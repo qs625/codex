@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use model_service_api::ModelRequestUsage;
 use model_service_api::ModelUsageAttempt;
@@ -48,6 +49,7 @@ impl ModelUsageObservation for Observation {
         aggregate.frozen = true;
         if !aggregate.entered || aggregate.outstanding != 0 {
             aggregate.usage.ended_requests = None;
+            aggregate.usage.generation.incomplete = true;
         }
         aggregate.usage.clone()
     }
@@ -104,6 +106,10 @@ impl ModelUsageInvocation for Invocation {
             state: Mutex::new(AttemptState {
                 possible_send: false,
                 finished: false,
+                sent: None,
+                first_output: None,
+                generation: None,
+                invalid_timing: false,
             }),
         })
     }
@@ -123,6 +129,10 @@ impl Drop for Invocation {
 struct AttemptState {
     possible_send: bool,
     finished: bool,
+    sent: Option<Instant>,
+    first_output: Option<Instant>,
+    generation: Option<model_service_api::ModelGenerationUsage>,
+    invalid_timing: bool,
 }
 
 struct Attempt {
@@ -135,7 +145,7 @@ struct Attempt {
 
 impl Attempt {
     fn finish(&self, source: Option<&SourceTokenUsage>, proved_no_send: bool) {
-        let possible_send = {
+        let (possible_send, generation) = {
             let Ok(mut state) = self.state.lock() else {
                 return;
             };
@@ -143,7 +153,7 @@ impl Attempt {
                 return;
             }
             state.finished = true;
-            state.possible_send
+            (state.possible_send, state.generation.take())
         };
         // Outstanding is deliberately NOT decremented before acquiring this
         // lock: a concurrent invocation freeze must still see this attempt.
@@ -158,6 +168,11 @@ impl Attempt {
             return;
         }
         let usage = &mut aggregate.usage;
+        if let Some(generation) = generation {
+            usage.generation.merge(&generation);
+        } else if possible_send {
+            usage.generation.incomplete = true;
+        }
         if let Some(source) = source {
             if self.transport == ModelUsageTransport::Websocket && possible_send {
                 usage.ended_requests = usage.ended_requests.and_then(|value| value.checked_add(1));
@@ -196,6 +211,32 @@ impl Attempt {
 }
 
 impl ModelUsageAttempt for Attempt {
+    fn responses_invalid(&self) {
+        if let Ok(mut state) = self.state.lock() && !state.finished { state.invalid_timing = true; }
+    }
+    fn send_started(&self) {
+        if let Ok(mut state) = self.state.lock() && !state.finished {
+            if state.sent.is_some() { state.invalid_timing = true; }
+            else { state.sent = Some(Instant::now()); }
+        }
+    }
+
+    fn responses_output_observed(&self) {
+        if let Ok(mut state) = self.state.lock() && !state.finished && state.generation.is_none()
+            && state.first_output.is_none()
+        {
+            state.first_output = Some(Instant::now());
+        }
+    }
+
+    fn responses_completed(&self, source: &SourceTokenUsage, stream_complete: bool) {
+        if let Ok(mut state) = self.state.lock() && !state.finished && state.generation.is_none() {
+            state.generation = Some(generation_sample(
+                if state.invalid_timing { None } else { state.sent }, state.first_output, Instant::now(), source,
+                stream_complete,
+            ));
+        }
+    }
     fn possible_send(&self) {
         if let Ok(mut state) = self.state.lock()
             && !state.finished
@@ -217,6 +258,30 @@ impl ModelUsageAttempt for Attempt {
     }
 }
 
+fn generation_sample(
+    sent: Option<Instant>, first: Option<Instant>, completed: Instant,
+    source: &SourceTokenUsage, stream_complete: bool,
+) -> model_service_api::ModelGenerationUsage {
+    let mut sample = model_service_api::ModelGenerationUsage { completed_attempts: 1, ..Default::default() };
+    let Some((sent, first)) = sent.zip(first) else { return sample; };
+    let Some(ttft) = first.checked_duration_since(sent) else { return sample; };
+    if completed < first { return sample; }
+    sample.ttft_samples = 1;
+    sample.ttft_total_micros = ttft.as_micros();
+    if stream_complete
+        && let (SourceTokenCount::Integer { value: output }, SourceTokenCount::Integer { value: 0 })
+            = (&source.output_tokens, &source.reasoning_output_tokens)
+        && *output >= 0
+        && let Some(duration) = completed.checked_duration_since(first)
+        && duration.as_micros() > 0
+    {
+        sample.output_samples = 1;
+        sample.output_tokens = *output as u128;
+        sample.output_total_micros = duration.as_micros();
+    }
+    sample
+}
+
 impl Drop for Attempt {
     fn drop(&mut self) {
         self.finish(None, false);
@@ -226,11 +291,88 @@ impl Drop for Attempt {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn generation_uses_independent_completed_counts_and_ratio_of_sums() {
+        let start = Instant::now();
+        let source = |output, reasoning| SourceTokenUsage {
+            output_tokens: SourceTokenCount::Integer { value: output },
+            reasoning_output_tokens: reasoning, ..Default::default()
+        };
+        let first = generation_sample(Some(start), Some(start + Duration::from_millis(10)),
+            start + Duration::from_millis(110), &source(10, SourceTokenCount::Integer { value: 0 }), true);
+        let second = generation_sample(Some(start), Some(start + Duration::from_millis(30)),
+            start + Duration::from_millis(330), &source(90, SourceTokenCount::Integer { value: 0 }), true);
+        let mut total = first;
+        total.merge(&second);
+        assert_eq!((total.ttft_samples, total.ttft_total_micros), (2, 40_000));
+        assert_eq!((total.output_samples, total.output_tokens, total.output_total_micros), (2, 100, 400_000));
+        // 250 tok/s is ratio-of-sums, unlike mean(100,300)=200.
+        assert_eq!(total.output_tokens * 1_000_000 / total.output_total_micros, 250);
+        for reasoning in [SourceTokenCount::Missing, SourceTokenCount::Invalid, SourceTokenCount::Integer { value: 1 }] {
+            let excluded = generation_sample(Some(start), Some(start + Duration::from_millis(1)),
+                start + Duration::from_millis(2), &source(10, reasoning), true);
+            assert_eq!((excluded.completed_attempts, excluded.ttft_samples, excluded.output_samples), (1, 1, 0));
+        }
+        let zero = generation_sample(Some(start), Some(start), start + Duration::from_micros(1),
+            &source(0, SourceTokenCount::Integer { value: 0 }), true);
+        assert_eq!((zero.output_samples, zero.output_tokens), (1, 0));
+        assert_eq!(generation_sample(Some(start), Some(start), start, &source(0, SourceTokenCount::Integer { value: 0 }), true).output_samples, 0);
+        assert_eq!(generation_sample(None, Some(start), start, &source(1, SourceTokenCount::Integer { value: 0 }), true).ttft_samples, 0);
+    }
+
+    #[test]
+    fn pump_completion_is_once_only_and_survives_later_missing_terminal() {
+        let observation = create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let attempt = invocation.begin_attempt(context(), ModelUsageTransport::Http);
+        attempt.possible_send();
+        attempt.send_started();
+        attempt.responses_output_observed();
+        let source = SourceTokenUsage {
+            output_tokens: SourceTokenCount::Integer { value: 5 },
+            reasoning_output_tokens: SourceTokenCount::Integer { value: 0 }, ..Default::default()
+        };
+        attempt.responses_completed(&source, true);
+        attempt.responses_completed(&source, true);
+        attempt.missing_terminal();
+        drop(invocation);
+        let usage = observation.finish();
+        assert_eq!(usage.generation.completed_attempts, 1);
+        assert_eq!(usage.generation.ttft_samples, 1);
+        assert_eq!(usage.ended_requests, None);
+        assert_eq!(usage.reported_requests, 0);
+    }
+
+    #[test]
+    fn cancelled_chat_and_frozen_work_do_not_manufacture_timing() {
+        let observation = create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let attempt = invocation.begin_attempt(context(), ModelUsageTransport::Http);
+        attempt.possible_send();
+        attempt.send_started();
+        attempt.source_completed(&source(10, 0)); // Chat/synthetic completion has no pump facts.
+        drop(invocation);
+        let usage = observation.finish();
+        assert_eq!(usage.generation.ttft_samples, 0);
+        assert!(usage.generation.incomplete);
+        let observation = create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let attempt = invocation.begin_attempt(context(), ModelUsageTransport::Websocket);
+        attempt.send_started();
+        attempt.responses_output_observed();
+        let frozen = observation.finish();
+        attempt.responses_completed(&source(10, 0), true);
+        assert_eq!(frozen.generation.ttft_samples, 0);
+        assert!(frozen.generation.incomplete);
+    }
 
     fn source(input: i64, cached: i64) -> SourceTokenUsage {
         SourceTokenUsage {
             input_tokens: SourceTokenCount::Integer { value: input },
             cached_input_tokens: SourceTokenCount::Integer { value: cached },
+            ..Default::default()
         }
     }
 
@@ -299,6 +441,40 @@ mod tests {
         let usage = observation.finish();
         assert_eq!(usage.ended_requests, Some(0));
         assert_eq!(usage.reported_requests, 0);
+        assert_eq!(usage.generation.completed_attempts, 0);
+        assert_eq!(usage.generation.ttft_samples, 0);
+        assert_eq!(usage.generation.output_samples, 0);
+    }
+
+    #[test]
+    fn failed_http_attempt_does_not_supply_the_retry_generation_sample() {
+        let observation = create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let failed = invocation.begin_attempt(context(), ModelUsageTransport::Http);
+        failed.possible_send();
+        failed.send_started();
+        failed.responses_output_observed();
+        failed.missing_terminal();
+        let retry = invocation.begin_attempt(ProviderAttemptContext {
+            logical_request_id: context().logical_request_id,
+            send_ordinal: 2,
+        }, ModelUsageTransport::Http);
+        retry.possible_send();
+        retry.send_started();
+        let source = SourceTokenUsage {
+            output_tokens: SourceTokenCount::Integer { value: 7 },
+            reasoning_output_tokens: SourceTokenCount::Integer { value: 0 },
+            ..Default::default()
+        };
+        // The failed attempt's first output must not make a final-only retry eligible.
+        retry.responses_completed(&source, true);
+        retry.source_completed(&source);
+        drop(invocation);
+        let usage = observation.finish();
+        assert_eq!(usage.generation.completed_attempts, 1);
+        assert_eq!(usage.generation.ttft_samples, 0);
+        assert_eq!(usage.generation.output_samples, 0);
+        assert!(usage.generation.incomplete);
     }
 
     #[test]
@@ -306,13 +482,13 @@ mod tests {
         for (source, missing, invalid) in [
             (SourceTokenUsage::default(), true, false),
             (SourceTokenUsage { input_tokens: SourceTokenCount::Missing,
-                cached_input_tokens: SourceTokenCount::Integer { value: 0 } }, true, false),
+                cached_input_tokens: SourceTokenCount::Integer { value: 0 }, ..Default::default() }, true, false),
             (SourceTokenUsage { input_tokens: SourceTokenCount::Integer { value: 10 },
-                cached_input_tokens: SourceTokenCount::Missing }, true, false),
+                cached_input_tokens: SourceTokenCount::Missing, ..Default::default() }, true, false),
             (SourceTokenUsage { input_tokens: SourceTokenCount::Invalid,
-                cached_input_tokens: SourceTokenCount::Integer { value: 0 } }, false, true),
+                cached_input_tokens: SourceTokenCount::Integer { value: 0 }, ..Default::default() }, false, true),
             (SourceTokenUsage { input_tokens: SourceTokenCount::Integer { value: 10 },
-                cached_input_tokens: SourceTokenCount::Invalid }, false, true),
+                cached_input_tokens: SourceTokenCount::Invalid, ..Default::default() }, false, true),
             (source(-1, 0), false, true),
             (source(1, 2), false, true),
         ] {
@@ -366,7 +542,10 @@ mod tests {
             registered: true,
             _context: context(),
             transport: ModelUsageTransport::Websocket,
-            state: Mutex::new(AttemptState { possible_send: true, finished: false }),
+            state: Mutex::new(AttemptState {
+                possible_send: true, finished: false, sent: None,
+                first_output: None, generation: None, invalid_timing: false,
+            }),
         });
         let mut locked = aggregate.lock().unwrap();
         let completing = Arc::clone(&attempt);

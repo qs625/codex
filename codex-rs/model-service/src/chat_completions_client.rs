@@ -427,6 +427,7 @@ async fn stream_from_chat_response(
                     |value| protocol::protocol::SourceTokenCount::Integer { value },
                 ),
                 cached_input_tokens: response.source_cache.clone(),
+                ..Default::default()
             },
         );
         let _ = tx_event

@@ -1335,12 +1335,14 @@ mod restore_persisted_injected_context_turns_tests {
             ended_requests: Some("0".into()),
             result: protocol::protocol::CacheUsageResult::Empty,
             reported_usage: None,
+            generation: None,
         };
         let known = protocol::protocol::CacheUsageSnapshot {
             epoch_id: "parent-boundary".into(),
             reported_requests: "1".into(),
             ended_requests: Some("1".into()),
             reported_usage: None,
+            generation: None,
             result: protocol::protocol::CacheUsageResult::Known {
                 input_tokens: "100".into(),
                 cached_input_tokens: "50".into(),

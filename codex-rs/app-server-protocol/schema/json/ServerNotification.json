@@ -624,6 +624,17 @@
         "epochId": {
           "type": "string"
         },
+        "generation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GenerationUsageSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Independent completed-attempt measurements in this same compact epoch. Absence in older history is unknown, never a measured empty epoch."
+        },
         "reportedRequests": {
           "type": "string"
         },
@@ -1986,6 +1997,57 @@
         "files",
         "query",
         "sessionId"
+      ],
+      "type": "object"
+    },
+    "GenerationUsageSnapshot": {
+      "properties": {
+        "completedAttempts": {
+          "type": "string"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "outputSamples": {
+          "type": "string"
+        },
+        "outputTokens": {
+          "type": "string"
+        },
+        "outputTotalMicros": {
+          "type": "string"
+        },
+        "outputUnavailable": {
+          "type": "boolean"
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "ttftSamples": {
+          "type": "string"
+        },
+        "ttftTotalMicros": {
+          "type": "string"
+        },
+        "ttftUnavailable": {
+          "type": "boolean"
+        },
+        "unknownHistory": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "completedAttempts",
+        "incomplete",
+        "outputSamples",
+        "outputTokens",
+        "outputTotalMicros",
+        "outputUnavailable",
+        "pending",
+        "ttftSamples",
+        "ttftTotalMicros",
+        "ttftUnavailable",
+        "unknownHistory"
       ],
       "type": "object"
     },

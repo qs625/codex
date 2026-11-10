@@ -318,6 +318,7 @@ mod tests {
         let expected = protocol::protocol::SourceTokenUsage {
             input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 31 },
             cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+            ..Default::default()
         };
         let (mut stream, last) = map_response_events(
             None,

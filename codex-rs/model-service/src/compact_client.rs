@@ -78,6 +78,7 @@ fn parse_compaction_response(body: &[u8]) -> Result<CompactionOutput, ApiError> 
         source_usage: protocol::protocol::SourceTokenUsage {
             input_tokens: crate::source_usage::response_input(body),
             cached_input_tokens: crate::source_usage::response_cache(body),
+            ..Default::default()
         },
     })
 }

@@ -1014,6 +1014,7 @@ mod tests {
         let report = protocol::protocol::SourceTokenUsage {
             input_tokens: protocol::protocol::SourceTokenCount::Integer { value: 17 },
             cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+            ..Default::default()
         };
         let event = ModelResponseEvent::Completed {
             response_id: "current".to_string(), token_usage: None,
