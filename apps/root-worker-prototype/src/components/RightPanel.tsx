@@ -1629,7 +1629,8 @@ function StructuredContextFacts({
                   "Interactive approval",
                   statusBadge(structured.execPermissionApprovals),
                 ],
-                ["Reviewer", structured.approvalsReviewer ?? "Unknown"],
+                ["Reviewer", structured.approvalsReviewer ??
+                  (structured.approvalPolicy === "never" ? "Not applicable" : "Unknown")],
               ]}
             />
           </SemanticGroup>
@@ -1637,7 +1638,9 @@ function StructuredContextFacts({
             <ContextFactList
               facts={[
                 ["Policy", structured.sandboxPolicy || "Unknown"],
-                ["Writable roots", structured.writableRoots],
+                ["Writable roots", structured.sandboxPolicy === "danger-full-access"
+                  && structured.writableRoots.length === 0
+                  ? "Full disk access" : structured.writableRoots],
               ]}
             />
           </SemanticGroup>
