@@ -3,6 +3,7 @@ use super::ThreadHistoryBuilder;
 use super::support::REVIEW_FALLBACK_MESSAGE;
 use super::support::render_review_output_text;
 use app_server_protocol::ThreadItem;
+use app_server_protocol::DynamicToolCallStatus;
 use app_server_protocol::TurnError as V2TurnError;
 use app_server_protocol::TurnStatus;
 use protocol::models::ContentItem;
@@ -183,6 +184,7 @@ impl ThreadHistoryBuilder {
         if let Some(turn_id) = payload.turn_id.as_deref() {
             if let Some(turn) = self.current_turn.as_mut().filter(|turn| turn.id == turn_id) {
                 apply_abort(turn);
+                interrupt_builtin_calls(&mut turn.items);
                 return;
             }
 
@@ -190,6 +192,7 @@ impl ThreadHistoryBuilder {
                 turn.status = TurnStatus::Interrupted;
                 turn.completed_at = payload.completed_at;
                 turn.duration_ms = payload.duration_ms;
+                interrupt_builtin_calls(&mut turn.items);
                 return;
             }
         }
@@ -514,6 +517,20 @@ impl ThreadHistoryBuilder {
 
         let item_count: usize = self.turns.iter().map(|t| t.items.len()).sum();
         self.next_item_index = i64::try_from(item_count.saturating_add(1)).unwrap_or(i64::MAX);
+    }
+}
+
+fn interrupt_builtin_calls(items: &mut [ThreadItem]) {
+    for item in items {
+        if let ThreadItem::BuiltinToolCall { status, output, .. } = item
+            && *status == DynamicToolCallStatus::InProgress
+        {
+            *status = DynamicToolCallStatus::Failed;
+            *output = Some(serde_json::json!({
+                "code": "tool-call-interrupted",
+                "error": "Tool call interrupted; execution outcome unknown."
+            }));
+        }
     }
 }
 

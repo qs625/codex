@@ -650,6 +650,10 @@ mod tests {
         let payload = ToolPayload::Function { arguments: "{}".to_string() };
         let first = output.to_response_item("view-call", &payload);
         assert_eq!(first, output.to_response_item("view-call", &payload));
+        let audit = crate::tool_display::output_for_display(&output, "view-call", &payload);
+        assert_eq!(audit, serde_json::to_value(&first).unwrap());
+        let restored: ResponseInputItem = serde_json::from_value(audit).unwrap();
+        assert_eq!(serde_json::to_value(restored).unwrap(), serde_json::to_value(&first).unwrap());
         let ResponseInputItem::FunctionCallOutput { output: body, .. } = first else {
             panic!("expected native function output");
         };

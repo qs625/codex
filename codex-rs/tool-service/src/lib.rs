@@ -4,6 +4,7 @@ mod event_support;
 mod output;
 mod planning;
 mod support;
+mod tool_display;
 
 use std::sync::Arc;
 use std::sync::Weak;
@@ -160,6 +161,15 @@ impl ToolServiceApi for ToolService {
     }
 
     fn dispatch_tool(
+        &self,
+        request: ToolDispatchRequest<'_>,
+    ) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>> {
+        tool_display::dispatch(self, request)
+    }
+}
+
+impl ToolService {
+    fn dispatch_tool_inner(
         &self,
         request: ToolDispatchRequest<'_>,
     ) -> ToolServiceFuture<'_, Result<ToolCallOutcome, FunctionCallError>> {

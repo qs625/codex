@@ -410,6 +410,11 @@ pub async fn make_session_and_context() -> (Arc<ThreadSession>, Arc<ThreadTurnCo
 }
 
 #[cfg(any(test, feature = "test-support"))]
+pub async fn display_events_for_test(session: &ThreadSession) -> Vec<protocol::protocol::RolloutItem> {
+    session.display_rollout_items.lock().await.clone()
+}
+
+#[cfg(any(test, feature = "test-support"))]
 pub async fn make_session_and_context_with<F>(
     session_source: Option<SessionSource>,
     configure_config: F,
@@ -458,6 +463,32 @@ async fn make_session_and_context_with_auth_and_code_mode_runtime<F>(
 where
     F: FnOnce(&mut Config),
 {
+    let (session, turn, _) = make_session_and_context_with_native_runtime_inner(
+        auth, session_source, configure_config, code_mode_runtime,
+    ).await;
+    (session, turn)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub async fn make_session_and_context_with_native_runtime<F>(
+    session_source: Option<SessionSource>,
+    configure_config: F,
+) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>, Arc<ThreadService>)
+where F: FnOnce(&mut Config) {
+    make_session_and_context_with_native_runtime_inner(
+        CodexAuth::from_api_key("Test API Key"), session_source, configure_config,
+        Arc::new(DisabledCodeModeRuntimeFactory),
+    ).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn make_session_and_context_with_native_runtime_inner<F>(
+    auth: CodexAuth,
+    session_source: Option<SessionSource>,
+    configure_config: F,
+    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>, Arc<ThreadService>)
+where F: FnOnce(&mut Config) {
     set_thread_service_test_mode(/*enabled*/ true);
     let codex_home = std::env::temp_dir().join(format!(
         "thread-service-test-support-{}",
@@ -485,7 +516,7 @@ where
         LocalThreadStoreConfig::from_config(&config),
         state_db.clone(),
     ));
-    let thread_service = ThreadService::new(
+    let thread_service = Arc::new(ThreadService::new(
         &config,
         thread_auth_runtimes_from_auth_manager(auth_manager),
         session_source.clone().unwrap_or(SessionSource::Exec),
@@ -506,7 +537,7 @@ where
         Arc::new(mcp_service::McpService::new(Arc::new(
             approval_service::ApprovalService,
         ))),
-    );
+    ));
     let thread = thread_service
         .start_thread_with_options(crate::StartThreadOptions {
             config: config.clone(),
@@ -524,7 +555,7 @@ where
         .unwrap_or_else(|err| panic!("start test thread: {err}"));
     let session = Arc::clone(&thread.thread.codex.session);
     let turn = session.new_default_turn().await;
-    (session, turn)
+    (session, turn, thread_service)
 }
 
 #[cfg(any(test, feature = "test-support"))]

@@ -2278,7 +2278,8 @@ pub(crate) async fn dispatch_tool_call(
     attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     cancellation_token: CancellationToken,
 ) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
-    let code_mode_host = if call.tool_name.namespace.is_none()
+    let code_mode_host_result = (|| {
+        Ok::<_, FunctionCallError>(if call.tool_name.namespace.is_none()
         && call.tool_name.name == codex_code_mode_api::PUBLIC_TOOL_NAME
     {
         let max_output_tokens = match &call.payload {
@@ -2298,6 +2299,34 @@ pub(crate) async fn dispatch_tool_call(
         )?)
     } else {
         None
+    })
+    })();
+    let code_mode_host = match code_mode_host_result {
+        Ok(host) => host,
+        Err(error) => {
+            // These rejects belong to the caller, before ToolService receives
+            // the call. Preserve that boundary and the original error.
+            let mut display = protocol::protocol::BuiltinToolCallDisplayEvent {
+                thread_id: sess.conversation_id,
+                turn_id: turn_context.sub_id.clone(),
+                id: display_item_id,
+                tool: call.tool_name.to_string(),
+                arguments: serde_json::json!({
+                    "input": call.payload.log_payload().chars().take(4096).collect::<String>(),
+                }),
+                status: protocol::protocol::BuiltinToolCallStatus::InProgress,
+                output: None,
+                lifecycle_at_ms: chrono::Utc::now().timestamp_millis(),
+            };
+            sess.send_event(&turn_context, EventMsg::BuiltinToolCallStarted(display.clone())).await;
+            display.status = protocol::protocol::BuiltinToolCallStatus::Failed;
+            display.output = Some(serde_json::json!({
+                "error": error.to_string().chars().take(4096).collect::<String>(),
+            }));
+            display.lifecycle_at_ms = chrono::Utc::now().timestamp_millis();
+            sess.send_event(&turn_context, EventMsg::BuiltinToolCallCompleted(display)).await;
+            return Err(error);
+        }
     };
     dispatch_traced_tool(&sess, &tool_service, tool_service_api::ToolDispatchRequest {
             tool: tool_service_request(&sess, &turn_context, &tool_inputs),

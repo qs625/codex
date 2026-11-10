@@ -3260,6 +3260,18 @@ test("updateThreadItem creates a running turn when item notifications arrive fir
   ]);
 });
 
+test("builtin terminal survives late start and accepts a real late result", () => {
+  const started = makeScheduleSubscribe({ id: "call", tool: "create_goal", status: "inProgress", output: null });
+  let thread = updateThreadItem(makeThread(), "turn-1", started);
+  const interrupted = { ...started, status: "failed" as const, output: { code: "tool-call-interrupted" } };
+  thread = updateThreadItem(thread, "turn-1", interrupted);
+  thread = updateThreadItem(thread, "turn-1", started);
+  assert.deepEqual(thread.turns[0]?.items[0], interrupted);
+  const completed = { ...started, status: "completed" as const, output: { actual: true } };
+  thread = updateThreadItem(thread, "turn-1", completed);
+  assert.deepEqual(thread.turns[0]?.items[0], completed);
+});
+
 test("retractThreadItems removes only provisional ids from the target turn", () => {
   const thread = makeThread();
   thread.turns = [

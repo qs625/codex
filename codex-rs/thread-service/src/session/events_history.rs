@@ -1365,6 +1365,9 @@ impl Session {
         // Persist the event into rollout storage (the store filters as needed).
         let rollout_items = vec![RolloutItem::EventMsg(event.msg.clone())];
         self.persist_rollout_items(&rollout_items).await;
+        tool_service_api::tool_display_observation::event_sent(
+            self.conversation_id, &event.id, &event.msg,
+        );
         self.services
             .rollout_thread_trace
             .record_protocol_event(&event.msg);

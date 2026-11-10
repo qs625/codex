@@ -48,6 +48,45 @@ mod tests {
     use protocol::protocol::TurnStartedEvent;
 
     #[test]
+    fn interrupted_builtin_items_are_returned_once_with_strict_turn_identity() {
+        use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus, TurnAbortedEvent, TurnAbortReason};
+        for (abort_id, terminal, expected) in [
+            (Some("turn"), false, 1), (Some("turn"), true, 0),
+            (Some("other"), false, 0), (None, false, 0),
+        ] {
+            let mut state = ThreadState::default();
+            state.track_current_turn_event("turn", &EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn".into(), started_at: Some(1), model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            }));
+            let display = BuiltinToolCallDisplayEvent {
+                thread_id: ThreadId::new(), turn_id: "turn".into(), id: "call".into(),
+                tool: "create_goal".into(), arguments: serde_json::Value::Null, output: None,
+                status: BuiltinToolCallStatus::InProgress, lifecycle_at_ms: 1,
+            };
+            state.track_current_turn_event("turn", &EventMsg::BuiltinToolCallStarted(display.clone()));
+            if terminal {
+                state.track_current_turn_event("turn", &EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
+                    status: BuiltinToolCallStatus::Completed, ..display
+                }));
+            }
+            let abort = EventMsg::TurnAborted(TurnAbortedEvent {
+                turn_id: abort_id.map(str::to_string), reason: TurnAbortReason::Interrupted,
+                completed_at: Some(2), duration_ms: Some(1),
+            });
+            let projected = state.track_current_turn_event_with_interrupted_items("turn", &abort);
+            assert_eq!(projected.len(), expected);
+            assert!(state.track_current_turn_event_with_interrupted_items("turn", &abort).is_empty());
+        }
+        let mut empty = ThreadState::default();
+        let abort = EventMsg::TurnAborted(TurnAbortedEvent {
+            turn_id: Some("missing".into()), reason: TurnAbortReason::Interrupted,
+            completed_at: None, duration_ms: None,
+        });
+        assert!(empty.track_current_turn_event_with_interrupted_items("missing", &abort).is_empty());
+    }
+
+    #[test]
     fn active_in_progress_turn_snapshot_ignores_finished_fallback() {
         let mut state = ThreadState::default();
 
@@ -397,17 +436,47 @@ impl ThreadState {
             .flatten()
     }
 
+    #[cfg(test)]
     pub(crate) fn track_current_turn_event(&mut self, event_turn_id: &str, event: &EventMsg) {
+        let _ = self.track_current_turn_event_with_interrupted_items(event_turn_id, event);
+    }
+
+    pub(crate) fn track_current_turn_event_with_interrupted_items(
+        &mut self, event_turn_id: &str, event: &EventMsg,
+    ) -> Vec<(String, app_server_protocol::ThreadItem)> {
+        let pending = match event {
+            EventMsg::TurnAborted(abort) => self.active_turn_snapshot()
+                .filter(|turn| abort.turn_id.as_deref() == Some(turn.id.as_str()))
+                .map(|turn| turn.items.into_iter().filter_map(|item| match item {
+                    app_server_protocol::ThreadItem::BuiltinToolCall {
+                        id, status: app_server_protocol::DynamicToolCallStatus::InProgress, ..
+                    } => Some(id),
+                    _ => None,
+                }).collect::<Vec<_>>()).unwrap_or_default(),
+            _ => Vec::new(),
+        };
         if let EventMsg::TurnStarted(payload) = event {
             self.turn_summary.started_at = payload.started_at;
         }
         self.current_turn_history.handle_event(event);
+        let interrupted = if pending.is_empty() {
+            Vec::new()
+        } else {
+            self.active_turn_snapshot().map(|turn| {
+                let turn_id = turn.id;
+                turn.items.into_iter()
+                    .filter(|item| pending.iter().any(|id| id == item.id()))
+                    .map(|item| (turn_id.clone(), item))
+                    .collect::<Vec<_>>()
+            }).unwrap_or_default()
+        };
         if matches!(event, EventMsg::TurnAborted(_) | EventMsg::TurnComplete(_))
             && !self.current_turn_history.has_active_turn()
         {
             self.last_terminal_turn_id = Some(event_turn_id.to_string());
             self.current_turn_history.reset();
         }
+        interrupted
     }
 }
 

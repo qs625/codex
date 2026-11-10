@@ -99,6 +99,7 @@ impl<'a> BuiltinToolDisplayLifecycle<'a> {
         }
     }
 
+    #[cfg(test)]
     fn generated(
         session: &'a dyn ThreadContextCapability,
         turn: &'a dyn ThreadRuntimeCapability,
@@ -487,9 +488,10 @@ pub(crate) async fn dispatch(
         }
         POLL_EXTERNAL_EVENT_TOOL_NAME => {
             let arguments = json!({});
-            let lifecycle = BuiltinToolDisplayLifecycle::generated(
+            let lifecycle = BuiltinToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
+                call.call_id.clone(),
                 POLL_EXTERNAL_EVENT_TOOL_NAME,
                 arguments.clone(),
             );
@@ -574,9 +576,10 @@ pub(crate) async fn dispatch(
         }
         POLL_EVENT_TOOL_NAME => {
             let arguments = json!({});
-            let lifecycle = BuiltinToolDisplayLifecycle::generated(
+            let lifecycle = BuiltinToolDisplayLifecycle::new(
                 session_capability.as_ref(),
                 turn.as_ref(),
+                call.call_id.clone(),
                 POLL_EVENT_TOOL_NAME,
                 arguments.clone(),
             );

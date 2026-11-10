@@ -1,5 +1,75 @@
 use super::*;
 
+#[test]
+fn builtin_abort_replay_preserves_terminals_and_accepts_real_late_results() {
+    use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus, TurnAbortedEvent, TurnAbortReason};
+    let event = BuiltinToolCallDisplayEvent {
+        thread_id: ThreadId::new(), turn_id: "turn-1".into(), id: "goal-call".into(),
+        tool: "create_goal".into(), arguments: serde_json::json!({"objective":"test"}),
+        status: BuiltinToolCallStatus::InProgress, output: None, lifecycle_at_ms: 1,
+    };
+    let start = EventMsg::BuiltinToolCallStarted(event.clone());
+    let abort = EventMsg::TurnAborted(TurnAbortedEvent {
+        turn_id: Some("turn-1".into()), reason: TurnAbortReason::Interrupted,
+        completed_at: Some(2), duration_ms: Some(1),
+    });
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_event(&EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: "turn-1".into(), started_at: Some(1), model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    builder.handle_event(&start);
+    builder.handle_event(&abort);
+    builder.handle_event(&abort);
+    builder.handle_event(&start);
+    let snapshot = builder.active_turn_snapshot().unwrap();
+    assert_eq!(snapshot.items.len(), 1);
+    assert!(matches!(&snapshot.items[0], ThreadItem::BuiltinToolCall { status: DynamicToolCallStatus::Failed, output: Some(output), .. }
+        if output["code"] == "tool-call-interrupted"));
+    let terminal = EventMsg::BuiltinToolCallCompleted(BuiltinToolCallDisplayEvent {
+        status: BuiltinToolCallStatus::Completed, output: Some(serde_json::json!({"actual": true})), ..event
+    });
+    builder.handle_event(&terminal);
+    builder.handle_event(&abort);
+    let final_snapshot = builder.active_turn_snapshot().unwrap();
+    assert!(matches!(&final_snapshot.items[0], ThreadItem::BuiltinToolCall { status: DynamicToolCallStatus::Completed, output: Some(output), .. }
+        if output["actual"] == true));
+}
+
+#[test]
+fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_turn() {
+    use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus, TurnAbortedEvent, TurnAbortReason};
+    for abort_id in [None, Some("other"), Some("turn-1")] {
+        let started = EventMsg::BuiltinToolCallStarted(BuiltinToolCallDisplayEvent {
+            thread_id: ThreadId::new(), turn_id: "turn-1".into(), id: "call".into(),
+            tool: "update_plan".into(), arguments: serde_json::Value::Null,
+            status: BuiltinToolCallStatus::InProgress, output: None, lifecycle_at_ms: 1,
+        });
+        let completed = EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-1".into(), last_agent_message: None, completed_at: Some(2), duration_ms: Some(1),
+            time_to_first_token_ms: None,
+        });
+        let abort = EventMsg::TurnAborted(TurnAbortedEvent {
+            turn_id: abort_id.map(str::to_string), reason: TurnAbortReason::Interrupted,
+            completed_at: Some(3), duration_ms: Some(2),
+        });
+        let events = [started, completed, abort];
+        let mut builder = ThreadHistoryBuilder::new();
+        for event in &events { builder.handle_event(event); }
+        assert!(!builder.has_active_turn());
+        let live = builder.active_turn_snapshot().unwrap();
+        let replay = build_turns_from_rollout_items(&events.into_iter().map(RolloutItem::EventMsg).collect::<Vec<_>>());
+        assert_eq!(live.items, replay[0].items);
+        let expected = if abort_id == Some("turn-1") { DynamicToolCallStatus::Failed } else { DynamicToolCallStatus::InProgress };
+        assert!(matches!(&live.items[0], ThreadItem::BuiltinToolCall { status, .. } if *status == expected));
+    }
+    let mut empty = ThreadHistoryBuilder::new();
+    empty.handle_event(&EventMsg::TurnAborted(TurnAbortedEvent {
+        turn_id: Some("unknown".into()), reason: TurnAbortReason::Interrupted, completed_at: None, duration_ms: None,
+    }));
+    assert!(empty.active_turn_snapshot().is_none());
+}
+
     #[test]
     fn typed_builtin_tool_history_rebuilds_thread_item() {
         let started_output = serde_json::json!({

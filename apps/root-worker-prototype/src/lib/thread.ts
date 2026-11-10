@@ -3022,6 +3022,15 @@ function mergeThreadItem(existing: ThreadItem, next: ThreadItem): ThreadItem {
   }
 
   if (
+    existing.type === "builtinToolCall" &&
+    next.type === "builtinToolCall" &&
+    existing.status !== "inProgress" &&
+    next.status === "inProgress"
+  ) {
+    return existing;
+  }
+
+  if (
     existing.type === "imageGeneration" &&
     next.type === "imageGeneration"
   ) {

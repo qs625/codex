@@ -215,7 +215,7 @@ fn completion_budget_report(goal: &ThreadGoal) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
 
@@ -224,15 +224,25 @@ mod tests {
     use thread_service_api::SessionCapabilityFuture;
     use tool_service_api::ToolOutput;
 
-    struct MockGoalApi {
+    pub(crate) struct MockGoalApi {
         goal: Mutex<Option<ThreadGoal>>,
+        pub(crate) reads: std::sync::atomic::AtomicUsize,
+        pub(crate) creates: std::sync::atomic::AtomicUsize,
+        fail_refresh: bool,
     }
 
     impl MockGoalApi {
         fn with_goal(goal: Option<ThreadGoal>) -> Self {
             Self {
                 goal: Mutex::new(goal),
+                reads: std::sync::atomic::AtomicUsize::new(0),
+                creates: std::sync::atomic::AtomicUsize::new(0),
+                fail_refresh: false,
             }
+        }
+
+        pub(crate) fn failing_refresh() -> Self {
+            Self { fail_refresh: true, ..Self::with_goal(None) }
         }
     }
 
@@ -241,7 +251,13 @@ mod tests {
             &'a self,
             _session: &'a dyn ThreadContextCapability,
         ) -> SessionCapabilityFuture<'a, Result<Option<ThreadGoal>, String>> {
-            Box::pin(async move { Ok(self.goal.lock().expect("goal lock").clone()) })
+            Box::pin(async move {
+                self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if self.fail_refresh && self.creates.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                    return Err("injected final refresh failure".into());
+                }
+                Ok(self.goal.lock().expect("goal lock").clone())
+            })
         }
 
         fn create_thread_goal<'a>(
@@ -252,6 +268,7 @@ mod tests {
             token_budget: Option<i64>,
         ) -> SessionCapabilityFuture<'a, Result<ThreadGoal, String>> {
             Box::pin(async move {
+                self.creates.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let mut goal = self.goal.lock().expect("goal lock");
                 if goal.is_some() {
                     return Err("thread already has a goal".to_string());
