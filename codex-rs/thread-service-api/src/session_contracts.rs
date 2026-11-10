@@ -199,19 +199,6 @@ pub struct ThreadAppToolPolicy {
     pub approval: codex_config_types::AppToolApproval,
 }
 
-pub struct AgentJobRunnerOptions<SpawnConfig> {
-    pub max_concurrency: usize,
-    pub spawn_config: SpawnConfig,
-}
-
-/// Opaque, owner-defined spawn config carried between agent-job API calls.
-pub type AgentJobSpawnConfig = Arc<dyn Any + Send + Sync>;
-
-pub enum AgentJobSpawnWorkerError {
-    LimitReached,
-    Other(String),
-}
-
 pub type ToolTelemetryTags = Vec<(&'static str, String)>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1923,12 +1910,6 @@ pub trait ThreadRuntimeCapability: ThreadCapability + ThreadTurnCapability {
         cwd: &AbsolutePathBuf,
     ) -> FileSystemSandboxContext;
 
-    /// Return the single local environment cwd used for agent-job CSV input/output.
-    fn single_local_environment_cwd(&self) -> Result<AbsolutePathBuf, FunctionCallError>;
-
-    /// Default runtime timeout for each spawned agent-job worker.
-    fn default_agent_job_max_runtime_seconds(&self) -> Option<u64>;
-
     /// Whether approvals for this turn route through guardian.
     fn routes_approval_to_guardian(&self) -> bool;
 
@@ -2034,14 +2015,6 @@ where
             .file_system_sandbox_context(additional_permissions, cwd)
     }
 
-    fn single_local_environment_cwd(&self) -> Result<AbsolutePathBuf, FunctionCallError> {
-        self.as_ref().single_local_environment_cwd()
-    }
-
-    fn default_agent_job_max_runtime_seconds(&self) -> Option<u64> {
-        self.as_ref().default_agent_job_max_runtime_seconds()
-    }
-
     fn routes_approval_to_guardian(&self) -> bool {
         self.as_ref().routes_approval_to_guardian()
     }
@@ -2139,110 +2112,6 @@ where
     ) -> Result<Option<ResolvedExecCommandEnvironment>, FunctionCallError> {
         self.as_ref()
             .resolve_exec_command_environment(environment_id, workdir)
-    }
-}
-
-/// Session-owned agent-job capability consumed by CSV agent-job tools.
-///
-/// Implementations own state DB access, subagent spawning, worker lifecycle,
-/// and status subscriptions.
-pub trait SessionAgentJobCaller: Send + Sync + 'static {
-    /// Return the state DB runtime if this session supports agent jobs.
-    fn agent_job_state_db(&self) -> Option<SharedStateDbRuntime>;
-
-    /// Return the current thread id as a string for result attribution.
-    fn agent_job_conversation_id_string(&self) -> String;
-
-    /// Build runner options and the spawn config for agent-job workers.
-    fn build_agent_job_runner_options(
-        self: Arc<Self>,
-        turn: &dyn ThreadRuntimeCapability,
-        requested_concurrency: Option<usize>,
-    ) -> SessionCapabilityFuture<
-        '_,
-        Result<AgentJobRunnerOptions<AgentJobSpawnConfig>, FunctionCallError>,
-    >;
-
-    /// Spawn one agent-job worker.
-    fn spawn_agent_job_worker<'a>(
-        self: Arc<Self>,
-        turn: &'a dyn ThreadRuntimeCapability,
-        spawn_config: AgentJobSpawnConfig,
-        job_id: &'a str,
-        prompt: String,
-    ) -> SessionCapabilityFuture<'a, Result<ThreadId, AgentJobSpawnWorkerError>>;
-
-    /// Shutdown one worker thread.
-    fn shutdown_agent_job_worker(
-        self: Arc<Self>,
-        thread_id: ThreadId,
-    ) -> SessionCapabilityFuture<'static, ()>;
-
-    /// Read one worker status.
-    fn get_agent_job_worker_status(
-        self: Arc<Self>,
-        thread_id: ThreadId,
-    ) -> SessionCapabilityFuture<'static, AgentStatus>;
-
-    /// Subscribe to worker status changes.
-    fn subscribe_agent_job_worker_status(
-        self: Arc<Self>,
-        thread_id: ThreadId,
-    ) -> SessionCapabilityFuture<'static, Option<watch::Receiver<AgentStatus>>>;
-}
-
-impl<Session> SessionAgentJobCaller for Arc<Session>
-where
-    Session: SessionAgentJobCaller,
-{
-    fn agent_job_state_db(&self) -> Option<SharedStateDbRuntime> {
-        self.as_ref().agent_job_state_db()
-    }
-
-    fn agent_job_conversation_id_string(&self) -> String {
-        self.as_ref().agent_job_conversation_id_string()
-    }
-
-    fn build_agent_job_runner_options(
-        self: Arc<Self>,
-        turn: &dyn ThreadRuntimeCapability,
-        requested_concurrency: Option<usize>,
-    ) -> SessionCapabilityFuture<
-        '_,
-        Result<AgentJobRunnerOptions<AgentJobSpawnConfig>, FunctionCallError>,
-    > {
-        Arc::clone(self.as_ref()).build_agent_job_runner_options(turn, requested_concurrency)
-    }
-
-    fn spawn_agent_job_worker<'a>(
-        self: Arc<Self>,
-        turn: &'a dyn ThreadRuntimeCapability,
-        spawn_config: AgentJobSpawnConfig,
-        job_id: &'a str,
-        prompt: String,
-    ) -> SessionCapabilityFuture<'a, Result<ThreadId, AgentJobSpawnWorkerError>> {
-        Arc::clone(self.as_ref()).spawn_agent_job_worker(turn, spawn_config, job_id, prompt)
-    }
-
-    fn shutdown_agent_job_worker(
-        self: Arc<Self>,
-        thread_id: ThreadId,
-    ) -> SessionCapabilityFuture<'static, ()> {
-        Arc::clone(self.as_ref()).shutdown_agent_job_worker(thread_id)
-    }
-
-    fn get_agent_job_worker_status(
-        self: Arc<Self>,
-        thread_id: ThreadId,
-    ) -> SessionCapabilityFuture<'static, AgentStatus> {
-        Arc::clone(self.as_ref()).get_agent_job_worker_status(thread_id)
-    }
-
-    fn subscribe_agent_job_worker_status(
-        self: Arc<Self>,
-        thread_id: ThreadId,
-    ) -> SessionCapabilityFuture<'static, Option<watch::Receiver<AgentStatus>>> {
-        Arc::clone(self.as_ref()).subscribe_agent_job_worker_status(thread_id)
     }
 }
 

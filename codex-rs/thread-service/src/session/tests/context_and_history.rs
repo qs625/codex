@@ -2595,9 +2595,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
     session
         .apply_persisted_resume_metadata(
             (*turn_context.config).clone(),
-            turn_context
-                .single_local_environment_cwd()
-                .expect("single local cwd"),
+            turn_context.config.cwd.clone(),
             None,
             Some("resume-role".to_string()),
         )

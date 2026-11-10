@@ -160,8 +160,6 @@ impl ThreadRuntimeCapability for BoundTurnCapabilities {
         fn can_request_original_image_detail(&self) -> bool;
         fn resolve_environment(&self, id: Option<&str>) -> Result<Option<ResolvedApplyPatchEnvironment>, FunctionCallError>;
         fn file_system_sandbox_context(&self, additional: Option<AdditionalPermissionProfile>, cwd: &AbsolutePathBuf) -> codex_file_system::FileSystemSandboxContext;
-        fn single_local_environment_cwd(&self) -> Result<AbsolutePathBuf, FunctionCallError>;
-        fn default_agent_job_max_runtime_seconds(&self) -> Option<u64>;
         fn routes_approval_to_guardian(&self) -> bool;
         fn current_exec_policy(&self) -> Arc<permissions_service_api::Policy>;
         fn shell_environment_policy(&self) -> protocol::config_types::ShellEnvironmentPolicy;

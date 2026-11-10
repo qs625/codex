@@ -30,17 +30,6 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         TurnContext::file_system_sandbox_context(self, additional_permissions, cwd)
     }
 
-    fn single_local_environment_cwd(
-        &self,
-    ) -> Result<codex_utils_absolute_path::AbsolutePathBuf, tool_service_api::FunctionCallError>
-    {
-        TurnContext::single_local_environment_cwd(self)
-    }
-
-    fn default_agent_job_max_runtime_seconds(&self) -> Option<u64> {
-        TurnContext::default_agent_job_max_runtime_seconds(self)
-    }
-
     fn routes_approval_to_guardian(&self) -> bool {
         routes_approval_to_guardian(
             &self.approval_policy.value(),

@@ -16,7 +16,6 @@ use protocol::protocol::EventMsg;
 pub use thread_service_api::HookToolName;
 pub use thread_service_api::PostToolUsePayload;
 pub use thread_service_api::PreToolUsePayload;
-use thread_service_api::SessionAgentJobCaller;
 use thread_service_api::SharedToolTurnDiffTracker;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
@@ -171,7 +170,6 @@ pub struct ToolSpecRequest<'a> {
     pub approval_session: Arc<dyn ApprovalSessionCapability>,
     pub session_command_state: Arc<dyn CommandServiceSessionState>,
     pub session_command_interaction: Arc<dyn SessionCommandInteractionCaller>,
-    pub session_agent_jobs: Arc<dyn SessionAgentJobCaller>,
     pub turn: Arc<dyn ThreadRuntimeCapability>,
     pub params: ToolServiceParams<'a>,
 }
