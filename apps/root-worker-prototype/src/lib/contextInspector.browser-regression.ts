@@ -53,6 +53,8 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/contextInspectorHarness.html`,
       );
+      const sectionSelect = page.getByRole("combobox", { name: "Context section" });
+      await sectionSelect.selectOption({ label: "Skills" });
 
       const skill = page.getByRole("button", { name: /imagegen/ });
       assert.equal(await skill.getAttribute("aria-expanded"), "false");
@@ -74,15 +76,14 @@ test(
           .getAttribute("aria-pressed"),
         "true",
       );
-      await page.getByRole("button", { name: "Overview" }).click();
-      await page.getByRole("button", { name: /Tools/ }).click();
+      await sectionSelect.selectOption({ label: "Tools" });
       const tool = page.getByRole("button", {
         name: /functions\.followup_task/,
       });
       await tool.click();
       assert.equal(await tool.getAttribute("aria-expanded"), "true");
       const toolDetailsText = await page
-        .locator(".context-inspector-tool-details")
+        .locator(".context-inspector-tool-details").first()
         .textContent();
       assert.ok(toolDetailsText);
       assert.match(
@@ -122,8 +123,7 @@ test(
         true,
         JSON.stringify(viewportFit),
       );
-      await page.getByRole("button", { name: "Overview" }).click();
-      await page.getByRole("button", { name: /Skills/ }).click();
+      await sectionSelect.selectOption({ label: "Skills" });
       assert.equal(
         await page
           .getByRole("button", { name: "Exact", exact: true })

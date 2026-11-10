@@ -10806,3 +10806,107 @@ button.input-fact-content {
   background: #f2f4f7;
   color: #475467;
 }
+
+/* Captured Init Context: one identity, one section, one level of entries. */
+.init-context-tooltip {
+  position: absolute;
+  right: calc(100% + 8px);
+  z-index: 10;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: #292524;
+  color: white;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 11px;
+}
+.context-inspector-panel .context-inspector-identity,
+.context-inspector-panel .context-inspector-section-list,
+.context-inspector-panel .context-inspector-semantic,
+.context-inspector-panel .context-inspector-exact {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.context-inspector-selector { display: block; margin: 14px 0; }
+.context-inspector-selector select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid rgba(16, 24, 40, .12);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.context-inspector-panel .context-inspector-semantic-group {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.context-inspector-panel .context-inspector-disclosure,
+.context-inspector-panel .context-inspector-disclosure.expanded {
+  border: 0;
+  border-bottom: 1px solid rgba(16, 24, 40, .07);
+  border-radius: 0;
+  background: transparent;
+}
+.context-inspector-disclosure-copy { min-width: 0; }
+.context-inspector-panel .context-inspector-disclosure-copy strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.context-inspector-panel .context-inspector-disclosure-copy small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.context-inspector-facts {
+  display: grid;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  gap: 5px 10px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+.context-inspector-facts dt { min-width: 0; color: #667085; }
+.context-inspector-facts dt::after { content: ":"; }
+.context-inspector-facts dd {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.context-inspector-facts dd > span { display: block; }
+.context-inspector-facts dt.sr-only + dd { grid-column: 1 / -1; }
+.context-inspector-panel .context-status-badge {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.context-inspector-panel .context-inspector-exact pre {
+  max-height: none;
+  overflow: visible;
+  padding: 10px 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+.context-inspector-exact pre:focus-visible,
+.context-inspector-selector select:focus-visible {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
+}
+.context-inspector-description {
+  margin: 5px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
