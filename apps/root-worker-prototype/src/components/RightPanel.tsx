@@ -36,6 +36,7 @@ import {
 import { JsonSchemaViewer } from "./JsonSchemaViewer";
 import { TerminalPanel } from "./TerminalPanel";
 import { LocalImagePreview } from "./Conversation";
+import { buildScheduleAgendaPresentation } from "../lib/scheduleAgendaPresentation";
 import {
   useGitDiffPreviewController,
   type GitDiffPreviewSnapshot,
@@ -990,43 +991,13 @@ function ThreadAnalysisPanel({
       <header className="panel-content-header">
         <div className="panel-content-copy">
           <h2>Thread Analysis</h2>
+          <span className="thread-analysis-metadata">
+            Lifetime {runtime.lifetimeLabel} · {runtime.compactionCount} compactions
+          </span>
         </div>
       </header>
 
       <div className="skills-scroll">
-        <section
-          className="thread-analysis-summary"
-          aria-label="Thread analysis summary"
-        >
-          <OverviewMetric
-            label="Context"
-            value={
-              contextUsage.hasBudgetData ? contextUsage.budgetUsedPercent : 0
-            }
-            tone="open"
-          />
-          <OverviewMetric
-            label="Lifetime"
-            value={runtime.lifetimeLabel}
-            tone="open"
-          />
-          <OverviewMetric
-            label="Compactions"
-            value={runtime.compactionCount}
-            tone="doing"
-          />
-          <OverviewMetric
-            label="Monitors"
-            value={displayedMonitorCount}
-            tone="doing"
-          />
-          <OverviewMetric
-            label="Events"
-            value={displayedEventCount}
-            tone="blocked"
-          />
-        </section>
-
         <RuntimeRestartProgressCard progress={runtimeRestartProgress} />
 
         <GoalDetailPanel
@@ -1043,7 +1014,7 @@ function ThreadAnalysisPanel({
         <section className="context-budget-card">
           <div className="context-budget-header">
             <div>
-              <span className="context-budget-label">Context Window Used</span>
+              <h3 className="analysis-section-title">Context</h3>
               <strong>
                 {contextUsage.hasBudgetData
                   ? `${contextUsage.budgetUsedPercent}%`
@@ -1078,17 +1049,12 @@ function ThreadAnalysisPanel({
 
         <section className="context-section-card">
           <div className="context-section-header">
-            <div>
-              <span className="context-section-eyebrow">Monitor Activity</span>
-              <strong>Live Index</strong>
-            </div>
+            <h3 className="analysis-section-title">Monitors</h3>
             <span className="context-inline-metric">
               {displayedMonitorCount} item
-              {displayedMonitorCount === 1 ? "" : "s"}
+              {displayedMonitorCount === 1 ? "" : "s"} · {displayedEventCount} event{displayedEventCount === 1 ? "" : "s"}
             </span>
           </div>
-
-          <ScheduleAgenda groups={monitors.scheduleAgenda} />
 
           <div className="monitor-section-list">
             {displayedMonitorSections.map((section) => (
@@ -1127,10 +1093,7 @@ function ThreadAnalysisPanel({
 
         <section className="context-section-card">
           <div className="context-section-header">
-            <div>
-              <span className="context-section-eyebrow">Skills Analysis</span>
-              <strong>Loaded Skills</strong>
-            </div>
+            <h3 className="analysis-section-title">Skills</h3>
             <span className="context-inline-metric">
               {contextUsage.loadedSkills} / {contextUsage.totalSkills}
             </span>
@@ -1145,14 +1108,8 @@ function ThreadAnalysisPanel({
                 >
                   <div className="context-skill-copy">
                     <strong>{skill.name}</strong>
-                    <span>
-                      loaded {skill.loadCount} time
-                      {skill.loadCount === 1 ? "" : "s"}
-                    </span>
                   </div>
-                  <span className={`skill-kind-badge ${skill.kind}`}>
-                    {formatSkillKind(skill.kind)}
-                  </span>
+                  <SkillLoadBadge skill={skill} />
                 </article>
               ))}
             </div>
@@ -1162,6 +1119,7 @@ function ThreadAnalysisPanel({
             </div>
           )}
         </section>
+        <ScheduleAgenda groups={monitors.scheduleAgenda} />
       </div>
     </div>
   );
@@ -2338,33 +2296,16 @@ function MonitorRowContent({ monitor }: { monitor: MonitorSummary }) {
 
 function ScheduleAgenda({ groups }: { groups: ScheduleAgendaGroup[] }) {
   const [collapsed, setCollapsed] = useState(false);
-  const [collapsedDateKeys, setCollapsedDateKeys] = useState<Set<string>>(
-    () => new Set(),
-  );
 
   if (groups.length === 0) {
     return null;
   }
 
-  const toggleDateKey = (dateKey: string) => {
-    setCollapsedDateKeys((current) => {
-      const next = new Set(current);
-      if (next.has(dateKey)) {
-        next.delete(dateKey);
-      } else {
-        next.add(dateKey);
-      }
-      return next;
-    });
-  };
-
   return (
     <ScheduleAgendaLayout
       groups={groups}
       collapsed={collapsed}
-      collapsedDateKeys={collapsedDateKeys}
       onToggleCollapsed={() => setCollapsed((current) => !current)}
-      onToggleDateKey={toggleDateKey}
     />
   );
 }
@@ -2372,15 +2313,15 @@ function ScheduleAgenda({ groups }: { groups: ScheduleAgendaGroup[] }) {
 export function ScheduleAgendaLayout({
   groups,
   collapsed,
-  collapsedDateKeys,
   onToggleCollapsed,
-  onToggleDateKey,
+  locale,
+  timeZone,
 }: {
   groups: ScheduleAgendaGroup[];
   collapsed: boolean;
-  collapsedDateKeys: Set<string>;
   onToggleCollapsed: () => void;
-  onToggleDateKey: (dateKey: string) => void;
+  locale?: string;
+  timeZone?: string;
 }) {
   if (groups.length === 0) {
     return null;
@@ -2391,6 +2332,7 @@ export function ScheduleAgendaLayout({
     0,
   );
   const groupsId = "schedule-agenda-groups";
+  const presentation = buildScheduleAgendaPresentation(groups, { locale, timeZone });
 
   return (
     <div className="schedule-agenda" aria-label="Upcoming schedule events">
@@ -2407,63 +2349,22 @@ export function ScheduleAgendaLayout({
           {itemCount} item{itemCount === 1 ? "" : "s"}
         </span>
       </button>
-      {collapsed ? null : (
-        <div id={groupsId} className="schedule-agenda-groups">
-          {groups.map((group) => (
-            <ScheduleAgendaDateGroup
-              key={group.dateKey}
-              group={group}
-              collapsed={collapsedDateKeys.has(group.dateKey)}
-              onToggle={() => onToggleDateKey(group.dateKey)}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function ScheduleAgendaDateGroup({
-  group,
-  collapsed,
-  onToggle,
-}: {
-  group: ScheduleAgendaGroup;
-  collapsed: boolean;
-  onToggle: () => void;
-}) {
-  const itemsId = `schedule-agenda-items-${group.dateKey}`;
-
-  return (
-    <div className="schedule-agenda-group">
-      <button
-        type="button"
-        className="schedule-agenda-date"
-        aria-expanded={!collapsed}
-        aria-controls={itemsId}
-        onClick={onToggle}
-      >
-        <span className="schedule-agenda-chevron" aria-hidden="true" />
-        <span>{group.dateLabel}</span>
-        <span className="schedule-agenda-count">
-          {group.items.length} item{group.items.length === 1 ? "" : "s"}
-        </span>
-      </button>
-      {collapsed ? null : (
-        <div id={itemsId} className="schedule-agenda-items">
-          {group.items.map((item) => (
-            <div key={item.id} className="schedule-agenda-row">
-              <time dateTime={item.startsAt}>{item.timeLabel}</time>
-              <span className="schedule-agenda-label" title={item.label}>
-                {item.label}
-              </span>
-              <span className="schedule-agenda-rule" title={item.rule}>
-                {item.rule}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      <div id={groupsId} className="schedule-agenda-groups" hidden={collapsed}>
+        {!collapsed ? <>
+          {presentation.items.length > 0 ? <div className="schedule-agenda-timezone">
+            {presentation.yearLabel} · {presentation.timeZone}
+          </div> : null}
+          <div className="schedule-agenda-items">
+            {presentation.items.map((item) => (
+              <div key={item.id} data-occurrence-id={item.id} className="schedule-agenda-row">
+                <span className="schedule-agenda-label">{item.label}</span>
+                <time dateTime={item.startsAt} aria-label={item.fullDateTime}>{item.shortDateTime}</time>
+                <span className="schedule-agenda-rule">{item.rule}</span>
+              </div>
+            ))}
+          </div>
+        </> : null}
+      </div>
     </div>
   );
 }
@@ -2493,10 +2394,8 @@ function GoalDetailPanel({
     <section className="context-section-card goal-detail-card">
       <div className="context-section-header">
         <div>
-          <span className="context-section-eyebrow">Thread Goal</span>
-          <strong>
-            {goal ? formatGoalStatus(goal.status) : "No active goal"}
-          </strong>
+          <h3 className="analysis-section-title">Goal</h3>
+          {goal ? <span className="context-inline-metric">{formatGoalStatus(goal.status)}</span> : null}
         </div>
         <div className="goal-detail-actions">
           {primaryAction ? (
@@ -2634,8 +2533,7 @@ function CurrentPlanCard({
     >
       <div className="current-plan-header">
         <div>
-          <span className="current-plan-eyebrow">Current Thread</span>
-          <strong>Plan</strong>
+          <h3 className="analysis-section-title">Plan</h3>
         </div>
         {plan.length > 0 ? (
           <span className="current-plan-count">
@@ -4547,6 +4445,23 @@ export function buildCwdTreeExpandedDirectoryLookup(
   expandedDirectories: readonly string[],
 ) {
   return new Set(expandedDirectories);
+}
+
+export function SkillLoadBadge({ skill }: {
+  skill: { kind: ThreadSkill["kind"]; loadCount?: number | null };
+}) {
+  const kind = formatSkillKind(skill.kind);
+  const count = skill.loadCount;
+  const available = typeof count === "number" && Number.isInteger(count) && count >= 0;
+  return (
+    <span className={`skill-kind-badge ${skill.kind}`}>
+      <span aria-hidden="true">{kind}{available ? ` · ${count}` : ""}</span>
+      <span className="sr-only">
+        {available ? `${kind} skill, loaded ${count} time${count === 1 ? "" : "s"}`
+          : `${kind} skill, load count unavailable`}
+      </span>
+    </span>
+  );
 }
 
 function formatSkillKind(kind: ThreadSkill["kind"]) {
