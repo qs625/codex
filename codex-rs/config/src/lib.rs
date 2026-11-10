@@ -125,6 +125,7 @@ pub use editing::PluginConfigEdit;
 pub use editing::RemoveMarketplaceConfigOutcome;
 pub use editing::ConfigEdit;
 pub use editing::ConfigEditsBuilder;
+pub use editing::RestrictedConfigTarget;
 pub use editing::apply_user_plugin_config_edits;
 pub use editing::clear_user_plugin;
 pub use editing::load_global_mcp_servers;

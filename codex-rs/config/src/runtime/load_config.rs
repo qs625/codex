@@ -31,7 +31,7 @@ mod compact_preview_tests {
         macro_rules! preview {
             ($inline:expr, $explicit:expr) => {
                 Config::resolve_compact_prompt_preview(
-                    LOCAL_FS.as_ref(), $inline, $explicit, &cwd, &home,
+                    LOCAL_FS.as_ref(), $inline, $explicit, Some(&cwd), &home,
                 )
             };
         }
@@ -45,6 +45,12 @@ mod compact_preview_tests {
         assert_eq!(
             preview!(None, None).await.unwrap(),
             (Some("workspace".into()), CompactPromptSource::WorkspaceFile(workspace_file.clone()))
+        );
+        assert_eq!(
+            Config::resolve_compact_prompt_preview(
+                LOCAL_FS.as_ref(), None, None, None, &home,
+            ).await.unwrap(),
+            (Some("user".into()), CompactPromptSource::UserFile(user_file.clone()))
         );
         assert_eq!(
             preview!(Some("inline".into()), Some(&user_file)).await.unwrap(),
@@ -932,7 +938,7 @@ impl Config {
             fs,
             compact_prompt,
             experimental_compact_prompt_path,
-            &resolved_cwd,
+            Some(&resolved_cwd),
             &codex_home,
         )
         .await?;
@@ -1345,7 +1351,7 @@ impl Config {
         fs: &dyn ExecutorFileSystem,
         inline: Option<String>,
         explicit_path: Option<&AbsolutePathBuf>,
-        cwd: &AbsolutePathBuf,
+        cwd: Option<&AbsolutePathBuf>,
         user_home: &AbsolutePathBuf,
     ) -> std::io::Result<(Option<String>, CompactPromptSource)> {
         // Preserve eager validation of an explicit file even when inline wins.
@@ -1361,20 +1367,22 @@ impl Config {
         if let Some(path) = explicit_path {
             return Ok((explicit, CompactPromptSource::ExplicitFile(path.clone())));
         }
-        let workspace_path = cwd
-            .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
-            .join("compact")
-            .join("COMPACT.md");
-        match Self::try_read_non_empty_file(
-            fs,
-            Some(&workspace_path),
-            "workspace compact prompt file",
-        )
-        .await
-        {
-            Ok(prompt) => return Ok((prompt, CompactPromptSource::WorkspaceFile(workspace_path))),
-            Err(err) if Self::is_default_compact_prompt_fallback(&err) => {}
-            Err(err) => return Err(err),
+        if let Some(cwd) = cwd {
+            let workspace_path = cwd
+                .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+                .join("compact")
+                .join("COMPACT.md");
+            match Self::try_read_non_empty_file(
+                fs,
+                Some(&workspace_path),
+                "workspace compact prompt file",
+            )
+            .await
+            {
+                Ok(prompt) => return Ok((prompt, CompactPromptSource::WorkspaceFile(workspace_path))),
+                Err(err) if Self::is_default_compact_prompt_fallback(&err) => {}
+                Err(err) => return Err(err),
+            }
         }
         let user_path = user_home.join("compact").join("COMPACT.md");
         match Self::try_read_non_empty_file(

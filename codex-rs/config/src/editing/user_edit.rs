@@ -1162,6 +1162,19 @@ fn apply_blocking_to_resolved_file(
         None => String::new(),
     };
 
+    if let Some(contents) = apply_edits_to_text(&serialized, legacy_profile, edits)? {
+        write_atomically(&write_paths.write_path, &contents).with_context(|| {
+            format!("failed to persist config at {}", write_paths.write_path.display())
+        })?;
+    }
+    Ok(())
+}
+
+fn apply_edits_to_text(
+    serialized: &str,
+    legacy_profile: Option<&str>,
+    edits: &[ConfigEdit],
+) -> anyhow::Result<Option<String>> {
     let doc = if serialized.is_empty() {
         DocumentMut::new()
     } else {
@@ -1182,17 +1195,9 @@ fn apply_blocking_to_resolved_file(
     }
 
     if !mutated {
-        return Ok(());
+        return Ok(None);
     }
-
-    write_atomically(&write_paths.write_path, &document.doc.to_string()).with_context(|| {
-        format!(
-            "failed to persist config at {}",
-            write_paths.write_path.display()
-        )
-    })?;
-
-    Ok(())
+    Ok(Some(document.doc.to_string()))
 }
 
 /// Persist edits asynchronously by offloading the blocking writer.
@@ -1501,6 +1506,24 @@ impl ConfigEditsBuilder {
         })
         .await
         .context("config persistence task panicked")?
+    }
+
+    /// Use the same document edits with an already verified and locked target.
+    /// No path-based persistence fallback is permitted in this mode.
+    pub async fn apply_restricted(
+        self,
+        target: super::RestrictedConfigTarget,
+    ) -> anyhow::Result<()> {
+        task::spawn_blocking(move || {
+            let contents = apply_edits_to_text(
+                target.contents(), self.profile.as_deref(), &self.edits,
+            )?;
+            target.revalidate()?;
+            if let Some(contents) = contents {
+                target.replace(&contents)?;
+            }
+            Ok(())
+        }).await.context("restricted config persistence task panicked")?
     }
 }
 

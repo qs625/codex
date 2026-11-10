@@ -1,6 +1,7 @@
 mod marketplace_edit;
 mod mcp_edit;
 mod plugin_edit;
+mod restricted_target;
 mod user_edit;
 
 pub use marketplace_edit::MarketplaceConfigUpdate;
@@ -14,6 +15,7 @@ pub use plugin_edit::apply_user_plugin_config_edits;
 pub use plugin_edit::clear_user_plugin;
 pub use plugin_edit::set_user_plugin_enabled;
 pub use user_edit::ConfigEdit;
+pub use restricted_target::RestrictedConfigTarget;
 pub use user_edit::ConfigEditsBuilder;
 pub use user_edit::apply;
 pub use user_edit::apply_blocking;
