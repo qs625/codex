@@ -17,6 +17,7 @@ import {
   BrowserIcon,
   ChevronDownIcon,
   DocumentIcon,
+  InitContextIcon,
   GridIcon,
   GearIcon,
   OpenIcon,
@@ -384,6 +385,7 @@ export function RightPanel({
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
+  const [contextTooltipVisible, setContextTooltipVisible] = useState(false);
   const initContextScrollByThreadRef = useRef<Map<string, number>>(new Map());
 
   const {
@@ -626,7 +628,7 @@ export function RightPanel({
               {
                 view: "context-inspector",
                 label: "Init Context",
-                icon: <DocumentIcon />,
+                icon: <InitContextIcon />,
                 badge: contextInspectorItem ? "1" : "",
               },
               {
@@ -683,6 +685,11 @@ export function RightPanel({
               }`}
               aria-label={item.label}
               aria-current={item.view === activeView ? "page" : undefined}
+              onMouseEnter={() => { if (item.view === "context-inspector") setContextTooltipVisible(true); }}
+              onMouseLeave={() => setContextTooltipVisible(false)}
+              onFocus={() => { if (item.view === "context-inspector") setContextTooltipVisible(true); }}
+              onBlur={() => setContextTooltipVisible(false)}
+              onKeyDown={(event) => { if (event.key === "Escape") setContextTooltipVisible(false); }}
               onDoubleClick={() => {
                 const kind = workspaceObjectKindForView(item.view);
                 if (kind) {
@@ -712,6 +719,9 @@ export function RightPanel({
               }}
             >
               <span className="panel-rail-icon">{item.icon}</span>
+              {item.view === "context-inspector" && contextTooltipVisible ? (
+                <span role="tooltip" className="init-context-tooltip">Init Context</span>
+              ) : null}
               {item.badge ? (
                 <span className="panel-rail-badge">{item.badge}</span>
               ) : null}
@@ -1141,6 +1151,7 @@ export function ContextInspector({
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
   const inspectorRef = useRef<HTMLDivElement | null>(null);
+  const previousSectionIndex = useRef(selectedSectionIndex);
   const [uiState, dispatchUi] = useReducer(
     reduceContextInspectorUiState,
     item.id,
@@ -1161,10 +1172,15 @@ export function ContextInspector({
     ? buildContextSectionPresentation(selectedSection.structured)
     : null;
   useEffect(() => {
-    if (selectedSectionIndex != null) {
+    const changed = previousSectionIndex.current !== selectedSectionIndex;
+    previousSectionIndex.current = selectedSectionIndex;
+    if (changed && selectedSectionIndex != null) {
+      const scroll = inspectorRef.current?.closest(".context-inspector-route-scroll")
+        ?? inspectorRef.current?.querySelector(".context-inspector-scroll");
+      if (scroll) scroll.scrollTop = 0;
       inspectorRef.current
         ?.querySelector<HTMLElement>(".context-inspector-semantic h3")
-        ?.focus();
+        ?.focus({ preventScroll: true });
     }
   }, [item.id, selectedSectionIndex]);
 
@@ -1177,15 +1193,6 @@ export function ContextInspector({
               Init Context
             </h2>
           </div>
-          {selectedSection ? (
-            <button
-              type="button"
-              className="context-inspector-back"
-              onClick={() => onSelectSection?.(null)}
-            >
-              Overview
-            </button>
-          ) : null}
         </header>
       ) : null}
 
@@ -1197,7 +1204,6 @@ export function ContextInspector({
         }
       >
         <section className="context-inspector-identity">
-          <span className="context-section-eyebrow">Captured context</span>
           <strong>{contextInspectorTitle(item)}</strong>
           {item.preview ? <p>{item.preview}</p> : null}
           {item.injectionReason ? (
@@ -1211,6 +1217,23 @@ export function ContextInspector({
             <span>{formatByteSize(contextCapturedBytes(item))} captured</span>
           </div>
         </section>
+        <label className="context-inspector-selector">
+          <span className="sr-only">Context section</span>
+          <select
+            aria-label="Context section"
+            value={selectedSection ? selectedSectionIndex! : ""}
+            onChange={(event) =>
+              onSelectSection?.(event.target.value === "" ? null : Number(event.target.value))
+            }
+          >
+            <option value="">Sections</option>
+            {item.sections.map((section, index) => (
+              <option key={`${section.id ?? section.label}:${index}`} value={index}>
+                {section.label.trim() || `Section ${index + 1}`}
+              </option>
+            ))}
+          </select>
+        </label>
 
         {selectedSection && selectedPresentation ? (
           <ContextInspectorSection
@@ -1281,17 +1304,7 @@ export function ContextInspectorPanel({
             <h2 id="context-inspector-title" tabIndex={-1}>
               Init Context
             </h2>
-            <span>Current effective context</span>
           </div>
-          {item && selectedSectionIndex !== null ? (
-            <button
-              type="button"
-              className="context-inspector-back"
-              onClick={() => onSelectSection?.(null)}
-            >
-              Overview
-            </button>
-          ) : null}
         </header>
         <div
           ref={scrollRef}
@@ -1360,12 +1373,6 @@ function ContextInspectorOverview({
       className="context-inspector-section-list"
       aria-label="Captured context sections"
     >
-      <div className="context-section-header">
-        <div>
-          <span className="context-section-eyebrow">Overview</span>
-          <strong>Sections</strong>
-        </div>
-      </div>
       {item.sections.map((section, index) => {
         const presentation = buildContextSectionPresentation(
           section.structured,
@@ -1380,7 +1387,6 @@ function ContextInspectorOverview({
             <span className={`context-section-kind ${presentation.kind}`} />
             <span className="context-inspector-section-copy">
               <strong>{section.label.trim() || `Section ${index + 1}`}</strong>
-              <span>{presentation.summaryLabel}</span>
             </span>
             <span className="context-inspector-section-size">
               {formatByteSize(
@@ -1415,6 +1421,7 @@ function ContextInspectorSection({
   >;
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
+  const sectionRef = useRef<HTMLElement | null>(null);
   const mode =
     presentation.availability === "structured"
       ? (uiState.modes[sectionKey] ?? "structured")
@@ -1424,20 +1431,23 @@ function ContextInspectorSection({
   );
   const collapseAll =
     expandedKeys.length > 0
-      ? () => dispatchUi({ type: "collapseSection", sectionKey })
+      ? () => {
+          const first = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>(
+            ".context-inspector-disclosure > button",
+          ) ?? [])].find((button) => expandedKeys.includes(button.dataset.disclosureKey ?? ""));
+          dispatchUi({ type: "collapseSection", sectionKey });
+          if (first instanceof HTMLButtonElement) first.focus();
+        }
       : undefined;
   return (
     <>
-      <section className="context-inspector-semantic">
+      <section ref={sectionRef} className="context-inspector-semantic">
         <div className="context-section-header">
           <div>
-            <span className="context-section-eyebrow">
-              {presentation.eyebrow}
-            </span>
-            <h3 tabIndex={-1}>{label.trim() || `Section ${index + 1}`}</h3>
+            <h3 className="sr-only" tabIndex={-1}>{label.trim() || `Section ${index + 1}`}</h3>
           </div>
           <div className="context-inspector-header-actions">
-            <ContextCopyButton label="Copy section" text={text} />
+            {mode === "structured" ? <ContextCopyButton label="Copy section" text={text} /> : null}
             {mode === "structured" && presentation.structured ? (
               <ContextCopyButton
                 label="Copy structured values"
@@ -1455,9 +1465,6 @@ function ContextInspectorSection({
             ) : null}
           </div>
         </div>
-        <span className="context-inspector-summary-label">
-          {presentation.summaryLabel}
-        </span>
         <div
           className="context-inspector-mode-switch"
           role="group"
@@ -1511,10 +1518,6 @@ function ContextInspectorSection({
 
       <section className="context-inspector-exact" hidden={mode !== "exact"}>
         <div className="context-section-header">
-          <div>
-            <span className="context-section-eyebrow">Audit view</span>
-            <strong>Exact model-visible text</strong>
-          </div>
           <div className="context-inspector-header-actions">
             <span className="context-inline-metric">
               {formatByteSize(new TextEncoder().encode(text).byteLength)}
@@ -1522,7 +1525,7 @@ function ContextInspectorSection({
             <ContextCopyButton label="Copy exact text" text={text} />
           </div>
         </div>
-        <pre>{text}</pre>
+        <pre tabIndex={0} aria-label="Exact model-visible text">{text}</pre>
       </section>
     </>
   );
@@ -1582,34 +1585,27 @@ function StructuredContextFacts({
           <SemanticGroup title="Approval">
             <ContextFactList
               facts={[
-                ["Policy", structured.approvalPolicy || "Unknown"],
-                [
-                  "Interactive approval",
-                  statusBadge(structured.execPermissionApprovals),
-                ],
+                ["Approval policy", structured.approvalPolicy ?? "Unknown"],
                 ["Reviewer", structured.approvalsReviewer ??
                   (structured.approvalPolicy === "never" ? "Not applicable" : "Unknown")],
               ]}
             />
           </SemanticGroup>
-          <SemanticGroup title="Sandbox">
+          <SemanticGroup title="Sandbox & network">
             <ContextFactList
               facts={[
-                ["Policy", structured.sandboxPolicy || "Unknown"],
+                ["Sandbox policy", structured.sandboxPolicy ?? "Unknown"],
                 ["Writable roots", structured.sandboxPolicy === "danger-full-access"
                   && structured.writableRoots.length === 0
                   ? "Full disk access" : structured.writableRoots],
+                ["Network access", statusBadge(structured.networkAccess)],
               ]}
             />
           </SemanticGroup>
-          <SemanticGroup title="Network">
-            <ContextFactList
-              facts={[["Access", statusBadge(structured.networkAccess)]]}
-            />
-          </SemanticGroup>
-          <SemanticGroup title="Requestable permissions">
+          <SemanticGroup title="Permission tools">
             <ContextFactList
               facts={[
+                ["Interactive approval", statusBadge(structured.execPermissionApprovals)],
                 [
                   "Permission requests",
                   statusBadge(structured.requestPermissionsTool),
@@ -1621,14 +1617,14 @@ function StructuredContextFacts({
       );
     case "apps":
       return (
-        <SemanticGroup title="App connectors">
+        <>
           <ContextFactList
             facts={[["Availability", statusBadge(structured.available)]]}
           />
           <p className="context-inspector-note">
             No connector inventory was captured in this typed snapshot.
           </p>
-        </SemanticGroup>
+        </>
       );
     case "skills":
       return (
@@ -1681,6 +1677,7 @@ function StructuredContextFacts({
             detail: (
               <ContextFactList
                 facts={[
+                  ["Description", workflow.description],
                   ["ID", workflow.id],
                   ["Source", workflow.source],
                   ["When to use", workflow.whenToUse],
@@ -1728,12 +1725,10 @@ function StructuredContextFacts({
             key: `${itemIndex}`,
             title: plugin.displayName,
             summary: plugin.description ?? "No description captured",
-            meta: "Availability not recorded",
             detail: (
               <ContextFactList
                 facts={[
                   ["Description", plugin.description ?? "Not recorded"],
-                  ["Status", "Unknown"],
                 ]}
               />
             ),
@@ -1742,11 +1737,12 @@ function StructuredContextFacts({
           rendererKind="plugins"
           expandedKeys={expandedKeys}
           onToggle={onToggle}
+          footer={<span>Availability not recorded · Status Unknown</span>}
         />
       );
     case "agentRole":
       return (
-        <SemanticGroup title="Role identity">
+        <>
           <ContextFactList
             facts={[
               ["Role", structured.name],
@@ -1756,19 +1752,19 @@ function StructuredContextFacts({
           <p className="context-inspector-note">
             The exact role document remains available in Exact.
           </p>
-        </SemanticGroup>
+        </>
       );
     case "environment":
       return (
         <div className="context-inspector-status-groups">
-          <SemanticGroup title="Session">
+          <div>
             <ContextFactList
               facts={[
                 ["Current date", structured.currentDate ?? "Unknown"],
                 ["Timezone", structured.timezone ?? "Unknown"],
               ]}
             />
-          </SemanticGroup>
+          </div>
           {structured.environments.map((environment, environmentIndex) => (
             <SemanticGroup
               key={`${environment.id}:${environmentIndex}`}
@@ -1796,10 +1792,9 @@ function StructuredContextFacts({
       );
     case "multiAgentContext":
       return (
-        <SemanticGroup title="Agent topology">
-          <div className="context-inspector-path">
-            {structured.currentThreadPath || "Unknown path"}
-          </div>
+        <>
+          <ContextFactList facts={[["Current thread", structured.currentThreadPath || "Unknown path"]]} />
+          <h4>Direct subagents</h4>
           {structured.directSubagentPaths.length > 0 ? (
             <ul className="context-inspector-compact-list">
               {structured.directSubagentPaths.map((path) => (
@@ -1809,7 +1804,7 @@ function StructuredContextFacts({
           ) : (
             <TypedEmpty copy="No direct subagents captured" />
           )}
-        </SemanticGroup>
+        </>
       );
     case "runtimeActivity":
       return (
@@ -1818,7 +1813,7 @@ function StructuredContextFacts({
             Captured snapshot — not live
           </p>
           <SemanticGroup
-            title={`Commands (${structured.runningCommands.length})`}
+            title="Commands"
           >
             {structured.runningCommands.length > 0 ? (
               <CollectionRenderer
@@ -1831,6 +1826,8 @@ function StructuredContextFacts({
                   detail: (
                     <ContextFactList
                       facts={[
+                        ["Label", command.label],
+                        ["Call ID", command.callId],
                         ["TTY", yesNo(command.tty)],
                         ["Notify", command.notifyOn],
                         ["Latest output", command.latestOutputTail ?? "None"],
@@ -1848,25 +1845,11 @@ function StructuredContextFacts({
               <TypedEmpty copy="No captured commands" />
             )}
           </SemanticGroup>
-          <SemanticGroup
-            title={`Pending events (${structured.pendingPollEventItemCount})`}
-          >
-            <ContextFactList
-              facts={[
-                ["Sources", structured.pendingPollEventSourceCount],
-                ["Items", structured.pendingPollEventItemCount],
-              ]}
-            />
-          </SemanticGroup>
-          <SemanticGroup
-            title={`Subscriptions (${structured.activeSubscriptionCount})`}
-          >
-            {structured.activeSubscriptionCount === 0 ? (
-              <TypedEmpty copy="No active subscriptions captured" />
-            ) : (
-              <span>{structured.activeSubscriptionCount} captured</span>
-            )}
-          </SemanticGroup>
+          <ContextFactList facts={[
+            ["Pending event sources", structured.pendingPollEventSourceCount],
+            ["Pending event items", structured.pendingPollEventItemCount],
+            ["Active subscriptions", structured.activeSubscriptionCount],
+          ]} />
         </div>
       );
     case "tools":
@@ -1876,11 +1859,8 @@ function StructuredContextFacts({
             <TypedEmpty copy="No tools captured" />
           ) : (
             toolGroups(structured.tools).map(([namespace, tools]) => (
-              <SemanticGroup
-                key={namespace}
-                title={`${namespace} (${tools.length})`}
-              >
                 <CollectionRenderer
+                  key={namespace}
                   emptyCopy="No tools captured"
                   items={tools.map(({ tool, index }) => ({
                     key: tool.name ?? `${index}`,
@@ -1903,7 +1883,6 @@ function StructuredContextFacts({
                   expandedKeys={expandedKeys}
                   onToggle={onToggle}
                 />
-              </SemanticGroup>
             ))
           )}
         </div>
@@ -1938,11 +1917,9 @@ function CollectionRenderer({
   onToggle: (key: string) => void;
   footer?: ReactNode;
 }) {
-  if (items.length === 0) {
-    return <TypedEmpty copy={emptyCopy} />;
-  }
   return (
     <div className="context-inspector-collection">
+      {items.length === 0 ? <TypedEmpty copy={emptyCopy} /> : null}
       {items.map((item, index) => {
         const disclosureKey = `${sectionKey}:${rendererKind}:${index}:${item.key}:item`;
         const expanded = expandedKeys.has(disclosureKey);
@@ -1954,6 +1931,7 @@ function CollectionRenderer({
           >
             <button
               type="button"
+              data-disclosure-key={disclosureKey}
               aria-expanded={expanded}
               aria-controls={panelId}
               onClick={() => onToggle(disclosureKey)}
@@ -1961,8 +1939,8 @@ function CollectionRenderer({
               <span aria-hidden="true">{expanded ? "⌄" : "›"}</span>
               <span className="context-inspector-disclosure-copy">
                 <strong>{item.title}</strong>
-                <span>{item.summary}</span>
-                {item.meta ? <small>{item.meta}</small> : null}
+                {!expanded ? <span>{item.summary}</span> : null}
+                {!expanded && item.meta ? <small>{item.meta}</small> : null}
               </span>
             </button>
             <div id={panelId} hidden={!expanded}>
@@ -1996,12 +1974,7 @@ function ToolDetails({
 }) {
   return (
     <div className="context-inspector-tool-details">
-      <ContextFactList
-        facts={[
-          ["Description", tool.description ?? "Unavailable"],
-          ["Schema status", toolSchemaStatus(tool.inputSchema)],
-        ]}
-      />
+      <p className="context-inspector-description">{tool.description ?? "Unavailable"}</p>
       <NestedDisclosure
         title="Input schema"
         summary={toolSchemaStatus(tool.inputSchema)}
@@ -2117,7 +2090,7 @@ function ContextFactList({ facts }: { facts: Array<[string, ReactNode]> }) {
     <dl className="context-inspector-facts">
       {facts.map(([label, value], index) => (
         <React.Fragment key={`${label}:${index}`}>
-          <dt>{label}</dt>
+          <dt className={label === "Description" ? "sr-only" : undefined}>{label}</dt>
           <dd>
             {Array.isArray(value)
               ? value.length > 0

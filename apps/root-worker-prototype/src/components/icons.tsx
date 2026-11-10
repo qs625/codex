@@ -1,5 +1,14 @@
 import React from "react";
 
+export function InitContextIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 4H4v16h4M16 4h4v16h-4M9 9h6M9 15h6" />
+    </svg>
+  );
+}
+
 export function RobotIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">

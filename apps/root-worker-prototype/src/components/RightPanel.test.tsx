@@ -6,6 +6,7 @@ import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type {
+  InitContextStructured,
   FilePanelView,
   FilePreview,
   FileTreeEntry,
@@ -194,8 +195,8 @@ test("context inspector renders structured facts and exact model-visible text", 
   );
 
   assert.match(overview, /Init Context/);
-  assert.match(overview, /Skill context UI summary/);
-  assert.match(overview, /Permission context UI summary/);
+  assert.match(overview, /aria-label="Context section"/);
+  assert.doesNotMatch(overview, /context UI summary/);
   assert.match(detail, /imagegen/);
   assert.match(detail, /Create images/);
   assert.match(detail, /\/skills\/imagegen/);
@@ -239,13 +240,13 @@ test("permission summaries distinguish policy absence from unknown without chang
       modes={{ "same-snapshot:0:permission-section:permissions": "exact" }} />);
     assert.ok(structured.includes(`<dt>Reviewer</dt><dd>${reviewer}</dd>`));
     assert.ok(structured.includes(roots.startsWith("/") ? `<span>${roots}</span>` : `<dt>Writable roots</dt><dd>${roots}</dd>`));
-    assert.ok(structured.includes(`<dt>Access</dt><dd><span class="context-status-badge ${networkAccess ? "enabled" : "disabled"}">${networkAccess ? "Enabled" : "Disabled"}`));
+    assert.ok(structured.includes(`<dt>Network access</dt><dd><span class="context-status-badge ${networkAccess ? "enabled" : "disabled"}">${networkAccess ? "Enabled" : "Disabled"}`));
     assert.match(structured, /<dt>Interactive approval<\/dt><dd><span class="context-status-badge disabled">Disabled/);
     assert.match(structured, /<dt>Permission requests<\/dt><dd><span class="context-status-badge disabled">Disabled/);
-    assert.ok(structured.includes(`<dt>Policy</dt><dd>${approvalPolicy}</dd>`));
-    assert.ok(structured.includes(`<dt>Policy</dt><dd>${sandboxPolicy}</dd>`));
-    assert.ok(structured.includes(`<pre>${text}</pre>`));
-    assert.ok(exact.includes(`<pre>${text}</pre>`));
+    assert.ok(structured.includes(`<dt>Approval policy</dt><dd>${approvalPolicy}</dd>`));
+    assert.ok(structured.includes(`<dt>Sandbox policy</dt><dd>${sandboxPolicy}</dd>`));
+    assert.ok(structured.includes(`aria-label="Exact model-visible text">${text}</pre>`));
+    assert.ok(exact.includes(`aria-label="Exact model-visible text">${text}</pre>`));
     assert.doesNotMatch(exact, /<dt>Reviewer/);
     assert.equal(JSON.stringify(item), before);
   }
@@ -276,7 +277,7 @@ test("init context panel is a persistent route without a close control", () => {
   assert.match(markup, /id="context-inspector-title"/);
   assert.match(markup, /Init Context/);
   assert.doesNotMatch(markup, /Init Context snapshot|timeline|After compact/);
-  assert.match(markup, /Current effective context/);
+  assert.doesNotMatch(markup, /Current effective context/);
   assert.doesNotMatch(markup, /Close Context Inspector/);
   assert.match(markup, /Current Context/);
   assert.match(markup, /Tools/);
@@ -684,6 +685,67 @@ test("context inspector renders an explicit empty typed-item fallback", () => {
 
   assert.match(markup, /No context sections captured/);
   assert.match(markup, /typed item contains no section text/);
+});
+
+test("init context navigation preserves captured order and duplicate section kinds", () => {
+  const sections = [
+    { id: "custom-a", label: "First custom instructions", text: "\uFEFF  A\r\nB\rC\n " },
+    { id: "apps-b", label: "Second apps", text: "", structured: { type: "apps" as const, available: false } },
+    { id: "apps-c", label: "Third apps", text: "", structured: { type: "apps" as const, available: true } },
+    { id: "future", label: "Future shape", text: "unchanged", structured: { type: "future" } as unknown as InitContextStructured },
+  ];
+  const item = { type: "injectedContext" as const, id: "dynamic", title: "Captured identity", preview: "Original preview", sections };
+  const before = JSON.stringify(item);
+  const markup = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={null} />);
+  assert.match(markup, /<option value="" selected="">Sections<\/option>/);
+  assert.ok(markup.indexOf("First custom instructions") < markup.indexOf("Second apps"));
+  assert.ok(markup.indexOf("Second apps") < markup.indexOf("Third apps"));
+  assert.ok(markup.indexOf("Third apps") < markup.indexOf("Future shape"));
+  assert.doesNotMatch(markup, /Current effective context|>Captured context<|context UI summary/);
+  const exact = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={0} />);
+  assert.match(exact, /aria-label="Exact model-visible text"/);
+  assert.doesNotMatch(exact, />Copy section</);
+  assert.match(exact, />Copy exact text</);
+  assert.equal(JSON.stringify(item), before);
+});
+
+test("empty captured collections retain omission and availability facts", () => {
+  for (const structured of [
+    { type: "workflows", workflows: [], omittedCount: 2 },
+    { type: "agents", agents: [], omittedCount: 2 },
+    { type: "plugins", plugins: [] },
+    { type: "skills", skills: [], totalCount: 8, omittedCount: 2, rootAliases: [], truncatedDescriptionCount: 1, truncatedDescriptionChars: 12 },
+  ] satisfies InitContextStructured[]) {
+    const markup = renderToStaticMarkup(<ContextInspector item={{
+      type: "injectedContext", id: "empty-summary", title: "Captured", preview: "",
+      sections: [{ label: structured.type, text: "", structured }],
+    }} selectedSectionIndex={0} />);
+    if (structured.type === "plugins") assert.match(markup, /Availability not recorded · Status Unknown/);
+    else if (structured.type === "skills") {
+      assert.match(markup, /<dt>Total<\/dt><dd>8/);
+      assert.match(markup, /<dt>Omitted<\/dt><dd>2/);
+      assert.match(markup, /1 \(12 chars\)/);
+    } else assert.match(markup, /2 omitted/);
+  }
+});
+
+test("permissions retain explicit empty strings and false without inventing unknown values", () => {
+  const structured = {
+    type: "permissions" as const, approvalPolicy: "", approvalsReviewer: "",
+    sandboxPolicy: "", writableRoots: [], networkAccess: false,
+    execPermissionApprovals: false, requestPermissionsTool: false,
+  };
+  const item = { type: "injectedContext" as const, id: "empty-policy", title: "", preview: "",
+    sections: [{ label: "Permissions", text: "  original\r\n", structured }],
+  };
+  const before = JSON.stringify(item);
+  const markup = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={0} />);
+  for (const label of ["Approval policy", "Sandbox policy", "Reviewer"]) {
+    assert.ok(markup.includes(`<dt>${label}</dt><dd></dd>`));
+  }
+  assert.equal((markup.match(/context-status-badge disabled/g) ?? []).length, 3);
+  assert.match(markup, /<dt>Writable roots<\/dt><dd>None<\/dd>/);
+  assert.equal(JSON.stringify(item), before);
 });
 
 test("context inspector keeps large skill collections collapsed with accessible disclosures", () => {
