@@ -416,12 +416,23 @@ pub struct ThreadContextUsageToolBreakdown {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "protocol/")]
 pub struct ThreadContextUsage {
+    /// Present only when Tools Metadata measures the logical definitions prepared
+    /// for a model request. Absence means unobserved (or a legacy snapshot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools_metadata_source: Option<ToolsMetadataSource>,
     pub total_bytes: i64,
     pub budget_used_percent: Option<i64>,
     pub categories: ThreadContextUsageCategoryBreakdown,
     pub loaded_skills: ThreadContextUsageLoadedSkills,
     #[serde(default)]
     pub tool_breakdown: ThreadContextUsageToolBreakdown,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export_to = "protocol/")]
+pub enum ToolsMetadataSource {
+    RegisteredTools,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]

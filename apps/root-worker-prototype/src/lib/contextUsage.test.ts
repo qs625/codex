@@ -45,6 +45,29 @@ function makeThread(
   };
 }
 
+test("registered metadata distinguishes an unobserved legacy value from known empty", () => {
+  const thread = makeThread([]);
+  thread.contextUsage = {
+    totalBytes: 100, budgetUsedPercent: null,
+    categories: { compact: 0, skillsMetadata: 0, concreteSkills: 0,
+      toolsMetadata: 60, toolCalls: 0, userMessages: 40, llmMessages: 0, reasoning: 0 },
+    loadedSkills: { loadedCount: 0, totalCount: 0, skills: [] },
+  };
+  const unknown = buildComposerContextUsage(thread);
+  assert.equal(unknown.toolsMetadataKnown, false);
+  assert.equal(unknown.categories.some((category) => category.id === "toolsMetadata"), false);
+  assert.equal(unknown.categories.reduce((sum, category) => sum + category.fraction, 0), 1);
+  thread.contextUsage.toolsMetadataSource = "registeredTools";
+  const known = buildComposerContextUsage(thread);
+  assert.equal(known.toolsMetadataKnown, true);
+  assert.equal(known.categories.find((category) => category.id === "toolsMetadata")?.fraction, 0.6);
+  thread.contextUsage.categories.toolsMetadata = 0;
+  thread.contextUsage.totalBytes = 40;
+  const empty = buildComposerContextUsage(thread);
+  assert.equal(empty.toolsMetadataKnown, true);
+  assert.equal(empty.categories.some((category) => category.id === "toolsMetadata"), false);
+});
+
 test("builds empty analysis when no thread is selected", () => {
   const analysis = buildContextUsageAnalysis(null, 9);
 
@@ -71,6 +94,7 @@ test("composer context geometry uses unrounded history mix within last/window fi
   const breakdown = { totalTokens: 220800, inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
   thread.tokenUsage = { total: { ...breakdown, totalTokens: 999999 }, last: breakdown, modelContextWindow: 500000 };
   thread.contextUsage = {
+    toolsMetadataSource: "registeredTools",
     totalBytes: 3,
     budgetUsedPercent: 99,
     categories: {
@@ -319,9 +343,9 @@ test("counts event command subscriptions and events in tool usage", () => {
     (analysis.turnTrend.rows.find((row) => row.id === "toolCalls")?.cells[0]
       ?.units ?? 0) > 0,
   );
-  assert.ok(
+  assert.equal(
     (analysis.turnTrend.rows.find((row) => row.id === "toolsMetadata")?.cells[0]
-      ?.units ?? 0) > 0,
+      ?.units ?? 0), 0,
   );
 });
 
@@ -356,6 +380,7 @@ test("uses last token usage for budget percent and context usage ratios for toke
   );
 
   thread.contextUsage = {
+    toolsMetadataSource: "registeredTools",
     totalBytes: 128430,
     budgetUsedPercent: 64,
     categories: {
@@ -658,6 +683,7 @@ test("keeps tool I/O fallback when backend context usage has no breakdown data",
 test("does not synthesize tool buckets when top-level tool usage is zero", () => {
   const thread = makeThread([]);
   thread.contextUsage = {
+    toolsMetadataSource: "registeredTools",
     totalBytes: 100,
     budgetUsedPercent: null,
     categories: {

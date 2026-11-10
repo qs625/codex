@@ -492,6 +492,7 @@ type ThreadContextUsageToolBreakdown = {
 };
 
 export type ThreadContextUsage = {
+  toolsMetadataSource?: "registeredTools";
   totalBytes: number;
   budgetUsedPercent: number | null;
   categories: ThreadContextUsageCategoryBreakdown;

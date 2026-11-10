@@ -36,6 +36,9 @@ pub struct ContextManager {
     /// Bumped whenever history is rewritten, such as compaction or rollback.
     history_version: u64,
     token_info: Option<TokenUsageInfo>,
+    /// Latest logical tool definitions prepared at the sampling boundary.
+    /// Persisted only through the existing typed context-usage snapshot.
+    registered_tool_metadata_bytes: Option<i64>,
     /// Raw history length covered by `last_token_usage`.
     last_token_usage_history_len: Option<usize>,
     /// Reference context snapshot used for diffing and producing model-visible
@@ -68,12 +71,21 @@ impl ContextManager {
                 &None, &None, /*model_context_window*/ None,
             ),
             last_token_usage_history_len: None,
+            registered_tool_metadata_bytes: None,
             reference_context_item: None,
         }
     }
 
     pub fn token_info(&self) -> Option<TokenUsageInfo> {
         self.token_info.clone()
+    }
+
+    pub fn registered_tool_metadata_bytes(&self) -> Option<i64> {
+        self.registered_tool_metadata_bytes
+    }
+
+    pub fn set_registered_tool_metadata_bytes(&mut self, bytes: Option<i64>) {
+        self.registered_tool_metadata_bytes = bytes.map(|bytes| bytes.max(0));
     }
 
     pub fn set_token_info(&mut self, info: Option<TokenUsageInfo>) {
@@ -285,6 +297,7 @@ impl ContextManager {
 
     pub fn replace(&mut self, items: Vec<ResponseItem>) {
         self.items = items;
+        self.registered_tool_metadata_bytes = None;
         self.last_token_usage_history_len = None;
         self.history_version = self.history_version.saturating_add(1);
     }

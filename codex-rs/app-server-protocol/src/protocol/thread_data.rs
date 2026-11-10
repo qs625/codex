@@ -303,6 +303,9 @@ impl From<CoreThreadContextUsageToolBreakdown> for ThreadContextUsageToolBreakdo
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadContextUsage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional, type = "\"registeredTools\""))]
+    pub tools_metadata_source: Option<String>,
     #[cfg_attr(feature = "schema-export", ts(type = "number"))]
     pub total_bytes: i64,
     #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
@@ -316,6 +319,7 @@ pub struct ThreadContextUsage {
 impl From<CoreThreadContextUsage> for ThreadContextUsage {
     fn from(value: CoreThreadContextUsage) -> Self {
         Self {
+            tools_metadata_source: value.tools_metadata_source.map(|_| "registeredTools".to_string()),
             total_bytes: value.total_bytes,
             budget_used_percent: value.budget_used_percent,
             categories: value.categories.into(),

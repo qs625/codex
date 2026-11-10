@@ -202,7 +202,7 @@ fn build_thread_context_usage_inner(
         compact: 0,
         skills_metadata: 0,
         concrete_skills: 0,
-        tools_metadata: 0,
+        tools_metadata: history.registered_tool_metadata_bytes().unwrap_or(0),
         tool_calls: 0,
         user_messages: 0,
         llm_messages: 0,
@@ -239,12 +239,12 @@ fn build_thread_context_usage_inner(
                                     );
                                 }
                             }
-                            categories.tools_metadata = categories
-                                .tools_metadata
+                            categories.user_messages = categories
+                                .user_messages
                                 .saturating_add(non_skill_contextual_user_bytes(content));
                         } else if is_contextual_user_message_content(content) {
-                            categories.tools_metadata =
-                                categories.tools_metadata.saturating_add(item_bytes);
+                            categories.user_messages =
+                                categories.user_messages.saturating_add(item_bytes);
                         } else if content.iter().any(|item| match item {
                             ContentItem::InputText { text } | ContentItem::OutputText { text } => {
                                 is_summary_message(text)
@@ -270,8 +270,8 @@ fn build_thread_context_usage_inner(
                         categories.skills_metadata = categories
                             .skills_metadata
                             .saturating_add(developer_usage.skills_metadata);
-                        categories.tools_metadata = categories
-                            .tools_metadata
+                        categories.llm_messages = categories
+                            .llm_messages
                             .saturating_add(developer_usage.tools_metadata);
                         categories.llm_messages = categories
                             .llm_messages
@@ -426,9 +426,11 @@ fn build_thread_context_usage_inner(
             | ResponseItem::EventCommandEvent { .. }
             | ResponseItem::EventDrivenTool { .. }
             | ResponseItem::ThreadGoalUpdate { .. } => {
-                categories.tools_metadata = categories
-                    .tools_metadata
-                    .saturating_add(estimate_response_item_model_visible_bytes(item));
+                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                categories.tool_calls = categories
+                    .tool_calls
+                    .saturating_add(item_bytes);
+                tool_breakdown.add_output(ToolBreakdownBucketId::OtherTools, item_bytes);
             }
             ResponseItem::InterAgentCommunication { .. } => {
                 let item_bytes = estimate_response_item_model_visible_bytes(item);
@@ -468,6 +470,9 @@ fn build_thread_context_usage_inner(
         })
     });
     ThreadContextUsage {
+        tools_metadata_source: history.registered_tool_metadata_bytes().map(|_| {
+            protocol::protocol::ToolsMetadataSource::RegisteredTools
+        }),
         total_bytes,
         budget_used_percent,
         categories,
@@ -1135,6 +1140,39 @@ mod tests {
         let mut history = ContextManager::new();
         history.record_items(items.iter(), TruncationPolicy::Tokens(10_000));
         build_thread_context_usage_from_history(&history, &[], |_| false)
+    }
+
+    #[test]
+    fn registered_definitions_replace_while_instructions_remain_in_history() {
+        let message = |role: &str, text: &str| ResponseItem::Message {
+            id: None, role: role.into(),
+            content: vec![ContentItem::InputText { text: text.into() }], phase: None,
+        };
+        let project = message("user", "# Instructions for /p\n\n<INSTRUCTIONS>\nproject\n</INSTRUCTIONS>");
+        let event = message("user", "<async_event>done</async_event>");
+        let role = message("developer", "# Agent Role: owner\ninstructions");
+        let mut history = ContextManager::new();
+        history.record_items([project, event, role].iter(), TruncationPolicy::Bytes(usize::MAX));
+        let initial = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(initial.tools_metadata_source, None);
+        assert_eq!(initial.categories.tools_metadata, 0);
+        assert!(initial.categories.user_messages > 0);
+        assert!(initial.categories.llm_messages > 0);
+        for bytes in [100, 27, 0] {
+            history.set_registered_tool_metadata_bytes(Some(bytes));
+            let usage = build_thread_context_usage_from_history(&history, &[], |_| false);
+            assert_eq!(usage.tools_metadata_source, Some(protocol::protocol::ToolsMetadataSource::RegisteredTools));
+            assert_eq!(usage.categories.tools_metadata, bytes);
+            assert_eq!(usage.total_bytes, initial.total_bytes + bytes);
+            assert_eq!(usage.categories.user_messages, initial.categories.user_messages);
+            let restored: ThreadContextUsage = serde_json::from_value(serde_json::to_value(&usage).unwrap()).unwrap();
+            assert_eq!(restored, usage);
+        }
+        let items = history.raw_items().to_vec();
+        history.replace(items);
+        let after_compact = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(after_compact.tools_metadata_source, None);
+        assert_eq!(after_compact.total_bytes, initial.total_bytes);
     }
 
     fn explicit_skill_item(name: &str, path: &str, body: &str) -> ResponseItem {

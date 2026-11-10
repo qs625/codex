@@ -859,6 +859,7 @@ async fn thread_resume_ignores_persisted_zero_context_usage_snapshot() -> Result
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    tools_metadata_source: None,
                     total_bytes: 0,
                     budget_used_percent: Some(0),
                     categories: ThreadContextUsageCategoryBreakdown {
@@ -948,6 +949,7 @@ async fn thread_resume_emits_restored_context_usage_before_next_turn() -> Result
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
                     budget_used_percent: Some(61),
                     categories: ThreadContextUsageCategoryBreakdown {

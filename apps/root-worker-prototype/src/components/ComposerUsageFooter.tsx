@@ -196,6 +196,7 @@ export function ComposerUsageFooter({
                     </li>
                   ))}
                 </ul> : null}
+                {!context.toolsMetadataKnown ? <small>Tool metadata is unobserved and excluded from the registered definitions category. Percentages are estimates.</small> : null}
               </>
             )}
           </div>

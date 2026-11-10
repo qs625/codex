@@ -49,6 +49,12 @@
             }
           }
         },
+        "toolsMetadataSource": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "totalBytes": {
           "format": "int64",
           "type": "integer"

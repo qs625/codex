@@ -117,7 +117,7 @@ const CATEGORY_ORDER: Array<{
     id: "toolsMetadata",
     label: "Tools Metadata",
     shortLabel: "Tool Meta",
-    description: "Tool names, schemas, and affordance overhead",
+    description: "Logical registered definitions prepared for the latest request; estimated bytes, not transmitted bytes or exact tokens. Unobserved until prepared.",
   },
   {
     id: "toolCalls",
@@ -386,7 +386,8 @@ function projectedCategoryUnits(contextUsage: ThreadContextUsage) {
   rawCategoryUnits.compact = contextUsage.categories.compact;
   rawCategoryUnits.skillsMetadata = contextUsage.categories.skillsMetadata;
   rawCategoryUnits.concreteSkills = contextUsage.categories.concreteSkills;
-  rawCategoryUnits.toolsMetadata = contextUsage.categories.toolsMetadata;
+  const registered = contextUsage.toolsMetadataSource === "registeredTools";
+  rawCategoryUnits.toolsMetadata = registered ? contextUsage.categories.toolsMetadata : 0;
   const toolBucketUnits = buildToolCategoryUnits(contextUsage);
   if (toolBucketUnits) {
     for (const [categoryId, units] of Object.entries(toolBucketUnits) as Array<
@@ -398,7 +399,10 @@ function projectedCategoryUnits(contextUsage: ThreadContextUsage) {
     rawCategoryUnits.toolCalls = contextUsage.categories.toolCalls;
   }
   rawCategoryUnits.userMessages = contextUsage.categories.userMessages;
-  rawCategoryUnits.llmMessages = contextUsage.categories.llmMessages;
+  // Old snapshots mixed instructions into Tools. Preserve that occupancy without
+  // presenting it as an observed registered definition set.
+  rawCategoryUnits.llmMessages = contextUsage.categories.llmMessages +
+    (registered ? 0 : contextUsage.categories.toolsMetadata);
   rawCategoryUnits.reasoning = contextUsage.categories.reasoning;
   return { rawCategoryUnits, hasToolBuckets: toolBucketUnits != null };
 }
@@ -428,6 +432,7 @@ export function buildComposerContextUsage(
       color: CATEGORY_COLORS[category.id],
     })) : [];
   return {
+    toolsMetadataKnown: contextUsage?.toolsMetadataSource === "registeredTools",
     percent,
     fillPercent: percent == null ? 0 : Math.min(100, percent),
     usedTokens: known && typeof last === "number" ? last : null,
@@ -878,7 +883,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "commandExecution") {
-    units.toolsMetadata += 28;
+    units.toolCalls += 28;
     units.toolCalls +=
       estimateTextUnits(item.command) + estimateTextUnits(item.cwd);
     units.toolCalls += estimateTextUnits(item.aggregatedOutput);
@@ -886,7 +891,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "dynamicToolCall") {
-    units.toolsMetadata += 30 + estimateTextUnits(item.namespace);
+    units.toolCalls += 30 + estimateTextUnits(item.namespace);
     units.toolCalls +=
       estimateObjectUnits(item.arguments) +
       estimateObjectUnits(item.contentItems) +
@@ -895,7 +900,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "builtinToolCall") {
-    units.toolsMetadata += 24;
+    units.toolCalls += 24;
     units.toolCalls +=
       estimateObjectUnits(item.arguments) +
       estimateObjectUnits(item.output) +
@@ -904,7 +909,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "eventCommandCall") {
-    units.toolsMetadata += 30;
+    units.toolCalls += 30;
     units.toolCalls +=
       estimateTextUnits(item.command) +
       estimateTextUnits(item.cwd) +
@@ -915,7 +920,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "eventCommandEvent") {
-    units.toolsMetadata += 18;
+    units.toolCalls += 18;
     units.toolCalls +=
       estimateTextUnits(item.command) +
       estimateTextUnits(item.cwd) +
@@ -928,7 +933,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "mcpToolCall") {
-    units.toolsMetadata += 32 + estimateTextUnits(item.server);
+    units.toolCalls += 32 + estimateTextUnits(item.server);
     units.toolCalls +=
       estimateObjectUnits(item.arguments) +
       estimateObjectUnits(item.result) +
@@ -937,7 +942,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "collabAgentToolCall") {
-    units.toolsMetadata += 30;
+    units.toolCalls += 30;
     units.toolCalls +=
       estimateTextUnits(item.tool) +
       estimateTextUnits(item.prompt) +
@@ -962,7 +967,7 @@ function accumulateItemUnits(
   }
 
   if (item.type === "webSearch") {
-    units.toolsMetadata += 18;
+    units.toolCalls += 18;
     units.toolCalls +=
       estimateTextUnits(item.query) + estimateTextUnits(item.action) + 24;
     return;
