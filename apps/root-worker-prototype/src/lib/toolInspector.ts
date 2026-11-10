@@ -14,7 +14,7 @@ export type InspectableToolItem = Extract<
 >;
 
 export type ToolInspectorResult =
-  | { kind: "pending"; partial: boolean }
+  | { kind: "pending"; partial: boolean; value?: unknown }
   | { kind: "empty"; emptyType: "null" | "array" | "object" | "text" }
   | { kind: "value"; value: unknown }
   | { kind: "error"; code: string | null; message: string; details: unknown }
@@ -26,6 +26,8 @@ type ToolInspectorViewModel = {
   status: string;
   durationMs: number | null;
   parameters: unknown;
+  recordedResult: unknown;
+  source: Record<string, unknown>;
   result: ToolInspectorResult;
   command: {
     output: string;
@@ -105,6 +107,11 @@ function isInspectableToolItem(
 export function buildToolInspectorViewModel(
   item: InspectableToolItem,
 ): ToolInspectorViewModel {
+  const source = {
+    type: item.type, id: item.id,
+    ...(item.startedAtMs !== undefined ? { startedAtMs: item.startedAtMs } : {}),
+    ...(item.completedAtMs !== undefined ? { completedAtMs: item.completedAtMs } : {}),
+  };
   if (item.type === "commandExecution") {
     const running = isRunningStatus(item.status);
     return {
@@ -118,6 +125,8 @@ export function buildToolInspectorViewModel(
         initialWaitMs: item.initialWaitMs ?? null,
         notifyOn: item.notifyOn ?? null,
       }),
+      recordedResult: item.aggregatedOutput ?? "",
+      source,
       result: running
         ? { kind: "pending", partial: Boolean(item.aggregatedOutput) }
         : emptyOrValue(item.aggregatedOutput ?? ""),
@@ -158,6 +167,12 @@ export function buildToolInspectorViewModel(
         ? (item.durationMs ?? null)
         : null,
     parameters: redactSensitiveValues(parameters),
+    recordedResult: redactSensitiveValues(rawResult),
+    source: redactSensitiveValues({
+      ...source,
+      ...(item.type === "mcpToolCall" ? { server: item.server } : {}),
+      ...(item.type === "dynamicToolCall" ? { namespace: item.namespace } : {}),
+    }) as Record<string, unknown>,
     result: resultPresentation({
       failed,
       explicitError,
@@ -255,7 +270,7 @@ export function formatInspectorValue(value: unknown) {
     return JSON.stringify(value);
   }
   try {
-    return JSON.stringify(value, null, 2);
+    return JSON.stringify(value, null, 2) ?? unknownValueFallback(value);
   } catch {
     return String(value);
   }
@@ -285,7 +300,7 @@ function resultPresentation({
     };
   }
   if (running) {
-    return { kind: "pending", partial: true };
+    return { kind: "pending", partial: true, value: redactSensitiveValues(rawResult) };
   }
   if (!isSupportedInspectorValue(rawResult)) {
     return { kind: "unknown", value: unknownValueFallback(rawResult) };
@@ -344,6 +359,8 @@ function errorMessage(value: unknown) {
     if (typeof message === "string" && message.trim()) {
       return message;
     }
+    const error = (value as Record<string, unknown>).error;
+    if (typeof error === "string" && error.trim()) return error;
   }
   return "The tool returned an error.";
 }
