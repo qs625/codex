@@ -341,3 +341,4 @@
 - [R241 installed delivery](2026-11-06-closeout/round241-installed-delivery.md): R239 installedd612ca26/source3ba232c4f; manifest/signature/process and six full Done snapshots PASS.
 - [R242 discoverable boundary](2026-11-06-closeout/round242-discoverable-boundary.md): real gates/nominal output/error/hook projections retained, limited NO-GO; no edits or validation.
 - [R243 marketplace snapshot](2026-11-06-closeout/round243-marketplace-snapshot.md): Git/source/normalized Eq snapshot has real authority; limited NO-GO, no edits/validation.
+- [Progress before R266 delivery](round266-pre-delivery-progress.md): retained earlier delivery and queue evidence; current queue is in ../pm-progress.md.

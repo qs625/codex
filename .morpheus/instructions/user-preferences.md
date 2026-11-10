@@ -3,6 +3,7 @@
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
+- Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
 - 请求缓存命中率参考dsh放在composer，与composer整体布局一起设计，不放右侧Thread Analysis面板；保持输入区与usage入口一体化。
 - R203修订：附件入口用Add，先支持File；context usage比例条放composer footer，popover只覆盖composer、不侵conversation。模型选择比较provider tabs与标题分组list。缓存率按compact epoch的sum(cache)/sum(input)，compact后重置，不按turn；发request时保留此前值、不显示Requesting。缺失usage仍须明确unknown/覆盖不完整，不伪造统计。本次为设计修订，非实施批准。
 - 上下文指令刷新按变化的文件加载/发送；只改项目说明中的一个文件时，不重发其它未变文件、角色说明或skill目录，不因整份初始化快照变化而全量追加。

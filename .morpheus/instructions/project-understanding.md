@@ -1,5 +1,94 @@
 # Project Understanding
 
+R266 installed44d20d59/source8535bf3aa/owner255240e75: manifest/signature/
+app-server hash/process chain PASS; eight final snapshots unchanged. New
+view_image published img-483329dad81b4375b48bfb01ed6196d6 and actual followup
+to ui_design accepted; designer confirmed seeing it and successfully forwarded
+the same image_ref to its fixed reviewer. Attachment
+visibility must scan typed tool outputs in the actual for_prompt history,
+including quarantine/normalization; non-image sender turns grant no image_ref
+authority. view_image now publishes existing-format attachment tag+typed pixels
+and the same code-mode ID after successful image processing. Fixed review,
+16 distinct tests and app-server debug build PASS; installed view_image→PM→
+designer→reviewer transfer observed, not a new live imagegen/CU validation.
+This genuine tool-output scanner defect is separate from earlier invalid
+shell-base64/PIL image-input misuse. Old ID-less view_image results are not
+retroactively registered.
+
+R261 bottom Upcoming design HTMLf9ee7410 committed92d0c4ff8, fixed independent
+visual/contract PASS for new open9855b9bb/collapsed43b05192. Entire unique
+Upcoming list follows Skills in natural panel flow; kind·count badge retained.
+Awaiting explicit user design approval; no product implementation.
+
+R267 installed6c99c862/source d80b80f8, ownerf06828e10: CSV tool schema/
+registration/dispatch/private runner and bridges retired,23files42+/1778-.
+21distinct tests/debug/fixed review and full manifest/signature/hash/process
+PASS; actual ALL_TOOLS excludes both tools, ordinary spawn/followup retained.
+Old DB/CSV/audit/config compatibility preserved, no invented old-job recovery.
+Six of eight baseline IDs unchanged; dev2 active/reviewer actual rounds changed.
+
+R268 user defines Tools Metadata as only actual registered tool metadata.
+Instruction/role/environment/async history must retain occupancy in appropriate
+existing categories, never be counted as tools definitions. Owner dev2 on
+d80b80f8 correcting prepared-request logical tool-set projection and legacy
+replay with optional source marker; unknown differs from known empty. Pending
+review/validation/commit, not installed; no exact token/wire-byte claim.
+
+R261 image-input failures were tool misuse: shell base64/PIL output (formatted,
+truncated or Traceback) was passed to image(dataURL). exec_command.output is
+text, never a binary image channel. Original story PNG CRC/zlib valid. Preserve
+history, use typed ImageContent or legitimate image-tool file inputs; never
+shell-base64 roundtrip or assume command output success/encoding.
+
+R260 active: public Computer Use start/observe/act must return model-visible
+exact-window visual evidence even when Accessibility is trusted. Existing
+default includeScreenshotData=!AXIsProcessTrusted hides all screenshots after
+grant; public schema offers no opt-in. Fix original narrow image pipeline,
+not a new tool/global desktop capture. Preserve capabilities/foreground/overlay/
+permissions/bounds. ChatGPT hello still unsent; AX now trusted, no visual proof.
+
+R2593976a02a/source57c1c03 installed: full manifest/signature/process chain and
+eight final ID snapshots PASS. Context popup zero buttons/body focus/Escape
+return observed. Actual cache90.8%=420480/463272,12/12 reported, Since compact;
+this proves Known branch, not installed partial-coverage branch. Optional
+reportedUsage preserves valid pair totals incl0/0 restore facts; partial ratio
+only positive input, labeled Reported requests, not overall/billing. Legacy
+Unknown missing totals remains conservative until compact; never use TokenUsage
+to fill gaps. Backend28 PASS; frontend432=420PASS/12 exact-base failures,
+final82 subset/tsc/Vite/fixture PASS, not full suite green.
+
+R25871386d03/source023f351 installed: actual1520x980/DPR2 input154, config
+entry bottom-right voice→summary→Send, popup280x520/body450.5 with10 complete
+real catalog rows; Context track409–419 vs old76, popup only categories/percent
+and icon close. Eight final snapshots by real thread ID unchanged. Designer
+fixed installed PASS for these three corrections at1520x980/DPR2. First pointer
+stability timeout did not click; successful entry keyboard, not pointer PASS.
+Concurrent draft drift remains unassigned; retain user draft, no final focus/
+draft-restoration claim. Not File/native-minimum/growth/11-state PASS.
+User corrected this was implementation parity, not redesign: do not request
+repeat approval. Only model picker uses existing panelRef above conversation,
+no composer growth/reflow; Context retains its own boundary.
+
+R256 be186e65/source2645870 installs D picker boundary fix; manifest/signature/
+process chain pass, installed D acceptance pending. Five baselines exact; prior
+dev1 final/errored ENOSPC became final/shutdown without new rollout turn,
+attributed to existing generic shutdown normalization: note_thread_shutdown
+preserves Completed/Interrupted but overwrites Errored and clears system error.
+R257 narrow owner fix in progress. Rollout unchanged but no literal ENOSPC/
+ambiguity in this segment; before snapshot retains error. No recovery claim.
+R256 default DPR2 D actual popup148/body79, heading/current/next name visible,
+scroll/keyboard/Cancel/focus observed; designer fixed PASS closes default D P2.
+Binding1520x980/DPR2/input154/timeOrigin1794221174610.6; next row bottom
+clips3.5px until ArrowDown, body78.5 compact. Growth/short/native/File/11-state
+acceptance remains pending; do not generalize default D PASS.
+
+R255 ee26b6cd/source943e461 installs R2032b/tranche3 and R252; full manifest,
+signature/process chain and six final persisted snapshots verified. CLI debug
+build does not mean standalone CLI installed. Full installed acceptance pending.
+Normal980h empty composer config popup body32 is usability P2 despite permitted
+extreme one-row fallback: use caller composer usable boundary/position clamp,
+preserve footer/conversation and fixed actions, never enlarge window/draft.
+
 R203 usage2a preserves source input/cache presence as Missing/Integer/Invalid
 through original completed envelopes and compact output+report. Original strict
 decoders run first; private fixed-path best-effort stats never introduce provider
@@ -12,7 +101,13 @@ classifies signatures/validates UTF8 with shared1MiB text/file4MiB/batch bounds.
 No path authority/preflight workflow/Rust File schema. Atomic errors retain
 draft; accepted IDs/text cleanup preserves later edits, including goal awaits.
 128 distinct tests/typecheck/Vite pass; native picker/keyboard/geometry/live IPC
-and full usage/epoch/UI remain pending. File mergea3bac2d61 not yet installed.
+and full usage/epoch/UI remain pending. File mergea3bac2d61 installed in R254
+released8e50fa3; native acceptance remains pending.
+
+R203 native HTTP/Chat hidden reqwest retries/redirects prevent proving physical
+attempt coverage at the outer send boundary. Preserve transport behavior and
+show Unknown; retain genuine source counts. Only owner-proven complete WS
+coverage may show a known rate; do not add per-request durable ledgers.
 
 R203 revised cache display contract uses compact epoch sum(cached)/sum(input),
 reset on compact, retaining last value during a pending request. This is a design
