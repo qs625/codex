@@ -1,5 +1,38 @@
 # Project Understanding
 
+R280 installedca88f0cd/sourcec62839352: all requested Config/tool item/Init/
+Inspect/footer work delivered. Config singleton verified through Settings/⌘,;
+selectedThreadId is sole context, actual cwd resolves shared target, never
+thread-private. User/current-thread config, Provider basic controls and
+Instructions/Compact/Skills disk preview loaded; no real user config writes.
+Restricted dirfd/nofollow writer/CAS limits covered by isolated native tests,
+not a universal noncooperative-writer guarantee. Compact loaded source unknown
+remains Unavailable, distinct from disk source.
+Generation facts extend original usage/compact checkpoint, no request ledger.
+Actual TTFT and Out samples observed independently (sample7.9s/50.1tok/s),
+Partial/unknown history explicit. Footer36px/no overflow, details294×160 and
+keyboard/Escape return observed. Six existing baseline IDs unchanged, two
+already absent before restart. Full manifest/signature/server hash PASS.
+Final actual Thread Analysis471px no overflow/Upcoming after Skills and
+command→Terminal observed. No remaining delivery action from this task batch.
+
+R278b installed3b0b5a3f/source32a964000: actual native view_image typed output
+rendered as decoded1584x993 image; exec args.code had safe JS token spans,
+Escape closed Inspector and returned trigger focus.25focused/tsc/Vite/fixture
+PASS; full manifest/signature/app-server hash PASS. No arbitrary JSON/path image
+discovery, no Monaco or code execution in presentation. Partial/error/copy
+failure coverage is isolated fixture, not all live/OS-clipboard E2E.
+
+R274/R278a installeddc298bc5/sourceb11d68c4c: full manifest/signature/server hash
+PASS. Native display coverage42=17new builtin wrappers+25existing producers;
+MCP resources use original downstream typed producer, not duplicate wrapper.
+call-scoped original-sender observation is transient, not a durable registry;
+TurnAborted settles pending audit as outcome unknown, preserving business state.
+Actual get_goal/workflow_list/update_plan started+completed events persisted and
+completed conversation items observed in renderer. New Init bracket icon observed.
+Full flat Init panel source/149focused/fixture verified; default installed
+section/Permissions/Exact interactions later observed. Superseded by R280.
+
 R266 installed44d20d59/source8535bf3aa/owner255240e75: manifest/signature/
 app-server hash/process chain PASS; eight final snapshots unchanged. New
 view_image published img-483329dad81b4375b48bfb01ed6196d6 and actual followup
@@ -18,7 +51,9 @@ retroactively registered.
 R261 bottom Upcoming design HTMLf9ee7410 committed92d0c4ff8, fixed independent
 visual/contract PASS for new open9855b9bb/collapsed43b05192. Entire unique
 Upcoming list follows Skills in natural panel flow; kind·count badge retained.
-Awaiting explicit user design approval; no product implementation.
+User approved implementation; R269 delivered and installed, with default-width
+and command→Terminal acceptance completed in R280. Owner reads document/images directly; no extra designer
+handoff/coordination gate, only concrete unresolved ambiguity needs escalation.
 
 R267 installed6c99c862/source d80b80f8, ownerf06828e10: CSV tool schema/
 registration/dispatch/private runner and bridges retired,23files42+/1778-.
@@ -27,12 +62,15 @@ PASS; actual ALL_TOOLS excludes both tools, ordinary spawn/followup retained.
 Old DB/CSV/audit/config compatibility preserved, no invented old-job recovery.
 Six of eight baseline IDs unchanged; dev2 active/reviewer actual rounds changed.
 
-R268 user defines Tools Metadata as only actual registered tool metadata.
-Instruction/role/environment/async history must retain occupancy in appropriate
-existing categories, never be counted as tools definitions. Owner dev2 on
-d80b80f8 correcting prepared-request logical tool-set projection and legacy
-replay with optional source marker; unknown differs from known empty. Pending
-review/validation/commit, not installed; no exact token/wire-byte claim.
+R268/R269 installed661abf8c/sourcec1d8054e7: manifest/signature/app-server hash
+PASS. Tools Metadata is latest prepared effective registered definitions,
+overwritten rather than history-accumulated; optional registeredTools source
+distinguishes observed empty from unknown/legacy. Actual source+262091 logical
+definition bytes observed. Instruction/role/environment/async history retains
+occupancy in User/LLM/Tool I/O, skills unchanged; no exact token/wire claim.
+R26852 related tests+131context-manager PASS with exact-base path failure;
+R269173 focused/typecheck/Vite/fixture PASS. Actual initial hierarchy/badge/
+bottom Upcoming observed; concurrent navigation stopped remaining UI acceptance.
 
 R261 image-input failures were tool misuse: shell base64/PIL output (formatted,
 truncated or Traceback) was passed to image(dataURL). exec_command.output is
@@ -40,7 +78,7 @@ text, never a binary image channel. Original story PNG CRC/zlib valid. Preserve
 history, use typed ImageContent or legitimate image-tool file inputs; never
 shell-base64 roundtrip or assume command output success/encoding.
 
-R260 active: public Computer Use start/observe/act must return model-visible
+Pre-R260 diagnostic (historical, not current status): public Computer Use start/observe/act must return model-visible
 exact-window visual evidence even when Accessibility is trusted. Existing
 default includeScreenshotData=!AXIsProcessTrusted hides all screenshots after
 grant; public schema offers no opt-in. Fix original narrow image pipeline,

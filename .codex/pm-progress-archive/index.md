@@ -342,3 +342,4 @@
 - [R242 discoverable boundary](2026-11-06-closeout/round242-discoverable-boundary.md): real gates/nominal output/error/hook projections retained, limited NO-GO; no edits or validation.
 - [R243 marketplace snapshot](2026-11-06-closeout/round243-marketplace-snapshot.md): Git/source/normalized Eq snapshot has real authority; limited NO-GO, no edits/validation.
 - [Progress before R266 delivery](round266-pre-delivery-progress.md): retained earlier delivery and queue evidence; current queue is in ../pm-progress.md.
+- [R280 completed delivery progress](round280-completed-delivery-progress.md): R273/R279 integration and earlier R274/R278 delivery evidence; final installed verification is in ../pm-progress.md.

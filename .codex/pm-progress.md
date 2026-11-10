@@ -1,57 +1,36 @@
 # PM Progress
 
-Current canonical: d80b80f8e. Historical progress:
-[pre-delivery archive](pm-progress-archive/round266-pre-delivery-progress.md).
+No active implementation or delivery tasks remain from R273–R279.
 
-## Active queue
+## Installed
 
-- id: R268
-  owner: owner_dev_2; checkout: source_workspace-dev-2
-  branch: fixed dev2 branch; task_type: context statistics correction
-  depends_on: R267 merged; base_commit: d80b80f8e
-  files: context-manager/context-usage/thread-service/protocol/app-server replay/
-    existing frontend types and description
-  status: owner_in_progress
-  next_action: Tools Metadata only effective prepared registered definitions,
-    optional source marker for legacy versus observed; fixed review/tests/build.
-  validation: pending; preserve total history occupancy, no new category,
-    unknown distinct from known empty, no wire/token precision claims.
-  commit: pending
+Complete Capsule ca88f0cd37a733ad04062a79aafceb036573a76f48ae6aefc168fdc2662380ec,
+source c62839352cd7144d5c077e4f4dbd1602d7ce30f1.
+Full manifest/signature/app-server hash/control PASS; payload13945.
+Six present baseline thread IDs unchanged; two obsolete IDs were already absent.
 
-- id: R261
-  owner: ui_design; checkout: canonical design directory; branch: main
-  task_type: design; depends_on: user design approval
-  files: .morpheus/design/thread-analysis-hierarchy/
-  base_commit: e046b391; commit: 92d0c4ff8
-  status: design_complete_awaiting_user_approval
-  next_action: user confirms final board before implementation.
-  validation: bottom Upcoming HTMLf9ee7410 and open9855b9bb/collapsed43b05192
-    fixed independent visual/contract PASS. No implementation.
+Config: Settings/⌘, opens one tab; User defaults/current-thread context,
+Provider controls, Instructions/Compact/Skills loaded. Actual cwd/target and
+shared-file impact shown. No config edited/saved; race/CAS/write safety tested
+in isolated native fixtures, not against user files.
 
-## Installed state
+Metrics: actual independent samples/checkpoint observed; sample TTFT7.9s,
+Out50.1tok/s, Partial with explicit independent counts. Footer36px/no overflow,
+bounded details294×160; keyboard open/Escape return PASS.
 
-R267 release6c99c862/sourced80b80f8: full manifest/signature/app-server hash PASS;
-Launcher5856 → payload34776 → app-server34783. Actual ALL_TOOLS excludes
-spawn_agents_on_csv/report_agent_job_result; ordinary spawn/followup retained.
-21 distinct tests/debug build/fixed review PASS. Eight snapshots:6 unchanged;
-dev2 active work and reviewer new real review round changed, not equality.
-Evidence ~/.morpheus/{round267-evidence,analysis-artifacts/round267-delivery}.
+Prior installed items: flat Init Context/new icon, complete native tool item
+coverage, Tool Inspect typed image and JS highlighting, Thread Analysis hierarchy.
+Final471px Thread Analysis no overflow/Upcoming after Skills and actual command
+navigation to Terminal PASS. Original view restored; all test sessions detached.
 
-R266 release44d20d59/source8535bf3aa: manifest exact/signature/app-server hash
-PASS; Launcher5856 → payload26116 → app-server26124. Eight baseline final IDs
-unchanged. New view_image attachment img-483329dad81b4375b48bfb01ed6196d6
-actually sent to ui_design successfully; designer confirmed seeing it and
-forwarded the same image_ref to its fixed reviewer successfully.
+Evidence: ~/.morpheus/analysis-artifacts/round280-delivery/verification.json.
+Owner evidence: round273 / round274 / round278a / round278b / round279 artifacts
+and logs preserved. No broad live/provider/OS-clipboard or noncooperative-writer
+CAS guarantee claimed.
 
-R265 release38c6531c/sourcee046b391 activated. Manifest exact and signature PASS;
-Launcher5856 → payload19464 → app-server19474 observed. UI acceptance pending.
-Eight baseline IDs captured; later comparison6 unchanged/2 changed after genuine
-agent work, so no eight-snapshot equality claim. Evidence round265-delivery.
+## References and constraints
 
-## Constraints
-
-Three fixed dev checkouts only. Owners implement/review/test/commit autonomously;
-PM Git-merges and alone builds/installs complete Capsule. Preserve all existing
-untracked user/design assets. No UI product implementation without design approval.
-DeepSeek paused. R264 metadata investigation read-only complete, no implementation.
-Daily01:00 Asia/Shanghai cleanup already scheduled; ~/.sia explicitly preserved.
+[Delivery history](pm-progress-archive/round280-completed-delivery-progress.md).
+All three fixed dev checkouts idle and synchronized, original untracked kept.
+DeepSeek remains paused. Daily01:00 Asia/Shanghai cleanup already scheduled;
+~/.sia explicitly preserved. No new checkout, duplicate schedule or active goal.
