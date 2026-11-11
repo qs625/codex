@@ -45,8 +45,8 @@
 ## Working Style
 - 优先直接修改代码或文档，不要只停留在分析。
 - 对当前项目的 PM/owner 协作规则，应遵循 `.morpheus/agents/project-pm.agent.md`。
-- 工作过程中如果识别到新的稳定用户偏好或长期项目事实，应分别更新 `.morpheus/instructions/user-preferences.md` 和 `.morpheus/instructions/project-understanding.md`。
-- 用户明确稳定的项目规范或工作偏好后，应及时同步到相应 instructions，并同步检查 PM/owner agent 规则是否需要一致更新；不能只留在当前 conversation、临时 progress 或一次性 owner brief 中。
+- 工作过程中如果识别到新的稳定用户偏好或长期项目事实，应通过对应维护 skill 分别更新 `.morpheus/memory/user-preferences.md` 和 `.morpheus/memory/project-understanding.md`；不在配置中注册 instruction_files，也不放入 instructions 目录。
+- 用户明确稳定的项目规范或工作偏好后，应及时同步到相应 memory，并同步检查 PM/owner agent 规则是否需要一致更新；不能只留在当前 conversation、临时 progress 或一次性 owner brief 中。
 - 以后开发新功能前要先说清楚实现方式；如果需求、语义边界或实现细节有不清楚的地方，先问清楚再推进。
 - 派发给 owner 的任务 brief 不要只写目标和范围；要写完整设计意图、状态机约束、不变量、预期实现轮廓、禁止路径和验收测试矩阵，避免 owner 自行补全关键设计。
 - owner 完成后，先按设计验收，再看测试验收；如果实现没有按 brief 的设计完成，即使测试通过也要返工。

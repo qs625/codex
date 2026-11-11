@@ -5,7 +5,7 @@ description: 维护用户明确表达的稳定偏好。用于用户提出或纠�
 
 # Maintain User Preferences
 
-- 数据源为项目根目录的 `.morpheus/instructions/user-preferences.md`。保留该文件及原有 instruction 加载能力；skill 负责维护内容，不创建新注入或平行副本。
+- 数据源为项目根目录的 `.morpheus/memory/user-preferences.md`。由本 skill 按需读取维护，不注册为 instruction_files，不放入 instructions 目录，也不创建新注入或平行副本。
 - 先确定用户原话的适用范围与是否长期稳定。一次任务的参数、尚待确认的提议、助手推断和测试结论留在任务记录，不推广为长期偏好；用户明确撤回或改口时更新对应偏好。
 - 用关键词 `rg -n` 查重并只读匹配条目和必要上下文。用户没有新偏好且没有待解决冲突时不读写，不要求每 turn 扫全文件。
 - 在原条目位置合并或替换，写简洁、可执行且保留范围/例外的规则；同一主题不叠加多轮历史。冲突以用户最新明确表达为准，证据不足就保留不确定性，不擅自扩大授权。

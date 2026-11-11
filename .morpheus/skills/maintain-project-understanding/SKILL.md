@@ -5,7 +5,7 @@ description: 维护证据支持的稳定项目事实与架构约束。用于实�
 
 # Maintain Project Understanding
 
-- 数据源为项目根目录的 `.morpheus/instructions/project-understanding.md`。保留原路径和现有 instruction 加载能力，不搬移数据或另造注入 authority。
+- 数据源为项目根目录的 `.morpheus/memory/project-understanding.md`。由本 skill 按需读取维护，不注册为 instruction_files，不放入 instructions 目录，也不另造注入 authority。
 - 先核本次相关的源码、commit、review、测试或安装证据。区分事实、设计要求、假设及未知项；源码实现、Git merge、普通构建、真实安装和用户验收分别记录，不互相冒充。
 - 按主题、符号、路径或轮次用 `rg -n` 定位，只读相关段落；必要时按 progress 归档索引查原证据。不因普通 turn 全读、全写或重述整个项目历史。
 - 将可复用的结论合并到现有主题，保留关键不变量、适用条件和证据定位。临时任务状态交由 `maintain-progress`，用户偏好交由 `maintain-user-preferences`，不在此复制完整队列或验证日志。
