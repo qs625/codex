@@ -250,7 +250,7 @@ test("Browser exposes one popup editor and a read-only thread binding", () => {
   assert.match(panelSource, /data-thread-id=\{activeRelatedThreadId \?\? ""\}/);
   assert.match(
     panelSource,
-    /Thread: \{relatedThreadContext\?\.title \?\? "No thread"\}/,
+    /tBrowser\("threadBinding", \{ title: relatedThreadContext\?\.title \?\? tBrowser\("noThread"\) \}\)/,
   );
   assert.match(panelSource, /\{annotationEnabled \|\| annotationError \? \(/);
   assert.match(

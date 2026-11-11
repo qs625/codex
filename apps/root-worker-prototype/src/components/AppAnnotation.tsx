@@ -95,6 +95,10 @@ export function useAppAnnotationController({
   const sessionIdRef = useRef("");
   const sendingRef = useRef(false);
   const sendFailureFocusPendingRef = useRef(false);
+  // Only DOM bindings are cached here. Composer annotations own retained data.
+  const retainedElementsRef = useRef(new Map<string, { element: HTMLElement; descriptor: string; threadId: string }>());
+  const retainedBindingVersionRef = useRef(0);
+  const retainedRecordsRef = useRef<AppAnnotationRecord[]>([]);
 
   const sortedRecords = [...records].sort(
     (left, right) => left.selection.ordinal - right.selection.ordinal,
@@ -116,6 +120,34 @@ export function useAppAnnotationController({
     syncedSnapshotKey === liveSnapshotKey;
   const sessionIsVisible = active && sessionThreadId === threadId;
   const submissionPending = isSending || isAdding;
+  const retainedRecords: Array<AppAnnotationRecord & { key: string }> = [];
+  const retainedKeys = new Set<string>();
+  for (const annotation of draftAnnotations) {
+    if (!isAppDomAnnotationDraft(annotation) || annotation.threadId !== threadId) continue;
+    for (const selection of annotation.selections) {
+      const key = `${annotation.threadId}:${annotation.id}:${selection.id}`;
+      retainedKeys.add(key);
+      const descriptor = JSON.stringify(selection.descriptor);
+      const cached = retainedElementsRef.current.get(key);
+      let element = cached?.descriptor === descriptor ? cached.element : null;
+      if (!element?.isConnected) {
+        const resolved = resolveAppAnnotationElement(selection.descriptor);
+        if (resolved !== element) retainedBindingVersionRef.current += 1;
+        element = resolved;
+        if (element) retainedElementsRef.current.set(key, { element, descriptor, threadId: annotation.threadId });
+        else retainedElementsRef.current.delete(key);
+      }
+      if (annotation.id !== editingDraft?.id &&
+        !records.some((record) => record.selection.id === selection.id)) {
+        retainedRecords.push({ key, selection, element });
+      }
+    }
+  }
+  for (const [key, cached] of retainedElementsRef.current) {
+    if (cached.threadId === threadId && !retainedKeys.has(key)) retainedElementsRef.current.delete(key);
+  }
+  retainedRecordsRef.current = retainedRecords;
+  const retainedIdentity = retainedRecords.map((record) => record.key).join("\n");
 
   function openDraft(annotation: AppDomAnnotationDraft) {
     if (sendingRef.current) return;
@@ -133,10 +165,17 @@ export function useAppAnnotationController({
     setSnapshotPresent(true);
     setSessionThreadId(annotation.threadId);
     setRecords(
-      selections.map((selection) => ({
-        selection,
-        element: resolveAppAnnotationElement(selection.descriptor),
-      })),
+      selections.map((selection) => {
+        const cached = retainedElementsRef.current.get(
+          `${annotation.threadId}:${annotation.id}:${selection.id}`,
+        );
+        return {
+          selection,
+          element: cached?.element.isConnected && cached.descriptor === JSON.stringify(selection.descriptor)
+            ? cached.element
+            : resolveAppAnnotationElement(selection.descriptor),
+        };
+      }),
     );
     setCurrentSelectionId(selections[0]?.id ?? null);
     setCandidate(null);
@@ -156,7 +195,14 @@ export function useAppAnnotationController({
   }, [reopenRequest?.token]);
 
   useEffect(() => {
-    if (!editingDraft || !confirmedConsumption) {
+    if (!confirmedConsumption) {
+      return;
+    }
+    if (!editingDraft) {
+      if (sessionIsVisible && records.length === 0 &&
+        confirmedConsumption.annotations.some((annotation) => annotation.threadId === sessionThreadId)) {
+        close(true);
+      }
       return;
     }
     const resolution = resolveAppAnnotationConfirmedConsumption({
@@ -174,6 +220,20 @@ export function useAppAnnotationController({
     }
     setSnapshotPresent(false);
   }, [confirmedConsumption?.token]);
+
+  useEffect(() => {
+    if (!editingDraft || threadId !== editingDraft.threadId || !snapshotPresent || submissionPending ||
+      draftAnnotations.some((annotation) => annotation.id === editingDraft.id &&
+        annotation.threadId === editingDraft.threadId)) return;
+    setSnapshotPresent(false);
+    if (snapshotSynced) {
+      setRecords([]);
+      setCurrentSelectionId(null);
+      setEditingDraft(null);
+      sessionIdRef.current = `app-dom-draft-${crypto.randomUUID()}`;
+      nextOrdinalRef.current = 1;
+    }
+  }, [draftAnnotations, editingDraft, snapshotPresent, snapshotSynced, submissionPending, threadId]);
 
   useEffect(() => {
     if (!sessionIsVisible) return;
@@ -272,6 +332,9 @@ export function useAppAnnotationController({
     for (const record of records) {
       if (record.element?.isConnected) resizeObserver.observe(record.element);
     }
+    for (const record of retainedRecordsRef.current) {
+      if (record.element?.isConnected) resizeObserver.observe(record.element);
+    }
     if (candidate?.isConnected) resizeObserver.observe(candidate);
     if (editorRef.current) resizeObserver.observe(editorRef.current);
     const mutationObserver = new MutationObserver((mutations) => {
@@ -295,7 +358,7 @@ export function useAppAnnotationController({
       window.removeEventListener("resize", refresh);
       document.removeEventListener("scroll", refresh, true);
     };
-  }, [candidate, records, sessionIsVisible]);
+  }, [candidate, records, sessionIsVisible, retainedIdentity, retainedBindingVersionRef.current]);
 
   useLayoutEffect(() => {
     if (!sessionIsVisible) {
@@ -482,6 +545,14 @@ export function useAppAnnotationController({
     setSubmissionError(null);
     try {
       await onAddToPrompt(draft);
+      for (const record of records) {
+        if (record.element?.isConnected) {
+          retainedElementsRef.current.set(
+            `${draft.threadId}:${draft.id}:${record.selection.id}`,
+            { element: record.element, descriptor: JSON.stringify(record.selection.descriptor), threadId: draft.threadId },
+          );
+        }
+      }
       // The composer owns the completed batch. Stay in picking mode with a
       // fresh identity so the next Add cannot overwrite that stored batch.
       sendingRef.current = false;
@@ -588,6 +659,18 @@ export function useAppAnnotationController({
           </div>
         );
       })}
+      {retainedRecords.map((record) => record.element?.isConnected ? (
+        <div
+          key={record.key}
+          className="app-annotation-outline committed"
+          data-annotation-origin="composer"
+          aria-hidden="true"
+          style={rectStyle(record.element.getBoundingClientRect())}
+          {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "visual" }}
+        >
+          <span className="app-annotation-badge committed" style={{ pointerEvents: "none" }}>{record.selection.ordinal}</span>
+        </div>
+      ) : null)}
       {currentRecord?.element?.isConnected ? (
         <form
           ref={editorRef}

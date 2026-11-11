@@ -9,6 +9,131 @@ import { createServer, type ViteDevServer } from "vite";
 
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 
+test("unsent App batches keep ordinary annotation boxes across Add, reopen and composer lifecycle", { timeout: 45_000 }, async () => {
+  const server = await createServer({
+    root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 },
+  });
+  let browser: Browser | null = null;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable(), headless: true });
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/appAnnotationHarness.html`);
+    await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
+    const trigger = page.locator(".app-annotation-trigger");
+    const boxes = page.locator(".app-annotation-outline.committed");
+    await trigger.click();
+    for (const target of [1, 2]) {
+      await page.getByTestId(`business-target-${target}`).click();
+      await page.getByLabel("Comment for selection #1").fill(`Raw batch ${target} /path 中文`);
+      await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+      await page.waitForFunction((count) => window.appAnnotationHarness.addCount() === count, target);
+      await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+      assert.equal(await trigger.getAttribute("aria-pressed"), "true");
+      assert.equal(await boxes.count(), target);
+      assert.equal(await page.getByRole("button", { name: "Add to prompt", exact: true }).count(), 0);
+    }
+    const raw = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
+    const batches = JSON.parse(raw).annotations;
+    assert.notEqual(batches[0].id, batches[1].id);
+    await page.getByTestId("business-target-1").evaluate((node) => {
+      const replacement = node.cloneNode(true) as HTMLElement;
+      replacement.style.width = "280px";
+      node.replaceWith(replacement);
+    });
+    const firstBox = page.locator('[data-annotation-origin="composer"]').first();
+    await page.waitForFunction(() => {
+      const target = document.querySelector('[data-testid="business-target-1"]')!;
+      const box = document.querySelector('[data-annotation-origin="composer"]')!;
+      return target.getBoundingClientRect().width >= 280 &&
+        Math.abs(target.getBoundingClientRect().width - box.getBoundingClientRect().width) < 1;
+    });
+    await page.getByTestId("business-target-1").evaluate((node) => {
+      (node as HTMLElement).style.width = "340px";
+    });
+    await page.waitForFunction(() => {
+      const target = document.querySelector('[data-testid="business-target-1"]')!;
+      const box = document.querySelector('[data-annotation-origin="composer"]')!;
+      return target.getBoundingClientRect().width >= 340 &&
+        Math.abs(target.getBoundingClientRect().width - box.getBoundingClientRect().width) < 1;
+    });
+    assert.equal(await firstBox.isVisible(), true);
+    for (const box of await boxes.elementHandles()) {
+      assert.equal(await box.evaluate((node) =>
+        node instanceof Element ? getComputedStyle(node).pointerEvents : null), "none");
+      const badge = await box.$(".app-annotation-badge");
+      assert.ok(badge);
+      assert.equal(await badge.evaluate((node) =>
+        node instanceof Element ? getComputedStyle(node).pointerEvents : null), "none");
+    }
+    // Previously added frames do not become pending targets or intercept a new pick.
+    await page.getByTestId("business-target-1").click();
+    await page.getByLabel("Comment for selection #1").waitFor();
+    await trigger.focus();
+    await page.keyboard.press("Delete");
+    assert.equal(await boxes.count(), 2);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(".app-annotation-editor").count(), 0);
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw);
+    await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
+    await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+    await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-1"));
+    await page.locator(".app-annotation-overlays").waitFor();
+    assert.equal(await boxes.count(), 2);
+    await page.getByTestId("business-target-2").evaluate((node) => {
+      node.textContent = "Changed product text";
+      node.setAttribute("aria-label", "Changed product label");
+    });
+    await page.keyboard.press("Escape");
+    await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw);
+    await trigger.click();
+    await page.getByLabel("Comment for selection #1").waitFor();
+    assert.equal(await boxes.count(), 2, "reopened current batch must not also be projected as another box");
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw,
+      "rebinding an existing DOM node never rewrites its stored descriptor");
+    await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
+    await page.getByLabel("Comment for selection #1").waitFor();
+    assert.equal(await boxes.count(), 2);
+    await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
+    await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+    await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-1"));
+    await page.getByLabel("Comment for selection #1").waitFor();
+    assert.equal(await page.getByLabel("Comment for selection #1").inputValue(), "Raw batch 2 /path 中文");
+    assert.equal(await boxes.count(), 2, "another thread's source collection must not delete the reopened batch");
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw);
+    await page.evaluate((id) => window.appAnnotationHarness.removeAnnotation(id), batches[0].id);
+    await page.waitForFunction(() => document.querySelectorAll(".app-annotation-outline.committed").length === 1);
+    await page.evaluate(() => window.appAnnotationHarness.consumeAnnotations());
+    await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+    assert.equal(await trigger.getAttribute("aria-pressed"), "false");
+    assert.equal(await boxes.count(), 0);
+    // An untouched reopened card disappears when explicitly removed.
+    await trigger.click();
+    await page.getByTestId("business-target-3").click();
+    await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+    await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
+    await page.getByLabel("Comment for selection #1").waitFor();
+    const latest = await page.evaluate(() => window.appAnnotationHarness.lastAdded()!.id);
+    await page.evaluate((id) => window.appAnnotationHarness.removeAnnotation(id), latest);
+    await page.waitForFunction(() => !document.querySelector(".app-annotation-outline.committed"));
+    assert.equal(await trigger.getAttribute("aria-pressed"), "true");
+    // A composer send while picking with no pending batch closes and clears.
+    await page.getByTestId("business-target-4").click();
+    await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+    await page.evaluate(() => window.appAnnotationHarness.consumeAnnotations());
+    await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+    assert.equal(await trigger.getAttribute("aria-pressed"), "false");
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 function browserExecutable() {
   const candidates =
     process.platform === "darwin"
@@ -175,7 +300,10 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
       }
       await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
       assert.equal(await page.locator(".app-annotation-trigger").getAttribute("aria-pressed"), "true");
-      assert.equal(await page.locator(".app-annotation-outline.committed").count(), 0);
+      assert.equal(await page.locator('.app-annotation-outline.committed:not([data-annotation-origin="composer"])').count(), 0);
+      assert.equal(await page.locator(".app-annotation-outline.committed").count(), target,
+        "all unsent batches keep ordinary annotation outlines while picking continues");
+      assert.equal(await page.getByRole("button", { name: "Add to prompt", exact: true }).count(), 0);
     }
     const completed = JSON.parse(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()));
     const original = JSON.parse(snapshot);
@@ -624,7 +752,9 @@ test(
       assert.equal(composerAfterAdd.annotations.length, 1);
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
       assert.equal(await editor.count(), 0);
-      assert.equal(await committed.count(), 0);
+      assert.equal(await committed.count(), 3);
+      assert.equal(await page.locator('.app-annotation-outline.committed:not([data-annotation-origin="composer"])').count(), 0);
+      assert.deepEqual(await committed.locator(".app-annotation-badge").allTextContents(), ["1", "3", "4"]);
       assert.equal(await trigger.getAttribute("aria-pressed"), "true");
 
       await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
