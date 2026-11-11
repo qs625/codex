@@ -10,10 +10,10 @@
   depends_on: R281 Config parity and R282 footer copy hotspots; language-entry design requires explicit user approval
   files: inventory pending; unique design .morpheus/design/bilingual-i18n/review.html
   base_commit: a7aa93e4d
-  status: research_and_design
-  next_action: audit product strings/state owner and tranche boundaries; fixed-reviewed language-selection story then user approval before implementation
-  validation: require translation-key parity, representative live states, locale formatting, narrow layouts and draft/session preservation; raw user/tool/provider identifiers not translated
-  commit: none
+  status: design_complete_awaiting_user_approval
+  next_action: user approval of bilingual-i18n/review.html before foundation/domain implementation
+  validation: read-only 170-path inventory and fixed review PASS; final research SHA bfdeda104efddd1cf9dae529ddca69c9f03162adb8e910c1b7051d4740fc59fb. Design fixed review PASS (four states), HTML86d83c66. Future key parity/state preservation/native packaging/installed gates remain.
+  commit: design 17653be1d; no product implementation
 
 - id: R281-config-design-parity
   owner: /self/owner_dev_2
