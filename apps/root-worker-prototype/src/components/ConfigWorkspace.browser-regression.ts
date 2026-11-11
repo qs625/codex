@@ -28,6 +28,8 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html`);
     const model = page.getByLabel("Default model", { exact: true });
     await model.waitFor();
+    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml · Shared file/);
     await page.getByRole("button", { name: "Delay next read", exact: true }).click();
     await page.getByRole("button", { name: "Select B", exact: true }).click();
     await page.getByRole("button", { name: "Select A", exact: true }).click();
@@ -75,9 +77,32 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(first.writes[0].target.version, "version-A");
     assert.deepEqual(first.reads.map((read: { threadId: string }) => read.threadId), ["A", "B", "A", "B", "A", "B", "A", "B", "A", "A", "C"]);
 
+    await page.getByRole("tab", { name: "Current thread context", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector(".config-workspace-header")?.textContent?.includes("Config cwd: /work/C"));
+    assert.match(await page.locator(".config-workspace-header").innerText(), /Thread: C/);
+    assert.match(await page.locator(".config-workspace-header").innerText(), /Filesystem: local/);
+    assert.equal(await page.getByRole("button", { name: "Show thread", exact: true }).isVisible(), true);
+    await page.getByRole("tab", { name: "User defaults", exact: true }).click();
+    await page.waitForFunction(() => !(document.querySelector("#config-field-model") as HTMLInputElement)?.disabled);
+    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Show thread", exact: true }).count(), 0);
+    assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml · Shared file/);
+    const explanations = /Saved defaults do not change|Disk preview basis|Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|does not prove|Variable name only|References are not changed automatically/;
+    for (const scopeName of ["Current thread context", "User defaults"]) {
+      await page.getByRole("tab", { name: scopeName, exact: true }).click();
+      await page.waitForFunction(() => !(document.querySelector('[data-scope="user"]') as HTMLButtonElement)?.disabled);
+      for (const sectionName of ["Instructions", "Compact", "Skills", "Config"]) {
+        await page.getByRole("tab", { name: sectionName, exact: true }).click();
+        assert.doesNotMatch(await page.locator(".config-workspace-body").innerText(), explanations);
+      }
+    }
+    await page.getByText("Execution & other defaults", { exact: true }).click();
+    assert.equal(await page.getByLabel("Approval policy", { exact: true }).isVisible(), true);
+    assert.doesNotMatch(await page.locator(".config-execution").innerText(), explanations);
     await page.locator(".config-workspace-provider").filter({ has: page.getByText("custom", { exact: true }) }).getByRole("button", { name: "Edit", exact: true }).click();
     await page.getByLabel("Provider ID / reference key", { exact: true }).fill("renamed");
     await page.getByLabel("Display name", { exact: true }).fill("Retained name");
+    assert.doesNotMatch(await page.locator(".config-workspace-provider-editor").innerText(), explanations);
     assert.equal(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-invalid"), "true");
     assert.ok(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-describedby"));
     assert.equal(await page.getByLabel("Provider for custom-model", { exact: true }).getAttribute("aria-invalid"), "true");
@@ -95,6 +120,10 @@ test("Config keeps the original draft through context changes, conflict and read
     // Resource selection owns its preview, including late completion and retry.
     await page.getByRole("tab", { name: "Instructions", exact: true }).click();
     await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
+    assert.equal(await page.locator(".config-workspace-header").count(), 0);
+    assert.equal(await page.getByLabel("Sources", { exact: true }).innerText(), "Sources\n/home/instructions");
+    assert.match(await page.getByLabel("Selected source preview").innerText(), /\/home\/instructions\/first.md/);
+    assert.doesNotMatch(await page.locator(".config-resources").innerText(), /Read-only disk preview|Running thread loaded|Discovery sources & limitations|historical injection|Disk discovery/);
     assert.equal(await page.locator(".config-workspace-target").count(), 0);
     assert.equal(await page.locator(".config-workspace-footer").count(), 0);
     await page.getByRole("button", { name: "Delay next resource", exact: true }).click();
@@ -169,6 +198,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
     await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.getByText("Fixture compact preview", { exact: true }).waitFor();
+    assert.doesNotMatch(await page.locator(".config-workspace-resource").innerText(), /does not prove|Running thread Compact source|disk preview/);
     await page.getByRole("tab", { name: "Config", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 750 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -184,6 +214,36 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
     await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.getByText("Config closed", { exact: true }).waitFor();
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html?longResources=1`);
+    for (const size of [{ width: 1000, height: 800 }, { width: 410, height: 750 }, { width: 390, height: 750 }]) {
+      await page.setViewportSize(size);
+      for (const sectionName of ["Skills", "Instructions"]) {
+        await page.getByRole("tab", { name: sectionName, exact: true }).click();
+        await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
+        const list = page.locator(".config-resource-list");
+        const detail = page.locator(".config-resource-detail");
+        await list.evaluate((element) => { element.scrollTop = 0; });
+        await detail.evaluate((element) => { element.scrollTop = 0; });
+        const headerBefore = await page.locator(".config-section-heading").boundingBox();
+        await detail.hover();
+        await page.mouse.wheel(0, 400);
+        await page.waitForFunction(() => (document.querySelector(".config-resource-detail")?.scrollTop ?? 0) > 0);
+        assert.equal(await list.evaluate((element) => element.scrollTop), 0);
+        const detailTop = await detail.evaluate((element) => element.scrollTop);
+        await list.hover();
+        await page.mouse.wheel(0, 300);
+        await page.waitForFunction(() => (document.querySelector(".config-resource-list")?.scrollTop ?? 0) > 0);
+        assert.equal(await detail.evaluate((element) => element.scrollTop), detailTop);
+        assert.deepEqual(await page.locator(".config-section-heading").boundingBox(), headerBefore);
+        await page.getByRole("option", { name: new RegExp(`${sectionName.toLowerCase()} first`) }).focus();
+        await page.keyboard.press("End");
+        assert.match(await page.getByRole("option", { selected: true }).innerText(), new RegExp(`${sectionName.toLowerCase()} source 59`));
+        assert.equal(await page.locator(".config-workspace-scroll").evaluate((element) => element.scrollTop), 0);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        const bounds = await detail.boundingBox();
+        assert.ok(bounds && bounds.height >= 120 && bounds.y + bounds.height <= size.height);
+      }
+    }
     assert.deepEqual(pageErrors, []);
   } finally {
     await browser?.close();

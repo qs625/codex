@@ -82,12 +82,15 @@
 .config-workspace-resource pre { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 12px; border-top: 1px solid #e7e9ed; padding: 14px 0; }
 .config-workspace-resource button { margin-right: 8px; }
 .config-section-heading { border: 0; padding: 0; }
-.config-resource-columns { display: grid; grid-template-columns: minmax(170px, 44%) minmax(0, 1fr); min-height: 320px; margin-top: 16px; border-top: 1px solid #e7e9ed; padding-top: 12px; }
-.config-resource-list { display: flex; flex-direction: column; gap: 3px; padding-right: 12px; }
+.config-workspace-resource-scroll { display: flex; flex-direction: column; overflow: hidden; }
+.config-resources { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.config-resources > [aria-label="Sources"] { flex-shrink: 0; max-height: 90px; overflow: auto; }
+.config-resource-columns { display: grid; flex: 1; grid-template-columns: minmax(170px, 44%) minmax(0, 1fr); min-height: 0; margin-top: 16px; border-top: 1px solid #e7e9ed; padding-top: 12px; overflow: hidden; }
+.config-resource-list { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-right: 12px; }
 .config-resource-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; text-align: left; background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; padding: 9px 8px; gap: 4px 8px; }
 .config-resource-list button[aria-selected="true"] { background: #eaf1ff; border-left-color: #155eef; }
 .config-resource-list small { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.config-resource-detail { min-width: 0; padding-left: 16px; border-left: 1px solid #e7e9ed; }
+.config-resource-detail { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-left: 16px; border-left: 1px solid #e7e9ed; }
 .config-resource-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 10px; }
 .config-resource-content { padding-top: 14px; overflow-wrap: anywhere; }
 .config-resource-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -111,8 +114,8 @@
   .config-workspace-scroll { padding: 6px 12px 16px; }
   .config-workspace-field { grid-template-columns: minmax(0, 1fr); gap: 5px; margin-bottom: 14px; }
   .config-field-source { grid-column: 1; }
-  .config-resource-columns { grid-template-columns: minmax(0, 1fr); }
-  .config-resource-list { padding: 0 0 12px; max-height: 170px; overflow-y: auto; }
+  .config-resource-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(80px, 30%) minmax(120px, 1fr); }
+  .config-resource-list { padding: 0 0 12px; }
   .config-resource-detail { border-left: 0; border-top: 1px solid #e7e9ed; padding: 12px 0 0; }
   .config-workspace-model { flex-direction: column; }
   .config-workspace-model input, .config-workspace-model select { flex: 0 0 auto; }

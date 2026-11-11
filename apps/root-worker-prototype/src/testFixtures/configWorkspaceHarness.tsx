@@ -4,6 +4,9 @@ import "../styles.css";
 import { ConfigWorkspace, type ConfigWorkspaceHandle } from "../components/ConfigWorkspace";
 import type { ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceWriteParams } from "../types";
 
+// Exercise pane widths independently of the full app shell's 1400px minimum.
+document.body.style.minWidth = "0";
+
 let writes: ConfigWorkspaceWriteParams[] = [];
 let failReads = false;
 let conflict = false;
@@ -15,6 +18,7 @@ let finishResource: (() => void) | null = null;
 let failResource = false;
 let emptyResources = false;
 let longPaths = false;
+const longResources = new URLSearchParams(location.search).has("longResources");
 const reads: ConfigWorkspaceReadParams[] = [];
 const saved = new Map<string, string>();
 function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadResponse {
@@ -23,6 +27,9 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
   const resources = (kind: string) => ({ sources: emptyResources ? [] : [
     { path: `/home/${kind}/first.md`, name: `${kind} first`, enabled: true },
     { path: `/home/${kind}/second.md`, name: `${kind} second`, enabled: true },
+    ...(longResources ? Array.from({ length: 60 }, (_, index) => ({
+      path: `/home/${kind}/${"long-directory/".repeat(5)}source-${index}.md`, name: `${kind} source ${index}`, enabled: true,
+    })) : []),
   ], roots: [`/home/${kind}`], unavailableReason: null, omissions: ["Disk discovery, not historical loaded facts."] });
   return {
     context: { threadId: request.threadId, cwd: request.threadId ? (longPaths ? `/work/${"long-context-directory/".repeat(8)}${id}` : `/work/${id}`) : null,
@@ -60,7 +67,7 @@ window.codexDesktop = {
       await new Promise<void>((resolve) => { finishResource = resolve; });
     }
     if (failResource) throw Error("Fixture source read failed");
-    return { path: request.path, content: `# ${request.path.includes("first") ? "First source" : "Second source"}\n\nPreview for ${request.context.threadId ?? "User"}.\n\n- Read-only content.` };
+    return { path: request.path, content: `# ${request.path.includes("first") ? "First source" : "Second source"}\n\nPreview for ${request.context.threadId ?? "User"}.\n\n- Read-only content.${longResources ? "\n\nLong source paragraph.".repeat(160) : ""}` };
   },
   writeWorkspaceConfig: async (params: ConfigWorkspaceWriteParams) => {
     writes.push(params);
