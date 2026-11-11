@@ -8,11 +8,46 @@
   branch: owner confirming after clean FF to c6094a00f
   task_type: intermittent renderer hang bugfix
   depends_on: installed9b1ee169; R283 implementation remains unapproved
-  files: AppAnnotation.tsx/DOM resolution and focused harness (scope pending root cause)
+  files: lib/markdown.tsx stable renderer identity; AppAnnotation/controller and focused harness
   base_commit: c6094a00f
-  status: investigating
-  next_action: bounded isolated reproduction of observer/render loop versus expensive DOM scan or overlay interception; original owner fix and fixed review
-  validation: pending; no repeated annotate clicks in user client, preserve drafts/thread/tabs
+  status: pending_capsule_delivery
+  next_action: batch full Capsule with Config corrections; installed response/continuous-add acceptance
+  validation: fixed review PASS; annotation2/Markdown12/Config1/tsc/Vite PASS; PM4 reviewed path hashes match commit. Baseline hit101 callbacks within300ms; fixed40-block Markdown idle0 at300/600ms. No live user-client mutation.
+  commit: 4bbd503b5 (Git merged)
+
+- id: R285-user-config-no-thread-header
+  owner: /self/owner_dev_2
+  checkout: ~/.morpheus/source_workspace-dev-2
+  branch: owner verifying
+  task_type: user-corrected Config scope presentation and concise resource copy
+  depends_on: installed R281; no shared Markdown edits
+  files: ConfigWorkspace.tsx/ConfigResources.tsx/css and focused regression
+  base_commit: 9e1fe68c5
+  status: implementing
+  next_action: hide User thread header; all Config pages concise copy/source paths; independent source-list/content scroll in Skills/Instructions; retain errors/decisions/authority
+  validation: pending fixed review/focused/tsc/Vite; batch Capsule with R284
+  commit: none
+
+- id: R286-config-button-clarity
+  owner: /self/ui_design_2
+  checkout: no development checkout
+  task_type: Config action button visual clarity
+  depends_on: R285 copy/header overrides; preserve flat scope/section navigation
+  files: .morpheus/design/config-button-clarity/review.html and assets
+  status: designing
+  next_action: fixed-reviewed small button-state storyboard then explicit user approval before product CSS
+  validation: pending; no live user-client control
+  commit: none
+
+- id: R287-user-compact-scope
+  owner: /self/owner_dev_2
+  checkout: ~/.morpheus/source_workspace-dev-2
+  task_type: User Compact source scope bugfix
+  depends_on: R285 same-owner active tranche
+  files: original User workspace read/Compact loader authority workspace.rs
+  status: implementing
+  next_action: User Compact uses original config stack filtered Project and cwd=None; Thread original resolver unchanged. No user source -> Missing, absolute User override retained.
+  validation: User/thread/no user file/explicit user override/remote scope regression; native debug if backend touched
   commit: none
 
 - id: R283-bilingual-i18n
