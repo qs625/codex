@@ -4,11 +4,13 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import type {
   ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceScope,
   ConfigWorkspaceProviderFields, JsonConfigValue,
+  RunModel,
 } from "../types";
 import {
   buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, fieldDraftValue,
   isOwnedProvider, providerFields, sourceFile, sourceLabel, validateWorkspaceDraft,
   workspaceReferenceErrors, type ConfigDraft,
+  workspaceModelChoices,
 } from "../lib/configWorkspace";
 import { ConfigResources } from "./ConfigResources";
 import "./ConfigWorkspace.css";
@@ -23,6 +25,9 @@ type Navigation =
   | { kind: "close" };
 export type ConfigWorkspaceHandle = { requestClose: () => void };
 type Props = {
+  models?: readonly RunModel[];
+  modelsLoading?: boolean;
+  modelsError?: string | null;
   selectedThreadId: string | null;
   isActive: boolean;
   onCloseApproved: () => void;
@@ -327,7 +332,10 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     if (!snapshot) return null;
     const value = fieldDraftValue(snapshot, draft, field.key);
     const removing = Object.hasOwn(draft.fields, field.key) && value === null;
-    const options = field.key === "model_provider" ? [...choices.keys()] : field.options;
+    const modelCatalog = scope === "user" && field.key === "model"
+      ? workspaceModelChoices(snapshot, draft, props.models ?? []) : null;
+    const options = field.key === "model_provider" ? [...choices.keys()]
+      : modelCatalog ? [...modelCatalog.choices.keys()] : field.options;
     const string = typeof value === "string" ? value : "__inherit__";
     const unsupported = string !== "__inherit__" && options && !options.includes(string);
     const reference = references.find((item) => item.target === `config-field-${field.key}`);
@@ -339,17 +347,21 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           disabled={scope === "thread" && field.key === "model_provider"} aria-invalid={Boolean(unsupported || reference)}
           aria-describedby={`${descriptionId}${reference ? ` ${reference.id}` : ""}`}
           onChange={(event) => changeField(field.key, event.target.value === "__inherit__" ? null : event.target.value)}>
-          <option value="__inherit__">{configT("useInheritedValue")}</option>
+          <option value="__inherit__">{configT(scope === "user" ? "notSetInUser" : "useInheritedValue")}</option>
           {unsupported && <option value={string}>{string} {configT("missingUnsupported")}</option>}
-          {options.map((option) => <option key={option} value={option}>{field.key === "model_provider" ? `${choices.get(option)} · ${option}` : option}</option>)}
+          {options.map((option) => <option key={option} value={option}>{field.key === "model_provider" ? `${choices.get(option)} · ${option}` : modelCatalog?.choices.get(option) ?? option}</option>)}
         </select> : <input id={`config-field-${field.key}`} value={typeof value === "string" ? value : ""}
           aria-describedby={descriptionId} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })}
           onChange={(event) => changeField(field.key, event.target.value)} />}
         {reference && <small id={reference.id} className="config-field-error">{reference.message}</small>}
       </div>
       <div id={descriptionId} className="config-field-source">
-        <small>{removing ? configT("removalInherited", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })
-          : configT("savedValueSource", { value: String(snapshot.values[field.key] ?? configT("inherited")), source: sourceLabel(snapshot.origins[field.key]) })}</small>
+        <small>{removing ? configT(scope === "user" ? "userRemovalDefault" : "removalInherited", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })
+          : configT("savedValueSource", { value: String(snapshot.values[field.key] ?? configT(scope === "user" ? "notSetInUser" : "inherited")), source: sourceLabel(snapshot.origins[field.key]) })}</small>
+        {scope === "user" && (field.key === "model_provider" || field.key === "model") && <small>{configT("userUnsetHelp")}</small>}
+        {modelCatalog && <small role="status">{props.modelsLoading ? configT("configModelsLoading")
+          : props.modelsError ? configT("configModelsError", { error: props.modelsError })
+          : modelCatalog.catalogCount === 0 ? configT("configModelsEmpty") : modelCatalog.provider === null ? configT("configModelsAllProviders") : null}</small>}
         {removing ? <button type="button" className="config-link" onClick={() => {
           const fields = { ...draft.fields }; delete fields[field.key]; setDraft({ ...draft, fields });
         }}>{configT("undoRemoval")}</button> : snapshot.values[field.key] !== undefined && <button type="button" className="config-link"

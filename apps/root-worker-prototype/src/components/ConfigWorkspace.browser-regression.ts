@@ -47,7 +47,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Select A", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A"
       && document.querySelector(".config-workspace-error") === null);
-    await model.fill("discard-A");
+    await model.selectOption("discard-A");
     await page.getByRole("button", { name: "Select B", exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
@@ -61,7 +61,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-B");
     await page.getByRole("button", { name: "Select A", exact: true }).click();
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-A");
-    await model.fill("draft-A");
+    await model.selectOption("draft-A");
     await page.getByRole("button", { name: "Select B", exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -188,7 +188,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.waitForFunction(() => document.querySelector('[aria-label="Configuration sections"]')?.getAttribute("aria-orientation") === "horizontal");
     assert.equal(await page.locator(".config-workspace-shell").evaluate((element) => element.scrollWidth <= element.clientWidth), true);
     await page.getByRole("button", { name: "Pane full", exact: true }).click();
-    await model.fill("draft-C");
+    await model.selectOption("draft-C");
     await page.getByRole("button", { name: "Account & connections", exact: true }).click();
     await page.getByLabel("Account API key").fill("fixture-secret");
     await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
@@ -216,7 +216,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.waitForFunction(() => (document.querySelector("#config-field-model") as HTMLInputElement)?.value === "model-C");
     await page.getByRole("button", { name: "Toggle conflict", exact: true }).click();
 
-    await model.fill("saved-C");
+    await model.selectOption("saved-C");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
     await page.getByRole("button", { name: "Complete write", exact: true }).click();
@@ -232,7 +232,7 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     assert.equal(JSON.parse(await page.locator("output").innerText()).writes.length, beforeRetry);
 
-    await model.fill("section-save");
+    await model.selectOption("section-save");
     await page.getByRole("tab", { name: "Compact", exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
@@ -246,7 +246,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.ok(footer && footer.y >= 0 && footer.y + footer.height <= 750);
     const root = await page.locator(".config-workspace").boundingBox();
     assert.ok(root && root.width === 390);
-    await model.fill("close-draft");
+    await model.selectOption("close-draft");
     await page.getByRole("button", { name: "Close Config", exact: true }).click();
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await model.inputValue(), "close-draft");

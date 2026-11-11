@@ -27,7 +27,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await model.waitFor();
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     const initialReadCount = JSON.parse(await page.locator("output").innerText()).reads.length;
-    await model.fill("raw-dirty-model");
+    await model.selectOption("raw-dirty-model");
     const originalNode = await model.elementHandle();
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("heading", { name: "用户 Config", exact: true }).waitFor();
