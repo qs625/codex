@@ -27,6 +27,7 @@ const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
 const fullSettings = new URLSearchParams(location.search).has("fullSettings");
 const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
+const compactSource = new URLSearchParams(location.search).get("compactSource");
 let settingsReads = 0;
 let runApplies = 0;
 const runModel = { id: "raw-model", model: "raw-model", displayName: "Raw Model", modelProvider: "custom",
@@ -67,7 +68,11 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null },
       { id: "advanced", name: null, baseUrl: null, wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file." },
     ],
-    compactPreview: { source: "builtIn", path: null, text: "Fixture compact preview" }, compactError: null,
+    compactPreview: compactSource === "error" ? null : {
+      source: compactSource === "file" ? "userFile" : "builtIn",
+      path: compactSource === "file" ? `/compact/${request.scope}/COMPACT.md` : null,
+      text: "Fixture compact preview",
+    }, compactError: compactSource === "error" ? "RAW_COMPACT_READ_ERROR" : null,
     instructions: resources("instructions"), skills: resources("skills"),
   };
 }

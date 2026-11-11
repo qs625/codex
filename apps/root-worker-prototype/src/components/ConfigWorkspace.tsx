@@ -489,10 +489,12 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </details>
         </>}
         {section === "compact" && <div className="config-workspace-resource">
-          <h3>Compact</h3>
+          <div className="config-compact-heading">
+            <h3>Compact</h3>
+            {snapshot?.compactPreview?.path && <button type="button" onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}>{configT("openCompactFile")}</button>}
+          </div>
           {snapshot?.compactPreview ? <>
             <div className="config-workspace-path">{snapshot.compactPreview.source} · {snapshot.compactPreview.path ?? configT("noSourceFile")}</div>
-            {snapshot.compactPreview.path && <><button type="button" onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}>{configT("openSourceInEditor")}</button><button type="button" onClick={() => void copy(snapshot.compactPreview!.path!)}>{configT("copySourcePath")}</button></>}
             <pre>{snapshot.compactPreview.text ?? ""}</pre>
           </> : <p>{snapshot?.compactError ?? snapshot?.context.unavailableReason ?? configT("previewUnavailable")}</p>}
         </div>}

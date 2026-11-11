@@ -95,6 +95,40 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.equal(JSON.parse(await page.locator("output").innerText()).writes.length, 0);
     assert.equal(JSON.parse(await page.locator("output").innerText()).runApplies, 0);
 
+    await page.goto(`${url}&compactSource=file`);
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
+    await page.getByRole("tab", { name: "Compact", exact: true }).click();
+    const compact = page.locator(".config-workspace-resource");
+    for (const scope of ["user", "thread"]) {
+      await page.getByRole("tab", { name: scope === "user" ? "User defaults" : "Current thread context", exact: true }).click();
+      await compact.getByText(`/compact/${scope}/COMPACT.md`, { exact: false }).waitFor();
+      for (const locale of ["en", "zh"]) {
+        await page.getByRole("button", { name: locale === "en" ? "Language English" : "Language Chinese", exact: true }).click();
+        const open = compact.getByRole("button", { name: locale === "en" ? "Open file" : "打开文件", exact: true });
+        assert.equal(await compact.getByRole("button").count(), 1);
+        for (const width of [1000, 390]) {
+          await page.setViewportSize({ width, height: 750 });
+          const heading = await compact.locator(".config-compact-heading").boundingBox();
+          const button = await open.boundingBox();
+          const title = await compact.getByRole("heading", { name: "Compact", exact: true }).boundingBox();
+          assert.ok(heading && button && title);
+          assert.ok(Math.abs(button.x + button.width - heading.x - heading.width) < 1);
+          assert.ok(Math.abs(button.y + button.height / 2 - title.y - title.height / 2) < 1);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        }
+        await open.click();
+        assert.equal(await page.locator("output").innerText(), `/compact/${scope}/COMPACT.md`);
+      }
+      await page.getByRole("button", { name: "Language English", exact: true }).click();
+    }
+    for (const source of ["builtIn", "error"]) {
+      await page.goto(`${url}&compactSource=${source}`);
+      await page.getByRole("button", { name: "Language English", exact: true }).click();
+      await page.getByRole("tab", { name: "Compact", exact: true }).click();
+      await compact.getByText(source === "error" ? "RAW_COMPACT_READ_ERROR" : "Fixture compact preview", { exact: true }).waitFor();
+      assert.equal(await compact.getByRole("button").count(), 0);
+    }
+
     await page.goto(`${url}&longResources=1`);
     await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
     await page.getByRole("tab", { name: "Skill", exact: true }).click();
