@@ -3,6 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { resolveCargoCommand } = require("../electron/environment.cjs");
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_RESOURCE_DIR_NAME,
@@ -215,7 +216,7 @@ function prepareSeedCapsule(
 
 function buildLauncher(plan, seedReleaseId, { runCommand = run } = {}) {
   runCommand(
-    "cargo",
+    resolveCargoCommand(),
     [
       "build",
       "--manifest-path",
@@ -331,7 +332,7 @@ function packageMacRuntimeCapsule(
 ) {
   runCommand("pnpm", ["build"], { cwd: plan.sourceAppDir });
   runCommand(
-    "cargo",
+    resolveCargoCommand(),
     [
       "build",
       "--manifest-path",

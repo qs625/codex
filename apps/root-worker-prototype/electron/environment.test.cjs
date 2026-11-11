@@ -4,7 +4,15 @@ const assert = require("node:assert/strict");
 const {
   buildDesktopEnvironment,
   buildDesktopPath,
+  resolveCargoCommand,
 } = require("./environment.cjs");
+
+test("Cargo trial resolves independently of inherited PATH, with explicit stock fallback", () => {
+  const env = { HOME: "/Users/alice", PATH: "/old/rustup/bin" };
+  assert.equal(resolveCargoCommand(env, () => true), "/Users/alice/.local/share/morpheus/cargo/bin/cargo");
+  assert.equal(resolveCargoCommand(env, () => false), "cargo");
+  assert.equal(resolveCargoCommand({ ...env, MORPHEUS_CARGO_STOCK: "1" }, () => true), "/Users/alice/.cargo/bin/cargo");
+});
 
 test("macOS desktop path keeps existing entries first and appends common paths", () => {
   const desktopPath = buildDesktopPath("/custom/bin:/usr/bin:/custom/bin", {

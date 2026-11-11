@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { resolveCargoCommand } = require("../electron/environment.cjs");
 
 const APP_NAME = "Root Worker Prototype";
 const DIST_DIR_NAME = "dist-app";
@@ -142,9 +143,8 @@ function packagePlatformApp({
   fs.rmSync(plan.distDir, { force: true, recursive: true });
   run("rtk", ["pnpm", "build"], { cwd });
   run(
-    "rtk",
+    resolveCargoCommand(),
     [
-      "cargo",
       "build",
       "--manifest-path",
       path.relative(cwd, plan.codexRsCargoManifestPath),
