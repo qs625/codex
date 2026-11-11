@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore, assertCatalogParity } from "../i18n";
+import { en as threadEn, zhCN as threadZh } from "../i18n/catalogs/thread";
+import { syncConversationWorkspaceTabs, resolveActiveWorkspaceTabId, type WorkspaceObjectTab } from "./workspaceTabs";
 
 import {
   buildConversationEntries,
@@ -76,6 +79,52 @@ import type {
   TreeNode,
   Turn,
 } from "../types";
+
+test("Thread presentation reprojects locale without changing lifecycle, names or role facts", () => {
+  assertCatalogParity(threadEn, threadZh);
+  const thread = {
+    ...makeThread(), name: "RAW_THREAD_NAME", agentRole: "RAW_ROLE", cwd: `/tmp/${CHAT_COMPAT_CWD_BASENAME}`,
+    lifecycleStatus: { type: "active", activeFlags: ["waitingOnApproval"] },
+  } satisfies Thread;
+  const original = structuredClone(thread);
+  try {
+    localeStore.setPreference("en");
+    const statusClass = threadDisplayStatusClass(thread);
+    assert.equal(getThreadPresenceLabel(thread), "Waiting on Approval");
+    localeStore.setPreference("zh-CN");
+    assert.equal(getThreadPresenceLabel(thread), "等待批准");
+    assert.equal(treeThreadLifecycleStatusLabel("waiting-input"), "等待输入");
+    assert.equal(threadDisplayStatusClass(thread), statusClass);
+    assert.equal(getThreadLabel(thread), "RAW_THREAD_NAME");
+    assert.equal(getAgentRoleLabel(thread), "RAW_ROLE");
+    assert.match(formatUpdatedLabel(Date.now() / 1000), /^更新于 /);
+    assert.deepEqual(thread, original);
+  } finally { localeStore.setPreference("en"); }
+});
+
+test("conversation tab presentation sync preserves active and inactive tab identities and order", () => {
+  const threads = [
+    { ...makeThread(), id: "active", cwd: `/tmp/${CHAT_COMPAT_CWD_BASENAME}` },
+    { ...makeThread(), id: "inactive", agentRole: "RAW_ROLE", name: "RAW_NAME", cwd: `/tmp/${CHAT_COMPAT_CWD_BASENAME}` },
+  ];
+  const project = () => new Map(threads.map(thread => [thread.id, {
+    id: `conversation:${thread.id}`, kind: "conversation" as const,
+    threadId: thread.id, title: getThreadLabel(thread), subtitle: getAgentRoleLabel(thread),
+  }]));
+  try {
+    localeStore.setPreference("en");
+    const tabs: WorkspaceObjectTab[] = [...project().values(), { id: "file:/raw", kind: "file", title: "/raw/Provider_ID" }];
+    localeStore.setPreference("zh-CN");
+    const next = syncConversationWorkspaceTabs(tabs, project());
+    assert.equal(next[0]!.title, "对话");
+    assert.equal(next[1]!.title, "RAW_NAME");
+    assert.equal(next[1]!.subtitle, "RAW_ROLE");
+    assert.deepEqual(next.map(tab => tab.id), tabs.map(tab => tab.id));
+    assert.equal(next[2], tabs[2]);
+    assert.equal(resolveActiveWorkspaceTabId(next, "conversation:active"), "conversation:active");
+    assert.equal(resolveActiveWorkspaceTabId(next, "file:/raw"), "file:/raw");
+  } finally { localeStore.setPreference("en"); }
+});
 
 test("thread item equality is exact without serializing large payloads", () => {
   const left = {
@@ -4799,6 +4848,7 @@ test("upsertThread preserves active subscriptions from source-proven compact sna
         label: "daily digest",
         detail: "every_interval 6h",
         status: "Listening",
+        statusLabel: "Listening",
         eventCount: 0,
         latestEvent: null,
       },
@@ -7687,6 +7737,7 @@ test("updateThreadItem preserves active subscriptions when a compact notificatio
         label: "daily digest",
         detail: "every_interval 6h",
         status: "Listening",
+        statusLabel: "Listening",
         eventCount: 0,
         latestEvent: null,
       },
@@ -10892,6 +10943,7 @@ test("live command start marks stale completed snapshot active for monitors", ()
       label: "rtk tail -f /tmp/build.log",
       detail: "/repo",
       status: "Running",
+      statusLabel: "Running",
       eventCount: 0,
       latestEvent: null,
     },
@@ -11106,6 +11158,7 @@ test("mergeThreadSnapshot preserves live active command items from thread read",
         label: "rtk sleep 100",
         detail: "/repo",
         status: "Running",
+        statusLabel: "Running",
         eventCount: 0,
         latestEvent: null,
       },
@@ -11246,6 +11299,7 @@ test("live command delta before start does not create placeholder monitor", () =
       label: "rtk printf hello",
       detail: "/tmp",
       status: "Running",
+      statusLabel: "Running",
       eventCount: 0,
       latestEvent: null,
     },
@@ -11327,6 +11381,7 @@ test("uninitialized live schedule notifications update monitors after the snapsh
         label: "daily digest",
         detail: "every_interval 6h",
         status: "Listening",
+        statusLabel: "Listening",
         eventCount: 0,
         latestEvent: null,
       },
@@ -11402,6 +11457,7 @@ test("pending live schedule subscribe does not duplicate restored active subscri
         label: "daily digest",
         detail: "every_interval 6h",
         status: "Listening",
+        statusLabel: "Listening",
         eventCount: 0,
         latestEvent: null,
       },
@@ -11452,6 +11508,7 @@ test("lazy list and subscribe metadata hydrate restored active subscription turn
         label: "daily digest",
         detail: "every_interval 6h",
         status: "Listening",
+        statusLabel: "Listening",
         eventCount: 0,
         latestEvent: null,
       },

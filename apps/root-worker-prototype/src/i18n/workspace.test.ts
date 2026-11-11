@@ -5,12 +5,26 @@ import { en as workspaceEn, zhCN as workspaceZh } from "./catalogs/workspace";
 import { en as initEn, zhCN as initZh } from "./catalogs/initContext";
 import { en as filesEn, zhCN as filesZh } from "./catalogs/files";
 import { en as analysisEn, zhCN as analysisZh } from "./catalogs/analysis";
+import { appErrorText, en as appEn, zhCN as appZh, type AppProductError } from "./catalogs/app";
 import { formatScheduleArgument, formatScheduleRule, buildScheduleOccurrences } from "../lib/scheduleDisplay";
 import { buildWorkflowPanelViewModel } from "../lib/workflowProgress";
 import { buildThreadAnalysis } from "../lib/threadAnalysis";
 
+test("cached App product errors reproject while raw diagnostics stay exact", () => {
+  const error: AppProductError = { messageKey: "eventError", error: "RAW_EVENT_DIAGNOSTIC" };
+  try {
+    localeStore.setPreference("en");
+    assert.equal(appErrorText(error), "Failed to render app-server event: RAW_EVENT_DIAGNOSTIC");
+    localeStore.setPreference("zh-CN");
+    assert.equal(appErrorText(error), "渲染 app-server 事件失败：RAW_EVENT_DIAGNOSTIC");
+    assert.equal(appErrorText({ messageKey: "archiveUnavailable" }), "此构建未提供 archiveThread。请重新加载 Electron。");
+    assert.equal(appErrorText("RAW_SERVER_DIAGNOSTIC"), "RAW_SERVER_DIAGNOSTIC");
+    assert.deepEqual(error, { messageKey: "eventError", error: "RAW_EVENT_DIAGNOSTIC" });
+  } finally { localeStore.setPreference("en"); }
+});
+
 test("workspace catalog parity and display language preserve schedule arguments and occurrence facts", () => {
-  for (const [en, zh] of [[workspaceEn, workspaceZh], [initEn, initZh], [filesEn, filesZh], [analysisEn, analysisZh]]) {
+  for (const [en, zh] of [[workspaceEn, workspaceZh], [initEn, initZh], [filesEn, filesZh], [analysisEn, analysisZh], [appEn, appZh]]) {
     assertCatalogParity(en, zh);
   }
   const schedule = { kind: "every_interval", interval_ms: 3_600_000 };
