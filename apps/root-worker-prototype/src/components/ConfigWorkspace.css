@@ -83,6 +83,9 @@
 .config-compact-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .config-compact-heading h3 { margin: 0; }
 .config-compact-heading button { flex: 0 0 auto; }
+.config-workspace button.config-open-file { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 5px; box-sizing: border-box; }
+.config-open-file svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.config-workspace button.config-open-file:hover:not(:disabled) { background: #eef1f5; }
 .config-section-heading { border: 0; padding: 0; }
 .config-workspace-resource-scroll { display: flex; flex-direction: column; overflow: hidden; }
 .config-resources { display: flex; flex-direction: column; min-height: 0; flex: 1; }

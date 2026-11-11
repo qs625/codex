@@ -132,7 +132,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(await page.locator(".config-resource-row button button").count(), 0);
     assert.doesNotMatch(await page.locator(".config-resource-list").innerText(), /Present/);
     assert.equal(await page.locator(".config-resource-row").count(), 2);
-    assert.equal(await page.locator(".config-resource-row").nth(1).getByRole("button", { name: "Open in editor", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".config-resource-row").nth(1).getByRole("button", { name: "Open file", exact: true }).isDisabled(), true);
     assert.deepEqual(await page.locator(".config-resource-select").evaluateAll((nodes) => nodes.map((node) => {
       const style = getComputedStyle(node);
       return [style.backgroundColor, style.borderRadius, style.borderLeftWidth, style.padding];
@@ -145,7 +145,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(await page.locator(".config-workspace-footer").count(), 0);
     await page.getByRole("button", { name: "Delay next resource", exact: true }).click();
     await page.getByRole("button", { name: /instructions second/ }).click();
-    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open in editor", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open file", exact: true }).isDisabled(), true);
     await page.getByRole("button", { name: /instructions first/ }).click();
     await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
     await page.getByRole("button", { name: "Complete resource", exact: true }).click();
@@ -154,11 +154,11 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
     await page.getByRole("button", { name: /instructions second/ }).click();
     await page.getByRole("button", { name: "Retry source read", exact: true }).waitFor();
-    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open in editor", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open file", exact: true }).isDisabled(), true);
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry source read", exact: true }).click();
     await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();
-    await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open in editor", exact: true }).click();
+    await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open file", exact: true }).click();
     assert.equal(await page.locator("output").innerText(), "/home/instructions/second.md");
     assert.equal(await page.getByRole("button", { name: /instructions second/ }).getAttribute("aria-pressed"), "true");
     await page.getByRole("button", { name: /instructions second/ }).focus();
