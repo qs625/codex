@@ -10,10 +10,10 @@
   depends_on: R290 per-row open and R298 Compact action
   files: ConfigResources/ConfigWorkspace, necessary CSS/catalog/browser tests
   base_commit: pending final R298 docs commit
-  status: implementing
-  next_action: compact icon-only Open file button with tooltip/aria, right aligned for resource rows and Compact; preserve file names, gates and exact paths; review/tests
-  validation: pending; no R286 global palette/backend/native changes
-  commit: none
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule then limited installed icon checks
+  validation: fixed review6path PASS; PM matched manifest digest/path set/committed hashes then Git merged; browser2 serial/tsc/Vite PASS including3surfaces/two-scopes/bilingual/narrow/keyboard/gates
+  commit: a9a82f3d4 (merged)
 
 - id: R295-provider-config-integration
   owner: /self/ui_design (unique design owner)
