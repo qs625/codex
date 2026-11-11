@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { ConfigWorkspaceReadResponse } from "../types";
+import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
-  buildWorkspaceWrite, emptyConfigDraft, providerFields, validateWorkspaceDraft,
+  buildWorkspaceWrite, emptyConfigDraft, providerFields, validateWorkspaceDraft, workspaceModelChoices,
 } from "./configWorkspace";
 
 function snapshot(): ConfigWorkspaceReadResponse {
@@ -25,6 +25,42 @@ function snapshot(): ConfigWorkspaceReadResponse {
     compactPreview: null, compactError: null, instructions: resources, skills: resources,
   };
 }
+
+test("model choices project the existing catalog by provider without changing drafts or custom values", () => {
+  const original = snapshot();
+  const draft = emptyConfigDraft();
+  const model = (provider: string, hidden = false): RunModel => ({
+    id: `${provider}:same`, model: "same", modelProvider: provider, displayName: provider,
+    description: "", hidden, isDefault: false, supportedReasoningEfforts: [], defaultReasoningEffort: "low",
+  });
+  const catalog = [model("one"), model("two"), model("one"), model("hidden", true)];
+  const before = structuredClone({ original, draft, catalog });
+  assert.deepEqual([...workspaceModelChoices(original, draft, catalog).choices.keys()], ["same", "old"]);
+  assert.equal(workspaceModelChoices(original, draft, catalog).choices.get("same"), "one · one");
+  draft.fields.model_provider = "two";
+  assert.equal(workspaceModelChoices(original, draft, catalog).choices.get("same"), "two · two");
+  assert.equal(workspaceModelChoices(original, draft, catalog).choices.has("old"), true);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.fields, { model_provider: "two" });
+  draft.fields.model_provider = null;
+  const unscoped = workspaceModelChoices(original, draft, catalog);
+  assert.equal(unscoped.provider, null);
+  assert.equal(unscoped.catalogCount, 1);
+  assert.equal(unscoped.choices.get("same"), "one · one / two · two");
+  const inherited = { ...original, values: { model: "old" }, inheritedValues: { model_provider: "two" } };
+  assert.equal(workspaceModelChoices(inherited, emptyConfigDraft(), catalog).choices.get("same"), "two · two");
+  assert.deepEqual(original, before.original);
+  assert.deepEqual(catalog, before.catalog);
+});
+
+test("unset User defaults remove existing keys and are a no-op for already absent keys", () => {
+  const original = snapshot();
+  const draft = emptyConfigDraft();
+  draft.fields.model_provider = null;
+  draft.fields.model = null;
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.fields, { model_provider: null, model: null });
+  original.values = {};
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
+});
 
 test("remove override submits null and retains the original target/version", () => {
   const original = snapshot();

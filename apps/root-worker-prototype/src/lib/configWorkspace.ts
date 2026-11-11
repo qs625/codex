@@ -7,7 +7,9 @@ import type {
   ConfigWorkspaceScope,
   ConfigWorkspaceWriteParams,
   JsonConfigValue,
+  RunModel,
 } from "../types";
+import { getRunModelLabel } from "./runConfig";
 
 export type ConfigDraft = Pick<ConfigWorkspaceWriteParams, "fields"> & {
   providers: Record<string, ConfigWorkspaceWriteParams["providers"][number]>;
@@ -137,6 +139,26 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
 
 export function fieldDraftValue(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft, key: string): JsonConfigValue | undefined {
   return Object.hasOwn(draft.fields, key) ? draft.fields[key] : snapshot.values[key];
+}
+
+export function workspaceModelChoices(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft, models: readonly RunModel[]) {
+  const providerValue = fieldDraftValue(snapshot, draft, "model_provider");
+  const provider = typeof providerValue === "string" ? providerValue
+    : typeof snapshot.inheritedValues.model_provider === "string" ? snapshot.inheritedValues.model_provider : null;
+  const grouped = new Map<string, Map<string | null, string>>();
+  for (const model of models) {
+    if (model.hidden || (provider !== null && model.modelProvider !== provider)) continue;
+    const providers = grouped.get(model.model) ?? new Map<string | null, string>();
+    providers.set(model.modelProvider ?? null, getRunModelLabel(model));
+    grouped.set(model.model, providers);
+  }
+  const choices = new Map([...grouped].map(([model, providers]) => [model, [...providers.values()].join(" / ")]));
+  const catalogCount = choices.size;
+  const current = fieldDraftValue(snapshot, draft, "model");
+  if (typeof current === "string" && !choices.has(current)) {
+    choices.set(current, configT("currentCustomModel", { model: current }));
+  }
+  return { choices, catalogCount, provider };
 }
 
 export function workspaceReferenceErrors(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft) {

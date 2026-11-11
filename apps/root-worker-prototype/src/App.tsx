@@ -4094,6 +4094,9 @@ function App() {
             >
               <ConfigWorkspace
                 ref={configWorkspaceRef}
+                models={runModels}
+                modelsLoading={runModelsLoading}
+                modelsError={runModelsError}
                 selectedThreadId={selectedThreadId}
                 isActive={activeWorkspaceTab?.kind === "config" && !isSettingsOpen}
                 onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}

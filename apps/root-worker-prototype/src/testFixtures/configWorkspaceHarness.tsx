@@ -26,12 +26,19 @@ let longPaths = false;
 const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
 const fullSettings = new URLSearchParams(location.search).has("fullSettings");
+const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
 let settingsReads = 0;
 let runApplies = 0;
 const runModel = { id: "raw-model", model: "raw-model", displayName: "Raw Model", modelProvider: "custom",
   description: "raw model description", supportedReasoningEfforts: [{ reasoningEffort: "low", description: "raw effort" }, { reasoningEffort: "high", description: "raw effort high" }],
   defaultReasoningEffort: "low", serviceTiers: [], hidden: false, isDefault: true } as RunModel;
 const runThread = { id: "A", model: "raw-model", modelProvider: "custom", reasoningEffort: "low" } as Thread;
+const fixtureModels: RunModel[] = [
+  ...["discard-A", "draft-A", "draft-C", "saved-C", "section-save", "close-draft", "raw-dirty-model", "discovered-model", "shared-model"]
+    .map((model) => ({ ...runModel, id: model, model, displayName: model })),
+  { ...runModel, id: "second-model", model: "second-model", displayName: "Second model", modelProvider: "second" },
+  { ...runModel, id: "second-shared", model: "shared-model", displayName: "Shared second", modelProvider: "second" },
+];
 const reads: ConfigWorkspaceReadParams[] = [];
 const saved = new Map<string, string>();
 function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadResponse {
@@ -50,8 +57,8 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       unavailableReason: request.threadId ? null : "No thread selected." },
     target: { path: request.scope === "user" ? "/home/config.toml" : `/work/${id}/.morpheus/config.toml`,
       version: `version-${id}`, exists: true, identity: `target-${id}`, readonlyReason: null },
-    values: { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low" }, effectiveValues: { model: saved.get(id) ?? `model-${id}`, model_provider: "custom" },
-    inheritedValues: { model: "inherited-model" }, origins: {
+    values: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low" }, effectiveValues: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom" },
+    inheritedValues: unsetDefaults ? {} : { model: "inherited-model" }, origins: {
       model: origin, model_provider: origin, model_reasoning_effort: origin,
     }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null }],
     providers: [
@@ -110,6 +117,7 @@ function Harness() {
   const [closed, setClosed] = useState(false);
   const [opened, setOpened] = useState("");
   const [account, setAccount] = useState(false);
+  const [catalogState, setCatalogState] = useState("ready");
   const [paneWidth, setPaneWidth] = useState<number | undefined>(() => Number(new URLSearchParams(location.search).get("pane")) || undefined);
   const ref = useRef<ConfigWorkspaceHandle>(null);
   return <>
@@ -129,6 +137,7 @@ function Harness() {
       <button onClick={() => { longPaths = true; setThread((value) => value === "A" ? "B" : "A"); }}>Long paths</button>
       <button onClick={() => setPaneWidth(410)}>Pane 410</button>
       <button onClick={() => setPaneWidth(undefined)}>Pane full</button>
+      {["ready", "loading", "error", "empty"].map((state) => <button key={state} onClick={() => setCatalogState(state)}>Model catalog {state}</button>)}
       <button onClick={() => setOpened(JSON.stringify({ writes, reads, settingsReads, runApplies }))}>Inspect calls</button>
       <button onMouseDown={(event) => event.stopPropagation()} style={i18nFixture ? { position: "fixed", left: 0, top: 0, zIndex: 100000 } : undefined} onClick={() => localeStore.setPreference("en")}>Language English</button>
       <button onMouseDown={(event) => event.stopPropagation()} style={i18nFixture ? { position: "fixed", left: 0, top: 36, zIndex: 100000 } : undefined} onClick={() => localeStore.setPreference("zh-CN")}>Language Chinese</button>
@@ -137,6 +146,9 @@ function Harness() {
     </div>
     <output style={{ display: "block", height: 30, overflow: "auto", overflowWrap: "anywhere" }}>{opened}</output>
     <div className="workspace-tab-panel" style={{ height: "calc(100vh - 120px)", maxWidth: paneWidth }}>{closed ? <p>Config closed</p> : <ConfigWorkspace
+      models={catalogState === "empty" || catalogState === "error" ? [] : fixtureModels}
+      modelsLoading={catalogState === "loading"}
+      modelsError={catalogState === "error" ? "RAW_MODEL_DIRECTORY_ERROR" : null}
       ref={ref} selectedThreadId={thread} isActive={!account} onCloseApproved={() => setClosed(true)}
       onOpenFile={setOpened} onShowThread={setThread} onOpenAccount={() => setAccount(true)} onBusyChange={() => {}}
     />}</div>
