@@ -487,7 +487,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {(section === "instructions" || section === "skills") && snapshot && <ConfigResources
           key={`${section}:${scope}:${snapshot.context.threadId}:${snapshot.context.cwdIdentity}`}
           section={section} scope={scope} snapshot={snapshot} onReload={() => void load(requestRef.current)}
-          onOpenFile={props.onOpenFile} onCopy={(path) => void copy(path)} />}
+          onOpenFile={props.onOpenFile} />}
       </div>
       {section === "config" && <footer className="config-workspace-footer">
         <span role="status">{phase === "saving" ? configT("saving") : phase === "savedNeedsRead" ? configT("savedPreviewNotUpdated") : write ? configT("unsavedChanges") : configT("noUnsavedChanges")}</span>
