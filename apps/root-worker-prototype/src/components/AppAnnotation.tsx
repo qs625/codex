@@ -87,6 +87,7 @@ export function useAppAnnotationController({
     submissionError == null ? null : displayUiError(submissionError);
   const [isSending, setIsSending] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
+  const [switchHint, setSwitchHint] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
   const editorRef = useRef<HTMLFormElement | null>(null);
@@ -98,7 +99,7 @@ export function useAppAnnotationController({
   // Only DOM bindings are cached here. Composer annotations own retained data.
   const retainedElementsRef = useRef(new Map<string, { element: HTMLElement; descriptor: string; threadId: string }>());
   const retainedBindingVersionRef = useRef(0);
-  const retainedRecordsRef = useRef<AppAnnotationRecord[]>([]);
+  const retainedRecordsRef = useRef<Array<AppAnnotationRecord & { draft: AppDomAnnotationDraft }>>([]);
 
   const sortedRecords = [...records].sort(
     (left, right) => left.selection.ordinal - right.selection.ordinal,
@@ -120,7 +121,13 @@ export function useAppAnnotationController({
     syncedSnapshotKey === liveSnapshotKey;
   const sessionIsVisible = active && sessionThreadId === threadId;
   const submissionPending = isSending || isAdding;
-  const retainedRecords: Array<AppAnnotationRecord & { key: string }> = [];
+  const sourceMaxOrdinal = draftAnnotations.reduce((max, annotation) =>
+    isAppDomAnnotationDraft(annotation) && annotation.threadId === threadId
+      ? annotation.selections.reduce((value, selection) =>
+        Math.max(value, selection.ordinal || 0), max)
+      : max, 0);
+  const nextOrdinal = Math.max(nextOrdinalRef.current, sourceMaxOrdinal + 1);
+  const retainedRecords: Array<AppAnnotationRecord & { key: string; draft: AppDomAnnotationDraft }> = [];
   const retainedKeys = new Set<string>();
   for (const annotation of draftAnnotations) {
     if (!isAppDomAnnotationDraft(annotation) || annotation.threadId !== threadId) continue;
@@ -139,7 +146,7 @@ export function useAppAnnotationController({
       }
       if (annotation.id !== editingDraft?.id &&
         !records.some((record) => record.selection.id === selection.id)) {
-        retainedRecords.push({ key, selection, element });
+        retainedRecords.push({ key, selection, element, draft: annotation });
       }
     }
   }
@@ -148,6 +155,9 @@ export function useAppAnnotationController({
   }
   retainedRecordsRef.current = retainedRecords;
   const retainedIdentity = retainedRecords.map((record) => record.key).join("\n");
+  useEffect(() => {
+    setSwitchHint(false);
+  }, [currentSelectionId, liveSnapshotKey]);
 
   function openDraft(annotation: AppDomAnnotationDraft) {
     if (sendingRef.current) return;
@@ -243,7 +253,8 @@ export function useAppAnnotationController({
       const element = appAnnotationTargetFromEvent(event);
       setCandidate(
         element &&
-          !records.some((record) => record.element === element)
+          !records.some((record) => record.element === element) &&
+          !retainedRecordsRef.current.some((record) => record.element === element)
           ? element
           : null,
       );
@@ -264,12 +275,25 @@ export function useAppAnnotationController({
       setSubmissionError(null);
       const existing = records.find((record) => record.element === element);
       if (existing) {
+        setSwitchHint(false);
         setCurrentSelectionId(existing.selection.id);
         window.setTimeout(() => commentRef.current?.focus(), 0);
         return;
       }
+      const retained = retainedRecordsRef.current.find((record) => record.element === element);
+      if (retained) {
+        if ((records.length > 0 || editingDraft !== null) && !snapshotSynced) {
+          setSwitchHint(true);
+          window.setTimeout(() => (commentRef.current ?? triggerRef.current)?.focus(), 0);
+          return;
+        }
+        setSwitchHint(false);
+        openDraft(retained.draft);
+        setCurrentSelectionId(retained.selection.id);
+        return;
+      }
 
-      const ordinal = nextOrdinalRef.current;
+      const ordinal = Math.max(nextOrdinalRef.current, sourceMaxOrdinal + 1);
       const descriptor = describeAppAnnotationElement(element);
       const id = `${sessionIdRef.current}:selection:${ordinal}`;
       const selection: AppDomAnnotationSelection = {
@@ -304,7 +328,7 @@ export function useAppAnnotationController({
       document.removeEventListener("pointerdown", suppress, true);
       document.removeEventListener("click", onClick, true);
     };
-  }, [records, sessionIsVisible]);
+  }, [records, sessionIsVisible, sourceMaxOrdinal, snapshotSynced, editingDraft]);
 
   useEffect(() => {
     if (!sessionIsVisible) return;
@@ -471,6 +495,7 @@ export function useAppAnnotationController({
     if (sendingRef.current && !force) return;
     sendingRef.current = false;
     setActive(false);
+    setSwitchHint(false);
     setRecords([]);
     setCurrentSelectionId(null);
     setCandidate(null);
@@ -542,6 +567,7 @@ export function useAppAnnotationController({
     sendingRef.current = true;
     setCandidate(null);
     setIsAdding(true);
+    setSwitchHint(false);
     setSubmissionError(null);
     try {
       await onAddToPrompt(draft);
@@ -557,7 +583,7 @@ export function useAppAnnotationController({
       // fresh identity so the next Add cannot overwrite that stored batch.
       sendingRef.current = false;
       sessionIdRef.current = `app-dom-draft-${crypto.randomUUID()}`;
-      nextOrdinalRef.current = 1;
+      nextOrdinalRef.current = Math.max(nextOrdinalRef.current, sourceMaxOrdinal + 1);
       setRecords([]);
       setCurrentSelectionId(null);
       setEditingDraft(null);
@@ -619,6 +645,11 @@ export function useAppAnnotationController({
       >
         <PencilIcon />
       </button>
+      {switchHint && sessionIsVisible && !currentRecord?.element?.isConnected ? (
+        <span className="app-annotation-editor-status app-annotation-switch-status" role="status">
+          {tComposer("annotationFinishBeforeSwitch")}
+        </span>
+      ) : null}
     </div>
   );
 
@@ -636,7 +667,7 @@ export function useAppAnnotationController({
         >
           <OutlineHitTargets />
           <span className="app-annotation-badge prospective">
-            {nextOrdinalRef.current}
+            {nextOrdinal}
           </span>
         </div>
       ) : null}
@@ -720,6 +751,11 @@ export function useAppAnnotationController({
             {submissionErrorText ? (
               <div className="app-annotation-editor-error" role="alert">
                 {submissionErrorText}
+              </div>
+            ) : null}
+            {switchHint ? (
+              <div className="app-annotation-editor-status" role="status">
+                {tComposer("annotationFinishBeforeSwitch")}
               </div>
             ) : null}
             <div className="app-annotation-editor-actions">

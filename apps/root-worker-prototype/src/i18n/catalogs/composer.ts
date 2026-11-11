@@ -1,5 +1,6 @@
 import { registerCatalog } from "../index";
 export const en = {
+  annotationFinishBeforeSwitch: "Add the current annotation to the prompt before switching.",
   searchText: "Text", searchTool: "Tool", searchStatus: "Status", searchOutput: "Output",
   searchDetails: "Details", searchInterAgent: "Inter-agent content", searchAttachment: "Attachment",
   searchAttachmentUrl: "Attachment URL", searchAttachmentPath: "Attachment Path",
@@ -85,6 +86,7 @@ export const en = {
   workflowDescription: "Workflow · {{name}} · {{source}}",
 } as const;
 export const zhCN = {
+  annotationFinishBeforeSwitch: "先将当前标注加入输入框，再切换。",
   searchText: "文本", searchTool: "Tool", searchStatus: "状态", searchOutput: "输出",
   searchDetails: "详情", searchInterAgent: "Agent 间内容", searchAttachment: "附件",
   searchAttachmentUrl: "附件网址", searchAttachmentPath: "附件路径",
