@@ -377,16 +377,15 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       <button type="button" className="config-workspace-account" onClick={props.onOpenAccount}>Account & connections</button>
     </aside>
     <div className="config-workspace-body">
-      <header className="config-workspace-header">
+      {scope === "thread" && <header className="config-workspace-header">
         <div className="config-context-thread"><span>Thread: {boundThread ?? "None selected"}</span> {boundThread && <button type="button" className="config-link" onClick={() => props.onShowThread(boundThread)}>Show thread</button>}</div>
         <div className="config-workspace-path">Config cwd: {snapshot?.context.cwd ?? "Unavailable"}</div>
-        <small>Disk preview basis: {snapshot && !snapshot.context.unavailableReason ? "Live thread cwd" : "User disk / thread context unavailable"} · Filesystem: {snapshot?.context.filesystem ?? "Unavailable"}</small>
-        {detached && <div className="config-workspace-detached">Draft / preview for {boundThread ?? "no thread"} · Current selection: {props.selectedThreadId ?? "none"} <button type="button" disabled={busy} onClick={() => navigate({ kind: "context", scope })}>Use current thread</button></div>}
-      </header>
-      <div id="config-section-panel" className="config-workspace-scroll" role="tabpanel" aria-labelledby={`config-section-${section}`}>
+        <small>Filesystem: {snapshot?.context.filesystem ?? "Unavailable"}</small>
+      </header>}
+      {detached && <div className="config-workspace-detached">Draft for {boundThread ?? "no thread"} · Current selection: {props.selectedThreadId ?? "none"} <button type="button" disabled={busy} onClick={() => navigate({ kind: "context", scope })}>Use current thread</button></div>}
+      <div id="config-section-panel" className={`config-workspace-scroll${section === "instructions" || section === "skills" ? " config-workspace-resource-scroll" : ""}`} role="tabpanel" aria-labelledby={`config-section-${section}`}>
         {section === "config" && <>
           <h2>{scope === "user" ? "User Config" : "Current thread configuration context"}</h2>
-          <p className="config-workspace-muted">Saved defaults do not change existing threads.</p>
           {snapshot?.target && <div className="config-workspace-target"><span>Target: {snapshot.target.path} · Shared file</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(snapshot.target!.path)}>Open source file</button>}</div>}
         </>}
         {busy && <p role="status">{phase === "saving" ? "Saving / reading back the original target…" : phase === "savedNeedsRead" ? "Saved; preview unavailable." : `Loading configuration for ${lastReadRef.current.threadId ?? "User defaults"}…`}</p>}
@@ -423,7 +422,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             {(["id", "name", "baseUrl"] as const).map((key) => <div className="config-workspace-field" key={key}><label htmlFor={`provider-${key}`}>{({ id: "Provider ID / reference key", name: "Display name", baseUrl: "Base URL" })[key]}</label><input id={`provider-${key}`} aria-describedby={errors.length ? "config-draft-validation" : undefined} value={editorValue[key]} onChange={(event) => updateProvider({ [key]: event.target.value })} /></div>)}
             <div className="config-workspace-field"><label htmlFor="provider-wire">Wire API</label><select id="provider-wire" value={editorValue.wireApi} onChange={(event) => updateProvider({ wireApi: event.target.value })}>{["responses", "chat_completions", "azure_chat_completions"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
             <div className="config-workspace-field"><label htmlFor="provider-envKey">Environment variable name</label><input id="provider-envKey" aria-describedby={errors.length ? "config-draft-validation" : undefined} value={editorValue.envKey ?? ""} onChange={(event) => updateProvider({ envKey: event.target.value || null })} /></div>
-            <small>Variable name only. Secret values are never read or shown. References are not changed automatically.</small>
+            <small>Secrets hidden</small>
             {editorChange?.originalId && editorValue.id !== editorChange.originalId && <button type="button" className="config-link" onClick={() => undoRename(editor)}>Undo rename</button>}
           </fieldset>}
           <fieldset disabled={!editable} className="config-workspace-fields"><legend>Defaults</legend>
@@ -448,7 +447,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
                   setDraft({ ...draft, providers });
                 }}>{deleted ? "Undo removal" : "Remove"}</button>
                 {staged?.value && staged.value.id !== row.id && <button type="button" disabled={!editable} onClick={() => undoRename(key)}>Undo rename</button>}
-              </div> : <div>{row.origin && row.readonlyReason && <small>Advanced fields · Sensitive values hidden</small>}{sourceFile(row.origin) && <button type="button" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(sourceFile(row.origin)!)}>Open source file</button>}</div>}
+              </div> : <div>{row.origin && row.readonlyReason && <small>Advanced · Secrets hidden</small>}{sourceFile(row.origin) && <button type="button" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(sourceFile(row.origin)!)}>Open source file</button>}</div>}
             </div>;
           })}
           {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) => <div className="config-workspace-provider" key={key}><strong>{change.value!.id}</strong> · New provider <button type="button" disabled={!editable} onClick={() => navigate({ kind: "provider", key })}>Edit</button><button type="button" disabled={!editable} onClick={() => { const providers = { ...draft.providers }; delete providers[key]; setDraft({ ...draft, providers }); if (editor === key) setEditor(null); }}>Discard new provider</button></div>)}
@@ -472,7 +471,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           </details>
         </>}
         {section === "compact" && <div className="config-workspace-resource">
-          <h3>Compact · disk preview</h3><p>Running thread Compact source: Unavailable. This preview does not prove what was loaded.</p>
+          <h3>Compact</h3>
           {snapshot?.compactPreview ? <>
             <div className="config-workspace-path">{snapshot.compactPreview.source} · {snapshot.compactPreview.path ?? "No source file"}</div>
             {snapshot.compactPreview.path && <><button type="button" onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}>Open source in editor</button><button type="button" onClick={() => void copy(snapshot.compactPreview!.path!)}>Copy source path</button></>}

@@ -337,14 +337,24 @@ impl ConfigRequestProcessor {
                         else { Some("Advanced or sensitive model configuration; edit the source file.".into()) },
                 })
             }).collect();
-        let profile = cfg.get_config_profile(None)
+        let compact_cfg: ConfigToml = if params.scope == ConfigWorkspaceScope::User {
+            config_service::ConfigLayerStack::new(
+                layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, true)
+                    .into_iter().filter(|layer| !matches!(layer.name, ConfigLayerSource::Project { .. }))
+                    .cloned().collect(),
+                layers.requirements().clone(), layers.requirements_toml().clone(),
+            ).map_err(|error| internal_error(error.to_string()))?
+                .effective_config().try_into()
+                .map_err(|error| internal_error(format!("Invalid User compact configuration: {error}")))?
+        } else { cfg };
+        let profile = compact_cfg.get_config_profile(None)
             .map_err(|error| internal_error(format!("Invalid config profile: {error}")))?;
-        let inline = cfg.compact_prompt.clone().and_then(|value| {
+        let inline = compact_cfg.compact_prompt.clone().and_then(|value| {
             let trimmed = value.trim();
             (!trimmed.is_empty()).then(|| trimmed.to_owned())
         });
         let explicit = profile.experimental_compact_prompt_file.as_ref()
-            .or(cfg.experimental_compact_prompt_file.as_ref());
+            .or(compact_cfg.experimental_compact_prompt_file.as_ref());
         let home = AbsolutePathBuf::from_absolute_path(self.config_manager.codex_home())
             .map_err(|error| internal_error(error.to_string()))?;
         let mut compact_error = None;
@@ -353,11 +363,15 @@ impl ConfigRequestProcessor {
         } else {
             let resolution = Config::resolve_compact_prompt_preview(
                 codex_exec_server::LOCAL_FS.as_ref(), inline, explicit,
-                verified_cwd.as_ref(), &home,
+                verified_cwd.as_ref().filter(|_| params.scope == ConfigWorkspaceScope::Thread), &home,
             ).await;
             match resolution {
             Err(_) => {
                 compact_error = Some("Compact preview is unavailable. Check the source file and retry.".into());
+                None
+            }
+            Ok((_, CompactPromptSource::BuiltIn)) if params.scope == ConfigWorkspaceScope::User => {
+                compact_error = Some("Missing User Compact source.".into());
                 None
             }
             Ok((text, source)) => {

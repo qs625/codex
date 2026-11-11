@@ -39,8 +39,10 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
   return <div className="config-resources">
     <div className="config-section-heading"><h2>{section === "instructions" ? "Instructions" : "Skills"}</h2>
       <button type="button" className="config-link" onClick={onReload}>Refresh sources</button></div>
-    <p className="config-workspace-muted">Read-only disk preview · Running thread loaded sources: Unavailable.</p>
-    {resources.unavailableReason && <p role="status">{resources.unavailableReason} <button type="button" onClick={onReload}>Retry sources</button></p>}
+    {resources.roots.length > 0 && <div aria-label="Sources"><strong>Sources</strong>
+      {resources.roots.map((path) => <div className="config-workspace-path" key={path}>{path}</div>)}
+    </div>}
+    {resources.unavailableReason && <p role="status">Sources unavailable. <button type="button" onClick={onReload}>Retry sources</button></p>}
     {!resources.sources.length && !resources.unavailableReason && <p>No sources returned. <button type="button" onClick={onReload}>Retry sources</button></p>}
     {resources.sources.length > 0 && <div className="config-resource-columns">
       <div className="config-resource-list" role="listbox" aria-label={`${section} sources`}>
@@ -64,7 +66,6 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
             <button type="button" onClick={() => onCopy(source.path)}>Copy path</button>
           </div>
           <div className="config-workspace-path">{source.path}</div>
-          <small className="config-workspace-muted">Preview only · does not prove historical injection or loading.</small>
           {loading && <p role="status">Reading selected source…</p>}
           {error && <p role="alert">Source could not be read. <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry source read</button></p>}
           {ready && preview && <article className="config-resource-content">
@@ -73,9 +74,5 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
         </>}
       </section>
     </div>}
-    {(resources.roots.length > 0 || resources.omissions.length > 0) && <details className="config-resource-notes"><summary>Discovery sources & limitations</summary>
-      {resources.roots.map((path) => <div className="config-workspace-path" key={path}>{path}</div>)}
-      {resources.omissions.map((text) => <p key={text}>{text}</p>)}
-    </details>}
   </div>;
 }

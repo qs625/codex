@@ -909,6 +909,84 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(unix)]
+    async fn workspace_compact_user_scope_never_uses_project_sources() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceCompactSource as Source, ConfigWorkspaceContext, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        use std::os::unix::fs::MetadataExt;
+        let temp = tempfile::tempdir()?;
+        let home = temp.path().canonicalize()?;
+        let explicit = home.join("explicit-user.md");
+        std::fs::write(&explicit, "User explicit")?;
+        let user_config = |extra: &str, cwd: &std::path::Path| format!(
+            "{extra}\n[projects.{}]\ntrust_level='trusted'\n",
+            serde_json::to_string(&cwd.to_string_lossy()).unwrap(),
+        );
+        for project_name in ["same-workspace", "different-cwd"] {
+            let cwd = home.join(project_name);
+            let project = cwd.join(".morpheus");
+            std::fs::create_dir_all(project.join("compact"))?;
+            std::fs::create_dir(cwd.join(".git"))?;
+            std::fs::write(project.join("compact/COMPACT.md"), "Project file")?;
+            let (processor, runtime) = test_processor(&temp)?;
+            let metadata = std::fs::metadata(&cwd)?;
+            let local = ConfigWorkspaceContext {
+                thread_id: Some("test".into()), cwd: Some(AbsolutePathBuf::from_absolute_path(&cwd)?),
+                cwd_identity: Some(format!("{}:{}", metadata.dev(), metadata.ino())),
+                filesystem: Some("local".into()), unavailable_reason: None,
+            };
+            *runtime.workspace_context.lock().unwrap() = Some(local.clone());
+            for project_config in ["", "compact_prompt='Project inline'\n", "experimental_compact_prompt_file='/not-a-user-file'\n"] {
+                std::fs::write(project.join("config.toml"), project_config)?;
+                std::fs::write(home.join("config.toml"), user_config("", &cwd))?;
+                let read = |scope| processor.workspace_read(ConfigWorkspaceReadParams { thread_id: Some("test".into()), scope });
+                let missing = read(ConfigWorkspaceScope::User).await.map_err(|e| anyhow::anyhow!(e.message))?;
+                assert!(missing.compact_preview.is_none());
+                assert_eq!(missing.compact_error.as_deref(), Some("Missing User Compact source."));
+                std::fs::create_dir_all(home.join("compact"))?;
+                std::fs::write(home.join("compact/COMPACT.md"), "User file")?;
+                let user = read(ConfigWorkspaceScope::User).await.map_err(|e| anyhow::anyhow!(e.message))?.compact_preview.unwrap();
+                assert_eq!(user.source, Source::UserFile);
+                assert_eq!(user.text.as_deref(), Some("User file"));
+                std::fs::remove_file(home.join("compact/COMPACT.md"))?;
+            }
+            std::fs::write(project.join("config.toml"), "")?;
+            let thread = processor.workspace_read(ConfigWorkspaceReadParams { thread_id: Some("test".into()), scope: ConfigWorkspaceScope::Thread })
+                .await.map_err(|e| anyhow::anyhow!(e.message))?.compact_preview.unwrap();
+            assert_eq!(thread.source, Source::WorkspaceFile);
+            assert_eq!(thread.text.as_deref(), Some("Project file"));
+            let override_config = format!("experimental_compact_prompt_file={}\n", serde_json::to_string(&explicit.to_string_lossy())?);
+            for (extra, expected_source, expected_text) in [
+                (override_config.clone(), Source::ExplicitFile, "User explicit"),
+                (format!("compact_prompt='User inline'\n{override_config}"), Source::Inline, "User inline"),
+                (format!("profile='user'\n[profiles.user]\n{override_config}"), Source::ExplicitFile, "User explicit"),
+                ("experimental_compact_prompt_file='explicit-user.md'\n".into(), Source::ExplicitFile, "User explicit"),
+                ("profile='user'\n[profiles.user]\nexperimental_compact_prompt_file='explicit-user.md'\n".into(), Source::ExplicitFile, "User explicit"),
+            ] {
+                std::fs::write(home.join("config.toml"), user_config(&extra, &cwd))?;
+                for unavailable in [false, true] {
+                    *runtime.workspace_context.lock().unwrap() = Some(if unavailable {
+                        ConfigWorkspaceContext { cwd: None, cwd_identity: None, filesystem: None,
+                            unavailable_reason: Some("Remote filesystem unavailable".into()), ..local.clone() }
+                    } else { local.clone() });
+                    let user = processor.workspace_read(ConfigWorkspaceReadParams { thread_id: Some("test".into()), scope: ConfigWorkspaceScope::User })
+                        .await.map_err(|e| anyhow::anyhow!(e.message))?.compact_preview.unwrap();
+                    assert_eq!(user.source, expected_source);
+                    assert_eq!(user.text.as_deref(), Some(expected_text));
+                    if expected_source == Source::ExplicitFile {
+                        assert_eq!(user.path.as_ref().unwrap().as_path().canonicalize()?, explicit);
+                    }
+                    if unavailable {
+                        let thread = processor.workspace_read(ConfigWorkspaceReadParams { thread_id: Some("test".into()), scope: ConfigWorkspaceScope::Thread })
+                            .await.map_err(|e| anyhow::anyhow!(e.message))?;
+                        assert!(thread.compact_preview.is_none());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn workspace_read_keeps_user_available_without_guessing_thread_filesystem() -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;
         let (processor, _) = test_processor(&temp)?;
