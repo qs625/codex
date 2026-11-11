@@ -1,4 +1,5 @@
 import type { Thread, ThreadItem } from "../types";
+import { inspectText } from "../i18n/catalogs/inspect";
 
 export type InspectableToolItem = Extract<
   ThreadItem,
@@ -362,7 +363,7 @@ function errorMessage(value: unknown) {
     const error = (value as Record<string, unknown>).error;
     if (typeof error === "string" && error.trim()) return error;
   }
-  return "The tool returned an error.";
+  return inspectText()("genericError");
 }
 
 function isSupportedInspectorValue(value: unknown) {

@@ -1,4 +1,6 @@
 import React from "react";
+import { useI18n } from "../i18n/react";
+import { shellText } from "../i18n/catalogs/shell";
 
 type AppErrorBoundaryProps = {
   children: React.ReactNode;
@@ -50,13 +52,14 @@ export function formatErrorBoundaryMessage(error: Error | null) {
 }
 
 export function rootMountErrorFallbackHtml(message: string) {
+  const t = shellText();
   const escapedMessage = message
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-  return `<main class="app-error-boundary" role="alert"><div class="app-error-boundary-panel"><p class="app-error-boundary-eyebrow">Renderer error</p><h1>Root Worker needs a refresh</h1><p>${escapedMessage}</p><button type="button" onclick="window.location.reload()">Reload</button></div></main>`;
+  return `<main class="app-error-boundary" role="alert"><div class="app-error-boundary-panel"><p class="app-error-boundary-eyebrow">${t("rendererError")}</p><h1>${t("needsRefresh")}</h1><p>${escapedMessage}</p><button type="button" onclick="window.location.reload()">${t("reload")}</button></div></main>`;
 }
 
 export function installRootMountErrorFallback(
@@ -66,7 +69,7 @@ export function installRootMountErrorFallback(
   persistAppErrorDiagnostic(error, null);
   reportRendererFatal(error);
   documentRef.body.innerHTML = rootMountErrorFallbackHtml(
-    formatErrorBoundaryMessage(error),
+    error.message?.trim() ? formatErrorBoundaryMessage(error) : shellText()("unexpectedError"),
   );
 }
 
@@ -117,14 +120,15 @@ export function persistAppErrorDiagnostic(
 }
 
 export function AppErrorFallback({ error }: { error: Error | null }) {
+  const { t } = useI18n("shell");
   return (
     <main className="app-error-boundary" role="alert">
       <div className="app-error-boundary-panel">
-        <p className="app-error-boundary-eyebrow">Renderer error</p>
-        <h1>Root Worker needs a refresh</h1>
-        <p>{formatErrorBoundaryMessage(error)}</p>
+        <p className="app-error-boundary-eyebrow">{t("rendererError")}</p>
+        <h1>{t("needsRefresh")}</h1>
+        <p>{error?.message?.trim() ? formatErrorBoundaryMessage(error) : t("unexpectedError")}</p>
         <button type="button" onClick={() => window.location.reload()}>
-          Reload
+          {t("reload")}
         </button>
       </div>
     </main>

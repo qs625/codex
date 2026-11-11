@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../i18n/react";
+import { inspectText } from "../i18n/catalogs/inspect";
+import { formatNumber } from "../i18n";
 
 import {
   buildToolInspectorViewModel,
@@ -21,8 +24,9 @@ export function ToolInspectorPanel({
   item: InspectableToolItem;
   onClose: () => void;
 }) {
+  const { t, locale } = useI18n("inspect");
   const panelRef = useRef<HTMLElement | null>(null);
-  const model = useMemo(() => buildToolInspectorViewModel(item), [item]);
+  const model = useMemo(() => buildToolInspectorViewModel(item), [item, locale]);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const [nameOverflow, setNameOverflow] = useState(false);
   const [fullNameOpen, setFullNameOpen] = useState(false);
@@ -80,7 +84,7 @@ export function ToolInspectorPanel({
       <button
         type="button"
         className="tool-inspector-close"
-        aria-label="Close Tool Inspector"
+        aria-label={t("close")}
         onClick={onClose}
       >
         ×
@@ -90,10 +94,10 @@ export function ToolInspectorPanel({
           <h2 ref={titleRef} id="tool-inspector-title" tabIndex={-1}>
             {model.name}
           </h2>
-          {nameOverflow ? <button type="button" onClick={() => setFullNameOpen(true)}>Full name</button> : null}
+          {nameOverflow ? <button type="button" onClick={() => setFullNameOpen(true)}>{t("fullName")}</button> : null}
           <div className="tool-inspector-header-meta">
             <span className={`tool-inspector-status ${statusTone(model.status)}`}>
-              {model.status}
+              {statusLabel(model.status)}
             </span>
             {model.durationMs != null && !model.command ? (
               <span>{formatDuration(model.durationMs)}</span>
@@ -102,30 +106,30 @@ export function ToolInspectorPanel({
         </div>
       </header>
       <div className="tool-inspector-scroll">
-        {commandParameters ? <section className="tool-inspector-section" aria-label="Command">
-          <div className="tool-inspector-section-header"><h3>Command · Shell</h3><CopyButton value={commandParameters.command} label="Copy command" /></div>
-          <BoundedValue text={commandParameters.command} fullLabel="Open full command" />
-          <dl><dt>Working directory</dt><dd>{commandParameters.cwd ?? "Not recorded"}</dd></dl>
+        {commandParameters ? <section className="tool-inspector-section" aria-label={t("command")}>
+          <div className="tool-inspector-section-header"><h3>{t("commandShell")}</h3><CopyButton value={commandParameters.command} label={t("copyCommand")} /></div>
+          <BoundedValue text={commandParameters.command} fullLabel={t("fullCommand")} />
+          <dl><dt>{t("workingDirectory")}</dt><dd>{commandParameters.cwd ?? t("notRecorded")}</dd></dl>
         </section> : code !== null ? (
-          <section className="tool-inspector-section" aria-label="Input">
-            <div className="tool-inspector-section-header"><h3>Input · JavaScript</h3><CopyButton value={code} label="Copy code" /></div>
-            <BoundedValue key={`${model.id}:code`} text={code} fullLabel="Open full code" javascript />
+          <section className="tool-inspector-section" aria-label={t("input")}>
+            <div className="tool-inspector-section-header"><h3>{t("inputJavaScript")}</h3><CopyButton value={code} label={t("copyCode")} /></div>
+            <BoundedValue key={`${model.id}:code`} text={code} fullLabel={t("fullCode")} javascript />
           </section>
-        ) : patch !== null ? <section className="tool-inspector-section" aria-label="Input">
-          <div className="tool-inspector-section-header"><h3>Input · Captured patch</h3><CopyButton value={patch} label="Copy captured input" /></div>
-          <p className="tool-inspector-empty-hint">Captured input — may be bounded. Original completeness unknown.</p>
-          <BoundedValue key={`${model.id}:patch`} text={patch} fullLabel="Open captured input" mayBeBounded />
+        ) : patch !== null ? <section className="tool-inspector-section" aria-label={t("input")}>
+          <div className="tool-inspector-section-header"><h3>{t("capturedPatch")}</h3><CopyButton value={patch} label={t("copyCaptured")} /></div>
+          <p className="tool-inspector-empty-hint">{t("capturedBounded")}</p>
+          <BoundedValue key={`${model.id}:patch`} text={patch} fullLabel={t("openCaptured")} mayBeBounded />
         </section> : <InspectorValueSection
           key={`${model.id}:parameters`}
-          title="Input"
+          title={t("input")}
           value={model.parameters}
-          emptyCopy="No parameters"
-          fullLabel="Open full parameters"
+          emptyCopy={t("noParameters")}
+          fullLabel={t("fullParameters")}
           mayBeBounded={boundedInput}
         />}
         <section className="tool-inspector-section" aria-labelledby="tool-result-title">
           <div className="tool-inspector-section-header">
-            <h3 id="tool-result-title">Result</h3>
+            <h3 id="tool-result-title">{t("result")}</h3>
           </div>
           {model.command ? (
             <CommandResult
@@ -137,13 +141,13 @@ export function ToolInspectorPanel({
           )}
         </section>
         <details className="tool-inspector-audit" key={`${model.id}:audit`}>
-          <summary>Raw audit · captured values · redacted</summary>
-          <InspectorValueSection title="Parameters" value={model.parameters} emptyCopy="No parameters" fullLabel="Open full parameters" mayBeBounded={boundedInput} />
-          <InspectorValueSection title="Recorded result" value={model.recordedResult} emptyCopy="No result" fullLabel="Open full recorded result" />
-          <InspectorValueSection title="Source metadata" value={model.source} emptyCopy="No source metadata" fullLabel="Open full source metadata" />
+          <summary>{t("rawAudit")}</summary>
+          <InspectorValueSection title={t("parameters")} value={model.parameters} emptyCopy={t("noParameters")} fullLabel={t("fullParameters")} mayBeBounded={boundedInput} />
+          <InspectorValueSection title={t("recordedResult")} value={model.recordedResult} emptyCopy={t("noResult")} fullLabel={t("fullRecorded")} />
+          <InspectorValueSection title={t("sourceMetadata")} value={model.source} emptyCopy={t("noSource")} fullLabel={t("fullSource")} />
         </details>
       </div>
-      {fullNameOpen ? <FullValueDialog text={model.name} label="Full name" onClose={() => setFullNameOpen(false)} /> : null}
+      {fullNameOpen ? <FullValueDialog text={model.name} label={t("fullName")} onClose={() => setFullNameOpen(false)} /> : null}
     </aside>
   );
 }
@@ -161,6 +165,7 @@ function InspectorValueSection({
   value: unknown;
   mayBeBounded?: boolean;
 }) {
+  const { t } = useI18n("inspect");
   const formatted = formatInspectorValue(value);
   const isEmptyObject =
     value != null &&
@@ -176,7 +181,7 @@ function InspectorValueSection({
       {isEmptyObject ? (
         <p className="tool-inspector-empty-hint">{emptyCopy}</p>
       ) : null}
-      {mayBeBounded ? <p className="tool-inspector-empty-hint">Captured input — may be bounded. Original completeness unknown.</p> : null}
+      {mayBeBounded ? <p className="tool-inspector-empty-hint">{t("capturedBounded")}</p> : null}
       <BoundedValue text={formatted} fullLabel={fullLabel} mayBeBounded={mayBeBounded} />
     </section>
   );
@@ -185,16 +190,17 @@ function InspectorValueSection({
 function OrdinaryResult({ item, result, recordedResult }: {
   item: InspectableToolItem; result: ToolInspectorResult; recordedResult: unknown;
 }) {
+  const { t } = useI18n("inspect");
   if (result.kind === "pending") {
     return (
       <>
       <div className="tool-inspector-state pending" role="status">
         <span className="tool-inspector-spinner" aria-hidden="true" />
-        <strong>Waiting for result…</strong>
+        <strong>{t("waiting")}</strong>
         <span>
           {result.partial
-            ? "Partial — waiting for completion"
-            : "No output received yet."}
+            ? t("partial")
+            : t("noOutputYet")}
         </span>
       </div>
       {result.partial ? <ProjectedResult item={item} value={result.value} /> : null}
@@ -204,7 +210,7 @@ function OrdinaryResult({ item, result, recordedResult }: {
   if (result.kind === "empty") {
     return (
       <div className="tool-inspector-state empty">
-        <strong>Completed with no result</strong>
+        <strong>{t("completedEmpty")}</strong>
         <span>{emptyResultCopy(result.emptyType)}</span>
       </div>
     );
@@ -213,18 +219,18 @@ function OrdinaryResult({ item, result, recordedResult }: {
     const details = formatInspectorValue(result.details);
     return (
       <div className="tool-inspector-error" role="alert">
-        <strong>Tool failed</strong>
+        <strong>{t("toolFailed")}</strong>
         {result.code ? <code>{result.code}</code> : null}
         <p>{result.message}</p>
-        <span>No successful completion was recorded.</span>
+        <span>{t("noSuccess")}</span>
         {recordedResult != null ? <ProjectedResult item={item} value={recordedResult} /> : null}
         {details ? (
           <details>
-            <summary>Technical details</summary>
-            <BoundedValue text={details} fullLabel="Open full error" />
+            <summary>{t("technicalDetails")}</summary>
+            <BoundedValue text={details} fullLabel={t("fullError")} />
           </details>
         ) : null}
-        <CopyButton value={details || result.message} label="Copy error" />
+        <CopyButton value={details || result.message} label={t("copyError")} />
       </div>
     );
   }
@@ -234,31 +240,33 @@ function OrdinaryResult({ item, result, recordedResult }: {
 function ProjectedResult({ item, value, unknown = false }: {
   item: InspectableToolItem; value: unknown; unknown?: boolean;
 }) {
+  const { t } = useI18n("inspect");
   const parts = inspectorContentParts(item, value);
   const formatted = formatInspectorValue(value);
   return (
     <>
       {unknown ? (
-        <p className="tool-inspector-empty-hint">Unknown result format</p>
+        <p className="tool-inspector-empty-hint">{t("unknownFormat")}</p>
       ) : null}
       {parts !== null && item.type === "builtinToolCall" && ["view_image", "functions.view_image"].includes(item.tool)
-        && !parts.some(part => part.type === "image") ? <p className="tool-inspector-empty-hint">No typed image content was recorded.</p> : null}
-      {parts?.length === 0 ? <p className="tool-inspector-empty-hint">Captured content is an empty array ([]).</p> : null}
+        && !parts.some(part => part.type === "image") ? <p className="tool-inspector-empty-hint">{t("noTypedImage")}</p> : null}
+      {parts?.length === 0 ? <p className="tool-inspector-empty-hint">{t("emptyCapturedArray")}</p> : null}
       {parts !== null ? parts.map((part, index) => part.type === "image"
         ? <InspectorImage key={`${index}:${part.src}`} part={part} />
-        : <div key={index}>{part.text === "" ? <p className="tool-inspector-empty-hint">Captured content is an empty string.</p> : null}<CopyButton value={part.text} label="Copy text" /><BoundedValue text={part.text} fullLabel="Open full text" /></div>)
+        : <div key={index}>{part.text === "" ? <p className="tool-inspector-empty-hint">{t("emptyCapturedText")}</p> : null}<CopyButton value={part.text} label={t("copyText")} /><BoundedValue text={part.text} fullLabel={t("fullText")} /></div>)
       : <>
-      {item.type === "builtinToolCall" && /(?:^|\.)view_image$/.test(item.tool) ? <p className="tool-inspector-empty-hint">No supported typed image content was recorded. Input paths are audit values.</p> : null}
+      {item.type === "builtinToolCall" && /(?:^|\.)view_image$/.test(item.tool) ? <p className="tool-inspector-empty-hint">{t("noSupportedImage")}</p> : null}
       <div className="tool-inspector-section-actions">
-        <CopyButton value={formatted} label="Copy full" />
+        <CopyButton value={formatted} label={t("copyFull")} />
       </div>
-      <BoundedValue text={formatted} fullLabel="Open full result" />
+      <BoundedValue text={formatted} fullLabel={t("fullResult")} />
       </>}
     </>
   );
 }
 
 function InspectorImage({ part }: { part: Extract<InspectorPart, { type: "image" }> }) {
+  const { t } = useI18n("inspect");
   const [failed, setFailed] = useState(false);
   const [dimensions, setDimensions] = useState("");
   const [open, setOpen] = useState(false);
@@ -278,8 +286,8 @@ function InspectorImage({ part }: { part: Extract<InspectorPart, { type: "image"
       setDimensions(`${image.naturalWidth} × ${image.naturalHeight}`);
     }
   }}>
-    {failed ? <p role="status">Preview could not load</p> :
-      <ZoomableImage src={part.src} alt="Recorded tool image" onError={() => setFailed(true)}
+    {failed ? <p role="status">{t("previewFailed")}</p> :
+      <ZoomableImage src={part.src} alt={t("recordedImage")} onError={() => setFailed(true)}
         onOpenChange={setOpen} />}
     <figcaption>{[dimensions, part.detail, part.attachmentId].filter(Boolean).join(" · ")}</figcaption>
   </figure>;
@@ -295,36 +303,37 @@ function CommandResult({
     running: boolean;
   };
 }) {
+  const { t } = useI18n("inspect");
   return (
     <div className="tool-command-result">
       <div className="tool-inspector-section-actions">
-        <CopyButton value={command.output} label="Copy output" />
+        <CopyButton value={command.output} label={t("copyOutput")} />
       </div>
       {command.output ? (
         <TerminalOutputView
-          ariaLabel="Tool command output"
+          ariaLabel={t("commandOutput")}
           text={command.output}
           variant="inspector"
         />
       ) : (
         <div className="tool-inspector-state pending" role="status">
           <strong>
-            {command.running ? "Waiting for command output…" : "No command output"}
+            {command.running ? t("waitingCommand") : t("noCommandOutput")}
           </strong>
           <span>
             {command.running
-              ? "The command is still running."
-              : "The command completed without stdout or stderr."}
+              ? t("commandRunning")
+              : t("commandEmpty")}
           </span>
         </div>
       )}
       <footer className="tool-command-footer">
         <span className={command.running ? "running" : "exited"}>
           {command.running
-            ? "Running"
+            ? t("running")
             : command.exitCode == null
-              ? "Exited"
-              : `Exited ${command.exitCode}`}
+              ? t("exited")
+              : t("exitCode", { code: command.exitCode })}
         </span>
         {command.durationMs != null ? (
           <span>{formatDuration(command.durationMs)}</span>
@@ -345,6 +354,7 @@ function BoundedValue({
   javascript?: boolean;
   mayBeBounded?: boolean;
 }) {
+  const { t } = useI18n("inspect");
   const [fullOpen, setFullOpen] = useState(false);
   const display = useMemo(() => boundedInspectorText(text), [text]);
   const tokens = useMemo(() => javascript && !display.truncated ? inspectorJavaScriptTokens(display.preview) : null, [javascript, display.preview, display.truncated]);
@@ -356,8 +366,8 @@ function BoundedValue({
       <div className="tool-inspector-value-footer">
         <span>
           {display.truncated
-            ? `${display.visibleLines} of ${display.totalLines} lines · preview truncated`
-            : `${display.totalLines} line${display.totalLines === 1 ? "" : "s"} · ${mayBeBounded ? "captured input, completeness unknown" : "available captured value"}`}
+            ? t("previewLines", { visible: display.visibleLines, total: display.totalLines })
+            : mayBeBounded ? t("capturedLines", { count: display.totalLines }) : t("availableLines", { count: display.totalLines })}
         </span>
         <button type="button" onClick={() => setFullOpen(true)}>
           {fullLabel}
@@ -371,6 +381,7 @@ function BoundedValue({
 }
 
 function FullValueDialog({ text, label, onClose }: { text: string; label: string; onClose: () => void }) {
+  const { t } = useI18n("inspect");
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -394,7 +405,7 @@ function FullValueDialog({ text, label, onClose }: { text: string; label: string
     };
   }, []);
   return <div ref={dialogRef} className="tool-inspector-full-view" role="dialog" aria-modal="true" aria-label={label}>
-    <header><strong>{label}</strong><button type="button" aria-label="Close full value" onClick={onClose}>×</button></header>
+    <header><strong>{label}</strong><button type="button" aria-label={t("closeFull")} onClick={onClose}>×</button></header>
     <pre tabIndex={0}>{text}</pre>
   </div>;
 }
@@ -411,13 +422,15 @@ function containModalTab(event: KeyboardEvent, root: HTMLElement) {
 }
 
 function CopyButton({
-  label = "Copy",
+  label,
   value,
 }: {
   label?: string;
   value: string;
 }) {
-  const [status, setStatus] = useState("");
+  const { t } = useI18n("inspect");
+  const displayLabel = label ?? t("copy");
+  const [status, setStatus] = useState<"copied" | "failed" | null>(null);
   return (
     <span className="tool-inspector-copy-control">
     <button
@@ -427,30 +440,31 @@ function CopyButton({
         void (async () => {
           try {
             await navigator.clipboard.writeText(value);
-            setStatus(`${label} copied`);
+            setStatus("copied");
           } catch {
-            setStatus("Copy failed");
+            setStatus("failed");
           }
         })();
       }}
     >
-      {label}
+      {displayLabel}
     </button>
-    <span className="sr-only" aria-live="polite">{status}</span>
+    <span className="sr-only" aria-live="polite">{status === "copied" ? t("copied", { label: displayLabel }) : status === "failed" ? t("copyFailed") : ""}</span>
     </span>
   );
 }
 
 function emptyResultCopy(type: "null" | "array" | "object" | "text") {
+  const t = inspectText();
   switch (type) {
     case "array":
-      return "The typed result is an empty array ([]).";
+      return t("emptyArray");
     case "object":
-      return "The typed result is an empty object ({}).";
+      return t("emptyObject");
     case "text":
-      return "The typed result is an empty string.";
+      return t("emptyText");
     case "null":
-      return "The typed result is null or contains no content.";
+      return t("emptyNull");
   }
 }
 
@@ -467,7 +481,27 @@ function statusTone(status: string) {
 
 function formatDuration(durationMs: number) {
   if (durationMs < 1000) {
-    return `${Math.round(durationMs)} ms`;
+    return `${formatNumber(Math.round(durationMs), { useGrouping: false })} ms`;
   }
-  return `${(durationMs / 1000).toFixed(durationMs < 10_000 ? 1 : 0)} s`;
+  const precision = durationMs < 10_000 ? 1 : 0;
+  const rounded = Number((durationMs / 1000).toFixed(precision));
+  return `${formatNumber(rounded, { useGrouping: false, minimumFractionDigits: precision, maximumFractionDigits: precision })} s`;
+}
+
+function statusLabel(status: string) {
+  const t = inspectText();
+  switch (status.toLowerCase().replace(/[_-]/g, "")) {
+    case "inprogress": return t("inProgress");
+    case "pending": return t("pending");
+    case "queued": return t("queued");
+    case "running": return t("running");
+    case "started": return t("started");
+    case "completed": return t("completed");
+    case "success": case "succeeded": return t("success");
+    case "failed": case "error": case "errored": return t("failed");
+    case "cancelled": case "canceled": return t("cancelled");
+    case "aborted": return t("aborted");
+    case "timedout": case "timeout": return t("timedOut");
+    default: return status;
+  }
 }

@@ -3,8 +3,7 @@ import {
   shouldNotifyProjectThreadCompleted,
 } from "./thread";
 import type { Thread } from "../types";
-
-const PROJECT_THREAD_COMPLETED_TITLE = "Project thread completed";
+import { shellText } from "../i18n/catalogs/shell";
 
 export function maybeNotifyProjectThreadCompleted(
   thread: Thread | null,
@@ -39,7 +38,7 @@ function notifyProjectThreadCompleted(thread: Thread) {
 
 function buildProjectThreadCompletedNotificationPayload(thread: Thread) {
   return {
-    title: PROJECT_THREAD_COMPLETED_TITLE,
+    title: shellText()("threadCompleted"),
     body: getProjectThreadLabel(thread),
   };
 }

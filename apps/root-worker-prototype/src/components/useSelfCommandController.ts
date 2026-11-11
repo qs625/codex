@@ -1,4 +1,8 @@
 import { useReducer } from "react";
+import { useI18n } from "../i18n/react";
+import "../i18n/catalogs/shell";
+
+type SelfUiText = string | { messageKey: "desktopOnly" | "packagedOnly" | "selfUnavailable" };
 
 import {
   normalizeSelfCommandText,
@@ -6,12 +10,12 @@ import {
 } from "./SelfCommandDialog";
 
 export type SelfCommandState = {
-  error: string | null;
+  error: SelfUiText | null;
   isOpen: boolean;
   isSubmitting: boolean;
   project: SelfCommandProject | null;
   text: string;
-  unavailableMessage: string | null;
+  unavailableMessage: SelfUiText | null;
 };
 
 type SelfCommandAction =
@@ -21,7 +25,7 @@ type SelfCommandAction =
   | { type: "projectLoaded"; project: SelfCommandProject }
   | { type: "projectUnavailable" }
   | { type: "setText"; text: string }
-  | { type: "submitFailed"; error: string }
+  | { type: "submitFailed"; error: SelfUiText }
   | { type: "submitFinished" }
   | { type: "submitStarted" }
   | { type: "submitSucceeded" }
@@ -71,14 +75,12 @@ export function reduceSelfCommandState(
     case "unavailableInBrowser":
       return {
         ...state,
-        unavailableMessage:
-          "Self command is only available in the desktop app.",
+        unavailableMessage: { messageKey: "desktopOnly" },
       };
     case "projectUnavailable":
       return {
         ...state,
-        unavailableMessage:
-          "Self command is available after installing the packaged app.",
+        unavailableMessage: { messageKey: "packagedOnly" },
       };
     case "projectLoaded":
       return { ...state, project: action.project };
@@ -86,7 +88,7 @@ export function reduceSelfCommandState(
       return {
         ...state,
         error: action.error,
-        unavailableMessage: "Self command is unavailable.",
+        unavailableMessage: { messageKey: "selfUnavailable" },
       };
     case "submitStarted":
       return { ...state, error: null, isSubmitting: true };
@@ -145,7 +147,7 @@ export async function submitSelfCommand({
   }
   if (!desktopApi?.startSelfCommand) {
     dispatch({
-      error: "Self command is only available in the desktop app.",
+      error: { messageKey: "desktopOnly" },
       type: "submitFailed",
     });
     return;
@@ -170,6 +172,7 @@ export function useSelfCommandController({
   formatError: (error: unknown) => string;
   onThreadStarted: (thread: unknown) => Promise<void> | void;
 }) {
+  const { t } = useI18n("shell");
   const [state, dispatch] = useReducer(
     reduceSelfCommandState,
     INITIAL_SELF_COMMAND_STATE,
@@ -180,6 +183,9 @@ export function useSelfCommandController({
 
   return {
     ...state,
+    error: typeof state.error === "object" && state.error ? t(state.error.messageKey) : state.error,
+    unavailableMessage: typeof state.unavailableMessage === "object" && state.unavailableMessage
+      ? t(state.unavailableMessage.messageKey) : state.unavailableMessage,
     close: () => dispatch({ type: "close" }),
     open: () =>
       loadSelfCommandProject({

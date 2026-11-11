@@ -2,23 +2,31 @@ import React, { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ToolInspectorPanel } from "../components/ToolInspector";
 import type { InspectableToolItem } from "../lib/toolInspector";
+import { localeStore } from "../i18n";
+import { SelfCommandDialog } from "../components/SelfCommandDialog";
+import { useSelfCommandController } from "../components/useSelfCommandController";
 import "../styles.css";
 const exampleImage = new URL("../../../../.morpheus/design/tool-inspect/assets/reference-public-example.jpg", import.meta.url).href;
+Object.assign(window, { codexDesktop: {
+  getSelfProject: async () => { throw new Error("RAW_SELF_FIXTURE"); },
+  startSelfCommand: async () => ({ thread: {} }),
+} });
 
 type Scenario = "js" | "image" | "exec-image" | "broken" | "partial" | "error" | "unknown" | "bounded" | "long" | "command" | "empty";
 declare global {
   interface Window {
-    inspectHarness: { setScenario: (value: Scenario) => void; setWidth: (value: number) => void; setPartial: (text: string) => void };
+    inspectHarness: { setScenario: (value: Scenario) => void; setWidth: (value: number) => void; setPartial: (text: string) => void; setLocale: (locale: "en" | "zh-CN") => void };
   }
 }
 
 function Harness() {
+  const self = useSelfCommandController({ formatError: String, onThreadStarted: () => {} });
   const [scenario, setScenario] = useState<Scenario>("js");
   const [width, setWidth] = useState(420);
   const [partial, setPartial] = useState("first partial output");
   const [visible, setVisible] = useState(true);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  window.inspectHarness = { setScenario: value => { setScenario(value); setVisible(true); }, setWidth, setPartial };
+  window.inspectHarness = { setScenario: value => { setScenario(value); setVisible(true); }, setWidth, setPartial, setLocale: (locale) => { localeStore.setPreference(locale); } };
   let item: InspectableToolItem = {
     type: "builtinToolCall", id: scenario, tool: "exec", status: "completed",
     arguments: { code: "  const label = '<script>text only</script>';\r\nawait tools.poll_event({});", api_key: "fixture-secret" },
@@ -47,6 +55,8 @@ function Harness() {
   return <>
     <style>{`body{margin:0;min-width:0}.fixture-inspector{position:relative;height:660px;max-width:calc(100vw - 16px);margin:8px auto}.fixture-inspector>.tool-inspector-view{height:100%;width:100%}`}</style>
     <button ref={triggerRef} type="button" onClick={() => setVisible(true)}>Inspect fixture</button>
+    <button type="button" onClick={() => { void self.open(); }}>Self fixture</button>
+    <SelfCommandDialog {...self} onClose={self.close} onSubmit={() => { void self.submit(); }} onTextChange={self.setText} />
     <div className="fixture-inspector" style={{ width }}>
       {visible ? <ToolInspectorPanel item={item} onClose={() => {
         setVisible(false); requestAnimationFrame(() => triggerRef.current?.focus());

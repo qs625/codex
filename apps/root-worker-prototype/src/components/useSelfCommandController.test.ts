@@ -51,7 +51,7 @@ test("open resets prior dialog state before reporting missing desktop capability
   assert.deepEqual(harness.state(), {
     ...INITIAL_SELF_COMMAND_STATE,
     isOpen: true,
-    unavailableMessage: "Self command is only available in the desktop app.",
+    unavailableMessage: { messageKey: "desktopOnly" },
   });
 });
 
@@ -68,9 +68,9 @@ test("open reports absent packaged self project with the existing message", asyn
   });
 
   assert.equal(harness.state().project, null);
-  assert.equal(
+  assert.deepEqual(
     harness.state().unavailableMessage,
-    "Self command is available after installing the packaged app.",
+    { messageKey: "packagedOnly" },
   );
 });
 
@@ -88,9 +88,9 @@ test("open preserves the load failure message and formatted error", async () => 
     formatError: (error) => (error as Error).message,
   });
 
-  assert.equal(
+  assert.deepEqual(
     harness.state().unavailableMessage,
-    "Self command is unavailable.",
+    { messageKey: "selfUnavailable" },
   );
   assert.equal(harness.state().error, "load failed");
 });
@@ -242,9 +242,9 @@ test("submit reports missing desktop capability without entering busy state", as
     state: harness.state(),
   });
 
-  assert.equal(
+  assert.deepEqual(
     harness.state().error,
-    "Self command is only available in the desktop app.",
+    { messageKey: "desktopOnly" },
   );
   assert.equal(harness.state().isSubmitting, false);
 });
