@@ -37,10 +37,10 @@
   depends_on: R279 installed footer; delivery batched with R281
   files: ComposerUsageFooter.tsx and focused assertions/fixtures
   base_commit: ffcbeff11 (owner verifying)
-  status: implementing
-  next_action: remove internal principles/formulas/diagnostic totals from footer popups and accessible copy; retain metrics/scope/coverage/status; fixed review and focused checks
-  validation: pending
-  commit: none
+  status: pending_capsule_delivery
+  next_action: batch complete Capsule with R281; verify concise installed popups
+  validation: fixed review PASS; 29 focused/tsc/Vite PASS; PM committed hashes match reviewed bytes
+  commit: 2a9d8bf7f (Git merged)
 
 ## Installed
 
