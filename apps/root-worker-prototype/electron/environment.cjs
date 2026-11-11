@@ -1,4 +1,6 @@
 const path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
 const { spawnSync } = require("node:child_process");
 
 const DEFAULT_SHELL_PATH_TIMEOUT_MS = 750;
@@ -14,6 +16,13 @@ const MACOS_COMMON_PATHS = [
 ];
 
 const SHELL_PATH_CACHE = new Map();
+
+function resolveCargoCommand(env = process.env, exists = fs.existsSync) {
+  const home = env.HOME || os.homedir();
+  if (env.MORPHEUS_CARGO_STOCK === "1") return path.join(home, ".cargo/bin/cargo");
+  const trial = path.join(home, ".local/share/morpheus/cargo/bin/cargo");
+  return exists(trial) ? trial : "cargo";
+}
 
 function buildDesktopEnvironment(baseEnv = process.env, options = {}) {
   const env = { ...baseEnv };
@@ -142,6 +151,7 @@ function usableShell(shell) {
 }
 
 module.exports = {
+  resolveCargoCommand,
   buildDesktopEnvironment,
   buildDesktopPath,
 };

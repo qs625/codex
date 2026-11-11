@@ -37,6 +37,7 @@ CLAUDE.md
 AGENTS.override.md
 
 # caches
+/target/
 .cache/
 .playwright-cli/
 .turbo/

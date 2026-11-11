@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const test = require("node:test");
+const { resolveCargoCommand } = require("../electron/environment.cjs");
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
   COMPUTER_USE_HELPER_BUNDLE_IDENTIFIER,
@@ -298,7 +299,7 @@ test("Launcher build uses the generic Cargo bin and embeds the Seed release", ()
       },
     },
   );
-  assert.equal(commands[0][0], "cargo");
+  assert.equal(commands[0][0], resolveCargoCommand());
   assert.ok(commands[0][1].includes("runtime-capsule-launcher"));
   assert.equal(
     commands[0][2].env.RUNTIME_CAPSULE_SEED_RELEASE_ID,

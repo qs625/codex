@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { Worker } = require("node:worker_threads");
-const { buildDesktopEnvironment } = require("./environment.cjs");
+const { buildDesktopEnvironment, resolveCargoCommand } = require("./environment.cjs");
 const { createRuntimeCapsule } = require("./runtimeCapsule.cjs");
 const { isPackagedApp, resolveDefaultWorkspace } = require("./workspace.cjs");
 
@@ -248,12 +248,8 @@ function resolveCargoTargetDirectory({
   env = buildDesktopEnvironment(),
   spawnSync: spawn = spawnSync,
 } = {}) {
-  const configured = normalizeString(env.CARGO_TARGET_DIR);
-  if (configured) {
-    return path.resolve(codexRsDir, configured);
-  }
   const result = spawn(
-    "cargo",
+    resolveCargoCommand(env),
     ["metadata", "--format-version=1", "--no-deps"],
     {
       cwd: codexRsDir,
@@ -521,7 +517,7 @@ function updateInstalledArtifacts(plan, options = {}) {
 function buildRuntimeSources(plan, { runCommand }) {
   runCommand("pnpm", ["build"], { cwd: plan.sourceAppDir });
   runCommand(
-    "cargo",
+    resolveCargoCommand(plan.commandEnv),
     [
       "build",
       "--manifest-path",
