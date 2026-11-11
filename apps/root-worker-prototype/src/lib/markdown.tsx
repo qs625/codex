@@ -4,9 +4,10 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { ZoomableImage } from "../components/ZoomableImage";
@@ -27,6 +28,20 @@ type UserLinkActivation = {
 };
 
 const MarkdownImageBasePathContext = createContext<string | null>(null);
+const MarkdownLinkContext = createContext<{
+  readOnlySource: boolean;
+  linkTabIndex?: number;
+  onOpenLocalFile?: (target: string) => void;
+  onOpenUserLink?: OpenUserLink;
+}>({ readOnlySource: false });
+
+// Component types must survive parent renders: annotation observes child-list
+// changes, so remounting unchanged Markdown creates a render/mutation loop.
+const markdownComponents: Components = {
+  a: MarkdownLink,
+  pre: MarkdownCodeBlock,
+  img: MarkdownImageRenderer,
+};
 
 export function MarkdownImageBasePathProvider({
   basePath,
@@ -62,76 +77,83 @@ export function MarkdownContent({
 
   return (
     <MarkdownImageBasePathContext.Provider value={resolvedImageBasePath}>
-      <div className="markdown-content">
-        <ReactMarkdown
-          skipHtml={readOnlySource}
-          remarkPlugins={[remarkGfm]}
-          components={{
-            a: ({ node, href, children, ...props }) => {
-              if (readOnlySource) return <span>{children}</span>;
-              const target = href ?? "";
-              const fallbackHref = isLocalMarkdownLinkTarget(target)
-                ? "#"
-                : target;
-              const isImageOnlyLink =
-                node?.children.length === 1 &&
-                node.children[0]?.type === "element" &&
-                node.children[0].tagName === "img";
-
-              if (isImageOnlyLink) {
-                return (
-                  <span className="markdown-image-link" title={props.title}>
-                    {children}
-                  </span>
-                );
-              }
-
-              return (
-                <a
-                  {...props}
-                  href={fallbackHref}
-                  tabIndex={linkTabIndex}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    if (target) {
-                      void openMarkdownLinkTarget(
-                        target,
-                        userLinkDispositionForActivation(event),
-                        onOpenLocalFile,
-                        onOpenUserLink,
-                      );
-                    }
-                  }}
-                  onAuxClick={(event) => {
-                    if (event.button !== 1) {
-                      return;
-                    }
-                    event.preventDefault();
-                    if (target) {
-                      void openMarkdownLinkTarget(
-                        target,
-                        "external",
-                        onOpenLocalFile,
-                        onOpenUserLink,
-                      );
-                    }
-                  }}
-                >
-                  {children}
-                </a>
-              );
-            },
-            pre: ({ children }) => (
-              <pre className="markdown-code-block">{children}</pre>
-            ),
-            img: readOnlySource ? ({ alt }) => <span>{alt}</span> : MarkdownImageRenderer,
-          }}
-        >
-          {text}
-        </ReactMarkdown>
-      </div>
+      <MarkdownLinkContext.Provider
+        value={{ readOnlySource, linkTabIndex, onOpenLocalFile, onOpenUserLink }}
+      >
+        <div className="markdown-content">
+          <ReactMarkdown
+            skipHtml={readOnlySource}
+            remarkPlugins={[remarkGfm]}
+            components={markdownComponents}
+          >
+            {text}
+          </ReactMarkdown>
+        </div>
+      </MarkdownLinkContext.Provider>
     </MarkdownImageBasePathContext.Provider>
   );
+}
+
+function MarkdownLink({
+  node,
+  href,
+  children,
+  ...props
+}: ComponentProps<"a"> & ExtraProps) {
+  const { readOnlySource, linkTabIndex, onOpenLocalFile, onOpenUserLink } =
+    useContext(MarkdownLinkContext);
+  if (readOnlySource) return <span>{children}</span>;
+  const target = href ?? "";
+  const fallbackHref = isLocalMarkdownLinkTarget(target) ? "#" : target;
+  const isImageOnlyLink =
+    node?.children.length === 1 &&
+    node.children[0]?.type === "element" &&
+    node.children[0].tagName === "img";
+
+  if (isImageOnlyLink) {
+    return (
+      <span className="markdown-image-link" title={props.title}>
+        {children}
+      </span>
+    );
+  }
+
+  return (
+    <a
+      {...props}
+      href={fallbackHref}
+      tabIndex={linkTabIndex}
+      onClick={(event) => {
+        event.preventDefault();
+        if (target) {
+          void openMarkdownLinkTarget(
+            target,
+            userLinkDispositionForActivation(event),
+            onOpenLocalFile,
+            onOpenUserLink,
+          );
+        }
+      }}
+      onAuxClick={(event) => {
+        if (event.button !== 1) return;
+        event.preventDefault();
+        if (target) {
+          void openMarkdownLinkTarget(
+            target,
+            "external",
+            onOpenLocalFile,
+            onOpenUserLink,
+          );
+        }
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+function MarkdownCodeBlock({ children }: ComponentProps<"pre">) {
+  return <pre className="markdown-code-block">{children}</pre>;
 }
 
 function MarkdownImageRenderer({
@@ -141,7 +163,9 @@ function MarkdownImageRenderer({
   alt?: string;
   src?: string | Blob;
 }) {
+  const { readOnlySource } = useContext(MarkdownLinkContext);
   const basePath = useContext(MarkdownImageBasePathContext);
+  if (readOnlySource) return <span>{alt}</span>;
   return (
     <MarkdownImage
       alt={alt ?? ""}

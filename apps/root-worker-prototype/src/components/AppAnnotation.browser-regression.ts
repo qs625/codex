@@ -26,6 +26,136 @@ function browserExecutable() {
   return executable;
 }
 
+test("Annotate stays idle with Markdown and preserves DOM across parent renders", { timeout: 30_000 }, async () => {
+  let server: ViteDevServer | null = null;
+  let browser: Browser | null = null;
+  try {
+    server = await createServer({
+      root: appRoot, logLevel: "silent",
+      server: { host: "127.0.0.1", port: 0 },
+    });
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable(), headless: true });
+    const page = await browser.newPage();
+    // Bound the original implementation's feedback loop so a regression fails
+    // with evidence rather than starving the test browser's event loop.
+    await page.addInitScript(() => {
+      const NativeObserver = window.MutationObserver;
+      const audit = { callbacks: 0, tripped: false };
+      Object.assign(window, { annotationMutationAudit: audit });
+      window.MutationObserver = class extends NativeObserver {
+        constructor(callback: MutationCallback) {
+          super((records, observer) => {
+            audit.callbacks += 1;
+            if (audit.callbacks > 64) {
+              audit.tripped = true;
+              observer.disconnect();
+              return;
+            }
+            callback(records, observer);
+          });
+        }
+      };
+    });
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/appAnnotationHarness.html`);
+    const snapshot = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
+    const link = await page.getByTestId("long-markdown").locator("a").first().elementHandle();
+    const code = await page.getByTestId("long-markdown").locator("pre").first().elementHandle();
+    const readOnlyCode = await page.getByTestId("config-source-markdown").locator("pre").elementHandle();
+    assert.ok(link && code && readOnlyCode);
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await page.getByRole("button", { name: "Annotate Morpheus UI", exact: true }).click();
+      await page.waitForTimeout(120);
+      const before = await page.evaluate(() => (window as unknown as {
+        annotationMutationAudit: { callbacks: number; tripped: boolean };
+      }).annotationMutationAudit);
+      assert.equal(before.tripped, false, JSON.stringify(before));
+      await page.waitForTimeout(120);
+      assert.deepEqual(await page.evaluate(() => (window as unknown as {
+        annotationMutationAudit: { callbacks: number; tripped: boolean };
+      }).annotationMutationAudit), before, "idle annotation must stop producing mutations");
+      assert.equal(await link.evaluate((element) => element.isConnected), true);
+      assert.equal(await code.evaluate((element) => element.isConnected), true);
+      assert.equal(await readOnlyCode.evaluate((element) => element.isConnected), true);
+      // Browser iframe clicks stay in their own document, not app selections.
+      await page.frameLocator("iframe").getByRole("button").click();
+      assert.equal(await page.locator(".app-annotation-editor").count(), 0);
+      await page.getByTestId("business-target-1").click();
+      assert.equal(await page.locator(".app-annotation-editor").count(), 1);
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
+    }
+    // A fresh callback and tab index must reach the existing link node.
+    await page.evaluate(() => window.appAnnotationHarness.setMarkdownVersion(2));
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="long-markdown"] a')?.getAttribute("tabindex") === "2");
+    assert.equal(await link.evaluate((element) => element.isConnected), true);
+    assert.equal(await link.getAttribute("tabindex"), "2");
+    await link.click();
+    assert.deepEqual(await page.evaluate(() => window.appAnnotationHarness.markdownLinkCalls()), ["2:./file-0.md"]);
+    assert.equal(await page.getByTestId("config-source-markdown").locator("a,img").count(), 0);
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), snapshot);
+    const pointerBefore = await page.evaluate(() => window.appAnnotationHarness.pointerDownCount());
+    await page.getByTestId("business-target-1").click();
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.pointerDownCount()), pointerBefore + 1);
+    await page.getByRole("button", { name: "Annotate Morpheus UI", exact: true }).click();
+    for (const [target, comment] of [[1, "First batch"], [2, "Second batch"]] as const) {
+      await page.getByTestId(`business-target-${target}`).click();
+      await page.getByLabel("Comment for selection #1").fill(comment);
+      if (target === 2) {
+        await page.evaluate(() => window.appAnnotationHarness.failNextAdd());
+        await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+        await page.getByRole("alert").waitFor();
+        assert.equal(await page.getByLabel("Comment for selection #1").inputValue(), comment);
+        assert.equal(await page.getByTestId("composer-annotation-card").count(), 1);
+        await page.evaluate(() => window.appAnnotationHarness.deferNextAdd());
+      }
+      await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+      if (target === 2) {
+        await page.getByRole("button", { name: "Adding…" }).waitFor();
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".app-annotation-editor").count(), 1);
+        await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
+        await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+        assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
+        assert.equal(await page.locator(".app-annotation-trigger").isDisabled(), true);
+        await page.evaluate(() => window.appAnnotationHarness.resolveDeferredAdd());
+        await page.waitForFunction(() => window.appAnnotationHarness.addCount() === 2);
+        assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
+        await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-1"));
+        await page.locator(".app-annotation-overlays").waitFor();
+      }
+      await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+      assert.equal(await page.locator(".app-annotation-trigger").getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator(".app-annotation-outline.committed").count(), 0);
+    }
+    const completed = JSON.parse(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()));
+    const original = JSON.parse(snapshot);
+    assert.equal(completed.text, original.text);
+    assert.deepEqual(completed.images, original.images);
+    assert.deepEqual(completed.skills, original.skills);
+    assert.equal(completed.annotations.length, 2);
+    assert.notEqual(completed.annotations[0].id, completed.annotations[1].id);
+    assert.deepEqual(completed.annotations.map((item: { comment: string }) => item.comment),
+      ["#1 First batch", "#1 Second batch"]);
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.sendCount()), 0);
+    await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
+    await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
+    assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
+    await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-1"));
+    await page.locator(".app-annotation-overlays").waitFor();
+    assert.equal(await page.locator(".app-annotation-trigger").getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".app-annotation-trigger").getAttribute("aria-pressed"), "false");
+    assert.equal(await page.getByTestId("composer-annotation-card").count(), 2);
+  } finally {
+    await browser?.close();
+    await server?.close();
+  }
+});
+
 test(
   "Revision 7 matches Browser overlays and uses one anchored editor",
   { timeout: 90_000 },
@@ -447,6 +577,7 @@ test(
       assert.equal(await page.getByLabel("Annotation draft").count(), 0);
       assert.equal(await editor.count(), 0);
       assert.equal(await committed.count(), 0);
+      assert.equal(await trigger.getAttribute("aria-pressed"), "true");
 
       await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
       await editor.waitFor();

@@ -475,7 +475,16 @@ export function useAppAnnotationController({
     setSubmissionError(null);
     try {
       await onAddToPrompt(draft);
-      close(true);
+      // The composer owns the completed batch. Stay in picking mode with a
+      // fresh identity so the next Add cannot overwrite that stored batch.
+      sendingRef.current = false;
+      sessionIdRef.current = `app-dom-draft-${crypto.randomUUID()}`;
+      nextOrdinalRef.current = 1;
+      setRecords([]);
+      setCurrentSelectionId(null);
+      setEditingDraft(null);
+      setSnapshotPresent(false);
+      setIsAdding(false);
     } catch (error) {
       sendingRef.current = false;
       setIsAdding(false);
