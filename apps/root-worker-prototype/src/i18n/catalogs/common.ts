@@ -1,0 +1,31 @@
+export const en = {
+  appTitle: "Morpheus",
+  settings: "Settings",
+  openSettings: "Open settings",
+  preferences: "Application preferences",
+  openConfig: "Open Config",
+  language: "Language",
+  system: "System default",
+  currentLanguage: "Currently {{language}}",
+  switched: "Application language changed to {{language}}.",
+  unsaved: "Language changed. Preference not saved.",
+  retry: "Retry",
+  items_one: "{{count}} item",
+  items_other: "{{count}} items",
+} as const;
+
+export const zhCN = {
+  appTitle: "Morpheus",
+  settings: "设置",
+  openSettings: "打开设置",
+  preferences: "应用偏好",
+  openConfig: "打开 Config",
+  language: "语言",
+  system: "跟随系统",
+  currentLanguage: "当前为{{language}}",
+  switched: "应用语言已切换为{{language}}。",
+  unsaved: "语言已切换，偏好未保存。",
+  retry: "重试",
+  items_one: "{{count}} 项",
+  items_other: "{{count}} 项",
+} satisfies Record<keyof typeof en, string>;

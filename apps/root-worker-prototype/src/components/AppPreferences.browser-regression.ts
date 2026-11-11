@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+test("application preference switches in place, reports real write failure and retries", { timeout: 30_000 }, async () => {
+  const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await server.listen();
+    const address = server.httpServer!.address();
+    assert.ok(address && typeof address !== "string");
+    const executable = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
+    assert.ok(executable);
+    browser = await chromium.launch({ executablePath: executable, headless: true });
+    const page = await browser.newPage({ locale: "en-US", viewport: { width: 640, height: 600 } });
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/appPreferencesHarness.html`);
+    const draft = page.getByLabel("Draft");
+    await draft.fill("Draft + annotation + 附件");
+    const input = await draft.elementHandle();
+    const facts = await page.getByTestId("facts").textContent();
+    const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+    await page.getByRole("button", { name: "Open settings", exact: true }).click();
+    const select = page.getByLabel("Language", { exact: true });
+    await select.focus();
+    await select.selectOption("zh-CN");
+    await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
+    assert.equal(await page.title(), "Morpheus");
+    assert.equal(await page.getByRole("dialog", { name: "应用偏好" }).count(), 1);
+    assert.equal(await page.getByLabel("语言", { exact: true }).inputValue(), "zh-CN");
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), "SELECT");
+    assert.equal(await input!.evaluate((node) => node.isConnected), true);
+    assert.equal(await draft.inputValue(), "Draft + annotation + 附件");
+    assert.equal(await page.getByTestId("facts").textContent(), facts);
+    assert.equal(await page.evaluate(() => performance.timeOrigin), timeOrigin);
+    assert.equal(await page.evaluate(() => (window as any).preferencesHarness.mounts()), 1);
+    await page.getByLabel("语言", { exact: true }).click();
+    assert.equal(await page.getByLabel("语言", { exact: true }).evaluate((node) => node.matches(":open")), true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.getByRole("dialog").count(), 1, "first Escape dismisses native select options");
+    await page.waitForFunction(() => !document.querySelector("select")?.matches(":open"));
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: "打开设置" }).evaluate((node) => node === document.activeElement), true);
+    await page.reload();
+    await page.getByRole("button", { name: "打开设置" }).click();
+    // Keep injected browser-only closures out of tsx's __name transform.
+    await page.evaluate(`(() => {
+      const original = Storage.prototype.setItem;
+      Object.assign(window, { restoreStorage: () => { Storage.prototype.setItem = original; } });
+      Storage.prototype.setItem = () => { throw new Error("Synthetic storage failure"); };
+    })()`);
+    await page.getByLabel("语言", { exact: true }).selectOption("en");
+    await page.getByText("Language changed. Preference not saved.", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Language", { exact: true }).inputValue(), "en");
+    await page.evaluate(() => (window as any).restoreStorage());
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page.getByText("Language changed. Preference not saved.", { exact: true }).waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => localStorage.getItem("morpheus.ui.locale")), "en");
+    await page.getByRole("button", { name: "Outside target" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: "Outside target" }).evaluate((node) => node === document.activeElement), true);
+    await page.setViewportSize({ width: 220, height: 450 });
+    await page.getByRole("button", { name: "Open settings", exact: true }).click();
+    const bounds = await page.getByRole("dialog").boundingBox();
+    assert.ok(bounds && bounds.x >= 12 && bounds.x + bounds.width <= 208);
+    await page.getByRole("button", { name: "Open Config" }).click();
+    await page.getByTestId("config").waitFor();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.evaluate(() => {
+      (window as any).preferencesHarness.store.setPreference("system");
+      Object.defineProperty(navigator, "languages", { configurable: true, value: ["zh-Hant"] });
+      window.dispatchEvent(new Event("languagechange"));
+    });
+    await page.waitForFunction(() => document.documentElement.lang === "zh-CN");
+    await page.evaluate(() => {
+      (window as any).preferencesHarness.store.setPreference("en");
+      window.dispatchEvent(new Event("languagechange"));
+    });
+    await page.waitForFunction(() => document.documentElement.lang === "en");
+    const systemChinese = await browser.newPage({ locale: "zh-HK" });
+    await systemChinese.goto(`http://127.0.0.1:${address.port}/src/testFixtures/appPreferencesHarness.html`);
+    await systemChinese.getByRole("button", { name: "打开设置" }).click();
+    assert.equal(await systemChinese.getByLabel("语言", { exact: true }).inputValue(), "system");
+    assert.equal(await systemChinese.locator("html").getAttribute("lang"), "zh-CN");
+    await systemChinese.close();
+  } finally { await browser?.close(); await server.close(); }
+});

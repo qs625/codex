@@ -144,6 +144,7 @@ export function SidebarPanel({
   onSelectThread,
   onSetNewProjectName,
   onOpenSettings,
+  settingsAction,
   onSubmitNewThreadDraft,
   onToggleProject,
   onToggleTreeNode,
@@ -170,6 +171,7 @@ export function SidebarPanel({
   onSelectThread: (threadId: string) => void;
   onSetNewProjectName: (value: string) => void;
   onOpenSettings: () => void;
+  settingsAction?: ReactNode;
   onSubmitNewThreadDraft: (draft: NewThreadDraft) => void;
   onToggleProject: (projectId: string) => void;
   onToggleTreeNode: (threadId: string) => void;
@@ -302,7 +304,7 @@ export function SidebarPanel({
         />
       </div>
 
-      <button
+      {settingsAction ?? <button
         type="button"
         className="sidebar-footer"
         onClick={onOpenSettings}
@@ -313,7 +315,7 @@ export function SidebarPanel({
           <span>Settings</span>
         </div>
         <span className="sidebar-footer-shortcut">⌘,</span>
-      </button>
+      </button>}
     </aside>
   );
 }
