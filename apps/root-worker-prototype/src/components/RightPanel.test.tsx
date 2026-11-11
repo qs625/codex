@@ -27,7 +27,8 @@ import {
   isTerminalCommandFocusRequestForThread,
   shouldApplyTerminalViewportFocusRequest,
 } from "../lib/terminalCommandFocus";
-import { createGitDiffPreviewLifecycle } from "./useGitDiffPreviewController";
+import { createGitDiffPreviewLifecycle, type GitDiffPreviewState } from "./useGitDiffPreviewController";
+import { displayUiError } from "../lib/shared";
 import {
   createGitSnapshotLifecycle,
   type GitSnapshotControllerState,
@@ -1623,14 +1624,7 @@ function createGitDiffPreviewHarness() {
     options: Parameters<Window["codexDesktop"]["readGitCommitFileDiff"]>[1];
     pending: ReturnType<typeof deferred<CommitDiff>>;
   }> = [];
-  const published: Array<{
-    loading: boolean;
-    diff: FileDiff | CommitDiff | null;
-    error: string | null;
-    targetId?: string | null;
-    title?: string | null;
-    subtitle?: string | null;
-  }> = [];
+  const published: GitDiffPreviewState[] = [];
   const routes: string[] = [];
   const lifecycle = createGitDiffPreviewLifecycle({
     readGitFileDiff: async (cwd, options) => {
@@ -4988,7 +4982,7 @@ test("git snapshot lifecycle preserves exact IPC, loading, and errors", async ()
   assert.deepEqual(harness.latest().commitFilesByHash["abcdef123456"], {
     available: false,
     files: [],
-    error: "Failed to read commit files.",
+    error: "commit files failed",
   });
   assert.equal(
     harness.latest().commitFilesLoadingByHash["abcdef123456"],
@@ -5152,7 +5146,7 @@ test("git diff controller preserves request payloads and publication order", asy
   assert.deepEqual(harness.published[3], {
     loading: false,
     diff: null,
-    error: "Failed to read Git commit diff.",
+    error: "commit failed",
     targetId: "commit:/repo:abcdef123456::src/thread.ts",
     title: "thread.ts diff",
     subtitle: "abcdef1 · src/thread.ts",
@@ -6105,6 +6099,52 @@ test("file preview edit lifecycle keeps failed drafts and error messages", async
   assert.deepEqual(harness.updates, []);
 });
 
+test("unknown file-save and Git-diff failures retain local display identity across locale changes", async () => {
+  const preview = makeTypescriptPreview({ content: "base" });
+  const edit = createFilePreviewEditHarness();
+  edit.configure(preview);
+  edit.lifecycle.synchronizePreview(preview, true);
+  edit.lifecycle.beginEdit();
+  edit.lifecycle.updateDraft("dirty");
+  const save = edit.lifecycle.save();
+  edit.writes[0]!.pending.reject({});
+  await save;
+  const git = createGitDiffPreviewHarness();
+  git.configure();
+  const load = git.lifecycle.openCommitFileDiff(
+    { hash: "abcdef123456" }, { path: "src/raw.ts", originalPath: null, status: "M" },
+  );
+  git.commitRequests[0]!.pending.reject({});
+  await load;
+  const error = git.published.at(-1)!.error;
+  try {
+    localeStore.setPreference("en");
+    assert.equal(displayUiError(edit.latest().error), "Failed to save file.");
+    assert.equal(displayUiError(error), "Failed to read Git commit diff.");
+    localeStore.setPreference("zh-CN");
+    assert.equal(displayUiError(edit.latest().error), "保存文件失败。");
+    const markup = renderToStaticMarkup(<GitDiffPreviewPanel diff={null} error={error} loading={false} />);
+    assert.match(markup, /读取 Git 提交差异失败/);
+    assert.equal(edit.latest().draft, "dirty");
+    assert.equal(edit.latest().mode, "editing");
+  } finally { localeStore.setPreference("en"); }
+});
+
+test("unknown Git snapshot failures omit invented diagnostics for the localized renderer fallback", async () => {
+  const git = createGitSnapshotHarness();
+  git.synchronize("/repo", null);
+  git.snapshotRequests[0]!.pending.reject({});
+  await assert.rejects(git.snapshotRequests[0]!.pending.promise);
+  await flushPromiseChain();
+  assert.equal(git.latest().snapshot?.available, false);
+  assert.equal(git.latest().snapshot?.error, null);
+  git.lifecycle.toggleSelectedCommit("/repo", makeGitCommit("*", "abcdef123456"));
+  git.commitFileRequests[0]!.pending.reject({});
+  await assert.rejects(git.commitFileRequests[0]!.pending.promise);
+  await flushPromiseChain();
+  assert.equal(git.latest().commitFilesByHash["abcdef123456"]?.error, null);
+});
+
 test("file preview edit lifecycle blocks path-window saves", async () => {
   const preview = makeTypescriptPreview({ content: "base" });
   const nextPreview = makeTypescriptPreview({
@@ -6740,6 +6780,15 @@ test("RightPanel Chinese captions preserve raw Git paths, diagnostics and typed 
     assert.match(preview, /错误/);
     assert.match(preview, /RAW_LSP_ERROR/);
     assert.match(preview, /preview-lsp-button error/);
+    const defaultReady = renderPreviewPanel({ preview: makePreview({ lsp: {
+      ...makePreview().lsp, lspStatus: { phase: "ready", detail: null },
+    } }) });
+    assert.match(defaultReady, /就绪/);
+    assert.doesNotMatch(defaultReady, />Ready</);
+    const rawReady = renderPreviewPanel({ preview: makePreview({ lsp: {
+      ...makePreview().lsp, lspStatus: { phase: "indexing", detail: "Ready" },
+    } }) });
+    assert.match(rawReady, />Ready</);
     assert.match(renderPreviewPanel({ previewLoading: true }), /正在加载文件/);
   } finally { localeStore.setPreference("en"); }
 });

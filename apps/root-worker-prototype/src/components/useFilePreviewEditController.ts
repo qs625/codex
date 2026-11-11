@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 
 import type { FilePreview } from "../types";
+import { UiError } from "../lib/shared";
+import { filesText } from "../i18n/catalogs/files";
 
 export type FilePreviewEditState = {
   mode: "readonly" | "editing" | "saving";
   path: string | null;
   baseContent: string;
   draft: string;
-  error: string | null;
+  error: string | UiError | null;
 };
 
 export function initialFilePreviewEditState(): FilePreviewEditState {
@@ -111,7 +113,7 @@ export function completeFilePreviewSave(
 
 export function failFilePreviewSave(
   state: FilePreviewEditState,
-  error: string,
+  error: string | UiError,
 ): FilePreviewEditState {
   return {
     ...state,
@@ -127,7 +129,7 @@ function toFilePreviewSaveError(error: unknown) {
   if (typeof error === "string") {
     return error;
   }
-  return "Failed to save file.";
+  return new UiError("Failed to save file.", () => filesText()("saveFailed"));
 }
 
 type FilePreviewEditConfiguration = {

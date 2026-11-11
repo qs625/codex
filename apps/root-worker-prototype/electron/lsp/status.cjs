@@ -1,7 +1,7 @@
 function createClientStatus() {
   return {
     phase: "starting",
-    detail: "Starting language server",
+    detail: null,
     initialized: false,
     activeProgressTokens: new Set(),
   };
@@ -11,14 +11,11 @@ function markClientReady(status) {
   status.initialized = true;
   if (status.activeProgressTokens.size > 0) {
     status.phase = "indexing";
-    if (!status.detail) {
-      status.detail = "Indexing workspace";
-    }
     return;
   }
 
   status.phase = "ready";
-  status.detail = "Ready";
+  status.detail = null;
 }
 
 function markClientError(status, detail) {
@@ -40,7 +37,7 @@ function applyProgressNotification(status, message) {
   if (value.kind === "begin") {
     status.activeProgressTokens.add(token);
     status.phase = status.initialized ? "indexing" : "starting";
-    status.detail = value.message ?? value.title ?? "Indexing workspace";
+    status.detail = value.message ?? value.title ?? null;
     return;
   }
 
@@ -49,7 +46,7 @@ function applyProgressNotification(status, message) {
     if (status.initialized) {
       status.phase = status.activeProgressTokens.size > 0 ? "indexing" : "ready";
       status.detail =
-        status.activeProgressTokens.size > 0 ? status.detail ?? "Indexing workspace" : "Ready";
+        status.activeProgressTokens.size > 0 ? status.detail : null;
     }
     return;
   }

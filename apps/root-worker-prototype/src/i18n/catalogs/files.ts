@@ -33,6 +33,10 @@ export const en = {
   skillLoadsUnavailable: "{{kind}} skill, load count unavailable",
   phase_plain: "PLAIN", phase_unavailable: "UNAVAILABLE", phase_starting: "STARTING",
   phase_indexing: "INDEXING", phase_ready: "READY", phase_error: "ERROR",
+  saveFailed: "Failed to save file.", gitDiffFailed: "Failed to read Git diff.",
+  commitDiffFailed: "Failed to read Git commit diff.",
+  detail_starting: "Starting language server", detail_indexing: "Indexing workspace", detail_ready: "Ready",
+  detail_plain: "No language server is configured for this file type.",
 } as const;
 export const zhCN = {
   graph: "提交图", gitGraph: "Git 提交图", selectRef: "选择 Git 引用",
@@ -67,6 +71,10 @@ export const zhCN = {
   skillLoadsUnavailable: "{{kind}} Skill，加载次数不可用",
   phase_plain: "纯文本", phase_unavailable: "不可用", phase_starting: "正在启动",
   phase_indexing: "正在索引", phase_ready: "就绪", phase_error: "错误",
+  saveFailed: "保存文件失败。", gitDiffFailed: "读取 Git 差异失败。",
+  commitDiffFailed: "读取 Git 提交差异失败。",
+  detail_starting: "正在启动语言服务器", detail_indexing: "正在索引工作区", detail_ready: "就绪",
+  detail_plain: "此文件类型未配置语言服务器。",
 } satisfies Record<keyof typeof en, string>;
 declare module "../index" { interface MessageNamespaces { files: typeof en } }
 registerCatalog("files", en, zhCN);

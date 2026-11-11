@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isChatCompatCwd } from "../lib/chatCompat";
 import type { FilePanelView, FilePreview } from "../types";
+import { UiError } from "../lib/shared";
+import { filesText } from "../i18n/catalogs/files";
 
 type GitFileDiffSnapshot = Awaited<
   ReturnType<Window["codexDesktop"]["readGitFileDiff"]>
@@ -17,7 +19,7 @@ export type GitDiffPreviewSnapshot =
 export type GitDiffPreviewState = {
   loading: boolean;
   diff: GitDiffPreviewSnapshot | null;
-  error: string | null;
+  error: string | UiError | null;
   targetId?: string | null;
   title?: string | null;
   subtitle?: string | null;
@@ -182,7 +184,8 @@ export function createGitDiffPreviewLifecycle({
           loading: false,
           diff: null,
           error:
-            error instanceof Error ? error.message : "Failed to read Git diff.",
+            error instanceof Error ? error.message : typeof error === "string" ? error
+              : new UiError("Failed to read Git diff.", () => filesText()("gitDiffFailed")),
           targetId,
           title,
           subtitle,
@@ -246,9 +249,8 @@ export function createGitDiffPreviewLifecycle({
           loading: false,
           diff: null,
           error:
-            error instanceof Error
-              ? error.message
-              : "Failed to read Git commit diff.",
+            error instanceof Error ? error.message : typeof error === "string" ? error
+              : new UiError("Failed to read Git commit diff.", () => filesText()("commitDiffFailed")),
           targetId,
           title,
           subtitle,

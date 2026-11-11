@@ -39,8 +39,22 @@ test("lsp status reports indexing until active progress completes", () => {
   });
   assert.deepEqual(snapshotClientStatus(status), {
     phase: "ready",
-    detail: "Ready",
+    detail: null,
   });
+});
+
+test("local progress defaults are absent while raw server titles stay exact", () => {
+  const status = createClientStatus();
+  assert.deepEqual(snapshotClientStatus(status), { phase: "starting", detail: null });
+  applyProgressNotification(status, { method: "$/progress", params: {
+    token: "raw", value: { kind: "begin", title: "Ready" },
+  } });
+  markClientReady(status);
+  assert.deepEqual(snapshotClientStatus(status), { phase: "indexing", detail: "Ready" });
+  applyProgressNotification(status, { method: "$/progress", params: {
+    token: "raw", value: { kind: "report", message: "RAW_SERVER_MESSAGE" },
+  } });
+  assert.equal(snapshotClientStatus(status).detail, "RAW_SERVER_MESSAGE");
 });
 
 test("lsp status captures terminal errors", () => {

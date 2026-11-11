@@ -76,7 +76,7 @@ class LspManager {
         languageId: null,
         lspStatus: {
           phase: "plain",
-          detail: "No language server is configured for this file type.",
+          detail: null,
         },
         reason: "No LSP adapter is configured for this file type.",
         serverLabel: null,
