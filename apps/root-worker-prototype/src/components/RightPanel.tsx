@@ -3441,7 +3441,7 @@ export function GitChangeRow({
         <strong title={change.path}>{baseName(change.path)}</strong>
         <span title={change.path}>{directory}</span>
         {change.originalPath ? (
-          <span title={change.originalPath}>from {change.originalPath}</span>
+          <span title={change.originalPath}>{t("from", { path: change.originalPath })}</span>
         ) : null}
       </div>
       <span

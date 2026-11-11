@@ -1,4 +1,5 @@
 import { getTranslator, registerCatalog } from "../index";
+import { displayUiError, UiError } from "../../lib/shared";
 export const en = {
   resizeSidebar: "Resize sidebar", workspace: "Workspace", workspaceTabs: "Workspace object tabs",
   addTab: "Add workspace tab", closeTab: "Close {{title}}", resizeRight: "Resize right panel", chat: "Chat",
@@ -46,8 +47,9 @@ export type AppProductError =
       | "browserUnavailable" | "runtimeFailed" }
   | { messageKey: "eventError"; error: string };
 
-export function appErrorText(value: string | AppProductError | null) {
+export function appErrorText(value: string | AppProductError | UiError | null) {
   if (value === null || typeof value === "string") return value;
+  if (value instanceof UiError) return displayUiError(value);
   const t = appText();
   return value.messageKey === "eventError"
     ? t("eventError", { error: value.error })
