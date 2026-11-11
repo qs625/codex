@@ -2,6 +2,19 @@
 
 ## Active
 
+- id: R283-bilingual-i18n
+  owner: /self/owner_dev (read-only audit); /self/ui_design (unique design owner)
+  checkout: ~/.morpheus/source_workspace-dev (audit only)
+  branch: pending owner confirmation
+  task_type: whole-client English/Simplified Chinese localization
+  depends_on: R281 Config parity and R282 footer copy hotspots; language-entry design requires explicit user approval
+  files: inventory pending; unique design .morpheus/design/bilingual-i18n/review.html
+  base_commit: a7aa93e4d
+  status: research_and_design
+  next_action: audit product strings/state owner and tranche boundaries; fixed-reviewed language-selection story then user approval before implementation
+  validation: require translation-key parity, representative live states, locale formatting, narrow layouts and draft/session preservation; raw user/tool/provider identifiers not translated
+  commit: none
+
 - id: R281-config-design-parity
   owner: /self/owner_dev_2
   checkout: ~/.morpheus/source_workspace-dev-2
