@@ -133,6 +133,7 @@ declare global {
         ok: boolean;
         reason?: string;
       }>;
+      setUiLocale: (locale: "en" | "zh-CN") => Promise<{ locale: "en" | "zh-CN" }>;
       bootstrap: () => Promise<{
         workspace: string;
         threads: unknown[];

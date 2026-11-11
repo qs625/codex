@@ -366,6 +366,18 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
       return this.attributes.get(name) ?? null;
     }
 
+    querySelectorAll(selector) {
+      const matches = [];
+      const visit = (element) => {
+        for (const child of element.children) {
+          if (selector === "[data-annotation-label]" && child.hasAttribute("data-annotation-label")) matches.push(child);
+          visit(child);
+        }
+      };
+      visit(this);
+      return matches;
+    }
+
     remove() {
       this.isConnected = false;
       if (this.parent) {
@@ -434,7 +446,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
   };
   const commandChannel = "codex:browser-page:annotation-command";
   const eventChannel = "codex:browser-page:annotation-event";
-  const setMode = (enabled, generation) =>
+  const setMode = (enabled, generation, locale) =>
     ipcRenderer.emit(
       commandChannel,
       {},
@@ -443,6 +455,7 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
         type: "set-mode",
         enabled,
         generation,
+        locale,
       },
     );
 
@@ -523,6 +536,31 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     editorAfterUnrelatedSync.children[2].value,
     "Unsent local comment.",
   );
+  const pendingInput = editorAfterUnrelatedSync.children[2];
+  pendingInput.selectionStart = 4;
+  pendingInput.selectionEnd = 9;
+  const eventCount = sent.length;
+  const localeCommand = (generation, locale) => ipcRenderer.emit(commandChannel, {}, {
+    version: 1, type: "set-locale", generation, locale,
+  });
+  localeCommand(999, "zh-CN");
+  assert.equal(restoredEditor.getAttribute("aria-label"), "Browser annotation comment");
+  localeCommand(1, "zh-CN");
+  assert.equal(restoredEditor.isConnected, true);
+  assert.equal(restoredEditor.getAttribute("aria-label"), "Browser 标注评论");
+  assert.equal(restoredEditor.getAttribute("lang"), "zh-CN");
+  assert.equal(pendingInput.getAttribute("placeholder"), "描述需要修改的内容…");
+  assert.equal(pendingInput.value, "Unsent local comment.");
+  assert.equal(pendingInput.selectionStart, 4);
+  assert.equal(pendingInput.selectionEnd, 9);
+  assert.equal(pendingInput.focused, true);
+  assert.deepEqual(restoredEditor.querySelectorAll("[data-annotation-label]").map(item => item.textContent), ["取消", "加入 prompt", "立即发送"]);
+  assert.equal(button.textContent, "Save changes");
+  assert.equal(sent.length, eventCount, "locale projection emits no annotation lifecycle events");
+  localeCommand(1, "fr");
+  assert.equal(restoredEditor.getAttribute("lang"), "zh-CN");
+  localeCommand(1, "en");
+  assert.equal(restoredEditor.getAttribute("aria-label"), "Browser annotation comment");
 
   document.dispatch("mouseover", { target: button });
   assert.equal(hoverOutline.style.display, "block");
@@ -946,6 +984,16 @@ test("guest preload highlights hover, selects clicks, and clears on toggle off o
     ),
     false,
   );
+  button.isConnected = true;
+  setMode(true, 6, "zh-CN");
+  localeCommand(5, "en");
+  document.dispatch("click", { target: button, preventDefault() {}, stopImmediatePropagation() {} });
+  const initialLocaleHost = document.documentElement.children.find((element) => element.hasAttribute("data-morpheus-browser-annotation"));
+  assert.equal(initialLocaleHost.shadow.children.some((element) => element.getAttribute("aria-label") === "Browser 标注评论"), true);
+  setMode(false, 7, "zh-CN");
+  localeCommand(6, "en");
+  localeCommand(7, "en");
+  assert.equal(document.documentElement.children.some((element) => element.hasAttribute("data-morpheus-browser-annotation")), false, "late locale updates do not reopen annotation");
 });
 
 test("main wires sender authority, navigation generations, and dom-ready replay", () => {
@@ -969,11 +1017,11 @@ test("main wires sender authority, navigation generations, and dom-ready replay"
   );
   assert.match(
     source,
-    /webContents\.on\("dom-ready", \(\) => \{[\s\S]*sendBrowserPageAnnotationCommand\(tab\)/,
+    /webContents\.on\("dom-ready", \(\) => \{[\s\S]*sendBrowserPageAnnotationCommand\(tab, panel\.uiLocale\)/,
   );
   assert.match(
     source,
-    /ipcMain\.handle\("codex:browser:annotation:set"[\s\S]*advanceBrowserPageAnnotationGeneration\(tab\)[\s\S]*sendBrowserPageAnnotationCommand\(tab\)/,
+    /ipcMain\.handle\("codex:browser:annotation:set"[\s\S]*advanceBrowserPageAnnotationGeneration\(tab\)[\s\S]*sendBrowserPageAnnotationCommand\(tab, panel\.uiLocale\)/,
   );
   assert.match(
     source,

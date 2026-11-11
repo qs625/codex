@@ -1,0 +1,18 @@
+{
+  "en": {
+    "browserComment": "Browser annotation comment",
+    "annotationComment": "Annotation comment",
+    "placeholder": "Describe what should change…",
+    "cancel": "Cancel",
+    "addPrompt": "Add to prompt",
+    "sendNow": "Send now"
+  },
+  "zh-CN": {
+    "browserComment": "Browser 标注评论",
+    "annotationComment": "标注评论",
+    "placeholder": "描述需要修改的内容…",
+    "cancel": "取消",
+    "addPrompt": "加入 prompt",
+    "sendNow": "立即发送"
+  }
+}
