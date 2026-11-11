@@ -10,10 +10,10 @@
   depends_on: R296 all-unsent box projection
   files: AppAnnotation and necessary CSS/browser fixture, exact scope after root cause
   base_commit: current main after dispatch docs
-  status: investigating
-  next_action: reproduce previous annotations gray and active wrong number; preserve normal visual/ordinal identity and multi-batch lifecycle, fixed review/tests then merge
-  validation: pending; no real user draft Add/raw payload/authority/native changes
-  commit: none
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule then bounded installed checks without user draft Add
+  validation: fixed reviewer4path PASS, PM matched manifest digest/path set/all committed hashes and merged; old baseline expectedFAIL, repaired browser4/focused54/tsc/Vite PASS; opacity1/new ordinal highwater/source identity/zero-store dirtyguard; historical ordinals not rewritten
+  commit: 2dcac4aaa (merged)
 
 - id: R300-action-label-audit
   owner: /self/ui_design_2 (read-only); /self/ui_design owns R295 board
