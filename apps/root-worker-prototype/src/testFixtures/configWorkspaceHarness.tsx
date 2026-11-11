@@ -10,22 +10,38 @@ let conflict = false;
 let finishWrite: (() => void) | null = null;
 let delayNextRead = false;
 let finishRead: (() => void) | null = null;
+let delayNextResource = false;
+let finishResource: (() => void) | null = null;
+let failResource = false;
+let emptyResources = false;
+let longPaths = false;
 const reads: ConfigWorkspaceReadParams[] = [];
 const saved = new Map<string, string>();
 function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadResponse {
   const id = request.threadId ?? "none";
-  const resources = { sources: [], roots: [], unavailableReason: null, omissions: [] };
+  const origin = { name: { type: "user" as const, file: "/home/config.toml", profile: null }, version: `version-${id}` };
+  const resources = (kind: string) => ({ sources: emptyResources ? [] : [
+    { path: `/home/${kind}/first.md`, name: `${kind} first`, enabled: true },
+    { path: `/home/${kind}/second.md`, name: `${kind} second`, enabled: true },
+  ], roots: [`/home/${kind}`], unavailableReason: null, omissions: ["Disk discovery, not historical loaded facts."] });
   return {
-    context: { threadId: request.threadId, cwd: request.threadId ? `/work/${id}` : null,
+    context: { threadId: request.threadId, cwd: request.threadId ? (longPaths ? `/work/${"long-context-directory/".repeat(8)}${id}` : `/work/${id}`) : null,
       cwdIdentity: request.threadId ? `inode-${id}` : null, filesystem: request.threadId ? "local" : null,
       unavailableReason: request.threadId ? null : "No thread selected." },
     target: { path: request.scope === "user" ? "/home/config.toml" : `/work/${id}/.morpheus/config.toml`,
       version: `version-${id}`, exists: true, identity: `target-${id}`, readonlyReason: null },
-    values: { model: saved.get(id) ?? `model-${id}` }, effectiveValues: { model: saved.get(id) ?? `model-${id}` },
-    inheritedValues: { model: "inherited-model" }, origins: {}, modelOptions: [],
-    providers: [{ id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" }],
+    values: { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low" }, effectiveValues: { model: saved.get(id) ?? `model-${id}`, model_provider: "custom" },
+    inheritedValues: { model: "inherited-model" }, origins: {
+      model: origin, model_provider: origin, model_reasoning_effort: origin,
+    }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null }],
+    providers: [
+      { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
+      { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses", envKey: "API_KEY", origin, readonlyReason: null },
+      { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null },
+      { id: "advanced", name: null, baseUrl: null, wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file." },
+    ],
     compactPreview: { source: "builtIn", path: null, text: "Fixture compact preview" }, compactError: null,
-    instructions: resources, skills: resources,
+    instructions: resources("instructions"), skills: resources("skills"),
   };
 }
 window.codexDesktop = {
@@ -37,6 +53,14 @@ window.codexDesktop = {
     }
     if (failReads) throw new Error("Fixture read failed");
     return response(request);
+  },
+  readWorkspaceResource: async (request: { path: string; context: { threadId: string | null } }) => {
+    if (delayNextResource) {
+      delayNextResource = false;
+      await new Promise<void>((resolve) => { finishResource = resolve; });
+    }
+    if (failResource) throw Error("Fixture source read failed");
+    return { path: request.path, content: `# ${request.path.includes("first") ? "First source" : "Second source"}\n\nPreview for ${request.context.threadId ?? "User"}.\n\n- Read-only content.` };
   },
   writeWorkspaceConfig: async (params: ConfigWorkspaceWriteParams) => {
     writes.push(params);
@@ -52,6 +76,7 @@ function Harness() {
   const [closed, setClosed] = useState(false);
   const [opened, setOpened] = useState("");
   const [account, setAccount] = useState(false);
+  const [paneWidth, setPaneWidth] = useState<number | undefined>(() => Number(new URLSearchParams(location.search).get("pane")) || undefined);
   const ref = useRef<ConfigWorkspaceHandle>(null);
   return <>
     <div style={{ display: "flex", flexWrap: "wrap", height: 90, overflow: "auto" }}>
@@ -63,10 +88,17 @@ function Harness() {
       <button onClick={() => { finishWrite?.(); finishWrite = null; }}>Complete write</button>
       <button onClick={() => { delayNextRead = true; }}>Delay next read</button>
       <button onClick={() => { finishRead?.(); finishRead = null; }}>Complete read</button>
+      <button onClick={() => { delayNextResource = true; }}>Delay next resource</button>
+      <button onClick={() => { finishResource?.(); finishResource = null; }}>Complete resource</button>
+      <button onClick={() => { failResource = !failResource; }}>Toggle resource failure</button>
+      <button onClick={() => { emptyResources = !emptyResources; setThread((value) => value === "A" ? "B" : "A"); }}>Toggle empty resources</button>
+      <button onClick={() => { longPaths = true; setThread((value) => value === "A" ? "B" : "A"); }}>Long paths</button>
+      <button onClick={() => setPaneWidth(410)}>Pane 410</button>
+      <button onClick={() => setPaneWidth(undefined)}>Pane full</button>
       <button onClick={() => setOpened(JSON.stringify({ writes, reads }))}>Inspect calls</button>
     </div>
     <output style={{ display: "block", height: 30, overflow: "auto", overflowWrap: "anywhere" }}>{opened}</output>
-    <div className="workspace-tab-panel" style={{ height: "calc(100vh - 120px)" }}>{closed ? <p>Config closed</p> : <ConfigWorkspace
+    <div className="workspace-tab-panel" style={{ height: "calc(100vh - 120px)", maxWidth: paneWidth }}>{closed ? <p>Config closed</p> : <ConfigWorkspace
       ref={ref} selectedThreadId={thread} isActive={!account} onCloseApproved={() => setClosed(true)}
       onOpenFile={setOpened} onShowThread={setThread} onOpenAccount={() => setAccount(true)} onBusyChange={() => {}}
     />}</div>

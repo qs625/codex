@@ -5,6 +5,7 @@ const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
+const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
   BrowserWindow,
@@ -959,6 +960,12 @@ ipcMain.handle("codex:bootstrap", async () => {
 
 ipcMain.handle("codex:readWorkspaceConfig", (_event, payload) =>
   appServerClient.request("config/workspace/read", payload),
+);
+ipcMain.handle("codex:readWorkspaceResource", (_event, payload) =>
+  previewWorkspaceResource(payload, {
+    discover: (request) => appServerClient.request("config/workspace/read", request),
+    read: (target, limit) => readLocalFileTarget(target, { resourceTextLimit: limit }),
+  }),
 );
 ipcMain.handle("codex:writeWorkspaceConfig", async (_event, payload) => {
   try {
@@ -4854,6 +4861,9 @@ function openLocalPath(filePath) {
 async function readLocalFileTarget(target, options = {}) {
   if (typeof target !== "string" || !target.trim()) {
     throw new Error("Cannot preview empty link target");
+  }
+  if (options.resourceTextLimit) {
+    return readBoundedResourceText(target, options.resourceTextLimit);
   }
 
   if (!isLocalLinkTarget(target.trim())) {

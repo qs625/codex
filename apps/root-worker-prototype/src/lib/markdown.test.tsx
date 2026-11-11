@@ -9,6 +9,17 @@ import {
   releaseMarkdownImageObjectUrl,
 } from "./markdown";
 
+test("source preview preserves Markdown text without activating links, images or HTML", () => {
+  const markup = renderToStaticMarkup(<MarkdownContent readOnlySource text={
+    "# Source\n\n[local](file:///private/file) [remote](https://example.test)\n\n![image description](https://example.test/image.png)\n\n<script>run()</script>\n\n`literal command`\n\n| A | B |\n| - | - |\n| one | two |"
+  } />);
+  assert.match(markup, /Source/);
+  assert.match(markup, /literal command/);
+  assert.match(markup, /image description/);
+  assert.match(markup, /<table>/);
+  assert.doesNotMatch(markup, /<a\b|<img\b|<script\b|href=|src=/);
+});
+
 test("classifies remote, local, and unsupported Markdown image targets", () => {
   assert.equal(markdownImageTargetKind("https://example.com/plot.png"), "remote");
   assert.equal(markdownImageTargetKind("http://example.com/plot.png"), "remote");
