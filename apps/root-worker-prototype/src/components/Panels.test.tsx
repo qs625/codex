@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { buildConversationCells } from "../lib/conversationCompact";
+import { buildConversationSearchResults } from "../lib/conversationSearch";
 
 import type {
   NewThreadDraft,
@@ -423,6 +426,17 @@ test("ProjectSection uses the same identity and lifecycle hierarchy as agent row
     markup,
     /class="tree-count project-tree-count">12 agents<\/span>/,
   );
+  const previousLocale = localeStore.getSnapshot().preference;
+  const raw = JSON.stringify(project);
+  try {
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const switched = renderSidebar(makeSidebar([project]));
+      assert.match(switched, locale === "en" ? /12 agents/ : /12 个 Agent/);
+      assert.match(switched, locale === "en" ? /Waiting on subagent/ : /等待子 Agent/);
+      assert.equal(JSON.stringify(project), raw);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });
 
 test("active project aggregate does not recolor a completed child", () => {
@@ -485,7 +499,7 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
 });
 
 test("ConversationPanel renders browser annotations above the composer", () => {
-  const markup = renderConversationPanel({
+  const options: Partial<React.ComponentProps<typeof ConversationPanel>> = {
     composerDraft: {
       text: "",
       images: [],
@@ -519,7 +533,8 @@ test("ConversationPanel renders browser annotations above the composer", () => {
         },
       ],
     },
-  });
+  };
+  const markup = renderConversationPanel(options);
 
   assert.match(markup, /Conversation annotations/);
   assert.match(markup, /Settings/);
@@ -529,6 +544,18 @@ test("ConversationPanel renders browser annotations above the composer", () => {
   assert.match(markup, /Reopen annotation/);
   assert.match(markup, /Edit comment for Save changes/);
   assert.match(markup, /Remove annotation/);
+  const previousLocale = localeStore.getSnapshot().preference;
+  const raw = JSON.stringify(options);
+  try {
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const switched = renderConversationPanel(options);
+      assert.match(switched, locale === "en" ? /1 selection/ : /1 个选区/);
+      assert.match(switched, locale === "en" ? /Edit comment for Save changes/ : /编辑 Save changes 的说明/);
+      assert.ok(switched.includes("Tighten this copy"));
+      assert.equal(JSON.stringify(options), raw);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });
 
 test("ConversationPanel distinguishes immutable sending annotations from editable suffix", () => {
@@ -586,6 +613,20 @@ test("ConversationPanel distinguishes immutable sending annotations from editabl
     markup,
     /aria-label="Edit comment for B" disabled=""/,
   );
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const switched = renderConversationPanel({
+        composerDraft: { text: "", images: [], skills: [], annotations: [sending, suffix] },
+        pendingComposerSnapshot: { text: "", images: [], skills: [], annotations: [sending] },
+      });
+      assert.match(switched, locale === "en" ? /Sending snapshot/ : /正在发送快照/);
+      assert.match(switched, locale === "en" ? /Unsent/ : /未发送/);
+      assert.match(switched, locale === "en" ? /1 selection/ : /1 个选区/);
+      assert.ok(switched.includes("Suffix"));
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });
 
 test("annotation edit focus restoration targets the exact annotation", () => {
@@ -821,6 +862,43 @@ test("conversation search visibly reports limited results and invalid long queri
     />,
   );
   assert.match(searchingMarkup, /Searching…/);
+});
+
+test("existing search results translate source labels without changing preview, match offsets or ids", () => {
+  const cells = buildConversationCells([{
+    id: "stable-search-entry", kind: "message", role: "agent", author: "",
+    text: "needle 原始 text", timestamp: "", toolName: "needle Tool",
+    toolStatus: "needle status", toolOutput: { label: "raw", text: "needle output" },
+    toolDetails: "needle details", attachments: [{ kind: "file", label: "needle file",
+      url: "https://example.com/needle", path: "/raw/needle" }],
+  }]);
+  const results = buildConversationSearchResults(cells, "needle");
+  const raw = JSON.stringify(results);
+  const labels: Record<string, string> = {
+    text: "文本", toolName: "Tool", toolStatus: "状态", toolOutput: "输出",
+    toolDetails: "详情", "attachment-0-label": "附件", "attachment-0-url": "附件网址",
+    "attachment-0-path": "附件路径",
+  };
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      for (const [index, result] of results.results.entries()) {
+        const markup = renderToStaticMarkup(<ConversationSearchControls
+          activeResult={result} disabled={false} inputRef={{ current: null }}
+          onClear={() => {}} onKeyDown={() => {}} onMoveNext={() => {}}
+          onMovePrevious={() => {}} onQueryChange={() => {}} query="needle"
+          resultCount={results.results.length} resultIndex={index}
+          searchResponse={results} searching={false}
+        />);
+        const label = locale === "en" ? result.sourceLabel : labels[result.source];
+        assert.ok(label, result.source);
+        assert.ok(markup.includes(`title="${label}${locale === "en" ? ": " : "："}${result.preview}"`));
+      }
+      assert.equal(JSON.stringify(results), raw);
+      assert.deepEqual(buildConversationSearchResults(cells, "needle"), results);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });
 
 test("ConversationPanel does not submit or select suggestions during IME composition", () => {
@@ -1502,7 +1580,7 @@ test("TreeContextMenu routes project root deletion to the project archive callba
   );
   const archivedProjectThreadIds: string[] = [];
   const archivedAgentThreadIds: string[] = [];
-  const element = TreeContextMenu({
+  const props: React.ComponentProps<typeof TreeContextMenu> = {
     deletingThreadIds: new Set(),
     threads: [root, child],
     treeMenu: { threadId: "root-alpha", kind: "project", x: 10, y: 20 },
@@ -1510,12 +1588,17 @@ test("TreeContextMenu routes project root deletion to the project archive callba
       archivedProjectThreadIds.push(threadId),
     onArchiveThread: (threadId: string) =>
       archivedAgentThreadIds.push(threadId),
-  });
-  const markup = renderToStaticMarkup(element);
+  };
+  const rendered: { element: React.ReactNode } = { element: null };
+  function MenuHarness() {
+    rendered.element = TreeContextMenu(props);
+    return rendered.element;
+  }
+  const markup = renderToStaticMarkup(<MenuHarness />);
 
   assert.match(markup, /Delete Project Tree/);
   const menuItem = findElementByClassName(
-    element,
+    rendered.element,
     "tree-context-menu-item danger",
   );
   assert.ok(menuItem);

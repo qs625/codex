@@ -1,3 +1,5 @@
+import "../i18n/catalogs/conversation";
+import { useI18n } from "../i18n/react";
 import { useEffect, useRef } from "react";
 
 import type { ConversationEntry } from "../types";
@@ -9,6 +11,7 @@ export function AnnotationInputInspector({
   entry: ConversationEntry;
   onClose: () => void;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const panelRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -52,23 +55,23 @@ export function AnnotationInputInspector({
       <button
         type="button"
         className="tool-inspector-close"
-        aria-label="Close Annotation Input Inspector"
+        aria-label={tConversation("closeAnnotationInspector")}
         onClick={onClose}
       >
         ×
       </button>
       <header className="panel-content-header tool-inspector-header">
         <div className="panel-content-copy">
-          <span className="context-section-eyebrow">Input Inspector</span>
+          <span className="context-section-eyebrow">{tConversation("inputInspector")}</span>
           <h2 id="tool-inspector-title" tabIndex={-1}>
-            Annotation input
+            {tConversation("annotationInput")}
           </h2>
         </div>
       </header>
       <div className="tool-inspector-scroll">
         <section className="tool-inspector-section">
           <div className="tool-inspector-section-header">
-            <h3>Structured user input</h3>
+            <h3>{tConversation("structuredInput")}</h3>
           </div>
           <pre className="tool-inspector-value" tabIndex={0}>
             {entry.structuredUserInput == null
@@ -78,11 +81,11 @@ export function AnnotationInputInspector({
         </section>
         <section className="tool-inspector-section">
           <div className="tool-inspector-section-header">
-            <h3>Model input</h3>
+            <h3>{tConversation("modelInput")}</h3>
           </div>
           {modelInput == null ? (
             <div className="tool-inspector-state empty" role="status">
-              <p>Unavailable for this historical item.</p>
+              <p>{tConversation("historicalUnavailable")}</p>
             </div>
           ) : (
             <pre className="tool-inspector-value" tabIndex={0}>
@@ -91,7 +94,7 @@ export function AnnotationInputInspector({
           )}
         </section>
         <p className="tool-inspector-empty-hint">
-          Display projection is not input.
+          {tConversation("displayNotInput")}
         </p>
       </div>
     </aside>

@@ -1,4 +1,6 @@
 import { normalizeLegacyAppDomSelectionIdentity } from "./appDomAnnotation";
+import "../i18n/catalogs/conversation";
+import { getTranslator } from "../i18n";
 import type { AppDomAnnotationDescriptor } from "../../../../codex-rs/app-server-protocol/schema/typescript/AppDomAnnotationDescriptor";
 import type { UserInput } from "../../../../codex-rs/app-server-protocol/schema/typescript/UserInput";
 
@@ -56,10 +58,10 @@ export function formatUserInputContent(
   return (
     text ||
     (skillCount > 0
-      ? `Activated ${skillCount} skill${skillCount === 1 ? "" : "s"}.`
+      ? getTranslator("conversation")("activatedSkills", { count: skillCount })
       : "") ||
     (imageCount > 0
-      ? `Attached ${imageCount} image${imageCount === 1 ? "" : "s"}.`
+      ? getTranslator("conversation")("attachedImages", { count: imageCount })
       : "")
   );
 }
@@ -158,7 +160,7 @@ export function attachmentsFromUserInput(content: ConversationUserInputContent) 
     .filter((item) => item.type === "image")
     .map((item, index) => ({
       kind: "image" as const,
-      label: item.name ?? `Image ${index + 1}`,
+      label: item.name ?? getTranslator("conversation")("image", { index: index + 1 }),
       url: item.image_url ?? item.imageUrl,
     }));
   return [...skillAttachments, ...imageAttachments];

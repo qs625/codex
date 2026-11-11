@@ -14,6 +14,8 @@ import {
   toolCategoryForName,
 } from "./conversationToolPresentation";
 import type { ThreadItem } from "../types";
+import { localeStore } from "../i18n";
+import { formatToolStatusLabel } from "./conversationFormatting";
 
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 
@@ -72,7 +74,7 @@ test("projects command wait and stdin event summaries", () => {
       waitTimeoutMs: 300_000,
       createdAtMs: 2000,
     }),
-    "Waited for command 7 with timeout 5m after exit notification: completed, exit 0 in 1.25s.",
+    "Waited for command 7: completed. Timeout: 5m. Notification: exit. Exit code: 0. Elapsed: 1.25s.",
   );
   assert.equal(
     summarizeCommandWriteStdin({
@@ -85,6 +87,26 @@ test("projects command wait and stdin event summaries", () => {
     }),
     "Wrote 4 bytes to command 7 including newline.",
   );
+});
+
+test("command UI reprojects from raw facts while command, status and output remain unchanged", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  const item = commandExecution({ command: "echo 原始 && printf 'RAW'", cwd: "/work/原始" });
+  const raw = JSON.stringify(item);
+  try {
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      assert.ok(summarizeCommandExecution(item).endsWith(locale === "en" ? "running" : "运行中"));
+      const details = formatCommandExecutionDetails(item);
+      assert.ok(details.includes(locale === "en" ? "Command\n" : "命令\n"));
+      assert.ok(details.includes(item.command));
+      assert.ok(details.includes("inProgress"));
+      assert.equal(formatStructuredToolDetails({ raw: "Original key" }, null).includes('"Original key"'), true);
+      assert.equal(JSON.stringify(item), raw);
+      assert.equal(formatToolStatusLabel("constructor"), "constructor");
+      assert.equal(formatToolStatusLabel("Vendor_RAW_状态"), "Vendor_RAW_状态");
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });
 
 test("projects event command call details and event summaries", () => {

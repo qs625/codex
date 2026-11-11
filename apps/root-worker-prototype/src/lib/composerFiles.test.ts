@@ -3,6 +3,28 @@ import assert from "node:assert/strict";
 import policy from "../../shared/composerFilePolicy.json";
 import { readComposerFiles } from "./composerFiles";
 import type { ComposerFile } from "../types";
+import { localeStore } from "../i18n";
+import { displayUiError, UiError } from "./shared";
+
+test("cached attachment validation errors reproject without changing diagnostics, bytes or draft files", async () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  const file = attachment(Uint8Array.from([0xff]), "原始.bin");
+  try {
+    localeStore.setPreference("en");
+    let captured: unknown;
+    try { await readComposerFiles([file]); } catch (error) { captured = error; }
+    assert.ok(captured instanceof UiError);
+    const diagnostic = captured.message;
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      assert.match(displayUiError(captured), locale === "en" ? /not valid UTF-8/ : /不是有效的 UTF-8/);
+      assert.ok(displayUiError(captured).includes("原始.bin"));
+      assert.equal(captured.message, diagnostic);
+      assert.deepEqual([...new Uint8Array(await file.file.arrayBuffer())], [0xff]);
+      assert.equal(file.name, "原始.bin");
+    }
+  } finally { localeStore.setPreference(previousLocale); }
+});
 
 function attachment(content: BlobPart, name = "notes.txt", id = name): ComposerFile {
   const file = new File([content], name);

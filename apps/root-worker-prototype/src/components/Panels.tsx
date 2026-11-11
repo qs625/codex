@@ -1,3 +1,7 @@
+import "../i18n/catalogs/composer";
+import { useI18n } from "../i18n/react";
+import { getTranslator } from "../i18n";
+import { formatNumber } from "../i18n";
 import {
   memo,
   useCallback,
@@ -183,6 +187,7 @@ export function SidebarPanel({
   selectedThreadId: string | null;
   workspacePath: string;
 }) {
+  const { t: tComposer } = useI18n("composer");
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
   const projectCount = projectSidebar.projects.length;
@@ -228,9 +233,9 @@ export function SidebarPanel({
       </div>
       <div className="sidebar-section-header project-list-header">
         <div className="section-heading">
-          <h2>Projects</h2>
+          <h2>{tComposer("projects")}</h2>
           <span>
-            {projectCount} projects · {chatCount} chats
+            {tComposer("projectCount", { count: projectCount })} · {tComposer("chatCount", { count: chatCount })}
           </span>
         </div>
         <div className="sidebar-actions">
@@ -238,10 +243,10 @@ export function SidebarPanel({
             type="button"
             className="sidebar-action-button project-create-button"
             onClick={() => setIsCreateMenuOpen((current) => !current)}
-            aria-label="New project or chat"
+            aria-label={tComposer("newProjectChat")}
             aria-controls="new-thread-popover"
             aria-expanded={isCreateMenuOpen}
-            title="New project or chat"
+            title={tComposer("newProjectChat")}
           >
             <PlusIcon />
           </button>
@@ -280,15 +285,15 @@ export function SidebarPanel({
           ))
         ) : (
           <div className="empty-card">
-            <p>No projects yet.</p>
+            <p>{tComposer("noProjects")}</p>
             <div className="empty-card-actions">
               <input
                 value={newProjectName}
                 onChange={(event) => onSetNewProjectName(event.target.value)}
-                placeholder="Project chat"
+                placeholder={tComposer("projectChat")}
               />
               <button type="button" onClick={onCreateProjectThread}>
-                Open
+                {tComposer("open")}
               </button>
             </div>
           </div>
@@ -308,11 +313,11 @@ export function SidebarPanel({
         type="button"
         className="sidebar-footer"
         onClick={onOpenSettings}
-        aria-label="Open settings"
+        aria-label={tComposer("openSettings")}
       >
         <div className="sidebar-footer-left">
           <GearIcon />
-          <span>Settings</span>
+          <span>{tComposer("settings")}</span>
         </div>
         <span className="sidebar-footer-shortcut">⌘,</span>
       </button>}
@@ -337,6 +342,7 @@ export function NewThreadDialog({
   runModelsLoading: boolean;
   workspacePath: string;
 }) {
+  const { t: tComposer } = useI18n("composer");
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -362,7 +368,7 @@ export function NewThreadDialog({
     >
       <div
         ref={dialogRef}
-        aria-label="New conversation"
+        aria-label={tComposer("newConversation")}
         aria-modal="true"
         className="new-thread-dialog-shell"
         role="dialog"
@@ -406,6 +412,7 @@ export function NewThreadPopover({
   runModelsLoading: boolean;
   workspacePath: string;
 }) {
+  const { t: tComposer } = useI18n("composer");
   const [mode, setMode] = useState<NewThreadDraft["mode"]>("project");
   const [projectPath, setProjectPath] = useState(workspacePath);
   const initialThreadStartParams = defaultNewThreadStartParams(workspacePath);
@@ -515,7 +522,7 @@ export function NewThreadPopover({
     null;
   const taskNameError =
     trimmedTaskName && !isValidAgentPathSegment(trimmedTaskName)
-      ? "Agent name must use lowercase letters, digits, and underscores, and cannot be root."
+      ? tComposer("invalidAgentName")
       : "";
   const canCreate =
     (mode === "chat" || trimmedProjectPath.length > 0) &&
@@ -700,12 +707,12 @@ export function NewThreadPopover({
       onSubmit={submitDraft}
     >
       <header className="sidebar-create-popover-header">
-        <strong>New conversation</strong>
-        <span>Choose the project chat to open or create.</span>
+        <strong>{tComposer("newConversation")}</strong>
+        <span>{tComposer("chooseConversation")}</span>
       </header>
 
       <fieldset className="sidebar-create-mode">
-        <legend>Target</legend>
+        <legend>{tComposer("target")}</legend>
         <label>
           <input
             checked={mode === "project"}
@@ -714,7 +721,7 @@ export function NewThreadPopover({
             type="radio"
             value="project"
           />
-          <span>Project chat</span>
+          <span>{tComposer("projectChat")}</span>
         </label>
         <label>
           <input
@@ -724,16 +731,15 @@ export function NewThreadPopover({
             type="radio"
             value="chat"
           />
-          <span>Chat without project</span>
+          <span>{tComposer("noProjectChat")}</span>
         </label>
         <p>
-          Project chats are grouped by cwd; chats without a project stay in
-          Chat.
+          {tComposer("grouping")}
         </p>
       </fieldset>
 
       <label className="sidebar-create-field">
-        <span>Project path</span>
+        <span>{tComposer("projectPath")}</span>
         <div className="sidebar-create-path-control">
           <input
             list="sidebar-existing-projects"
@@ -742,11 +748,11 @@ export function NewThreadPopover({
             value={projectPath}
           />
           <button
-            aria-label="Choose project folder"
+            aria-label={tComposer("chooseFolder")}
             className="icon-button"
             disabled={isChoosingProjectPath}
             onClick={chooseProjectPath}
-            title="Choose project folder"
+            title={tComposer("chooseFolder")}
             type="button"
           >
             <OpenIcon />
@@ -764,7 +770,7 @@ export function NewThreadPopover({
       </label>
 
       <label className="sidebar-create-field">
-        <span>Agent name</span>
+        <span>{tComposer("agentName")}</span>
         <input
           onChange={(event) => {
             const nextTaskName = event.target.value;
@@ -780,7 +786,7 @@ export function NewThreadPopover({
       </label>
 
       <label className="sidebar-create-field">
-        <span>Path preview</span>
+        <span>{tComposer("pathPreview")}</span>
         <input readOnly value={pathPreview} />
       </label>
 
@@ -791,7 +797,7 @@ export function NewThreadPopover({
           value={effectiveThreadProvider}
         >
           <option value="native">
-            {isLoadingThreadProviders ? "Loading providers..." : "Morpheus"}
+            {isLoadingThreadProviders ? tComposer("loadingProviders") : "Morpheus"}
           </option>
           {scopedThreadProviders
             .filter((provider) => provider.id !== "native")
@@ -814,7 +820,7 @@ export function NewThreadPopover({
           value={displayedAgentType}
         >
           <option value="">
-            {isLoadingAgentTypes ? "Loading agent types..." : "Use default"}
+            {isLoadingAgentTypes ? tComposer("loadingAgents") : tComposer("useDefault")}
           </option>
           {providerAgentTypes.map((agentTypeOption) => (
             <option key={agentTypeOption.name} value={agentTypeOption.name}>
@@ -843,10 +849,10 @@ export function NewThreadPopover({
           >
             <option value="">
               {!canSelectModel
-                ? "Provider default"
+                ? tComposer("providerDefault")
                 : runModelsLoading
-                  ? "Loading providers..."
-                  : "Use default"}
+                  ? tComposer("loadingProviders")
+                  : tComposer("useDefault")}
             </option>
             {selectableModelProviders.map((provider) => (
               <option key={provider} value={provider}>
@@ -864,10 +870,10 @@ export function NewThreadPopover({
           >
             <option value="">
               {!canSelectModel
-                ? "Provider default"
+                ? tComposer("providerDefault")
                 : runModelsLoading
-                  ? "Loading models..."
-                  : "Use default"}
+                  ? tComposer("loadingModels")
+                  : tComposer("useDefault")}
             </option>
             {selectableModels.map((modelOption) => (
               <option
@@ -891,7 +897,7 @@ export function NewThreadPopover({
             onChange={(event) => setReasoningEffort(event.target.value)}
             value={reasoningEffort}
           >
-            <option value="">Use default</option>
+            <option value="">{tComposer("useDefault")}</option>
             <option value="low">low</option>
             <option value="medium">medium</option>
             <option value="high">high</option>
@@ -904,7 +910,7 @@ export function NewThreadPopover({
             onChange={(event) => setServiceTier(event.target.value)}
             value={serviceTier}
           >
-            <option value="">Use default</option>
+            <option value="">{tComposer("useDefault")}</option>
             <option value="priority">priority</option>
           </select>
         </label>
@@ -912,10 +918,10 @@ export function NewThreadPopover({
 
       <footer className="sidebar-create-actions">
         <button type="button" onClick={onCancel}>
-          Cancel
+          {tComposer("cancel")}
         </button>
         <button type="submit" disabled={!canCreate}>
-          Create or Open
+          {tComposer("createOpen")}
         </button>
       </footer>
     </form>
@@ -1132,10 +1138,10 @@ export function ProjectSection({
     .filter(Boolean)
     .join(" ");
   const counts = [
-    project.failedCount > 0 ? `${project.failedCount} failed` : null,
-    project.activeCount > 0 ? `${project.activeCount} active` : null,
-    project.waitingCount > 0 ? `${project.waitingCount} waiting` : null,
-    project.descendantCount > 0 ? `${project.descendantCount} agents` : null,
+    project.failedCount > 0 ? getTranslator("composer")("failedCount", { count: project.failedCount }) : null,
+    project.activeCount > 0 ? getTranslator("composer")("activeCount", { count: project.activeCount }) : null,
+    project.waitingCount > 0 ? getTranslator("composer")("waitingCount", { count: project.waitingCount }) : null,
+    project.descendantCount > 0 ? getTranslator("composer")("agentCount", { count: project.descendantCount }) : null,
   ].filter(Boolean);
   const statusLabel = treeThreadLifecycleStatusLabelForNode(project.tree);
   const accessibleLabel = [
@@ -1218,8 +1224,8 @@ export function ProjectSection({
         <button
           type="button"
           className="project-delete-button"
-          aria-label={`Delete project ${project.label}`}
-          title={`Delete project ${project.label}`}
+          aria-label={getTranslator("composer")("deleteNamedProject", { name: project.label })}
+          title={getTranslator("composer")("deleteNamedProject", { name: project.label })}
           onClick={(event) => {
             event.stopPropagation();
             onArchiveProjectThread(project.tree.threadId);
@@ -1266,16 +1272,17 @@ function ChatSection({
   onSelectThread: (threadId: string) => void;
   selectedThreadId: string | null;
 }) {
+  const { t: tComposer } = useI18n("composer");
   return (
-    <section className="chat-section" aria-label="Chat conversations">
+    <section className="chat-section" aria-label={tComposer("chatConversations")}>
       <div className="chat-list-header">
         <div className="chat-list-title">
-          <span>Chat</span>
+          <span>{tComposer("chat")}</span>
         </div>
         <button
           type="button"
           className="chat-create-button"
-          aria-label="New chat"
+          aria-label={tComposer("newChat")}
           disabled={isCreatingChatThread}
           onClick={onCreateChatThread}
         >
@@ -1317,8 +1324,8 @@ function ChatSection({
                 <button
                   type="button"
                   className="chat-delete-button"
-                  aria-label={`Delete chat ${node.label}`}
-                  title={`Delete chat ${node.label}`}
+                  aria-label={tComposer("deleteNamedChat", { name: node.label })}
+                  title={tComposer("deleteNamedChat", { name: node.label })}
                   onClick={(event) => {
                     event.stopPropagation();
                     onArchiveChatThread(node.threadId);
@@ -1330,7 +1337,7 @@ function ChatSection({
             );
           })
         ) : (
-          <div className="chat-empty">No chat conversations.</div>
+          <div className="chat-empty">{tComposer("noChats")}</div>
         )}
       </div>
     </section>
@@ -1461,6 +1468,7 @@ export function ConversationPanel({
   voiceCaptureMessage: string | null;
   voiceCaptureStatus: VoiceCaptureStatus;
 }) {
+  const { t: tComposer, locale } = useI18n("composer");
   const {
     text: draft,
     images: draftImages,
@@ -1616,6 +1624,7 @@ export function ConversationPanel({
       draftFiles.length,
       draftSkills,
       slashQuery,
+      locale,
     ],
   );
   const conversationSearchMatches = conversationSearchResults.results;
@@ -1885,7 +1894,7 @@ export function ConversationPanel({
             aria-busy={isLoadingThread}
           >
             <p>
-              {isLoadingThread ? "Loading thread…" : "Thread refresh required."}
+              {isLoadingThread ? tComposer("loadingThread") : tComposer("threadRefresh")}
             </p>
           </div>
         ) : selectedThread ? (
@@ -1916,13 +1925,13 @@ export function ConversationPanel({
           ) : (
             <div className="conversation-empty">
               <p>
-                Select this agent and start the work from the composer below.
+                {tComposer("startBelow")}
               </p>
             </div>
           )
         ) : (
           <div className="conversation-empty">
-            <p>Open a project or select a chat to begin.</p>
+            <p>{tComposer("begin")}</p>
           </div>
         )}
         {isThinking ? <ThinkingIndicator /> : null}
@@ -1968,7 +1977,7 @@ export function ConversationPanel({
                 <button
                   type="button"
                   className="icon-button subtle"
-                  aria-label="Search conversation"
+                  aria-label={tComposer("search")}
                   disabled={!selectedThread}
                   onClick={openConversationSearch}
                 >
@@ -1988,7 +1997,7 @@ export function ConversationPanel({
           {draftAnnotations.length > 0 ? (
             <div
               className="composer-annotation-strip"
-              aria-label="Conversation annotations"
+              aria-label={tComposer("annotations")}
             >
               {draftAnnotations.map((annotation) => {
                 const isEditing = editingAnnotationId === annotation.id;
@@ -2017,30 +2026,27 @@ export function ConversationPanel({
                     <div className="composer-annotation-main">
                       <span className="composer-annotation-title">
                         {annotation.source.type === "browser_dom"
-                          ? annotation.source.page.title || "Browser"
+                          ? annotation.source.page.title || getTranslator("composer")("browser")
                           : "Morpheus UI"}
                       </span>
                       <span className="composer-annotation-meta">
                         {annotation.source.type === "browser_dom"
-                          ? "Browser"
+                          ? getTranslator("composer")("browser")
                           : "App"}{" "}
-                        · {annotation.selections.length}{" "}
-                        {annotation.selections.length === 1
-                          ? "selection"
-                          : "selections"}
+                        · {tComposer("selections", { count: annotation.selections.length })}
                         {pendingComposerSnapshot
                           ? isSnapshot
-                            ? " · Sending snapshot"
-                            : " · Unsent"
+                            ? ` · ${tComposer("sendingSnapshot")}`
+                            : ` · ${tComposer("unsent")}`
                           : ""}
                       </span>
                       <span className="composer-annotation-selections">
-                        {selectionText || "Selection unavailable"}
+                        {selectionText || getTranslator("composer")("selectionUnavailable")}
                       </span>
                       {isEditing ? (
                         <div className="composer-annotation-edit">
                           <label>
-                            <span>Edit annotation comment</span>
+                            <span>{getTranslator("composer")("editComment")}</span>
                             <textarea
                               autoFocus
                               maxLength={1_200}
@@ -2068,7 +2074,7 @@ export function ConversationPanel({
                                 restoreAnnotationEditFocus(annotation.id);
                               }}
                             >
-                              Save
+                              {getTranslator("composer")("save")}
                             </button>
                             <button
                               type="button"
@@ -2077,13 +2083,13 @@ export function ConversationPanel({
                                 restoreAnnotationEditFocus(annotation.id);
                               }}
                             >
-                              Cancel
+                              {getTranslator("composer")("cancel")}
                             </button>
                           </div>
                         </div>
                       ) : (
                         <span className="composer-annotation-comment">
-                          {annotation.comment || "No comment"}
+                          {annotation.comment || getTranslator("composer")("noComment")}
                         </span>
                       )}
                     </div>
@@ -2091,19 +2097,19 @@ export function ConversationPanel({
                       <button
                         type="button"
                         className="composer-annotation-open"
-                        aria-label={`Reopen annotation from ${
+                        aria-label={tComposer("reopenAnnotationFrom", { source:
                           annotation.source.type === "browser_dom"
-                            ? "Browser"
+                            ? getTranslator("composer")("browser")
                             : "App"
-                        }`}
+                        })}
                         onClick={() => onReopenDraftAnnotation(annotation)}
                       >
-                        Reopen
+                        {getTranslator("composer")("reopen")}
                       </button>
                       <button
                         type="button"
                         className="composer-annotation-edit-button"
-                        aria-label={`Edit comment for ${annotation.selections[0]?.summary ?? "annotation"}`}
+                        aria-label={tComposer("editAnnotationFor", { summary: annotation.selections[0]?.summary ?? tComposer("annotation") })}
                         disabled={isSnapshot}
                         ref={(button) => {
                           if (button) {
@@ -2122,16 +2128,16 @@ export function ConversationPanel({
                           setEditingAnnotationId(annotation.id);
                         }}
                       >
-                        Edit
+                        {getTranslator("composer")("edit")}
                       </button>
                       <button
                         type="button"
                         className="composer-annotation-remove"
-                        aria-label={`Remove annotation for ${annotation.selections[0]?.summary ?? "selection"}`}
+                        aria-label={tComposer("removeAnnotationFor", { summary: annotation.selections[0]?.summary ?? tComposer("selection") })}
                         disabled={isSnapshot}
                         onClick={() => onRemoveDraftAnnotation(annotation)}
                       >
-                        Remove
+                        {getTranslator("composer")("remove")}
                       </button>
                     </div>
                   </div>
@@ -2147,7 +2153,7 @@ export function ConversationPanel({
                   <button
                     type="button"
                     className="composer-image-remove"
-                    aria-label={`Remove ${image.name}`}
+                    aria-label={tComposer("removeNamed", { name: image.name })}
                     onClick={() => onRemoveDraftImage(image.id)}
                   >
                     ×
@@ -2158,13 +2164,13 @@ export function ConversationPanel({
             </div>
           ) : null}
           {draftFiles.length > 0 ? (
-            <div className="composer-selected-files" aria-label="Attached files">
+            <div className="composer-selected-files" aria-label={tComposer("attachments")}>
               {draftFiles.map((file) => (
                 <div key={file.id} className="composer-selected-file">
                   {file.previewUrl ? <img src={file.previewUrl} alt={file.name} /> : null}
                   <span className="composer-selected-file-name" title={file.name}>{file.name}</span>
-                  <span className="composer-selected-file-size">{file.byteSize.toLocaleString()} bytes</span>
-                  <button type="button" className="tool-button" aria-label={`Remove ${file.name}`}
+                  <span className="composer-selected-file-size">{tComposer("fileBytes", { count: file.byteSize, size: formatNumber(file.byteSize) })}</span>
+                  <button type="button" className="tool-button" aria-label={tComposer("removeNamed", { name: file.name })}
                     onClick={() => onRemoveDraftFile(file.id)}>×</button>
                 </div>
               ))}
@@ -2178,7 +2184,7 @@ export function ConversationPanel({
                   <button
                     type="button"
                     className="composer-skill-remove"
-                    aria-label={`Remove /${skill.name}`}
+                    aria-label={tComposer("removeNamed", { name: `/${skill.name}` })}
                     onClick={() => onRemoveDraftSkill(skill.path)}
                   >
                     ×
@@ -2193,8 +2199,8 @@ export function ConversationPanel({
             className="composer-input"
             placeholder={
               selectedThread
-                ? `Message ${getThreadPath(selectedThread)}...`
-                : "Select an agent to start messaging..."
+                ? tComposer("messageThread", { path: getThreadPath(selectedThread) })
+                : tComposer("selectAgent")
             }
             value={draft}
             onChange={(event) => {
@@ -2253,7 +2259,7 @@ export function ConversationPanel({
             <div
               className="composer-slash-menu"
               role="listbox"
-              aria-label="Slash commands and skills"
+              aria-label={tComposer("slashCommands")}
             >
               {slashSuggestions.length > 0 ? (
                 <>
@@ -2263,7 +2269,7 @@ export function ConversationPanel({
                       selectedIndex={selectedSlashIndex}
                       selectedOptionRef={selectedSlashOptionRef}
                       suggestions={commandSlashSuggestions}
-                      title="Commands"
+                      title={tComposer("commands")}
                       onSelect={selectSlashSuggestion}
                       onSelectIndex={setSelectedSlashIndex}
                     />
@@ -2274,7 +2280,7 @@ export function ConversationPanel({
                       selectedIndex={selectedSlashIndex}
                       selectedOptionRef={selectedSlashOptionRef}
                       suggestions={workflowSlashSuggestions}
-                      title="Workflows"
+                      title={tComposer("workflows")}
                       onSelect={selectSlashSuggestion}
                       onSelectIndex={setSelectedSlashIndex}
                     />
@@ -2285,7 +2291,7 @@ export function ConversationPanel({
                       selectedIndex={selectedSlashIndex}
                       selectedOptionRef={selectedSlashOptionRef}
                       suggestions={skillSlashSuggestions}
-                      title="Skills"
+                      title={tComposer("skills")}
                       onSelect={selectSlashSuggestion}
                       onSelectIndex={setSelectedSlashIndex}
                     />
@@ -2293,7 +2299,7 @@ export function ConversationPanel({
                 </>
               ) : (
                 <div className="composer-slash-empty">
-                  No commands, workflows, or skills match “/{slashQuery ?? ""}”
+                  {tComposer("noSlashMatches", { query: slashQuery ?? "" })}
                 </div>
               )}
             </div>
@@ -2327,8 +2333,8 @@ export function ConversationPanel({
                 ref={addTriggerRef}
                 type="button"
                 className="tool-button"
-                aria-label="Add"
-                title="Add"
+                aria-label={tComposer("add")}
+                title={tComposer("add")}
                 aria-haspopup="menu"
                 aria-expanded={isAddOpen}
                 disabled={!selectedThreadId}
@@ -2343,13 +2349,13 @@ export function ConversationPanel({
                 <PlusIcon />
               </button>
               {isAddOpen ? (
-                <div className="composer-add-menu" role="menu" aria-label="Add">
+                <div className="composer-add-menu" role="menu" aria-label={tComposer("add")}>
                   <button ref={fileMenuItemRef} type="button" role="menuitem"
                     onClick={() => {
                       setIsAddOpen(false);
                       addTriggerRef.current?.focus();
                       onOpenFilePicker();
-                    }}>File…</button>
+                    }}>{tComposer("file")}</button>
                 </div>
               ) : null}
             </div>
@@ -2360,7 +2366,7 @@ export function ConversationPanel({
                   voiceCaptureStatus === "error" ? "is-error" : ""
                 }`}
                 aria-label={
-                  voiceCaptureActive ? "Stop voice input" : "Start voice input"
+                  voiceCaptureActive ? tComposer("stopVoice") : tComposer("startVoice")
                 }
                 disabled={isVoiceCaptureToggleDisabled({
                   selectedThreadId,
@@ -2399,7 +2405,7 @@ export function ConversationPanel({
                         draftSkills.length === 0 &&
                         draftAnnotations.length === 0)
                 }
-                aria-label={activeTurnId ? "Stop current turn" : "Send message"}
+                aria-label={activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")}
                 onClick={activeTurnId ? onStopTurn : onSendMessage}
               >
                 {activeTurnId ? <StopIcon /> : <SendIcon />}
@@ -2434,17 +2440,18 @@ function GoalStrip({
   onPause: () => void;
   onResume: () => void;
 }) {
+  const { t: tComposer } = useI18n("composer");
   if (!goal && !actionError) {
     return null;
   }
 
-  const label = goal ? formatGoalStatus(goal.status) : "Goal";
-  const objective = goal?.objective ?? "No active goal.";
+  const label = goal ? formatGoalStatus(goal.status) : tComposer("goalLabel");
+  const objective = goal?.objective ?? tComposer("noGoal");
   const usage = goal ? formatGoalUsage(goal) : "";
   const primaryAction = getGoalPrimaryAction(goal);
 
   return (
-    <section className="goal-strip" aria-label="Thread goal">
+    <section className="goal-strip" aria-label={tComposer("goal")}>
       <div className="goal-strip-main">
         <span className={`goal-status-badge ${goal?.status ?? "none"}`}>
           {action ? formatGoalActionProgress(action) : label}
@@ -2476,10 +2483,10 @@ function GoalStrip({
         type="button"
         className="goal-strip-cancel"
         disabled={!goal || !!action}
-        title={goal ? "Cancel goal" : "No active goal"}
+        title={goal ? tComposer("cancelGoal") : tComposer("noGoalTitle")}
         onClick={onCancel}
       >
-        {action === "clear" ? "Cancelling" : "Cancel"}
+        {action === "clear" ? tComposer("cancelling") : tComposer("cancel")}
       </button>
     </section>
   );
@@ -2494,14 +2501,14 @@ function getGoalPrimaryAction(goal: ThreadGoal | null) {
     case "active":
       return {
         kind: "pause" as const,
-        label: "Pause",
-        title: "Pause goal",
+        label: getTranslator("composer")("pause"),
+        title: getTranslator("composer")("pauseGoal"),
       };
     case "paused":
       return {
         kind: "resume" as const,
-        label: "Resume",
-        title: "Resume goal",
+        label: getTranslator("composer")("resume"),
+        title: getTranslator("composer")("resumeGoal"),
       };
     case "budgetLimited":
     case "complete":
@@ -2512,35 +2519,35 @@ function getGoalPrimaryAction(goal: ThreadGoal | null) {
 function formatGoalActionProgress(action: GoalActionKind) {
   switch (action) {
     case "set":
-      return "Setting";
+      return getTranslator("composer")("setting");
     case "pause":
-      return "Pausing";
+      return getTranslator("composer")("pausing");
     case "resume":
-      return "Resuming";
+      return getTranslator("composer")("resuming");
     case "clear":
-      return "Cancelling";
+      return getTranslator("composer")("cancelling");
   }
 }
 
 function formatGoalStatus(status: ThreadGoal["status"]) {
   switch (status) {
     case "active":
-      return "Goal active";
+      return getTranslator("composer")("goalActive");
     case "paused":
-      return "Goal paused";
+      return getTranslator("composer")("goalPaused");
     case "budgetLimited":
-      return "Budget limited";
+      return getTranslator("composer")("budgetLimited");
     case "complete":
-      return "Goal complete";
+      return getTranslator("composer")("goalComplete");
   }
 }
 
 function formatGoalUsage(goal: ThreadGoal) {
   if (goal.tokenBudget && goal.tokenBudget > 0) {
-    return `${formatCompactNumber(goal.tokensUsed)} / ${formatCompactNumber(goal.tokenBudget)} tokens`;
+    return getTranslator("composer")("goalTokenBudget", { used: formatCompactNumber(goal.tokensUsed), budget: formatCompactNumber(goal.tokenBudget) });
   }
   if (goal.tokensUsed > 0) {
-    return `${formatCompactNumber(goal.tokensUsed)} tokens`;
+    return getTranslator("composer")("goalTokens", { used: formatCompactNumber(goal.tokensUsed) });
   }
   return "";
 }
@@ -2584,19 +2591,20 @@ export function ConversationSearchControls({
   searchResponse: Pick<ConversationSearchResponse, "limited" | "queryIssue">;
   searching: boolean;
 }) {
+  const { t: tComposer } = useI18n("composer");
   const hasResults = resultCount > 0;
   const countLabel = hasResults
     ? `${resultIndex + 1} / ${resultCount}`
     : "0 / 0";
   const title = activeResult
-    ? `${activeResult.sourceLabel}: ${activeResult.preview}`
-    : "No matches";
+    ? tComposer("searchResult", { label: conversationSearchSourceLabel(activeResult), preview: activeResult.preview })
+    : tComposer("noMatches");
   const statusMessage = searchResponse.queryIssue
-    ? `Query is too long (maximum ${searchResponse.queryIssue.maxChars} characters)`
+    ? tComposer("queryTooLong", { count: searchResponse.queryIssue.maxChars })
     : searching
-      ? "Searching…"
+      ? tComposer("searching")
       : searchResponse.limited
-        ? "Result limit reached — narrow the query"
+        ? tComposer("queryLimited")
         : null;
 
   return (
@@ -2604,9 +2612,9 @@ export function ConversationSearchControls({
       <SearchIcon />
       <input
         ref={inputRef}
-        aria-label="Search current conversation"
+        aria-label={tComposer("searchCurrent")}
         disabled={disabled}
-        placeholder="Search conversation"
+        placeholder={tComposer("search")}
         value={query}
         aria-invalid={searchResponse.queryIssue ? "true" : undefined}
         onChange={(event) => onQueryChange(event.target.value)}
@@ -2622,29 +2630,29 @@ export function ConversationSearchControls({
         type="button"
         className="conversation-search-step"
         disabled={!hasResults}
-        aria-label="Previous conversation search result"
+        aria-label={tComposer("previousResult")}
         onClick={onMovePrevious}
       >
-        Prev
+        {tComposer("previous")}
       </button>
       <button
         type="button"
         className="conversation-search-step"
         disabled={!hasResults}
-        aria-label="Next conversation search result"
+        aria-label={tComposer("nextResult")}
         onClick={onMoveNext}
       >
-        Next
+        {tComposer("next")}
       </button>
       <button
         type="button"
         className="conversation-search-clear"
         aria-label={
-          query ? "Clear conversation search" : "Close conversation search"
+          query ? tComposer("clearSearch") : tComposer("closeSearch")
         }
         onClick={onClear}
       >
-        Clear
+        {tComposer("clear")}
       </button>
     </div>
   );
@@ -2652,6 +2660,20 @@ export function ConversationSearchControls({
 
 function formatSkillOptionMeta(skill: ThreadSkill) {
   return `${formatSkillKindLabel(skill.kind)} · ${trimPath(skill.path)}`;
+}
+
+function conversationSearchSourceLabel(result: ConversationSearchResult) {
+  const labels = {
+    text: "searchText", toolName: "searchTool", toolStatus: "searchStatus",
+    toolOutput: "searchOutput", toolDetails: "searchDetails",
+  } as const;
+  const source = result.source;
+  const key = Object.hasOwn(labels, source) ? labels[source as keyof typeof labels]
+    : /^inter-agent-content-\d+$/.test(source) ? "searchInterAgent"
+    : /^inter-agent-image-\d+$/.test(source) || /^attachment-\d+-label$/.test(source) ? "searchAttachment"
+    : /^attachment-\d+-url$/.test(source) ? "searchAttachmentUrl"
+    : /^attachment-\d+-path$/.test(source) ? "searchAttachmentPath" : null;
+  return key ? getTranslator("composer")(key) : result.sourceLabel;
 }
 
 function getSlashSuggestionKey(suggestion: ComposerSlashSuggestion) {
@@ -2716,7 +2738,7 @@ function renderSlashSuggestion(suggestion: ComposerSlashSuggestion) {
         <>
           <span className="composer-slash-option-name">{suggestion.label}</span>
           <span className="composer-slash-option-meta">
-            Command · {suggestion.description}
+            {getTranslator("composer")("commandDescription", { description: suggestion.description })}
           </span>
         </>
       );
@@ -2727,7 +2749,7 @@ function renderSlashSuggestion(suggestion: ComposerSlashSuggestion) {
             ${suggestion.skill.name}
           </span>
           <span className="composer-slash-option-meta">
-            Skill · {formatSkillOptionMeta(suggestion.skill)}
+            {getTranslator("composer")("skillDescription", { description: formatSkillOptionMeta(suggestion.skill) })}
           </span>
         </>
       );
@@ -2738,8 +2760,7 @@ function renderSlashSuggestion(suggestion: ComposerSlashSuggestion) {
             /workflow {suggestion.workflow.id}
           </span>
           <span className="composer-slash-option-meta">
-            Workflow · {suggestion.workflow.name} ·{" "}
-            {formatWorkflowSourceLabel(suggestion.workflow.source)}
+            {getTranslator("composer")("workflowDescription", { name: suggestion.workflow.name, source: formatWorkflowSourceLabel(suggestion.workflow.source) })}
           </span>
         </>
       );
@@ -2749,24 +2770,24 @@ function renderSlashSuggestion(suggestion: ComposerSlashSuggestion) {
 function formatSkillKindLabel(kind: ThreadSkill["kind"]) {
   switch (kind) {
     case "explicit":
-      return "explicit";
+      return getTranslator("composer")("skillExplicit");
     case "implicit":
-      return "implicit";
+      return getTranslator("composer")("skillImplicit");
     case "all":
-      return "all";
+      return getTranslator("composer")("skillAll");
     default:
-      return "skill";
+      return "Skill";
   }
 }
 
 function formatWorkflowSourceLabel(source: WorkflowSummary["source"]) {
   switch (source) {
     case "home":
-      return "home";
+      return getTranslator("composer")("workflowHome");
     case "project":
-      return "project";
+      return getTranslator("composer")("workflowProject");
     default:
-      return "workflow";
+      return getTranslator("composer")("workflow");
   }
 }
 
@@ -2783,6 +2804,7 @@ export function TreeContextMenu({
   onArchiveThread: (threadId: string) => void;
   onArchiveProjectThread: (threadId: string) => void;
 }) {
+  const { t: tComposer } = useI18n("composer");
   if (!treeMenu) {
     return null;
   }
@@ -2822,14 +2844,14 @@ export function TreeContextMenu({
         }
       >
         {isDeleting
-          ? "Deleting…"
+          ? tComposer("deleting")
           : isProjectMenu
             ? descendantCount > 0
-              ? "Delete Project Tree"
-              : "Delete Project"
+              ? tComposer("deleteProjectTree")
+              : tComposer("deleteProject")
             : descendantCount > 0
-              ? "Delete Subagent Tree"
-              : "Delete Agent"}
+              ? tComposer("deleteAgentTree")
+              : tComposer("deleteAgent")}
       </button>
     </div>
   );

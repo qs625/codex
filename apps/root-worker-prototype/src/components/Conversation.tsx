@@ -1,3 +1,7 @@
+import "../i18n/catalogs/conversation";
+import { formatToolStatusLabel } from "../lib/conversationFormatting";
+import { useI18n } from "../i18n/react";
+import { getTranslator } from "../i18n";
 import React, {
   memo,
   useEffect,
@@ -244,6 +248,7 @@ export function LocalImagePreview({
   label: string;
   className: string;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const cached = touchLocalImageCache(path);
   const [objectUrl, setObjectUrl] = useState<string | null>(cached);
   const [error, setError] = useState<string | null>(null);
@@ -298,7 +303,7 @@ export function LocalImagePreview({
     <div
       className={`${className} attachment-image-loading`}
       role="img"
-      aria-label={`Loading ${label}`}
+      aria-label={tConversation("loading", { name: label })}
     />
   );
 }
@@ -317,6 +322,7 @@ function LocalImage({ path, label }: { path: string; label: string }) {
 }
 
 export function ThinkingIndicator() {
+  const { t: tConversation } = useI18n("conversation");
   return (
     <div className="thinking-row" role="status" aria-live="polite">
       <div className="message-avatar agent thinking-avatar">
@@ -326,7 +332,7 @@ export function ThinkingIndicator() {
         <span className="thinking-dot" />
         <span className="thinking-dot" />
         <span className="thinking-dot" />
-        <span className="thinking-label">Thinking</span>
+        <span className="thinking-label">{tConversation("thinking")}</span>
       </div>
     </div>
   );
@@ -336,12 +342,13 @@ export function ApprovalRequestsPanel({
   requests,
   onRespond,
 }: ApprovalRequestsPanelProps) {
+  const { t: tConversation } = useI18n("conversation");
   if (requests.length === 0) {
     return null;
   }
 
   return (
-    <section className="approval-request-strip" aria-label="Pending approvals">
+    <section className="approval-request-strip" aria-label={tConversation("pendingApprovals")}>
       {requests.map((request) => (
         <article
           key={String(request.requestId)}
@@ -361,8 +368,8 @@ export function ApprovalRequestsPanel({
             ) : null}
             {request.metadata.length > 0 ? (
               <dl className="approval-request-metadata">
-                {request.metadata.map((item) => (
-                  <div key={`${item.label}:${item.value}`}>
+                {request.metadata.map((item, index) => (
+                  <div key={index}>
                     <dt>{item.label}</dt>
                     <dd title={item.value}>{item.value}</dd>
                   </div>
@@ -383,7 +390,7 @@ export function ApprovalRequestsPanel({
                 disabled={request.status === "submitting"}
                 onClick={() => onRespond(request, "accept")}
               >
-                {request.kind === "permissions" ? "Grant" : "Approve"}
+                {request.kind === "permissions" ? getTranslator("conversation")("grant") : getTranslator("conversation")("approve")}
               </button>
             ) : null}
             {request.availableDecisions.includes("acceptForSession") ? (
@@ -393,7 +400,7 @@ export function ApprovalRequestsPanel({
                 disabled={request.status === "submitting"}
                 onClick={() => onRespond(request, "acceptForSession")}
               >
-                Session
+                {getTranslator("conversation")("session")}
               </button>
             ) : null}
             {request.availableDecisions.includes("decline") ? (
@@ -403,7 +410,7 @@ export function ApprovalRequestsPanel({
                 disabled={request.status === "submitting"}
                 onClick={() => onRespond(request, "decline")}
               >
-                Deny
+                {getTranslator("conversation")("deny")}
               </button>
             ) : null}
             {request.availableDecisions.includes("cancel") ? (
@@ -413,7 +420,7 @@ export function ApprovalRequestsPanel({
                 disabled={request.status === "submitting"}
                 onClick={() => onRespond(request, "cancel")}
               >
-                Cancel
+                {getTranslator("conversation")("cancel")}
               </button>
             ) : null}
           </div>
@@ -436,12 +443,12 @@ function approvalRequestIcon(kind: ApprovalRequest["kind"]) {
 
 function approvalRequestStatusLabel(request: ApprovalRequest) {
   if (request.status === "submitting") {
-    return "Submitting";
+    return getTranslator("conversation")("submitting");
   }
   if (request.status === "failed") {
-    return "Failed";
+    return getTranslator("conversation")("failed");
   }
-  return "Awaiting approval";
+  return getTranslator("conversation")("awaitingApproval");
 }
 
 export const MessageRow = memo(function MessageRow({
@@ -450,6 +457,7 @@ export const MessageRow = memo(function MessageRow({
   onOpenUserLink,
   onInspectAnnotation,
 }: MessageRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   const firstEntry = entries[0];
   const shouldUseSingleBubble =
     entries.length > 1 &&
@@ -470,7 +478,7 @@ export const MessageRow = memo(function MessageRow({
       <div className="message-main">
         <div className="message-head">
           {firstEntry.role === "user" ? (
-            <strong>You</strong>
+            <strong>{tConversation("you")}</strong>
           ) : firstEntry.author ? (
             <strong>{firstEntry.author}</strong>
           ) : null}
@@ -537,13 +545,13 @@ function renderMessageEntryContent(
           <button
             type="button"
             className="annotation-inspect-trigger"
-            aria-label="Inspect annotation input"
+            aria-label={getTranslator("conversation")("inspectAnnotation")}
             aria-controls="tool-inspector-panel"
             onClick={(event) =>
               onInspectAnnotation?.(entry.id, event.currentTarget)
             }
           >
-            Inspect annotation input
+            {getTranslator("conversation")("inspectAnnotation")}
           </button>
         </footer>
       </section>
@@ -568,6 +576,7 @@ export const EventRow = memo(function EventRow({
   isInspectorOpen = false,
   onInspectEntry,
 }: EventRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   if (entry.inputFact) {
     const inspectItemId = entry.inputFact.inspectItemId ?? null;
     const inspectable = Boolean(
@@ -587,7 +596,7 @@ export const EventRow = memo(function EventRow({
           {entry.inputFact.detail ? <span>{entry.inputFact.detail}</span> : null}
         </span>
         <time>{entry.timestamp}</time>
-        {inspectable ? <span className="input-fact-inspect">Inspect</span> : null}
+        {inspectable ? <span className="input-fact-inspect">{tConversation("inspect")}</span> : null}
       </>
     );
     return (
@@ -646,6 +655,7 @@ export const ToolRow = memo(function ToolRow({
   onNavigateToAgent,
   onOpenUserLink,
 }: ToolRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   const firstEntry = entries[0];
   const groupBodyId = `tool-group-${useId()}`;
   const statusSummary = summarizeToolStatuses(entries);
@@ -699,34 +709,34 @@ export const ToolRow = memo(function ToolRow({
           <span className="tool-v3-disclosure" aria-hidden="true">
             {isOpen ? "⌄" : "›"}
           </span>
-          <strong>Tools</strong>
+          <strong>{tConversation("tools")}</strong>
           <span className="tool-v3-header-copy">
-            {isOpen ? "continuous in this turn" : "rows hidden"}
+            {tConversation(isOpen ? "continuous" : "rowsHidden")}
           </span>
           <span className="tool-v3-summary">
             {runningCount > 0 ? (
               <span className="tool-v3-summary-badge doing">
-                {runningCount} running
+                {tConversation("runningCount", { count: runningCount })}
               </span>
             ) : null}
             {errorCount > 0 ? (
               <span className="tool-v3-summary-badge blocked">
-                {errorCount} error
+                {tConversation("errorCount", { count: errorCount })}
               </span>
             ) : null}
             {statusSummary.doneCount > 0 ? (
               <span className="tool-v3-summary-badge done">
-                {statusSummary.doneCount} completed
+                {tConversation("completedCount", { count: statusSummary.doneCount })}
               </span>
             ) : null}
-            <span>{entries.length} tools</span>
+            <span>{tConversation("toolCount", { count: entries.length })}</span>
           </span>
         </button>
         <div
           id={groupBodyId}
           className="tool-v3-list"
           role="group"
-          aria-label="Tool transactions"
+          aria-label={tConversation("transactions")}
           hidden={!isOpen}
         >
           {entries.map((entry) => {
@@ -748,7 +758,7 @@ export const ToolRow = memo(function ToolRow({
                   <span>{entry.text}</span>
                 </span>
                 <span className="tool-v3-row-meta">
-                  <span>{entry.toolStatus ?? "unknown"}</span>
+                  <span>{formatToolStatusLabel(entry.toolStatus)}</span>
                   <ToolRowTiming entry={entry} />
                   <time>{entry.timestamp}</time>
                 </span>
@@ -789,6 +799,7 @@ export const ToolRow = memo(function ToolRow({
 }, areToolRowPropsEqual);
 
 function ToolRowTiming({ entry }: { entry: ConversationEntry }) {
+  const { t: tConversation } = useI18n("conversation");
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     if (!entry.pollEventProgress) {
@@ -804,7 +815,7 @@ function ToolRowTiming({ entry }: { entry: ConversationEntry }) {
   if (entry.pollEventProgress) {
     return (
       <span>
-        Elapsed{" "}
+        {tConversation("elapsed")}{" "}
         {formatProgressDuration(
           Math.max(0, nowMs - entry.pollEventProgress.startedAtMs),
         )}
@@ -823,6 +834,7 @@ function InterAgentMessageRow({
   onNavigateToAgent,
   onOpenUserLink,
 }: ToolRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   const entry = entries[0];
   const presentation = entry?.interAgent;
   if (!entry || !presentation) {
@@ -846,16 +858,16 @@ function InterAgentMessageRow({
       data-conversation-entry-count="1"
       aria-label={
         incoming
-          ? `From ${presentation.primaryPath}`
+          ? tConversation("fromAgent", { path: presentation.primaryPath })
           : neutral
-            ? `Direction unknown for ${presentation.primaryPath}`
-          : `To ${presentation.targetPaths.join(", ")}`
+            ? tConversation("unknownDirection", { path: presentation.primaryPath })
+          : tConversation("toAgent", { path: presentation.targetPaths.join(", ") })
       }
     >
       <div
         className="message-avatar agent"
         role="img"
-        aria-label="Agent avatar"
+        aria-label={tConversation("agentAvatar")}
       >
         <RobotIcon />
       </div>
@@ -866,7 +878,7 @@ function InterAgentMessageRow({
               type="button"
               className="inter-agent-mention"
               data-agent-path={presentation.primaryPath}
-              title={`Open ${presentation.primaryPath}`}
+              title={tConversation("openAgent", { path: presentation.primaryPath })}
               disabled={!presentation.agentThreadId || !onNavigateToAgent}
               onClick={() => {
                 if (presentation.agentThreadId) {
@@ -895,7 +907,7 @@ function InterAgentMessageRow({
                 type="button"
                 className="inter-agent-mention"
                 data-agent-path={presentation.primaryPath}
-                title={`Open ${presentation.primaryPath}`}
+                title={tConversation("openAgent", { path: presentation.primaryPath })}
                 disabled={!presentation.agentThreadId || !onNavigateToAgent}
                 onClick={() => {
                   if (presentation.agentThreadId) {
@@ -962,10 +974,10 @@ function InterAgentMessageRow({
                 role="status"
               >
                 {toolStatusClass(entry.toolStatus) === "blocked"
-                  ? "Delivery failed"
+                  ? tConversation("deliveryFailed")
                   : toolStatusClass(entry.toolStatus) === "doing"
-                    ? "Delivering"
-                    : "Delivered"}
+                    ? tConversation("delivering")
+                    : tConversation("delivered")}
               </div>
             ) : null}
           </div>
@@ -981,7 +993,7 @@ function InterAgentMessageRow({
                 onInspectEntry?.(entry.id, event.currentTarget)
               }
             >
-              Inspect message
+              {tConversation("inspectMessage")}
             </button>
             {hasLongContent ? (
               <button
@@ -991,7 +1003,7 @@ function InterAgentMessageRow({
                 aria-controls={contentId}
                 onClick={() => onToggleOpen?.(!isExpanded)}
               >
-                {isExpanded ? "Show less" : "Show full message"}
+                {isExpanded ? tConversation("showLess") : tConversation("showFull")}
               </button>
             ) : null}
           </div>
@@ -1030,6 +1042,7 @@ function InterAgentOrderedContent({
   maxCollapsedChars?: number;
   onOpenUserLink?: OpenUserLink;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const parts = visibleInterAgentContentParts(
     contentParts ?? entry.interAgent?.contentParts ?? [],
     isExpanded,
@@ -1043,7 +1056,7 @@ function InterAgentOrderedContent({
   return (
     <div
       className={`inter-agent-content${className ? ` ${className}` : ""}`}
-      aria-label={contentParts ? "Exec cell output" : "Inter-agent message content"}
+      aria-label={contentParts ? tConversation("execOutput") : tConversation("interAgentContent")}
     >
       {parts.map((part, index) =>
         part.type === "text" ? (
@@ -1085,7 +1098,7 @@ function interAgentContentText(
   if (isExpanded || text.length <= maxCollapsedChars) {
     return text;
   }
-  return `${text.slice(0, maxCollapsedChars)}\n\n[Expand to view full content]`;
+  return `${text.slice(0, maxCollapsedChars)}\n\n${getTranslator("conversation")("expandContent")}`;
 }
 
 function boundedInterAgentMetadata(text: string, isExpanded: boolean) {
@@ -1147,11 +1160,12 @@ function InterAgentImagePart({
   tabIndex: number;
   deferred?: boolean;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const [unavailable, setUnavailable] = useState(false);
   if (deferred) {
     return (
       <div className="inter-agent-image-placeholder" role="status">
-        Image attachment · expand to view
+        {tConversation("expandImage")}
       </div>
     );
   }
@@ -1160,7 +1174,7 @@ function InterAgentImagePart({
   if (!supportedImageUrl || unavailable) {
     return (
       <div className="inter-agent-image-placeholder" role="status">
-        {isSending && !imageUrl ? "Sending image" : "Image unavailable"}
+        {isSending && !imageUrl ? tConversation("sendingImage") : tConversation("imageUnavailable")}
       </div>
     );
   }
@@ -1175,7 +1189,7 @@ function InterAgentImagePart({
     >
       <ZoomableImage
         src={supportedImageUrl}
-        alt="Inter-agent message image"
+        alt={tConversation("interAgentImage")}
         className="inter-agent-image"
         onError={() => setUnavailable(true)}
         tabIndex={tabIndex}
@@ -1188,12 +1202,13 @@ export const ArtifactRow = memo(function ArtifactRow({
   entry,
   onOpenUserLink,
 }: ArtifactRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   const artifact = entry.artifact;
   const source = artifact?.source;
   const mimeType = normalizeArtifactMimeType(
     source?.mimeType ?? artifact?.mimeType,
   );
-  const title = artifact?.title?.trim() || "Artifact";
+  const title = artifact?.title?.trim() || tConversation("artifact");
   const content =
     source?.type === "inline"
       ? source.content
@@ -1263,7 +1278,7 @@ export const ArtifactRow = memo(function ArtifactRow({
               <div
                 className="artifact-mode-control"
                 role="tablist"
-                aria-label="Artifact view"
+                aria-label={tConversation("artifactView")}
               >
                 <button
                   type="button"
@@ -1272,7 +1287,7 @@ export const ArtifactRow = memo(function ArtifactRow({
                   disabled={!isRenderable && !isMarkdown}
                   aria-selected={mode === "preview"}
                 >
-                  Preview
+                  {tConversation("preview")}
                 </button>
                 <button
                   type="button"
@@ -1280,7 +1295,7 @@ export const ArtifactRow = memo(function ArtifactRow({
                   onClick={() => setMode("source")}
                   aria-selected={mode === "source"}
                 >
-                  Source
+                  {tConversation("source")}
                 </button>
               </div>
             )}
@@ -1295,7 +1310,7 @@ export const ArtifactRow = memo(function ArtifactRow({
                   )
                 }
               >
-                Open
+                {tConversation("open")}
               </button>
             ) : null}
             <button
@@ -1303,13 +1318,13 @@ export const ArtifactRow = memo(function ArtifactRow({
               className="artifact-action"
               onClick={() => void copySource()}
             >
-              Copy
+              {tConversation("copy")}
             </button>
             <button
               type="button"
               className="artifact-action icon-only"
               onClick={openSource}
-              title="Open source"
+              title={tConversation("openSource")}
             >
               <OpenIcon />
             </button>
@@ -1342,8 +1357,8 @@ export const ArtifactRow = memo(function ArtifactRow({
             <DocumentIcon />
             <span>
               {UNSUPPORTED_ARTIFACT_MIME_TYPES.has(mimeType)
-                ? "Preview unavailable for this artifact type."
-                : "Unsupported artifact type."}
+                ? tConversation("previewUnavailable")
+                : tConversation("artifactUnsupported")}
             </span>
           </div>
         ) : null}
@@ -1363,6 +1378,7 @@ function ArtifactPreview({
   isMarkdown: boolean;
   onOpenUserLink?: OpenUserLink;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   if (isMarkdown) {
     return (
       <div className="artifact-markdown-preview">
@@ -1383,7 +1399,7 @@ function ArtifactPreview({
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       srcDoc={buildArtifactSrcDoc(content, mimeType)}
-      title="Artifact preview"
+      title={tConversation("artifactPreview")}
     />
   );
 }
@@ -1397,12 +1413,13 @@ function ArtifactSource({
   mimeType: string;
   truncated: boolean;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   return (
     <div className="artifact-source">
       <pre>
         <code>{content}</code>
       </pre>
-      {truncated ? <span>{mimeType} source preview truncated.</span> : null}
+      {truncated ? <span>{mimeType} {tConversation("sourceTruncated")}</span> : null}
     </div>
   );
 }
@@ -1416,6 +1433,7 @@ function ArtifactUrlSource({
   fallbackContent: string;
   mimeType: string;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   return (
     <div className="artifact-source artifact-url-source">
       <pre>
@@ -1423,7 +1441,7 @@ function ArtifactUrlSource({
       </pre>
       {fallbackContent && fallbackContent !== url ? (
         <>
-          <span>{mimeType} fallback content</span>
+          <span>{mimeType} {tConversation("fallbackContent")}</span>
           <pre>
             <code>{fallbackContent}</code>
           </pre>
@@ -1449,7 +1467,7 @@ function normalizeArtifactMimeType(mimeType: string | null | undefined) {
 
 function truncateArtifactSource(content: string) {
   return content.length > ARTIFACT_DISPLAY_SOURCE_MAX_CHARS
-    ? `${content.slice(0, ARTIFACT_DISPLAY_SOURCE_MAX_CHARS)}\n\n[truncated]`
+    ? `${content.slice(0, ARTIFACT_DISPLAY_SOURCE_MAX_CHARS)}\n\n${getTranslator("conversation")("truncated")}`
     : content;
 }
 
@@ -1577,7 +1595,8 @@ export function InitializationToolsJson({
   defaultExpandedTools = [],
   defaultCollapsedNodes = [],
 }: InitializationToolsJsonProps) {
-  const tools = useMemo(() => parseInitializationTools(json), [json]);
+  const { t: tConversation, locale } = useI18n("conversation");
+  const tools = useMemo(() => parseInitializationTools(json), [json, locale]);
   const [expandedTools, setExpandedTools] = useState(
     () => new Set(defaultExpandedTools),
   );
@@ -1589,7 +1608,7 @@ export function InitializationToolsJson({
   return (
     <div
       className="initialization-tools"
-      aria-label={`${tools.length} initialization tools`}
+      aria-label={tConversation("initializationTools", { count: tools.length })}
     >
       {tools.map(({ value: tool, raw }, index) => {
         const expanded = expandedTools.has(index);
@@ -1633,7 +1652,7 @@ export function InitializationToolsJson({
                   defaultCollapsedNodes={defaultCollapsedNodes}
                 />
                 <details className="initialization-tool-raw">
-                  <summary>Exact raw JSON</summary>
+                  <summary>{getTranslator("conversation")("exactJson")}</summary>
                   <pre>{raw}</pre>
                 </details>
               </div>
@@ -1754,7 +1773,7 @@ export function scanTopLevelJsonArrayElements(json: string): string[] | null {
 function summarizeInitializationTool(tool: JsonValue, index: number) {
   if (!tool || Array.isArray(tool) || typeof tool !== "object") {
     return {
-      name: `Tool ${index + 1}`,
+      name: getTranslator("conversation")("toolFallback", { index: index + 1 }),
       type: jsonValueType(tool),
       description: null,
     };
@@ -1764,7 +1783,7 @@ function summarizeInitializationTool(tool: JsonValue, index: number) {
     name:
       stringJsonValue(functionSpec?.name) ??
       stringJsonValue(tool.name) ??
-      `Tool ${index + 1}`,
+      getTranslator("conversation")("toolNumber", { index: index + 1 }),
     type: stringJsonValue(tool.type) ?? "tool",
     description: shortenDescription(
       stringJsonValue(functionSpec?.description) ??
@@ -1841,6 +1860,7 @@ function JsonCollection({
   defaultCollapsed: boolean;
   defaultCollapsedNodes: string[];
 }) {
+  const { t } = useI18n("conversation");
   const [expanded, setExpanded] = useState(!defaultCollapsed);
   const entries = Array.isArray(value)
     ? value.map((child, index) => [String(index), child] as const)
@@ -1860,7 +1880,7 @@ function JsonCollection({
         <span>{open}</span>
         {!expanded ? (
           <span className="json-collapsed-count">
-            {entries.length} {entries.length === 1 ? "item" : "items"}
+            {t("jsonItems", { count: entries.length })}
           </span>
         ) : null}
       </button>
@@ -1919,6 +1939,7 @@ function PollEventProgress({
 }: {
   progress: NonNullable<ConversationEntry["pollEventProgress"]>;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -1942,13 +1963,13 @@ function PollEventProgress({
   return (
     <div className="poll-event-progress">
       <div className="poll-event-progress-labels">
-        <span>Elapsed {formatProgressDuration(elapsedMs)}</span>
-        <span>Remaining {formatProgressDuration(remainingMs)}</span>
+        <span>{tConversation("elapsed")} {formatProgressDuration(elapsedMs)}</span>
+        <span>{tConversation("remaining")} {formatProgressDuration(remainingMs)}</span>
       </div>
       <div
         className="poll-event-progress-track"
         role="progressbar"
-        aria-label="poll_event wait progress"
+        aria-label={tConversation("pollProgress")}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(percent)}
@@ -1960,28 +1981,30 @@ function PollEventProgress({
 }
 
 function formatProgressDuration(totalMilliseconds: number) {
+  const t = getTranslator("conversation");
   if (!Number.isFinite(totalMilliseconds) || totalMilliseconds <= 0) {
-    return "0s";
+    return t("durationSeconds", { value: 0 });
   }
   if (totalMilliseconds < 1000) {
-    return `${Math.round(totalMilliseconds)}ms`;
+    return t("durationMs", { value: Math.round(totalMilliseconds) });
   }
   const roundedSeconds = Math.round(totalMilliseconds / 1000);
   if (roundedSeconds >= 60) {
     const minutes = Math.floor(roundedSeconds / 60);
     const remainingSeconds = roundedSeconds % 60;
     return remainingSeconds === 0
-      ? `${minutes}m`
-      : `${minutes}m ${remainingSeconds}s`;
+      ? t("durationMinutes", { value: minutes })
+      : t("durationMinutesSeconds", { minutes, seconds: remainingSeconds });
   }
-  return `${roundedSeconds}s`;
+  return t("durationSeconds", { value: roundedSeconds });
 }
 
 export const CompactRow = memo(function CompactRow({ entry }: CompactRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   return (
     <section
       className="compact-row"
-      aria-label="Context compacted"
+      aria-label={tConversation("contextCompacted")}
       data-conversation-entry-ids={entry.id}
     >
       <div className="event-icon compact-icon">
@@ -1990,7 +2013,7 @@ export const CompactRow = memo(function CompactRow({ entry }: CompactRowProps) {
       <div className="compact-card">
         <div className="compact-summary compact-marker" role="note">
           <div className="compact-copy">
-            <strong>Context compacted</strong>
+            <strong>{tConversation("contextCompacted")}</strong>
           </div>
           <div className="compact-meta">
             <time>{entry.timestamp}</time>
@@ -2006,10 +2029,11 @@ export const ContextRow = memo(function ContextRow({
   isSelected,
   onSelect,
 }: ContextRowProps) {
+  const { t: tConversation } = useI18n("conversation");
   const context = entry.injectedContext;
   const sections = context?.sections ?? [];
   const labels = sections
-    .map((section, index) => section.label.trim() || `Section ${index + 1}`)
+    .map((section, index) => section.label.trim() || getTranslator("conversation")("section", { index: index + 1 }))
     .slice(0, 4);
   const remainingLabelCount = Math.max(0, sections.length - labels.length);
   const byteCount = contextSectionsCapturedBytes(sections);
@@ -2034,21 +2058,21 @@ export const ContextRow = memo(function ContextRow({
           onClick={() => onSelect?.()}
         >
           <div className="context-card-copy">
-            <strong>{context?.title || "Context restored"}</strong>
-            <span>{context?.preview || "Model context was restored."}</span>
+            <strong>{context?.title || tConversation("contextRestored")}</strong>
+            <span>{context?.preview || tConversation("modelContextRestored")}</span>
           </div>
           <div className="context-card-meta">
             <span>
-              {sections.length} section{sections.length === 1 ? "" : "s"}
+              {tConversation("sectionCount", { count: sections.length })}
             </span>
-            <span>{formatCapturedBytes(byteCount)} captured</span>
+            <span>{tConversation("captured", { size: formatCapturedBytes(byteCount) })}</span>
             <time>{entry.timestamp}</time>
           </div>
         </button>
-        <div className="context-card-labels" aria-label="Context sections">
+        <div className="context-card-labels" aria-label={tConversation("contextSections")}>
           {labels.map((label, index) => (
             <button
-              key={`${label}:${index}`}
+              key={index}
               type="button"
               onClick={() => onSelect?.(index)}
             >
@@ -2056,9 +2080,9 @@ export const ContextRow = memo(function ContextRow({
             </button>
           ))}
           {remainingLabelCount > 0 ? (
-            <span>+{remainingLabelCount} more</span>
+            <span>{tConversation("more", { count: remainingLabelCount })}</span>
           ) : null}
-          {sections.length === 0 ? <span>No sections</span> : null}
+          {sections.length === 0 ? <span>{tConversation("noSections")}</span> : null}
         </div>
       </div>
     </article>

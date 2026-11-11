@@ -1,3 +1,6 @@
+import "../i18n/catalogs/composer";
+import { getTranslator } from "../i18n";
+import { UiError } from "./shared";
 import type { ComposerFile, ComposerImage, DraftSkill } from "../types";
 import type { ThreadGoalStatus } from "../types";
 import type { ConversationAnnotationDraft } from "./browserAnnotation";
@@ -41,7 +44,7 @@ export type GoalComposerCommand =
     }
   | {
       type: "invalid";
-      message: string;
+      message: string | UiError;
     };
 
 export function annotationOnlyComposerDraft(
@@ -318,7 +321,8 @@ export function parseGoalComposerCommand(
   const text = draft.text.trim();
   const command = text.toLowerCase();
   if (command === "/goal") {
-    return { type: "invalid", message: "Enter a goal objective." };
+    return { type: "invalid", message: new UiError("Enter a goal objective.",
+      () => getTranslator("composer")("enterGoal")) };
   }
   if (command === "/cancel-goal") {
     return { type: "clear" };

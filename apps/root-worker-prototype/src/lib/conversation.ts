@@ -1,3 +1,5 @@
+import "../i18n/catalogs/conversation";
+import { formatNumber, getTranslator } from "../i18n";
 import type {
   ConversationArtifactSource,
   ConversationCell,
@@ -7,6 +9,7 @@ import type {
   ThreadItem,
   ThreadLifecycleStatus,
 } from "../types";
+import { localeStore } from "../i18n";
 import {
   buildActiveCommandConversationTail,
   type ConversationFlatItemState,
@@ -49,6 +52,7 @@ import {
 } from "./conversationToolPresentation";
 
 type ConversationBuildState = {
+  presentationLocale: string;
   threadId: string | null;
   author: string | null;
   flatItems: ConversationFlatItemState[];
@@ -59,8 +63,6 @@ type ConversationBuildState = {
 const AGENT_STATUS_PREVIEW_MAX_CHARS = 120;
 const ARTIFACT_SUMMARY_MAX_CHARS = 96;
 const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
-const LARGE_TOOL_DETAIL_PREVIEW =
-  "Large audit payload. Expand to format and view the exact content.";
 
 type CollabAgentStateView = {
   path?: string | null;
@@ -98,8 +100,10 @@ export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,
 ): ConversationBuildState {
+  const presentationLocale = localeStore.getSnapshot().locale;
   if (!thread) {
     return {
+      presentationLocale,
       threadId: null,
       author: null,
       flatItems: [],
@@ -110,7 +114,8 @@ export function buildConversationState(
 
   const author = conversationAgentPath(thread);
   const canReusePrevious =
-    previous?.threadId === thread.id && previous.author === author;
+    previous?.threadId === thread.id && previous.author === author
+      && previous.presentationLocale === presentationLocale;
   const flatItems: ConversationFlatItemState[] = [];
   const {
     canonicalToolsItemId,
@@ -313,6 +318,7 @@ export function buildConversationState(
   const entries = orderedFlatItems.flatMap((item) => item.entries);
 
   return {
+    presentationLocale,
     threadId: thread.id,
     author,
     flatItems: orderedFlatItems,
@@ -726,7 +732,7 @@ function buildConversationItemEntries(
       kind: "event" as const,
       author,
       role: "system" as const,
-      text: `Exec cell ${item.cellId}: ${item.status} · origin ${item.originTurnId} / ${item.originCallId}`,
+      text: getTranslator("conversation")("cellNotification", { cell: item.cellId, status: item.status, turn: item.originTurnId, call: item.originCallId }),
       timestamp,
       attachments: [],
       orderedContent: item.content.map((part, index) =>
@@ -744,14 +750,14 @@ function buildConversationItemEntries(
       typeof item.exitCode === "number" &&
       item.exitCode !== 0;
     const title = completed
-      ? "Command completed"
+      ? getTranslator("conversation")("commandCompleted")
       : failed
-        ? "Command failed"
+        ? getTranslator("conversation")("commandFailed")
         : item.kind === "output"
-          ? "Command output available"
+          ? getTranslator("conversation")("commandOutputAvailable")
           : item.kind === "exit"
-            ? "Command exit received"
-            : "Command update received";
+            ? getTranslator("conversation")("commandExitReceived")
+            : getTranslator("conversation")("commandUpdated");
     const status = completed ? "completed" : failed ? "failed" : "received";
     return [
       {
@@ -880,7 +886,7 @@ function buildConversationItemEntries(
         timestamp,
         attachments: [],
         artifact: {
-          title: item.title || "Artifact",
+          title: item.title || getTranslator("conversation")("artifact"),
           source: conversationArtifactSource(item),
           mimeType: item.mimeType,
           content: item.content,
@@ -947,7 +953,7 @@ function buildConversationItemEntries(
         attachments: [],
         inputFact: {
           kind: "subscription",
-          title: "Subscription event",
+          title: getTranslator("conversation")("subscriptionEvent"),
           detail: item.label?.trim() || item.kind,
           status: "received",
           inspectItemId,
@@ -1006,7 +1012,7 @@ function buildConversationItemEntries(
         attachments: [],
         inputFact: {
           kind: "subscription",
-          title: "Subscription event",
+          title: getTranslator("conversation")("subscriptionEvent"),
           detail: item.title,
           status: "received",
         },
@@ -1024,7 +1030,7 @@ function buildConversationItemEntries(
         text: summarizeWorkflowRunProgress(item),
         timestamp,
         attachments: [],
-        toolName: `Workflow · ${item.event.workflowId}`,
+        toolName: getTranslator("conversation")("workflowName", { id: item.event.workflowId }),
         toolStatus: workflowRunProgressStatus(item),
         ...toolDetails(
           () => formatWorkflowRunProgressDetails(item),
@@ -1045,7 +1051,7 @@ function buildConversationItemEntries(
         text: summarizeThreadGoalUpdate(item),
         timestamp,
         attachments: [],
-        toolName: "Goal",
+        toolName: getTranslator("conversation")("goal"),
         toolStatus: item.goal.status,
         ...toolDetails(() => formatThreadGoalUpdateDetails(item), [item.goal]),
         toolCategory: "goal",
@@ -1061,12 +1067,12 @@ function buildConversationItemEntries(
         author,
         role: "system" as const,
         text: [
-          `Runtime Capsule recovery: ${item.reason}`,
-          `Release: ${item.releaseId}`,
+          getTranslator("conversation")("capsuleRecovery", { reason: item.reason }),
+          getTranslator("conversation")("release", { id: item.releaseId }),
           item.fallbackReleaseId
-            ? `Fallback release: ${item.fallbackReleaseId}`
+            ? getTranslator("conversation")("fallbackRelease", { id: item.fallbackReleaseId })
             : null,
-          `Activation: ${item.activationId}`,
+          getTranslator("conversation")("activation", { id: item.activationId }),
         ]
           .filter((line): line is string => line !== null)
           .join("\n"),
@@ -1079,18 +1085,18 @@ function buildConversationItemEntries(
   if (item.type === "modelStreamRecovery") {
     const reason =
       item.reason === "responseCompletedBeforeItemDone"
-        ? "The model response ended before its active output item was completed."
-        : "The model response stream disconnected.";
+        ? getTranslator("conversation")("responseEnded")
+        : getTranslator("conversation")("responseDisconnected");
     return [
       {
         id: item.id,
         kind: "event" as const,
         author,
         role: "system" as const,
-        text: `Model stream recovered after ${item.committedItemCount} completed item(s). Unfinished preview content was discarded.`,
+        text: getTranslator("conversation")("streamRecovered", { count: item.committedItemCount }),
         timestamp,
         attachments: [],
-        toolName: "Model stream recovery",
+        toolName: getTranslator("conversation")("streamRecovery"),
         toolStatus: "completed",
         toolDetails: reason,
         toolCategory: "system",
@@ -1105,7 +1111,7 @@ function buildConversationItemEntries(
         kind: "event" as const,
         author,
         role: "system" as const,
-        text: `Searched for ${item.query}`,
+        text: getTranslator("conversation")("searchedFor", { query: item.query }),
         timestamp,
         attachments: [],
       },
@@ -1113,7 +1119,7 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "imageGeneration") {
-    const label = item.savedPath ? basename(item.savedPath) : "Generated image";
+    const label = item.savedPath ? basename(item.savedPath) : getTranslator("conversation")("generatedImage");
     const completed = item.status === "completed";
     const imageUrl = completed ? supportedGeneratedImageUrl(item.imageUrl) : null;
     const hasCompletedImage = completed && Boolean(imageUrl || item.savedPath);
@@ -1132,14 +1138,14 @@ function buildConversationItemEntries(
         author,
         role: "system" as const,
         text: failed
-          ? "Image generation failed."
+          ? getTranslator("conversation")("imageGenerationFailed")
           : completed
             ? hasCompletedImage
-              ? "Generated image."
-              : "Generated image unavailable."
-            : "Generating image…",
+              ? getTranslator("conversation")("generatedImageDone")
+              : getTranslator("conversation")("generatedImageUnavailable")
+            : getTranslator("conversation")("generatingImage"),
         timestamp,
-        toolName: "Image generation",
+        toolName: getTranslator("conversation")("imageGeneration"),
         toolStatus: item.status ?? "inProgress",
         ...toolDetails(
           () => formatStructuredToolDetails(item.arguments, output),
@@ -1168,14 +1174,14 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "imageView") {
-    const label = item.path ? basename(item.path) : "Viewed image";
+    const label = item.path ? basename(item.path) : getTranslator("conversation")("viewedImage");
     return [
       {
         id: item.id,
         kind: "message" as const,
         author,
         role: "agent" as const,
-        text: `Viewed ${label}.`,
+        text: getTranslator("conversation")("viewed", { label }),
         timestamp,
         attachments: item.path
           ? [
@@ -1210,7 +1216,7 @@ function buildConversationItemEntries(
       kind: "event" as const,
       author,
       role: "system" as const,
-      text: `Unsupported thread item: ${item.type}`,
+      text: getTranslator("conversation")("unsupportedItem", { type: item.type }),
       timestamp,
       attachments: [],
     },
@@ -1254,7 +1260,7 @@ function buildUserMessageEntries(
       entries.push({
         id: `${item.id}:annotation:${inputIndex}`,
         kind: "message",
-        author: "You",
+        author: getTranslator("conversation")("you"),
         role: "user",
         text: "",
         timestamp,
@@ -1281,7 +1287,7 @@ function buildOrdinaryUserMessageEntry(
   return {
     id,
     kind: "message",
-    author: "You",
+    author: getTranslator("conversation")("you"),
     role: "user",
     text: formatUserInputContent(content),
     timestamp,
@@ -1342,7 +1348,7 @@ function isNonEmptyString(value: unknown): value is string {
 function summarizeConversationArtifact(
   item: Extract<ThreadItem, { type: "conversationArtifact" }>,
 ) {
-  const title = item.title.trim() || "Artifact";
+  const title = item.title.trim() || getTranslator("conversation")("artifact");
   const source = conversationArtifactSource(item);
   const mimeType = artifactSourceMimeType(source, item.mimeType);
   const summary =
@@ -1403,7 +1409,7 @@ function buildContextCompactionEntry(
     kind: "compact",
     author,
     role: "system",
-    text: "Context compacted",
+    text: getTranslator("conversation")("contextCompacted"),
     timestamp,
     attachments: [],
     compactSummary: null,
@@ -1538,20 +1544,20 @@ function buildCollabAgentStatusEntry(
     kind: "tool",
     author,
     role: "system",
-    text: presentation.body ?? presentation.status ?? "Agent status",
+    text: presentation.body ?? presentation.status ?? getTranslator("conversation")("agentStatus"),
     timestamp,
     attachments: [],
-    toolName: "agent lifecycle",
+    toolName: getTranslator("conversation")("agentLifecycle"),
     toolStatus: lifecycleToolStatus(
       item.lifecycleStatus.lifecycleStatus,
     ),
     ...toolDetails(
       () =>
         [
-          `From\n${stringOrFallback(item.senderPath, "unknown")}`,
-          `To\n${stringOrFallback(item.recipientPath, "unknown")}`,
-          `State\n${presentation.status ?? "unknown"}`,
-          presentation.body ? `Result\n${presentation.body}` : null,
+          `${getTranslator("conversation")("from")}\n${stringOrFallback(item.senderPath, "unknown")}`,
+          `${getTranslator("conversation")("to")}\n${stringOrFallback(item.recipientPath, "unknown")}`,
+          `${getTranslator("conversation")("state")}\n${presentation.status ?? "unknown"}`,
+          presentation.body ? `${getTranslator("conversation")("result")}\n${presentation.body}` : null,
         ]
           .filter(Boolean)
           .join("\n\n"),
@@ -1573,12 +1579,12 @@ function summarizeFileChanges(
 ) {
   const count = item.changes.length;
   if (count === 0) {
-    return "Applied file changes.";
+    return getTranslator("conversation")("appliedFiles");
   }
   if (count === 1) {
-    return `Updated ${trimPath(item.changes[0].path)}.`;
+    return getTranslator("conversation")("updatedFile", { path: trimPath(item.changes[0].path) });
   }
-  return `Updated ${count} files.`;
+  return getTranslator("conversation")("updatedFiles", { count });
 }
 
 function formatDeltaKind(kind: string) {
@@ -1588,7 +1594,7 @@ function formatDeltaKind(kind: string) {
   if (kind === "deleted") {
     return "-0";
   }
-  return "edited";
+  return getTranslator("conversation")("edited");
 }
 
 function summarizeToolCall(
@@ -1621,14 +1627,14 @@ function summarizeBuiltinToolCall(
     const sourceHint = stringOrNull(output?.sourceHint);
     const sourceCategory = stringOrNull(output?.sourceCategory);
     if (item.status === "failed" || error) {
-      return error ? `poll_event • failed: ${error}` : "poll_event • failed";
+      return error ? getTranslator("conversation")("pollFailedDetail", { detail: error }) : getTranslator("conversation")("pollFailed");
     }
     const currentTimeoutMs = numberOrNull(output?.currentTimeoutMs);
     if (isToolStatusInProgress(item.status) && currentTimeoutMs !== null) {
-      return `poll_event • waiting up to ${formatMillisecondsDuration(currentTimeoutMs)}`;
+      return getTranslator("conversation")("pollWaiting", { duration: formatMillisecondsDuration(currentTimeoutMs) });
     }
     if (output?.timedOut === true) {
-      return "poll_event • timeout";
+      return getTranslator("conversation")("pollTimeout");
     }
     if (sourceCategory) {
       return `poll_event • ${sourceCategory}`;
@@ -1636,7 +1642,7 @@ function summarizeBuiltinToolCall(
     if (sourceHint) {
       return `poll_event • ${sourceHint}`;
     }
-    return "poll_event • woke";
+    return getTranslator("conversation")("pollWoke");
   }
   if (item.tool === "list_commands") {
     return summarizeListCommandsToolCall(item);
@@ -1652,19 +1658,19 @@ function summarizeListCommandsToolCall(
   item: Extract<ThreadItem, { type: "builtinToolCall" }>,
 ) {
   if (isToolStatusInProgress(item.status)) {
-    return "list_commands • checking";
+    return getTranslator("conversation")("checkingCommands");
   }
   const output = objectOrNull(item.output);
   const commands = Array.isArray(output?.commands) ? output.commands : [];
   if (commands.length === 0) {
-    return "list_commands • no live commands";
+    return getTranslator("conversation")("noLiveCommands");
   }
   const firstCommand = objectOrNull(commands[0]);
   const label =
     stringOrNull(firstCommand?.label) ??
     stringOrNull(firstCommand?.command_text) ??
     stringOrNull(firstCommand?.call_id);
-  const countLabel = `${commands.length} live command${commands.length === 1 ? "" : "s"}`;
+  const countLabel = getTranslator("conversation")("liveCommands", { count: commands.length });
   return label
     ? `list_commands • ${countLabel} • ${previewInlineText(label, 120)}`
     : `list_commands • ${countLabel}`;
@@ -1674,21 +1680,21 @@ function summarizeListSubscriptionsToolCall(
   item: Extract<ThreadItem, { type: "builtinToolCall" }>,
 ) {
   if (isToolStatusInProgress(item.status)) {
-    return "list_subscriptions • checking";
+    return getTranslator("conversation")("checkingSubscriptions");
   }
   const output = objectOrNull(item.output);
   const subscriptions = Array.isArray(output?.subscriptions)
     ? output.subscriptions
     : [];
   if (subscriptions.length === 0) {
-    return "list_subscriptions • no active subscriptions";
+    return getTranslator("conversation")("noSubscriptions");
   }
   const firstSubscription = objectOrNull(subscriptions[0]);
   const label =
     stringOrNull(firstSubscription?.label) ??
     formatSubscriptionSnapshot(firstSubscription) ??
     stringOrNull(firstSubscription?.subscription_id);
-  const countLabel = `${subscriptions.length} active subscription${subscriptions.length === 1 ? "" : "s"}`;
+  const countLabel = getTranslator("conversation")("activeSubscriptions", { count: subscriptions.length });
   return label
     ? `list_subscriptions • ${countLabel} • ${previewInlineText(label, 120)}`
     : `list_subscriptions • ${countLabel}`;
@@ -1702,17 +1708,17 @@ function formatSubscriptionSnapshot(
   }
   const type = stringOrNull(subscription.type);
   if (type === "schedule") {
-    return formatScheduleArgument(subscription.schedule) ?? "schedule";
+    return formatScheduleArgument(subscription.schedule) ?? getTranslator("conversation")("schedule");
   }
   if (type === "event_command") {
-    return stringOrNull(subscription.command_text) ?? "event command";
+    return stringOrNull(subscription.command_text) ?? getTranslator("conversation")("eventCommand");
   }
   if (type === "fs") {
-    return stringOrNull(subscription.path) ?? "file watch";
+    return stringOrNull(subscription.path) ?? getTranslator("conversation")("fileWatch");
   }
   if (type === "process_exit") {
     const sessionId = numberOrNull(subscription.session_id);
-    return sessionId === null ? "process exit" : `process ${sessionId}`;
+    return sessionId === null ? getTranslator("conversation")("processExit") : getTranslator("conversation")("processId", { id: sessionId });
   }
   return type;
 }
@@ -1731,13 +1737,13 @@ function summarizeReadAgentToolCall(
     return [
       "read_agent",
       target,
-      error ? `failed: ${previewInlineText(error, 120)}` : "failed",
+      error ? getTranslator("conversation")("failedDetail", { detail: previewInlineText(error, 120) ?? error }) : getTranslator("conversation")("failed"),
     ]
       .filter((value): value is string => Boolean(value))
       .join(" • ");
   }
   if (isToolStatusInProgress(item.status)) {
-    return ["read_agent", target ?? "reading"].join(" • ");
+    return ["read_agent", target ?? getTranslator("conversation")("reading")].join(" • ");
   }
 
   const lifecycleStatus = lifecycleStatusFromUnknown(output?.lifecycleStatus);
@@ -1782,7 +1788,7 @@ function summarizeCollabAgentToolCall(
           item.receiverPaths[0],
           stateByPath.get(item.receiverPaths[0]),
         )
-      : `${item.receiverPaths.length} workers`;
+      : getTranslator("conversation")("workers", { count: item.receiverPaths.length });
   const senderLabel = resolveAgentPath(item.senderPath);
 
   switch (item.tool) {
@@ -1798,10 +1804,10 @@ function summarizeCollabAgentToolCall(
         item.timeoutMs !== null &&
         item.timeoutMs !== undefined
       ) {
-        return `wait on ${receiverLabel} for ${formatWaitTimeout(item.timeoutMs)}`;
+        return getTranslator("conversation")("waitOnDuration", { target: receiverLabel, duration: formatWaitTimeout(item.timeoutMs) });
       }
       if (item.receiverPaths.length > 0) {
-        return `wait on ${receiverLabel}`;
+        return getTranslator("conversation")("waitOn", { target: receiverLabel });
       }
       return "wait_agent";
     case "listAgents":
@@ -1809,13 +1815,13 @@ function summarizeCollabAgentToolCall(
       if (item.receiverPaths.length === 0) {
         return "list_agents";
       }
-      return `listed ${item.receiverPaths.length} agents${formatProviderSummary(
-        item.agentsStates,
-      )}`;
+      return getTranslator("conversation")("listedAgents", {
+        count: item.receiverPaths.length, providers: formatProviderSummary(item.agentsStates),
+      });
     case "closeAgent":
-      return `Closed ${receiverLabel}.`;
+      return getTranslator("conversation")("closedAgent", { target: receiverLabel });
     default:
-      return `${item.tool} for ${receiverLabel}.`;
+      return getTranslator("conversation")("toolForAgent", { tool: item.tool, target: receiverLabel });
   }
 }
 
@@ -1896,22 +1902,22 @@ function summarizeEventDrivenTool(
 function summarizeThreadGoalUpdate(
   item: Extract<ThreadItem, { type: "threadGoalUpdate" }>,
 ) {
-  const objective = firstNonEmptyLine(item.goal.objective) ?? "thread goal";
+  const objective = firstNonEmptyLine(item.goal.objective) ?? getTranslator("conversation")("threadGoal");
   switch (item.action) {
     case "created":
-      return `Goal created: ${objective}`;
+      return getTranslator("conversation")("goalCreated", { objective });
     case "updated":
-      return `Goal updated: ${objective}`;
+      return getTranslator("conversation")("goalUpdated", { objective });
     case "paused":
-      return `Goal paused: ${objective}`;
+      return getTranslator("conversation")("goalPaused", { objective });
     case "resumed":
-      return `Goal resumed: ${objective}`;
+      return getTranslator("conversation")("goalResumed", { objective });
     case "budgetLimited":
-      return `Goal budget reached: ${objective}`;
+      return getTranslator("conversation")("goalBudgetReached", { objective });
     case "completed":
-      return `Goal completed: ${objective}`;
+      return getTranslator("conversation")("goalCompleted", { objective });
     default:
-      return `Goal changed: ${objective}`;
+      return getTranslator("conversation")("goalChanged", { objective });
   }
 }
 
@@ -1946,30 +1952,30 @@ function formatWorkflowRunProgressDetails(
   item: Extract<ThreadItem, { type: "workflowRunProgress" }>,
 ) {
   return formatResponseItemDetails([
-    ["Workflow", item.event.workflowId],
-    ["Run", item.event.runId],
-    ["Progress", formatWorkflowRunProgressKind(item.event.kind)],
-    ["Runner Status", item.event.runnerStatus],
-    ["Message", item.event.message],
-    ["Run Status", item.event.status],
-    ["Graph", "No graph details in this update."],
+    [getTranslator("conversation")("workflow"), item.event.workflowId],
+    [getTranslator("conversation")("run"), item.event.runId],
+    [getTranslator("conversation")("progress"), formatWorkflowRunProgressKind(item.event.kind)],
+    [getTranslator("conversation")("runnerStatus"), item.event.runnerStatus],
+    [getTranslator("conversation")("message"), item.event.message],
+    [getTranslator("conversation")("runStatus"), item.event.status],
+    [getTranslator("conversation")("graph"), getTranslator("conversation")("noGraph")],
   ]);
 }
 
 function formatWorkflowRunProgressKind(kind: string) {
   switch (kind) {
     case "started":
-      return "Workflow started";
+      return getTranslator("conversation")("workflowStarted");
     case "resumed":
-      return "Workflow resumed";
+      return getTranslator("conversation")("workflowResumed");
     case "completed":
-      return "Workflow completed";
+      return getTranslator("conversation")("workflowCompleted");
     case "failed":
-      return "Workflow failed";
+      return getTranslator("conversation")("workflowFailed");
     case "aborted":
-      return "Workflow aborted";
+      return getTranslator("conversation")("workflowAborted");
     default:
-      return "Workflow updated";
+      return getTranslator("conversation")("workflowUpdated");
   }
 }
 
@@ -1977,30 +1983,30 @@ function formatThreadGoalUpdateDetails(
   item: Extract<ThreadItem, { type: "threadGoalUpdate" }>,
 ) {
   const sections = [
-    `Objective\n${item.goal.objective}`,
-    `Status\n${formatThreadGoalStatus(item.goal.status)}`,
-    `Source\n${formatThreadGoalUpdateSource(item.source)}`,
+    `${getTranslator("conversation")("objective")}\n${item.goal.objective}`,
+    `${getTranslator("conversation")("status")}\n${formatThreadGoalStatus(item.goal.status)}`,
+    `${getTranslator("conversation")("source")}\n${formatThreadGoalUpdateSource(item.source)}`,
   ];
 
   if (item.previousStatus) {
     sections.push(
-      `Previous Status\n${formatThreadGoalStatus(item.previousStatus)}`,
+      `${getTranslator("conversation")("previousStatus")}\n${formatThreadGoalStatus(item.previousStatus)}`,
     );
   }
 
   if (item.goal.tokenBudget !== null && item.goal.tokenBudget !== undefined) {
     sections.push(
-      `Token Usage\n${formatThreadGoalNumber(item.goal.tokensUsed)} / ${formatThreadGoalNumber(item.goal.tokenBudget)}`,
+      `${getTranslator("conversation")("tokenUsage")}\n${formatThreadGoalNumber(item.goal.tokensUsed)} / ${formatThreadGoalNumber(item.goal.tokenBudget)}`,
     );
   } else if (item.goal.tokensUsed > 0) {
     sections.push(
-      `Token Usage\n${formatThreadGoalNumber(item.goal.tokensUsed)}`,
+      `${getTranslator("conversation")("tokenUsage")}\n${formatThreadGoalNumber(item.goal.tokensUsed)}`,
     );
   }
 
   if (item.goal.timeUsedSeconds > 0) {
     sections.push(
-      `Time Used\n${formatThreadGoalDuration(item.goal.timeUsedSeconds)}`,
+      `${getTranslator("conversation")("timeUsed")}\n${formatThreadGoalDuration(item.goal.timeUsedSeconds)}`,
     );
   }
 
@@ -2010,13 +2016,13 @@ function formatThreadGoalUpdateDetails(
 function formatThreadGoalStatus(status: string) {
   switch (status) {
     case "active":
-      return "Active";
+      return getTranslator("conversation")("active");
     case "paused":
-      return "Paused";
+      return getTranslator("conversation")("paused");
     case "budgetLimited":
-      return "Budget limited";
+      return getTranslator("conversation")("budgetLimited");
     case "complete":
-      return "Complete";
+      return getTranslator("conversation")("complete");
     default:
       return status;
   }
@@ -2025,18 +2031,18 @@ function formatThreadGoalStatus(status: string) {
 function formatThreadGoalUpdateSource(source: string) {
   switch (source) {
     case "modelTool":
-      return "Model tool";
+      return getTranslator("conversation")("modelTool");
     case "client":
-      return "Client";
+      return getTranslator("conversation")("client");
     case "system":
-      return "System";
+      return getTranslator("conversation")("system");
     default:
       return source;
   }
 }
 
 function formatThreadGoalNumber(value: number) {
-  return new Intl.NumberFormat("en-US").format(value);
+  return formatNumber(value);
 }
 
 function formatThreadGoalDuration(totalSeconds: number) {
@@ -2044,14 +2050,14 @@ function formatThreadGoalDuration(totalSeconds: number) {
   const minutes = Math.floor(seconds / 60);
   const remainingSeconds = seconds % 60;
   if (minutes <= 0) {
-    return `${remainingSeconds}s`;
+    return getTranslator("conversation")("durationSeconds", { value: remainingSeconds });
   }
   const hours = Math.floor(minutes / 60);
   const remainingMinutes = minutes % 60;
   if (hours <= 0) {
-    return `${minutes}m ${remainingSeconds}s`;
+    return getTranslator("conversation")("durationMinutesSeconds", { minutes, seconds: remainingSeconds });
   }
-  return `${hours}h ${remainingMinutes}m`;
+  return getTranslator("conversation")("durationHoursMinutes", { hours, minutes: remainingMinutes });
 }
 
 const CAPTURED_OUTPUT_MARKER = "\nCaptured output:\n";
@@ -2066,7 +2072,7 @@ function parseEventDrivenToolDetails(text: string) {
   }
 
   return {
-    summary: text.slice(0, markerIndex).trim() || "Event completed.",
+    summary: text.slice(0, markerIndex).trim() || getTranslator("conversation")("eventCompleted"),
     capturedOutput: text
       .slice(markerIndex + CAPTURED_OUTPUT_MARKER.length)
       .trim(),
@@ -2106,17 +2112,17 @@ function formatCollabAgentToolTitle(
 ) {
   switch (item.tool) {
     case "spawnAgent":
-      return "spawn agent";
+      return getTranslator("conversation")("spawnAgentTitle");
     case "sendInput":
     case "resumeAgent":
-      return "followup task";
+      return getTranslator("conversation")("followupTaskTitle");
     case "wait":
-      return "wait for agent";
+      return getTranslator("conversation")("waitAgentTitle");
     case "listAgents":
     case "list_agents":
-      return "list agents";
+      return getTranslator("conversation")("listAgentsTitle");
     case "closeAgent":
-      return "close agent";
+      return getTranslator("conversation")("closeAgentTitle");
     default:
       return formatCollabAgentToolName(item.tool);
   }
@@ -2126,8 +2132,8 @@ function formatCollabAgentToolDetails(
   item: Extract<ThreadItem, { type: "collabAgentToolCall" }>,
 ) {
   const sections: Array<[string, unknown]> = [
-    ["Tool", formatCollabAgentToolName(item.tool)],
-    ["Status", item.status],
+    [getTranslator("conversation")("tool"), formatCollabAgentToolName(item.tool)],
+    [getTranslator("conversation")("status"), item.status],
   ];
 
   switch (item.tool) {
@@ -2136,7 +2142,7 @@ function formatCollabAgentToolDetails(
         ["message", item.prompt?.trim()],
         ["model", item.model],
         ["reasoning_effort", item.reasoningEffort],
-        ["Result", formatCollabAgentToolResult(item)],
+        [getTranslator("conversation")("result"), formatCollabAgentToolResult(item)],
       );
       break;
     case "sendInput":
@@ -2165,14 +2171,14 @@ function formatCollabAgentToolDetails(
           formatCollabAgentTargets(item),
         ],
         ["timeout_ms", item.timeoutMs],
-        ["Result", formatCollabAgentToolResult(item)],
+        [getTranslator("conversation")("result"), formatCollabAgentToolResult(item)],
       );
       break;
     case "listAgents":
     case "list_agents":
       sections.push(
         ["path_prefix", item.prompt?.trim()],
-        ["Result", formatCollabAgentToolResult(item)],
+        [getTranslator("conversation")("result"), formatCollabAgentToolResult(item)],
       );
       break;
     case "closeAgent":
@@ -2181,7 +2187,7 @@ function formatCollabAgentToolDetails(
           formatCollabAgentTargetLabel(item.receiverPaths),
           formatCollabAgentTargets(item),
         ],
-        ["Result", formatCollabAgentToolResult(item)],
+        [getTranslator("conversation")("result"), formatCollabAgentToolResult(item)],
       );
       break;
     default:
@@ -2194,7 +2200,7 @@ function formatCollabAgentToolDetails(
         ["timeout_ms", item.timeoutMs],
         ["model", item.model],
         ["reasoning_effort", item.reasoningEffort],
-        ["Result", formatCollabAgentToolResult(item)],
+        [getTranslator("conversation")("result"), formatCollabAgentToolResult(item)],
       );
   }
 
@@ -2255,26 +2261,26 @@ function formatCollabAgentTargets(
 }
 
 function formatCollabAgentTargetLabel(receiverPaths: string[]) {
-  return receiverPaths.length > 1 ? "targets" : "target";
+  return getTranslator("conversation")(receiverPaths.length > 1 ? "targets" : "target");
 }
 
 function formatWaitTimeout(timeoutMs: number) {
   if (timeoutMs % 1000 !== 0) {
-    return `${timeoutMs}ms`;
+    return getTranslator("conversation")("durationMs", { value: timeoutMs });
   }
 
   const totalSeconds = timeoutMs / 1000;
   if (totalSeconds % 60 !== 0) {
-    return `${totalSeconds}s`;
+    return getTranslator("conversation")("durationSeconds", { value: totalSeconds });
   }
 
   const totalMinutes = totalSeconds / 60;
   if (totalMinutes % 60 !== 0) {
-    return `${totalMinutes}m`;
+    return getTranslator("conversation")("durationMinutes", { value: totalMinutes });
   }
 
   const totalHours = totalMinutes / 60;
-  return `${totalHours}h`;
+  return getTranslator("conversation")("durationHours", { value: totalHours });
 }
 
 function summarizeCollabAgentMessage(
@@ -2283,22 +2289,22 @@ function summarizeCollabAgentMessage(
   const senderPath = stringOrFallback(item.senderPath, "unknown");
   switch (item.operation) {
     case "spawnAgent":
-      return `Received initial task from ${senderPath}.`;
+      return getTranslator("conversation")("initialFrom", { path: senderPath });
     case "sendMessage":
     case "send_message":
     case "followupTask":
-      return `Received follow-up from ${senderPath}.`;
+      return getTranslator("conversation")("followupFrom", { path: senderPath });
     case "childCompletion": {
       const preview = previewInlineText(
         item.content,
         AGENT_STATUS_PREVIEW_MAX_CHARS,
       );
       return preview
-        ? `Received child completion from ${senderPath}: ${preview}`
-        : `Received child completion from ${senderPath}.`;
+        ? getTranslator("conversation")("completionPreview", { path: senderPath, preview })
+        : getTranslator("conversation")("completionFrom", { path: senderPath });
     }
     default:
-      return `Received agent message from ${senderPath}.`;
+      return getTranslator("conversation")("agentMessageFrom", { path: senderPath });
   }
 }
 
@@ -2365,25 +2371,33 @@ function buildCollabAgentStatusPresentation(
 function lifecycleStatusLabel(status: ThreadLifecycleStatus) {
   switch (status.type) {
     case "initializing":
-      return "Initializing";
+      return getTranslator("conversation")("initializing");
     case "active":
       return status.activeFlags.length > 0
-        ? `Active · ${status.activeFlags.join(", ")}`
-        : "Active";
+        ? getTranslator("conversation")("activeFlags", {
+          flags: status.activeFlags.map((flag) => getTranslator("conversation")(
+            flag === "waitingOnApproval" ? "waitingApproval"
+              : flag === "waitingOnUserInput" ? "waitingInput" : "running",
+          )).join(", "),
+        })
+        : getTranslator("conversation")("active");
     case "waiting":
-      return `Waiting · ${status.reason}`;
+      return getTranslator("conversation")("waitingReason", {
+        reason: getTranslator("conversation")(status.reason === "child" ? "reasonChild"
+          : status.reason === "command" ? "reasonCommand" : "reasonEvent"),
+      });
     case "systemError":
-      return "System error";
+      return getTranslator("conversation")("systemError");
     case "final":
       switch (status.result.type) {
         case "completed":
-          return "Final completed";
+          return getTranslator("conversation")("finalCompleted");
         case "errored":
-          return "Final errored";
+          return getTranslator("conversation")("finalErrored");
         case "interrupted":
-          return "Final interrupted";
+          return getTranslator("conversation")("finalInterrupted");
         case "shutdown":
-          return "Final shutdown";
+          return getTranslator("conversation")("finalShutdown");
       }
   }
 }
@@ -2417,9 +2431,9 @@ function formatCollabAgentMessageTitle(
   item: Extract<ThreadItem, { type: "collabAgentMessage" }>,
 ) {
   if (item.operation === "childCompletion") {
-    return `${resolveAgentPath(item.senderPath, item.recipientPath)} subagent completion`;
+    return getTranslator("conversation")("completionTitle", { path: resolveAgentPath(item.senderPath, item.recipientPath) });
   }
-  return `received from ${resolveAgentPath(item.senderPath, item.recipientPath)}`;
+  return getTranslator("conversation")("receivedFrom", { path: resolveAgentPath(item.senderPath, item.recipientPath) });
 }
 
 function formatCollabAgentMessageCategory(
@@ -2438,16 +2452,16 @@ function formatCollabAgentMessageDetails(
     stringOrNull(item.content) ??
     "…";
   const sections = [
-    `Operation\n${formatCollabAgentMessageOperation(item.operation)}`,
-    `From\n${stringOrFallback(item.senderPath, "unknown")}`,
-    `To\n${stringOrFallback(item.recipientPath, "unknown")}`,
-    `Message\n${message}`,
-    `Trigger Turn\n${item.triggerTurn ? "true" : "false"}`,
+    `${getTranslator("conversation")("operation")}\n${formatCollabAgentMessageOperation(item.operation)}`,
+    `${getTranslator("conversation")("from")}\n${stringOrFallback(item.senderPath, "unknown")}`,
+    `${getTranslator("conversation")("to")}\n${stringOrFallback(item.recipientPath, "unknown")}`,
+    `${getTranslator("conversation")("message")}\n${message}`,
+    `${getTranslator("conversation")("triggerTurn")}\n${item.triggerTurn ? "true" : "false"}`,
   ];
 
   if (item.otherRecipientPaths.length > 0) {
     sections.push(
-      `Other Recipients\n${item.otherRecipientPaths
+      `${getTranslator("conversation")("otherRecipients")}\n${item.otherRecipientPaths
         .map((path) => stringOrFallback(path, "unknown"))
         .join("\n")}`,
     );
@@ -2465,11 +2479,11 @@ function formatInterAgentContentPartsForAudit(
   return contentParts
     .map((part, index) =>
       part.type === "text"
-        ? `Text ${index + 1}\n${previewInlineText(
+        ? `${getTranslator("conversation")("textNumber", { index: index + 1 })}\n${previewInlineText(
             part.text,
             AGENT_STATUS_PREVIEW_MAX_CHARS,
           )}`
-        : `Image ${index + 1}\n${part.attachmentId}`,
+        : `${getTranslator("conversation")("image", { index: index + 1 })}\n${part.attachmentId}`,
     )
     .join("\n\n");
 }
@@ -2543,15 +2557,22 @@ function formatAgentMention(path: string) {
 function formatLifecycleStatus(status: ThreadLifecycleStatus) {
   switch (status.type) {
     case "initializing":
-      return "initializing";
+      return getTranslator("conversation")("lifecycleInitializing");
     case "active":
-      return "active";
+      return getTranslator("conversation")("lifecycleActive");
     case "waiting":
-      return `waiting:${status.reason}`;
+      return getTranslator("conversation")("lifecycleWaiting", { reason:
+        getTranslator("conversation")(status.reason === "child" ? "reasonChild"
+          : status.reason === "command" ? "reasonCommand" : "reasonEvent"),
+      });
     case "final":
-      return status.result.type;
+      return getTranslator("conversation")(({
+        completed: "lifecycleCompleted", errored: "lifecycleErrored",
+        interrupted: "lifecycleInterrupted", shutdown: "lifecycleShutdown",
+        runtimeRestartInterrupted: "lifecycleRestartInterrupted",
+      } as const)[status.result.type]);
     case "systemError":
-      return "systemError";
+      return getTranslator("conversation")("lifecycleSystemError");
   }
 }
 
@@ -2610,7 +2631,7 @@ function buildInjectedContextEntries(
         kind: "context",
         author,
         role: "system",
-        text: item.preview || "Context restored",
+        text: item.preview || getTranslator("conversation")("contextRestored"),
         timestamp,
         attachments: [],
         injectedContext: {
@@ -2618,7 +2639,7 @@ function buildInjectedContextEntries(
           ...(item.injectionReason !== undefined
             ? { injectionReason: item.injectionReason }
             : {}),
-          title: item.title || "Context restored",
+          title: item.title || getTranslator("conversation")("contextRestored"),
           preview: item.preview,
           sections: item.sections.map((section) => ({
             ...section,
@@ -2636,13 +2657,13 @@ function buildInjectedContextEntries(
         kind: "tool",
         author,
         role: "system",
-        text: item.preview || "Initial context was injected.",
+        text: item.preview || getTranslator("conversation")("initialContext"),
         timestamp,
         attachments: [],
         toolName: item.title,
         toolStatus: "completed",
         ...toolDetails(
-          () => item.preview || item.title || "Initial context was injected.",
+          () => item.preview || item.title || getTranslator("conversation")("contextInjected"),
           [item.preview, item.title],
         ),
         toolCategory: "context",
@@ -2650,14 +2671,14 @@ function buildInjectedContextEntries(
     ];
   }
   return item.sections.map((section, index) => {
-    const label = section.label || `Section ${index + 1}`;
+    const label = section.label || getTranslator("conversation")("section", { index: index + 1 });
     const text = stringOrFallback(section.text, "");
     return {
       id: `${item.id}:section:${index}`,
       kind: "tool",
       author,
       role: "system",
-      text: previewInlineText(text, 160) ?? "Initial context section is empty.",
+      text: previewInlineText(text, 160) ?? getTranslator("conversation")("emptyContextSection"),
       timestamp,
       attachments: [],
       toolName: `${item.title} · ${label}`,
@@ -2685,7 +2706,7 @@ function toolDetails(
     return { toolDetails: (eagerFormatter ?? exactFormatter)() };
   }
   return {
-    toolDetails: LARGE_TOOL_DETAIL_PREVIEW,
+    toolDetails: getTranslator("conversation")("largeAudit"),
     toolDetailsFactory: exactFormatter,
     toolDetailsDeferred: true,
   };

@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
+import { displayUiError, UiError } from "./shared";
 
 import {
   annotationOnlyComposerDraft,
@@ -792,26 +794,21 @@ test("parses only exact goal action commands as actions", () => {
 });
 
 test("parses empty goal objective as invalid command", () => {
-  assert.deepEqual(
-    parseGoalComposerCommand({
-      text: "/goal",
-      skills: [],
-      images: [],
-    }),
-    {
-      type: "invalid",
-      message: "Enter a goal objective.",
-    },
-  );
-  assert.deepEqual(
-    parseGoalComposerCommand({
-      text: "/goal ",
-      skills: [],
-      images: [],
-    }),
-    {
-      type: "invalid",
-      message: "Enter a goal objective.",
-    },
-  );
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    for (const text of ["/goal", "/goal "]) {
+      localeStore.setPreference("en");
+      const command = parseGoalComposerCommand({ text, skills: [], images: [] });
+      assert.ok(command?.type === "invalid");
+      assert.ok(command.message instanceof UiError);
+      const sameError = command.message;
+      for (const locale of ["zh-CN", "en"] as const) {
+        localeStore.setPreference(locale);
+        assert.equal(displayUiError(sameError), locale === "en"
+          ? "Enter a goal objective." : "请输入目标。");
+        assert.equal(sameError.message, "Enter a goal objective.");
+        assert.equal(command.message, sameError);
+      }
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });

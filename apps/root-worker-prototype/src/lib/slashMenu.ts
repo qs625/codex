@@ -1,4 +1,6 @@
 import type { DraftSkill, ThreadSkill, WorkflowSummary } from "../types";
+import "../i18n/catalogs/composer";
+import { getTranslator } from "../i18n";
 
 export type ComposerSlashCommandId =
   | "clear"
@@ -228,7 +230,13 @@ function buildBuiltInCommandSuggestionSection({
         [command.token, command.label, command.description, ...command.aliases],
         normalizedQuery,
       ),
-    ),
+    ).map((command) => ({
+      ...command,
+      description: getTranslator("composer")(({
+        clear: "slashClear", goalCreate: "slashGoalCreate", goalPause: "slashGoalPause",
+        goalResume: "slashGoalResume", goalCancel: "slashGoalCancel",
+      } as const satisfies Record<ComposerSlashCommandId, string>)[command.commandId]),
+    })),
   };
 }
 

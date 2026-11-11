@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
 
 import {
   buildConversationEntries,
@@ -69,6 +70,43 @@ function makeThread(items: Thread["turns"][number]["items"]): Thread {
     turns: [makeTurn(items)],
   };
 }
+
+test("the same Thread and previous projection retranslate captions while preserving cell identity and raw content", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  const thread = makeThread([
+    { type: "builtinToolCall", id: "reusable-poll", tool: "poll_event",
+      status: "completed", arguments: {}, output: { timedOut: true } },
+    { type: "agentMessage", id: "raw-message", text: "Raw 用户 /path `code`",
+      phase: null, memoryCitation: null },
+  ]);
+  const raw = JSON.stringify(thread);
+  try {
+    localeStore.setPreference("en");
+    let state = buildConversationState(thread);
+    const ordinaryEntry = state.entries.find((entry) => entry.id === "reusable-poll");
+    assert.ok(ordinaryEntry, "the ordinary poll item must actually be visible");
+    assert.equal(ordinaryEntry.text, "poll_event • timeout");
+    const sameLocale = buildConversationState(thread, state);
+    assert.equal(sameLocale.entries.find((entry) => entry.id === "reusable-poll"),
+      ordinaryEntry,
+      "the ordinary poll item must exercise the previous-entry reuse branch");
+    state = sameLocale;
+    const cellIds = state.cells.map((cell) => cell.id);
+    const entryIds = state.entries.map((entry) => entry.id);
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const previous = state;
+      state = buildConversationState(thread, previous);
+      assert.ok(state.entries.some((entry) => entry.id === "reusable-poll" &&
+        entry.text === (locale === "en" ? "poll_event • timeout" : "poll_event • 超时")));
+      assert.notEqual(state.entries, previous.entries);
+      assert.deepEqual(state.cells.map((cell) => cell.id), cellIds);
+      assert.deepEqual(state.entries.map((entry) => entry.id), entryIds);
+      assert.ok(state.entries.some((entry) => entry.text === "Raw 用户 /path `code`"));
+      assert.equal(JSON.stringify(thread), raw);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
+});
 
 function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   return {
@@ -142,13 +180,26 @@ test("model stream recovery retains its typed system category after replay", () 
     assert.equal(live[0].id, item.id);
     assert.equal(live[0].toolCategory, "system");
     assert.equal(live[0].toolStatus, "completed");
-    assert.match(live[0].text, /3 completed item/);
+    assert.equal(live[0].text, "Response interrupted. Continuing automatically.");
     assert.equal(
       live[0].toolDetails,
       reason === "streamDisconnected"
         ? "The model response stream disconnected."
         : "The model response ended before its active output item was completed.",
     );
+    const raw = JSON.stringify(item);
+    const previousLocale = localeStore.getSnapshot().preference;
+    try {
+      for (const locale of ["zh-CN", "en"] as const) {
+        localeStore.setPreference(locale);
+        const projected = buildConversationEntries(makeThread([item]))[0];
+        assert.equal(projected.text, locale === "en"
+          ? "Response interrupted. Continuing automatically." : "响应中断，正在自动继续。");
+        assert.equal(JSON.stringify(item), raw);
+        assert.equal(item.committedItemCount, 3);
+        assert.equal(item.reason, reason);
+      }
+    } finally { localeStore.setPreference(previousLocale); }
   }
 });
 
@@ -2512,7 +2563,7 @@ test("renders command wait and stdin actions as standalone event entries", () =>
     [
       [
         "event",
-        "Waited for command 7 with timeout 5m after exit notification: completed, exit 0 in 1.25s.",
+        "Waited for command 7: completed. Timeout: 5m. Notification: exit. Exit code: 0. Elapsed: 1.25s.",
         formatClockTime(2),
       ],
       [
@@ -3456,7 +3507,7 @@ test("projects every typed lifecycle state without guessing from prose", () => {
     ]),
     [
       ["status-0", "Initializing", "lifecycle only"],
-      ["status-1", "Active · running", "lifecycle only"],
+      ["status-1", "Active · Running", "lifecycle only"],
       ["status-2", "Waiting · child", "lifecycle only"],
       ["status-3", "System error", "retrying"],
       ["status-4", "Final completed", "done"],
@@ -3499,7 +3550,7 @@ test("shows typed list_agents collab tool calls", () => {
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [["multiAgent", "list agents", "listed 1 agents"]],
+    [["multiAgent", "list agents", "listed 1 agent"]],
   );
   assert.match(entries[0]?.toolDetails ?? "", /Tool\nlist_agents/);
   assert.match(entries[0]?.toolDetails ?? "", /path_prefix\n\/root/);

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
 import { readFileSync } from "node:fs";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -98,6 +99,23 @@ function renderNode(
     />,
   );
 }
+
+test("AgentTree accessible lifecycle and descendant counts follow locale while raw labels and nodes stay unchanged", () => {
+  const node = makeNode("raw-owner", { type: "active", activeFlags: ["running"] },
+    [makeNode("raw-child", { type: "waiting", reason: "command" })]);
+  const raw = JSON.stringify(node);
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const markup = renderNode(node);
+      assert.match(markup, locale === "en" ? /1 descendant/ : /1 个后代 Agent/);
+      assert.match(markup, locale === "en" ? /aria-label="Active"/ : /aria-label="活跃"/);
+      assert.ok(markup.includes("/raw-owner"));
+      assert.equal(JSON.stringify(node), raw);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
+});
 
 function assertSelectorsHaveNoAnimation(
   css: string,
