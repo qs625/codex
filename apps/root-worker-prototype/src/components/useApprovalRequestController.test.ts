@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { localeStore } from "../i18n";
+import { buildApprovalResponse } from "../lib/approvalRequests";
 
 import type {
   ApprovalDecision,
@@ -78,6 +80,80 @@ function createHarness({
     getRequests: () => requests,
   };
 }
+
+test("the same pending or failed approval reprojects locale without changing request facts or response", () => {
+  const originalLocale = localeStore.getSnapshot().preference;
+  try {
+    localeStore.setPreference("en");
+    const harness = createHarness();
+    const source = serverRequest({ id: "raw-审批", threadId: "thread-1", startedAtMs: 123 });
+    harness.controller.handleServerRequest(source);
+    const requests = harness.getRequests();
+    const rawState = JSON.stringify(requests);
+    const en = selectApprovalRequests(requests, "thread-1")[0];
+    const expectedResponse = buildApprovalResponse(en, "accept");
+    for (const status of ["pending", "failed"] as const) {
+      const sameRequest = { ...requests, "raw-审批": {
+        ...requests["raw-审批"], status, error: status === "failed" ? "RAW server diagnostic" : null,
+      } };
+      const before = JSON.stringify(sameRequest);
+      for (const locale of ["zh-CN", "en"] as const) {
+        localeStore.setPreference(locale);
+        const projected = selectApprovalRequests(sameRequest, "thread-1")[0];
+        assert.equal(projected.title, locale === "en" ? "Command approval" : "命令审批");
+        assert.equal(projected.detail, "echo raw-审批");
+        assert.equal(projected.startedAtMs, 123);
+        assert.equal(projected.status, status);
+        assert.equal(projected.error, sameRequest["raw-审批"].error);
+        assert.deepEqual(projected.permissions, en.permissions);
+        assert.deepEqual(projected.availableDecisions, en.availableDecisions);
+        assert.deepEqual(buildApprovalResponse(projected, "accept"), expectedResponse);
+        assert.equal(JSON.stringify(sameRequest), before);
+      }
+    }
+    assert.equal(JSON.stringify(requests), rawState);
+  } finally {
+    localeStore.setPreference(originalLocale);
+  }
+});
+
+test("permissions approvals preserve complete responses and raw permissions across locale changes", () => {
+  const originalLocale = localeStore.getSnapshot().preference;
+  const permissions = {
+    fileSystem: { read: ["/tmp/原始/read"], write: ["/tmp/raw/write"] },
+    network: { enabled: true },
+  };
+  try {
+    localeStore.setPreference("en");
+    const harness = createHarness();
+    harness.controller.handleServerRequest({
+      id: 17, method: "item/permissions/requestApproval",
+      params: { threadId: "thread-1", turnId: "turn-raw", itemId: "permissions-raw",
+        startedAtMs: 456, permissions },
+    });
+    const requests = harness.getRequests();
+    for (const status of ["pending", "failed"] as const) {
+      const state = { ...requests, "17": { ...requests["17"], status,
+        error: status === "failed" ? "RAW permissions error" : null } };
+      const raw = JSON.stringify(state);
+      for (const locale of ["zh-CN", "en"] as const) {
+        localeStore.setPreference(locale);
+        const projected = selectApprovalRequests(state, "thread-1")[0];
+        assert.equal(projected.title, locale === "en" ? "Permissions request" : "权限请求");
+        assert.deepEqual(projected.permissions, permissions);
+        assert.equal(projected.status, status);
+        assert.equal(projected.startedAtMs, 456);
+        assert.equal(projected.error, state["17"].error);
+        assert.deepEqual(buildApprovalResponse(projected, "accept"), { permissions, scope: "turn" });
+        assert.deepEqual(buildApprovalResponse(projected, "acceptForSession"), { permissions, scope: "session" });
+        assert.deepEqual(buildApprovalResponse(projected, "decline"), { permissions: {}, scope: "turn" });
+        assert.equal(JSON.stringify(state), raw);
+      }
+    }
+  } finally {
+    localeStore.setPreference(originalLocale);
+  }
+});
 
 test("accepted requests replace duplicate ids and selected requests stay sorted", () => {
   const harness = createHarness();

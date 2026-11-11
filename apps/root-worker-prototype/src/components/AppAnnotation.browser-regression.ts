@@ -60,6 +60,8 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
       };
     });
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/appAnnotationHarness.html`);
+    await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
+    await page.getByRole("button", { name: "Annotate Morpheus UI", exact: true }).waitFor();
     const snapshot = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
     const link = await page.getByTestId("long-markdown").locator("a").first().elementHandle();
     const code = await page.getByTestId("long-markdown").locator("pre").first().elementHandle();
@@ -84,6 +86,23 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
       assert.equal(await page.locator(".app-annotation-editor").count(), 0);
       await page.getByTestId("business-target-1").click();
       assert.equal(await page.locator(".app-annotation-editor").count(), 1);
+      if (cycle === 0) {
+        const editor = await page.locator(".app-annotation-editor").elementHandle();
+        const summary = await page.locator(".app-annotation-editor-summary").textContent();
+        await page.getByLabel("Comment for selection #1").fill("Raw comment Tool /path 中文");
+        await page.evaluate(() => window.appAnnotationHarness.setLocale("zh-CN"));
+        const comment = page.getByLabel("选区 #1 的说明");
+        await comment.waitFor();
+        assert.equal(await comment.inputValue(), "Raw comment Tool /path 中文");
+        assert.equal(await page.locator(".app-annotation-editor-summary").textContent(), summary);
+        assert.equal(await editor!.evaluate((node) => node.isConnected), true);
+        await page.locator(".app-annotation-trigger").focus();
+        await page.keyboard.press("Delete");
+        assert.equal(await page.locator(".app-annotation-outline.committed").count(), 0, "Delete is a protocol key in Chinese too");
+        assert.equal(await page.locator(".app-annotation-trigger").getAttribute("aria-pressed"), "true");
+        await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
+        await page.getByRole("button", { name: "Stop annotating Morpheus UI (Esc)", exact: true }).waitFor();
+      }
       await page.keyboard.press("Escape");
       assert.equal(await page.locator(".app-annotation-overlays").count(), 0);
     }
@@ -104,10 +123,37 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
     for (const [target, comment] of [[1, "First batch"], [2, "Second batch"]] as const) {
       await page.getByTestId(`business-target-${target}`).click();
       await page.getByLabel("Comment for selection #1").fill(comment);
+      if (target === 1) {
+        const editor = await page.locator(".app-annotation-editor").elementHandle();
+        const summary = await page.locator(".app-annotation-editor-summary").textContent();
+        const beforeSwitch = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
+        for (const locale of ["zh-CN", "en"] as const) {
+          await page.evaluate((locale) => window.appAnnotationHarness.setLocale(locale), locale);
+          const input = page.getByLabel(locale === "en" ? "Comment for selection #1" : "选区 #1 的说明");
+          await input.waitFor();
+          assert.equal(await input.inputValue(), comment);
+          assert.equal(await input.evaluate((node) => document.activeElement === node), true,
+            "locale changes preserve the active comment editor");
+          assert.equal(await page.locator(".app-annotation-editor-summary").textContent(), summary);
+          assert.equal(await editor!.evaluate((node) => node.isConnected), true);
+          assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), beforeSwitch);
+        }
+      }
       if (target === 2) {
         await page.evaluate(() => window.appAnnotationHarness.failNextAdd());
         await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
         await page.getByRole("alert").waitFor();
+        const failedInput = page.getByLabel("Comment for selection #1");
+        await failedInput.focus();
+        const failedInputNode = await failedInput.elementHandle();
+        for (const locale of ["zh-CN", "en"] as const) {
+          await page.evaluate((locale) => window.appAnnotationHarness.setLocale(locale), locale);
+          await page.getByRole("alert").filter({
+            hasText: locale === "en" ? "Synthetic add failure" : "模拟添加失败",
+          }).waitFor();
+          assert.equal(await failedInputNode!.evaluate((node) => document.activeElement === node), true,
+            "reprojecting a cached UiError must not steal focus");
+        }
         assert.equal(await page.getByLabel("Comment for selection #1").inputValue(), comment);
         assert.equal(await page.getByTestId("composer-annotation-card").count(), 1);
         await page.evaluate(() => window.appAnnotationHarness.deferNextAdd());
@@ -179,6 +225,8 @@ test(
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/appAnnotationHarness.html`,
       );
+      await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
+      await page.getByRole("button", { name: "Annotate Morpheus UI", exact: true }).waitFor();
 
       const trigger = page.locator(".app-annotation-trigger");
       const create = page.getByRole("button", {

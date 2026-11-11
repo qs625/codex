@@ -11,6 +11,8 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm";
 
 import { ZoomableImage } from "../components/ZoomableImage";
+import { useI18n } from "../i18n/react";
+import "../i18n/catalogs/conversation";
 
 type UserLinkDisposition = "internal" | "external";
 
@@ -175,10 +177,13 @@ function MarkdownImageRenderer({
   );
 }
 
+type MarkdownImageErrorKey = "imageUrlUnsupported" | "imageNeedsWorkspace" | "imageLoadFailed"
+  | "imageDisplayFailed" | "imageTypeUnsupported" | "imageNotFile" | "imageTooLarge"
+  | "imageMismatch" | "imageNotFound" | "imageReadFailed" | "imageInvalidTarget";
 type MarkdownImageState =
   | { status: "loading" }
   | { status: "ready"; src: string }
-  | { status: "error"; message: string };
+  | { status: "error"; key: MarkdownImageErrorKey; detail?: string; code?: string };
 
 export function markdownImageTargetKind(
   target: string,
@@ -213,6 +218,7 @@ function MarkdownImage({
   basePath: string | null;
   target: string;
 }) {
+  const { t } = useI18n("conversation");
   const kind = markdownImageTargetKind(target);
   const objectUrlRef = useRef<string | null>(null);
   const [state, setState] = useState<MarkdownImageState>(() =>
@@ -229,14 +235,14 @@ function MarkdownImage({
     if (kind === "unsupported") {
       setState({
         status: "error",
-        message: "This image URL type is not supported.",
+        key: "imageUrlUnsupported",
       });
       return;
     }
     if (!basePath) {
       setState({
         status: "error",
-        message: "A thread workspace is required to load this local image.",
+        key: "imageNeedsWorkspace",
       });
       return;
     }
@@ -250,7 +256,17 @@ function MarkdownImage({
           return;
         }
         if (!result.ok) {
-          setState({ status: "error", message: result.error.message });
+          const keys = {
+            unsupportedType: "imageTypeUnsupported", notFile: "imageNotFile",
+            tooLarge: "imageTooLarge", contentMismatch: "imageMismatch",
+            notFound: "imageNotFound", readFailed: "imageReadFailed", invalidTarget: "imageInvalidTarget",
+          } as const;
+          setState({
+            status: "error",
+            key: keys[result.error.code as keyof typeof keys] ?? "imageLoadFailed",
+            detail: result.error.message,
+            code: result.error.code,
+          });
           return;
         }
         const objectUrl = URL.createObjectURL(
@@ -263,7 +279,7 @@ function MarkdownImage({
         if (!cancelled) {
           setState({
             status: "error",
-            message: "The local image could not be loaded.",
+            key: "imageLoadFailed",
           });
         }
       });
@@ -276,12 +292,12 @@ function MarkdownImage({
     };
   }, [basePath, kind, target]);
 
-  const label = alt.trim() || "Markdown image";
+  const label = alt.trim() || t("markdownImage");
   if (state.status === "error") {
     return (
       <span className="markdown-image-failure" role="img" aria-label={label}>
         <span className="markdown-image-alt">{label}</span>
-        <span className="markdown-image-error">{state.message}</span>
+        <span className="markdown-image-error" title={state.detail} data-error-code={state.code}>{t(state.key)}</span>
       </span>
     );
   }
@@ -290,7 +306,7 @@ function MarkdownImage({
       <span
         className="markdown-image-loading"
         role="img"
-        aria-label={`Loading ${label}`}
+        aria-label={t("loading", { name: label })}
       >
         {label}
       </span>
@@ -307,7 +323,7 @@ function MarkdownImage({
         );
         setState({
           status: "error",
-          message: "The image could not be displayed.",
+          key: "imageDisplayFailed",
         });
       }}
     />

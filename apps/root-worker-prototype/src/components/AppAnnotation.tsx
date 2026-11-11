@@ -1,3 +1,6 @@
+import "../i18n/catalogs/composer";
+import { useI18n } from "../i18n/react";
+import { getTranslator } from "../i18n";
 import {
   useEffect,
   useLayoutEffect,
@@ -25,6 +28,7 @@ import type {
   ConversationAnnotationDraft,
 } from "../lib/browserAnnotation";
 import { latestAppDomAnnotationDraft } from "../lib/browserAnnotation";
+import { displayUiError } from "../lib/shared";
 import { PencilIcon } from "./icons";
 
 type AppAnnotationRecord = {
@@ -66,6 +70,7 @@ export function useAppAnnotationController({
     token: number;
   } | null;
 }): AppAnnotationController {
+  const { t: tComposer } = useI18n("composer");
   const [active, setActive] = useState(false);
   const [records, setRecords] = useState<AppAnnotationRecord[]>([]);
   const [currentSelectionId, setCurrentSelectionId] = useState<string | null>(
@@ -77,7 +82,9 @@ export function useAppAnnotationController({
     useState<AppDomAnnotationDraft | null>(null);
   const [snapshotPresent, setSnapshotPresent] = useState(false);
   const [sessionThreadId, setSessionThreadId] = useState<string | null>(null);
-  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [submissionError, setSubmissionError] = useState<unknown>(null);
+  const submissionErrorText =
+    submissionError == null ? null : displayUiError(submissionError);
   const [isSending, setIsSending] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -488,7 +495,7 @@ export function useAppAnnotationController({
     } catch (error) {
       sendingRef.current = false;
       setIsAdding(false);
-      setSubmissionError(error instanceof Error ? error.message : String(error));
+      setSubmissionError(() => error);
       window.setTimeout(() => commentRef.current?.focus(), 0);
     }
   }
@@ -514,14 +521,14 @@ export function useAppAnnotationController({
       setRecords(recordsBeforeSend);
       setCurrentSelectionId(currentSelectionIdBeforeSend);
       setIsSending(false);
-      setSubmissionError(error instanceof Error ? error.message : String(error));
+      setSubmissionError(() => error);
     }
   }
 
   const actionLabel =
     sessionIsVisible
-      ? "Stop annotating Morpheus UI (Esc)"
-      : "Annotate Morpheus UI";
+      ? tComposer("stopAnnotatingApp")
+      : tComposer("annotateApp");
   const action = (
     <div
       className="app-annotation-action"
@@ -590,7 +597,7 @@ export function useAppAnnotationController({
               editorRef.current?.getBoundingClientRect(),
             ).placement
           }`}
-          aria-label="App annotation comment"
+          aria-label={tComposer("annotationComment")}
           data-placement={
             editorPosition(
               currentRecord.element.getBoundingClientRect(),
@@ -610,7 +617,7 @@ export function useAppAnnotationController({
           <span className="app-annotation-editor-arrow" aria-hidden="true" />
           <div className="app-annotation-editor-content">
             <div className="app-annotation-editor-thread">
-              Thread: {threadPath}
+              {tComposer("threadBinding", { path: threadPath ?? "" })}
             </div>
             <div className="app-annotation-editor-summary">
               #{currentRecord.selection.ordinal} ·{" "}
@@ -619,17 +626,17 @@ export function useAppAnnotationController({
             <label className="app-annotation-editor-field">
               <textarea
                 ref={commentRef}
-                aria-label={`Comment for selection #${currentRecord.selection.ordinal}`}
+                aria-label={tComposer("commentFor", { ordinal: currentRecord.selection.ordinal })}
                 value={currentRecord.selection.comment}
                 disabled={submissionPending}
                 maxLength={1_200}
-                placeholder="Describe what should change…"
+                placeholder={tComposer("describeChange")}
                 onChange={(event) => updateCurrentComment(event.target.value)}
               />
             </label>
-            {submissionError ? (
+            {submissionErrorText ? (
               <div className="app-annotation-editor-error" role="alert">
-                {submissionError}
+                {submissionErrorText}
               </div>
             ) : null}
             <div className="app-annotation-editor-actions">
@@ -638,7 +645,7 @@ export function useAppAnnotationController({
                 disabled={submissionPending}
                 onClick={() => close()}
               >
-                Cancel
+                {tComposer("cancel")}
               </button>
               <button
                 type="button"
@@ -648,19 +655,19 @@ export function useAppAnnotationController({
                 }}
               >
                 {isAdding
-                  ? "Adding…"
+                  ? tComposer("adding")
                   : snapshotSynced
-                  ? "✓ Added to prompt"
+                  ? tComposer("addedToPrompt")
                   : snapshotPresent
-                    ? "Update prompt"
-                    : "Add to prompt"}
+                    ? tComposer("updatePrompt")
+                    : tComposer("addToPrompt")}
               </button>
               <button
                 ref={sendRef}
                 type="submit"
                 disabled={submissionPending || !hasSelections}
               >
-                {isSending ? "Sending…" : "Send now"}
+                {isSending ? tComposer("sending") : tComposer("sendNow")}
               </button>
             </div>
           </div>

@@ -1,3 +1,5 @@
+import "../i18n/catalogs/conversation";
+import { useI18n } from "../i18n/react";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -49,6 +51,7 @@ function ImageLightbox({
   caption?: string | null;
   onClose: () => void;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const [scale, setScale] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
@@ -199,12 +202,12 @@ function ImageLightbox({
   const imageCursor = scale > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in";
   const copyLabel =
     copyStatus === "copied"
-      ? "Copied"
+      ? tConversation("copied")
       : copyStatus === "error"
-        ? "Copy failed"
+        ? tConversation("copyFailed")
         : copyStatus === "copying"
-          ? "Copying…"
-          : "Copy";
+          ? tConversation("copying")
+          : tConversation("copy");
 
   return createPortal(
     <div
@@ -223,7 +226,7 @@ function ImageLightbox({
         <button
           type="button"
           className="image-lightbox-tool"
-          aria-label="Zoom out"
+          aria-label={tConversation("zoomOut")}
           disabled={scale <= ZOOM_MIN}
           onClick={() => adjustScale(-0.25)}
         >
@@ -233,7 +236,7 @@ function ImageLightbox({
         <button
           type="button"
           className="image-lightbox-tool"
-          aria-label="Zoom in"
+          aria-label={tConversation("zoomIn")}
           disabled={scale >= ZOOM_MAX}
           onClick={() => adjustScale(0.25)}
         >
@@ -243,15 +246,15 @@ function ImageLightbox({
         <button
           type="button"
           className="image-lightbox-tool"
-          aria-label="Reset zoom"
+          aria-label={tConversation("resetZoom")}
           onClick={resetView}
         >
-          Reset
+          {tConversation("reset")}
         </button>
         <button
           type="button"
           className={`image-lightbox-tool image-lightbox-copy is-${copyStatus}`}
-          aria-label="Copy image to clipboard"
+          aria-label={tConversation("copyImage")}
           onClick={() => void handleCopy()}
         >
           {copyLabel}
@@ -260,7 +263,7 @@ function ImageLightbox({
       <button
         type="button"
         className="image-lightbox-close"
-        aria-label="Close image preview"
+        aria-label={tConversation("closeImage")}
         onClick={(event) => {
           event.stopPropagation();
           onClose();
