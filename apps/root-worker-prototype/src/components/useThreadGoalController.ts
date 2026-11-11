@@ -62,7 +62,7 @@ export function createThreadGoalController({
     }
   };
 
-  const showError = (message: string) => {
+  const showError = (message: string | UiError) => {
     const threadId = getSelectedThreadId();
     if (threadId) {
       setActionError(threadId, message);

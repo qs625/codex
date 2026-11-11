@@ -80,6 +80,32 @@ import type {
   Turn,
 } from "../types";
 
+test("tree consumer status helpers project every typed branch in the current locale without changing authority", () => {
+  const labels = [
+    ["doing", "Active", "活跃"], ["waiting-subagent", "Waiting on subagent", "等待子 Agent"],
+    ["waiting-eventtool", "Waiting on event tool", "等待事件 Tool"],
+    ["waiting-subscription", "Waiting on subscription", "等待订阅"],
+    ["waiting-approval", "Waiting on approval", "等待批准"], ["waiting-input", "Waiting on input", "等待输入"],
+    ["blocked", "System error", "系统错误"], ["done", "Done", "已完成"], ["todo", "Done", "已完成"],
+  ] as const;
+  const thread = { ...makeThread(), lifecycleStatus: {
+    type: "final", result: { type: "errored", message: "RAW_FAILURE" },
+  } } satisfies Thread;
+  const node = makeTreeNode(thread);
+  const original = structuredClone(node);
+  try {
+    for (const locale of ["en", "zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      for (const [status, en, zh] of labels) {
+        assert.equal(treeThreadLifecycleStatusLabel(status), locale === "en" ? en : zh);
+      }
+      assert.equal(treeThreadLifecycleStatusLabelForNode(node), locale === "en" ? "Failed" : "失败");
+      assert.equal(treeThreadLifecycleStatusClass(node), "blocked");
+      assert.deepEqual(node, original);
+    }
+  } finally { localeStore.setPreference("en"); }
+});
+
 test("Thread presentation reprojects locale without changing lifecycle, names or role facts", () => {
   assertCatalogParity(threadEn, threadZh);
   const thread = {
