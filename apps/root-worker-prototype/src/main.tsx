@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "@xterm/xterm/css/xterm.css";
 import App from "./App";
+import { LocaleProvider } from "./i18n/react";
 import {
   AppErrorBoundary,
   installRootMountErrorFallback,
@@ -32,8 +33,10 @@ if (!rootElement) {
     ReactDOM.createRoot(rootElement).render(
       <React.StrictMode>
         <AppErrorBoundary>
-          <RendererHealthySignal />
-          <App />
+          <LocaleProvider>
+            <RendererHealthySignal />
+            <App />
+          </LocaleProvider>
         </AppErrorBoundary>
       </React.StrictMode>,
     );

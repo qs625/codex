@@ -28,6 +28,7 @@ import {
 } from "./components/BrowserPanel";
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
+import { AppPreferences } from "./components/AppPreferences";
 import { useApprovalRequestController } from "./components/useApprovalRequestController";
 import { useFilePreviewController } from "./components/useFilePreviewController";
 import { useFileTreeController } from "./components/useFileTreeController";
@@ -455,6 +456,7 @@ function App() {
   const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAppPreferencesOpen, setIsAppPreferencesOpen] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
   const [error, setError] = useState<string | null>(null);
@@ -3870,6 +3872,7 @@ function App() {
     confirmedConsumption: appAnnotationConfirmedConsumption,
   });
   const browserNativeModalOverlayActive =
+    isAppPreferencesOpen ||
     isSelfCommandOpen ||
     isSettingsOpen ||
     isCreatingChatThread ||
@@ -3917,6 +3920,7 @@ function App() {
           onSelectThread={selectThread}
           onSetNewProjectName={setNewProjectName}
           onOpenSettings={openConfigWorkspace}
+          settingsAction={<AppPreferences onOpenConfig={openConfigWorkspace} onOpenChange={setIsAppPreferencesOpen} />}
           onSubmitNewThreadDraft={(draft) => void submitNewThreadDraft(draft)}
           onToggleProject={toggleProject}
           onToggleTreeNode={toggleTreeNode}
