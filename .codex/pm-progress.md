@@ -1,6 +1,33 @@
 # PM Progress
 
-No active implementation or delivery tasks remain from R273–R279.
+## Active
+
+- id: R281-config-design-parity
+  owner: /self/owner_dev_2
+  checkout: ~/.morpheus/source_workspace-dev-2
+  branch: pending owner confirmation
+  task_type: approved-design parity bugfix
+  depends_on: existing R272 design; R273 implementation
+  files: ConfigWorkspace.tsx/css and focused browser regression (final scope pending)
+  base_commit: canonical ffcbeff11; owner baseline pending
+  status: implementing
+  next_action: compare installed baseline with original design; fix concrete parity defects, fixed independent review, merge and Capsule delivery
+  validation: installed ca88f0cd at 1728x1085 confirms boxed vertical navigation and 889px defaults section; resource preview and conflict/dirty gates under source audit
+  commit: none
+  constraints: selectedThreadId remains sole context; no directory chooser or redesign; preserve config ownership/safety. No real user config writes in acceptance.
+
+- id: R282-footer-popup-copy
+  owner: /self/owner_dev_3
+  checkout: ~/.morpheus/source_workspace-dev-3
+  branch: pending owner confirmation
+  task_type: user-requested product copy simplification
+  depends_on: R279 installed footer; delivery batched with R281
+  files: ComposerUsageFooter.tsx and focused assertions/fixtures
+  base_commit: ffcbeff11 (owner verifying)
+  status: implementing
+  next_action: remove internal principles/formulas/diagnostic totals from footer popups and accessible copy; retain metrics/scope/coverage/status; fixed review and focused checks
+  validation: pending
+  commit: none
 
 ## Installed
 
