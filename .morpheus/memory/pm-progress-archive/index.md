@@ -1,5 +1,8 @@
 # PM Progress Archive Index
 
+- [Project understanding history — 2026-11-11](project-understanding-history-2026-11-11.md)：R297 压缩前663行原文，含历史安装/验证、逐符号 ownership 与 NO-GO；旧状态以当前 project-understanding.md 和新证据为准。
+- [R283–R296 installed delivery](round283-296-installed.md)：Capsule3f178439/source459adfb81，288 entries/signature/进程链、31历史快照一致；i18n/Config/Annotate 有限 live 验收，Cargo pinned trial/回退与记忆整理。归档由 PM 在 canonical 提交，集成时保持此入口。
+
 - [R284–R288 closure](round284-288-closed.md): Annotate/Config corrections installed420bf127; native UI assessment recommends retaining Electron absent measured bottlenecks.
 
 - [R281/R282 installed](round281-282-installed.md): Config approved-design parity and concise footer copy installed9b1ee169/source1b1801ef7; complete integrity and baseline equality PASS, bounded installed Config acceptance.
