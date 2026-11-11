@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { useAppAnnotationController } from "../components/AppAnnotation";
 import { PlusIcon } from "../components/icons";
+import { MarkdownContent } from "../lib/markdown";
 import {
   upsertConversationAnnotationDraft,
   type AppDomAnnotationDraft,
@@ -16,6 +17,8 @@ declare global {
       addCount: () => number;
       composerSnapshot: () => string;
       deferNextSend: () => void;
+      deferNextAdd: () => void;
+      resolveDeferredAdd: () => void;
       failNextAdd: () => void;
       failNextSend: () => void;
       lastAdded: () => AppDomAnnotationDraft | null;
@@ -26,6 +29,8 @@ declare global {
       sendCount: () => number;
       setCollapsed: (collapsed: boolean) => void;
       setStaleTargetVisible: (visible: boolean) => void;
+      setMarkdownVersion: (version: number) => void;
+      markdownLinkCalls: () => string[];
       switchThread: (threadId: string | null) => void;
     };
   }
@@ -44,6 +49,11 @@ let deferredSend:
   | null = null;
 let deferNextSend = false;
 let lastSent: AppDomAnnotationDraft | null = null;
+let deferredAdd: { promise: Promise<void>; resolve: () => void } | null = null;
+const markdownLinkCalls: string[] = [];
+const longMarkdown = Array.from({ length: 40 }, (_, index) =>
+  `[Conversation link ${index}](./file-${index}.md)\n\n\`\`\`js\nconst value = ${index};\n\`\`\``,
+).join("\n\n");
 const composer = {
   text: "Keep this composer text",
   images: [{ id: "image-1" }],
@@ -66,6 +76,7 @@ function Harness() {
   const [collapsed, setCollapsed] = useState(false);
   const [staleTargetVisible, setStaleTargetVisible] = useState(true);
   const [threadId, setThreadId] = useState<string | null>("thread-1");
+  const [markdownVersion, setMarkdownVersion] = useState(0);
 
   const latestAppAnnotation =
     [...composer.annotations].reverse().find(isAppDomAnnotationDraft) ?? null;
@@ -73,7 +84,8 @@ function Harness() {
     threadId,
     threadPath: "/self",
     draftAnnotations: composer.annotations,
-    onAddToPrompt: (draft) => {
+    onAddToPrompt: async (draft) => {
+      if (deferredAdd) await deferredAdd.promise;
       if (rejectNextAdd) {
         rejectNextAdd = false;
         throw new Error("Synthetic add failure");
@@ -113,6 +125,15 @@ function Harness() {
     deferNextSend: () => {
       deferNextSend = true;
     },
+    deferNextAdd: () => {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => { resolve = done; });
+      deferredAdd = { promise, resolve };
+    },
+    resolveDeferredAdd: () => {
+      deferredAdd?.resolve();
+      deferredAdd = null;
+    },
     failNextAdd: () => {
       rejectNextAdd = true;
     },
@@ -136,6 +157,8 @@ function Harness() {
     sendCount: () => sendCount,
     setCollapsed,
     setStaleTargetVisible,
+    setMarkdownVersion,
+    markdownLinkCalls: () => markdownLinkCalls,
     switchThread: setThreadId,
   };
 
@@ -238,6 +261,21 @@ function Harness() {
                   .join(" · ")}
           </div>
         ))}
+        <div data-testid="long-markdown">
+          <MarkdownContent
+            text={longMarkdown}
+            linkTabIndex={markdownVersion}
+            onOpenLocalFile={(target) => markdownLinkCalls.push(`${markdownVersion}:${target}`)}
+          />
+        </div>
+        <div data-testid="config-source-markdown">
+          <MarkdownContent readOnlySource text={"[Read source](https://example.com)\n\n![Source image](https://example.com/image.png)\n\n```toml\nmodel = \"raw\"\n```"} />
+        </div>
+        <iframe
+          title="Isolated Browser target"
+          style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
+          srcDoc="<button>Browser page target</button>"
+        />
       </section>
       {appAnnotation.overlays}
     </main>
