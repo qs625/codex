@@ -5,8 +5,9 @@ import test from "node:test";
 import type { ThreadGoal } from "../types";
 import { createThreadGoalController } from "./useThreadGoalController";
 import { consumeSubmittedComposerDraft, type ComposerDraftsByThreadId } from "../lib/composerDraft";
-import { displayUiError, toErrorMessage } from "../lib/shared";
-import { localeStore } from "../i18n";
+import { displayUiError, toErrorMessage, UiError } from "../lib/shared";
+import { getTranslator, localeStore } from "../i18n";
+import "../i18n/catalogs/composer";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -17,6 +18,24 @@ function deferred<T>() {
   });
   return { promise, reject, resolve };
 }
+
+test("goal showError retains UiError identity for invalid composer messages and raw strings unchanged", () => {
+  const harness = createHarness();
+  const error = new UiError("Enter a goal objective.", () => getTranslator("composer")("enterGoal"));
+  try {
+    localeStore.setPreference("en");
+    harness.controller.showError(error);
+    assert.equal(harness.rawErrors.get("thread-a"), error);
+    assert.equal(displayUiError(harness.rawErrors.get("thread-a")), "Enter a goal objective.");
+    localeStore.setPreference("zh-CN");
+    assert.equal(displayUiError(harness.rawErrors.get("thread-a")), "请输入目标。");
+    assert.equal(toErrorMessage(error), "Enter a goal objective.");
+    harness.controller.showError("RAW_DIAGNOSTIC");
+    assert.equal(harness.rawErrors.get("thread-a"), "RAW_DIAGNOSTIC");
+    assert.deepEqual(harness.actions.size, 0);
+    assert.deepEqual(harness.goals.size, 0);
+  } finally { localeStore.setPreference("en"); }
+});
 
 function goal(threadId: string, status: ThreadGoal["status"] = "active") {
   return {
