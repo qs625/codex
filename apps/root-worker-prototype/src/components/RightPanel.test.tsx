@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
+import { localeStore } from "../i18n";
 
 import type {
   InitContextStructured,
@@ -314,7 +315,7 @@ test("init context is a persistent typed RightPanel route", () => {
   );
   assert.match(
     rightPanelSource,
-    /view: "context-inspector"[\s\S]*label: "Init Context"/,
+    /view: "context-inspector"[\s\S]*label: t\("init"\)/,
   );
   assert.match(
     rightPanelSource,
@@ -698,9 +699,10 @@ test("init context navigation preserves captured order and duplicate section kin
   const before = JSON.stringify(item);
   const markup = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={null} />);
   assert.match(markup, /<option value="" selected="">Sections<\/option>/);
-  assert.ok(markup.indexOf("First custom instructions") < markup.indexOf("Second apps"));
-  assert.ok(markup.indexOf("Second apps") < markup.indexOf("Third apps"));
-  assert.ok(markup.indexOf("Third apps") < markup.indexOf("Future shape"));
+  const overview = markup.slice(markup.indexOf("</select>"));
+  assert.ok(overview.indexOf("First custom instructions") < overview.indexOf("Second apps"));
+  assert.ok(overview.indexOf("Second apps") < overview.indexOf("Third apps"));
+  assert.ok(overview.indexOf("Third apps") < overview.indexOf("Future shape"));
   assert.doesNotMatch(markup, /Current effective context|>Captured context<|context UI summary/);
   const exact = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={0} />);
   assert.match(exact, /aria-label="Exact model-visible text"/);
@@ -920,7 +922,7 @@ test("right panel caches only time-independent prop projections", () => {
   assertMatches(viewModelSource, [
     /const todoStats = useMemo\(\(\) => buildTodoStats\(todoItems\), \[todoItems\]\);/,
     /const threadAnalysis = buildThreadAnalysis\([\s\S]*thread,[\s\S]*availableSkillCount,[\s\S]*modelContextWindowOverride,[\s\S]*\);/,
-    /const workflowPanel = useMemo\([\s\S]*buildWorkflowPanelViewModel\(thread, availableWorkflows\),[\s\S]*\[availableWorkflows, thread\],[\s\S]*\);/,
+    /const workflowPanel = useMemo\([\s\S]*buildWorkflowPanelViewModel\(thread, availableWorkflows\),[\s\S]*\[availableWorkflows, thread, locale\],[\s\S]*\);/,
   ]);
   assert.doesNotMatch(viewModelSource, /const threadAnalysis = useMemo/);
   assert.equal(todoBuilderSource.match(/for \(/g)?.length, 1);
@@ -3722,7 +3724,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /browserTabId: tab\?\.browserTabId/,
     /terminalTabId: tab\?\.terminalTabId/,
     /readWorkspaceObjectDragData\(event\.dataTransfer\)/,
-    /aria-label="Workspace object tabs"/,
+    /aria-label=\{t\("workspaceTabs"\)\}/,
     /getWorkspaceTabThread/,
     /getThreadLabel\(thread\)/,
     /getAgentRoleLabel\(thread\)/,
@@ -3747,12 +3749,12 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /window\.addEventListener\("resize", closeWorkspaceAddMenuOnViewportChange\)/,
     /function toggleWorkspaceAddMenu\(\)[\s\S]*workspaceAddButtonRef\.current[\s\S]*getBoundingClientRect\(\)[\s\S]*setWorkspaceAddMenuPosition/,
     /function selectWorkspaceAddMenuItem\([\s\S]*kind: "terminal" \| "browser" \| "chat"[\s\S]*setWorkspaceAddMenuOpen\(false\)[\s\S]*openTerminalInWorkspace\(\)[\s\S]*openBrowserInWorkspace\(\)[\s\S]*void createBlankChatThread\(\)/,
-    /aria-label="Add workspace tab"[\s\S]*aria-haspopup="menu"[\s\S]*aria-expanded=\{workspaceAddMenuOpen\}[\s\S]*onClick=\{toggleWorkspaceAddMenu\}/,
-    /className="workspace-tab-list"[\s\S]*role="tablist"[\s\S]*aria-label="Workspace object tabs"/,
-    /role="menu"[\s\S]*aria-label="Add workspace tab"/,
+    /aria-label=\{t\("addTab"\)\}[\s\S]*aria-haspopup="menu"[\s\S]*aria-expanded=\{workspaceAddMenuOpen\}[\s\S]*onClick=\{toggleWorkspaceAddMenu\}/,
+    /className="workspace-tab-list"[\s\S]*role="tablist"[\s\S]*aria-label=\{t\("workspaceTabs"\)\}/,
+    /role="menu"[\s\S]*aria-label=\{t\("addTab"\)\}/,
     /selectWorkspaceAddMenuItem\("terminal"\)[\s\S]*Terminal/,
     /selectWorkspaceAddMenuItem\("browser"\)[\s\S]*Browser/,
-    /disabled=\{isCreatingChatThread\}[\s\S]*selectWorkspaceAddMenuItem\("chat"\)[\s\S]*Chat/,
+    /disabled=\{isCreatingChatThread\}[\s\S]*selectWorkspaceAddMenuItem\("chat"\)[\s\S]*t\("chat"\)/,
     /useEffect\(\(\) => \{\s*if \(selectedThreadId\)/,
     /const selectedThreadWorkspaceTabId = selectedThread[\s\S]*conversationWorkspaceTabId\(selectedThread\.id\)/,
     /return resolveActiveWorkspaceTabId\([\s\S]*workspaceTabs,[\s\S]*current,[\s\S]*selectedThreadWorkspaceTabId/,
@@ -3905,7 +3907,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /reconcileThreadTreeSelectionReveal\(\{/,
     /suppressThreadTreeSelectionReveal\(current, threadId\)/,
     /setThreadTreeExpansionPreference\(/,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*buildConversationState\([\s\S]*selectedThread[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread\]\);/,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*buildConversationState\([\s\S]*selectedThread[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
   ]);
   assertMatches(rightPanelSource, [
     /type WorkspaceOpenableRightPanelObject/,
@@ -4573,18 +4575,23 @@ test("collapses the whole schedule agenda without rendering date rows", () => {
 
 test("toggles the whole schedule agenda from the agenda header", () => {
   let clicked = false;
-  const element = ScheduleAgendaLayout({
+  let element: ReturnType<typeof ScheduleAgendaLayout> = null;
+  function CaptureLayout() {
+    element = ScheduleAgendaLayout({
     groups: makeScheduleAgendaGroups(),
     collapsed: false,
     onToggleCollapsed: () => {
       clicked = true;
     },
-  });
+    });
+    return element;
+  }
+  renderToStaticMarkup(<CaptureLayout />);
   if (element === null) {
     throw new Error("schedule agenda layout should render");
   }
   const [button] = React.Children.toArray(
-    (element.props as { children: React.ReactNode }).children,
+    ((element as React.ReactElement).props as { children: React.ReactNode }).children,
   ) as React.ReactElement<{ onClick: () => void }>[];
 
   button.props.onClick();
@@ -4823,12 +4830,18 @@ test("git commit file rows expose commit diff navigation without toggling the co
   let openedFile: React.ComponentProps<typeof GitCommitFileRow>["file"] | null =
     null;
   let stopped = false;
-  const row = GitCommitFileRow({
+  let capturedRow: React.ReactElement | null = null;
+  function CaptureRow() {
+    capturedRow = GitCommitFileRow({
     file,
     onOpenDiff: (nextFile) => {
       openedFile = nextFile;
     },
-  }) as React.ReactElement<{
+    });
+    return capturedRow;
+  }
+  renderToStaticMarkup(<CaptureRow />);
+  const row = capturedRow as unknown as React.ReactElement<{
     "aria-label": string;
     "className": string;
     "onClick": (event: { stopPropagation: () => void }) => void;
@@ -6705,4 +6718,27 @@ test("renders directory-specific cwd tree errors instead of empty state", () => 
 
   assert.match(markup, /Permission denied/);
   assert.doesNotMatch(markup, /Empty directory/);
+});
+
+test("RightPanel Chinese captions preserve raw Git paths, diagnostics and typed status classes", () => {
+  try {
+    localeStore.setPreference("zh-CN");
+    const row = renderToStaticMarkup(<GitChangeRow change={{
+      path: "src/Provider_ID.tsx", originalPath: null, stagedStatus: "M", unstagedStatus: null,
+      staged: true, unstaged: false,
+    }} mode="staged" onOpenDiff={() => {}} />);
+    assert.match(row, /打开 src\/Provider_ID\.tsx 的已暂存差异/);
+    assert.match(row, /git-change-state modified/);
+    const badge = renderToStaticMarkup(<SkillLoadBadge skill={{ kind: "explicit", loadCount: 2 }} />);
+    assert.match(badge, /显式 Skill，已加载 2 次/);
+    const preview = renderPreviewPanel({ preview: makePreview({
+      content: "RAW_USER_CONTENT", lsp: {
+        ...makePreview().lsp, lspStatus: { phase: "error", detail: "RAW_LSP_ERROR" },
+      },
+    }) });
+    assert.match(preview, /错误/);
+    assert.match(preview, /RAW_LSP_ERROR/);
+    assert.match(preview, /preview-lsp-button error/);
+    assert.match(renderPreviewPanel({ previewLoading: true }), /正在加载文件/);
+  } finally { localeStore.setPreference("en"); }
 });

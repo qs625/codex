@@ -1,4 +1,5 @@
 import type { NotificationEnvelope } from "../types";
+import { runtimeText } from "../i18n/catalogs/runtime";
 
 type RuntimeRestartProgressStatus =
   | "active"
@@ -26,6 +27,40 @@ export type RuntimeRestartProgress = {
   warningCount?: number;
   updatedAtMs: number;
 };
+
+// Reproject cached lifecycle facts at render time without changing lifecycle authority.
+export function runtimeRestartPresentation(progress: RuntimeRestartProgress) {
+  const t = runtimeText();
+  const stage = progress.stage;
+  const labels = {
+    preparing: t("preparing"), candidateStaged: t("candidateStaged"),
+    shuttingDownAppServer: t("shuttingDownAppServer"), exiting: t("exiting"),
+    completed: t("completed"), directPayloadObservedExited: t("directPayloadObservedExited"),
+    legacyTakeoverComplete: t("legacyTakeoverComplete"), supervisionDegraded: t("supervisionDegraded"),
+    failed: t("failed"),
+  };
+  const stageLabel = Object.hasOwn(labels, stage)
+    ? labels[stage as keyof typeof labels] : stage || t("restarting");
+  let message: string;
+  switch (stage) {
+    case "preparing": message = t("preparingMessage"); break;
+    case "candidateStaged": message = t("candidateStagedMessage"); break;
+    case "shuttingDownAppServer": message = t("shuttingDownAppServerMessage"); break;
+    case "exiting": message = t("exitingMessage"); break;
+    case "completed": message = t("completedMessage"); break;
+    case "failed": return { stageLabel, message: progress.reason || t("failedMessage") };
+    case "supervisionDegraded":
+      return { stageLabel, message: t("degradedMessage", {
+        warnings: t("warnings", { count: progress.warningCount ?? 0 }),
+        processes: t("processes", { count: progress.observedProcessCount ?? 0 }),
+      }) };
+    case "legacyTakeoverComplete":
+      return { stageLabel, message: t("legacyMessage", { count: progress.observedIdentityCount ?? 0 }) };
+    case "directPayloadObservedExited": return { stageLabel, message: t("directMessage") };
+    default: return { stageLabel, message: progress.reason || t("restartingMessage") };
+  }
+  return { stageLabel, message: progress.reason ? `${message} ${progress.reason}` : message };
+}
 
 export function runtimeRestartProgressFromStatus(
   status: NotificationEnvelope["status"],

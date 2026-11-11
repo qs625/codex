@@ -5,6 +5,7 @@ import type {
   Thread,
   ThreadItem,
 } from "../types";
+import { initText } from "../i18n/catalogs/initContext";
 
 type ContextSectionPresentation = {
   kind: InitContextStructured["type"] | "exact";
@@ -143,8 +144,8 @@ export function buildContextSectionPresentation(
   if (result.availability !== "structured") {
     return {
       kind: "exact",
-      eyebrow: "Context",
-      summaryLabel: "Exact text",
+      eyebrow: initText()("context"),
+      summaryLabel: initText()("exactSummary"),
       structured: null,
       availability: result.availability,
     };
@@ -315,7 +316,7 @@ export function reduceContextInspectorUiState(
 
 export function contextInspectorTitle(item: InjectedContextItem): string {
   void item;
-  return "Current Context";
+  return initText()("currentContext");
 }
 
 export function contextCapturedBytes(item: InjectedContextItem): number {
@@ -540,38 +541,39 @@ function isJsonValue(value: unknown): boolean {
 function presentationCopy(
   kind: InitContextStructured["type"],
 ): Pick<ContextSectionPresentation, "eyebrow" | "summaryLabel"> {
+  const t = initText();
   switch (kind) {
     case "tools":
-      return { eyebrow: "Tools", summaryLabel: "Tool schemas" };
+      return { eyebrow: t("tools"), summaryLabel: t("toolsSummary") };
     case "skills":
-      return { eyebrow: "Skills", summaryLabel: "Skill context UI summary" };
+      return { eyebrow: t("skills"), summaryLabel: t("skillsSummary") };
     case "plugins":
-      return { eyebrow: "Plugins", summaryLabel: "Plugin context UI summary" };
+      return { eyebrow: t("plugins"), summaryLabel: t("pluginsSummary") };
     case "apps":
-      return { eyebrow: "Apps", summaryLabel: "App context UI summary" };
+      return { eyebrow: t("apps"), summaryLabel: t("appsSummary") };
     case "agents":
-      return { eyebrow: "Agents", summaryLabel: "Agent context UI summary" };
+      return { eyebrow: t("agentsEyebrow"), summaryLabel: t("agentsSummary") };
     case "workflows":
       return {
-        eyebrow: "Workflows",
-        summaryLabel: "Workflow context UI summary",
+        eyebrow: t("workflows"),
+        summaryLabel: t("workflowsSummary"),
       };
     case "permissions":
       return {
-        eyebrow: "Permissions",
-        summaryLabel: "Permission context UI summary",
+        eyebrow: t("permissions"),
+        summaryLabel: t("permissionsSummary"),
       };
     case "agentRole":
       return {
-        eyebrow: "Agent Role",
-        summaryLabel: "Agent role UI summary",
+        eyebrow: t("agentRoleEyebrow"),
+        summaryLabel: t("agentRoleSummary"),
       };
     case "environment":
-      return { eyebrow: "Environment", summaryLabel: "Runtime environment" };
+      return { eyebrow: t("environment"), summaryLabel: t("environmentSummary") };
     case "multiAgentContext":
-      return { eyebrow: "Multi-agent", summaryLabel: "Agent topology" };
+      return { eyebrow: t("multiAgentEyebrow"), summaryLabel: t("multiAgentSummary") };
     case "runtimeActivity":
-      return { eyebrow: "Runtime", summaryLabel: "Active runtime work" };
+      return { eyebrow: t("runtimeEyebrow"), summaryLabel: t("runtimeSummary") };
   }
 }
 

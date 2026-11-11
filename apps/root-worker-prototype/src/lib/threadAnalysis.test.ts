@@ -1,8 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
 
 import { buildThreadAnalysis } from "./threadAnalysis";
 import type { Thread, ThreadLifecycleStatus } from "../types";
+
+test("command monitor presentation changes language while status, command and identity stay raw", () => {
+  const thread = { ...makeThread([], { type: "active", activeFlags: ["running"] }), activeCommandItems: [{
+    type: "commandExecution", id: "RAW_COMMAND_ID", command: "printf RAW_COMMAND",
+    cwd: "/raw/Provider_ID", status: "running", aggregatedOutput: "RAW_OUTPUT",
+    exitCode: null, durationMs: null,
+  }] } satisfies Thread;
+  try {
+    localeStore.setPreference("en");
+    const en = buildThreadAnalysis(thread, 0).monitors.sections[0]!.monitors[0]!;
+    localeStore.setPreference("zh-CN");
+    const zh = buildThreadAnalysis(thread, 0).monitors.sections[0]!.monitors[0]!;
+    assert.equal(zh.statusLabel, "运行中");
+    assert.equal(en.statusLabel, "Running");
+    const { statusLabel: _en, ...enFacts } = en;
+    const { statusLabel: _zh, ...zhFacts } = zh;
+    assert.deepEqual(zhFacts, enFacts);
+    assert.equal(zh.status, "Running");
+    assert.equal(zh.label, "printf RAW_COMMAND");
+  } finally { localeStore.setPreference("en"); }
+});
 
 function makeThread(
   items: Thread["turns"][number]["items"],
@@ -163,6 +185,7 @@ test("builds schedule monitors from active subscription current state items", ()
         label: "daily digest",
         detail: "every_interval 6h",
         status: "Listening",
+        statusLabel: "Listening",
         eventCount: 0,
         latestEvent: null,
       },
@@ -205,6 +228,7 @@ test("builds command monitors from active command current state items", () => {
         label: "cargo test",
         detail: "/tmp/project",
         status: "Running",
+        statusLabel: "Running",
         eventCount: 0,
         latestEvent: null,
       },
@@ -350,6 +374,7 @@ test("historical empty list_commands snapshot does not hide active command monit
         label: "cargo test",
         detail: "/tmp/project",
         status: "Running",
+        statusLabel: "Running",
         eventCount: 0,
         latestEvent: null,
       },
@@ -457,6 +482,7 @@ test("running active command current state replaces stale running command monito
         label: "cargo test --watch",
         detail: "/tmp/project",
         status: "Running",
+        statusLabel: "Running",
         eventCount: 0,
         latestEvent: null,
       },
@@ -769,6 +795,7 @@ test("keeps running command active without exposing latest output", () => {
       label: "tail -f /tmp/build.log",
       detail: "/repo",
       status: "Running",
+      statusLabel: "Running",
       eventCount: 0,
       latestEvent: null,
     },
@@ -1096,6 +1123,7 @@ test("keeps schedule subscriptions separate from command sessions", () => {
       label: "standup ping",
       detail: "every_interval 6h",
       status: "Listening",
+      statusLabel: "Listening",
       eventCount: 1,
       latestEvent: "[Schedule subscription (standup ping)] Trigger fired",
     },

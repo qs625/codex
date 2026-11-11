@@ -29,6 +29,8 @@ import {
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { AppPreferences } from "./components/AppPreferences";
+import { useI18n } from "./i18n/react";
+import "./i18n/catalogs/app";
 import { useApprovalRequestController } from "./components/useApprovalRequestController";
 import { useFilePreviewController } from "./components/useFilePreviewController";
 import { useFileTreeController } from "./components/useFileTreeController";
@@ -432,6 +434,7 @@ function isAppDomAnnotationDraft(
 }
 
 function App() {
+  const { t, locale } = useI18n("app");
   const [workspace, setWorkspace] = useState("");
   const [threads, setThreads] = useState<Thread[]>([]);
   const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(
@@ -1059,7 +1062,7 @@ function App() {
     );
     conversationStateRef.current = nextConversationState;
     return filterConversationCellsForDisplay(nextConversationState.cells);
-  }, [selectedThread]);
+  }, [selectedThread, locale]);
   useEffect(() => {
     setToolInspectorSelection(null);
     setIsToolInspectorOpen(false);
@@ -1207,7 +1210,7 @@ function App() {
   const sessionThreads = selectedTreeSession.threads;
   const rawProjectSidebar = useMemo(
     () => buildProjectAgentSidebar(threads),
-    [threads],
+    [threads, locale],
   );
   const projectSidebar = useMemo(() => {
     const orderedProjects = orderSidebarProjectsStable(
@@ -1230,7 +1233,7 @@ function App() {
   );
   const todoItems = useMemo(
     () => buildCurrentThreadTodoItems(sessionThreads, selectedThreadId, "all"),
-    [selectedThreadId, sessionThreads],
+    [selectedThreadId, sessionThreads, locale],
   );
   const sidebarNavigationIndex = useMemo(
     () => buildSidebarNavigationIndex(projectSidebar, threads),
@@ -3935,7 +3938,7 @@ function App() {
         <div
           className="panel-resizer"
           role="separator"
-          aria-label="Resize sidebar"
+          aria-label={t("resizeSidebar")}
           onPointerDown={(event) =>
             beginResize(
               "left",
@@ -3947,7 +3950,7 @@ function App() {
         />
         <section
           className="workspace-main"
-          aria-label="Workspace"
+          aria-label={t("workspace")}
           onDragOver={handleWorkspaceObjectDragOver}
           onDrop={handleWorkspaceObjectDrop}
         >
@@ -3955,7 +3958,7 @@ function App() {
             <div
               className="workspace-tab-list"
               role="tablist"
-              aria-label="Workspace object tabs"
+              aria-label={t("workspaceTabs")}
             >
               {workspaceTabs.map((tab) => {
                 const active = tab.id === visibleWorkspaceTabId;
@@ -3986,7 +3989,7 @@ function App() {
                     />
                     <span className="workspace-tab-label">{tab.title}</span>
                     <span
-                      aria-label={`Close ${tab.title}`}
+                      aria-label={t("closeTab", { title: tab.title })}
                       className="workspace-tab-close"
                       role="button"
                       tabIndex={0}
@@ -4020,7 +4023,7 @@ function App() {
               className={`workspace-tab-add-button ${
                 workspaceAddMenuOpen ? "active" : ""
               }`}
-              aria-label="Add workspace tab"
+              aria-label={t("addTab")}
               aria-haspopup="menu"
               aria-expanded={workspaceAddMenuOpen}
               onClick={toggleWorkspaceAddMenu}
@@ -4033,7 +4036,7 @@ function App() {
               ref={workspaceAddMenuRef}
               className="workspace-tab-add-menu"
               role="menu"
-              aria-label="Add workspace tab"
+              aria-label={t("addTab")}
               style={{
                 left: workspaceAddMenuPosition.left,
                 top: workspaceAddMenuPosition.top,
@@ -4082,7 +4085,7 @@ function App() {
                   <RobotIcon />
                 </span>
                 <span className="workspace-tab-add-menu-copy">
-                  <span className="workspace-tab-add-menu-label">Chat</span>
+                  <span className="workspace-tab-add-menu-label">{t("chat")}</span>
                   <span className="workspace-tab-add-menu-description">
                     Start a blank chat
                   </span>
@@ -4313,7 +4316,7 @@ function App() {
         <div
           className="panel-resizer"
           role="separator"
-          aria-label="Resize right panel"
+          aria-label={t("resizeRight")}
           onPointerDown={(event) => {
             if (isRightPanelCollapsed) {
               setIsRightPanelCollapsed(false);

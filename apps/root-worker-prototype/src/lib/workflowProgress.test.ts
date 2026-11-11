@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
 
 import type {
   Thread,
@@ -24,6 +25,27 @@ const FEATURE_DEV: WorkflowSummary = {
   whenToUse: [],
   inputs: {},
 };
+
+test("workflow presentation reprojects existing events while preserving raw facts", () => {
+  const thread = threadWithWorkflowEvents([workflowEvent("RAW_RUN_ID", "started", 1_785_737_385, {
+    message: "RAW_WORKFLOW_MESSAGE", runnerStatus: "RAW_RUNNER_STATUS",
+  })]);
+  const original = structuredClone(thread);
+  try {
+    localeStore.setPreference("en");
+    const en = buildWorkflowPanelViewModel(thread, [FEATURE_DEV]).selectedRun!;
+    localeStore.setPreference("zh-CN");
+    const zh = buildWorkflowPanelViewModel(thread, [FEATURE_DEV]).selectedRun!;
+    assert.equal(zh.stages[0]?.label, "调研");
+    assert.equal(zh.statusLabel, "已启动");
+    assert.notEqual(zh.graphNote, en.graphNote);
+    for (const key of ["runId", "workflowId", "workflowName", "message", "runnerStatus", "updatedAt", "statusTone"] as const) {
+      assert.equal(zh[key], en[key]);
+    }
+    assert.deepEqual(zh.stages.map(stage => stage.id), en.stages.map(stage => stage.id));
+    assert.deepEqual(thread, original);
+  } finally { localeStore.setPreference("en"); }
+});
 
 function workflowEvent(
   runId: string,

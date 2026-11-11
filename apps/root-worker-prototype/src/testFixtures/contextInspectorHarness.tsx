@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ContextInspectorPanel } from "../components/RightPanel";
 import type { InitContextStructured, ThreadItem } from "../types";
 import "../styles.css";
+import { localeStore } from "../i18n";
 
 type ContextItem = Extract<ThreadItem, { type: "injectedContext" }>;
 
@@ -12,6 +13,7 @@ declare global {
     contextInspectorHarness: {
       setItemId: (itemId: string) => void;
       setWidth: (width: number) => void;
+      setLocale: (locale: "en" | "zh-CN") => void;
       snapshot: () => {
         itemId: string;
         selectedSectionIndex: number | null;
@@ -151,6 +153,7 @@ function Harness() {
   window.contextInspectorHarness = {
     setItemId,
     setWidth,
+    setLocale: (locale) => localeStore.setPreference(locale),
     snapshot: () => ({ itemId, selectedSectionIndex, rememberedScroll: scrollMemory.current.get("fixture-thread") ?? 0 }),
   };
   return (

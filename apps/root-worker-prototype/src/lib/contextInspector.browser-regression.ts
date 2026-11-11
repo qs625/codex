@@ -49,7 +49,7 @@ test(
         executablePath: browserExecutable(),
         headless: true,
       });
-      const page = await browser.newPage();
+      const page = await browser.newPage({ locale: "en-US" });
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/contextInspectorHarness.html`,
       );
@@ -134,6 +134,25 @@ test(
         .getByRole("button", { name: "Structured", exact: true })
         .click();
       assert.equal(await skill.getAttribute("aria-expanded"), "true");
+      await page.getByRole("button", { name: "Exact", exact: true }).click();
+
+      // Change language with the same item/section/disclosure and exact-text DOM.
+      const exact = page.locator(".context-inspector-exact pre");
+      const exactNode = await exact.elementHandle();
+      const exactText = await exact.textContent();
+      const selectedIndex = await sectionSelect.inputValue();
+      await page.evaluate(() => window.contextInspectorHarness.setLocale("zh-CN"));
+      await page.getByRole("combobox", { name: "上下文部分" }).waitFor();
+      assert.equal(await page.locator("select").inputValue(), selectedIndex);
+      assert.equal(await exactNode!.evaluate(node => node.isConnected), true);
+      assert.equal(await exact.textContent(), exactText);
+      assert.equal(await page.getByRole("button", { name: "Exact", exact: true }).getAttribute("aria-pressed"), "true");
+      assert.equal(await page.getByText("已捕获标签：Skills", { exact: true }).count(), 1);
+      await page.getByRole("button", { name: "结构化", exact: true }).click();
+      assert.equal(await skill.getAttribute("aria-expanded"), "true");
+      assert.match(await page.locator(".context-inspector-panel").textContent() ?? "", /Create images/);
+      await page.evaluate(() => window.contextInspectorHarness.setLocale("en"));
+      await page.getByRole("button", { name: "Structured", exact: true }).waitFor();
       await page.getByRole("button", { name: "Exact", exact: true }).click();
 
       await page.evaluate(() =>
