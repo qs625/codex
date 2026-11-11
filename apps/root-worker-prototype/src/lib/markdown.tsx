@@ -43,12 +43,14 @@ export function MarkdownImageBasePathProvider({
 }
 
 export function MarkdownContent({
+  readOnlySource = false,
   imageBasePath,
   linkTabIndex,
   onOpenLocalFile,
   onOpenUserLink,
   text,
 }: {
+  readOnlySource?: boolean;
   imageBasePath?: string | null;
   linkTabIndex?: number;
   onOpenLocalFile?: (target: string) => void;
@@ -62,9 +64,11 @@ export function MarkdownContent({
     <MarkdownImageBasePathContext.Provider value={resolvedImageBasePath}>
       <div className="markdown-content">
         <ReactMarkdown
+          skipHtml={readOnlySource}
           remarkPlugins={[remarkGfm]}
           components={{
             a: ({ node, href, children, ...props }) => {
+              if (readOnlySource) return <span>{children}</span>;
               const target = href ?? "";
               const fallbackHref = isLocalMarkdownLinkTarget(target)
                 ? "#"
@@ -120,7 +124,7 @@ export function MarkdownContent({
             pre: ({ children }) => (
               <pre className="markdown-code-block">{children}</pre>
             ),
-            img: MarkdownImageRenderer,
+            img: readOnlySource ? ({ alt }) => <span>{alt}</span> : MarkdownImageRenderer,
           }}
         >
           {text}

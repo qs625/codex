@@ -157,6 +157,12 @@ declare global {
         cwd?: string | null;
       }) => Promise<unknown>;
       readWorkspaceConfig: (payload: ConfigWorkspaceReadParams) => Promise<ConfigWorkspaceReadResponse>;
+      readWorkspaceResource: (payload: {
+        request: ConfigWorkspaceReadParams;
+        context: ConfigWorkspaceReadResponse["context"];
+        section: "instructions" | "skills";
+        path: string;
+      }) => Promise<{ path: string; content: string }>;
       writeWorkspaceConfig: (payload: ConfigWorkspaceWriteParams) => Promise<ConfigWorkspaceWriteResult>;
       batchWriteConfig: (payload: {
         edits: Array<{

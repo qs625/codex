@@ -67,7 +67,7 @@ const invokeChannels = {
     "codex:",
     `
       showSystemNotification bootstrap listModels
-      readConfig batchWriteConfig readWorkspaceConfig writeWorkspaceConfig readAccount
+      readConfig batchWriteConfig readWorkspaceConfig readWorkspaceResource writeWorkspaceConfig readAccount
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
       cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
       listSkills listWorkflows createThread getSelfProject startSelfCommand

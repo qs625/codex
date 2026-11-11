@@ -137,3 +137,24 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
 export function fieldDraftValue(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft, key: string): JsonConfigValue | undefined {
   return Object.hasOwn(draft.fields, key) ? draft.fields[key] : snapshot.values[key];
 }
+
+export function workspaceReferenceErrors(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft) {
+  const choices = draftProviderChoices(snapshot, draft);
+  const result: Array<{ id: string; target: string; message: string }> = [];
+  const selected = fieldDraftValue(snapshot, draft, "model_provider");
+  if (typeof selected === "string" && !choices.has(selected)) result.push({
+    id: "config-provider-reference-error", target: "config-field-model_provider",
+    message: `Default provider “${selected}” is missing. Choose an existing provider or undo the rename/removal.`,
+  });
+  const rows = [
+    ...snapshot.modelOptions.map((row) => ({ key: `model:${row.index}`, value: draft.models[`model:${row.index}`] ?? { ...row, remove: false } })),
+    ...Object.entries(draft.models).filter(([, row]) => row.index === null).map(([key, value]) => ({ key, value })),
+  ];
+  for (const { key, value } of rows) {
+    if (!value.remove && !choices.has(value.provider)) result.push({
+      id: `config-model-reference-error-${key}`, target: `config-model-provider-${key}`,
+      message: `Model “${value.model || "(empty)"}” references missing provider “${value.provider || "(empty)"}”. Choose an existing provider or undo the rename/removal.`,
+    });
+  }
+  return result;
+}
