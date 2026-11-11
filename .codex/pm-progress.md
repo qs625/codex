@@ -23,10 +23,10 @@
   depends_on: installed R281; no shared Markdown edits
   files: ConfigWorkspace.tsx/ConfigResources.tsx/css and focused regression
   base_commit: 9e1fe68c5
-  status: implementing
-  next_action: hide User thread header; all Config pages concise copy/source paths; independent source-list/content scroll in Skills/Instructions; retain errors/decisions/authority
-  validation: pending fixed review/focused/tsc/Vite; batch Capsule with R284
-  commit: none
+  status: pending_capsule_delivery
+  next_action: combined integration check then full Capsule with R284/R287
+  validation: fixed review/focused16/tsc/Vite PASS; resource wheel/1000/410/390/End guards included; PM7path committed reviewed bytes match
+  commit: dc846d6a8 (Git merged)
 
 - id: R286-config-button-clarity
   owner: /self/ui_design_2
@@ -34,10 +34,10 @@
   task_type: Config action button visual clarity
   depends_on: R285 copy/header overrides; preserve flat scope/section navigation
   files: .morpheus/design/config-button-clarity/review.html and assets
-  status: designing
-  next_action: fixed-reviewed small button-state storyboard then explicit user approval before product CSS
-  validation: pending; no live user-client control
-  commit: none
+  status: design_complete_awaiting_user_approval
+  next_action: user confirmation of config-button-clarity/review.html before product CSS
+  validation: fixed reviewer all8images/contract PASS; HTMLd6be5fdd; no live user-client control
+  commit: abdd8dbf4 (design only)
 
 - id: R287-user-compact-scope
   owner: /self/owner_dev_2
@@ -45,23 +45,32 @@
   task_type: User Compact source scope bugfix
   depends_on: R285 same-owner active tranche
   files: original User workspace read/Compact loader authority workspace.rs
-  status: implementing
-  next_action: User Compact uses original config stack filtered Project and cwd=None; Thread original resolver unchanged. No user source -> Missing, absolute User override retained.
-  validation: User/thread/no user file/explicit user override/remote scope regression; native debug if backend touched
+  status: pending_capsule_delivery
+  next_action: full Capsule and actual User/thread source sanity check with R284/R285
+  validation: native workspace10/10 plus app-server debug PASS; original stack owner filtered Project/User cwdNone; same/different cwd/remote/profile/relative source tests
+  commit: bfe406b6d (Git merged)
+
+- id: R288-native-ui-assessment
+  owner: /self/native_ui_assessment (temporary read-only)
+  checkout: canonical read-only, no extra worktree
+  task_type: GPUI/native client feasibility assessment
+  status: researching
+  next_action: assess actual Annotate DOM and Browser Chromium/CDP dependencies against official GPUI embedding facts; recommend costs/benefits and alternatives, no implementation
+  validation: repository call-chain and official source links, performance claims bounded to evidence
   commit: none
 
 - id: R283-bilingual-i18n
-  owner: /self/owner_dev (read-only audit); /self/ui_design (unique design owner)
-  checkout: ~/.morpheus/source_workspace-dev (audit only)
+  owner: /self/owner_dev (foundation/global); /self/owner_dev_2 (config/account after current closure); /self/owner_dev_3 (conversation/composer domain); /self/ui_design (unique design owner)
+  checkout: three fixed dev checkouts, foundation first then disjoint domains
   branch: pending owner confirmation
   task_type: whole-client English/Simplified Chinese localization
   depends_on: R281 Config parity and R282 footer copy hotspots; language-entry design requires explicit user approval
   files: 170-path clusters ~/.morpheus/round283-evidence/clusters.json; unique design .morpheus/design/bilingual-i18n/review.html
   base_commit: a7aa93e4d
-  status: design_complete_awaiting_user_approval
-  next_action: user approval of bilingual-i18n/review.html before foundation/domain implementation
+  status: implementing_foundation
+  next_action: user delegated i18n design confirmation to PM; PM approved17653be1d. Dev1 foundation contract/fixed review/merge first; dev2/dev3 FF and implement owned domain catalogs after API brief.
   validation: read-only 170-path inventory and fixed review PASS; final research SHA bfdeda104efddd1cf9dae529ddca69c9f03162adb8e910c1b7051d4740fc59fb. Design fixed review PASS (four states), HTML86d83c66. Future key parity/state preservation/native packaging/installed gates remain.
-  commit: design 17653be1d; no product implementation
+  commit: design17653be1d; product foundation in progress
 
 ## Installed
 
