@@ -6,9 +6,10 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule：`cb8a8fefbdb992eb487486b06583372a651399032b3215dc2adc709ff20f4e9a`。
-  source `686123baafab2345ba54852b313e9f9bcea6a0a4`；manifest exact、288 entries、
-  signature、control/进程链 PASS，payload PID94579、app-server PID94587（当次验收身份，非固定配置）。
+- Installed Capsule：`073c0ec0d6b77627f8c838f3fb48243f53c423c85caff3134e7ef661442d2fe6`。
+  source `9e51dd277a02584c31bf91323915ff12aca4d440`；manifest exact、288 entries、
+  signature、control/进程链 PASS，payload PID96682、app-server PID96689（当次验收身份，非固定配置）。
+  [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
   [R298 Compact按钮交付](pm-progress-archive/round298-installed.md)：单个“打开文件”，无复制源路径。
 - i18n、R290、R292、R293/R294、R296 已 installed；R295 是待用户确认的设计，未实现。
   安装证据：[R296 integrity](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)；

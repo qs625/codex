@@ -2,19 +2,6 @@
 
 ## Active
 
-- id: R299-config-open-icon
-  owner: /self/owner_dev
-  checkout: fixed dev1
-  branch: existing owner branch
-  task_type: explicit follow-up unify Skill/Instructions/Compact open actions
-  depends_on: R290 per-row open and R298 Compact action
-  files: ConfigResources/ConfigWorkspace, necessary CSS/catalog/browser tests
-  base_commit: pending final R298 docs commit
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule then limited installed icon checks
-  validation: fixed review6path PASS; PM matched manifest digest/path set/committed hashes then Git merged; browser2 serial/tsc/Vite PASS including3surfaces/two-scopes/bilingual/narrow/keyboard/gates
-  commit: a9a82f3d4 (merged)
-
 - id: R295-provider-config-integration
   owner: /self/ui_design (unique design owner)
   checkout: no development checkout
@@ -43,13 +30,13 @@
 
 ## Installed
 
-Complete Capsule `cb8a8fefbdb992eb487486b06583372a651399032b3215dc2adc709ff20f4e9a`,
-source `686123baafab2345ba54852b313e9f9bcea6a0a4`, built with adopted fork Cargo.
-Manifest exact288entries/signature/control/process PASS, payload94579/app-server94587.
-R298 Compact single Open file/打开文件 action installed; no Copy source path.
-Actual label confirmed; later page drift stopped geometry checks, right alignment
-and bilingual/two-scope/narrow layout have isolated browser proof. Console0errors,
-31history snapshots equal. Evidence `~/.morpheus/analysis-artifacts/round298-delivery/`.
+Complete Capsule `073c0ec0d6b77627f8c838f3fb48243f53c423c85caff3134e7ef661442d2fe6`,
+source `9e51dd277a02584c31bf91323915ff12aca4d440`, built with adopted fork Cargo.
+Manifest exact288entries/signature/control/process PASS, payload96682/app-server96689.
+R298/R299 installed: no Copy source path, Skills/Instructions/Compact icon-only
+Open file action, actual SVG/empty text/title/aria/28px all3surfaces verified.
+Console0errors/31history snapshots equal. Broad keyboard/bilingual/narrow/path
+matrix proven isolated. Evidence `~/.morpheus/analysis-artifacts/round299-delivery/`.
 R283 desktop bilingual, R290 resources, R292 build entrypoints, R293/R294 User
 defaults/model select and R296 all-unsent Annotate boxes installed.
 Live locale switch preserved textarea identity/value, Config corrections confirmed,
@@ -66,6 +53,7 @@ new schedule. Rollback/limitations: `scripts/cargo-trial.md`.
 
 [Latest delivery and Cargo experiment](pm-progress-archive/round283-296-installed.md).
 [Compact action delivery](pm-progress-archive/round298-installed.md).
+[Unified open icons](pm-progress-archive/round299-installed.md).
 [Earlier delivery](pm-progress-archive/round281-282-installed.md).
 [Prior corrections](pm-progress-archive/round284-288-closed.md).
 
