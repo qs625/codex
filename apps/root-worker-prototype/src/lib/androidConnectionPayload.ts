@@ -1,3 +1,4 @@
+import { configT } from "../i18n/catalogs/config";
 export const ANDROID_CONNECTION_PAYLOAD_TYPE = "morpheus.androidConnection";
 const ANDROID_CONNECTION_PAYLOAD_VERSION = 1;
 
@@ -25,18 +26,18 @@ function normalizeAndroidConnectionEndpoint(endpoint: string) {
 export function validateAndroidConnectionEndpoint(endpoint: string) {
   const normalized = normalizeAndroidConnectionEndpoint(endpoint);
   if (!normalized) {
-    return "Enter a ws:// or wss:// endpoint.";
+    return configT("enterAWsOrWssEndpoint");
   }
   if (/\s/.test(normalized)) {
-    return "Endpoint cannot contain whitespace.";
+    return configT("endpointCannotContainWhitespace");
   }
   try {
     const url = new URL(normalized);
     return url.protocol === "ws:" || url.protocol === "wss:"
       ? null
-      : "Endpoint must start with ws:// or wss://.";
+      : configT("endpointMustStartWithWsOrWss");
   } catch {
-    return "Endpoint must be a valid ws:// or wss:// URL.";
+    return configT("endpointMustBeAValidWsOrWssUrl");
   }
 }
 
@@ -74,7 +75,7 @@ function classifyAndroidConnectionPayloadSource(
 ): AndroidConnectionPayloadSource {
   const text = raw.trim();
   if (!text) {
-    throw new Error("Connection QR is empty.");
+    throw new Error(configT("connectionQrIsEmpty"));
   }
   if (text.startsWith("{")) {
     return { kind: "json", text };
@@ -85,22 +86,22 @@ function classifyAndroidConnectionPayloadSource(
   if (!validateAndroidConnectionEndpoint(text)) {
     return { kind: "endpoint", endpoint: text };
   }
-  throw new Error("Connection QR must be a Morpheus connection payload.");
+  throw new Error(configT("connectionQrMustBeAMorpheusConnectionPayload"));
 }
 
 function parseJsonConnectionPayload(text: string): AndroidConnectionPayload {
   const payload = parseJsonPayloadRecord(text);
   if (payload.type !== ANDROID_CONNECTION_PAYLOAD_TYPE) {
-    throw new Error("Connection QR is not a Morpheus Android payload.");
+    throw new Error(configT("connectionQrIsNotAMorpheusAndroidPayload"));
   }
   if (payload.version !== ANDROID_CONNECTION_PAYLOAD_VERSION) {
-    throw new Error("Connection QR payload version is not supported.");
+    throw new Error(configT("connectionQrPayloadVersionIsNotSupported"));
   }
   if (typeof payload.endpoint !== "string") {
-    throw new Error("Connection QR payload is missing an endpoint.");
+    throw new Error(configT("connectionQrPayloadIsMissingAnEndpoint"));
   }
   if (payload.token !== undefined && typeof payload.token !== "string") {
-    throw new Error("Connection QR token must be a string.");
+    throw new Error(configT("connectionQrTokenMustBeAString"));
   }
   return normalizePayload(payload.endpoint, payload.token);
 }
@@ -110,10 +111,10 @@ function parseJsonPayloadRecord(text: string): Record<string, unknown> {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error("Connection QR contains invalid JSON.");
+    throw new Error(configT("connectionQrContainsInvalidJson"));
   }
   if (!parsed || typeof parsed !== "object") {
-    throw new Error("Connection QR payload must be an object.");
+    throw new Error(configT("connectionQrPayloadMustBeAnObject"));
   }
   return parsed as Record<string, unknown>;
 }
@@ -121,11 +122,11 @@ function parseJsonPayloadRecord(text: string): Record<string, unknown> {
 function parseUriConnectionPayload(text: string): AndroidConnectionPayload {
   const url = parseConnectionUri(text);
   if (url.protocol !== "morpheus:" || url.hostname !== "connect") {
-    throw new Error("Connection URI is not a Morpheus connect URI.");
+    throw new Error(configT("connectionUriIsNotAMorpheusConnectUri"));
   }
   const endpoint = url.searchParams.get("endpoint");
   if (!endpoint) {
-    throw new Error("Connection URI is missing an endpoint.");
+    throw new Error(configT("connectionUriIsMissingAnEndpoint"));
   }
   return normalizePayload(endpoint, url.searchParams.get("token") ?? undefined);
 }
@@ -134,7 +135,7 @@ function parseConnectionUri(text: string): URL {
   try {
     return new URL(text);
   } catch {
-    throw new Error("Connection URI is invalid.");
+    throw new Error(configT("connectionUriIsInvalid"));
   }
 }
 

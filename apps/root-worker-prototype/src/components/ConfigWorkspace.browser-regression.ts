@@ -26,7 +26,8 @@ test("Config keeps the original draft through context changes, conflict and read
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html`);
-    const model = page.getByLabel("Default model", { exact: true });
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
+    const model = page.locator("#config-field-model");
     await model.waitFor();
     assert.equal(await page.locator(".config-workspace-header").count(), 0);
     assert.match(await page.locator(".config-workspace-target").innerText(), /Target: \/home\/config.toml · Shared file/);
@@ -66,6 +67,10 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.equal(await model.inputValue(), "draft-A");
     assert.match(await page.locator(".config-workspace-detached").innerText(), /Current selection: B/);
+    await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
+    assert.equal(await model.inputValue(), "draft-A");
+    assert.match(await page.locator(".config-workspace-detached").innerText(), /B/);
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Select C", exact: true }).click();
     await page.getByRole("button", { name: "Complete write", exact: true }).click();
@@ -166,6 +171,10 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.locator(".config-workspace-conflict").waitFor();
+    await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
+    await page.getByRole("button", { name: "保留草稿", exact: true }).waitFor();
+    assert.equal(await model.isDisabled(), true);
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await model.inputValue(), "draft-C");
     assert.equal(await model.isDisabled(), true);
     assert.equal(await page.getByRole("button", { name: "Add provider", exact: true }).isDisabled(), true);
@@ -184,6 +193,9 @@ test("Config keeps the original draft through context changes, conflict and read
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();
     await page.getByRole("button", { name: "Complete write", exact: true }).click();
     await page.getByRole("button", { name: "Retry read only", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Language Chinese", exact: true }).click();
+    await page.getByRole("button", { name: "仅重试读取", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     const beforeRetry = JSON.parse(await page.locator("output").innerText()).writes.length;
     await page.getByRole("button", { name: "Toggle read failure", exact: true }).click();

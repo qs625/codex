@@ -1,3 +1,5 @@
+import { configT } from "../i18n/catalogs/config";
+import { useI18n } from "../i18n/react";
 import { useEffect, useState } from "react";
 import { MarkdownContent } from "../lib/markdown";
 import type { ConfigWorkspaceReadResponse, ConfigWorkspaceScope } from "../types";
@@ -10,6 +12,7 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
   onOpenFile: (path: string) => void;
   onCopy: (path: string) => void;
 }) {
+  useI18n("config");
   const resources = snapshot[section];
   const [selected, setSelected] = useState(resources.sources[0]?.path ?? "");
   const [attempt, setAttempt] = useState(0);
@@ -37,15 +40,15 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
 
   const ready = preview?.path === source?.path && !loading && !error;
   return <div className="config-resources">
-    <div className="config-section-heading"><h2>{section === "instructions" ? "Instructions" : "Skills"}</h2>
-      <button type="button" className="config-link" onClick={onReload}>Refresh sources</button></div>
-    {resources.roots.length > 0 && <div aria-label="Sources"><strong>Sources</strong>
+    <div className="config-section-heading"><h2>{section === "instructions" ? configT("instructions") : configT("skills")}</h2>
+      <button type="button" className="config-link" onClick={onReload}>{configT("refreshSources")}</button></div>
+    {resources.roots.length > 0 && <div className="config-resource-roots" aria-label={configT("sources")}><strong>{configT("sources")}</strong>
       {resources.roots.map((path) => <div className="config-workspace-path" key={path}>{path}</div>)}
     </div>}
-    {resources.unavailableReason && <p role="status">Sources unavailable. <button type="button" onClick={onReload}>Retry sources</button></p>}
-    {!resources.sources.length && !resources.unavailableReason && <p>No sources returned. <button type="button" onClick={onReload}>Retry sources</button></p>}
+    {resources.unavailableReason && <p role="status">{configT("sourcesUnavailable")}<button type="button" onClick={onReload}>{configT("retrySources")}</button></p>}
+    {!resources.sources.length && !resources.unavailableReason && <p>{configT("noSourcesReturned")}<button type="button" onClick={onReload}>{configT("retrySources")}</button></p>}
     {resources.sources.length > 0 && <div className="config-resource-columns">
-      <div className="config-resource-list" role="listbox" aria-label={`${section} sources`}>
+      <div className="config-resource-list" role="listbox" aria-label={configT("resourceSources", { section: section === "skills" ? configT("skills") : configT("instructions") })}>
         {resources.sources.map((item, index) => <button type="button" role="option" aria-selected={selected === item.path} tabIndex={selected === item.path ? 0 : -1}
           key={item.path} onClick={() => setSelected(item.path)} onKeyDown={(event) => {
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
@@ -55,21 +58,21 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
             setSelected(resources.sources[next]!.path);
             (event.currentTarget.parentElement?.children[next] as HTMLElement)?.focus();
           }}>
-          <strong>{item.name}</strong><span>{item.enabled ? "Present" : "Disabled"}</span>
+          <strong>{item.name}</strong><span>{item.enabled ? configT("present") : configT("disabled")}</span>
           <small>{item.path}</small>
         </button>)}
       </div>
-      <section className="config-resource-detail" aria-label="Selected source preview" aria-busy={loading}>
+      <section className="config-resource-detail" aria-label={configT("selectedSourcePreview")} aria-busy={loading}>
         {source && <>
           <div className="config-resource-actions">
-            <button type="button" disabled={!ready} onClick={() => onOpenFile(source.path)}>Open in editor</button>
-            <button type="button" onClick={() => onCopy(source.path)}>Copy path</button>
+            <button type="button" disabled={!ready} onClick={() => onOpenFile(source.path)}>{configT("openInEditor")}</button>
+            <button type="button" onClick={() => onCopy(source.path)}>{configT("copyPath")}</button>
           </div>
           <div className="config-workspace-path">{source.path}</div>
-          {loading && <p role="status">Reading selected source…</p>}
-          {error && <p role="alert">Source could not be read. <button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry source read</button></p>}
+          {loading && <p role="status">{configT("readingSelectedSource")}</p>}
+          {error && <p role="alert">{configT("sourceCouldNotBeRead")}<button type="button" onClick={() => setAttempt((value) => value + 1)}>{configT("retrySourceRead")}</button></p>}
           {ready && preview && <article className="config-resource-content">
-            {preview.content ? <MarkdownContent readOnlySource text={preview.content} /> : <p>Empty source file.</p>}
+            {preview.content ? <MarkdownContent readOnlySource text={preview.content} /> : <p>{configT("emptySourceFile")}</p>}
           </article>}
         </>}
       </section>

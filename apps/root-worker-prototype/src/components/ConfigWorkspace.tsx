@@ -1,3 +1,5 @@
+import { configT } from "../i18n/catalogs/config";
+import { useI18n } from "../i18n/react";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type {
   ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWorkspaceScope,
@@ -38,26 +40,29 @@ function persist(key: string, value: string) {
   try { localStorage.setItem(`config-workspace:${key}`, value); } catch { /* preferences are optional */ }
 }
 function message(error: unknown) {
-  return error instanceof Error ? error.message : "Configuration could not be read. Retry the read.";
+  return error instanceof Error ? error.message : () => configT("configurationCouldNotBeReadRetryTheRead");
 }
 const sections: Section[] = ["config", "instructions", "compact", "skills"];
-const sectionLabel = { config: "Config", instructions: "Instructions", compact: "Compact", skills: "Skills" };
+const sectionLabels = () => ({ config: "Config", instructions: configT("instructions"), compact: "Compact", skills: configT("skills") });
 const initialSection = () => {
   const value = preference("section", "config");
   return sections.includes(value as Section) ? value as Section : "config";
 };
-const fieldDefinitions: Array<{ key: string; label: string; options?: string[] }> = [
-  { key: "model_provider", label: "Default provider" },
-  { key: "model", label: "Default model" },
-  { key: "model_reasoning_effort", label: "Reasoning effort", options: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
-  { key: "model_verbosity", label: "Verbosity", options: ["low", "medium", "high"] },
-  { key: "approval_policy", label: "Approval policy", options: ["untrusted", "on-failure", "on-request", "never"] },
-  { key: "sandbox_mode", label: "Sandbox mode", options: ["read-only", "workspace-write", "danger-full-access"] },
-  { key: "web_search", label: "Web search", options: ["disabled", "cached", "live"] },
-  { key: "personality", label: "Personality", options: ["none", "friendly", "pragmatic"] },
+const getFieldDefinitions = (): Array<{ key: string; label: string; options?: string[] }> => [
+  { key: "model_provider", label: configT("defaultProvider") },
+  { key: "model", label: configT("defaultModel") },
+  { key: "model_reasoning_effort", label: configT("reasoningEffort"), options: ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
+  { key: "model_verbosity", label: configT("verbosity"), options: ["low", "medium", "high"] },
+  { key: "approval_policy", label: configT("approvalPolicy"), options: ["untrusted", "on-failure", "on-request", "never"] },
+  { key: "sandbox_mode", label: configT("sandboxMode"), options: ["read-only", "workspace-write", "danger-full-access"] },
+  { key: "web_search", label: configT("webSearch"), options: ["disabled", "cached", "live"] },
+  { key: "personality", label: configT("personality"), options: ["none", "friendly", "pragmatic"] },
 ];
 
 export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function ConfigWorkspace(props, ref) {
+  useI18n("config");
+  const sectionLabel = sectionLabels();
+  const fieldDefinitions = getFieldDefinitions();
   const [snapshot, setSnapshot] = useState<ConfigWorkspaceReadResponse | null>(null);
   const [draft, setDraftState] = useState<ConfigDraft>(emptyConfigDraft);
   const [phase, setPhaseState] = useState<Phase>("loading");
@@ -66,8 +71,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const [section, setSection] = useState<Section>(initialSection);
   const [pending, setPendingState] = useState<Navigation | null>(null);
   const [editor, setEditor] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | (() => string) | null>(null);
+  const [notice, setNotice] = useState<(() => string) | null>(null);
   const [conflict, setConflict] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
   const [narrow, setNarrow] = useState(false);
@@ -123,7 +128,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     const key = `new:${++nextRow.current}`;
     setDraft({ ...draftRef.current, providers: {
       ...draftRef.current.providers,
-      [key]: { originalId: null, value: { id, name: "Custom provider", baseUrl: "", wireApi: "responses", envKey: null } },
+      [key]: { originalId: null, value: { id, name: configT("customProvider"), baseUrl: "", wireApi: "responses", envKey: null } },
     } });
     setEditor(key);
   }
@@ -149,7 +154,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       finishNavigation(continuation);
     } catch (failure) {
       if (token !== sequence.current) return;
-      setPhase("readError"); setError(message(failure));
+      setPhase("readError"); setError(() => message(failure));
     }
   }
   function continueNavigation(nav: Navigation | null) {
@@ -211,7 +216,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       }
       written = true;
       setDraft(emptyConfigDraft()); setPending(null);
-      setNotice(`Saved to ${result.response.filePath}. Existing threads keep their current configuration.`);
+      const savedPath = result.response.filePath;
+      setNotice(() => () => configT("savedTarget", { path: savedPath }));
       afterSavedRead.current = nav;
       await finishSavedRead(nav);
       afterSavedRead.current = null;
@@ -219,8 +225,8 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       setPending(null);
       if (written) {
         setPhase("savedNeedsRead");
-        setError("Saved, but the preview could not be updated. Retry the read; the write will not be repeated.");
-      } else { setPhase("ready"); setError(message(failure)); }
+        setError(() => () => configT("savedButThePreviewCouldNotBeUpdatedRetryTheReadTheWriteWillNotBeRepeated"));
+      } else { setPhase("ready"); setError(() => message(failure)); }
     } finally { operation.current = false; }
   }
   actions.current.save = () => { void save(pendingRef.current); };
@@ -303,12 +309,12 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     if (operation.current) return;
     operation.current = true; setPhase("saving"); setError(null);
     try { await finishSavedRead(afterSavedRead.current); afterSavedRead.current = null; }
-    catch { setPhase("savedNeedsRead"); setError("Saved; preview is still unavailable. Retry the read."); }
+    catch { setPhase("savedNeedsRead"); setError(() => () => configT("savedPreviewIsStillUnavailableRetryTheRead")); }
     finally { operation.current = false; }
   }
   async function copy(text: string) {
-    try { await navigator.clipboard.writeText(text); setNotice("Copied."); }
-    catch { setError("Could not copy. Select the text and copy it manually."); }
+    try { await navigator.clipboard.writeText(text); setNotice(() => () => configT("copied")); }
+    catch { setError(() => () => configT("couldNotCopySelectTheTextAndCopyItManually")); }
   }
 
   function undoRename(key: string) {
@@ -317,7 +323,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       ...draft.providers, [key]: { ...change, value: { ...change.value, id: change.originalId } },
     } });
   }
-  function renderField(field: typeof fieldDefinitions[number]) {
+  function renderField(field: ReturnType<typeof getFieldDefinitions>[number]) {
     if (!snapshot) return null;
     const value = fieldDraftValue(snapshot, draft, field.key);
     const removing = Object.hasOwn(draft.fields, field.key) && value === null;
@@ -333,38 +339,38 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           disabled={scope === "thread" && field.key === "model_provider"} aria-invalid={Boolean(unsupported || reference)}
           aria-describedby={`${descriptionId}${reference ? ` ${reference.id}` : ""}`}
           onChange={(event) => changeField(field.key, event.target.value === "__inherit__" ? null : event.target.value)}>
-          <option value="__inherit__">Use inherited value</option>
-          {unsupported && <option value={string}>{string} (missing / unsupported)</option>}
+          <option value="__inherit__">{configT("useInheritedValue")}</option>
+          {unsupported && <option value={string}>{string} {configT("missingUnsupported")}</option>}
           {options.map((option) => <option key={option} value={option}>{field.key === "model_provider" ? `${choices.get(option)} · ${option}` : option}</option>)}
         </select> : <input id={`config-field-${field.key}`} value={typeof value === "string" ? value : ""}
-          aria-describedby={descriptionId} placeholder={`Inherited: ${String(snapshot.inheritedValues[field.key] ?? "default")}`}
+          aria-describedby={descriptionId} placeholder={configT("inheritedValue", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })}
           onChange={(event) => changeField(field.key, event.target.value)} />}
         {reference && <small id={reference.id} className="config-field-error">{reference.message}</small>}
       </div>
       <div id={descriptionId} className="config-field-source">
-        <small>{removing ? `Removal pending · Inherited: ${String(snapshot.inheritedValues[field.key] ?? "default")}`
-          : `Saved: ${String(snapshot.values[field.key] ?? "Inherited")} · ${sourceLabel(snapshot.origins[field.key])}`}</small>
+        <small>{removing ? configT("removalInherited", { value: String(snapshot.inheritedValues[field.key] ?? configT("default2")) })
+          : configT("savedValueSource", { value: String(snapshot.values[field.key] ?? configT("inherited")), source: sourceLabel(snapshot.origins[field.key]) })}</small>
         {removing ? <button type="button" className="config-link" onClick={() => {
           const fields = { ...draft.fields }; delete fields[field.key]; setDraft({ ...draft, fields });
-        }}>Undo removal</button> : snapshot.values[field.key] !== undefined && <button type="button" className="config-link"
-          disabled={scope === "thread" && field.key === "model_provider"} onClick={() => changeField(field.key, null)}>Remove override</button>}
+        }}>{configT("undoRemoval")}</button> : snapshot.values[field.key] !== undefined && <button type="button" className="config-link"
+          disabled={scope === "thread" && field.key === "model_provider"} onClick={() => changeField(field.key, null)}>{configT("removeOverride")}</button>}
       </div>
     </div>;
   }
 
-  return <section ref={root} className="config-workspace-shell" aria-label="Configuration workspace"><div className="config-workspace">
-    <div className="config-workspace-scopes" role="tablist" aria-label="Write layer" aria-orientation="horizontal" onKeyDown={(event) => {
+  return <section ref={root} className="config-workspace-shell" aria-label={configT("configurationWorkspace")}><div className="config-workspace">
+    <div className="config-workspace-scopes" role="tablist" aria-label={configT("writeLayer")} aria-orientation="horizontal" onKeyDown={(event) => {
       if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       event.preventDefault();
       const next = scope === "user" && props.selectedThreadId ? "thread" : "user";
       (event.currentTarget.querySelector(`[data-scope="${next}"]`) as HTMLButtonElement)?.focus();
       navigate({ kind: "context", scope: next });
     }}>
-      <button type="button" role="tab" data-scope="user" aria-controls="config-section-panel" aria-selected={scope === "user"} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "context", scope: "user" })}>User defaults</button>
-      <button type="button" role="tab" data-scope="thread" aria-controls="config-section-panel" aria-selected={scope === "thread"} disabled={busy || Boolean(pending) || conflict || !props.selectedThreadId} onClick={() => navigate({ kind: "context", scope: "thread" })}>Current thread context</button>
+      <button type="button" role="tab" data-scope="user" aria-controls="config-section-panel" aria-selected={scope === "user"} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "context", scope: "user" })}>{configT("userDefaults")}</button>
+      <button type="button" role="tab" data-scope="thread" aria-controls="config-section-panel" aria-selected={scope === "thread"} disabled={busy || Boolean(pending) || conflict || !props.selectedThreadId} onClick={() => navigate({ kind: "context", scope: "thread" })}>{configT("currentThreadContext")}</button>
     </div>
     <aside className="config-workspace-nav">
-      <div role="tablist" aria-label="Configuration sections" aria-orientation={narrow ? "horizontal" : "vertical"} onKeyDown={(event) => {
+      <div role="tablist" aria-label={configT("configurationSections")} aria-orientation={narrow ? "horizontal" : "vertical"} onKeyDown={(event) => {
         if (!(narrow ? ["ArrowLeft", "ArrowRight"] : ["ArrowDown", "ArrowUp"]).includes(event.key)) return;
         event.preventDefault();
         const direction = ["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : -1;
@@ -374,109 +380,109 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       }}>
         {sections.map((item) => <button key={item} id={`config-section-${item}`} aria-controls="config-section-panel" data-section={item} type="button" role="tab" aria-selected={section === item} tabIndex={section === item ? 0 : -1} disabled={busy || Boolean(pending) || conflict} onClick={() => navigate({ kind: "section", section: item })}>{sectionLabel[item]}</button>)}
       </div>
-      <button type="button" className="config-workspace-account" onClick={props.onOpenAccount}>Account & connections</button>
+      <button type="button" className="config-workspace-account" onClick={props.onOpenAccount}>{configT("accountConnections")}</button>
     </aside>
     <div className="config-workspace-body">
       {scope === "thread" && <header className="config-workspace-header">
-        <div className="config-context-thread"><span>Thread: {boundThread ?? "None selected"}</span> {boundThread && <button type="button" className="config-link" onClick={() => props.onShowThread(boundThread)}>Show thread</button>}</div>
-        <div className="config-workspace-path">Config cwd: {snapshot?.context.cwd ?? "Unavailable"}</div>
-        <small>Filesystem: {snapshot?.context.filesystem ?? "Unavailable"}</small>
+        <div className="config-context-thread"><span>{configT("thread")} {boundThread ?? configT("noneSelected")}</span> {boundThread && <button type="button" className="config-link" onClick={() => props.onShowThread(boundThread)}>{configT("showThread")}</button>}</div>
+        <div className="config-workspace-path">{configT("configCwd")} {snapshot?.context.cwd ?? configT("unavailable")}</div>
+        <small>{configT("filesystem")} {snapshot?.context.filesystem ?? configT("unavailable")}</small>
       </header>}
-      {detached && <div className="config-workspace-detached">Draft for {boundThread ?? "no thread"} · Current selection: {props.selectedThreadId ?? "none"} <button type="button" disabled={busy} onClick={() => navigate({ kind: "context", scope })}>Use current thread</button></div>}
+      {detached && <div className="config-workspace-detached">{configT("draftFor")} {boundThread ?? configT("noThread")} {configT("currentSelection")} {props.selectedThreadId ?? configT("none")} <button type="button" disabled={busy} onClick={() => navigate({ kind: "context", scope })}>{configT("useCurrentThread")}</button></div>}
       <div id="config-section-panel" className={`config-workspace-scroll${section === "instructions" || section === "skills" ? " config-workspace-resource-scroll" : ""}`} role="tabpanel" aria-labelledby={`config-section-${section}`}>
         {section === "config" && <>
-          <h2>{scope === "user" ? "User Config" : "Current thread configuration context"}</h2>
-          {snapshot?.target && <div className="config-workspace-target"><span>Target: {snapshot.target.path} · Shared file</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(snapshot.target!.path)}>Open source file</button>}</div>}
+          <h2>{scope === "user" ? configT("userConfig") : configT("currentThreadConfigurationContext")}</h2>
+          {snapshot?.target && <div className="config-workspace-target"><span>{configT("target")} {snapshot.target.path} {configT("sharedFile")}</span>{snapshot.target.exists && <button type="button" className="config-link" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(snapshot.target!.path)}>{configT("openSourceFile")}</button>}</div>}
         </>}
-        {busy && <p role="status">{phase === "saving" ? "Saving / reading back the original target…" : phase === "savedNeedsRead" ? "Saved; preview unavailable." : `Loading configuration for ${lastReadRef.current.threadId ?? "User defaults"}…`}</p>}
-        {notice && <p className="config-workspace-notice" role="status">{notice}</p>}
-        {error && <div className="config-workspace-error" role="alert" ref={errorSummary} tabIndex={-1}>{error}</div>}
-        {phase === "readError" && <button type="button" onClick={() => void load(lastReadRef.current)}>Retry read</button>}
-        {phase === "savedNeedsRead" && <button type="button" onClick={() => void retrySavedRead()}>Retry read only</button>}
+        {busy && <p role="status">{phase === "saving" ? configT("savingReadingBackTheOriginalTarget") : phase === "savedNeedsRead" ? configT("savedPreviewUnavailable") : configT("loadingConfiguration", { target: lastReadRef.current.threadId ?? configT("userDefaults") })}</p>}
+        {notice && <p className="config-workspace-notice" role="status">{notice()}</p>}
+        {error && <div className="config-workspace-error" role="alert" ref={errorSummary} tabIndex={-1}>{typeof error === "function" ? error() : error}</div>}
+        {phase === "readError" && <button type="button" onClick={() => void load(lastReadRef.current)}>{configT("retryRead")}</button>}
+        {phase === "savedNeedsRead" && <button type="button" onClick={() => void retrySavedRead()}>{configT("retryReadOnly")}</button>}
         {conflict && <div className="config-workspace-conflict" role="alert">
-          <strong>The configuration changed. Your draft and original version are kept.</strong>
-          <p>Save is blocked. Reload and discard the draft to use the new baseline.</p>
-          <button type="button" onClick={() => setError(null)}>Keep draft</button>
-          <button type="button" disabled={busy} onClick={() => void reloadDiscard()}>Reload and discard draft</button>
-          <button type="button" onClick={() => void copy(JSON.stringify({ fields: write?.fields ?? {}, providers: write?.providers ?? [], models: write?.models ?? [] }, null, 2))}>Copy draft</button>
+          <strong>{configT("theConfigurationChangedYourDraftAndOriginalVersionAreKept")}</strong>
+          <p>{configT("saveIsBlockedReloadAndDiscardTheDraftToUseTheNewBaseline")}</p>
+          <button type="button" onClick={() => setError(null)}>{configT("keepDraft")}</button>
+          <button type="button" disabled={busy} onClick={() => void reloadDiscard()}>{configT("reloadAndDiscardDraft")}</button>
+          <button type="button" onClick={() => void copy(JSON.stringify({ fields: write?.fields ?? {}, providers: write?.providers ?? [], models: write?.models ?? [] }, null, 2))}>{configT("copyDraft")}</button>
         </div>}
-        {pending && <div className="config-workspace-decision" role="alertdialog" aria-label="Unsaved configuration changes" onKeyDown={(event) => {
+        {pending && <div className="config-workspace-decision" role="alertdialog" aria-label={configT("unsavedConfigurationChanges")} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); cancelNavigation(); }
         }}>
-          <strong>Unsaved changes for {boundThread ?? "User defaults"}</strong>
-          <p>Save the original target or discard these changes before continuing.</p>
-          <button type="button" ref={cancelButton} disabled={busy} onClick={cancelNavigation}>Cancel</button>
-          <button type="button" disabled={busy} onClick={() => { const nav = pendingRef.current; setDraft(emptyConfigDraft()); setConflict(false); conflictRef.current = false; continueNavigation(nav); }}>Discard and continue</button>
-          <button type="button" disabled={!canSubmit} onClick={() => void save(pendingRef.current)}>Save and continue</button>
+          <strong>{configT("unsavedChangesFor")} {boundThread ?? configT("userDefaults")}</strong>
+          <p>{configT("saveTheOriginalTargetOrDiscardTheseChangesBeforeContinuing")}</p>
+          <button type="button" ref={cancelButton} disabled={busy} onClick={cancelNavigation}>{configT("cancel")}</button>
+          <button type="button" disabled={busy} onClick={() => { const nav = pendingRef.current; setDraft(emptyConfigDraft()); setConflict(false); conflictRef.current = false; continueNavigation(nav); }}>{configT("discardAndContinue")}</button>
+          <button type="button" disabled={!canSubmit} onClick={() => void save(pendingRef.current)}>{configT("saveAndContinue")}</button>
         </div>}
-        {showValidation && errors.length > 0 && <div id="config-validation-errors" ref={errorSummary} tabIndex={-1} className="config-workspace-error" role="alert"><strong>Fix these values before saving:</strong><ul>{errors.map((item) => <li key={item}>{item}</li>)}</ul></div>}
+        {showValidation && errors.length > 0 && <div id="config-validation-errors" ref={errorSummary} tabIndex={-1} className="config-workspace-error" role="alert"><strong>{configT("fixTheseValuesBeforeSaving")}</strong><ul>{errors.map((item) => <li key={item}>{item}</li>)}</ul></div>}
         {section === "config" && snapshot && <>
-          {!snapshot.target && <p role="status">{snapshot.context.unavailableReason ?? "No eligible writable layer was resolved."}</p>}
+          {!snapshot.target && <p role="status">{snapshot.context.unavailableReason ?? configT("noEligibleWritableLayerWasResolved")}</p>}
           {snapshot.target?.readonlyReason && <p role="status">{snapshot.target.readonlyReason}</p>}
           {references.length > 0 && <div className="config-workspace-error" role="alert">
-            <strong>Provider references must be updated before saving.</strong>
+            <strong>{configT("providerReferencesMustBeUpdatedBeforeSaving")}</strong>
             <ul>{references.map((item) => <li key={item.id}><button type="button" className="config-link" onClick={() => document.getElementById(item.target)?.focus()}>{item.message}</button></li>)}</ul>
           </div>}
-          {editor && editorValue && <fieldset disabled={!editable} className="config-workspace-provider-editor"><legend>Edit user provider</legend>
-            <button type="button" className="config-link" onClick={() => navigate({ kind: "provider", key: null })}>Back to provider list</button>
-            {(["id", "name", "baseUrl"] as const).map((key) => <div className="config-workspace-field" key={key}><label htmlFor={`provider-${key}`}>{({ id: "Provider ID / reference key", name: "Display name", baseUrl: "Base URL" })[key]}</label><input id={`provider-${key}`} aria-describedby={errors.length ? "config-draft-validation" : undefined} value={editorValue[key]} onChange={(event) => updateProvider({ [key]: event.target.value })} /></div>)}
-            <div className="config-workspace-field"><label htmlFor="provider-wire">Wire API</label><select id="provider-wire" value={editorValue.wireApi} onChange={(event) => updateProvider({ wireApi: event.target.value })}>{["responses", "chat_completions", "azure_chat_completions"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
-            <div className="config-workspace-field"><label htmlFor="provider-envKey">Environment variable name</label><input id="provider-envKey" aria-describedby={errors.length ? "config-draft-validation" : undefined} value={editorValue.envKey ?? ""} onChange={(event) => updateProvider({ envKey: event.target.value || null })} /></div>
-            <small>Secrets hidden</small>
-            {editorChange?.originalId && editorValue.id !== editorChange.originalId && <button type="button" className="config-link" onClick={() => undoRename(editor)}>Undo rename</button>}
+          {editor && editorValue && <fieldset disabled={!editable} className="config-workspace-provider-editor"><legend>{configT("editUserProvider")}</legend>
+            <button type="button" className="config-link" onClick={() => navigate({ kind: "provider", key: null })}>{configT("backToProviderList")}</button>
+            {(["id", "name", "baseUrl"] as const).map((key) => <div className="config-workspace-field" key={key}><label htmlFor={`provider-${key}`}>{({ id: configT("providerIdReferenceKey"), name: configT("displayName"), baseUrl: configT("baseUrl") })[key]}</label><input id={`provider-${key}`} aria-describedby={errors.length ? "config-draft-validation" : undefined} value={editorValue[key]} onChange={(event) => updateProvider({ [key]: event.target.value })} /></div>)}
+            <div className="config-workspace-field"><label htmlFor="provider-wire">{configT("wireApi")}</label><select id="provider-wire" value={editorValue.wireApi} onChange={(event) => updateProvider({ wireApi: event.target.value })}>{["responses", "chat_completions", "azure_chat_completions"].map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
+            <div className="config-workspace-field"><label htmlFor="provider-envKey">{configT("environmentVariableName")}</label><input id="provider-envKey" aria-describedby={errors.length ? "config-draft-validation" : undefined} value={editorValue.envKey ?? ""} onChange={(event) => updateProvider({ envKey: event.target.value || null })} /></div>
+            <small>{configT("secretsHidden")}</small>
+            {editorChange?.originalId && editorValue.id !== editorChange.originalId && <button type="button" className="config-link" onClick={() => undoRename(editor)}>{configT("undoRename")}</button>}
           </fieldset>}
-          <fieldset disabled={!editable} className="config-workspace-fields"><legend>Defaults</legend>
+          <fieldset disabled={!editable} className="config-workspace-fields"><legend>{configT("defaults")}</legend>
             {fieldDefinitions.slice(0, 3).map(renderField)}
           </fieldset>
           {!editor && <>
-          <div className="config-workspace-heading"><h3>Providers</h3><button type="button" disabled={!editable || scope !== "user"} onClick={() => navigate({ kind: "addProvider" })}>Add provider</button></div>
+          <div className="config-workspace-heading"><h3>{configT("providers")}</h3><button type="button" disabled={!editable || scope !== "user"} onClick={() => navigate({ kind: "addProvider" })}>{configT("addProvider")}</button></div>
           {snapshot.providers.map((row, index) => {
             const owned = isOwnedProvider(snapshot, row);
             const key = `provider:${row.id}`;
             const staged = owned ? draft.providers[key] : undefined;
             const deleted = Boolean(staged && !staged.value);
             return <div className="config-workspace-provider" key={`${sourceFile(row.origin)}:${row.id}:${index}`}>
-              <div className="config-provider-identity"><strong>{staged?.value?.id ?? row.id}</strong><small>{sourceLabel(row.origin)}{row.readonlyReason && " · Read-only"}{deleted && " · Removal pending"}{staged?.value && staged.value.id !== row.id && " · Unsaved rename"}</small>
+              <div className="config-provider-identity"><strong>{staged?.value?.id ?? row.id}</strong><small>{sourceLabel(row.origin)}{row.readonlyReason && configT("readonly")}{deleted && configT("removalPending")}{staged?.value && staged.value.id !== row.id && configT("unsavedRename")}</small>
                 {sourceFile(row.origin) && <small className="config-workspace-path">{sourceFile(row.origin)}</small>}
               </div>
               {owned && !row.readonlyReason && scope === "user" ? <div>
-                <button type="button" disabled={!editable || deleted} onClick={() => navigate({ kind: "provider", key })}>Edit</button>
+                <button type="button" disabled={!editable || deleted} onClick={() => navigate({ kind: "provider", key })}>{configT("edit")}</button>
                 <button type="button" disabled={!editable} onClick={() => {
                   const providers = { ...draft.providers };
                   if (deleted) delete providers[key]; else providers[key] = { originalId: row.id, value: null };
                   setDraft({ ...draft, providers });
-                }}>{deleted ? "Undo removal" : "Remove"}</button>
-                {staged?.value && staged.value.id !== row.id && <button type="button" disabled={!editable} onClick={() => undoRename(key)}>Undo rename</button>}
-              </div> : <div>{row.origin && row.readonlyReason && <small>Advanced · Secrets hidden</small>}{sourceFile(row.origin) && <button type="button" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(sourceFile(row.origin)!)}>Open source file</button>}</div>}
+                }}>{deleted ? configT("undoRemoval") : configT("remove")}</button>
+                {staged?.value && staged.value.id !== row.id && <button type="button" disabled={!editable} onClick={() => undoRename(key)}>{configT("undoRename")}</button>}
+              </div> : <div>{row.origin && row.readonlyReason && <small>{configT("advancedSecretsHidden")}</small>}{sourceFile(row.origin) && <button type="button" disabled={conflict || Boolean(pending)} onClick={() => props.onOpenFile(sourceFile(row.origin)!)}>{configT("openSourceFile")}</button>}</div>}
             </div>;
           })}
-          {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) => <div className="config-workspace-provider" key={key}><strong>{change.value!.id}</strong> · New provider <button type="button" disabled={!editable} onClick={() => navigate({ kind: "provider", key })}>Edit</button><button type="button" disabled={!editable} onClick={() => { const providers = { ...draft.providers }; delete providers[key]; setDraft({ ...draft, providers }); if (editor === key) setEditor(null); }}>Discard new provider</button></div>)}
+          {Object.entries(draft.providers).filter(([, change]) => !change.originalId && change.value).map(([key, change]) => <div className="config-workspace-provider" key={key}><strong>{change.value!.id}</strong> {configT("newProvider")}<button type="button" disabled={!editable} onClick={() => navigate({ kind: "provider", key })}>{configT("edit")}</button><button type="button" disabled={!editable} onClick={() => { const providers = { ...draft.providers }; delete providers[key]; setDraft({ ...draft, providers }); if (editor === key) setEditor(null); }}>{configT("discardNewProvider")}</button></div>)}
           </>}
-          <div className="config-workspace-heading"><h3>Configured model entries</h3><button type="button" disabled={!editable || scope !== "user"} onClick={() => { const key = `new-model:${++nextRow.current}`; setDraft({ ...draft, models: { ...draft.models, [key]: { index: null, model: "", provider: "", remove: false } } }); }}>Add model entry</button></div>
+          <div className="config-workspace-heading"><h3>{configT("configuredModelEntries")}</h3><button type="button" disabled={!editable || scope !== "user"} onClick={() => { const key = `new-model:${++nextRow.current}`; setDraft({ ...draft, models: { ...draft.models, [key]: { index: null, model: "", provider: "", remove: false } } }); }}>{configT("addModelEntry")}</button></div>
           {[...snapshot.modelOptions.map((row) => ({ key: `model:${row.index}`, original: row, value: draft.models[`model:${row.index}`] ?? { index: row.index, model: row.model, provider: row.provider, remove: false } })),
             ...Object.entries(draft.models).filter(([, row]) => row.index === null).map(([key, value]) => ({ key, original: null, value })),
           ].map(({ key, original, value }) => <fieldset className="config-workspace-model" key={key} disabled={!editable || scope !== "user" || Boolean(original?.readonlyReason)}>
-            <input aria-label="Model entry name" value={value.model} onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />
-            <select id={`config-model-provider-${key}`} aria-label={`Provider for ${value.model || "new model"}`} value={value.provider} aria-invalid={!choices.has(value.provider)} aria-describedby={references.find((item) => item.target === `config-model-provider-${key}`)?.id} onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, provider: event.target.value } } })}>
-              {!choices.has(value.provider) && <option value={value.provider}>{value.provider || "Choose provider"} (missing)</option>}
+            <input aria-label={configT("modelEntryName")} value={value.model} onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, model: event.target.value } } })} />
+            <select id={`config-model-provider-${key}`} aria-label={configT("providerForModel", { model: value.model || configT("newModel") })} value={value.provider} aria-invalid={!choices.has(value.provider)} aria-describedby={references.find((item) => item.target === `config-model-provider-${key}`)?.id} onChange={(event) => setDraft({ ...draft, models: { ...draft.models, [key]: { ...value, provider: event.target.value } } })}>
+              {!choices.has(value.provider) && <option value={value.provider}>{value.provider || configT("chooseProvider")} {configT("missing")}</option>}
               {[...choices].map(([id, name]) => <option key={id} value={id}>{name} · {id}</option>)}
             </select>
-            <button type="button" onClick={() => { const models = { ...draft.models }; if (value.index === null) delete models[key]; else models[key] = { ...value, remove: !value.remove }; setDraft({ ...draft, models }); }}>{value.remove ? "Undo removal" : "Remove"}</button>
+            <button type="button" onClick={() => { const models = { ...draft.models }; if (value.index === null) delete models[key]; else models[key] = { ...value, remove: !value.remove }; setDraft({ ...draft, models }); }}>{value.remove ? configT("undoRemoval") : configT("remove")}</button>
             {original?.readonlyReason && <small>{original.readonlyReason}</small>}
             {references.filter((item) => item.target === `config-model-provider-${key}`).map((item) => <small className="config-field-error" id={item.id} key={item.id}>{item.message}</small>)}
           </fieldset>)}
           {errors.length > 0 && write && <p id="config-draft-validation" className="config-workspace-error">{errors.join(" ")}</p>}
-          <details className="config-execution"><summary>Execution & other defaults</summary>
+          <details className="config-execution"><summary>{configT("executionOtherDefaults")}</summary>
             <fieldset disabled={!editable} className="config-workspace-fields">{fieldDefinitions.slice(3).map(renderField)}</fieldset>
           </details>
         </>}
         {section === "compact" && <div className="config-workspace-resource">
           <h3>Compact</h3>
           {snapshot?.compactPreview ? <>
-            <div className="config-workspace-path">{snapshot.compactPreview.source} · {snapshot.compactPreview.path ?? "No source file"}</div>
-            {snapshot.compactPreview.path && <><button type="button" onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}>Open source in editor</button><button type="button" onClick={() => void copy(snapshot.compactPreview!.path!)}>Copy source path</button></>}
+            <div className="config-workspace-path">{snapshot.compactPreview.source} · {snapshot.compactPreview.path ?? configT("noSourceFile")}</div>
+            {snapshot.compactPreview.path && <><button type="button" onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}>{configT("openSourceInEditor")}</button><button type="button" onClick={() => void copy(snapshot.compactPreview!.path!)}>{configT("copySourcePath")}</button></>}
             <pre>{snapshot.compactPreview.text ?? ""}</pre>
-          </> : <p>{snapshot?.compactError ?? snapshot?.context.unavailableReason ?? "Preview unavailable."}</p>}
+          </> : <p>{snapshot?.compactError ?? snapshot?.context.unavailableReason ?? configT("previewUnavailable")}</p>}
         </div>}
         {(section === "instructions" || section === "skills") && snapshot && <ConfigResources
           key={`${section}:${scope}:${snapshot.context.threadId}:${snapshot.context.cwdIdentity}`}
@@ -484,9 +490,9 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           onOpenFile={props.onOpenFile} onCopy={(path) => void copy(path)} />}
       </div>
       {section === "config" && <footer className="config-workspace-footer">
-        <span role="status">{phase === "saving" ? "Saving…" : phase === "savedNeedsRead" ? "Saved; preview not updated" : write ? "Unsaved changes" : "No unsaved changes"}</span>
-        <div><button type="button" disabled={!write || busy || conflict || Boolean(pending)} onClick={() => { setDraft(emptyConfigDraft()); setNotice(null); }}>Discard changes</button>
-          <button type="button" className="primary" disabled={!canSave} onClick={() => void save()}>Save</button></div>
+        <span role="status">{phase === "saving" ? configT("saving") : phase === "savedNeedsRead" ? configT("savedPreviewNotUpdated") : write ? configT("unsavedChanges") : configT("noUnsavedChanges")}</span>
+        <div><button type="button" disabled={!write || busy || conflict || Boolean(pending)} onClick={() => { setDraft(emptyConfigDraft()); setNotice(null); }}>{configT("discardChanges")}</button>
+          <button type="button" className="primary" disabled={!canSave} onClick={() => void save()}>{configT("save")}</button></div>
       </footer>}
     </div></div>
   </section>;

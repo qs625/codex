@@ -1,3 +1,4 @@
+import { configT } from "../i18n/catalogs/config";
 import type { RunModel, RunModelListResponse, Thread } from "../types";
 
 export function groupRunModelsByProvider(models: RunModel[]) {
@@ -88,7 +89,7 @@ function makeCurrentModel(
     model,
     modelProvider: currentModelProvider,
     displayName: model,
-    description: "当前 thread 的模型，未出现在 model/list",
+    description: configT("currentModelNotListed"),
     hidden: false,
     supportedReasoningEfforts: currentReasoningEffort
       ? [{ reasoningEffort: currentReasoningEffort, description: "" }]
@@ -150,8 +151,8 @@ export function resolveRunConfigDisplaySummary(
 ): RunConfigDisplaySummary {
   if (!thread) {
     return {
-      modelLabel: "unresolved model",
-      reasoningLabel: "unresolved reasoning",
+      modelLabel: configT("unresolvedModel"),
+      reasoningLabel: configT("unresolvedReasoning"),
       speedLabel: null,
       selection: null,
     };
@@ -179,8 +180,8 @@ export function resolveRunConfigDisplaySummary(
 
   if (!thread.model) {
     return {
-      modelLabel: thread.modelProvider ?? "provider default",
-      reasoningLabel: thread.reasoningEffort ?? "default",
+      modelLabel: thread.modelProvider ?? configT("providerDefault"),
+      reasoningLabel: thread.reasoningEffort ?? configT("default"),
       speedLabel: thread.serviceTier ?? null,
       selection: null,
     };
@@ -191,15 +192,15 @@ export function resolveRunConfigDisplaySummary(
       modelLabel: thread.modelProvider
         ? `${thread.model} · ${thread.modelProvider}`
         : thread.model,
-      reasoningLabel: thread.reasoningEffort ?? "unresolved reasoning",
+      reasoningLabel: thread.reasoningEffort ?? configT("unresolvedReasoning"),
       speedLabel: thread.serviceTier ?? null,
       selection: null,
     };
   }
 
   return {
-    modelLabel: "provider default",
-    reasoningLabel: "default",
+    modelLabel: configT("providerDefault"),
+    reasoningLabel: configT("default"),
     speedLabel: thread.serviceTier ?? null,
     selection: null,
   };

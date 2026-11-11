@@ -1,3 +1,4 @@
+import { configT } from "../i18n/catalogs/config";
 import type {
   ConfigLayerMetadata,
   ConfigWorkspaceProvider,
@@ -33,12 +34,12 @@ export function sourceFile(origin: ConfigLayerMetadata | null | undefined): stri
 }
 
 export function sourceLabel(origin: ConfigLayerMetadata | null | undefined): string {
-  if (!origin) return "Built-in";
+  if (!origin) return configT("builtin");
   const source = origin.name;
-  if (source.type === "user") return source.profile ? `User profile · ${source.profile}` : "User";
-  if (source.type === "project") return "Thread configuration source";
-  if (source.type === "sessionFlags") return "Session override";
-  return "Managed configuration";
+  if (source.type === "user") return source.profile ? configT("userProfile", { profile: source.profile }) : configT("user");
+  if (source.type === "project") return configT("threadConfigurationSource");
+  if (source.type === "sessionFlags") return configT("sessionOverride");
+  return configT("managedConfiguration");
 }
 
 export function isOwnedProvider(snapshot: ConfigWorkspaceReadResponse, row: ConfigWorkspaceProvider): boolean {
@@ -105,31 +106,31 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
   for (const change of Object.values(draft.providers)) {
     const value = change.value;
     if (!value) continue;
-    if (!/^[a-z0-9][a-z0-9._-]*$/.test(value.id)) errors.push("Provider ID must be a lowercase registry key.");
-    if (editedIds.has(value.id) || (ownIds.get(value.id) ?? 0) > (change.originalId ? 1 : 0)) errors.push("Provider ID must be unique.");
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(value.id)) errors.push(configT("providerIdMustBeALowercaseRegistryKey"));
+    if (editedIds.has(value.id) || (ownIds.get(value.id) ?? 0) > (change.originalId ? 1 : 0)) errors.push(configT("providerIdMustBeUnique"));
     editedIds.add(value.id);
-    if (!value.name.trim()) errors.push("Provider display name is required.");
+    if (!value.name.trim()) errors.push(configT("providerDisplayNameIsRequired"));
     try {
       const url = new URL(value.baseUrl);
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
-    } catch { errors.push("Provider base URL must be HTTP(S), without credentials or query parameters."); }
-    if (value.envKey && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.envKey)) errors.push("Environment key must be a variable name.");
+    } catch { errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters")); }
+    if (value.envKey && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.envKey)) errors.push(configT("environmentKeyMustBeAVariableName"));
   }
   const selectedProvider = Object.hasOwn(draft.fields, "model_provider")
     ? draft.fields.model_provider : snapshot.values.model_provider;
-  if (typeof selectedProvider === "string" && !choices.has(selectedProvider)) errors.push("Choose a remaining default provider before saving.");
+  if (typeof selectedProvider === "string" && !choices.has(selectedProvider)) errors.push(configT("chooseARemainingDefaultProviderBeforeSaving"));
   const rows = snapshot.modelOptions.map((row) => draft.models[`model:${row.index}`] ?? { ...row, remove: false });
   rows.push(...Object.values(draft.models).filter((row) => row.index === null).map((row) => ({ ...row, readonlyReason: null })));
   const pairs = new Set<string>();
   for (const row of rows) {
     if (row.remove) continue;
-    if (!row.model.trim() || !choices.has(row.provider)) errors.push("Each model entry needs a model and a remaining provider.");
+    if (!row.model.trim() || !choices.has(row.provider)) errors.push(configT("eachModelEntryNeedsAModelAndARemainingProvider"));
     const pair = JSON.stringify([row.model, row.provider]);
-    if (pairs.has(pair)) errors.push("Model entries must have unique provider/model pairs.");
+    if (pairs.has(pair)) errors.push(configT("modelEntriesMustHaveUniqueProvidermodelPairs"));
     pairs.add(pair);
   }
   for (const key of ["model", "model_provider"]) {
-    if (typeof draft.fields[key] === "string" && !(draft.fields[key] as string).trim()) errors.push(`${key === "model" ? "Model" : "Provider"} cannot be empty; use Remove override.`);
+    if (typeof draft.fields[key] === "string" && !(draft.fields[key] as string).trim()) errors.push(configT("fieldCannotBeEmpty", { field: key === "model" ? configT("model") : configT("provider") }));
   }
   return [...new Set(errors)];
 }
@@ -144,7 +145,7 @@ export function workspaceReferenceErrors(snapshot: ConfigWorkspaceReadResponse, 
   const selected = fieldDraftValue(snapshot, draft, "model_provider");
   if (typeof selected === "string" && !choices.has(selected)) result.push({
     id: "config-provider-reference-error", target: "config-field-model_provider",
-    message: `Default provider “${selected}” is missing. Choose an existing provider or undo the rename/removal.`,
+    message: configT("missingDefaultProvider", { provider: selected }),
   });
   const rows = [
     ...snapshot.modelOptions.map((row) => ({ key: `model:${row.index}`, value: draft.models[`model:${row.index}`] ?? { ...row, remove: false } })),
@@ -153,7 +154,7 @@ export function workspaceReferenceErrors(snapshot: ConfigWorkspaceReadResponse, 
   for (const { key, value } of rows) {
     if (!value.remove && !choices.has(value.provider)) result.push({
       id: `config-model-reference-error-${key}`, target: `config-model-provider-${key}`,
-      message: `Model “${value.model || "(empty)"}” references missing provider “${value.provider || "(empty)"}”. Choose an existing provider or undo the rename/removal.`,
+      message: configT("missingModelProvider", { model: value.model || configT("empty"), provider: value.provider || configT("empty") }),
     });
   }
   return result;
