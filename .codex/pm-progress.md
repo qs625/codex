@@ -2,6 +2,19 @@
 
 ## Active
 
+- id: R284-app-annotate-freeze
+  owner: /self/owner_dev
+  checkout: ~/.morpheus/source_workspace-dev
+  branch: owner confirming after clean FF to c6094a00f
+  task_type: intermittent renderer hang bugfix
+  depends_on: installed9b1ee169; R283 implementation remains unapproved
+  files: AppAnnotation.tsx/DOM resolution and focused harness (scope pending root cause)
+  base_commit: c6094a00f
+  status: investigating
+  next_action: bounded isolated reproduction of observer/render loop versus expensive DOM scan or overlay interception; original owner fix and fixed review
+  validation: pending; no repeated annotate clicks in user client, preserve drafts/thread/tabs
+  commit: none
+
 - id: R283-bilingual-i18n
   owner: /self/owner_dev (read-only audit); /self/ui_design (unique design owner)
   checkout: ~/.morpheus/source_workspace-dev (audit only)
