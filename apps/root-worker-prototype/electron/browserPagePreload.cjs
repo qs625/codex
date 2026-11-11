@@ -4,6 +4,7 @@ const { ipcRenderer } = require("electron");
 const {
   browserAnnotationSelectorHint,
 } = require("./browserAnnotationLocator.cjs");
+const NATIVE_UI_CATALOG = require("../shared/nativeUiCatalog.json");
 
 const VERSION = 1;
 const COMMAND_CHANNEL = "codex:browser-page:annotation-command";
@@ -34,6 +35,7 @@ if (window.top === window) {
   let reviewImageRequestCounter = 0;
   const reviewImageTriggers = new Map();
   let enabled = false;
+  let uiLocale = "en";
   let generation = 0;
   let overlayHost = null;
   let overlayShadow = null;
@@ -113,6 +115,10 @@ if (window.top === window) {
     ) {
       return;
     }
+    if (command.type === "set-locale") {
+      if (command.generation === generation) applyUiLocale(command.locale);
+      return;
+    }
     if (command.type === "selection-state") {
       if (command.generation !== generation || !enabled) {
         return;
@@ -176,6 +182,7 @@ if (window.top === window) {
     if (command.type !== "set-mode" || typeof command.enabled !== "boolean") {
       return;
     }
+    applyUiLocale(command.locale);
     disableAnnotation();
     generation = command.generation;
     enabled = command.enabled;
@@ -438,7 +445,8 @@ if (window.top === window) {
     editor?.remove();
     editorSelectionId = selectionId;
     editor = document.createElement("form");
-    editor.setAttribute("aria-label", "Browser annotation comment");
+    editor.setAttribute("aria-label", NATIVE_UI_CATALOG[uiLocale].browserComment);
+    editor.setAttribute("lang", uiLocale);
     Object.assign(editor.style, {
       boxSizing: "border-box",
       display: "flex",
@@ -478,9 +486,9 @@ if (window.top === window) {
     });
 
     editorInput = document.createElement("textarea");
-    editorInput.setAttribute("aria-label", "Annotation comment");
+    editorInput.setAttribute("aria-label", NATIVE_UI_CATALOG[uiLocale].annotationComment);
     editorInput.setAttribute("maxlength", String(MAX_COMMENT_LENGTH));
-    editorInput.setAttribute("placeholder", "Describe what should change…");
+    editorInput.setAttribute("placeholder", NATIVE_UI_CATALOG[uiLocale].placeholder);
     Object.assign(editorInput.style, {
       boxSizing: "border-box",
       width: "100%",
@@ -508,13 +516,13 @@ if (window.top === window) {
       justifyContent: "flex-end",
       gap: "6px",
     });
-    const cancelButton = editorButton("Cancel", false);
+    const cancelButton = editorButton("cancel", false);
     cancelButton.setAttribute("type", "button");
     cancelButton.addEventListener("click", cancelAnnotation);
-    const promptButton = editorButton("Add to prompt", false);
+    const promptButton = editorButton("addPrompt", false);
     promptButton.setAttribute("type", "button");
     promptButton.addEventListener("click", () => submitEditor("prompt"));
-    const sendButton = editorButton("Send now", true);
+    const sendButton = editorButton("sendNow", true);
     sendButton.setAttribute("type", "submit");
     editor.appendChild(arrow);
     editor.appendChild(summary);
@@ -530,9 +538,10 @@ if (window.top === window) {
     editorInput.focus();
   }
 
-  function editorButton(label, primary) {
+  function editorButton(key, primary) {
     const button = document.createElement("button");
-    button.textContent = label;
+    button.textContent = NATIVE_UI_CATALOG[uiLocale][key];
+    button.setAttribute("data-annotation-label", key);
     Object.assign(button.style, {
       padding: "5px 8px",
       border: primary
@@ -545,6 +554,20 @@ if (window.top === window) {
       cursor: "pointer",
     });
     return button;
+  }
+
+  function applyUiLocale(locale) {
+    if (locale !== "en" && locale !== "zh-CN") return;
+    uiLocale = locale;
+    if (!editor) return;
+    const labels = NATIVE_UI_CATALOG[uiLocale];
+    editor.setAttribute("aria-label", labels.browserComment);
+    editor.setAttribute("lang", uiLocale);
+    editorInput?.setAttribute("aria-label", labels.annotationComment);
+    editorInput?.setAttribute("placeholder", labels.placeholder);
+    for (const button of editor.querySelectorAll("[data-annotation-label]")) {
+      button.textContent = labels[button.getAttribute("data-annotation-label")];
+    }
   }
 
   function handleEditorSubmit(event) {

@@ -10,6 +10,7 @@ const {
   buildBrowserPagePreloadSource,
   entryPath,
   locatorPath,
+  nativeCatalogPath,
   outputPath,
 } = require("./build-browser-page-preload.cjs");
 
@@ -17,6 +18,7 @@ test("browser guest preload bundle is self-contained for Electron sandbox", () =
   const source = buildBrowserPagePreloadSource({
     entrySource: readFileSync(entryPath, "utf8"),
     locatorSource: readFileSync(locatorPath, "utf8"),
+    nativeCatalogSource: readFileSync(nativeCatalogPath, "utf8"),
   });
   const required = [];
   const ipcRenderer = {
@@ -49,6 +51,7 @@ test("generated preload artifact matches the source authorities and main path", 
   const generated = buildBrowserPagePreloadSource({
     entrySource: readFileSync(entryPath, "utf8"),
     locatorSource: readFileSync(locatorPath, "utf8"),
+    nativeCatalogSource: readFileSync(nativeCatalogPath, "utf8"),
   });
   assert.equal(readFileSync(outputPath, "utf8"), generated);
 

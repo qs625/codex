@@ -53,6 +53,7 @@ const {
   createBrowserPageAnnotationSelectionCommand,
   resolveBrowserPageAnnotationEvent,
 } = require("./browserPageAnnotation.cjs");
+const { normalizeUiLocale, updateBrowserUiLocale } = require("./browserUiLocale.cjs");
 const {
   createBrowserPanelDevToolsController,
 } = require("./browserPanelDevTools.cjs");
@@ -1368,6 +1369,15 @@ ipcMain.handle("codex:browser:stop", async (event, options) => {
   return browserPanelState(panel);
 });
 
+ipcMain.handle("codex:setUiLocale", (event, locale) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  if (!window || window.webContents !== event.sender ||
+      event.senderFrame !== event.sender.mainFrame) {
+    throw new Error("UI locale requires the application main frame");
+  }
+  return { locale: updateBrowserUiLocale(browserPanelForWindow(window), locale) };
+});
+
 ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
   const panel = browserPanelForEvent(event);
   const surfaceId = browserSurfaceIdFromPayload(options);
@@ -1384,7 +1394,7 @@ ipcMain.handle("codex:browser:annotation:set", async (event, options) => {
   }
   tab.annotationEnabled = options.enabled;
   advanceBrowserPageAnnotationGeneration(tab);
-  sendBrowserPageAnnotationCommand(tab);
+  sendBrowserPageAnnotationCommand(tab, panel.uiLocale);
   return {
     enabled: tab.annotationEnabled,
     generation: tab.annotationGeneration,
@@ -2401,6 +2411,7 @@ function browserPanelForWindow(window) {
     tabs: [],
     activeTabId: null,
     stateRevision: 0,
+    uiLocale: "en",
     destroying: false,
   };
   panel.devToolsController = createBrowserPanelDevToolsController();
@@ -3041,7 +3052,7 @@ function bindBrowserPanelTab(panel, tab) {
   );
   tab.view.webContents.on("dom-ready", () => {
     browserPanelEventTrace("dom-ready", tab);
-    sendBrowserPageAnnotationCommand(tab);
+    sendBrowserPageAnnotationCommand(tab, panel.uiLocale);
     sendReviewImageCapability(tab);
   });
   tab.view.webContents.on("did-start-loading", () => {
@@ -4064,16 +4075,19 @@ function invalidateReviewImageDocument(tab) {
   }
 }
 
-function sendBrowserPageAnnotationCommand(tab) {
+function sendBrowserPageAnnotationCommand(tab, locale) {
   if (tab.view.webContents.isDestroyed()) {
     return false;
   }
   tab.view.webContents.send(
     BROWSER_PAGE_ANNOTATION_COMMAND_CHANNEL,
-    createBrowserPageAnnotationCommand({
-      enabled: tab.annotationEnabled,
-      generation: tab.annotationGeneration,
-    }),
+    {
+      ...createBrowserPageAnnotationCommand({
+        enabled: tab.annotationEnabled,
+        generation: tab.annotationGeneration,
+      }),
+      locale: normalizeUiLocale(locale),
+    },
   );
   return true;
 }
@@ -4088,7 +4102,7 @@ function disableBrowserPageAnnotation(
   }
   tab.annotationEnabled = false;
   advanceBrowserPageAnnotationGeneration(tab);
-  sendBrowserPageAnnotationCommand(tab);
+  sendBrowserPageAnnotationCommand(tab, panel?.uiLocale ?? "en");
   if (notifyRenderer && panel && !panel.window.isDestroyed()) {
     panel.window.webContents.send(BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL, {
       tabId: tab.id,
