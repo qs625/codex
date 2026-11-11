@@ -235,7 +235,7 @@ Drop/OOM retirement accepted, no quantified performance or safety/recovery E2E.
 - 不要把 `dev` checkout 的改动文件手工复制、覆盖或 apply 回主仓库代替 merge。
 - 后续 follow-up 任务如果明显延续同一文件区域、同一 UI/Runtime 语义链路或同一 owner 刚完成的修复，应优先续派给刚处理过该区域的 owner/checkout，以保留局部上下文；只有该 checkout 忙、依赖不满足、存在冲突或任务需要隔离并行时，才改派其他 owner，并在派发时说明理由。
 - 当前项目的 PM / owner / reviewer 协作规则以 `.morpheus/agents/project-pm.agent.md` 及对应 owner agent 定义为准。
-- `.codex/pm-progress.md` 是当前调度状态文件，只保留最近半个月左右的活跃/近期进度和当前约束；更早历史归档到 `.codex/pm-progress-archive/` 并通过 `index.md` 查找。
+- `.morpheus/memory/pm-progress.md` 是当前调度状态文件，只保留最近半个月左右的活跃/近期进度和当前约束；更早历史归档到 `.morpheus/memory/pm-progress-archive/` 并通过 `index.md` 查找。当前项目原 `.codex/` 内容已整体迁至 `.morpheus/`，历史证据中的旧路径保留其当时含义。
 - 代码健康工作采用容量触发的 tranche：当普通 feature/bugfix 队列清空且没有 merge、Capsule/restart、安装态验收等高风险交付在途时，PM 主动从架构审计中选择高杠杆的前端、后端或跨层边界。checkout、文件、共享 contract/schema/protocol、运行时语义热点和验证归因互不依赖的优化可以在固定 dev checkout 并行；只有跨层共享边界、机械大范围变更或无法独立 merge/验证的 tranche 才由 `owner_main` 在 canonical checkout 独占推进。每个 tranche 必须有明确 before/after ownership、删除或收窄的旧路径、完整回归矩阵和安全收口点；不能演变成无限期背景重写，也不能阻塞后来进入的高优先级产品任务。
 - 我们自己的 agent/runtime 产品名定为 Morpheus；外部官方 Codex provider 仍称 `codex_cli` / external Codex CLI provider。
 - 代码 crate、模块、变量名默认使用语义名，除非明确表达产品本身语义，否则不要带 Morpheus/Codex 等产品名。

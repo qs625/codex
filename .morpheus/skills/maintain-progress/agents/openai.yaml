@@ -1,4 +1,0 @@
-interface:
-  display_name: "Maintain Progress"
-  short_description: "Keep active work concise and archive closed delivery evidence."
-  default_prompt: "Use $maintain-progress to reconcile the active queue and archive completed work."
