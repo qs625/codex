@@ -196,6 +196,7 @@ import { workspaceText } from "../i18n/catalogs/workspace";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
 import { formatNumber } from "../i18n";
+import { displayUiError } from "../lib/shared";
 
 function formatByteSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -3710,7 +3711,7 @@ export function FilePreviewPanel({
   fileTreeErrorsByPath: Record<string, string>;
   fileTreeLoadingPath: string | null;
   gitDiffPreview: GitDiffPreviewSnapshot | null;
-  gitDiffPreviewError: string | null;
+  gitDiffPreviewError: GitDiffPreviewState["error"];
   gitDiffPreviewLoading: boolean;
   onNavigateToSymbol: (
     destination: FileLocation,
@@ -3729,6 +3730,7 @@ export function FilePreviewPanel({
   thread: Thread | null;
 }) {
   const { t } = useI18n("files");
+  const gitDiffErrorText = gitDiffPreviewError === null ? null : displayUiError(gitDiffPreviewError);
   const savePreviewDraftRef = useRef<() => void>(() => {});
   const previewRenderMode = filePreviewRenderMode(preview);
   const showingGitDiffPreview =
@@ -3766,7 +3768,7 @@ export function FilePreviewPanel({
   const showPreviewHeaderEditControls = filePreviewHeaderEditControlsVisible({
     filePanelView,
     preview: showingGitDiffPreview ? null : preview,
-    previewError: showingGitDiffPreview ? gitDiffPreviewError : previewError,
+    previewError: showingGitDiffPreview ? gitDiffErrorText : previewError,
     previewLoading: showingGitDiffPreview
       ? gitDiffPreviewLoading
       : previewLoading,
@@ -3774,7 +3776,7 @@ export function FilePreviewPanel({
   const showOpenPreviewInBrowserAction = filePreviewOpenInBrowserActionVisible({
     filePanelView,
     preview: showingGitDiffPreview ? null : preview,
-    previewError: showingGitDiffPreview ? gitDiffPreviewError : previewError,
+    previewError: showingGitDiffPreview ? gitDiffErrorText : previewError,
     previewLoading: showingGitDiffPreview
       ? gitDiffPreviewLoading
       : previewLoading,
@@ -4060,8 +4062,12 @@ export function FilePreviewPanel({
                   <span className="preview-utility-separator">•</span>
                   <span>
                     {preview.lsp.lspStatus.detail ??
-                      preview.lsp.serverLabel ??
-                      t("lspIdle")}
+                      (preview.lsp.lspStatus.phase === "starting" ||
+                       preview.lsp.lspStatus.phase === "indexing" ||
+                       preview.lsp.lspStatus.phase === "ready" ||
+                       preview.lsp.lspStatus.phase === "plain"
+                        ? t(`detail_${preview.lsp.lspStatus.phase}`)
+                        : preview.lsp.serverLabel ?? t("lspIdle"))}
                   </span>
                   <span className="preview-utility-separator">•</span>
                   <span className="preview-utility-cwd">
@@ -4092,7 +4098,7 @@ export function FilePreviewPanel({
                 <div className="preview-editor-pad">
                   {editState.error ? (
                     <div className="preview-edit-error" role="alert">
-                      {editState.error}
+                      {displayUiError(editState.error)}
                     </div>
                   ) : null}
                   <Editor
@@ -4151,16 +4157,17 @@ export function GitDiffPreviewPanel({
   loading,
 }: {
   diff: GitDiffPreviewSnapshot | null;
-  error: string | null;
+  error: GitDiffPreviewState["error"];
   loading: boolean;
 }) {
   const { t } = useI18n("files");
+  const errorText = error === null ? null : displayUiError(error);
   if (loading) {
     return <div className="preview-empty">{t("loadingGitDiff")}</div>;
   }
   if (!diff) {
     return (
-      <div className="preview-empty">{error ?? t("noDiff")}</div>
+      <div className="preview-empty">{errorText ?? t("noDiff")}</div>
     );
   }
 
@@ -4209,7 +4216,7 @@ export function GitDiffPreviewPanel({
       {!canRenderSideBySide ? (
         <div className="preview-git-diff-fallback">
           <div className="preview-empty">
-            {error ??
+            {errorText ??
               diff.error ??
               t("diffFallback")}
           </div>

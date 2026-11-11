@@ -85,7 +85,7 @@ test("describeFile projects no-adapter files without command or client work", as
     languageId: null,
     lspStatus: {
       phase: "plain",
-      detail: "No language server is configured for this file type.",
+      detail: null,
     },
     serverLabel: null,
     workspaceRoot: null,

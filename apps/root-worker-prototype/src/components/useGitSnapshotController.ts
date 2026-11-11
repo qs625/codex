@@ -56,7 +56,7 @@ function unavailableGitSnapshot(error: unknown): GitSnapshot {
     graph: [],
     changes: [],
     error:
-      error instanceof Error ? error.message : "Failed to read Git status.",
+      error instanceof Error ? error.message : typeof error === "string" ? error : null,
   };
 }
 
@@ -65,7 +65,7 @@ function unavailableCommitFiles(error: unknown): GitCommitFilesSnapshot {
     available: false,
     files: [],
     error:
-      error instanceof Error ? error.message : "Failed to read commit files.",
+      error instanceof Error ? error.message : typeof error === "string" ? error : null,
   };
 }
 
