@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [R284–R288 closure](round284-288-closed.md): Annotate/Config corrections installed420bf127; native UI assessment recommends retaining Electron absent measured bottlenecks.
+
 - [R281/R282 installed](round281-282-installed.md): Config approved-design parity and concise footer copy installed9b1ee169/source1b1801ef7; complete integrity and baseline equality PASS, bounded installed Config acceptance.
 
 - [R203 File tranche1](2026-11-06-closeout/round203-file-tranche1.md): File unit mergeda3bac2d61;128 distinct tests/typecheck/Vite PASS, native UI and remaining R203 pending.
