@@ -1,5 +1,31 @@
 # Project Understanding
 
+R284/R285/R287 installed420bf127: candidate sourced00747d4e, actual manifest
+source3eb3838a2 (subsequent design-only commit). Only manifest metadata differs;
+288 entries/launch/target equal and all file hashes/signature/process chain PASS,
+payload29357/app-server29364. Actual Annotate entered/responded61frames/601ms,
+Escape and console0errors; two-batch Add behavior tested isolated, not added to
+user draft. Cause was inline Markdown renderer component remount -> childList
+observer -> layout refresh feedback; stable component types/context fix retains
+observer. Add success clears batch with new ephemeral identity, stays picking.
+Actual User Compact userFile ~/.morpheus/compact/COMPACT.md, no thread header,
+explanatory copy absent; Skills list/detail each730px auto overflow confirmed.
+Original owner now filters Project from User Compact cfg and passes cwdNone;
+Thread path unchanged. Native10/frontend16, annotation2/Markdown12/Config1,
+fixed review and builds PASS. Two active i18n owner/reviewer baseline records
+changed via real work; other six baseline records equal (incl two absent).
+I18n foundation4e11427f3 merged42b147416 but not installed/full-domain Done;
+user delegated i18n design confirmation to PM, PM approved, three domains active.
+
+Native UI assessment: Browser is main-owned Chromium WebContentsView with
+DOM preload annotation, capturePage and CDP target integration; App Annotate
+uses main React DOM hit/descriptor/rect recovery. GPUI replacement would need
+native App annotation semantics plus a browser-engine host/IPC/CDP bridge.
+Monaco/xterm are DOM consumers. Official GPUI core checked has no verified
+ready Chromium container; wry uses WebKit on macOS/Linux, WebView2 on Windows.
+Keep Electron absent measured unrecoverable bottlenecks; no rewrite authorized,
+no native performance/memory improvement measured.
+
 R281/R282 installed9b1ee169/source1b1801ef7: Config approved-design parity
 restored (owner79bf4a64d), footer product copy simplified (owner2a9d8bf7f).
 Full manifest exact/288 entries hashes/signature/process chain PASS; payload18650.
