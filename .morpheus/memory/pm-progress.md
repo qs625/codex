@@ -2,6 +2,32 @@
 
 ## Active
 
+- id: R301-annotate-style-number
+  owner: /self/owner_dev_3
+  checkout: fixed dev3
+  branch: existing owner branch
+  task_type: installed App Annotate regression follow-up
+  depends_on: R296 all-unsent box projection
+  files: AppAnnotation and necessary CSS/browser fixture, exact scope after root cause
+  base_commit: current main after dispatch docs
+  status: investigating
+  next_action: reproduce previous annotations gray and active wrong number; preserve normal visual/ordinal identity and multi-batch lifecycle, fixed review/tests then merge
+  validation: pending; no real user draft Add/raw payload/authority/native changes
+  commit: none
+
+- id: R300-action-label-audit
+  owner: /self/ui_design_2 (read-only); /self/ui_design owns R295 board
+  checkout: none
+  branch: none
+  task_type: user-requested overall action-label simplification
+  depends_on: current UI/source, no renderer interference
+  files: short source/baseline findings only, no competing board
+  base_commit: current installed UI
+  status: researching
+  next_action: prioritize duplicate action labels suitable for buttons/icons; field/status/a11y retained; R295 findings go lead, others report scope
+  validation: pending
+  commit: none
+
 - id: R295-provider-config-integration
   owner: /self/ui_design (unique design owner)
   checkout: no development checkout
@@ -10,8 +36,8 @@
   depends_on: explicit user confirmation; existing R293/R294 preserved
   files: .morpheus/design/provider-config-integration/review.html and assets
   base_commit: current merged Config
-  status: design_complete_awaiting_user_approval
-  next_action: user confirmation including advanced same-ID safe-field typed patch, then implementation
+  status: design_revision
+  next_action: revise same board for in-page language/account/connections and flat peer navigation (no redundant Config parent heading); user endorsed Provider-embedded OpenAI login direction, advanced backend scope not yet explicitly approved; fixed review revised board before implementation decision
   validation: fixed reviewer final PASS; HTML8677dab5/assetsfb9de028;12states/18PNG/28markers static checks PASS; no product or installed claim, reference gaps disclosed
   commit: f77723d14 (design only)
 
