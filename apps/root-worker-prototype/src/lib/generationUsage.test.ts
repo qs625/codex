@@ -38,7 +38,7 @@ test("generation pending preserves values and partial denominators stay independ
   assert.equal(display.counts?.output, "1");
   assert.equal(display.pending, true);
   assert.equal(display.ttftCoverage, "2 samples · Unknown coverage");
-  assert.equal(display.outputCoverage, "1 samples · Unknown coverage");
+  assert.equal(display.outputCoverage, "1 sample · Unknown coverage");
 });
 
 test("generation metric coverage is independent when only output is ineligible", () => {

@@ -68,7 +68,8 @@ test("reported subsets keep real ratios independent of overall coverage", () => 
     });
     assert.equal(display.label, "25.0%");
     assert.equal(display.scope, "Reported requests");
-    assert.match(display.explanation, /not the overall request or billing/);
+    assert.equal(display.scopeKind, "reported");
+    assert.equal(display.explanation, "Partial · Reported requests");
     assert.deepEqual(display.counts, { input: "100", cached: "25", uncached: "75" });
   }
   const partial = { ...snapshot({ status: "unknown", reason: "unproven_transport" }), endedRequests: null };

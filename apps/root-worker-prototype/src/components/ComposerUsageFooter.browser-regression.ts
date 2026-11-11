@@ -25,6 +25,7 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     const trigger = page.locator(".composer-generation-trigger");
     const tooltip = page.getByRole("tooltip");
     await trigger.waitFor();
+    await page.evaluate(() => window.composerUsageHarness.setLocale("en"));
     await page.evaluate(() => window.composerUsageHarness.setCache({
       epochId: "epoch", reportedRequests: "2", endedRequests: null,
       result: { status: "unknown", reason: "missing_usage" },
@@ -38,16 +39,26 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     }));
     await trigger.focus();
     await tooltip.waitFor();
+    await tooltip.getByRole("heading", { name: "Since compact", exact: true }).waitFor();
     const details = await tooltip.textContent();
     assert.match(details!, /Since compact/);
     assert.match(details!, /7\.9 s · Partial/);
     assert.match(details!, /50 tok\/s · Partial/);
     assert.match(details!, /10 samples · Unknown coverage/);
-    assert.match(details!, /1 samples · Unknown coverage/);
+    assert.match(details!, /1 sample · Unknown coverage/);
     const description = await trigger.evaluate((node) =>
       document.getElementById(node.getAttribute("aria-describedby")!)?.textContent);
     assert.doesNotMatch(`${details} ${description} ${await trigger.getAttribute("aria-label")}`,
       /native|invocation|first.output|transport|network|reasoning|weighted|µs|Σ|Exact measured totals/i);
+    const draft = await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft));
+    await page.evaluate(() => window.composerUsageHarness.setLocale("zh-CN"));
+    await tooltip.getByRole("heading", { name: "自上次 Compact", exact: true }).waitFor();
+    assert.match((await tooltip.textContent())!, /10 个样本 · 覆盖范围未知/);
+    assert.match((await tooltip.textContent())!, /1 个样本 · 覆盖范围未知/);
+    assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
+    assert.equal(await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft)), draft);
+    await page.evaluate(() => window.composerUsageHarness.setLocale("en"));
+    await tooltip.getByRole("heading", { name: "Since compact", exact: true }).waitFor();
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
     assert.equal(await tooltip.locator("button,input,[tabindex]").count(), 0);
     const bounds = await tooltip.boundingBox();
@@ -94,6 +105,19 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     await page.keyboard.press("Escape");
     await page.locator(".composer-context-trigger").click();
     assert.equal(await page.locator(".composer-context-legend [title]").count(), 0);
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => window.composerUsageHarness.setTerminalOutput("\u001b[31mRAW Tool /path/Agent JSON 中文\r\nline 2\u001b[0m"));
+    const xterm = page.locator(".terminal-output-view .xterm");
+    await xterm.waitFor();
+    await xterm.evaluate((node) => node.setAttribute("data-r283-proof", "retained"));
+    await page.getByRole("button", { name: "Auto-scroll on", exact: true }).click();
+    await page.evaluate(() => window.composerUsageHarness.setLocale("zh-CN"));
+    await page.getByRole("button", { name: "自动滚动已暂停", exact: true }).waitFor();
+    assert.equal(await xterm.getAttribute("data-r283-proof"), "retained", "locale must not recreate the terminal");
+    assert.equal(await page.locator(".terminal-output-view").getAttribute("aria-label"), "终端渲染的命令输出");
+    await page.evaluate(() => window.composerUsageHarness.setLocale("en"));
+    await page.getByRole("button", { name: "Auto-scroll paused", exact: true }).waitFor();
+    assert.equal(await xterm.getAttribute("data-r283-proof"), "retained");
   } finally {
     await browser?.close();
     await server.close();

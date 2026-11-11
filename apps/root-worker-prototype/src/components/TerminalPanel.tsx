@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "../i18n/react";
+import { getTranslator } from "../i18n";
+import "../i18n/catalogs/terminal";
 import type { FitAddon as XTermFitAddon } from "@xterm/addon-fit";
 import type { Terminal as XTermTerminal } from "@xterm/xterm";
 
@@ -141,6 +144,7 @@ export function TerminalPanel({
   const terminalStateRequestSeqRef = useRef(
     createTerminalStateRequestSequencer(),
   );
+  const { t } = useI18n("terminal");
   const [state, setState] = useState<TerminalPanelState>(EMPTY_STATE);
   const [localError, setLocalError] = useState<string | null>(null);
   const [terminalStateLoaded, setTerminalStateLoaded] = useState(false);
@@ -545,7 +549,7 @@ export function TerminalPanel({
           pendingReplay?.truncated
         ) {
           terminal.writeln(
-            "\r\n\u001b[33m[Earlier terminal output is unavailable.]\u001b[0m",
+            `\r\n\u001b[33m${getTranslator("terminal")("earlierUnavailable")}\u001b[0m`,
           );
         }
         if (!pendingReplay?.truncated && mountedTab.replayBase64) {
@@ -857,15 +861,15 @@ export function TerminalPanel({
         <>
           <header className="panel-content-header terminal-header">
             <div className="panel-content-copy">
-              <h2 title={activeTab?.title}>{activeTab?.title ?? "Terminal"}</h2>
+              <h2 title={activeTab?.title}>{activeTab?.title ?? t("terminal")}</h2>
             </div>
             <div className="terminal-header-actions">
               <button
                 type="button"
                 className="panel-inline-action terminal-display-settings-button"
                 aria-expanded={showDisplaySettings}
-                aria-label="Terminal display settings"
-                title="Terminal display settings"
+                aria-label={t("settings")}
+                title={t("settings")}
                 onClick={() => setShowDisplaySettings((current) => !current)}
               >
                 <GearIcon />
@@ -873,15 +877,15 @@ export function TerminalPanel({
               <button
                 type="button"
                 className="panel-inline-action terminal-terminate"
-                aria-label="Terminate active terminal"
-                title="Terminate process"
+                aria-label={t("terminateActive")}
+                title={t("terminate")}
                 disabled={
                   !activeTab?.canTerminate || !isInteractive(activeTab.status)
                 }
                 onClick={() => {
                   if (
                     activeTab &&
-                    window.confirm(`Terminate “${activeTab.title}”?`)
+                    window.confirm(t("confirmTerminate", { title: activeTab.title }))
                   ) {
                     void window.codexDesktop
                       .terminateTerminal(activeTab.id)
@@ -895,16 +899,16 @@ export function TerminalPanel({
             {showDisplaySettings ? (
               <div
                 className="terminal-display-settings"
-                aria-label="Terminal display settings"
+                aria-label={t("settings")}
               >
                 <div className="terminal-display-settings-heading">
-                  <span>Display</span>
+                  <span>{t("display")}</span>
                   <button type="button" onClick={resetDisplayPreferences}>
-                    Reset
+                    {t("reset")}
                   </button>
                 </div>
                 <label className="settings-inline-field">
-                  <span>Font family</span>
+                  <span>{t("fontFamily")}</span>
                   <select
                     value={displayPreferences.fontFamily}
                     onChange={(event) =>
@@ -916,14 +920,14 @@ export function TerminalPanel({
                   >
                     {TERMINAL_FONT_FAMILIES.map((option) => (
                       <option key={option.id} value={option.id}>
-                        {option.label}
+                        {option.id === "system" ? t("systemMonospace") : option.label}
                       </option>
                     ))}
                   </select>
                 </label>
                 <div className="terminal-display-settings-grid">
                   <label className="settings-inline-field">
-                    <span>Font size</span>
+                    <span>{t("fontSize")}</span>
                     <input
                       type="number"
                       min="10"
@@ -938,7 +942,7 @@ export function TerminalPanel({
                     />
                   </label>
                   <label className="settings-inline-field">
-                    <span>Line height</span>
+                    <span>{t("lineHeight")}</span>
                     <input
                       type="number"
                       min="1"
@@ -958,9 +962,9 @@ export function TerminalPanel({
           </header>
 
           {liveCommands.length > 0 ? (
-            <div className="terminal-live-commands" aria-label="Live Commands">
+            <div className="terminal-live-commands" aria-label={t("liveCommands")}>
               <span className="terminal-live-commands-label">
-                Live Commands
+                {t("liveCommands")}
               </span>
               <div className="terminal-live-command-list">
                 {liveCommands.map((command) => (
@@ -982,7 +986,7 @@ export function TerminalPanel({
           <div
             className="browser-tab-strip terminal-tab-strip"
             role="tablist"
-            aria-label="Terminal tabs"
+            aria-label={t("tabs")}
           >
             <div className="browser-tabs">
               {visibleTabs.map((tab) => {
@@ -1031,8 +1035,8 @@ export function TerminalPanel({
                     <button
                       type="button"
                       className="browser-tab-close"
-                      aria-label={`Detach ${tab.title}`}
-                      title="Close tab (process keeps running)"
+                      aria-label={t("detach", { title: tab.title })}
+                      title={t("closeTab")}
                       onClick={(event) => {
                         event.stopPropagation();
                         applyState(
@@ -1049,8 +1053,8 @@ export function TerminalPanel({
             <button
               type="button"
               className="browser-icon-button browser-new-tab-button"
-              aria-label="New shell terminal"
-              title="New shell"
+              aria-label={t("newShellTerminal")}
+              title={t("newShell")}
               onClick={() => createTerminal()}
             >
               <PlusIcon />
@@ -1076,14 +1080,14 @@ export function TerminalPanel({
             <span>$</span>
             <p>
               {managerHasDetachedTabs
-                ? "Terminal session is open in workspace."
+                ? t("inWorkspace")
                 : isManagerVariant
-                  ? "Open a sandboxed shell or wait for a model PTY to become attachable."
-                  : "Terminal session is not available."}
+                  ? t("empty")
+                  : t("unavailable")}
             </p>
             {isManagerVariant ? (
               <button type="button" onClick={() => createTerminal()}>
-                New shell
+                {t("newShell")}
               </button>
             ) : null}
           </div>
@@ -1165,7 +1169,7 @@ function replayTerminalSnapshot(
   terminal.reset();
   if (tab.replayTruncated || tab.hasSequenceGap) {
     terminal.writeln(
-      "\r\n\u001b[33m[Earlier terminal output is unavailable.]\u001b[0m",
+      `\r\n\u001b[33m${getTranslator("terminal")("earlierUnavailable")}\u001b[0m`,
     );
   }
   if (tab.replayBase64) {
@@ -1210,13 +1214,13 @@ function writeTerminalStatusMarker(
 
   if (tab.status === "lost") {
     terminal.writeln(
-      "\r\n\u001b[31m[Session disconnected from the runtime.]\u001b[0m",
+      `\r\n\u001b[31m${getTranslator("terminal")("disconnected")}\u001b[0m`,
     );
     return;
   }
 
   terminal.writeln(
-    `\r\n\u001b[90m[Process exited${tab.exitCode == null ? "" : ` with code ${tab.exitCode}`}.]\u001b[0m`,
+    `\r\n\u001b[90m${tab.exitCode == null ? getTranslator("terminal")("exited") : getTranslator("terminal")("exitedCode", { code: tab.exitCode })}\u001b[0m`,
   );
 }
 

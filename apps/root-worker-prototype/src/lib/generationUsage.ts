@@ -1,11 +1,15 @@
 import type { GenerationUsageSnapshot } from "../types";
+import { getTranslator, formatNumber as localizedNumber } from "../i18n";
+import "../i18n/catalogs/usage";
 
 export function buildGenerationUsageDisplay(value: GenerationUsageSnapshot | undefined) {
+  const t = getTranslator("usage");
   const unknown = {
-    ttft: "—", output: "—", status: "Unknown", counts: null,
-    ttftStatus: "Unknown", outputStatus: "Unknown",
-    ttftCoverage: "0 samples · Unknown coverage", outputCoverage: "0 samples · Unknown coverage",
-    explanation: "No measured completed Responses attempts are available. Historical timing is not reconstructed.",
+    ttft: "—", output: "—", status: t("unknown"), counts: null,
+    ttftStatus: t("unknown"), outputStatus: t("unknown"),
+    ttftPartial: false, outputPartial: false,
+    ttftCoverage: t("unknownSamples", { samples: "0", count: 0 }), outputCoverage: t("unknownSamples", { samples: "0", count: 0 }),
+    explanation: t("noHistory"),
     pending: false,
   };
   if (!value) return unknown;
@@ -29,41 +33,44 @@ export function buildGenerationUsageDisplay(value: GenerationUsageSnapshot | und
     || output > completed || (!ttftInvalid && ttft != null && output > ttft)
     || (output === 0n ? outputTokens !== 0n || outputTime !== 0n : outputTime === 0n);
   const unknownCoverage = value.incomplete || value.unknownHistory;
-  const status = (samples: bigint | null, invalid: boolean) => invalid ? "Unavailable" : samples === 0n
-    ? completed === 0n && !unknownCoverage ? "No samples" : "Unknown"
-    : unknownCoverage || samples !== completed ? "Partial" : "Measured";
-  const coverage = (samples: string) => unknownCoverage ? `${samples} samples · Unknown coverage`
-    : completed === 0n ? "0 samples · No completed candidates" : `${samples}/${value.completedAttempts} completed candidates`;
+  const status = (samples: bigint | null, invalid: boolean) => invalid ? t("unavailable") : samples === 0n
+    ? completed === 0n && !unknownCoverage ? t("noSamples") : t("unknown")
+    : unknownCoverage || samples !== completed ? t("partial") : t("measured");
+  const coverage = (samples: string) => unknownCoverage ? t("unknownSamples", { samples, count: Number(samples) })
+    : completed === 0n ? t("noCandidates") : t("candidates", { samples, completed: value.completedAttempts });
   const ttftStatus = status(ttft, ttftInvalid);
   const outputStatus = status(output, outputInvalid);
   return {
     ttft: !ttftInvalid && ttft != null && ttft > 0n ? formatLatency(Number(ttftTime) / Number(ttft)) : "—",
-    output: !outputInvalid && output != null && output > 0n ? `${formatNumber(Number(outputTokens) * 1_000_000 / Number(outputTime))} tok/s` : "—",
-    status: ttftInvalid || outputInvalid ? "Unavailable"
-      : unknownCoverage || ttft !== completed || output !== completed ? "Partial" : completed === 0n ? "No samples" : "Measured",
+    output: !outputInvalid && output != null && output > 0n ? t("tokensPerSecond", { value: formatNumber(Number(outputTokens) * 1_000_000 / Number(outputTime)) }) : "—",
+    status: ttftInvalid || outputInvalid ? t("unavailable")
+      : unknownCoverage || ttft !== completed || output !== completed ? t("partial") : completed === 0n ? t("noSamples") : t("measured"),
     ttftStatus, outputStatus,
-    ttftCoverage: ttftInvalid ? "Unavailable aggregate" : coverage(value.ttftSamples),
-    outputCoverage: outputInvalid ? "Unavailable aggregate" : coverage(value.outputSamples),
+    ttftPartial: !ttftInvalid && ttft != null && ttft > 0n && (unknownCoverage || ttft !== completed),
+    outputPartial: !outputInvalid && output != null && output > 0n && (unknownCoverage || output !== completed),
+    ttftCoverage: ttftInvalid ? t("unavailableAggregate") : coverage(value.ttftSamples),
+    outputCoverage: outputInvalid ? t("unavailableAggregate") : coverage(value.outputSamples),
     counts: { completed: value.completedAttempts, ttft: value.ttftSamples, output: value.outputSamples,
       ttftMicros: value.ttftTotalMicros, outputMicros: value.outputTotalMicros, tokens: value.outputTokens },
-    explanation: "Measured completed attempts only. Missing, ineligible or unfinished observations are excluded; physical request coverage is unknown. Unavailable aggregates are not shown.",
+    explanation: t("coverageUnknown"),
     pending: value.pending,
   };
 }
 
 function formatLatency(micros: number) {
+  const t = getTranslator("usage");
   return micros >= 1_000_000
-    ? `${formatNumber(micros / 1_000_000)} s`
-    : `${formatNumber(micros / 1_000)} ms`;
+    ? t("seconds", { value: formatNumber(micros / 1_000_000) })
+    : t("milliseconds", { value: formatNumber(micros / 1_000) });
 }
 
 function formatNumber(value: number) {
   const compact = (divisor: number, unit: string) =>
-    `${new Intl.NumberFormat("en", { maximumSignificantDigits: 3 }).format(value / divisor)}${unit}`;
+    `${localizedNumber(value / divisor, { maximumSignificantDigits: 3 })}${unit}`;
   if (value >= 1e15) return value.toExponential(2);
   if (value >= 1e12) return compact(1e12, "T");
   if (value >= 1e9) return compact(1e9, "G");
   if (value >= 1e6) return compact(1e6, "M");
   if (value >= 1e3) return compact(1e3, "K");
-  return new Intl.NumberFormat("en", { maximumFractionDigits: value >= 100 ? 0 : 1 }).format(value);
+  return localizedNumber(value, { maximumFractionDigits: value >= 100 ? 0 : 1 });
 }

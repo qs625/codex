@@ -1,3 +1,5 @@
+import "../i18n/catalogs/usage";
+import { getTranslator } from "../i18n";
 import type {
   Thread,
   ThreadContextUsage,
@@ -88,100 +90,100 @@ type ThreadUsageSnapshot = {
   turnTrend: ContextUsageAnalysis["turnTrend"];
 };
 
-const CATEGORY_ORDER: Array<{
+function categoryOrder(): Array<{
   id: ContextUsageCategoryId;
   label: string;
   shortLabel: string;
   description: string;
-}> = [
+}> { return [
   {
     id: "compact",
-    label: "Compact",
-    shortLabel: "Compact",
-    description: "Compacted summaries replacing older context",
+    label: getTranslator("usage")("compact"),
+    shortLabel: getTranslator("usage")("compact"),
+    description: getTranslator("usage")("compactDescription"),
   },
   {
     id: "skillsMetadata",
-    label: "Skill Metadata",
-    shortLabel: "Skill Meta",
+    label: getTranslator("usage")("skillMetadata"),
+    shortLabel: getTranslator("usage")("skillMeta"),
     description:
-      "Skill names, routing hints, and load directives kept in context",
+      getTranslator("usage")("skillMetadataDescription"),
   },
   {
     id: "concreteSkills",
-    label: "Concrete Skills",
-    shortLabel: "Skills",
-    description: "Injected skill content actually brought into context",
+    label: getTranslator("usage")("concreteSkills"),
+    shortLabel: getTranslator("usage")("skills"),
+    description: getTranslator("usage")("concreteSkillsDescription"),
   },
   {
     id: "toolsMetadata",
-    label: "Tools Metadata",
-    shortLabel: "Tool Meta",
-    description: "Logical registered definitions prepared for the latest request; estimated bytes, not transmitted bytes or exact tokens. Unobserved until prepared.",
+    label: getTranslator("usage")("toolsMetadata"),
+    shortLabel: getTranslator("usage")("toolMeta"),
+    description: getTranslator("usage")("toolsMetadataDescription"),
   },
   {
     id: "toolCalls",
-    label: "Tool Inputs & Results",
-    shortLabel: "Tool I/O",
+    label: getTranslator("usage")("toolCalls"),
+    shortLabel: getTranslator("usage")("toolIO"),
     description:
-      "Tool arguments, returned results, and execution output kept in context",
+      getTranslator("usage")("toolCallsDescription"),
   },
   {
     id: "fileWrites",
-    label: "File Writes",
-    shortLabel: "Writes",
-    description: "Patch inputs and file write results kept in context",
+    label: getTranslator("usage")("fileWrites"),
+    shortLabel: getTranslator("usage")("writes"),
+    description: getTranslator("usage")("fileWritesDescription"),
   },
   {
     id: "fileReads",
-    label: "File Reads",
-    shortLabel: "Reads",
-    description: "File inspection, reads, diffs, and listings kept in context",
+    label: getTranslator("usage")("fileReads"),
+    shortLabel: getTranslator("usage")("reads"),
+    description: getTranslator("usage")("fileReadsDescription"),
   },
   {
     id: "commands",
-    label: "Commands",
-    shortLabel: "Cmd",
+    label: getTranslator("usage")("commands"),
+    shortLabel: getTranslator("usage")("cmd"),
     description:
-      "Shell command inputs, test output, build output, and git output",
+      getTranslator("usage")("commandsDescription"),
   },
   {
     id: "interAgent",
-    label: "Inter-Agent",
-    shortLabel: "Agents",
-    description: "Agent handoffs, messages, status, and collaboration tools",
+    label: getTranslator("usage")("interAgent"),
+    shortLabel: getTranslator("usage")("agents"),
+    description: getTranslator("usage")("interAgentDescription"),
   },
   {
     id: "searchMedia",
-    label: "Search & Media",
-    shortLabel: "Search",
-    description: "Web search, image, screenshot, and media tool traffic",
+    label: getTranslator("usage")("searchMedia"),
+    shortLabel: getTranslator("usage")("search"),
+    description: getTranslator("usage")("searchMediaDescription"),
   },
   {
     id: "otherTools",
-    label: "Other Tools",
-    shortLabel: "Other",
-    description: "Tool traffic that did not match a specific bucket",
+    label: getTranslator("usage")("otherTools"),
+    shortLabel: getTranslator("usage")("other"),
+    description: getTranslator("usage")("otherToolsDescription"),
   },
   {
     id: "userMessages",
-    label: "User Messages",
-    shortLabel: "User",
-    description: "Prompt and attachment payloads",
+    label: getTranslator("usage")("userMessages"),
+    shortLabel: getTranslator("usage")("user"),
+    description: getTranslator("usage")("userDescription"),
   },
   {
     id: "llmMessages",
-    label: "LLM Messages",
-    shortLabel: "LLM",
-    description: "Assistant messages, plans, and summaries",
+    label: getTranslator("usage")("llmMessages"),
+    shortLabel: getTranslator("usage")("llm"),
+    description: getTranslator("usage")("llmDescription"),
   },
   {
     id: "reasoning",
-    label: "Reasoning",
-    shortLabel: "Reason",
-    description: "Reasoning summaries and internal thought traces",
+    label: getTranslator("usage")("reasoning"),
+    shortLabel: getTranslator("usage")("reason"),
+    description: getTranslator("usage")("reasoningDescription"),
   },
-];
+]; }
 
 const CATEGORY_COLORS: Record<ContextUsageCategoryId, string> = {
   compact: "#9a8f7b",
@@ -202,49 +204,49 @@ const CATEGORY_COLORS: Record<ContextUsageCategoryId, string> = {
 
 const MAX_TREND_TURNS = 16;
 
-const TOOL_BREAKDOWN_ORDER: Array<{
+function toolBreakdownOrder(): Array<{
   id: ContextUsageToolBreakdownId;
   categoryId: ContextUsageCategoryId;
   label: string;
   description: string;
-}> = [
+}> { return [
   {
     id: "applyPatch",
     categoryId: "fileWrites",
-    label: "File Writes",
-    description: "Patch inputs and patch application results",
+    label: getTranslator("usage")("fileWrites"),
+    description: getTranslator("usage")("patchDescription"),
   },
   {
     id: "fileOperations",
     categoryId: "fileReads",
-    label: "File Reads",
-    description: "File inspection, reads, diffs, and listings",
+    label: getTranslator("usage")("fileReads"),
+    description: getTranslator("usage")("readsDescription"),
   },
   {
     id: "commands",
     categoryId: "commands",
-    label: "Commands",
-    description: "Shell commands, tests, builds, and git actions",
+    label: getTranslator("usage")("commands"),
+    description: getTranslator("usage")("shellDescription"),
   },
   {
     id: "interAgent",
     categoryId: "interAgent",
-    label: "Inter-Agent",
-    description: "Agent handoffs, messages, status, and collaboration tools",
+    label: getTranslator("usage")("interAgent"),
+    description: getTranslator("usage")("interAgentDescription"),
   },
   {
     id: "searchMedia",
     categoryId: "searchMedia",
-    label: "Search & Media",
-    description: "Web search, image, screenshot, and media tools",
+    label: getTranslator("usage")("searchMedia"),
+    description: getTranslator("usage")("mediaDescription"),
   },
   {
     id: "otherTools",
     categoryId: "otherTools",
-    label: "Other Tools",
-    description: "Tool traffic that did not match a specific bucket",
+    label: getTranslator("usage")("otherTools"),
+    description: getTranslator("usage")("otherToolsDescription"),
   },
-];
+]; }
 
 export function getContextUsageCategoryColor(
   categoryId: ContextUsageCategoryId,
@@ -255,7 +257,7 @@ export function getContextUsageCategoryColor(
 function buildEmptyTurnTrend(): ContextUsageAnalysis["turnTrend"] {
   return {
     turns: [],
-    rows: CATEGORY_ORDER.map((category) => ({
+    rows: categoryOrder().map((category) => ({
       id: category.id,
       label: category.label,
       shortLabel: category.shortLabel,
@@ -424,7 +426,7 @@ export function buildComposerContextUsage(
   const total = raw ? sumCategoryUnits(raw.rawCategoryUnits) : 0;
   const hasMix = raw != null && Number.isFinite(total) && total > 0 &&
     Object.values(raw.rawCategoryUnits).every((value) => Number.isFinite(value) && value >= 0);
-  const categories = raw && hasMix ? CATEGORY_ORDER
+  const categories = raw && hasMix ? categoryOrder()
     .filter((category) => raw.rawCategoryUnits[category.id] > 0)
     .map((category) => ({
       ...category,
@@ -521,7 +523,7 @@ function buildToolCategoryUnits(
     return null;
   }
 
-  const rows = TOOL_BREAKDOWN_ORDER.map((bucket) => {
+  const rows = toolBreakdownOrder().map((bucket) => {
     const value = raw[bucket.id];
     const inputUnits = sanitizeUnitCount(value?.input);
     const outputUnits = sanitizeUnitCount(value?.output);
@@ -571,7 +573,7 @@ function buildCategorySummaries(
   contextWindowTokens: number,
   hasToolBuckets: boolean,
 ): ContextUsageCategorySummary[] {
-  return CATEGORY_ORDER.filter((category) =>
+  return categoryOrder().filter((category) =>
     shouldIncludeCategory(
       category.id,
       rawCategoryUnits[category.id],
@@ -761,7 +763,7 @@ function buildTurnTrendRows(
 ) {
   const visibleTurns = turns.slice(-MAX_TREND_TURNS);
   let maxCategoryUnits = 0;
-  const trendCategories = CATEGORY_ORDER.filter((category) => {
+  const trendCategories = categoryOrder().filter((category) => {
     if (!isToolBucketCategory(category.id)) {
       for (const turn of visibleTurns) {
         maxCategoryUnits = Math.max(maxCategoryUnits, turn.units[category.id]);
@@ -830,7 +832,7 @@ function accumulateItemUnits(
           existing.loadCount += 1;
         } else {
           skillLoads.set(content.path, {
-            name: content.name ?? "Unnamed skill",
+            name: content.name ?? getTranslator("usage")("unnamedSkill"),
             path: content.path,
             kind: "explicit",
             loadCount: 1,
