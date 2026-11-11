@@ -12,6 +12,8 @@ import type {
   Turn,
 } from "../types";
 import { isChatCompatCwd } from "./chatCompat";
+import { threadText } from "../i18n/catalogs/thread";
+import { localeStore } from "../i18n";
 
 function pickInitialThread(threads: Thread[]) {
   return (
@@ -468,7 +470,7 @@ export function getThreadLabel(thread: Thread) {
 }
 
 function getChatThreadLabel(thread: Thread) {
-  return thread.name?.trim() || "Chat";
+  return thread.name?.trim() || threadText()("chat");
 }
 
 function getTreeNodeLabel(thread: Thread) {
@@ -762,12 +764,12 @@ export function getAgentRoleLabel(thread: Thread) {
   }
   const source = thread.source;
   if (typeof source === "object" && "subAgent" in source) {
-    return "Worker Agent";
+    return threadText()("worker");
   }
   if (isProjectRootThread(thread)) {
-    return "Default Agent";
+    return threadText()("defaultAgent");
   }
-  return "Chat";
+  return threadText()("chat");
 }
 
 export function getRootThreadConversationTitle(thread: Thread) {
@@ -823,30 +825,30 @@ export function getPresenceLabel(lifecycleStatus: ThreadLifecycleStatus) {
 
   switch (lifecycleStatus.type) {
     case "systemError":
-      return "System Error";
+      return threadText()("systemError");
     case "initializing":
-      return "Active";
+      return threadText()("active");
     case "waiting":
       if (lifecycleStatus.reason === "command") {
-        return "Waiting on Event Tool";
+        return threadText()("waitingTool");
       }
       if (lifecycleStatus.reason === "child") {
-        return "Waiting on Subagent";
+        return threadText()("waitingChild");
       }
       if (lifecycleStatus.reason === "eventSubscription") {
-        return "Waiting on Subscription";
+        return threadText()("waitingSubscription");
       }
-      return "Done";
+      return threadText()("done");
     case "final":
-      return lifecycleStatus.result.type === "errored" ? "Failed" : "Done";
+      return threadText()(lifecycleStatus.result.type === "errored" ? "failed" : "done");
     default:
-      return "Done";
+      return threadText()("done");
   }
 }
 
 export function getThreadPresenceLabel(thread: Thread | null) {
   if (!thread) {
-    return "Done";
+    return threadText()("done");
   }
   return getPresenceLabel(thread.lifecycleStatus);
 }
@@ -3638,30 +3640,30 @@ export function treeThreadLifecycleStatusLabel(
 ) {
   switch (statusClass) {
     case "doing":
-      return "Active";
+      return threadText()("active");
     case "waiting-subagent":
-      return "Waiting on subagent";
+      return threadText()("treeChild");
     case "waiting-eventtool":
-      return "Waiting on event tool";
+      return threadText()("treeTool");
     case "waiting-subscription":
-      return "Waiting on subscription";
+      return threadText()("treeSubscription");
     case "waiting-approval":
-      return "Waiting on approval";
+      return threadText()("treeApproval");
     case "waiting-input":
-      return "Waiting on input";
+      return threadText()("treeInput");
     case "blocked":
-      return "System error";
+      return threadText()("treeError");
     case "done":
-      return "Done";
+      return threadText()("done");
     case "todo":
-      return "Done";
+      return threadText()("done");
   }
 }
 
 export function treeThreadLifecycleStatusLabelForNode(node: TreeNode) {
   const lifecycleStatus = node.thread?.lifecycleStatus;
   if (lifecycleStatus?.type === "final") {
-    return lifecycleStatus.result.type === "errored" ? "Failed" : "Done";
+    return threadText()(lifecycleStatus.result.type === "errored" ? "failed" : "done");
   }
   return treeThreadLifecycleStatusLabel(treeThreadLifecycleStatusClass(node));
 }
@@ -3996,7 +3998,7 @@ function summarizeSidebarTree(
 }
 
 export function formatClockTime(unixSeconds: number) {
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(unixSeconds * 1000));
@@ -4007,15 +4009,15 @@ export function formatUpdatedLabel(unixSeconds: number) {
   const now = new Date();
   const diffDays = Math.floor((now.getTime() - target.getTime()) / 86_400_000);
   if (diffDays <= 0) {
-    return `Updated ${formatClockTime(unixSeconds)}`;
+    return threadText()("updated", { date: formatClockTime(unixSeconds) });
   }
   if (diffDays === 1) {
-    return "Updated Yesterday";
+    return threadText()("yesterday");
   }
-  return `Updated ${target.toLocaleDateString("en-US", {
+  return threadText()("updated", { date: target.toLocaleDateString(localeStore.getSnapshot().locale, {
     month: "short",
     day: "numeric",
-  })}`;
+  }) });
 }
 
 function capitalize(value: string) {
@@ -4042,15 +4044,15 @@ function mapTaskStatus(
 
 function getActivePresenceLabel(activeFlags: ThreadLifecycleActiveFlag[]) {
   if (activeFlags.includes("waitingOnApproval")) {
-    return "Waiting on Approval";
+    return threadText()("approval");
   }
   if (activeFlags.includes("waitingOnUserInput")) {
-    return "Waiting on Input";
+    return threadText()("input");
   }
   if (activeFlags.includes("running")) {
-    return "Running";
+    return threadText()("running");
   }
-  return "Active";
+  return threadText()("active");
 }
 
 type ThreadSpawnSource = {

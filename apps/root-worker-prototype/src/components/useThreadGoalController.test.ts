@@ -5,6 +5,8 @@ import test from "node:test";
 import type { ThreadGoal } from "../types";
 import { createThreadGoalController } from "./useThreadGoalController";
 import { consumeSubmittedComposerDraft, type ComposerDraftsByThreadId } from "../lib/composerDraft";
+import { displayUiError, toErrorMessage } from "../lib/shared";
+import { localeStore } from "../i18n";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -57,6 +59,7 @@ function createHarness({
   const goals = new Map<string, ThreadGoal | null>();
   const actions = new Map<string, string | null>();
   const errors = new Map<string, string | null>();
+  const rawErrors = new Map<string, unknown>();
   const events: string[] = [];
   const controller = createThreadGoalController({
     applyGoal: (threadId, nextGoal) => {
@@ -77,8 +80,9 @@ function createHarness({
       actions.set(threadId, action);
     },
     setActionError: (threadId, error) => {
-      events.push(`error:${threadId}:${error ?? "null"}`);
-      errors.set(threadId, error);
+      events.push(`error:${threadId}:${error == null ? "null" : toErrorMessage(error)}`);
+      errors.set(threadId, error == null ? null : displayUiError(error));
+      rawErrors.set(threadId, error);
     },
     setThreadGoal,
   });
@@ -87,6 +91,7 @@ function createHarness({
     actions,
     controller,
     errors,
+    rawErrors,
     events,
     goals,
     select: (threadId: string | null) => {
@@ -217,6 +222,18 @@ test("missing goal and no-op clear retain exact messages and draft cleanup", asy
   assert.equal(harness.goals.get("thread-a"), null);
   assert.equal(harness.events.at(-2), "draft:thread-a");
   assert.equal(harness.events.at(-1), "action:thread-a:null");
+});
+
+test("existing local goal errors reproject while raw diagnostic identity stays stable", async () => {
+  const harness = createHarness();
+  try {
+    localeStore.setPreference("en");
+    await harness.controller.runCommand({ type: "status", status: "paused" });
+    const error = harness.rawErrors.get("thread-a");
+    localeStore.setPreference("zh-CN");
+    assert.equal(displayUiError(error), "没有可暂停的活跃目标。");
+    assert.equal(toErrorMessage(error), "No active goal to pause.");
+  } finally { localeStore.setPreference("en"); }
 });
 
 test("typed notifications update any thread and clear its action state", () => {

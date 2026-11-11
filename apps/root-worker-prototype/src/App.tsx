@@ -30,7 +30,8 @@ import { registerAppErrorDiagnosticContextProvider } from "./components/AppError
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { AppPreferences } from "./components/AppPreferences";
 import { useI18n } from "./i18n/react";
-import "./i18n/catalogs/app";
+import type { AppProductError } from "./i18n/catalogs/app";
+import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
 import { useApprovalRequestController } from "./components/useApprovalRequestController";
 import { useFilePreviewController } from "./components/useFilePreviewController";
 import { useFileTreeController } from "./components/useFileTreeController";
@@ -129,7 +130,7 @@ import {
   submitThreadMessage,
 } from "./lib/sendMessageFlow";
 import type { ComposerSlashCommandId } from "./lib/slashMenu";
-import { isThreadNotFoundError, toErrorMessage } from "./lib/shared";
+import { isThreadNotFoundError, toErrorMessage, UiError } from "./lib/shared";
 import { maybeNotifyProjectThreadCompleted } from "./lib/systemNotification";
 import { isChatCompatCwd } from "./lib/chatCompat";
 import type { TerminalCommandFocusRequest } from "./lib/terminalCommandFocus";
@@ -462,7 +463,8 @@ function App() {
   const [isAppPreferencesOpen, setIsAppPreferencesOpen] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setError] = useState<string | AppProductError | null>(null);
+  const error = appErrorText(errorState);
   const [threadTreeExpansionPreferences, setThreadTreeExpansionPreferences] =
     useState(readThreadTreeExpansionPreferences);
   const [threadTreeSelectionReveal, setThreadTreeSelectionReveal] = useState(
@@ -770,7 +772,7 @@ function App() {
           tabsByThreadId,
         ) as WorkspaceObjectTab[],
     );
-  }, [threads]);
+  }, [threads, locale]);
 
   useEffect(() => {
     setActiveWorkspaceTabId((current) => {
@@ -1873,9 +1875,7 @@ function App() {
             scheduledEpochRetryState,
           );
         } else if (snapshotDecision === "conversationChanged") {
-          setError(
-            "Could not refresh the thread while live updates were arriving. Reactivate the tab to try again.",
-          );
+          setError({ messageKey: "refreshConflict" });
         }
         return;
       }
@@ -1942,7 +1942,7 @@ function App() {
   async function openWorkspaceProject() {
     const projectCwd = normalizeProjectCwd(workspace);
     if (!projectCwd) {
-      setError("Project chat needs a workspace path from the app server.");
+      setError({ messageKey: "workspaceRequired" });
       return;
     }
     const existingProject = findProjectByRootIdentity(
@@ -1968,7 +1968,7 @@ function App() {
     }
     const projectCwd = normalizeProjectCwd(draft.projectPath);
     if (!projectCwd) {
-      setError("Project chat needs a project path.");
+      setError({ messageKey: "projectRequired" });
       return;
     }
     const existingProject = findProjectByRootIdentity(
@@ -2008,7 +2008,7 @@ function App() {
   ) {
     const projectCwd = normalizeProjectCwd(cwd);
     if (draft?.mode !== "chat" && !projectCwd) {
-      setError("Project chat needs a workspace path from the app server.");
+      setError({ messageKey: "workspaceRequired" });
       return;
     }
     setError(null);
@@ -2257,10 +2257,10 @@ function App() {
     const targetThread =
       threadsRef.current.find((thread) => thread.id === threadId) ?? null;
     if (!targetThread) {
-      throw new Error("Related thread is unavailable.");
+      throw new UiError(appEnglish.relatedThread, () => appText()("relatedThread"));
     }
     if (isRunConfigUpdatePending(threadId)) {
-      throw new Error("Thread configuration is still updating.");
+      throw new UiError(appEnglish.configUpdating, () => appText()("configUpdating"));
     }
     await ensureThreadSubscribed(threadId);
     const draft = annotationOnlyComposerDraft(annotation);
@@ -2272,7 +2272,7 @@ function App() {
         consumeMatchingAnnotationSnapshot(targetThreadId, annotation),
     });
     if (!submission.accepted) {
-      throw new Error("Another message is already being sent.");
+      throw new UiError(appEnglish.alreadySending, () => appText()("alreadySending"));
     }
     await submission.completion;
   }
@@ -2315,7 +2315,7 @@ function App() {
       const message = toErrorMessage(interruptError);
       if (isActiveTurnMismatchError(message)) {
         void loadThread(selectedThreadId);
-        setError("The running turn changed. Refreshed the thread status.");
+        setError({ messageKey: "turnChanged" });
       } else {
         setError(message);
       }
@@ -2419,15 +2419,13 @@ function App() {
     try {
       const thread = threads.find((candidate) => candidate.id === threadId);
       if (thread && isRootThread(thread)) {
-        throw new Error(
-          "Project chat cannot be deleted from the subagent menu.",
-        );
+        setError({ messageKey: "rootDelete" });
+        return;
       }
       const deleteAgent = window.codexDesktop.deleteAgent;
       if (typeof deleteAgent !== "function") {
-        throw new Error(
-          "This build does not expose deleteAgent. Please reload Electron.",
-        );
+        setError({ messageKey: "deleteUnavailable" });
+        return;
       }
       setDeletingThreadIds((current) => new Set([...current, ...threadIds]));
       const response = await deleteAgent(threadId);
@@ -2454,13 +2452,13 @@ function App() {
         projectSidebar.chat.conversations.map((node) => node.threadId),
       );
       if (!chatThreadIds.has(threadId)) {
-        throw new Error("Only chat conversations can be deleted from Chat.");
+        setError({ messageKey: "chatDelete" });
+        return;
       }
       const archive = window.codexDesktop.archiveThread;
       if (typeof archive !== "function") {
-        throw new Error(
-          "This build does not expose archiveThread. Please reload Electron.",
-        );
+        setError({ messageKey: "archiveUnavailable" });
+        return;
       }
       await archive(threadId);
       removeThreadLocally(getThreadSubtreeIds(threads, threadId));
@@ -2477,13 +2475,13 @@ function App() {
         projectSidebar.projects.map((project) => project.tree.threadId),
       );
       if (!projectThreadIds.has(threadId)) {
-        throw new Error("Only project chats can be deleted from Projects.");
+        setError({ messageKey: "projectDelete" });
+        return;
       }
       const archive = window.codexDesktop.archiveThread;
       if (typeof archive !== "function") {
-        throw new Error(
-          "This build does not expose archiveThread. Please reload Electron.",
-        );
+        setError({ messageKey: "archiveUnavailable" });
+        return;
       }
       const threadIdsToArchive = getThreadSubtreeIdsChildrenFirst(
         threads,
@@ -2597,7 +2595,7 @@ function App() {
         );
         const lifecycleFailure = clientLifecycleFailureReason(payload.status);
         if (lifecycleFailure) {
-          setError(lifecycleFailure);
+          setError(payload.status.lifecycle?.reason?.trim() ? lifecycleFailure : { messageKey: "runtimeFailed" });
         }
         if (!payload.status.connected) {
           clearAllThreadUnsubscribeTimers();
@@ -2952,9 +2950,7 @@ function App() {
           break;
       }
     } catch (streamError) {
-      setError(
-        `Failed to render app-server event: ${toErrorMessage(streamError)}`,
-      );
+      setError({ messageKey: "eventError", error: toErrorMessage(streamError) });
     }
   }
 
@@ -3055,7 +3051,7 @@ function App() {
       return;
     }
     if (result.type === "unavailable") {
-      setError(result.message);
+      setError({ messageKey: "browserUnavailable" });
       return;
     }
     handleOpenArtifactUrl(result.url);
@@ -3432,9 +3428,7 @@ function App() {
     }
     const isCurrent = itemId === selectedThread.effectiveInitContext?.id;
     if (!isCurrent) {
-      setError(
-        "This historical Init Context is no longer current. Open the current context from the right panel.",
-      );
+      setError({ messageKey: "historicalContext" });
       return;
     }
     updateInitContextPreference((current) => ({

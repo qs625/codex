@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { GoalComposerCommand } from "../lib/composerDraft";
-import { toErrorMessage } from "../lib/shared";
+import { displayUiError, toErrorMessage, UiError } from "../lib/shared";
+import { goalText } from "../i18n/catalogs/goal";
+import { useLocale } from "../i18n/react";
 import type { ThreadGoal } from "../types";
 
 type ThreadGoalActionKind = "set" | "pause" | "resume" | "clear";
@@ -21,7 +23,7 @@ type ThreadGoalControllerDependencies = {
     threadId: string,
     action: ThreadGoalActionKind | null,
   ) => void;
-  setActionError: (threadId: string, error: string | null) => void;
+  setActionError: (threadId: string, error: string | UiError | null) => void;
   setThreadGoal: (request: {
     threadId: string;
     objective?: string;
@@ -81,7 +83,7 @@ export function createThreadGoalController({
       return;
     }
     if (!objective && !getGoal(threadId)) {
-      setActionError(threadId, `No active goal to ${action}.`);
+      setActionError(threadId, new UiError(`No active goal to ${action}.`, () => goalText()(action)));
       captureComposerDraftCleanup(threadId)();
       return;
     }
@@ -119,7 +121,7 @@ export function createThreadGoalController({
       const response = await clearThreadGoal(threadId);
       updateGoal(threadId, null);
       if (!response.cleared) {
-        setActionError(threadId, "No active goal to cancel.");
+        setActionError(threadId, new UiError("No active goal to cancel.", () => goalText()("cancel")));
       }
       consumeSubmittedDraft();
     } catch (error) {
@@ -182,6 +184,7 @@ export function useThreadGoalController({
   clearGlobalError: () => void;
   selectedThreadId: string | null;
 }) {
+  useLocale();
   const [goalsByThreadId, setGoalsByThreadId] = useState<
     Record<string, ThreadGoal | null>
   >({});
@@ -189,7 +192,7 @@ export function useThreadGoalController({
     Record<string, ThreadGoalActionKind | null>
   >({});
   const [errorsByThreadId, setErrorsByThreadId] = useState<
-    Record<string, string | null>
+    Record<string, string | UiError | null>
   >({});
   const selectedThreadIdRef = useRef(selectedThreadId);
   const goalsByThreadIdRef = useRef(goalsByThreadId);
@@ -258,8 +261,8 @@ export function useThreadGoalController({
       ? (actionsByThreadId[selectedThreadId] ?? null)
       : null,
     clear: controller.clear,
-    error: selectedThreadId
-      ? (errorsByThreadId[selectedThreadId] ?? null)
+    error: selectedThreadId && errorsByThreadId[selectedThreadId] != null
+      ? displayUiError(errorsByThreadId[selectedThreadId])
       : null,
     goal: selectedThreadId
       ? (goalsByThreadId[selectedThreadId] ?? null)

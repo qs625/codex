@@ -3908,6 +3908,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /suppressThreadTreeSelectionReveal\(current, threadId\)/,
     /setThreadTreeExpansionPreference\(/,
     /const conversationCells = useMemo\(\(\) => \{[\s\S]*buildConversationState\([\s\S]*selectedThread[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
+    /const tabsByThreadId = new Map\([\s\S]*syncConversationWorkspaceTabs\([\s\S]*\}, \[threads, locale\]\);/,
   ]);
   assertMatches(rightPanelSource, [
     /type WorkspaceOpenableRightPanelObject/,
@@ -5927,7 +5928,7 @@ test("HTML Web action uses only the backend-issued local document handle", () =>
   );
   assert.match(
     openPreviewSource,
-    /const result = browserPreviewResult\(\);[\s\S]*result\.type === "unavailable"[\s\S]*setError\(result\.message\)[\s\S]*handleOpenArtifactUrl\(result\.url\)/,
+    /const result = browserPreviewResult\(\);[\s\S]*result\.type === "unavailable"[\s\S]*setError\(\{ messageKey: "browserUnavailable" \}\)[\s\S]*handleOpenArtifactUrl\(result\.url\)/,
   );
   assert.doesNotMatch(
     `${filePreviewControllerSource}\n${openPreviewSource}`,
