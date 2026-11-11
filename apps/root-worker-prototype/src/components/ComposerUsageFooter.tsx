@@ -25,6 +25,18 @@ export function ComposerUsageFooter({
     [thread, modelContextWindowOverride],
   );
   const cache = buildCacheUsageDisplay(thread?.cacheUsage);
+  const cacheResult = thread?.cacheUsage?.result;
+  const cacheStatus = cache.counts
+    ? cache.scope === "Reported requests" ? "Partial · Reported requests" : "Since compact"
+    : !cacheResult ? "No usage history."
+      : cacheResult.status === "empty" ? "No reported requests yet."
+        : cacheResult.status === "not_applicable" ? "No reported input."
+          : cacheResult.status === "unavailable" ? cacheResult.reason === "overflow"
+            ? "Usage totals exceed the supported range." : "Invalid usage counts."
+            : cacheResult.status === "unknown" ? cacheResult.reason === "legacy"
+              ? "No usage history." : cacheResult.reason === "missing_usage"
+                ? "Some usage is missing." : "Request coverage unknown."
+              : "Invalid usage counts.";
   const generation = buildGenerationUsageDisplay(thread?.cacheUsage?.generation);
   const footerRef = useRef<HTMLDivElement>(null);
   const contextRef = useRef<HTMLButtonElement>(null);
@@ -38,7 +50,7 @@ export function ComposerUsageFooter({
   }
   const generationId = useId();
   const generationDescriptionId = `${generationId}-description`;
-  const generationDescription = `Since compact averages. TTFT ${generation.ttft}, ${generation.ttftStatus}: ${generation.ttftCoverage}. Out ${generation.output}, ${generation.outputStatus}: ${generation.outputCoverage}. TTFT measures first nonempty observed text, reasoning or tool arguments after native request invocation. Out measures provider tokens per observed output-phase second; network, transport retries and completion tail may be included.`;
+  const generationDescription = `Since compact. TTFT ${generation.ttft}, ${generation.ttftStatus}: ${generation.ttftCoverage}. Output speed ${generation.output}, ${generation.outputStatus}: ${generation.outputCoverage}.`;
   const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Position | null>(null);
@@ -216,7 +228,7 @@ export function ComposerUsageFooter({
       <button ref={generationRef} type="button" className="composer-generation-trigger"
         aria-expanded={open === "generation"}
         aria-describedby={open === "generation" && position ? generationId : generationDescriptionId}
-        aria-label={`Since compact averages. TTFT ${generation.ttft}, ${generation.ttftStatus}; Out ${generation.output}, ${generation.outputStatus}`}
+        aria-label={`Since compact. TTFT ${generation.ttft}, ${generation.ttftStatus}; Output speed ${generation.output}, ${generation.outputStatus}`}
         onFocus={showGeneration}
         onBlur={() => { if (!generationPinned.current && open === "generation") close(false); }}
         onMouseEnter={() => { if (!open || open === "generation") showGeneration(); }}
@@ -269,21 +281,14 @@ export function ComposerUsageFooter({
           <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={open === "generation" ? undefined : 0}>
             {open === "generation" ? (
               <>
-                <h3>Measured completed attempts</h3>
+                <h3>Since compact</h3>
                 <dl>
-                  <dt>TTFT · mean</dt><dd>{generation.ttft}</dd>
-                  <dt>Out · duration weighted</dt><dd>{generation.output}</dd>
+                  <dt>TTFT</dt><dd>{generation.ttft} · {generation.ttftStatus}</dd>
+                  <dt>Output speed</dt><dd>{generation.output} · {generation.outputStatus}</dd>
                   <dt>TTFT coverage</dt><dd>{generation.ttftCoverage}</dd>
                   <dt>Out coverage</dt><dd>{generation.outputCoverage}</dd>
                 </dl>
-                <p>{generation.explanation}</p>
-                {generation.pending ? <p>The turn observation scope is open. Unfinished samples are excluded; the last settled values remain.</p> : null}
-                <p>TTFT: native request invocation to first nonempty text, reasoning or tool-argument output. Network and hidden transport retry time may be included; prior failed explicit attempts are excluded.</p>
-                <p>Out: Σ provider output tokens / Σ first-output-to-Completed seconds. Only complete text/tool-argument streams with explicit zero reasoning qualify. Includes the first chunk and completion tail, network, scheduling and existing backpressure; this is not server decode speed.</p>
-                {generation.counts ? <small>
-                  Exact measured totals: TTFT {generation.counts.ttftMicros} µs;
-                  output {generation.counts.tokens} tokens / {generation.counts.outputMicros} µs.
-                </small> : null}
+                {generation.pending ? <p>Updating…</p> : null}
               </>
             ) : open === "cache" ? (
               <>
@@ -294,9 +299,8 @@ export function ComposerUsageFooter({
                   <dt>Uncached input</dt><dd>{cache.counts.uncached}</dd>
                   <dt>Ratio</dt><dd>{cache.label}</dd>
                 </dl> : null}
-                <p>{cache.explanation}</p>
+                <p>{cacheStatus}</p>
                 <p>{cache.coverage}</p>
-                <small>Confirmed ended-request snapshot as of the last update. In-flight requests are not included.</small>
               </>
             ) : (
               <>
@@ -304,13 +308,13 @@ export function ComposerUsageFooter({
                   {context.categories.map((category) => (
                     <li key={category.id}>
                       <i style={{ background: category.color }} />
-                      <span title={category.description}>{category.label}</span>
+                      <span>{category.label}</span>
                       <span>{context.percent == null ? `${(category.fraction * 100).toFixed(1)}% of mix`
                         : `${(category.fraction * context.percent).toFixed(1)}%`}</span>
                     </li>
                   ))}
                 </ul> : null}
-                {!context.toolsMetadataKnown ? <small>Tool metadata is unobserved and excluded from the registered definitions category. Percentages are estimates.</small> : null}
+                {!context.toolsMetadataKnown ? <small>Tool metadata unavailable. Percentages are estimates.</small> : null}
               </>
             )}
           </div>

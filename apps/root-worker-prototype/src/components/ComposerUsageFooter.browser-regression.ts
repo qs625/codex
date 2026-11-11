@@ -25,8 +25,29 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     const trigger = page.locator(".composer-generation-trigger");
     const tooltip = page.getByRole("tooltip");
     await trigger.waitFor();
+    await page.evaluate(() => window.composerUsageHarness.setCache({
+      epochId: "epoch", reportedRequests: "2", endedRequests: null,
+      result: { status: "unknown", reason: "missing_usage" },
+      reportedUsage: { inputTokens: "100", cachedInputTokens: "25" },
+      generation: {
+        completedAttempts: "10", ttftSamples: "10", ttftTotalMicros: "79000000",
+        outputSamples: "1", outputTokens: "50", outputTotalMicros: "1000000",
+        incomplete: true, unknownHistory: true, ttftUnavailable: false,
+        outputUnavailable: false, pending: false,
+      },
+    }));
     await trigger.focus();
     await tooltip.waitFor();
+    const details = await tooltip.textContent();
+    assert.match(details!, /Since compact/);
+    assert.match(details!, /7\.9 s · Partial/);
+    assert.match(details!, /50 tok\/s · Partial/);
+    assert.match(details!, /10 samples · Unknown coverage/);
+    assert.match(details!, /1 samples · Unknown coverage/);
+    const description = await trigger.evaluate((node) =>
+      document.getElementById(node.getAttribute("aria-describedby")!)?.textContent);
+    assert.doesNotMatch(`${details} ${description} ${await trigger.getAttribute("aria-label")}`,
+      /native|invocation|first.output|transport|network|reasoning|weighted|µs|Σ|Exact measured totals/i);
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
     assert.equal(await tooltip.locator("button,input,[tabindex]").count(), 0);
     const bounds = await tooltip.boundingBox();
@@ -57,6 +78,22 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     await trigger.press("Space");
     await page.locator("#fixture-outside").focus();
     assert.equal(await tooltip.isVisible(), true, "first activation after another popover pins anew");
+    await page.keyboard.press("Escape");
+    await page.locator(".composer-cache-trigger").click();
+    const cache = page.getByRole("dialog");
+    assert.match((await cache.textContent())!, /25\.0%/);
+    assert.match((await cache.textContent())!, /Partial · Reported requests/);
+    assert.match((await cache.textContent())!, /2 reported · total request scope unknown/);
+    assert.doesNotMatch((await cache.textContent())!, /÷|billing|snapshot|In-flight|excluded/);
+    await page.evaluate(() => window.composerUsageHarness.setCache({
+      epochId: "epoch", reportedRequests: "1", endedRequests: null,
+      result: { status: "unknown", reason: "missing_usage" },
+    }));
+    await cache.getByText("Some usage is missing.", { exact: true }).waitFor();
+    assert.match((await cache.textContent())!, /Some usage is missing/);
+    await page.keyboard.press("Escape");
+    await page.locator(".composer-context-trigger").click();
+    assert.equal(await page.locator(".composer-context-legend [title]").count(), 0);
   } finally {
     await browser?.close();
     await server.close();
