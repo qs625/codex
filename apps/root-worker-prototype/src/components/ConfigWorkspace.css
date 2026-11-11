@@ -80,7 +80,9 @@
 .config-workspace-footer > div { display: flex; gap: 8px; }
 .config-workspace-footer .primary { background: #155eef; color: #fff; border-color: #155eef; }
 .config-workspace-resource pre { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 12px; border-top: 1px solid #e7e9ed; padding: 14px 0; }
-.config-workspace-resource button { margin-right: 8px; }
+.config-compact-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.config-compact-heading h3 { margin: 0; }
+.config-compact-heading button { flex: 0 0 auto; }
 .config-section-heading { border: 0; padding: 0; }
 .config-workspace-resource-scroll { display: flex; flex-direction: column; overflow: hidden; }
 .config-resources { display: flex; flex-direction: column; min-height: 0; flex: 1; }
