@@ -1,5 +1,24 @@
 # Project Understanding
 
+R281/R282 installed9b1ee169/source1b1801ef7: Config approved-design parity
+restored (owner79bf4a64d), footer product copy simplified (owner2a9d8bf7f).
+Full manifest exact/288 entries hashes/signature/process chain PASS; payload18650.
+Eight baseline records identical (six existing, two already absent).
+Actual1520x980 Config pane783/no horizontal overflow, Defaults167.5px,
+Providers top429.4px/first screen, footer47.5px; selected Skills source loaded
+same-page Markdown. User layout changed during acceptance; detached without
+restoring it. CAS/dirty/narrow and actual config writes not live acceptance:
+fixed review, Node63/frontend22 plus Markdown/Conversation tests and designer
+fixture visual PASS. Footer simplified copy installed by verified full Capsule;
+live popup interaction not repeated. Resource preview main owner rediscovers
+scope/context/section membership, bounded256KiB FD UTF8 text with nofollow/
+nonblock/regular-file checks; Markdown read-only mode defaults off for existing
+conversation. No universal noncooperative writer race guarantee.
+Project memory now lives under .morpheus/memory, instruction_files registration
+removed; maintain skills and Compact replacement paths point to new locations.
+R283 desktop i18n inventory/design only, awaiting explicit design approval,
+not implemented. Android companion deferred; raw content remains untranslated.
+
 R280 installedca88f0cd/sourcec62839352: all requested Config/tool item/Init/
 Inspect/footer work delivered. Config singleton verified through Settings/⌘,;
 selectedThreadId is sole context, actual cwd resolves shared target, never
