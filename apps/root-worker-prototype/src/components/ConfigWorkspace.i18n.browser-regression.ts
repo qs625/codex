@@ -59,12 +59,12 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("tab", { name: "指令", exact: true }).click();
     await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
     assert.match(await page.getByLabel("来源", { exact: true }).innerText(), /\/home\/instructions/);
-    assert.match(await page.getByLabel("所选来源预览").innerText(), /\/home\/instructions\/first.md/);
+    assert.doesNotMatch(await page.getByLabel("所选来源预览").innerText(), /\/home\/instructions\/first.md/);
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
-    await page.getByRole("option", { name: /instructions second/ }).click();
+    await page.getByRole("button", { name: /instructions second/ }).click();
     await page.getByRole("button", { name: "重试读取来源文件", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    assert.equal(await page.getByRole("button", { name: "Open in editor", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open in editor", exact: true }).isDisabled(), true);
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry source read", exact: true }).click();
     await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();

@@ -4,13 +4,12 @@ import { useEffect, useState } from "react";
 import { MarkdownContent } from "../lib/markdown";
 import type { ConfigWorkspaceReadResponse, ConfigWorkspaceScope } from "../types";
 
-export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile, onCopy }: {
+export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile }: {
   section: "instructions" | "skills";
   scope: ConfigWorkspaceScope;
   snapshot: ConfigWorkspaceReadResponse;
   onReload: () => void;
   onOpenFile: (path: string) => void;
-  onCopy: (path: string) => void;
 }) {
   useI18n("config");
   const resources = snapshot[section];
@@ -48,27 +47,26 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
     {resources.unavailableReason && <p role="status">{configT("sourcesUnavailable")}<button type="button" onClick={onReload}>{configT("retrySources")}</button></p>}
     {!resources.sources.length && !resources.unavailableReason && <p>{configT("noSourcesReturned")}<button type="button" onClick={onReload}>{configT("retrySources")}</button></p>}
     {resources.sources.length > 0 && <div className="config-resource-columns">
-      <div className="config-resource-list" role="listbox" aria-label={configT("resourceSources", { section: section === "skills" ? configT("skills") : configT("instructions") })}>
-        {resources.sources.map((item, index) => <button type="button" role="option" aria-selected={selected === item.path} tabIndex={selected === item.path ? 0 : -1}
-          key={item.path} onClick={() => setSelected(item.path)} onKeyDown={(event) => {
+      <div className="config-resource-list" role="list" aria-label={configT("resourceSources", { section: section === "skills" ? configT("skills") : configT("instructions") })}>
+        {resources.sources.map((item, index) => <div className="config-resource-row" role="listitem" key={item.path}>
+          <button className="config-resource-select" type="button" aria-pressed={selected === item.path} tabIndex={selected === item.path ? 0 : -1}
+          onClick={() => setSelected(item.path)} onKeyDown={(event) => {
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
             const next = event.key === "Home" ? 0 : event.key === "End" ? resources.sources.length - 1
               : (index + (event.key === "ArrowDown" ? 1 : -1) + resources.sources.length) % resources.sources.length;
             setSelected(resources.sources[next]!.path);
-            (event.currentTarget.parentElement?.children[next] as HTMLElement)?.focus();
+            event.currentTarget.closest(".config-resource-list")?.querySelectorAll<HTMLButtonElement>(".config-resource-select")[next]?.focus();
           }}>
-          <strong>{item.name}</strong><span>{item.enabled ? configT("present") : configT("disabled")}</span>
+          <strong>{item.name}</strong>{!item.enabled && <span>{configT("disabled")}</span>}
           <small>{item.path}</small>
-        </button>)}
+        </button>
+          <button type="button" className="config-resource-open" disabled={selected !== item.path || !ready}
+            onClick={() => onOpenFile(item.path)}>{configT("openInEditor")}</button>
+        </div>)}
       </div>
       <section className="config-resource-detail" aria-label={configT("selectedSourcePreview")} aria-busy={loading}>
         {source && <>
-          <div className="config-resource-actions">
-            <button type="button" disabled={!ready} onClick={() => onOpenFile(source.path)}>{configT("openInEditor")}</button>
-            <button type="button" onClick={() => onCopy(source.path)}>{configT("copyPath")}</button>
-          </div>
-          <div className="config-workspace-path">{source.path}</div>
           {loading && <p role="status">{configT("readingSelectedSource")}</p>}
           {error && <p role="alert">{configT("sourceCouldNotBeRead")}<button type="button" onClick={() => setAttempt((value) => value + 1)}>{configT("retrySourceRead")}</button></p>}
           {ready && preview && <article className="config-resource-content">
