@@ -5,6 +5,19 @@ export function toErrorMessage(error: unknown) {
   return String(error);
 }
 
+// Renderer-local identity: diagnostics remain stable while presentation can reproject.
+// This object never crosses IPC or enters durable Thread state.
+export class UiError extends Error {
+  constructor(message: string, readonly displayMessage: () => string) {
+    super(message);
+    this.name = "UiError";
+  }
+}
+
+export function displayUiError(error: unknown) {
+  return error instanceof UiError ? error.displayMessage() : toErrorMessage(error);
+}
+
 export function isThreadNotFoundError(message: string) {
   return /thread\s+[0-9a-f-]+\s+not found/i.test(message);
 }
