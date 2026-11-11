@@ -13,6 +13,7 @@ import {
   workspaceModelChoices,
 } from "../lib/configWorkspace";
 import { ConfigResources } from "./ConfigResources";
+import { OpenIcon } from "./icons";
 import "./ConfigWorkspace.css";
 
 type Section = "config" | "instructions" | "compact" | "skills";
@@ -491,7 +492,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         {section === "compact" && <div className="config-workspace-resource">
           <div className="config-compact-heading">
             <h3>Compact</h3>
-            {snapshot?.compactPreview?.path && <button type="button" onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}>{configT("openCompactFile")}</button>}
+            {snapshot?.compactPreview?.path && <button type="button" className="config-open-file" title={configT("openFile")} aria-label={configT("openFile")} onClick={() => props.onOpenFile(snapshot.compactPreview!.path!)}><OpenIcon /></button>}
           </div>
           {snapshot?.compactPreview ? <>
             <div className="config-workspace-path">{snapshot.compactPreview.source} · {snapshot.compactPreview.path ?? configT("noSourceFile")}</div>

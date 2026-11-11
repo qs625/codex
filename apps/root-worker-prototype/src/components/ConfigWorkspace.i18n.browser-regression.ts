@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Locator } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 
 test("Config/account/picker language switches preserve drafts, targets, refs and raw sources", { timeout: 90_000 }, async () => {
@@ -20,6 +20,14 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    const checkOpenIcon = async (button: Locator, label: string) => {
+      assert.equal(await button.innerText(), "");
+      assert.equal(await button.getAttribute("title"), label);
+      assert.equal(await button.getAttribute("aria-label"), label);
+      assert.equal(await button.locator('svg[aria-hidden="true"]').count(), 1);
+      const box = await button.boundingBox();
+      assert.ok(box && box.width >= 28 && box.height >= 28);
+    };
     const url = `http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html?i18n=1`;
     await page.goto(url);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
@@ -64,7 +72,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     await page.getByRole("button", { name: /instructions second/ }).click();
     await page.getByRole("button", { name: "重试读取来源文件", exact: true }).waitFor();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
-    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open in editor", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".config-resource-row").filter({ has: page.getByRole("button", { pressed: true }) }).getByRole("button", { name: "Open file", exact: true }).isDisabled(), true);
     await page.getByRole("button", { name: "Toggle resource failure", exact: true }).click();
     await page.getByRole("button", { name: "Retry source read", exact: true }).click();
     await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();
@@ -105,6 +113,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
       for (const locale of ["en", "zh"]) {
         await page.getByRole("button", { name: locale === "en" ? "Language English" : "Language Chinese", exact: true }).click();
         const open = compact.getByRole("button", { name: locale === "en" ? "Open file" : "打开文件", exact: true });
+        await checkOpenIcon(open, locale === "en" ? "Open file" : "打开文件");
         assert.equal(await compact.getByRole("button").count(), 1);
         for (const width of [1000, 390]) {
           await page.setViewportSize({ width, height: 750 });
@@ -116,7 +125,8 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
           assert.ok(Math.abs(button.y + button.height / 2 - title.y - title.height / 2) < 1);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         }
-        await open.click();
+        await open.focus();
+        await page.keyboard.press("Enter");
         assert.equal(await page.locator("output").innerText(), `/compact/${scope}/COMPACT.md`);
       }
       await page.getByRole("button", { name: "Language English", exact: true }).click();
@@ -127,6 +137,45 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
       await page.getByRole("tab", { name: "Compact", exact: true }).click();
       await compact.getByText(source === "error" ? "RAW_COMPACT_READ_ERROR" : "Fixture compact preview", { exact: true }).waitFor();
       assert.equal(await compact.getByRole("button").count(), 0);
+    }
+
+    await page.goto(url);
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
+    for (const section of ["instructions", "skills"]) {
+      await page.getByRole("tab", { name: section === "instructions" ? "Instructions" : "Skills", exact: true }).click();
+      for (const scope of ["user", "thread"]) {
+        await page.getByRole("tab", { name: scope === "user" ? "User defaults" : "Current thread context", exact: true }).click();
+        await page.getByRole("heading", { name: "First source", exact: true }).waitFor();
+        const first = page.locator(".config-resource-select").first();
+        await first.focus();
+        await page.keyboard.press("ArrowDown");
+        await page.getByRole("heading", { name: "Second source", exact: true }).waitFor();
+        const selectedRow = page.locator(".config-resource-row").nth(1);
+        for (const locale of ["en", "zh"]) {
+          await page.getByRole("button", { name: locale === "en" ? "Language English" : "Language Chinese", exact: true }).click();
+          const label = locale === "en" ? "Open file" : "打开文件";
+          const open = selectedRow.getByRole("button", { name: label, exact: true });
+          const disabled = page.locator(".config-resource-open").first();
+          await checkOpenIcon(open, label);
+          await checkOpenIcon(disabled, label);
+          assert.equal(await disabled.isDisabled(), true);
+          assert.match(await selectedRow.innerText(), new RegExp(`/home/${section}/second.md`));
+          for (const width of [1000, 390]) {
+            await page.setViewportSize({ width, height: 750 });
+            const rowBox = await selectedRow.boundingBox();
+            const buttonBox = await open.boundingBox();
+            assert.ok(rowBox && buttonBox && Math.abs(rowBox.x + rowBox.width - buttonBox.x - buttonBox.width) < 1);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+          }
+          await selectedRow.locator(".config-resource-select").focus();
+          await page.keyboard.press("Tab");
+          assert.equal(await open.evaluate((element) => element === document.activeElement), true);
+          assert.equal(await open.evaluate((element) => getComputedStyle(element).outlineStyle), "solid");
+          await page.keyboard.press("Enter");
+          assert.equal(await page.locator("output").innerText(), `/home/${section}/second.md`);
+        }
+        await page.getByRole("button", { name: "Language English", exact: true }).click();
+      }
     }
 
     await page.goto(`${url}&longResources=1`);
