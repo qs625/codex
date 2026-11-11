@@ -5,6 +5,17 @@ import {
   useRef,
   useState,
 } from "react";
+import "../i18n/catalogs/composer";
+import { useI18n } from "../i18n/react";
+import { getTranslator } from "../i18n";
+import { displayUiError, UiError } from "../lib/shared";
+
+type VoiceMessage = string | UiError | {
+  key: "voiceUnsupported" | "voiceRequesting" | "voiceListening" | "voiceMicrophone"
+    | "voiceConnection" | "voiceConnecting" | "voiceStarted" | "voiceEnded" | "voiceStopping";
+  status?: string;
+  reason?: string;
+};
 
 import {
   appendVoiceTranscriptDelta,
@@ -140,7 +151,12 @@ export function useVoiceRealtimeController({
   selectedThreadId: string | null;
 }) {
   const [status, setStatus] = useState<VoiceCaptureStatus>("idle");
-  const [message, setMessage] = useState<string | null>(null);
+  const { t } = useI18n("composer");
+  const [messageState, setMessage] = useState<VoiceMessage | null>(null);
+  const message = messageState instanceof UiError ? displayUiError(messageState)
+    : typeof messageState === "object" && messageState
+    ? t(messageState.key, { status: messageState.status ?? "", reason: messageState.reason ?? "" })
+    : messageState;
   const sessionRef = useRef<ActiveVoiceSession | null>(null);
   const draftStateRef = useRef<VoiceDraftState | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -172,7 +188,7 @@ export function useVoiceRealtimeController({
   }, []);
 
   const clearSession = useCallback(
-    (nextStatus: VoiceCaptureStatus, nextMessage: string | null) => {
+    (nextStatus: VoiceCaptureStatus, nextMessage: VoiceMessage | null) => {
       const threadId = sessionRef.current?.threadId;
       cleanupTransport();
       sessionRef.current = null;
@@ -216,14 +232,14 @@ export function useVoiceRealtimeController({
         typeof RTCPeerConnection === "undefined"
       ) {
         setStatus("error");
-        setMessage("Voice input is not supported in this renderer.");
+        setMessage({ key: "voiceUnsupported" });
       }
       return;
     }
 
     onStartRef.current();
     setStatus("requesting");
-    setMessage("Requesting microphone access…");
+    setMessage({ key: "voiceRequesting" });
     const threadId = selectedThreadId;
 
     try {
@@ -232,7 +248,7 @@ export function useVoiceRealtimeController({
       if (!microphoneAccess.granted) {
         setStatus("error");
         setMessage(
-          `Microphone access is ${microphoneAccess.status}. Enable it in System Settings.`,
+          { key: "voiceMicrophone", status: microphoneAccess.status },
         );
         return;
       }
@@ -260,7 +276,7 @@ export function useVoiceRealtimeController({
         }
         if (peerConnection.connectionState === "connected") {
           setStatus("listening");
-          setMessage("Listening… tap stop when finished.");
+          setMessage({ key: "voiceListening" });
           return;
         }
         if (
@@ -269,7 +285,7 @@ export function useVoiceRealtimeController({
         ) {
           clearSession(
             "error",
-            `Voice connection ${peerConnection.connectionState}.`,
+            { key: "voiceConnection", status: peerConnection.connectionState },
           );
         }
       };
@@ -286,11 +302,12 @@ export function useVoiceRealtimeController({
 
       const sdp = peerConnection.localDescription?.sdp;
       if (!sdp) {
-        throw new Error("Failed to prepare a realtime voice session.");
+        throw new UiError("Failed to prepare a realtime voice session.",
+          () => getTranslator("composer")("voicePrepareFailed"));
       }
 
       setStatus("connecting");
-      setMessage("Connecting voice input…");
+      setMessage({ key: "voiceConnecting" });
 
       await window.codexDesktop.startRealtime({
         threadId,
@@ -301,7 +318,7 @@ export function useVoiceRealtimeController({
         },
       });
     } catch (voiceError) {
-      clearSession("error", formatError(voiceError));
+      clearSession("error", voiceError instanceof UiError ? voiceError : formatError(voiceError));
     }
   }, [clearSession, draft, formatError, selectedThreadId]);
 
@@ -317,7 +334,7 @@ export function useVoiceRealtimeController({
 
       sessionRef.current = pendingStop.nextSession;
       setStatus(pendingStop.nextStatus);
-      setMessage(pendingStop.nextMessage);
+      setMessage(pendingStop.nextMessage === null ? null : { key: "voiceStopping" });
 
       const eventsChannel = eventsChannelRef.current;
       if (eventsChannel?.readyState === "open") {
@@ -393,7 +410,7 @@ export function useVoiceRealtimeController({
             status: "connecting",
           };
           setStatus("connecting");
-          setMessage("Voice session started. Finalizing connection…");
+          setMessage({ key: "voiceStarted" });
           return;
         case "thread/realtime/sdp": {
           const peerConnection = peerConnectionRef.current;
@@ -419,7 +436,7 @@ export function useVoiceRealtimeController({
                 status: "listening",
               };
               setStatus("listening");
-              setMessage("Listening… tap stop when finished.");
+              setMessage({ key: "voiceListening" });
             })
             .catch((voiceError) => {
               clearSession("error", formatError(voiceError));
@@ -464,7 +481,7 @@ export function useVoiceRealtimeController({
           clearSession(
             "idle",
             event.notification.reason
-              ? `Voice input ended: ${event.notification.reason}`
+              ? { key: "voiceEnded", reason: event.notification.reason }
               : null,
           );
       }

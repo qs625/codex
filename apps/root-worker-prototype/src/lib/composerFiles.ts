@@ -1,5 +1,8 @@
 import policy from "../../shared/composerFilePolicy.json";
 import type { ComposerFile } from "../types";
+import { getTranslator } from "../i18n";
+import { UiError } from "./shared";
+import "../i18n/catalogs/composer";
 
 export type ComposerFilePayload = { name: string; bytes: ArrayBuffer };
 
@@ -32,19 +35,23 @@ function validateText(bytes: ArrayBuffer, name: string) {
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new Error(`${name}: not valid UTF-8. Remove it or select a UTF-8 text file or supported image.`);
+    throw new UiError(`${name}: not valid UTF-8. Remove it or select a UTF-8 text file or supported image.`,
+      () => getTranslator("composer")("fileInvalidUtf8", { name }));
   }
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)) {
-    throw new Error(`${name}: binary content is unsupported. Remove it or select a UTF-8 text file or supported image.`);
+    throw new UiError(`${name}: binary content is unsupported. Remove it or select a UTF-8 text file or supported image.`,
+      () => getTranslator("composer")("fileBinary", { name }));
   }
 }
 
 function checkTextSize(size: number, total: number, name: string) {
   if (size > policy.textFileMaxBytes) {
-    throw new Error(`${name}: text files must be 1 MiB or smaller. Remove it or select a smaller file.`);
+    throw new UiError(`${name}: text files must be 1 MiB or smaller. Remove it or select a smaller file.`,
+      () => getTranslator("composer")("fileTooLarge", { name }));
   }
   if (total + size > policy.textBatchMaxBytes) {
-    throw new Error("Attached text files exceed 4 MiB in total. Remove files or select smaller files.");
+    throw new UiError("Attached text files exceed 4 MiB in total. Remove files or select smaller files.",
+      () => getTranslator("composer")("fileBatchTooLarge"));
   }
 }
 
@@ -56,9 +63,11 @@ export async function readComposerFiles(
   let totalTextBytes = 0;
   for (const { file, name } of files) {
     if (!name || name.length > policy.filenameMaxLength) {
-      throw new Error("The selected filename is invalid or too long. Remove it and select another file.");
+      throw new UiError("The selected filename is invalid or too long. Remove it and select another file.",
+        () => getTranslator("composer")("fileInvalidName"));
     }
-    const readFailure = () => new Error(`${name}: could not read the file. Remove it and select it again.`);
+    const readFailure = () => new UiError(`${name}: could not read the file. Remove it and select it again.`,
+      () => getTranslator("composer")("fileReadFailed", { name }));
     const header = new Uint8Array(
       await file.slice(0, policy.headerBytes).arrayBuffer().catch(() => { throw readFailure(); }),
     );
@@ -66,7 +75,8 @@ export async function readComposerFiles(
     if (!isImage) checkTextSize(file.size, totalTextBytes, name);
     const bytes = await file.arrayBuffer().catch(() => { throw readFailure(); });
     if (bytes.byteLength !== file.size) {
-      throw new Error(`${name}: the file could not be read completely. Select it again.`);
+      throw new UiError(`${name}: the file could not be read completely. Select it again.`,
+        () => getTranslator("composer")("fileIncomplete", { name }));
     }
     // Recheck the actual bytes rather than trusting the metadata or thumbnail.
     if (!imageMime(new Uint8Array(bytes))) {

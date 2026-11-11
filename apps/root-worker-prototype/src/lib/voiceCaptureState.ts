@@ -1,4 +1,6 @@
 import type { VoiceCaptureStatus } from "../types";
+import "../i18n/catalogs/composer";
+import { getTranslator } from "../i18n";
 
 export type ActiveVoiceSession = {
   threadId: string;
@@ -37,6 +39,6 @@ export function beginVoiceCaptureStop(
       status: "stopping",
     },
     nextStatus: "stopping",
-    nextMessage: silent ? null : "Stopping voice input…",
+    nextMessage: silent ? null : getTranslator("composer")("voiceStopping"),
   };
 }

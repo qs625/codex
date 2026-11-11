@@ -1,3 +1,21 @@
+import { getTranslator } from "../i18n";
+import "../i18n/catalogs/conversation";
+
+/** Presentation only: callers retain the original status for control flow. */
+export function formatToolStatusLabel(status: string | null | undefined): string {
+  const labels = {
+    running: "commandRunning", inprogress: "commandRunning", in_progress: "commandRunning",
+    completed: "statusCompleted", success: "statusCompleted", succeeded: "statusCompleted",
+    failed: "statusFailed", error: "statusFailed", errored: "statusFailed",
+    pending: "statusPending", queued: "statusQueued", started: "statusStarted",
+    cancelled: "statusCancelled", canceled: "statusCancelled", aborted: "statusAborted",
+    timed_out: "statusTimedOut", unknown: "statusUnknown",
+  } as const;
+  const normalized = status?.trim().toLowerCase() ?? "";
+  const key = Object.hasOwn(labels, normalized) ? labels[normalized as keyof typeof labels] : null;
+  return key ? getTranslator("conversation")(key) : status ?? getTranslator("conversation")("statusUnknown");
+}
+
 export function formatResponseItemDetails(sections: Array<[string, unknown]>) {
   return sections
     .filter(
@@ -21,7 +39,7 @@ export function safeJson(value: unknown) {
 
 export function formatSecondsDuration(totalSeconds: number) {
   if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
-    return "0s";
+    return getTranslator("conversation")("durationSeconds", { value: 0 });
   }
 
   const totalMilliseconds = Math.round(totalSeconds * 1000);
@@ -29,12 +47,13 @@ export function formatSecondsDuration(totalSeconds: number) {
 }
 
 export function formatMillisecondsDuration(totalMilliseconds: number) {
+  const t = getTranslator("conversation");
   if (!Number.isFinite(totalMilliseconds) || totalMilliseconds <= 0) {
-    return "0ms";
+    return t("durationMs", { value: 0 });
   }
 
   if (totalMilliseconds < 1000) {
-    return `${Math.round(totalMilliseconds)}ms`;
+    return t("durationMs", { value: Math.round(totalMilliseconds) });
   }
 
   const roundedSeconds = Math.round(totalMilliseconds / 1000);
@@ -42,13 +61,13 @@ export function formatMillisecondsDuration(totalMilliseconds: number) {
     const minutes = Math.floor(roundedSeconds / 60);
     const remainingSeconds = roundedSeconds % 60;
     if (remainingSeconds === 0) {
-      return `${minutes}m`;
+      return t("durationMinutes", { value: minutes });
     }
-    return `${minutes}m ${remainingSeconds}s`;
+    return t("durationMinutesSeconds", { minutes, seconds: remainingSeconds });
   }
 
   const seconds = totalMilliseconds / 1000;
-  return `${formatDurationNumber(seconds)}s`;
+  return t("durationSeconds", { value: formatDurationNumber(seconds) });
 }
 
 function formatDurationNumber(value: number) {

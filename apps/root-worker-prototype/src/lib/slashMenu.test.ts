@@ -1,11 +1,39 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { localeStore } from "../i18n";
 
 import {
   buildComposerSlashSuggestions,
   getActiveComposerSlashQuery,
 } from "./slashMenu";
 import type { ThreadSkill, WorkflowSummary } from "../types";
+
+test("slash descriptions retranslate while tokens, command order and model draft prompts remain raw", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  const input = { availableSkills: [makeSkill()], availableWorkflows: [makeWorkflow()],
+    commandsEnabled: true, draftSkills: [], query: "" };
+  try {
+    localeStore.setPreference("en");
+    const initial = buildComposerSlashSuggestions(input);
+    const raw = JSON.stringify(input);
+    const identities = initial.map((suggestion) => suggestion.type === "command"
+      ? [suggestion.commandId, suggestion.token, suggestion.label, suggestion.draftText, suggestion.aliases]
+      : suggestion);
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const projected = buildComposerSlashSuggestions(input);
+      assert.deepEqual(projected.map((suggestion) => suggestion.type === "command"
+        ? [suggestion.commandId, suggestion.token, suggestion.label, suggestion.draftText, suggestion.aliases]
+        : suggestion), identities);
+      const first = projected[0];
+      assert.ok(first.type === "command");
+      assert.equal(first.description, locale === "en"
+        ? "Archive this project session and start a fresh project chat"
+        : "归档当前项目会话并开始新的项目对话");
+      assert.equal(JSON.stringify(input), raw);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
+});
 
 function makeSkill(overrides: Partial<ThreadSkill> = {}): ThreadSkill {
   return {

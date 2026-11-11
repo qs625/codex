@@ -1,9 +1,12 @@
 import type { ThreadItem } from "../types";
+import "../i18n/catalogs/conversation";
+import { getTranslator } from "../i18n";
 import { formatScheduleArgument } from "./scheduleDisplay";
 import { trimPath } from "./thread";
 import {
   formatMillisecondsDuration,
   formatSecondsDuration,
+  formatToolStatusLabel,
   safeJson,
   stringOrNull,
 } from "./conversationFormatting";
@@ -20,10 +23,12 @@ export function summarizeCommandExecution(item: CommandExecutionItem) {
 
 function displayCommandExecutionStatus(status: string | null | undefined) {
   if (!status) {
-    return "running";
+    return getTranslator("conversation")("commandRunning");
   }
   const normalized = status.trim().toLowerCase().replace(/[_-]/g, "");
-  return normalized === "inprogress" ? "running" : status;
+  return normalized === "inprogress" || normalized === "running"
+    ? getTranslator("conversation")("commandRunning")
+    : formatToolStatusLabel(status);
 }
 
 export function formatCommandExecutionDetails(item: CommandExecutionItem) {
@@ -81,34 +86,34 @@ class CommandExecutionPresentation {
     const exitCode =
       this.item.exitCode === null || this.item.exitCode === undefined
         ? displayCommandExecutionStatus(this.item.status)
-        : `exit ${this.item.exitCode}`;
+        : getTranslator("conversation")("exit", { code: this.item.exitCode });
     return `${cwd} • ${exitCode}`;
   }
 
   details() {
     const sections = [
-      `Command\n${this.item.command}`,
-      `Cwd\n${this.item.cwd}`,
-      `Status\n${this.item.status}`,
+      `${getTranslator("conversation")("command")}\n${this.item.command}`,
+      `${getTranslator("conversation")("cwd")}\n${this.item.cwd}`,
+      `${getTranslator("conversation")("status")}\n${this.item.status}`,
     ];
 
     if (
       this.item.initialWaitMs !== null &&
       this.item.initialWaitMs !== undefined
     ) {
-      sections.push(`Initial Wait\n${this.item.initialWaitMs} ms`);
+      sections.push(`${getTranslator("conversation")("initialWait")}\n${this.item.initialWaitMs} ms`);
     }
 
     if (this.item.notifyOn) {
-      sections.push(`Notify On\n${this.item.notifyOn}`);
+      sections.push(`${getTranslator("conversation")("notifyOn")}\n${this.item.notifyOn}`);
     }
 
     if (this.item.durationMs !== null && this.item.durationMs !== undefined) {
-      sections.push(`Duration\n${this.item.durationMs} ms`);
+      sections.push(`${getTranslator("conversation")("duration")}\n${this.item.durationMs} ms`);
     }
 
     if (this.item.exitCode !== null && this.item.exitCode !== undefined) {
-      sections.push(`Exit Code\n${this.item.exitCode}`);
+      sections.push(`${getTranslator("conversation")("exitCode")}\n${this.item.exitCode}`);
     }
 
     return sections.join("\n\n");
@@ -119,20 +124,27 @@ class CommandWaitPresentation {
   constructor(private readonly item: CommandWaitItem) {}
 
   summary() {
-    const notification = this.item.notification
-      ? ` after ${this.item.notification} notification`
-      : "";
-    const exitCode =
-      this.item.exitCode === null || this.item.exitCode === undefined
-        ? ""
-        : `, exit ${this.item.exitCode}`;
-    const seconds = Number.isFinite(this.item.wallTimeSeconds)
-      ? ` in ${formatSecondsDuration(this.item.wallTimeSeconds)}`
-      : "";
-    const timeout = Number.isFinite(this.item.waitTimeoutMs)
-      ? ` with timeout ${formatMillisecondsDuration(this.item.waitTimeoutMs)}`
-      : "";
-    return `Waited for command ${this.item.commandId}${timeout}${notification}: ${this.item.status}${exitCode}${seconds}.`;
+    const t = getTranslator("conversation");
+    const sections = [t("waitedCommand", {
+      id: this.item.commandId, status: formatToolStatusLabel(this.item.status),
+    })];
+    if (Number.isFinite(this.item.waitTimeoutMs)) {
+      sections.push(t("waitTimeout", {
+        duration: formatMillisecondsDuration(this.item.waitTimeoutMs),
+      }));
+    }
+    if (this.item.notification) {
+      sections.push(t("waitNotification", { notification: this.item.notification }));
+    }
+    if (this.item.exitCode !== null && this.item.exitCode !== undefined) {
+      sections.push(t("waitExit", { code: this.item.exitCode }));
+    }
+    if (Number.isFinite(this.item.wallTimeSeconds)) {
+      sections.push(t("waitDuration", {
+        duration: formatSecondsDuration(this.item.wallTimeSeconds),
+      }));
+    }
+    return sections.join(" ");
   }
 }
 
@@ -140,8 +152,10 @@ class CommandWriteStdinPresentation {
   constructor(private readonly item: CommandWriteStdinItem) {}
 
   summary() {
-    const suffix = this.item.containsNewline ? " including newline" : "";
-    return `Wrote ${this.item.bytesWritten} bytes to command ${this.item.commandId}${suffix}.`;
+    return getTranslator("conversation")(
+      this.item.containsNewline ? "wroteCommandNewline" : "wroteCommand",
+      { count: this.item.bytesWritten, id: this.item.commandId },
+    );
   }
 }
 
@@ -154,22 +168,22 @@ class EventCommandCallPresentation {
   }
 
   details() {
-    const sections = [`Command\n${this.item.command}`];
+    const sections = [`${getTranslator("conversation")("command")}\n${this.item.command}`];
 
     const cwd = stringOrNull(this.item.cwd);
     if (cwd) {
-      sections.push(`Directory\n${cwd}`);
+      sections.push(`${getTranslator("conversation")("directory")}\n${cwd}`);
     }
 
     const label = stringOrNull(this.item.label);
     if (label) {
-      sections.push(`Label\n${label}`);
+      sections.push(`${getTranslator("conversation")("label")}\n${label}`);
     }
 
-    sections.push(`Subscription\n${this.item.subscriptionId}`);
+    sections.push(`${getTranslator("conversation")("subscription")}\n${this.item.subscriptionId}`);
 
     if (this.item.output !== null && this.item.output !== undefined) {
-      sections.push(`Output\n${safeJson(this.item.output)}`);
+      sections.push(`${getTranslator("conversation")("output")}\n${safeJson(this.item.output)}`);
     }
 
     return sections.join("\n\n");
@@ -185,23 +199,23 @@ class EventCommandEventPresentation {
       case "output":
         return this.item.line
           ? `${label}: ${this.item.line}`
-          : `${label}: output received.`;
+          : getTranslator("conversation")("commandOutput", { label });
       case "exited": {
         if (this.item.signal) {
-          return `${label}: signal ${this.item.signal}.`;
+          return getTranslator("conversation")("commandSignal", { label, signal: this.item.signal });
         }
         const exitCode =
           this.item.exitCode === null || this.item.exitCode === undefined
-            ? "unknown exit"
-            : `exit ${this.item.exitCode}`;
+            ? getTranslator("conversation")("unknownExit")
+            : getTranslator("conversation")("exit", { code: this.item.exitCode });
         return `${label}: ${exitCode}.`;
       }
       case "cancelled":
-        return `${label}: cancelled.`;
+        return getTranslator("conversation")("commandCancelled", { label });
       case "failedToStart":
         return this.item.message
-          ? `${label}: failed to start. ${this.item.message}`
-          : `${label}: failed to start.`;
+          ? getTranslator("conversation")("commandStartFailedDetail", { label, detail: this.item.message })
+          : getTranslator("conversation")("commandStartFailed", { label });
       default:
         return this.item.message
           ? `${label}: ${this.item.message}`
@@ -220,11 +234,11 @@ class StructuredToolDetailsPresentation {
     const sections: string[] = [];
 
     if (this.input !== null && this.input !== undefined) {
-      sections.push(`Arguments\n${safeJson(this.input)}`);
+      sections.push(`${getTranslator("conversation")("arguments")}\n${safeJson(this.input)}`);
     }
 
     if (this.output !== null && this.output !== undefined) {
-      sections.push(`Output\n${safeJson(this.output)}`);
+      sections.push(`${getTranslator("conversation")("output")}\n${safeJson(this.output)}`);
     }
 
     return sections.join("\n\n");
@@ -246,21 +260,21 @@ class EventDrivenToolSummary {
     switch (tool) {
       case "process_exit_subscribe":
         if (label) {
-          return `label ${label}`;
+          return getTranslator("conversation")("eventLabel", { label });
         }
         if (typeof record.session_id === "number") {
-          return `session ${record.session_id}`;
+          return getTranslator("conversation")("eventSession", { id: record.session_id });
         }
         return null;
       case "fs_subscribe":
         if (label) {
-          return `${label} • ${stringOrNull(record.path) ?? "watch"}`;
+          return `${label} • ${stringOrNull(record.path) ?? getTranslator("conversation")("watch")}`;
         }
         return stringOrNull(record.path);
       case "schedule_subscribe":
         const schedule = formatScheduleArgument(record.schedule);
         if (label) {
-          return `${label} • ${schedule ?? "schedule"}`;
+          return `${label} • ${schedule ?? getTranslator("conversation")("schedule")}`;
         }
         return schedule;
       default:

@@ -1467,7 +1467,7 @@ test("composer rerenders preserve the default-shallow virtual list boundary", ()
   );
   assert.match(
     appSource,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread\]\);/,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
   );
 });
 

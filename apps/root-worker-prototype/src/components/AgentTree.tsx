@@ -1,3 +1,5 @@
+import "../i18n/catalogs/conversation";
+import { useI18n } from "../i18n/react";
 import type { CSSProperties, MouseEvent } from "react";
 
 import {
@@ -35,6 +37,7 @@ export function AgentTreeNode({
   onOpenMenu: (menu: TreeMenuState | null) => void;
   selectedThreadId: string | null;
 }) {
+  const { t: tConversation } = useI18n("conversation");
   const count = node.descendantCount;
   const isCollapsed = collapsedSet.has(node.threadId);
   const hasChildren = node.children.length > 0;
@@ -53,8 +56,8 @@ export function AgentTreeNode({
     node.label,
     roleLabel,
     statusLabel,
-    count > 0 ? `${count} ${count === 1 ? "descendant" : "descendants"}` : null,
-    isDeleting ? "Deleting" : null,
+    count > 0 ? tConversation("descendants", { count }) : null,
+    isDeleting ? tConversation("deleting") : null,
   ]
     .filter(Boolean)
     .join(", ");
