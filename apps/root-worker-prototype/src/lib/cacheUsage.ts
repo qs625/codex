@@ -1,4 +1,6 @@
 import type { CacheUsageSnapshot } from "../types";
+import { formatNumber, getTranslator } from "../i18n";
+import "../i18n/catalogs/usage";
 
 export type CacheUsageDisplay = {
   label: string;
@@ -7,34 +9,37 @@ export type CacheUsageDisplay = {
   coverage: string;
   counts: { input: string; cached: string; uncached: string } | null;
   scope: string;
+  scopeKind: "reported" | "compact";
 };
 
 const integer = (value: string) =>
   /^(0|[1-9][0-9]*)$/.test(value) ? BigInt(value) : null;
-const countLabel = (value: bigint) => value.toLocaleString("en-US");
+const countLabel = (value: bigint) => formatNumber(value);
 
 export function buildCacheUsageDisplay(
   snapshot: CacheUsageSnapshot | null | undefined,
 ): CacheUsageDisplay {
+  const t = getTranslator("usage");
   const reported = snapshot ? integer(snapshot.reportedRequests) : null;
   const ended = snapshot?.endedRequests != null
     ? integer(snapshot.endedRequests)
     : null;
   const coverage = reported == null
-    ? "Request coverage unknown"
+    ? t("coverageUnknown")
     : ended == null
-      ? `${countLabel(reported)} reported · total request scope unknown`
-      : `${countLabel(reported)} of ${countLabel(ended)} ended requests reported`;
+      ? t("reportedUnknown", { reported: countLabel(reported) })
+      : t("reported", { reported: countLabel(reported), ended: countLabel(ended) });
   const unknown = {
-    label: "Unknown",
-    title: "Usage incomplete",
-    explanation: "A complete cache ratio is not available for this compact epoch.",
+    label: t("unknown"),
+    title: t("incomplete"),
+    explanation: t("incomplete"),
     coverage,
     counts: null,
-    scope: "Since compact",
+    scope: t("sinceCompact"),
+    scopeKind: "compact" as const,
   };
   if (!snapshot) {
-    return { ...unknown, explanation: "This history has no confirmed cache usage facts." };
+    return { ...unknown, explanation: t("noHistory") };
   }
   const result = snapshot.result;
   // Overall coverage and the confirmed reported subset are separate facts.
@@ -49,51 +54,55 @@ export function buildCacheUsageDisplay(
     case "empty":
       return {
         label: "—",
-        title: "No reported requests yet",
-        explanation: "Confirmed usage will appear after a request ends.",
+        title: t("noRequests"),
+        explanation: t("noRequests"),
         coverage,
         counts: null,
-        scope: "Since compact",
+        scope: t("sinceCompact"),
+        scopeKind: "compact",
       };
     case "not_applicable":
       return {
-        label: "Unknown",
-        title: "No positive reported input",
-        explanation: "Confirmed input is zero, so a cache ratio cannot be calculated.",
+        label: t("unknown"),
+        title: t("noPositiveInput"),
+        explanation: t("noInput"),
         coverage,
         counts: null,
-        scope: "Reported requests",
+        scope: t("reportedRequests"),
+        scopeKind: "reported",
       };
     case "unknown":
       return {
         ...unknown,
         explanation: result.reason === "unproven_transport"
-          ? "The provider transport does not expose the complete ended-request scope."
+          ? t("coverageUnknown")
           : result.reason === "missing_usage"
-            ? "One or more ended requests did not report complete cache usage."
+            ? t("missing")
             : result.reason === "legacy"
-              ? "This history has no confirmed cache usage facts."
-              : "The request scope could not be confirmed closed.",
+              ? t("noHistory")
+              : t("coverageUnknown"),
       };
     case "unavailable":
       return {
-        label: "Unknown",
-        title: "Usage unavailable",
+        label: t("unknown"),
+        title: t("notAvailable"),
         explanation: result.reason === "overflow"
-          ? "Reported token totals exceed the supported range."
-          : "Reported cache counts are invalid.",
+          ? t("outOfRange")
+          : t("invalid"),
         coverage,
         counts: null,
-        scope: "Since compact",
+        scope: t("sinceCompact"),
+        scopeKind: "compact",
       };
     case "known": {
       return ratioDisplay(result.inputTokens, result.cachedInputTokens, coverage, false)
-        ?? { ...unknown, label: "Unknown", title: "Invalid cache counts" };
+        ?? { ...unknown, label: t("unknown"), title: t("invalidCache") };
     }
   }
 }
 
 function ratioDisplay(inputTokens: string, cachedInputTokens: string, coverage: string, partial: boolean): CacheUsageDisplay | null {
+  const t = getTranslator("usage");
   const input = integer(inputTokens);
   const cached = integer(cachedInputTokens);
   if (input == null || cached == null || input <= 0n || cached > input) return null;
@@ -105,11 +114,10 @@ function ratioDisplay(inputTokens: string, cachedInputTokens: string, coverage: 
           : `${tenths / 10n}.${tenths % 10n}%`;
   return {
     label,
-    scope: partial ? "Reported requests" : "Since compact",
-    title: partial ? "Reported-request cache usage" : "Cache usage since compact",
-    explanation: partial
-      ? "Cache read ÷ input for valid reported requests since compact. This is not the overall request or billing cache rate. Missing and invalid pairs are excluded; output tokens are excluded."
-      : "Cache read ÷ complete input. Output tokens are excluded.",
+    scope: partial ? t("reportedRequests") : t("sinceCompact"),
+    scopeKind: partial ? "reported" : "compact",
+    title: partial ? t("reportedCacheTitle") : t("cacheTitle"),
+    explanation: partial ? t("partialReported") : t("sinceCompact"),
     coverage,
     counts: {
       input: countLabel(input),

@@ -3,6 +3,8 @@ import { buildCacheUsageDisplay } from "../lib/cacheUsage";
 import { buildGenerationUsageDisplay } from "../lib/generationUsage";
 import { buildComposerContextUsage } from "../lib/contextUsage";
 import type { Thread } from "../types";
+import { useI18n } from "../i18n/react";
+import "../i18n/catalogs/usage";
 
 type UsagePanel = "context" | "cache" | "generation";
 type Position = { left: number; bottom: number; width: number; maxHeight: number };
@@ -20,23 +22,24 @@ export function ComposerUsageFooter({
   open: UsagePanel | null;
   onOpenChange: (panel: UsagePanel | null) => void;
 }) {
+  const { t, locale } = useI18n("usage");
   const context = useMemo(
     () => buildComposerContextUsage(thread, modelContextWindowOverride),
-    [thread, modelContextWindowOverride],
+    [thread, modelContextWindowOverride, locale],
   );
   const cache = buildCacheUsageDisplay(thread?.cacheUsage);
   const cacheResult = thread?.cacheUsage?.result;
   const cacheStatus = cache.counts
-    ? cache.scope === "Reported requests" ? "Partial · Reported requests" : "Since compact"
-    : !cacheResult ? "No usage history."
-      : cacheResult.status === "empty" ? "No reported requests yet."
-        : cacheResult.status === "not_applicable" ? "No reported input."
+    ? cache.scopeKind === "reported" ? t("partialReported") : t("sinceCompact")
+    : !cacheResult ? t("noHistory")
+      : cacheResult.status === "empty" ? t("noRequests")
+        : cacheResult.status === "not_applicable" ? t("noInput")
           : cacheResult.status === "unavailable" ? cacheResult.reason === "overflow"
-            ? "Usage totals exceed the supported range." : "Invalid usage counts."
+            ? t("outOfRange") : t("invalid")
             : cacheResult.status === "unknown" ? cacheResult.reason === "legacy"
-              ? "No usage history." : cacheResult.reason === "missing_usage"
-                ? "Some usage is missing." : "Request coverage unknown."
-              : "Invalid usage counts.";
+              ? t("noHistory") : cacheResult.reason === "missing_usage"
+                ? t("missing") : t("coverageUnknown")
+              : t("invalid");
   const generation = buildGenerationUsageDisplay(thread?.cacheUsage?.generation);
   const footerRef = useRef<HTMLDivElement>(null);
   const contextRef = useRef<HTMLButtonElement>(null);
@@ -50,11 +53,13 @@ export function ComposerUsageFooter({
   }
   const generationId = useId();
   const generationDescriptionId = `${generationId}-description`;
-  const generationDescription = `Since compact. TTFT ${generation.ttft}, ${generation.ttftStatus}: ${generation.ttftCoverage}. Output speed ${generation.output}, ${generation.outputStatus}: ${generation.outputCoverage}.`;
+  const generationDescription = t("generationDescription", { ...generation });
   const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Position | null>(null);
-  const [spaceMessage, setSpaceMessage] = useState("");
+  const [spaceReason, setSpaceReason] = useState<"" | "space" | "generation">("");
+  const spaceMessage = spaceReason === "generation" ? generationDescription
+    : spaceReason === "space" ? t("moreSpace") : "";
   const [footerWidth, setFooterWidth] = useState(0);
   const trigger = (panel: UsagePanel) => panel === "context" ? contextRef.current
     : panel === "cache" ? cacheRef.current : generationRef.current;
@@ -101,17 +106,17 @@ export function ComposerUsageFooter({
     }
     const next = measure(panel);
     if (!next) {
-      setSpaceMessage("Increase the available pane height to open usage details.");
+      setSpaceReason("space");
       return;
     }
-    setSpaceMessage("");
+    setSpaceReason("");
     setPosition(next);
     onOpenChange(panel);
   }
 
   function showGeneration() {
     const next = measure("generation");
-    setSpaceMessage(next ? "" : generationDescription);
+    setSpaceReason(next ? "" : "generation");
     setPosition(next);
     onOpenChange(next ? "generation" : null);
     return next !== null;
@@ -133,7 +138,7 @@ export function ComposerUsageFooter({
       const next = measure(open);
       if (next) setPosition(next);
       else {
-        setSpaceMessage(open === "generation" ? generationDescription : "Increase the available pane height to open usage details.");
+        setSpaceReason(open === "generation" ? "generation" : "space");
         close(open !== "generation");
       }
     };
@@ -202,33 +207,33 @@ export function ComposerUsageFooter({
       <div className="composer-usage-readings">
       <button ref={contextRef} type="button" className="composer-context-trigger"
         aria-expanded={open === "context"} aria-haspopup="dialog"
-        title={spaceMessage || "Context window estimate"} onClick={() => toggle("context")}>
-        <span><span className="composer-context-name">Context</span><span className="composer-context-short-name">Ctx</span> <strong>{contextLabel}</strong></span>
+        title={spaceMessage || t("contextEstimate")} onClick={() => toggle("context")}>
+        <span><span className="composer-context-name">{t("context")}</span><span className="composer-context-short-name">{t("contextShort")}</span> <strong>{contextLabel}</strong></span>
         <span className={`composer-context-track ${context.percent == null ? "is-unknown" : ""}`} aria-hidden="true">
           {context.percent != null ? (
             <span className={`composer-context-fill ${context.categories.length === 0 ? "is-unclassified" : ""}`}
               style={{ width: `${context.fillPercent}%` }}>
               {context.categories.map((category) => (
                 <i key={category.id} style={{ flex: `${category.fraction} 1 0`, background: category.color }}
-                  title={`${category.label}: estimated ${((context.percent ?? 0) * category.fraction).toFixed(1)}% of window`} />
+                  title={t("categoryEstimate", { label: category.label, percent: ((context.percent ?? 0) * category.fraction).toFixed(1) })} />
               ))}
             </span>
           ) : null}
         </span>
         <span className="composer-context-counts">
-          {context.usedTokens == null ? "Unknown" : `${tokens(context.usedTokens)} / ${tokens(context.windowTokens)}`}
+          {context.usedTokens == null ? t("unknown") : `${tokens(context.usedTokens)} / ${tokens(context.windowTokens)}`}
         </span>
       </button>
       <button ref={cacheRef} type="button" className="composer-cache-trigger"
         aria-expanded={open === "cache"} aria-haspopup="dialog"
-        title={spaceMessage || "Confirmed cache usage since compact"} onClick={() => toggle("cache")}>
-        Cache <strong aria-live="polite">{cache.label}</strong>
+        title={spaceMessage || t("cacheHint")} onClick={() => toggle("cache")}>
+        {t("cache")} <strong aria-live="polite">{cache.label}</strong>
         <span className="composer-usage-scope">{cache.scope}</span>
       </button>
       <button ref={generationRef} type="button" className="composer-generation-trigger"
         aria-expanded={open === "generation"}
         aria-describedby={open === "generation" && position ? generationId : generationDescriptionId}
-        aria-label={`Since compact. TTFT ${generation.ttft}, ${generation.ttftStatus}; Output speed ${generation.output}, ${generation.outputStatus}`}
+        aria-label={t("generationLabel", { ...generation })}
         onFocus={showGeneration}
         onBlur={() => { if (!generationPinned.current && open === "generation") close(false); }}
         onMouseEnter={() => { if (!open || open === "generation") showGeneration(); }}
@@ -244,7 +249,7 @@ export function ComposerUsageFooter({
         }}>
         <span aria-live="polite">TTFT <strong>{generation.ttft}</strong></span>
         <span>Out <strong>{generation.output}</strong></span>
-        {generation.ttftStatus === "Partial" || generation.outputStatus === "Partial" ? <small>Partial</small> : null}
+        {generation.ttftPartial || generation.outputPartial ? <small>{t("partial")}</small> : null}
       </button>
       </div>
       <span id={generationDescriptionId} className="sr-only">{generationDescription}</span>
@@ -253,8 +258,8 @@ export function ComposerUsageFooter({
         <section className="composer-usage-popover" style={position} role={open === "generation" ? "tooltip" : "dialog"}
           onMouseEnter={cancelHoverClose}
           id={open === "generation" ? generationId : undefined}
-          aria-label={open === "generation" ? "Generation metrics details"
-            : open === "cache" ? "Cache usage details" : "Context window details"}
+          aria-label={open === "generation" ? t("generationDetails")
+            : open === "cache" ? t("cacheDetails") : t("contextDetails")}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -273,31 +278,31 @@ export function ComposerUsageFooter({
             }
           }}>
           {open !== "context" ? <header>
-            <strong>{open === "cache" ? `Cache · ${cache.scope}` : "Since compact averages"}</strong>
-            {open === "cache" ? <button ref={closeRef} type="button" aria-label="Close" onClick={() => close(true)}>
-              Close
+            <strong>{open === "cache" ? t("cacheScope", { scope: cache.scope }) : t("sinceCompact")}</strong>
+            {open === "cache" ? <button ref={closeRef} type="button" aria-label={t("close")} onClick={() => close(true)}>
+              {t("close")}
             </button> : null}
           </header> : null}
           <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={open === "generation" ? undefined : 0}>
             {open === "generation" ? (
               <>
-                <h3>Since compact</h3>
+                <h3>{t("sinceCompact")}</h3>
                 <dl>
                   <dt>TTFT</dt><dd>{generation.ttft} · {generation.ttftStatus}</dd>
-                  <dt>Output speed</dt><dd>{generation.output} · {generation.outputStatus}</dd>
-                  <dt>TTFT coverage</dt><dd>{generation.ttftCoverage}</dd>
-                  <dt>Out coverage</dt><dd>{generation.outputCoverage}</dd>
+                  <dt>{t("outputSpeed")}</dt><dd>{generation.output} · {generation.outputStatus}</dd>
+                  <dt>{t("ttftCoverage")}</dt><dd>{generation.ttftCoverage}</dd>
+                  <dt>{t("outputCoverage")}</dt><dd>{generation.outputCoverage}</dd>
                 </dl>
-                {generation.pending ? <p>Updating…</p> : null}
+                {generation.pending ? <p>{t("updating")}</p> : null}
               </>
             ) : open === "cache" ? (
               <>
                 <h3>{cache.title}</h3>
                 {cache.counts ? <dl>
-                  <dt>Cache read</dt><dd>{cache.counts.cached}</dd>
-                  <dt>{cache.scope === "Reported requests" ? "Reported input" : "Complete input"}</dt><dd>{cache.counts.input}</dd>
-                  <dt>Uncached input</dt><dd>{cache.counts.uncached}</dd>
-                  <dt>Ratio</dt><dd>{cache.label}</dd>
+                  <dt>{t("cacheRead")}</dt><dd>{cache.counts.cached}</dd>
+                  <dt>{cache.scopeKind === "reported" ? t("reportedInput") : t("completeInput")}</dt><dd>{cache.counts.input}</dd>
+                  <dt>{t("uncachedInput")}</dt><dd>{cache.counts.uncached}</dd>
+                  <dt>{t("ratio")}</dt><dd>{cache.label}</dd>
                 </dl> : null}
                 <p>{cacheStatus}</p>
                 <p>{cache.coverage}</p>
@@ -309,12 +314,12 @@ export function ComposerUsageFooter({
                     <li key={category.id}>
                       <i style={{ background: category.color }} />
                       <span>{category.label}</span>
-                      <span>{context.percent == null ? `${(category.fraction * 100).toFixed(1)}% of mix`
+                      <span>{context.percent == null ? t("ofMix", { percent: (category.fraction * 100).toFixed(1) })
                         : `${(category.fraction * context.percent).toFixed(1)}%`}</span>
                     </li>
                   ))}
                 </ul> : null}
-                {!context.toolsMetadataKnown ? <small>Tool metadata unavailable. Percentages are estimates.</small> : null}
+                {!context.toolsMetadataKnown ? <small>{t("metadataUnavailable")}</small> : null}
               </>
             )}
           </div>

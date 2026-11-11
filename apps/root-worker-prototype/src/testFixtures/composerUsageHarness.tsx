@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { ConversationPanel } from "../components/Panels";
 import { ComposerUsageFooter } from "../components/ComposerUsageFooter";
 import { RunConfigPicker } from "../components/RunConfigPicker";
+import { TerminalOutputView } from "../components/TerminalOutputView";
+import { localeStore } from "../i18n";
 import type { CacheUsageSnapshot, RunModel, Thread } from "../types";
 import type { ComposerDraft } from "../lib/composerDraft";
 import "../styles.css";
@@ -40,6 +42,8 @@ const initial: Thread = {
 declare global {
   interface Window {
     composerUsageHarness: {
+      setLocale: (locale: "en" | "zh-CN") => void;
+      setTerminalOutput: (text: string | null) => void;
       setCache: (snapshot: CacheUsageSnapshot | null) => void;
       setPending: (pending: boolean) => void;
       setMixKnown: (known: boolean) => void;
@@ -53,6 +57,7 @@ declare global {
 }
 
 function Harness() {
+  const [terminalOutput, setTerminalOutput] = useState<string | null>(null);
   const [thread, setThread] = useState(initial);
   const [draft, setDraft] = useState<ComposerDraft>({ text: "", files: [], skills: [], images: [] });
   const [width, setWidth] = useState(560);
@@ -69,6 +74,8 @@ function Harness() {
   const noop = () => {};
   useEffect(() => {
     window.composerUsageHarness = {
+      setLocale: (locale) => { localeStore.setPreference(locale); },
+      setTerminalOutput,
       setCache: (cacheUsage) => setThread((current) => ({ ...current, cacheUsage })),
       setPending: (pending) => setThread((current) => ({
         ...current,
@@ -129,6 +136,7 @@ function Harness() {
         selectedToolTransactionId={null} voiceCaptureMessage={voiceMessage} voiceCaptureStatus={voiceMessage ? "error" : "idle"}
       />
     </div>}
+    {terminalOutput !== null ? <TerminalOutputView text={terminalOutput} variant="inspector" /> : null}
   </>;
 }
 

@@ -1,4 +1,6 @@
 import type { Thread, ThreadItem, ThreadLifecycleStatus } from "../types";
+import { getTranslator } from "../i18n";
+import "../i18n/catalogs/conversation";
 
 export const RELATED_THREAD_ACTIVITY_TEXT_LIMIT = 160;
 
@@ -30,7 +32,7 @@ export function deriveRelatedThreadContext(
       thread.path?.trim() ||
       thread.name?.trim() ||
       thread.agentNickname?.trim() ||
-      "Related thread",
+      getTranslator("conversation")("relatedThread"),
     lifecycleLabel: relatedThreadLifecycleLabel(thread.lifecycleStatus),
     recentActivity,
   };
@@ -39,47 +41,49 @@ export function deriveRelatedThreadContext(
 export function relatedThreadLifecycleLabel(
   lifecycleStatus: ThreadLifecycleStatus,
 ): string {
+  const t = getTranslator("conversation");
   switch (lifecycleStatus.type) {
     case "initializing":
-      return "Initializing";
+      return t("initializing");
     case "active":
       if (lifecycleStatus.activeFlags.includes("waitingOnApproval")) {
-        return "Waiting for approval";
+        return t("waitingApproval");
       }
       if (lifecycleStatus.activeFlags.includes("waitingOnUserInput")) {
-        return "Waiting for input";
+        return t("waitingInput");
       }
-      return "Running";
+      return t("running");
     case "waiting":
       switch (lifecycleStatus.reason) {
         case "child":
-          return "Waiting for subagent";
+          return t("waitingAgent");
         case "command":
-          return "Waiting for command";
+          return t("waitingCommand");
         case "eventSubscription":
-          return "Waiting for event";
+          return t("waitingEvent");
       }
     case "systemError":
-      return "System error";
+      return t("systemError");
     case "final":
       switch (lifecycleStatus.result.type) {
         case "completed":
-          return "Completed";
+          return t("completed");
         case "errored":
-          return "Failed";
+          return t("failed");
         case "interrupted":
         case "runtimeRestartInterrupted":
-          return "Interrupted";
+          return t("interrupted");
         case "shutdown":
-          return "Shut down";
+          return t("shutdown");
       }
   }
 }
 
 function recentMessageFromItem(item: ThreadItem): string | null {
+  const t = getTranslator("conversation");
   if (item.type === "agentMessage") {
     const text = boundedMessageText(item.text);
-    return text ? `Agent: ${text}` : null;
+    return text ? t("agentMessage", { text }) : null;
   }
   if (item.type !== "userMessage") {
     return null;
@@ -93,9 +97,7 @@ function recentMessageFromItem(item: ThreadItem): string | null {
   );
   if (annotation?.selections?.[0]?.summary) {
     return truncateText(
-      `You: Sent annotation “${singleLine(
-        annotation.selections[0].summary,
-      )}”`,
+      t("sentAnnotation", { summary: singleLine(annotation.selections[0].summary) }),
       RELATED_THREAD_ACTIVITY_TEXT_LIMIT + "You: ".length,
     );
   }
@@ -106,7 +108,7 @@ function recentMessageFromItem(item: ThreadItem): string | null {
       .filter(Boolean)
       .join("\n"),
   );
-  return text ? `You: ${text}` : null;
+  return text ? t("userMessage", { text }) : null;
 }
 
 function boundedMessageText(text: string): string {

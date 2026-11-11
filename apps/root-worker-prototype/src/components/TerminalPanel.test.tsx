@@ -262,8 +262,8 @@ test("TerminalPanel writes terminal exit markers without remounting xterm", () =
     source,
     "terminal.options.cursorBlink = isInteractive(activeTab.status);",
   );
-  sourceIndex(source, "[Session disconnected from the runtime.]", helperIndex);
-  sourceIndex(source, "[Process exited", helperIndex);
+  sourceIndex(source, 'getTranslator("terminal")("disconnected")', helperIndex);
+  sourceIndex(source, 'getTranslator("terminal")("exited")', helperIndex);
   sourceIndex(
     source,
     "terminalStatusMarkerRef.current = null;",
@@ -424,15 +424,15 @@ test("TerminalPanel workspace variant renders only the detached session content 
     /isManagerVariant \? "terminal-panel-manager" : "terminal-panel-workspace"/,
   );
   assert.match(managerSource, /panel-content-header terminal-header/);
-  assert.match(managerSource, /aria-label="Live Commands"/);
-  assert.match(managerSource, /aria-label="Terminal tabs"/);
-  assert.match(managerSource, /aria-label="New shell terminal"/);
-  assert.match(managerSource, /aria-label="Terminal display settings"/);
-  assert.match(managerSource, /aria-label="Terminate active terminal"/);
+  assert.match(managerSource, /aria-label=\{t\("liveCommands"\)\}/);
+  assert.match(managerSource, /aria-label=\{t\("tabs"\)\}/);
+  assert.match(managerSource, /aria-label=\{t\("newShellTerminal"\)\}/);
+  assert.match(managerSource, /aria-label=\{t\("settings"\)\}/);
+  assert.match(managerSource, /aria-label=\{t\("terminateActive"\)\}/);
   assert.match(source, /className="terminal-viewport-shell"/);
   assert.match(
     source,
-    /isManagerVariant[\s\S]*Open a sandboxed shell or wait for a model PTY to become attachable\.[\s\S]*Terminal session is not available\./,
+    /isManagerVariant[\s\S]*t\("empty"\)[\s\S]*t\("unavailable"\)/,
   );
 });
 
@@ -464,7 +464,7 @@ test("TerminalPanel manager excludes the terminal session owned by workspace", (
     source,
     /!visibleTabs\.some\(\(tab\) => tab\.id === focusTerminalTabRequest\.tabId\)/,
   );
-  assert.match(source, /Terminal session is open in workspace\./);
+  assert.match(source, /t\("inWorkspace"\)/);
 });
 
 test("TerminalPanel does not show a manual terminal reattach affordance", () => {
@@ -478,7 +478,7 @@ test("TerminalPanel does not show a manual terminal reattach affordance", () => 
 
 test("TerminalPanel does not render a duplicate visible running status row below tabs", () => {
   const source = terminalPanelSource();
-  const tabStripIndex = sourceIndex(source, 'aria-label="Terminal tabs"');
+  const tabStripIndex = sourceIndex(source, 'aria-label={t("tabs")}');
   const viewportIndex = sourceIndex(
     source,
     'className="terminal-viewport-shell"',

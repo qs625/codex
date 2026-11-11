@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/react";
+import "../i18n/catalogs/terminal";
 import type { FitAddon as XTermFitAddon } from "@xterm/addon-fit";
 import type { Terminal as XTermTerminal } from "@xterm/xterm";
 
@@ -81,7 +83,7 @@ export function shouldScrollTerminalOutput(
 }
 
 export function TerminalOutputView({
-  ariaLabel = "Terminal-rendered command output",
+  ariaLabel,
   text,
   variant = "conversation",
 }: {
@@ -89,6 +91,7 @@ export function TerminalOutputView({
   text: string;
   variant?: "conversation" | "inspector";
 }) {
+  const { t } = useI18n("terminal");
   const containerRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<XTermTerminal | null>(null);
   const fitAddonRef = useRef<XTermFitAddon | null>(null);
@@ -190,7 +193,7 @@ export function TerminalOutputView({
     <div
       ref={containerRef}
       className="terminal-output-view"
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t("output")}
     />
   );
   if (variant === "conversation") {
@@ -212,7 +215,7 @@ export function TerminalOutputView({
             });
           }}
         >
-          Auto-scroll {autoScroll ? "on" : "paused"}
+          {t(autoScroll ? "autoScrollOn" : "autoScrollPaused")}
         </button>
       </div>
       {viewport}
