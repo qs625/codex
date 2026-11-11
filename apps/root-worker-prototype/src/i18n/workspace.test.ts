@@ -9,14 +9,20 @@ import { appErrorText, en as appEn, zhCN as appZh, type AppProductError } from "
 import { formatScheduleArgument, formatScheduleRule, buildScheduleOccurrences } from "../lib/scheduleDisplay";
 import { buildWorkflowPanelViewModel } from "../lib/workflowProgress";
 import { buildThreadAnalysis } from "../lib/threadAnalysis";
+import { UiError } from "../lib/shared";
+import { getTranslator } from "./index";
 
 test("cached App product errors reproject while raw diagnostics stay exact", () => {
   const error: AppProductError = { messageKey: "eventError", error: "RAW_EVENT_DIAGNOSTIC" };
+  const validationError = new UiError("RAW_ATTACHMENT_DIAGNOSTIC", () => getTranslator("app")("alreadySending"));
   try {
     localeStore.setPreference("en");
     assert.equal(appErrorText(error), "Failed to render app-server event: RAW_EVENT_DIAGNOSTIC");
+    assert.equal(appErrorText(validationError), "Another message is already being sent.");
     localeStore.setPreference("zh-CN");
     assert.equal(appErrorText(error), "渲染 app-server 事件失败：RAW_EVENT_DIAGNOSTIC");
+    assert.equal(appErrorText(validationError), "已有另一条消息正在发送。");
+    assert.equal(validationError.message, "RAW_ATTACHMENT_DIAGNOSTIC");
     assert.equal(appErrorText({ messageKey: "archiveUnavailable" }), "此构建未提供 archiveThread。请重新加载 Electron。");
     assert.equal(appErrorText("RAW_SERVER_DIAGNOSTIC"), "RAW_SERVER_DIAGNOSTIC");
     assert.deepEqual(error, { messageKey: "eventError", error: "RAW_EVENT_DIAGNOSTIC" });

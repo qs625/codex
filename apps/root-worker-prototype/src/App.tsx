@@ -463,7 +463,7 @@ function App() {
   const [isAppPreferencesOpen, setIsAppPreferencesOpen] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
-  const [errorState, setError] = useState<string | AppProductError | null>(null);
+  const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
   const error = appErrorText(errorState);
   const [threadTreeExpansionPreferences, setThreadTreeExpansionPreferences] =
     useState(readThreadTreeExpansionPreferences);
@@ -2135,7 +2135,7 @@ function App() {
     try {
       await submission.completion;
     } catch (sendError) {
-      setError(toErrorMessage(sendError));
+      setError(sendError instanceof UiError ? sendError : toErrorMessage(sendError));
     } finally {
       setIsSending(false);
     }
