@@ -1,3 +1,8 @@
+import { en as browserEnglish } from "../i18n/catalogs/browser";
+type BrowserErrorKey = "unavailable" | "actionFailed" | "createFailed" | "devToolsFailed"
+  | "switchFailed" | "closeFailed" | "externalFailed" | "backFailed" | "forwardFailed" | "updateFailed";
+import { useI18n } from "../i18n/react";
+import { getTranslator } from "../i18n";
 import React, {
   useCallback,
   useEffect,
@@ -195,12 +200,13 @@ function BrowserDevToolsButton({
   disabled: boolean;
   onClick: () => void;
 }) {
+  const { t: tBrowser } = useI18n("browser");
   return (
     <button
       type="button"
       className="browser-icon-button"
-      aria-label="Open DevTools"
-      title="Open DevTools"
+      aria-label={tBrowser("devTools")}
+      title={tBrowser("devTools")}
       disabled={disabled}
       onClick={onClick}
     >
@@ -218,11 +224,12 @@ function BrowserStatusRow({
   error: string | null;
   loading: boolean;
 }) {
+  const { t: tBrowser } = useI18n("browser");
   return (
     <div className="browser-status-row" role="status">
       <span className={`browser-status-dot ${loading ? "loading" : "idle"}`} />
       <span title={error ?? displayUrl}>
-        {error ?? (displayUrl || "Ready")}
+        {error ?? (displayUrl || tBrowser("ready"))}
       </span>
     </div>
   );
@@ -451,6 +458,7 @@ export function BrowserPanel({
   } | null;
   draftBrowserAnnotations?: BrowserAnnotationDraft[];
 }) {
+  const { t: tBrowser, locale } = useI18n("browser");
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const boundsSequenceRef = useRef(0);
   const passiveBoundsCorrectionRef = useRef<(() => void) | null>(null);
@@ -491,7 +499,7 @@ export function BrowserPanel({
   const lastAppliedBrowserStateRevisionRef = useRef(
     EMPTY_BROWSER_STATE.revision,
   );
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | { key: BrowserErrorKey } | { urlInput: string } | null>(null);
   const [openingDevTools, setOpeningDevTools] = useState(false);
   const [reviewImagePreview, setReviewImagePreview] =
     useState<ReviewImagePreview | null>(null);
@@ -570,12 +578,18 @@ export function BrowserPanel({
     activeTab?.url ??
     (!isManagerVariant && !workspaceSelectionMissing ? state.url : "") ??
     "";
+  const localErrorText = typeof localError === "string" ? localError
+    : localError && "key" in localError ? tBrowser(localError.key)
+      : localError && "urlInput" in localError ? (() => {
+        const result = normalizeBrowserUrl(localError.urlInput);
+        return result.ok ? null : result.reason;
+      })() : null;
   const error = activeTab
-    ? (localError ?? activeTab.error ?? state.error)
-    : localError;
+    ? (localErrorText ?? activeTab.error ?? state.error)
+    : localErrorText;
   const panelChromeLabels = useMemo(
     () => resolveBrowserPanelChromeLabels(activeTab),
-    [activeTab],
+    [activeTab, locale],
   );
   const activeRelatedThreadId = activeTab?.threadId ?? null;
   const activeRelatedThread =
@@ -585,7 +599,7 @@ export function BrowserPanel({
       activeRelatedThread
         ? deriveRelatedThreadContext(activeRelatedThread)
         : null,
-    [activeRelatedThread],
+    [activeRelatedThread, locale],
   );
   const {
     enabled: annotationEnabled,
@@ -661,7 +675,7 @@ export function BrowserPanel({
   const applyBrowserCommandError = (
     commandError: unknown,
     commandRevision: number,
-    fallbackError = "",
+    fallbackError: BrowserErrorKey = "actionFailed",
   ) => {
     if (
       shouldApplyBrowserCommandError(
@@ -669,7 +683,9 @@ export function BrowserPanel({
         lastAppliedBrowserStateRevisionRef.current,
       )
     ) {
-      setLocalError(toBrowserError(commandError) || fallbackError);
+      const raw = commandError instanceof Error ? commandError.message
+        : typeof commandError === "string" ? commandError : "";
+      setLocalError(raw || { key: fallbackError });
     }
   };
   const showNativeBrowserView = async (
@@ -848,7 +864,7 @@ export function BrowserPanel({
     }
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
-      setLocalError("In-app browser is unavailable in this environment.");
+      setLocalError({ key: "unavailable" });
       return;
     }
     workspaceBrowserTabCreatePendingRef.current = true;
@@ -886,7 +902,7 @@ export function BrowserPanel({
         applyBrowserCommandError(
           commandError,
           commandRevision,
-          "Could not create a tab.",
+          "createFailed",
         ),
       )
       .finally(() => {
@@ -941,7 +957,7 @@ export function BrowserPanel({
     claimedNavigationRequestTokensRef.current.add(navigationRequest.token);
     const normalized = normalizeBrowserUrl(navigationRequest.url);
     if (!normalized.ok) {
-      setLocalError(normalized.reason);
+      setLocalError({ urlInput: navigationRequest.url });
       onNavigationRequestHandled?.(navigationRequest.token);
       return;
     }
@@ -951,7 +967,7 @@ export function BrowserPanel({
     const commandRevision = lastAppliedBrowserStateRevisionRef.current;
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
-      setLocalError("In-app browser is unavailable in this environment.");
+      setLocalError({ key: "unavailable" });
       onNavigationRequestHandled?.(navigationRequest.token);
       return;
     }
@@ -1000,7 +1016,7 @@ export function BrowserPanel({
     lastBrowserTabFocusRequestTokenRef.current = focusBrowserTabRequest.token;
     runCommand(
       (api) => api.selectBrowserTab(focusBrowserTabRequest.tabId),
-      "Could not switch tabs.",
+      "switchFailed",
     );
   }, [
     active,
@@ -1025,7 +1041,7 @@ export function BrowserPanel({
     }
     runCommand(
       (api) => api.selectBrowserTab(activeTab.id),
-      "Could not switch tabs.",
+      "switchFailed",
     );
   }, [active, activeTab?.id, isManagerVariant, state.activeTabId]);
 
@@ -1236,7 +1252,7 @@ export function BrowserPanel({
     }
     const normalized = normalizeBrowserUrl(address);
     if (!normalized.ok) {
-      setLocalError(normalized.reason);
+      setLocalError({ urlInput: address });
       return;
     }
     setAddress(normalized.url);
@@ -1247,7 +1263,7 @@ export function BrowserPanel({
     }
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
-      setLocalError("In-app browser is unavailable in this environment.");
+      setLocalError({ key: "unavailable" });
       return;
     }
     const commandRevision = lastAppliedBrowserStateRevisionRef.current;
@@ -1267,14 +1283,14 @@ export function BrowserPanel({
 
   const runCommand = (
     command: (browserApi: BrowserPanelApi) => Promise<BrowserPanelState>,
-    fallbackError: string,
+    fallbackError: BrowserErrorKey,
   ) => {
     if (workspaceSelectionMissing) {
       return;
     }
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
-      setLocalError("In-app browser is unavailable in this environment.");
+      setLocalError({ key: "unavailable" });
       return;
     }
     setLocalError(null);
@@ -1318,7 +1334,7 @@ export function BrowserPanel({
         applyBrowserCommandError(
           commandError,
           commandRevision,
-          "Could not open DevTools.",
+          "devToolsFailed",
         ),
       );
   };
@@ -1328,13 +1344,13 @@ export function BrowserPanel({
   const createTab = () => {
     const browserApi = currentBrowserPanelApi();
     if (!browserApi) {
-      setLocalError("In-app browser is unavailable in this environment.");
+      setLocalError({ key: "unavailable" });
       return;
     }
     setLocalError(null);
     runCommand(
       (api) => api.createBrowserTab({ threadId: relatedThreadId }),
-      "Could not create a tab.",
+      "createFailed",
     );
   };
 
@@ -1344,14 +1360,14 @@ export function BrowserPanel({
     }
     runCommand(
       (browserApi) => browserApi.selectBrowserTab(tabId),
-      "Could not switch tabs.",
+      "switchFailed",
     );
   };
 
   const closeTab = (tabId: string) => {
     runCommand(
       (browserApi) => browserApi.closeBrowserTab(tabId),
-      "Could not close the tab.",
+      "closeFailed",
     );
   };
 
@@ -1381,8 +1397,8 @@ export function BrowserPanel({
             <button
               type="button"
               className="panel-inline-action browser-open-external"
-              aria-label="Open browser page externally"
-              title="Open externally"
+              aria-label={tBrowser("openExternalPage")}
+              title={tBrowser("openExternal")}
               disabled={!displayUrl || !hasBrowserApi}
               onClick={() => {
                 if (!displayUrl) {
@@ -1391,7 +1407,7 @@ export function BrowserPanel({
                 runCommand(
                   (browserApi) =>
                     browserApi.openLink(displayUrl).then(() => state),
-                  "Could not open the page externally.",
+                  "externalFailed",
                 );
               }}
             >
@@ -1402,7 +1418,7 @@ export function BrowserPanel({
           <div
             className="browser-tab-strip"
             role="tablist"
-            aria-label="Browser tabs"
+            aria-label={tBrowser("tabs")}
           >
             <div className="browser-tabs">
               {renderedTabs.map((tab) => {
@@ -1442,8 +1458,8 @@ export function BrowserPanel({
                     <button
                       type="button"
                       className="browser-tab-close"
-                      aria-label={`Close ${browserTabLabel(tab)}`}
-                      title="Close tab"
+                      aria-label={getTranslator("browser")("closeNamedTab", { title: browserTabLabel(tab) })}
+                      title={getTranslator("browser")("closeTab")}
                       onClick={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
@@ -1466,8 +1482,8 @@ export function BrowserPanel({
             <button
               type="button"
               className="browser-icon-button browser-new-tab-button"
-              aria-label="New browser tab"
-              title="New tab"
+              aria-label={tBrowser("newBrowserTab")}
+              title={tBrowser("newTab")}
               disabled={!hasBrowserApi}
               onClick={createTab}
             >
@@ -1487,14 +1503,14 @@ export function BrowserPanel({
                 <button
                   type="button"
                   className="browser-icon-button"
-                  aria-label="Go back"
-                  title="Back"
+                  aria-label={tBrowser("goBack")}
+                  title={tBrowser("back")}
                   disabled={!activeTab.canGoBack || !hasBrowserApi}
                   onClick={() =>
                     runCommand(
                       (browserApi) =>
                         browserApi.browserGoBack(activeBrowserCommandTarget()),
-                      "Could not go back.",
+                      "backFailed",
                     )
                   }
                 >
@@ -1503,8 +1519,8 @@ export function BrowserPanel({
                 <button
                   type="button"
                   className="browser-icon-button"
-                  aria-label="Go forward"
-                  title="Forward"
+                  aria-label={tBrowser("goForward")}
+                  title={tBrowser("forward")}
                   disabled={!activeTab.canGoForward || !hasBrowserApi}
                   onClick={() =>
                     runCommand(
@@ -1512,7 +1528,7 @@ export function BrowserPanel({
                         browserApi.browserGoForward(
                           activeBrowserCommandTarget(),
                         ),
-                      "Could not go forward.",
+                      "forwardFailed",
                     )
                   }
                 >
@@ -1521,8 +1537,8 @@ export function BrowserPanel({
                 <button
                   type="button"
                   className="browser-icon-button"
-                  aria-label={activeTab.loading ? "Stop loading" : "Reload"}
-                  title={activeTab.loading ? "Stop" : "Reload"}
+                  aria-label={activeTab.loading ? tBrowser("stopLoading") : tBrowser("reload")}
+                  title={activeTab.loading ? tBrowser("stop") : tBrowser("reload")}
                   disabled={!hasBrowserApi}
                   onClick={() =>
                     runCommand(
@@ -1534,7 +1550,7 @@ export function BrowserPanel({
                           : browserApi.reloadBrowserView(
                               activeBrowserCommandTarget(),
                             ),
-                      "Could not update the page.",
+                      "updateFailed",
                     )
                   }
                 >
@@ -1550,12 +1566,12 @@ export function BrowserPanel({
                   aria-pressed={annotationEnabled}
                   onClick={() => void toggleAnnotationMode()}
                 >
-                  Annotate
+                  {tBrowser("annotate")}
                 </button>
                 <input
-                  aria-label="Browser URL"
+                  aria-label={tBrowser("url")}
                   value={address}
-                  placeholder="https://example.com or localhost:5173"
+                  placeholder={tBrowser("urlPlaceholder")}
                   onFocus={() => {
                     addressInputFocusedRef.current = true;
                   }}
@@ -1567,7 +1583,7 @@ export function BrowserPanel({
                   className="browser-go-button"
                   disabled={!hasBrowserApi}
                 >
-                  Go
+                  {tBrowser("go")}
                 </button>
               </form>
 
@@ -1591,14 +1607,14 @@ export function BrowserPanel({
           <button
             type="button"
             className="browser-icon-button"
-            aria-label="Go back"
-            title="Back"
+            aria-label={tBrowser("goBack")}
+            title={tBrowser("back")}
             disabled={!activeTab?.canGoBack || !hasBrowserApi}
             onClick={() =>
               runCommand(
                 (browserApi) =>
                   browserApi.browserGoBack(activeBrowserCommandTarget()),
-                "Could not go back.",
+                "backFailed",
               )
             }
           >
@@ -1607,14 +1623,14 @@ export function BrowserPanel({
           <button
             type="button"
             className="browser-icon-button"
-            aria-label="Go forward"
-            title="Forward"
+            aria-label={tBrowser("goForward")}
+            title={tBrowser("forward")}
             disabled={!activeTab?.canGoForward || !hasBrowserApi}
             onClick={() =>
               runCommand(
                 (browserApi) =>
                   browserApi.browserGoForward(activeBrowserCommandTarget()),
-                "Could not go forward.",
+                "forwardFailed",
               )
             }
           >
@@ -1623,8 +1639,8 @@ export function BrowserPanel({
           <button
             type="button"
             className="browser-icon-button"
-            aria-label={activeTab?.loading ? "Stop loading" : "Reload"}
-            title={activeTab?.loading ? "Stop" : "Reload"}
+            aria-label={activeTab?.loading ? tBrowser("stopLoading") : tBrowser("reload")}
+            title={activeTab?.loading ? tBrowser("stop") : tBrowser("reload")}
             disabled={!hasBrowserApi}
             onClick={() =>
               runCommand(
@@ -1634,7 +1650,7 @@ export function BrowserPanel({
                     : browserApi.reloadBrowserView(
                         activeBrowserCommandTarget(),
                       ),
-                "Could not update the page.",
+                "updateFailed",
               )
             }
           >
@@ -1650,12 +1666,12 @@ export function BrowserPanel({
             aria-pressed={annotationEnabled}
             onClick={() => void toggleAnnotationMode()}
           >
-            Annotate
+            {tBrowser("annotate")}
           </button>
           <input
-            aria-label="Workspace browser URL"
+            aria-label={tBrowser("workspaceUrl")}
             value={address}
-            placeholder={displayUrl || "https://example.com or localhost:5173"}
+            placeholder={displayUrl || tBrowser("urlPlaceholder")}
             onFocus={() => {
               addressInputFocusedRef.current = true;
             }}
@@ -1667,7 +1683,7 @@ export function BrowserPanel({
             className="browser-go-button"
             disabled={!hasBrowserApi}
           >
-            Go
+            {tBrowser("go")}
           </button>
         </form>
       ) : null}
@@ -1683,7 +1699,7 @@ export function BrowserPanel({
           className="browser-thread-binding"
           data-thread-id={activeRelatedThreadId ?? ""}
         >
-          Thread: {relatedThreadContext?.title ?? "No thread"}
+          {tBrowser("threadBinding", { title: relatedThreadContext?.title ?? tBrowser("noThread") })}
         </div>
       ) : null}
       {annotationEnabled || annotationError ? (
@@ -1695,8 +1711,8 @@ export function BrowserPanel({
         >
           {annotationError ??
             (annotationSelectionCount !== null
-              ? `${annotationSelectionCount} component selected · Esc to cancel`
-              : "Selecting component · Esc to exit")}
+              ? tBrowser("selected", { count: annotationSelectionCount })
+              : tBrowser("selecting"))}
         </div>
       ) : null}
 
@@ -1715,7 +1731,7 @@ export function BrowserPanel({
               className="browser-native-frozen-preview browser-native-frozen-preview-empty"
             >
               <BrowserIcon />
-              <span>Browser preview paused</span>
+              <span>{tBrowser("paused")}</span>
             </div>
           ) : null}
           {!activeTab && error ? (
@@ -1726,17 +1742,17 @@ export function BrowserPanel({
           ) : managerNativeViewBlocked ? (
             <div className="browser-empty">
               <BrowserIcon />
-              <span>Browser content is open in workspace.</span>
+              <span>{tBrowser("inWorkspace")}</span>
             </div>
           ) : workspaceSelectionMissing ? (
             <div className="browser-empty">
               <BrowserIcon />
-              <span>Browser tab closed.</span>
+              <span>{tBrowser("tabClosed")}</span>
             </div>
           ) : !displayUrl && isManagerVariant ? (
             <div className="browser-empty">
               <BrowserIcon />
-              <span>Open a page in the right panel.</span>
+              <span>{tBrowser("openPage")}</span>
             </div>
           ) : null}
         </div>
@@ -1831,7 +1847,7 @@ export function browserTabLabel(tab: BrowserPanelTabState) {
     return tab.title.trim();
   }
   if (!tab.url) {
-    return "New tab";
+    return getTranslator("browser")("newTab");
   }
   try {
     const parsed = new URL(tab.url);
@@ -1845,8 +1861,8 @@ export function resolveBrowserPanelChromeLabels(
   activeTab: BrowserPanelTabState | null,
 ) {
   return {
-    headerTitle: "Browser",
-    activeTabTitle: activeTab ? browserTabLabel(activeTab) : "New tab",
+    headerTitle: getTranslator("browser")("browser"),
+    activeTabTitle: activeTab ? browserTabLabel(activeTab) : getTranslator("browser")("newTab"),
   };
 }
 
@@ -1929,5 +1945,5 @@ function toBrowserError(error: unknown) {
   if (typeof error === "string") {
     return error;
   }
-  return "Browser action failed.";
+  return browserEnglish.actionFailed;
 }

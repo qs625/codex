@@ -1,4 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n/react";
+import { en as browserEnglish } from "../i18n/catalogs/browser";
+
+class AnnotationPreloadError extends Error {
+  constructor() { super(browserEnglish.preloadUnavailable); }
+}
+
+type AnnotationError = { raw: string } | {
+  key: "editorRecoveryFailed" | "preloadNotReady" | "chooseThread" | "cleanupSuperseded"
+    | "addedCleanupFailed" | "sentCleanupFailed" | "draftRestoreFailed" | "annotationUnavailable"
+    | "actionFailed" | "preloadUnavailable";
+  detail?: string | { key: "preloadUnavailable" };
+};
 
 import {
   browserAnnotationCollectionRestoreState,
@@ -97,7 +110,13 @@ export function useBrowserAnnotationController({
     new Map<string, BrowserAnnotationDraft>(),
   );
   const acceptedDraftIdsRef = useRef(new Set<string>());
-  const [error, setError] = useState<string | null>(null);
+  const { t } = useI18n("browser");
+  const [errorState, setError] = useState<AnnotationError | null>(null);
+  const error = errorState && ("raw" in errorState ? errorState.raw
+    : t(errorState.key, { detail: typeof errorState.detail === "object"
+      ? t(errorState.detail.key) : errorState.detail ?? "" }));
+  const errorDetail = (cause: unknown): NonNullable<Exclude<AnnotationError, { raw: string }>["detail"]> =>
+    cause instanceof AnnotationPreloadError ? { key: "preloadUnavailable" } : formatError(cause);
 
   const enabled = activeTab ? enabledTabIds.has(activeTab.id) : false;
   const activeSession =
@@ -200,7 +219,7 @@ export function useBrowserAnnotationController({
         })
         .catch((ackError) => {
           setError(
-            `Annotation editor could not recover: ${formatError(ackError)}`,
+            { key: "editorRecoveryFailed", detail: errorDetail(ackError) },
           );
         });
     },
@@ -211,7 +230,7 @@ export function useBrowserAnnotationController({
     async (tabId: string, nextEnabled: boolean) => {
       const browserApi = getBrowserApi();
       if (!browserApi?.setBrowserAnnotationMode) {
-        throw new Error("Annotation preload is unavailable.");
+        throw new AnnotationPreloadError();
       }
       clearModeRequest(tabId);
       const request = {
@@ -254,7 +273,7 @@ export function useBrowserAnnotationController({
           removeEnabledTab(tabId);
           if (lastTabIdRef.current === tabId) {
             setSession(null);
-            setError("Annotation preload did not become ready.");
+            setError({ key: "preloadNotReady" });
           }
           void browserApi
             .setBrowserAnnotationMode({
@@ -320,7 +339,7 @@ export function useBrowserAnnotationController({
               "Choose a thread before confirming this annotation.",
             );
           } else {
-            setError("Choose a thread before selecting page elements.");
+            setError({ key: "chooseThread" });
           }
           return;
         }
@@ -404,7 +423,7 @@ export function useBrowserAnnotationController({
               () => {
                 const browserApi = getBrowserApi();
                 if (!browserApi?.setBrowserAnnotationSelections) {
-                  throw new Error("Annotation preload is unavailable.");
+                  throw new AnnotationPreloadError();
                 }
                 return browserApi
                   .setBrowserAnnotationSelections({
@@ -469,7 +488,7 @@ export function useBrowserAnnotationController({
                 )
               ) {
                 setError(
-                  `Annotation editor cleanup was superseded by reopen: ${formatError(cleanupError)}`,
+                  { key: "cleanupSuperseded", detail: errorDetail(cleanupError) },
                 );
                 return;
               }
@@ -477,7 +496,7 @@ export function useBrowserAnnotationController({
               reopenedDraftByDeliveryKeyRef.current.delete(deliveryKey);
               setSession(null);
               setError(
-                `Annotation added, but cleanup failed: ${formatError(cleanupError)}`,
+                { key: "addedCleanupFailed", detail: errorDetail(cleanupError) },
               );
             });
           return;
@@ -512,7 +531,7 @@ export function useBrowserAnnotationController({
               setError(null);
               void setMode(payload.tabId, false).catch((cleanupError) => {
                 setError(
-                  `Annotation sent, but cleanup failed: ${formatError(cleanupError)}`,
+                  { key: "sentCleanupFailed", detail: errorDetail(cleanupError) },
                 );
               });
             },
@@ -562,7 +581,7 @@ export function useBrowserAnnotationController({
             ),
           })
           .catch((restoreError) => {
-            setError(`Annotation draft could not be restored: ${formatError(restoreError)}`);
+            setError({ key: "draftRestoreFailed", detail: errorDetail(restoreError) });
           });
       } else if (payload.event.type === "cancelled") {
         clearModeRequest(payload.tabId);
@@ -574,7 +593,7 @@ export function useBrowserAnnotationController({
         enabledGenerationRef.current.delete(payload.tabId);
         removeEnabledTab(payload.tabId);
         setSession(null);
-        setError(`Annotation unavailable: ${payload.event.code}`);
+        setError({ key: "annotationUnavailable", detail: payload.event.code });
       }
     },
     [
@@ -776,7 +795,7 @@ export function useBrowserAnnotationController({
         })
         .catch((restoreError) => {
           setError(
-            `Annotation draft could not be restored: ${formatError(restoreError)}`,
+            { key: "draftRestoreFailed", detail: errorDetail(restoreError) },
           );
         });
     }
@@ -802,7 +821,9 @@ export function useBrowserAnnotationController({
         }),
       );
     } catch (toggleError) {
-      setError(formatError(toggleError));
+      setError(toggleError instanceof AnnotationPreloadError ? { key: "preloadUnavailable" }
+        : toggleError instanceof Error && toggleError.message || typeof toggleError === "string" && toggleError
+          ? { raw: formatError(toggleError) } : { key: "actionFailed" });
     }
   };
 

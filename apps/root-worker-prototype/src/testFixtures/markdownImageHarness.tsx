@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { MarkdownContent } from "../lib/markdown";
+import { localeStore } from "../i18n";
 
 type HarnessSnapshot = {
   createCount: number;
@@ -17,6 +18,7 @@ type HarnessSnapshot = {
 };
 
 type HarnessApi = {
+  setLocale: (locale: "en" | "zh-CN") => void;
   rerenderParent: () => void;
   setBasePath: (basePath: string) => void;
   setMounted: (mounted: boolean) => void;
@@ -90,6 +92,7 @@ function Harness() {
   ].join("\n\n");
 
   window.markdownImageHarness = {
+    setLocale: (locale) => { localeStore.setPreference(locale); },
     rerenderParent: () => setParentRender((value) => value + 1),
     setBasePath,
     setMounted,
@@ -120,4 +123,5 @@ function Harness() {
   );
 }
 
+localeStore.setPreference("en");
 createRoot(document.getElementById("root")!).render(<Harness />);

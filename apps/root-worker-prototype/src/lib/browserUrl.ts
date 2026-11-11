@@ -1,3 +1,5 @@
+import "../i18n/catalogs/browser";
+import { getTranslator } from "../i18n";
 type BrowserUrlResult =
   | {
       ok: true;
@@ -19,7 +21,7 @@ const ALLOWED_BROWSER_PROTOCOLS = new Set([
 export function normalizeBrowserUrl(input: string): BrowserUrlResult {
   const trimmed = input.trim();
   if (!trimmed) {
-    return { ok: false, reason: "Enter a URL to open." };
+    return { ok: false, reason: getTranslator("browser")("enterUrl") };
   }
 
   const candidate = browserTargetCandidate(trimmed);
@@ -28,12 +30,12 @@ export function normalizeBrowserUrl(input: string): BrowserUrlResult {
   try {
     parsed = new URL(candidate);
   } catch {
-    return { ok: false, reason: "Enter a valid URL." };
+    return { ok: false, reason: getTranslator("browser")("validUrl") };
   }
   if (!ALLOWED_BROWSER_PROTOCOLS.has(parsed.protocol)) {
     return {
       ok: false,
-      reason: "Only HTTP, HTTPS, and approved local documents can be opened.",
+      reason: getTranslator("browser")("protocol"),
     };
   }
 

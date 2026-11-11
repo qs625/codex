@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { useAppAnnotationController } from "../components/AppAnnotation";
 import { PlusIcon } from "../components/icons";
 import { MarkdownContent } from "../lib/markdown";
+import { localeStore } from "../i18n";
+import { UiError } from "../lib/shared";
 import {
   upsertConversationAnnotationDraft,
   type AppDomAnnotationDraft,
@@ -14,6 +16,7 @@ import "../styles.css";
 declare global {
   interface Window {
     appAnnotationHarness: {
+      setLocale: (locale: "en" | "zh-CN") => void;
       addCount: () => number;
       composerSnapshot: () => string;
       deferNextSend: () => void;
@@ -88,7 +91,8 @@ function Harness() {
       if (deferredAdd) await deferredAdd.promise;
       if (rejectNextAdd) {
         rejectNextAdd = false;
-        throw new Error("Synthetic add failure");
+        throw new UiError("Synthetic add failure", () =>
+          localeStore.getSnapshot().locale === "zh-CN" ? "模拟添加失败" : "Synthetic add failure");
       }
       addCount += 1;
       composer.annotations = upsertConversationAnnotationDraft(
@@ -120,6 +124,7 @@ function Harness() {
   });
 
   window.appAnnotationHarness = {
+    setLocale: (locale) => { localeStore.setPreference(locale); },
     addCount: () => addCount,
     composerSnapshot: () => JSON.stringify(composer),
     deferNextSend: () => {

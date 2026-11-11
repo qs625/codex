@@ -1,3 +1,5 @@
+import "../i18n/catalogs/conversation";
+import { getTranslator } from "../i18n";
 import type {
   ApprovalDecision,
   ApprovalRequest,
@@ -95,8 +97,8 @@ function buildCommandApprovalRequest({
   return {
     ...base,
     kind: "commandExecution",
-    title: networkTarget ? "Network access" : "Command approval",
-    detail: command || networkTarget || "Command execution requested approval.",
+    title: networkTarget ? getTranslator("conversation")("networkAccess") : getTranslator("conversation")("commandApproval"),
+    detail: command || networkTarget || getTranslator("conversation")("commandRequestedApproval"),
     metadata: [
       ...base.metadata,
       ...metadataValue("cwd", cwd),
@@ -114,13 +116,13 @@ function buildFileChangeApprovalRequest({
   return {
     ...base,
     kind: "fileChange",
-    title: "File change approval",
+    title: getTranslator("conversation")("fileApproval"),
     detail: stringValue(params.grantRoot)
-      ? `Allow file changes under ${stringValue(params.grantRoot)}.`
-      : "Approve the proposed file changes.",
+      ? getTranslator("conversation")("allowFileChanges", { path: stringValue(params.grantRoot) })
+      : getTranslator("conversation")("approveFileChanges"),
     metadata: [
       ...base.metadata,
-      ...metadataValue("grant root", stringValue(params.grantRoot)),
+      ...metadataValue(getTranslator("conversation")("grantRoot"), stringValue(params.grantRoot)),
     ],
     availableDecisions: ["accept", "acceptForSession", "decline", "cancel"],
   };
@@ -133,8 +135,8 @@ function buildPermissionsApprovalRequest({
   return {
     ...base,
     kind: "permissions",
-    title: "Permissions request",
-    detail: "Grant the requested runtime permissions.",
+    title: getTranslator("conversation")("permissionsRequest"),
+    detail: getTranslator("conversation")("grantPermissions"),
     metadata: [
       ...base.metadata,
       ...metadataValue("cwd", stringValue(params.cwd)),
@@ -176,8 +178,8 @@ function approvalBase(
     startedAtMs: numberValue(params.startedAtMs) ?? Date.now(),
     reason: stringValue(params.reason) || null,
     metadata: [
-      { label: "turn", value: turnId },
-      { label: "item", value: itemId },
+      { label: getTranslator("conversation")("turn"), value: turnId },
+      { label: getTranslator("conversation")("item"), value: itemId },
     ],
     status: "pending",
     error: null,
@@ -202,12 +204,12 @@ function formatPermissionMetadata(value: unknown) {
   for (const key of ["read", "write"] as const) {
     const paths = stringArray(fileSystem?.[key]);
     if (paths.length > 0) {
-      metadata.push({ label: `${key} paths`, value: paths.join(", ") });
+      metadata.push({ label: getTranslator("conversation")(key === "read" ? "readPaths" : "writePaths"), value: paths.join(", ") });
     }
   }
   const network = objectValue(permissions.network);
   if (network?.enabled === true) {
-    metadata.push({ label: "network", value: "enabled" });
+    metadata.push({ label: getTranslator("conversation")("network"), value: getTranslator("conversation")("enabled") });
   }
   return metadata;
 }

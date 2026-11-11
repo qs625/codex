@@ -181,11 +181,25 @@ test(
         .locator(
           '.markdown-image-failure[aria-label="First"] .markdown-image-error',
         )
-        .getByText("Image missing.", { exact: true })
+        .getByText("The image file was not found.", { exact: true })
         .waitFor();
       const missing = await page.evaluate(() =>
         window.markdownImageHarness.snapshot(),
       );
+      const failure = page.locator('.markdown-image-failure[aria-label="First"]');
+      const failureNode = await failure.elementHandle();
+      for (const locale of ["zh-CN", "en"] as const) {
+        await page.evaluate((locale) => window.markdownImageHarness.setLocale(locale), locale);
+        await failure.getByText(locale === "en"
+          ? "The image file was not found." : "找不到图片文件。", { exact: true }).waitFor();
+        assert.equal(await failureNode!.evaluate((node) => node.isConnected), true);
+        assert.equal(await failure.locator(".markdown-image-error").getAttribute("title"), "Image missing.");
+        assert.equal(await failure.locator(".markdown-image-error").getAttribute("data-error-code"), "notFound");
+        const switched = await page.evaluate(() => window.markdownImageHarness.snapshot());
+        assert.equal(switched.readCount, missing.readCount);
+        assert.equal(switched.createCount, missing.createCount);
+        assert.equal(switched.revokeCount, missing.revokeCount);
+      }
       await page.evaluate(() => window.markdownImageHarness.rerenderParent());
       await page.waitForTimeout(50);
       const missingRerendered = await page.evaluate(() =>

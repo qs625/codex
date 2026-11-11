@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "../i18n/react";
 
 import {
   approvalRequestKey,
@@ -20,7 +21,8 @@ type ServerRequest = {
 
 type HasPendingApprovalRequest = (threadId: string) => boolean;
 
-type ApprovalRequestState = Record<string, ApprovalRequest>;
+// Original request facts are local presentation input, never an RPC extension.
+type ApprovalRequestState = Record<string, ApprovalRequest & { sourceRequest?: ServerRequest }>;
 type ApprovalRequestStateUpdate = (
   current: ApprovalRequestState,
 ) => ApprovalRequestState;
@@ -31,6 +33,10 @@ export function selectApprovalRequests(
 ) {
   return Object.values(requestsById)
     .filter((request) => request.threadId === selectedThreadId)
+    .map((request) => {
+      const projected = request.sourceRequest ? normalizeApprovalRequest(request.sourceRequest) : null;
+      return projected ? { ...request, title: projected.title, detail: projected.detail, metadata: projected.metadata } : request;
+    })
     .sort((left, right) => left.startedAtMs - right.startedAtMs);
 }
 
@@ -77,7 +83,7 @@ export function createApprovalRequestController({
     }
     setRequests((current) => ({
       ...current,
-      [approvalRequestKey(approvalRequest.requestId)]: approvalRequest,
+      [approvalRequestKey(approvalRequest.requestId)]: { ...approvalRequest, sourceRequest: request },
     }));
     return { threadId: approvalRequest.threadId };
   };
@@ -194,10 +200,9 @@ export function useApprovalRequestController({
   reportGlobalError: (message: string) => void;
   selectedThreadId: string | null;
 }) {
-  const [requestsById, setRequestsById] = useState<
-    Record<string, ApprovalRequest>
-  >({});
-  const requestsByIdRef = useRef<Record<string, ApprovalRequest>>({});
+  const { locale } = useLocale();
+  const [requestsById, setRequestsById] = useState<ApprovalRequestState>({});
+  const requestsByIdRef = useRef<ApprovalRequestState>({});
   const clearGlobalErrorRef = useRef(clearGlobalError);
   const onRequestsCommittedRef = useRef(onRequestsCommitted);
   const reportGlobalErrorRef = useRef(reportGlobalError);
@@ -230,7 +235,7 @@ export function useApprovalRequestController({
 
   const selectedRequests = useMemo(
     () => selectApprovalRequests(requestsById, selectedThreadId),
-    [requestsById, selectedThreadId],
+    [requestsById, selectedThreadId, locale],
   );
 
   return {

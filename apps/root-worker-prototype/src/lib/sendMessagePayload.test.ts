@@ -9,6 +9,7 @@ import {
 import { buildProjectAgentSidebar, findProjectByRootIdentity } from "./thread";
 import type { ComposerDraft } from "./composerDraft";
 import type { Thread } from "../types";
+import { localeStore } from "../i18n";
 
 function makeThread(overrides: Partial<Thread> = {}): Thread {
   return {
@@ -240,7 +241,7 @@ test("buildSendMessagePayload binds App annotations and mixed inputs to the same
       },
     ],
   };
-  const payload = buildSendMessagePayload({
+  const input = {
     draft: {
       text: "",
       skills: [],
@@ -253,7 +254,24 @@ test("buildSendMessagePayload binds App annotations and mixed inputs to the same
     },
     thread: makeThread(),
     threadId: "thread-1",
-  });
+  };
+  const rawInput = JSON.stringify(input);
+  const originalLocale = localeStore.getSnapshot().preference;
+  let payload: ReturnType<typeof buildSendMessagePayload>;
+  try {
+    localeStore.setPreference("en");
+    payload = buildSendMessagePayload(input);
+    const serialized = JSON.stringify(payload);
+    for (const locale of ["zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      assert.equal(JSON.stringify(buildSendMessagePayload(input)), serialized,
+        "the same raw annotation input must produce byte-identical serialized payload across locales");
+      assert.equal(JSON.stringify(input), rawInput,
+        "stored descriptors, comments and all raw input remain unchanged");
+    }
+  } finally {
+    localeStore.setPreference(originalLocale);
+  }
 
   assert.deepEqual(
     payload.annotations?.map((annotation) => ({
