@@ -1,3 +1,4 @@
+import { configT } from "../i18n/catalogs/config";
 import type {
   ConfigBatchWriteParams,
   ConfigEdit,
@@ -143,113 +144,113 @@ const RUNTIME_REFRESHABLE_CONFIG_KEY_PREFIXES = [
   "tools",
   "hooks",
 ];
-const SUPPORTED_CONFIG_FIELDS: ConfigFieldDefinition[] = [
+const supportedConfigFields = (): ConfigFieldDefinition[] => [
   {
     keyPath: "model",
-    label: "Default model",
+    label: configT("defaultModel"),
     section: "defaults",
     kind: "text",
-    placeholder: "No global default",
-    unsetLabel: "Config default",
+    placeholder: configT("noGlobalDefault"),
+    unsetLabel: configT("configDefault"),
   },
   {
     keyPath: "model_provider",
-    label: "Default provider",
+    label: configT("defaultProvider"),
     section: "defaults",
     kind: "text",
-    placeholder: "No global default",
-    unsetLabel: "Config default",
+    placeholder: configT("noGlobalDefault"),
+    unsetLabel: configT("configDefault"),
   },
   {
     keyPath: "model_reasoning_effort",
-    label: "Default reasoning effort",
+    label: configT("defaultReasoningEffort"),
     section: "defaults",
     kind: "select",
-    unsetLabel: "Config default",
+    unsetLabel: configT("configDefault"),
     options: [
-      { value: "none", label: "None" },
-      { value: "minimal", label: "Minimal" },
-      { value: "low", label: "Low" },
-      { value: "medium", label: "Medium" },
-      { value: "high", label: "High" },
-      { value: "xhigh", label: "XHigh" },
-      { value: "max", label: "Max" },
-      { value: "ultra", label: "Ultra" },
+      { value: "none", label: configT("none") },
+      { value: "minimal", label: configT("minimal") },
+      { value: "low", label: configT("low") },
+      { value: "medium", label: configT("medium") },
+      { value: "high", label: configT("high") },
+      { value: "xhigh", label: configT("xhigh") },
+      { value: "max", label: configT("max") },
+      { value: "ultra", label: configT("ultra") },
     ],
   },
   {
     keyPath: "model_verbosity",
-    label: "Default verbosity",
+    label: configT("defaultVerbosity"),
     section: "defaults",
     kind: "select",
-    unsetLabel: "Config default",
+    unsetLabel: configT("configDefault"),
     options: [
-      { value: "low", label: "Low" },
-      { value: "medium", label: "Medium" },
-      { value: "high", label: "High" },
+      { value: "low", label: configT("low") },
+      { value: "medium", label: configT("medium") },
+      { value: "high", label: configT("high") },
     ],
   },
   {
     keyPath: "approval_policy",
-    label: "Approval policy",
+    label: configT("approvalPolicy"),
     section: "execution",
     kind: "select",
-    unsetLabel: "Config default",
+    unsetLabel: configT("configDefault"),
     options: [
-      { value: "untrusted", label: "Untrusted" },
-      { value: "on-failure", label: "On failure" },
-      { value: "on-request", label: "On request" },
-      { value: "never", label: "Never" },
+      { value: "untrusted", label: configT("untrusted") },
+      { value: "on-failure", label: configT("onFailure") },
+      { value: "on-request", label: configT("onRequest") },
+      { value: "never", label: configT("never") },
     ],
   },
   {
     keyPath: "sandbox_mode",
-    label: "Sandbox mode",
+    label: configT("sandboxMode"),
     section: "execution",
     kind: "select",
-    unsetLabel: "Config default",
+    unsetLabel: configT("configDefault"),
     options: [
-      { value: "read-only", label: "Read only" },
-      { value: "workspace-write", label: "Workspace write" },
-      { value: "danger-full-access", label: "Danger full access" },
+      { value: "read-only", label: configT("readOnly") },
+      { value: "workspace-write", label: configT("workspaceWrite") },
+      { value: "danger-full-access", label: configT("dangerFullAccess") },
     ],
   },
   {
     keyPath: "web_search",
-    label: "Web search",
+    label: configT("webSearch"),
     section: "execution",
     kind: "select",
-    unsetLabel: "Config default",
+    unsetLabel: configT("configDefault"),
     options: [
-      { value: "disabled", label: "Disabled" },
-      { value: "cached", label: "Cached" },
-      { value: "live", label: "Live" },
+      { value: "disabled", label: configT("disabled") },
+      { value: "cached", label: configT("cached") },
+      { value: "live", label: configT("live") },
     ],
   },
   {
     keyPath: "desktop.appearanceTheme",
-    label: "Appearance theme",
+    label: configT("appearanceTheme"),
     section: "desktop",
     kind: "select",
-    unsetLabel: "Unset",
+    unsetLabel: configT("unset"),
     options: [
-      { value: "system", label: "System" },
-      { value: "light", label: "Light" },
-      { value: "dark", label: "Dark" },
+      { value: "system", label: configT("system") },
+      { value: "light", label: configT("light") },
+      { value: "dark", label: configT("dark") },
     ],
   },
 ];
 
-const CONFIG_SECTION_LABELS: Record<SettingsFieldSection["id"], string> = {
-  defaults: "Thread Defaults",
-  execution: "Execution",
-  desktop: "Desktop",
-};
+const configSectionLabels = (): Record<SettingsFieldSection["id"], string> => ({
+  defaults: configT("threadDefaults"),
+  execution: configT("execution"),
+  desktop: configT("desktop"),
+});
 
 export function buildSettingsConfigState(
   response: ConfigReadResponse,
 ): SettingsConfigState {
-  const fields = SUPPORTED_CONFIG_FIELDS.map((definition) =>
+  const fields = supportedConfigFields().map((definition) =>
     buildFieldState(definition, response),
   );
   const catalog = buildEditableConfigCatalog(response);
@@ -284,9 +285,9 @@ export function buildConfigInventory(
       rows.push({
         keyPath: "...",
         valueType: "truncated",
-        summary: `Showing first ${CONFIG_INVENTORY_LIMIT} config entries.`,
+        summary: configT("inventoryLimit", { count: CONFIG_INVENTORY_LIMIT }),
         detail: null,
-        originLabel: "Effective config",
+        originLabel: configT("effectiveConfig"),
         isEditable: false,
       });
       break;
@@ -302,28 +303,28 @@ export function buildResourceOverview(
   const projectRows = resourceRowsFromLayers(response.layers, "project");
   const effectiveRows = resourceRowsFromConfig(
     response.config,
-    "Effective config",
+    configT("effectiveConfig"),
   );
 
   return [
     {
       id: "global",
-      title: "Global Resources",
-      rows: globalRows.length > 0 ? globalRows : [emptyResourceRow("Global")],
+      title: configT("globalResources"),
+      rows: globalRows.length > 0 ? globalRows : [emptyResourceRow(configT("global"))],
     },
     {
       id: "project",
-      title: "Project Resources",
+      title: configT("projectResources"),
       rows:
-        projectRows.length > 0 ? projectRows : [emptyResourceRow("Project")],
+        projectRows.length > 0 ? projectRows : [emptyResourceRow(configT("project"))],
     },
     {
       id: "effective",
-      title: "Effective Resource Config",
+      title: configT("effectiveResourceConfig"),
       rows:
         effectiveRows.length > 0
           ? effectiveRows
-          : [emptyResourceRow("Effective config")],
+          : [emptyResourceRow(configT("effectiveConfig"))],
     },
   ];
 }
@@ -377,7 +378,7 @@ export function buildGlobalSettingsSections(
   return (["defaults", "execution", "desktop"] as const)
     .map((section) => ({
       id: section,
-      title: CONFIG_SECTION_LABELS[section],
+      title: configSectionLabels()[section],
       fields: fields.filter((field) => field.section === section),
     }))
     .filter((section) => section.fields.length > 0);
@@ -489,28 +490,28 @@ function validateEditableConfigCatalog(
     }
     const id = entry.draftId.trim();
     if (!id) {
-      errors.push("Provider id is required.");
+      errors.push(configT("providerIdIsRequired"));
     } else if (!PROVIDER_ID_PATTERN.test(id)) {
       errors.push(
-        `Provider id "${id}" must use lowercase letters, numbers, dots, underscores, or dashes.`,
+        configT("providerKeyInvalid", { id }),
       );
     } else if (BUILT_IN_PROVIDER_IDS.has(id)) {
-      errors.push(`Provider id "${id}" is reserved.`);
+      errors.push(configT("providerKeyReserved", { id }));
     } else if (providerIds.has(id)) {
-      errors.push(`Provider id "${id}" is duplicated.`);
+      errors.push(configT("providerKeyDuplicate", { id }));
     }
     providerIds.add(id);
     if (!entry.name.trim()) {
       errors.push(
-        `Provider "${id || entry.effectiveId}" needs a display name.`,
+        configT("providerNeedsName", { id: id || entry.effectiveId }),
       );
     }
     if (!entry.baseUrl.trim()) {
-      errors.push(`Provider "${id || entry.effectiveId}" needs a base URL.`);
+      errors.push(configT("providerNeedsUrl", { id: id || entry.effectiveId }));
     }
     if (!WIRE_API_OPTIONS.has(entry.wireApi)) {
       errors.push(
-        `Provider "${id || entry.effectiveId}" has an unsupported wire API.`,
+        configT("providerWireUnsupported", { id: id || entry.effectiveId }),
       );
     }
   }
@@ -523,36 +524,36 @@ function validateEditableConfigCatalog(
     const provider = entry.provider.trim();
     const model = entry.model.trim();
     if (!provider) {
-      errors.push("Configured model provider is required.");
+      errors.push(configT("configuredModelProviderIsRequired"));
     } else if (BUILT_IN_PROVIDER_IDS.has(provider) && provider !== "openai") {
-      errors.push(`Configured model provider "${provider}" is reserved.`);
+      errors.push(configT("modelProviderReserved", { provider }));
     }
     if (!model) {
-      errors.push("Configured model id is required.");
+      errors.push(configT("configuredModelIdIsRequired"));
     }
     const pair = `${provider}/${model}`;
     if (provider && model && modelPairs.has(pair)) {
-      errors.push(`Configured model "${pair}" is duplicated.`);
+      errors.push(configT("modelDuplicate", { model: pair }));
     }
     modelPairs.add(pair);
     for (const [label, value] of [
-      ["context window", entry.contextWindow],
-      ["max context window", entry.maxContextWindow],
-      ["auto compact token limit", entry.autoCompactTokenLimit],
-      ["max tokens", entry.maxTokens],
+      [configT("contextWindowLimit"), entry.contextWindow],
+      [configT("maxContextWindowLimit"), entry.maxContextWindow],
+      [configT("autoCompactTokenLimit"), entry.autoCompactTokenLimit],
+      [configT("maxTokensLimit"), entry.maxTokens],
     ] as const) {
       if (
         value.trim() &&
         (!/^\d+$/.test(value.trim()) || Number(value.trim()) <= 0)
       ) {
         errors.push(
-          `${model || "Configured model"} ${label} must be positive.`,
+          configT("modelPositive", { model: model || configT("configuredModel"), label }),
         );
       }
     }
     if (entry.wireApi.trim() && !WIRE_API_OPTIONS.has(entry.wireApi)) {
       errors.push(
-        `${model || "Configured model"} has an unsupported wire API.`,
+        configT("modelWireUnsupported", { model: model || configT("configuredModel") }),
       );
     }
   }
@@ -571,7 +572,7 @@ export function createProviderRegistryEntry(
     id: `new-provider:${draftId}`,
     effectiveId: draftId,
     draftId,
-    name: "Custom Provider",
+    name: configT("customProvider2"),
     baseUrl: "",
     wireApi: "responses",
     envKey: "",
@@ -792,9 +793,9 @@ function resourceOverviewRow(
 function emptyResourceRow(sourceLabel: string): ResourceOverviewRow {
   return {
     keyPath: "",
-    label: "No resource config",
+    label: configT("noResourceConfig"),
     summary:
-      "No agents, skills, plugins, or memory config found in this layer.",
+      configT("noAgentsSkillsPluginsOrMemoryConfigFoundInThisLayer"),
     detail: null,
     sourceLabel,
     isEmpty: true,
@@ -807,26 +808,26 @@ function isGlobalLayer(layer: ConfigLayer) {
 
 function layerLabel(layer: ConfigLayer) {
   const label = originLabel({ name: layer.name, version: layer.version });
-  return layer.disabledReason ? `${label} disabled` : label;
+  return layer.disabledReason ? configT("resourceDisabled", { label }) : label;
 }
 
 function resourceLabel(keyPath: string) {
   switch (keyPath) {
     case "agents":
     case "agent_types":
-      return "Agents";
+      return configT("agents");
     case "skills":
     case "tools.skills":
-      return "Skills";
+      return configT("skills");
     case "plugins":
     case "tools.plugins":
-      return "Plugins";
+      return configT("plugins");
     case "memory":
     case "memory_consolidation":
     case "memory_consolidation_thread":
-      return "Memory";
+      return configT("memory");
     case "mcp_servers":
-      return "MCP Servers";
+      return configT("mcpServers");
     default:
       return keyPath;
   }
@@ -834,7 +835,7 @@ function resourceLabel(keyPath: string) {
 
 function summarizeConfigValue(value: JsonConfigValue | undefined): string {
   if (value === undefined) {
-    return "Unset";
+    return configT("unset");
   }
   if (value === null) {
     return "null";
@@ -846,16 +847,13 @@ function summarizeConfigValue(value: JsonConfigValue | undefined): string {
     return String(value);
   }
   if (Array.isArray(value)) {
-    return `${value.length} item${value.length === 1 ? "" : "s"}`;
+    return configT("items", { count: value.length });
   }
   const keys = Object.keys(value).filter((key) => value[key] !== undefined);
   if (keys.length === 0) {
-    return "Empty object";
+    return configT("emptyObject");
   }
-  return `${keys.length} key${keys.length === 1 ? "" : "s"}: ${truncate(
-    keys.slice(0, 8).join(", "),
-    120,
-  )}`;
+  return configT("keys", { count: keys.length, keys: truncate(keys.slice(0, 8).join(", "), 120) });
 }
 
 function detailConfigValue(
@@ -910,21 +908,21 @@ function valueFromDraft(value: string): JsonConfigValue {
 function originLabel(metadata: ConfigLayerMetadata | undefined) {
   const source = metadata?.name;
   if (!source) {
-    return "Default";
+    return configT("default2");
   }
   switch (source.type) {
     case "user":
-      return source.profile ? `User profile ${source.profile}` : "User";
+      return source.profile ? configT("userProfile", { profile: source.profile }) : configT("user");
     case "project":
-      return "Project";
+      return configT("project");
     case "system":
-      return "System";
+      return configT("system");
     case "mdm":
     case "legacyManagedConfigTomlFromFile":
     case "legacyManagedConfigTomlFromMdm":
-      return "Managed";
+      return configT("managed");
     case "sessionFlags":
-      return "Session";
+      return configT("session");
     default:
       return "Config";
   }
@@ -964,7 +962,7 @@ function findUserConfigVersion(
 
 function formatConfigValue(value: JsonConfigValue | undefined) {
   if (value === undefined) {
-    return "Unset";
+    return configT("unset");
   }
   try {
     return JSON.stringify(value);
@@ -993,7 +991,7 @@ function providerEntryFromRaw(
     isDeleted: false,
     isReadonly: hasAdvancedFields,
     readonlyReason: hasAdvancedFields
-      ? "Contains advanced provider fields."
+      ? configT("containsAdvancedProviderFields")
       : null,
     raw: { ...raw },
   };

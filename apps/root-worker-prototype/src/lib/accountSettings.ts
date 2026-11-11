@@ -1,3 +1,4 @@
+import { configT } from "../i18n/catalogs/config";
 import type { Account, GetAccountResponse, LoginAccountResponse } from "../types";
 
 type OpenAiAuthState = {
@@ -20,8 +21,8 @@ export function resolveOpenAiAuthState(
   if (!accountResponse) {
     return {
       status: "unknown",
-      label: "Unknown",
-      detail: "Account status has not loaded.",
+      label: configT("unknown"),
+      detail: configT("accountStatusHasNotLoaded"),
     };
   }
 
@@ -37,17 +38,17 @@ export function resolveOpenAiAuthState(
   if (accountResponse.requiresOpenaiAuth) {
     return {
       status: "required",
-      label: "Authentication required",
+      label: configT("authenticationRequired"),
       detail: account
-        ? "Current account is not an OpenAI credential."
-        : "OpenAI credentials are needed for the current provider.",
+        ? configT("currentAccountIsNotAnOpenaiCredential")
+        : configT("openaiCredentialsAreNeededForTheCurrentProvider"),
     };
   }
 
   return {
     status: "notRequired",
-    label: "Not required",
-    detail: "Current provider can run without OpenAI credentials.",
+    label: configT("notRequired"),
+    detail: configT("currentProviderCanRunWithoutOpenaiCredentials"),
   };
 }
 
@@ -75,11 +76,11 @@ export function pendingLoginFromResponse(
 function accountLabel(account: Account) {
   switch (account.type) {
     case "apiKey":
-      return "API key connected";
+      return configT("apiKeyConnected2");
     case "chatgpt":
-      return "ChatGPT connected";
+      return configT("chatgptConnected");
     default:
-      return "Connected";
+      return configT("connected");
   }
 }
 
@@ -88,7 +89,7 @@ function accountDetail(account: Account) {
     return `${account.email} · ${account.planType}`;
   }
   if (account.type === "apiKey") {
-    return "Stored by the app server.";
+    return configT("storedByTheAppServer");
   }
-  return "Stored by the app server.";
+  return configT("storedByTheAppServer");
 }

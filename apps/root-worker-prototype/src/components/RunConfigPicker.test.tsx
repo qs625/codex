@@ -87,8 +87,8 @@ function renderPopover(
 test("run config popover renders model and reasoning radio groups", () => {
   const markup = renderPopover();
 
-  assert.match(markup, /运行配置/);
-  assert.match(markup, /更改后仅影响当前 thread 的后续消息/);
+  assert.match(markup, /Run configuration/);
+  assert.match(markup, /Changes apply to subsequent messages in the current Thread/);
   assert.match(markup, /role="radiogroup"/);
   assert.match(markup, /GPT-5/);
   assert.match(markup, /Balanced model/);
@@ -114,8 +114,8 @@ test("run config popover renders authoritative service tier names and descriptio
     serviceTiers,
   });
 
-  assert.match(markup, /输出速度/);
-  assert.match(markup, /标准/);
+  assert.match(markup, /Output speed/);
+  assert.match(markup, /Standard/);
   assert.match(markup, /快速/);
   assert.match(markup, /优先生成输出/);
   assert.match(markup, /极速/);
@@ -126,7 +126,7 @@ test("run config popover renders authoritative service tier names and descriptio
 test("run config popover hides output speed when the model has no service tiers", () => {
   const markup = renderPopover({ serviceTiers: [] });
 
-  assert.doesNotMatch(markup, /输出速度/);
+  assert.doesNotMatch(markup, /Output speed/);
 });
 
 test("run config trigger resolves inherited provider default with catalog", () => {
@@ -156,7 +156,7 @@ test("run config trigger resolves inherited provider default with catalog", () =
   assert.match(markup, /GPT-5\.6 · openai · high/);
   assert.match(
     markup,
-    /aria-label="运行配置，当前模型 GPT-5\.6 · openai，reasoning high"/,
+    /aria-label="Run configuration, model GPT-5\.6 · openai, reasoning high"/,
   );
   assert.doesNotMatch(markup, /openai · default/);
 });
@@ -203,7 +203,7 @@ test("run config trigger appends the active server speed label", () => {
   );
 
   assert.match(markup, /GPT-5 · openai · medium · 快速/);
-  assert.match(markup, /输出速度 快速/);
+  assert.match(markup, /output speed 快速/);
 });
 
 test("run config trigger is disabled and reports progress while applying", () => {
@@ -219,7 +219,7 @@ test("run config trigger is disabled and reports progress while applying", () =>
     />,
   );
 
-  assert.match(markup, /aria-label="[^"]*应用中"/);
+  assert.match(markup, /aria-label="[^"]*applying"/);
   assert.match(markup, /aria-busy="true"/);
   assert.match(markup, /disabled=""/);
 });
@@ -231,7 +231,7 @@ test("run config renders provider headings inside one continuous model candidate
   ] });
   assert.match(markup, /<h4>provider-a<\/h4>/);
   assert.match(markup, /<h4>provider-b<\/h4>/);
-  assert.equal((markup.match(/aria-label="模型"/g) ?? []).length, 1);
+  assert.equal((markup.match(/aria-label="Model"/g) ?? []).length, 1);
   assert.equal((markup.match(/class="run-config-provider-group"/g) ?? []).length, 2);
 });
 
@@ -296,7 +296,7 @@ test("run config popover keeps current-only models from being applied", () => {
   });
 
   assert.match(markup, /Current/);
-  assert.match(markup, /disabled="">应用/);
+  assert.match(markup, /disabled="">Apply/);
 });
 
 test("run config popover renders shared model catalog errors", () => {
@@ -307,9 +307,9 @@ test("run config popover renders shared model catalog errors", () => {
     models: [],
   });
 
-  assert.match(markup, /模型列表加载失败，当前配置未受影响。network down/);
+  assert.match(markup, /Model list could not load\. Current configuration is unchanged\.network down/);
   assert.doesNotMatch(markup, />重试</);
-  assert.match(markup, /disabled="">应用/);
+  assert.match(markup, /disabled="">Apply/);
 });
 
 test("run config popover renders empty model state", () => {
@@ -319,8 +319,8 @@ test("run config popover renders empty model state", () => {
     models: [],
   });
 
-  assert.match(markup, /暂无可用模型，当前配置未受影响。/);
-  assert.match(markup, /disabled="">应用/);
+  assert.match(markup, /No available models\. Current configuration is unchanged\./);
+  assert.match(markup, /disabled="">Apply/);
 });
 
 test("run config popover allows applying while a turn is running", () => {
@@ -339,7 +339,7 @@ test("run config popover allows applying while a turn is running", () => {
 
   assert.match(markup, /已回退到该模型默认 reasoning/);
   assert.doesNotMatch(markup, /当前 turn 正在运行，结束后可应用切换/);
-  assert.match(markup, /<button type="button" class="primary">应用<\/button>/);
+  assert.match(markup, /<button type="button" class="primary">Apply<\/button>/);
   assert.equal(
     isRunConfigApplyEnabled({
       disabled: false,
@@ -366,8 +366,8 @@ test("run config popover still disables apply while sending a message", () => {
     disabled: true,
   });
 
-  assert.match(markup, /正在发送消息，稍后可应用切换/);
-  assert.match(markup, /disabled="">应用/);
+  assert.match(markup, /Sending a message\. Apply changes when it finishes\./);
+  assert.match(markup, /disabled="">Apply/);
   assert.equal(
     isRunConfigApplyEnabled({
       disabled: true,
@@ -420,9 +420,9 @@ test("run config popover reports an Apply already in progress", () => {
     isApplying: true,
   });
 
-  assert.match(markup, /正在应用运行配置/);
-  assert.doesNotMatch(markup, /正在发送消息/);
-  assert.match(markup, /disabled="">应用/);
+  assert.match(markup, /Applying run configuration/);
+  assert.doesNotMatch(markup, /Sending a message/);
+  assert.match(markup, /disabled="">Apply/);
 });
 
 test("run config apply rejects unsupported service tiers", () => {

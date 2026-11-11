@@ -1,3 +1,5 @@
+import { configT } from "../i18n/catalogs/config";
+import { useI18n } from "../i18n/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { ChevronDownIcon } from "./icons";
@@ -39,6 +41,7 @@ export function RunConfigPicker({
   onApply: (selection: RunConfigSelection) => void;
   selectedThread: Thread | null;
 }) {
+  const { locale } = useI18n("config");
   const [internalOpen, setInternalOpen] = useState(false);
   const isOpen = controlledOpen ?? internalOpen;
   function setIsOpen(value: boolean | ((current: boolean) => boolean)) {
@@ -48,7 +51,7 @@ export function RunConfigPicker({
   }
   const pickerRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
-  const [spaceMessage, setSpaceMessage] = useState("");
+  const [spaceMessage, setSpaceMessage] = useState(false);
   const models = useMemo(
     () =>
       ensureCurrentModelVisible(
@@ -62,6 +65,7 @@ export function RunConfigPicker({
       selectedThread?.modelProvider,
       selectedThread?.reasoningEffort,
       sharedModels,
+      locale,
     ],
   );
   const [draftModel, setDraftModel] = useState<string | null>(null);
@@ -72,7 +76,8 @@ export function RunConfigPicker({
     string | null
   >(null);
   const [draftServiceTier, setDraftServiceTier] = useState<string | null>(null);
-  const [fallbackMessage, setFallbackMessage] = useState<string | null>(null);
+  const [fallbackKinds, setFallbackKinds] = useState<Array<"reasoningFallback" | "speedFallback">>([]);
+  const fallbackMessage = fallbackKinds.map((key) => configT(key)).join(locale === "zh-CN" ? "；" : "; ") || null;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const openThreadIdRef = useRef<string | null>(null);
@@ -90,7 +95,7 @@ export function RunConfigPicker({
       if (!anchor || !parent) return;
       const maxHeight = Math.min(520, bottom - bounds.top - 16);
       if (maxHeight < 100) {
-        setSpaceMessage("Increase the available pane height to open configuration.");
+        setSpaceMessage(true);
         setIsOpen(false);
         triggerRef.current?.focus();
         return;
@@ -106,7 +111,7 @@ export function RunConfigPicker({
       setLayout((current) => current && current.width === next.width &&
         current.maxHeight === next.maxHeight && current.left === next.left &&
         current.top === next.top ? current : next);
-      setSpaceMessage("");
+      setSpaceMessage(false);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -123,7 +128,7 @@ export function RunConfigPicker({
 
   const activeSummary = useMemo(
     () => resolveRunConfigDisplaySummary(selectedThread, models),
-    [models, selectedThread],
+    [models, selectedThread, locale],
   );
   const activeModelLabel = activeSummary.modelLabel;
   const activeReasoningLabel = activeSummary.reasoningLabel;
@@ -188,7 +193,7 @@ export function RunConfigPicker({
         selectedThread?.serviceTier ?? null,
       );
     } else {
-      setFallbackMessage(null);
+      setFallbackKinds([]);
       setDraftModel(selectedThread?.model ?? null);
       setDraftModelProvider(selectedThread?.modelProvider ?? null);
       setDraftReasoningEffort(selectedThread?.reasoningEffort ?? null);
@@ -342,14 +347,14 @@ export function RunConfigPicker({
     setDraftModelProvider(selection.modelProvider);
     setDraftReasoningEffort(selection.reasoningEffort);
     setDraftServiceTier(selection.serviceTier);
-    const fallbackMessages: string[] = [];
+    const fallbackMessages: Array<"reasoningFallback" | "speedFallback"> = [];
     if (currentEffort && currentEffort !== selection.reasoningEffort) {
-      fallbackMessages.push("已回退到该模型默认 reasoning");
+      fallbackMessages.push("reasoningFallback");
     }
     if (currentTier && currentTier !== selection.serviceTier) {
-      fallbackMessages.push("输出速度已回退到标准");
+      fallbackMessages.push("speedFallback");
     }
-    setFallbackMessage(fallbackMessages.join("；") || null);
+    setFallbackKinds(fallbackMessages);
   }
 
   function selectModel(model: RunModel) {
@@ -358,7 +363,7 @@ export function RunConfigPicker({
       setDraftModelProvider(model.modelProvider ?? null);
       setDraftReasoningEffort(selectedThread?.reasoningEffort ?? null);
       setDraftServiceTier(selectedThread?.serviceTier ?? null);
-      setFallbackMessage(null);
+      setFallbackKinds([]);
       return;
     }
     syncDraftForModel(model, draftReasoningEffort, draftServiceTier);
@@ -391,11 +396,11 @@ export function RunConfigPicker({
         ref={triggerRef}
         type="button"
         className="run-config-trigger"
-        aria-label={`运行配置，当前模型 ${activeModelLabel}，reasoning ${activeReasoningLabel}${
-          activeSpeedLabel ? `，输出速度 ${activeSpeedLabel}` : ""
-        }${isApplying ? "，应用中" : ""}`}
+        aria-label={configT("runConfigTrigger", { model: activeModelLabel, reasoning: activeReasoningLabel,
+          speed: activeSpeedLabel ? configT("outputSpeedSuffix", { speed: activeSpeedLabel }) : "",
+          applying: isApplying ? configT("applyingSuffix") : "" })}
         aria-busy={isApplying}
-        title={spaceMessage || `${activeModelLabel} · ${activeReasoningLabel}${activeSpeedLabel ? ` · ${activeSpeedLabel}` : ""}`}
+        title={spaceMessage ? configT("increaseTheAvailablePaneHeightToOpenConfiguration") : `${activeModelLabel} · ${activeReasoningLabel}${activeSpeedLabel ? ` · ${activeSpeedLabel}` : ""}`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         disabled={!selectedThread || disabled || isApplying || modelsLoading}
@@ -407,7 +412,7 @@ export function RunConfigPicker({
         <span className="run-config-trigger-meta">
           {activeModelLabel} · {activeReasoningLabel}
           {activeSpeedLabel ? ` · ${activeSpeedLabel}` : ""}
-          {isApplying ? " · 应用中" : ""}
+          {isApplying ? configT("applyingBadge") : ""}
         </span>
         <ChevronDownIcon />
       </button>
@@ -418,7 +423,7 @@ export function RunConfigPicker({
           className="run-config-popover"
           style={layout ?? undefined}
           role="dialog"
-          aria-label="运行配置"
+          aria-label={configT("runConfig")}
           tabIndex={-1}
           onClick={(event) => event.stopPropagation()}
         >
@@ -514,36 +519,37 @@ export function RunConfigPopoverContent({
   serviceTiers: ReturnType<typeof getModelServiceTiers>;
   supportedEfforts: string[];
 }) {
+  useI18n("config");
   return (
     <>
       <div className="run-config-popover-header">
-        <span>运行配置</span>
+        <span>{configT("runConfig")}</span>
       </div>
 
       <div className="run-config-popover-body">
-      <p className="run-config-state">更改后仅影响当前 thread 的后续消息</p>
+      <p className="run-config-state">{configT("futureMessagesOnly")}</p>
       {isLoading ? (
-        <div className="run-config-state">正在加载模型...</div>
+        <div className="run-config-state">{configT("loadingModels")}</div>
       ) : null}
 
       {loadError ? (
         <div className="run-config-error">
-          <span>模型列表加载失败，当前配置未受影响。{loadError}</span>
+          <span>{configT("modelListFailed")}{loadError}</span>
         </div>
       ) : null}
 
       {!isLoading && !loadError && models.length === 0 ? (
-        <div className="run-config-state">暂无可用模型，当前配置未受影响。</div>
+        <div className="run-config-state">{configT("noModels")}</div>
       ) : null}
 
       {!isLoading && !loadError && models.length > 0 ? (
         <>
           <div className="run-config-field">
             <div className="run-config-label-row">
-              <span>模型</span>
-              <small>来自 model/list</small>
+              <span>{configT("model")}</span>
+              <small>{configT("modelsFromCatalog")}</small>
             </div>
-            <div className="run-config-model-list" role="radiogroup" aria-label="模型"
+            <div className="run-config-model-list" role="radiogroup" aria-label={configT("model")}
               onKeyDown={(event) => {
                 if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
                 const candidates = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')];
@@ -556,7 +562,7 @@ export function RunConfigPopoverContent({
               }}>
               {groupRunModelsByProvider(models).map((group) => (
                 <div className="run-config-provider-group" key={JSON.stringify(group.provider)}>
-                  <h4>{group.provider == null ? "Unspecified provider" : group.provider || "Default provider"}</h4>
+                  <h4>{group.provider == null ? configT("unspecifiedProvider") : group.provider || configT("defaultProvider")}</h4>
               {group.models.map((model) => {
                 const selected = isSameRunModel(
                   model,
@@ -569,7 +575,7 @@ export function RunConfigPopoverContent({
                     type="button"
                     className={selected ? "selected" : ""}
                     role="radio"
-                    aria-label={`${group.provider == null ? "Unspecified provider" : group.provider || "Default provider"} · ${getRunModelLabel(model)}`}
+                    aria-label={`${group.provider == null ? configT("unspecifiedProvider") : group.provider || configT("defaultProvider")} · ${getRunModelLabel(model)}`}
                     title={`${getRunModelLabel(model)}${model.description ? ` — ${model.description}` : ""}`}
                     aria-checked={selected}
                     tabIndex={selected || (model === models[0] && !models.some((candidate) =>
@@ -584,13 +590,11 @@ export function RunConfigPopoverContent({
                         </span>
                         {model.current ? (
                           <span className="run-config-model-badge current">
-                            Current
-                          </span>
+                            {configT("current")}</span>
                         ) : null}
                         {model.configured ? (
                           <span className="run-config-model-badge">
-                            Configured
-                          </span>
+                            {configT("configured")}</span>
                         ) : null}
                       </span>
                       <span className="run-config-model-description">
@@ -610,8 +614,8 @@ export function RunConfigPopoverContent({
 
           <div className="run-config-field">
             <div className="run-config-label-row">
-              <span>Reasoning</span>
-              <small>随所选模型支持项变化</small>
+              <span>{configT("reasoning")}</span>
+              <small>{configT("supportedByModel")}</small>
             </div>
             <div className="run-config-efforts" role="radiogroup">
               {supportedEfforts.map((effort) => (
@@ -632,13 +636,13 @@ export function RunConfigPopoverContent({
           {serviceTiers.length > 0 ? (
             <div className="run-config-field">
               <div className="run-config-label-row">
-                <span>输出速度</span>
-                <small>随所选模型支持项变化</small>
+                <span>{configT("outputSpeed")}</span>
+                <small>{configT("supportedByModel")}</small>
               </div>
               <div
                 className="run-config-speed-tiers"
                 role="radiogroup"
-                aria-label="输出速度"
+                aria-label={configT("outputSpeed")}
               >
                 <button
                   type="button"
@@ -647,8 +651,8 @@ export function RunConfigPopoverContent({
                   aria-checked={draftServiceTier == null}
                   onClick={() => onSelectServiceTier(null)}
                 >
-                  <span>标准</span>
-                  <small>使用服务商默认速度</small>
+                  <span>{configT("standard")}</span>
+                  <small>{configT("providerDefaultSpeed")}</small>
                 </button>
                 {serviceTiers.map((tier) => (
                   <button
@@ -675,15 +679,15 @@ export function RunConfigPopoverContent({
       ) : null}
 
       {isApplying ? (
-        <div className="run-config-state">正在应用运行配置...</div>
+        <div className="run-config-state">{configT("applyingRunConfig")}</div>
       ) : disabled ? (
-        <div className="run-config-state">正在发送消息，稍后可应用切换</div>
+        <div className="run-config-state">{configT("sendingBeforeApply")}</div>
       ) : null}
       </div>
 
       <div className="run-config-actions">
         <button type="button" onClick={onCancel}>
-          取消
+          {configT("cancel")}
         </button>
         <button
           type="button"
@@ -691,7 +695,7 @@ export function RunConfigPopoverContent({
           disabled={!canApply || !hasChanged}
           onClick={onApply}
         >
-          应用
+          {configT("apply")}
         </button>
       </div>
     </>

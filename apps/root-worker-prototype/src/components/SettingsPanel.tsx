@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { configT } from "../i18n/catalogs/config";
+import { useI18n } from "../i18n/react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 
@@ -46,6 +48,8 @@ import type {
 
 type SettingsPanelStatus = "loading" | "ready" | "saving";
 type AccountPanelStatus = "loading" | "ready" | "saving";
+type DisplayText = string | (() => string);
+const displayText = (value: DisplayText | null) => typeof value === "function" ? value() : value;
 type AndroidConnectionInfo = Awaited<
   ReturnType<Window["codexDesktop"]["getAndroidConnectionInfo"]>
 >;
@@ -65,6 +69,8 @@ export function SettingsPanel({
   workspacePath: string;
   accountOnly?: boolean;
 }) {
+  const { locale } = useI18n("config");
+  const presentationSource = useRef<ConfigReadResponse | null>(null);
   const [status, setStatus] = useState<SettingsPanelStatus>("loading");
   const [fields, setFields] = useState<ConfigFieldState[]>([]);
   const [providerRegistry, setProviderRegistry] = useState<
@@ -87,9 +93,9 @@ export function SettingsPanel({
   const [pendingLogin, setPendingLogin] = useState<PendingOpenAiLogin | null>(
     null,
   );
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<DisplayText | null>(null);
+  const [error, setError] = useState<DisplayText | null>(null);
+  const [notice, setNotice] = useState<(() => string) | null>(null);
   const [androidDraft, setAndroidDraft] = useState<AndroidConnectionDraft>({
     endpoint: "",
     token: "",
@@ -106,13 +112,20 @@ export function SettingsPanel({
     [fields, providerRegistry, modelOptions],
   );
   const unsetValue = getUnsetDraftValue();
+  const presentation = useMemo(() => presentationSource.current ? buildSettingsConfigState(presentationSource.current) : null, [fields, locale]);
   const globalSections = useMemo(
-    () => buildGlobalSettingsSections(fields),
-    [fields],
+    () => {
+      const localized = presentation?.fields ?? [];
+      return buildGlobalSettingsSections(fields.map((field) => {
+        const next = localized.find((item) => item.keyPath === field.keyPath);
+        return next ? { ...field, label: next.label, placeholder: next.placeholder, unsetLabel: next.unsetLabel, options: next.options, originLabel: next.originLabel } : field;
+      }));
+    },
+    [fields, presentation],
   );
   const openAiAuthState = useMemo(
     () => resolveOpenAiAuthState(accountResponse),
-    [accountResponse],
+    [accountResponse, locale],
   );
 
   function applyConfigState(
@@ -182,6 +195,7 @@ export function SettingsPanel({
         if (cancelled) {
           return;
         }
+        presentationSource.current = response;
         applyConfigState(buildSettingsConfigState(response));
         setStatus("ready");
       } catch (loadError) {
@@ -254,7 +268,7 @@ export function SettingsPanel({
   async function saveSettings() {
     const validationErrors = validateSettingsDrafts(providerRegistry, modelOptions);
     if (validationErrors.length > 0) {
-      setError(validationErrors[0] ?? "Settings contain invalid values.");
+      setError(() => () => validateSettingsDrafts(providerRegistry, modelOptions)[0] ?? configT("settingsContainInvalidValues"));
       return;
     }
     const params = buildConfigSaveParams(
@@ -264,7 +278,7 @@ export function SettingsPanel({
       modelOptions,
     );
     if (!params) {
-      setNotice("No changes to save.");
+      setNotice(() => () => configT("noChangesToSave"));
       return;
     }
     setStatus("saving");
@@ -278,13 +292,12 @@ export function SettingsPanel({
         includeLayers: true,
         cwd: workspacePath || null,
       })) as ConfigReadResponse;
+      presentationSource.current = nextRead;
       applyConfigState(buildSettingsConfigState(nextRead), {
         userConfigPath: response.filePath,
         userVersion: response.version,
       });
-      setNotice(
-        buildSaveNotice(response.status, Boolean(params.reloadUserConfig)),
-      );
+      setNotice(() => () => buildSaveNotice(response.status, Boolean(params.reloadUserConfig)));
     } catch (saveError) {
       setError(toErrorMessage(saveError));
     } finally {
@@ -329,18 +342,18 @@ export function SettingsPanel({
     setPendingLogin(null);
     if (notification.success) {
       setAuthError(null);
-      setNotice("OpenAI authentication completed.");
+      setNotice(() => () => configT("openaiAuthenticationCompleted"));
       void loadAccount();
       return;
     }
-    setAuthError(notification.error ?? "OpenAI authentication failed.");
+    setAuthError(() => notification.error ?? (() => configT("openaiAuthenticationFailed")));
     void loadAccount();
   }
 
   async function startApiKeyLogin() {
     const apiKey = apiKeyDraft.trim();
     if (!apiKey) {
-      setAuthError("Enter an API key before connecting.");
+      setAuthError(() => () => configT("enterAnApiKeyBeforeConnecting"));
       return;
     }
     setAccountStatus("saving");
@@ -351,7 +364,7 @@ export function SettingsPanel({
         apiKey,
       });
       setApiKeyDraft("");
-      setNotice("API key connected.");
+      setNotice(() => () => configT("apiKeyConnected"));
       await loadAccount();
     } catch (loginError) {
       setAuthError(toErrorMessage(loginError));
@@ -381,7 +394,7 @@ export function SettingsPanel({
       setPendingLogin(nextPending);
       if (nextPending?.authUrl) {
         await window.codexDesktop.openLink(nextPending.authUrl);
-        setNotice("Opened ChatGPT sign-in in your browser.");
+        setNotice(() => () => configT("openedChatgptSigninInYourBrowser"));
       }
     } catch (loginError) {
       setAuthError(toErrorMessage(loginError));
@@ -401,7 +414,7 @@ export function SettingsPanel({
         loginId: pendingLogin.loginId,
       });
       setPendingLogin(null);
-      setNotice("OpenAI sign-in canceled.");
+      setNotice(() => () => configT("openaiSigninCanceled"));
       await loadAccount();
     } catch (cancelError) {
       setAuthError(toErrorMessage(cancelError));
@@ -421,46 +434,44 @@ export function SettingsPanel({
     >
       <section
         className="settings-panel"
-        aria-label="Settings"
+        aria-label={configT("settings")}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="settings-header">
           <div className="settings-title-block">
-            <h2>{accountOnly ? "Account & connections" : "Settings"}</h2>
+            <h2>{accountOnly ? configT("accountConnections") : configT("settings")}</h2>
             {!accountOnly && <span title={userConfigPath ?? undefined}>
-              {userConfigPath ?? "User config.toml"}
+              {userConfigPath ?? configT("userConfigtoml")}
             </span>}
           </div>
           <button type="button" className="settings-close" onClick={onClose}>
-            Close
-          </button>
+            {configT("close")}</button>
         </header>
 
         <div className="settings-body">
-          <nav className="settings-nav" aria-label="Settings sections">
-            <a href="#settings-android-companion">Android Companion</a>
-            <a href="#settings-providers">Providers</a>
-            {!accountOnly && <><a href="#settings-models">Models</a>
-            <a href="#settings-editable">Editable Config</a>
-            <a href="#settings-all-config">All Config</a>
-            <a href="#settings-resources">Resources</a></>}
+          <nav className="settings-nav" aria-label={configT("settingsSections")}>
+            <a href="#settings-android-companion">{configT("androidCompanion")}</a>
+            <a href="#settings-providers">{configT("providers")}</a>
+            {!accountOnly && <><a href="#settings-models">{configT("models")}</a>
+            <a href="#settings-editable">{configT("editableConfig")}</a>
+            <a href="#settings-all-config">{configT("allConfig")}</a>
+            <a href="#settings-resources">{configT("resources")}</a></>}
           </nav>
 
           <div className="settings-content">
             {status === "loading" ? (
-              <div className="settings-state">Loading config...</div>
+              <div className="settings-state">{configT("loadingConfig")}</div>
             ) : null}
 
             {error ? (
               <div className="settings-error" role="alert">
-                <span>{error}</span>
+                <span>{displayText(error)}</span>
                 <button type="button" onClick={() => setError(null)}>
-                  Dismiss
-                </button>
+                  {configT("dismiss")}</button>
               </div>
             ) : null}
 
-            {notice ? <div className="settings-notice">{notice}</div> : null}
+            {notice ? <div className="settings-notice">{notice()}</div> : null}
 
             <AndroidConnectionSection
               connectionInfo={androidConnectionInfo}
@@ -476,12 +487,12 @@ export function SettingsPanel({
 
             <div className="settings-section" id="settings-providers">
               <div className="settings-section-heading">
-                <h3>Providers</h3>
+                <h3>{configT("providers")}</h3>
               </div>
               <div className="settings-provider-list">
                 <OpenAiProviderCard
                   accountStatus={accountStatus}
-                  authError={authError}
+                  authError={displayText(authError)}
                   authState={openAiAuthState}
                   apiKeyDraft={apiKeyDraft}
                   onApiKeyChange={setApiKeyDraft}
@@ -496,7 +507,7 @@ export function SettingsPanel({
 
             {!accountOnly && <><div className="settings-section" id="settings-models">
               <div className="settings-section-heading settings-section-heading-row">
-                <h3>Configured Models</h3>
+                <h3>{configT("configuredModels")}</h3>
                 <button
                   type="button"
                   onClick={() =>
@@ -506,15 +517,13 @@ export function SettingsPanel({
                     ])
                   }
                 >
-                  Add ModelHub Model
-                </button>
+                  {configT("addModelhubModel")}</button>
               </div>
               <div className="settings-provider-list">
                 {modelOptions.filter((entry) => !entry.isDeleted).length ===
                 0 ? (
                   <div className="settings-state compact">
-                    No configured model catalog entries.
-                  </div>
+                    {configT("noConfiguredModelCatalogEntries")}</div>
                 ) : null}
                 {modelOptions
                   .filter((entry) => !entry.isDeleted)
@@ -530,7 +539,7 @@ export function SettingsPanel({
 
             <div className="settings-section">
               <div className="settings-section-heading settings-section-heading-row">
-                <h3>Custom Providers</h3>
+                <h3>{configT("customProviders")}</h3>
                 <button
                   type="button"
                   onClick={() =>
@@ -540,21 +549,19 @@ export function SettingsPanel({
                     ])
                   }
                 >
-                  Add Provider
-                </button>
+                  {configT("addProvider2")}</button>
               </div>
               <div className="settings-provider-list">
                 {providerRegistry.filter((entry) => !entry.isDeleted).length ===
                 0 ? (
                   <div className="settings-state compact">
-                    No custom provider registry entries.
-                  </div>
+                    {configT("noCustomProviderRegistryEntries")}</div>
                 ) : null}
                 {providerRegistry
                   .filter((entry) => !entry.isDeleted)
                   .map((entry) => (
                     <ProviderRegistryCard
-                      entry={entry}
+                      entry={{ ...entry, readonlyReason: presentation?.providerRegistry.find((item) => item.id === entry.id)?.readonlyReason ?? entry.readonlyReason }}
                       key={entry.id}
                       onChange={updateProviderEntry}
                     />
@@ -564,7 +571,7 @@ export function SettingsPanel({
 
             <div className="settings-section" id="settings-editable">
               <div className="settings-section-heading">
-                <h3>Editable Config</h3>
+                <h3>{configT("editableConfig")}</h3>
               </div>
               {globalSections.length > 0 ? (
                 globalSections.map((section) => (
@@ -577,19 +584,18 @@ export function SettingsPanel({
                 ))
               ) : status !== "loading" ? (
                 <div className="settings-state">
-                  No editable config values found.
-                </div>
+                  {configT("noEditableConfigValuesFound")}</div>
               ) : null}
             </div>
 
-            <ReadonlyConfigSection rows={configInventory} />
-            <ResourceOverview sections={resourceOverview} /></>}
+            <ReadonlyConfigSection rows={presentation?.configInventory ?? configInventory} />
+            <ResourceOverview sections={presentation?.resourceOverview ?? resourceOverview} /></>}
           </div>
         </div>
 
         {!accountOnly && <footer className="settings-actions">
           <div className="settings-status">
-            {dirty ? "Unsaved changes" : "Up to date"}
+            {dirty ? configT("unsavedChanges") : configT("upToDate")}
           </div>
           <div className="settings-action-buttons">
             <button
@@ -606,15 +612,14 @@ export function SettingsPanel({
               }}
               disabled={!dirty || status === "saving"}
             >
-              Revert
-            </button>
+              {configT("revert")}</button>
             <button
               type="button"
               className="primary"
               onClick={() => void saveSettings()}
               disabled={!dirty || status === "saving"}
             >
-              {status === "saving" ? "Saving" : "Save"}
+              {status === "saving" ? configT("saving2") : configT("save")}
             </button>
           </div>
         </footer>}
@@ -656,6 +661,7 @@ export function AndroidConnectionSection({
   onTokenChange: (value: string) => void;
   token: string;
 }) {
+  useI18n("config");
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
@@ -718,38 +724,38 @@ export function AndroidConnectionSection({
   return (
     <div className="settings-section" id="settings-android-companion">
       <div className="settings-section-heading">
-        <h3>Android Companion</h3>
+        <h3>{configT("androidCompanion")}</h3>
       </div>
       <section className="settings-provider-card android-connect-card">
         <header className="settings-provider-header">
           <div className="settings-provider-title">
-            <strong>Mobile connect QR</strong>
-            <span>Pair the Android companion with this desktop app-server runtime.</span>
+            <strong>{configT("mobileConnectQr")}</strong>
+            <span>{configT("pairTheAndroidCompanionWithThisDesktopAppserverRuntime")}</span>
           </div>
         </header>
         {connectionInfo?.enabled ? (
           <div className="settings-auth-status authenticated">
-            <span>Same-runtime listener ready</span>
+            <span>{configT("sameruntimeListenerReady")}</span>
             <small>
-              Bound at {connectionInfo.bindEndpoint}; QR uses {connectionInfo.endpoint}
+              {configT("boundAt")}{connectionInfo.bindEndpoint}{configT("qrUses")}{connectionInfo.endpoint}
             </small>
           </div>
         ) : connectionInfo ? (
           <div className="settings-auth-error">
-            Mobile listener unavailable: {connectionInfo.reason}
+            {configT("mobileListenerUnavailable")}{connectionInfo.reason}
           </div>
         ) : (
-          <div className="settings-state compact">Checking mobile listener...</div>
+          <div className="settings-state compact">{configT("checkingMobileListener")}</div>
         )}
         <div className="android-connect-grid">
           <div className="settings-form-grid android-connect-fields">
             <TextInput
-              label="WebSocket endpoint"
+              label={configT("websocketEndpoint")}
               onChange={onEndpointChange}
               value={endpoint}
             />
             <TextInput
-              label="Bearer token"
+              label={configT("bearerToken")}
               onChange={onTokenChange}
               type="password"
               value={token}
@@ -758,33 +764,29 @@ export function AndroidConnectionSection({
           <div className="android-connect-qr-panel">
             {payload && qrDataUrl ? (
               <img
-                alt="Android companion connection QR"
+                alt={configT("androidCompanionConnectionQr")}
                 className="android-connect-qr"
                 src={qrDataUrl}
               />
             ) : (
               <div className="android-connect-qr-placeholder">
-                {endpointError ?? qrError ?? "Generating QR..."}
+                {endpointError ?? qrError ?? configT("generatingQr")}
               </div>
             )}
           </div>
         </div>
         <div className="android-connect-payload-row">
-          <code>{payload || "Enter a ws:// or wss:// endpoint to generate a typed payload."}</code>
+          <code>{payload || configT("enterAWsOrWssEndpointToGenerateATypedPayload")}</code>
           <button type="button" onClick={() => void copyPayload()} disabled={!payload}>
-            {copyState === "copied" ? "Copied" : "Copy Payload"}
+            {copyState === "copied" ? configT("copied2") : configT("copyPayload")}
           </button>
         </div>
         {copyState === "failed" ? (
           <div className="settings-auth-error">
-            Could not copy the payload. Select the text and copy it manually.
-          </div>
+            {configT("couldNotCopyThePayloadSelectTheTextAndCopyItManually")}</div>
         ) : null}
         <div className="settings-provider-note">
-          This QR uses the WebSocket listener on the same app-server process as
-          the desktop client. Replace the endpoint with your tunnel URL when
-          exposing that listener outside the local network.
-        </div>
+          {configT("thisQrUsesTheWebsocketListenerOnTheSameAppserverProcessAsTheDesktopClientReplaceTheEndpointWithYourTunnelUrlWhenExposingThatListenerOutsideTheLocalNetwork")}</div>
       </section>
     </div>
   );
@@ -792,11 +794,11 @@ export function AndroidConnectionSection({
 
 function buildSaveNotice(status: ConfigWriteResponse["status"], reloaded: boolean) {
   const reloadNotice = reloaded
-    ? "Runtime-refreshable settings were reloaded."
-    : "Model defaults, provider, and catalog changes apply to new threads or explicit run config updates.";
+    ? configT("runtimerefreshableSettingsWereReloaded")
+    : configT("modelDefaultsProviderAndCatalogChangesApplyToNewThreadsOrExplicitRunConfigUpdates");
   return status === "okOverridden"
-    ? `Saved to user config. ${reloadNotice} A higher-precedence layer still overrides one value.`
-    : `Saved to user config. ${reloadNotice}`;
+    ? configT("savedSettingsOverridden", { notice: reloadNotice })
+    : configT("savedSettings", { notice: reloadNotice });
 }
 
 function OpenAiProviderCard({
@@ -827,7 +829,7 @@ function OpenAiProviderCard({
       <header className="settings-provider-header">
         <div className="settings-provider-title">
           <strong>OpenAI</strong>
-          <span>Built-in provider authentication.</span>
+          <span>{configT("builtinProviderAuthentication")}</span>
         </div>
       </header>
 
@@ -858,38 +860,36 @@ function ModelOptionCard({
     <section className="settings-provider-card">
       <header className="settings-provider-header">
         <div className="settings-provider-title">
-          <strong>{entry.model || "New configured model"}</strong>
+          <strong>{entry.model || configT("newConfiguredModel")}</strong>
           <span>
-            {entry.provider || "Provider id"} · appears in the thread model picker
-          </span>
+            {entry.provider || configT("providerId")} {configT("appearsInTheThreadModelPicker")}</span>
         </div>
         <button
           type="button"
           onClick={() => onChange(entry.id, { isDeleted: true })}
         >
-          Remove
-        </button>
+          {configT("remove")}</button>
       </header>
       <div className="settings-form-grid">
-        <TextInput label="Model ID" value={entry.model} onChange={(model) => onChange(entry.id, { model })} />
-        <TextInput label="Provider ID" value={entry.provider} onChange={(provider) => onChange(entry.id, { provider })} />
-        <TextInput label="Base URL" value={entry.baseUrl} onChange={(baseUrl) => onChange(entry.id, { baseUrl })} />
+        <TextInput label={configT("modelId")} value={entry.model} onChange={(model) => onChange(entry.id, { model })} />
+        <TextInput label={configT("providerId2")} value={entry.provider} onChange={(provider) => onChange(entry.id, { provider })} />
+        <TextInput label={configT("baseUrl")} value={entry.baseUrl} onChange={(baseUrl) => onChange(entry.id, { baseUrl })} />
         <SelectInput
-          label="Wire API"
+          label={configT("wireApi")}
           value={entry.wireApi}
           options={[
-            ["azure_chat_completions", "Azure chat completions"],
-            ["responses", "Responses"],
-            ["chat_completions", "Chat completions"],
+            ["azure_chat_completions", configT("azureChatCompletions")],
+            ["responses", configT("responses")],
+            ["chat_completions", configT("chatCompletions")],
           ]}
           onChange={(wireApi) => onChange(entry.id, { wireApi })}
         />
-        <TextInput label="AK query param" value={entry.ak} onChange={(ak) => onChange(entry.id, { ak })} />
-        <TextInput label="Env key" value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
-        <TextInput label="Context window" value={entry.contextWindow} inputMode="numeric" onChange={(contextWindow) => onChange(entry.id, { contextWindow })} />
-        <TextInput label="Max context" value={entry.maxContextWindow} inputMode="numeric" onChange={(maxContextWindow) => onChange(entry.id, { maxContextWindow })} />
-        <TextInput label="Auto compact" value={entry.autoCompactTokenLimit} inputMode="numeric" onChange={(autoCompactTokenLimit) => onChange(entry.id, { autoCompactTokenLimit })} />
-        <TextInput label="Max tokens" value={entry.maxTokens} inputMode="numeric" onChange={(maxTokens) => onChange(entry.id, { maxTokens })} />
+        <TextInput label={configT("akQueryParam")} value={entry.ak} onChange={(ak) => onChange(entry.id, { ak })} />
+        <TextInput label={configT("envKey")} value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
+        <TextInput label={configT("contextWindow")} value={entry.contextWindow} inputMode="numeric" onChange={(contextWindow) => onChange(entry.id, { contextWindow })} />
+        <TextInput label={configT("maxContext")} value={entry.maxContextWindow} inputMode="numeric" onChange={(maxContextWindow) => onChange(entry.id, { maxContextWindow })} />
+        <TextInput label={configT("autoCompact")} value={entry.autoCompactTokenLimit} inputMode="numeric" onChange={(autoCompactTokenLimit) => onChange(entry.id, { autoCompactTokenLimit })} />
+        <TextInput label={configT("maxTokens")} value={entry.maxTokens} inputMode="numeric" onChange={(maxTokens) => onChange(entry.id, { maxTokens })} />
       </div>
     </section>
   );
@@ -906,16 +906,15 @@ function ProviderRegistryCard({
     <section className={`settings-provider-card ${entry.isReadonly ? "readonly" : ""}`}>
       <header className="settings-provider-header">
         <div className="settings-provider-title">
-          <strong>{entry.draftId || "New provider"}</strong>
-          <span>{entry.readonlyReason ?? "User provider registry entry."}</span>
+          <strong>{entry.draftId || configT("newProvider2")}</strong>
+          <span>{entry.readonlyReason ?? configT("userProviderRegistryEntry")}</span>
         </div>
         <button
           type="button"
           disabled={entry.isReadonly}
           onClick={() => onChange(entry.id, { isDeleted: true })}
         >
-          Remove
-        </button>
+          {configT("remove")}</button>
       </header>
       {entry.isReadonly ? (
         <div className="settings-readonly-value">
@@ -923,20 +922,20 @@ function ProviderRegistryCard({
         </div>
       ) : (
         <div className="settings-form-grid">
-          <TextInput label="Provider ID" value={entry.draftId} onChange={(draftId) => onChange(entry.id, { draftId })} />
-          <TextInput label="Name" value={entry.name} onChange={(name) => onChange(entry.id, { name })} />
-          <TextInput label="Base URL" value={entry.baseUrl} onChange={(baseUrl) => onChange(entry.id, { baseUrl })} />
+          <TextInput label={configT("providerId2")} value={entry.draftId} onChange={(draftId) => onChange(entry.id, { draftId })} />
+          <TextInput label={configT("name")} value={entry.name} onChange={(name) => onChange(entry.id, { name })} />
+          <TextInput label={configT("baseUrl")} value={entry.baseUrl} onChange={(baseUrl) => onChange(entry.id, { baseUrl })} />
           <SelectInput
-            label="Wire API"
+            label={configT("wireApi")}
             value={entry.wireApi}
             options={[
-              ["responses", "Responses"],
-              ["azure_chat_completions", "Azure chat completions"],
-              ["chat_completions", "Chat completions"],
+              ["responses", configT("responses")],
+              ["azure_chat_completions", configT("azureChatCompletions")],
+              ["chat_completions", configT("chatCompletions")],
             ]}
             onChange={(wireApi) => onChange(entry.id, { wireApi })}
           />
-          <TextInput label="Env key" value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
+          <TextInput label={configT("envKey")} value={entry.envKey} onChange={(envKey) => onChange(entry.id, { envKey })} />
         </div>
       )}
     </section>
@@ -1023,7 +1022,7 @@ function OpenAiAuthControls({
     <div className="settings-auth-panel">
       <div className={`settings-auth-status ${authState.status}`}>
         <span>{authState.label}</span>
-        <small>{accountStatus === "loading" ? "Checking..." : authState.detail}</small>
+        <small>{accountStatus === "loading" ? configT("checking") : authState.detail}</small>
       </div>
 
       {authError ? <div className="settings-auth-error">{authError}</div> : null}
@@ -1031,18 +1030,17 @@ function OpenAiAuthControls({
       {pendingLogin ? (
         <div className="settings-auth-pending">
           <div>
-            <strong>Sign-in pending</strong>
+            <strong>{configT("signinPending")}</strong>
             {pendingLogin.mode === "device" ? (
               <span>
-                {pendingLogin.verificationUrl} · code {pendingLogin.userCode}
+                {pendingLogin.verificationUrl} {configT("code")}{pendingLogin.userCode}
               </span>
             ) : (
-              <span>Complete the browser sign-in window.</span>
+              <span>{configT("completeTheBrowserSigninWindow")}</span>
             )}
           </div>
           <button type="button" onClick={onCancelLogin} disabled={isBusy}>
-            Cancel
-          </button>
+            {configT("cancel")}</button>
         </div>
       ) : null}
 
@@ -1052,8 +1050,7 @@ function OpenAiAuthControls({
             ChatGPT
           </button>
           <button type="button" onClick={onStartDeviceLogin} disabled={isBusy}>
-            Device code
-          </button>
+            {configT("deviceCode")}</button>
         </div>
       ) : null}
 
@@ -1062,12 +1059,12 @@ function OpenAiAuthControls({
           <input
             value={apiKeyDraft}
             onChange={(event) => onApiKeyChange(event.target.value)}
-            placeholder="OpenAI API key"
+            placeholder={configT("openaiApiKey")}
+            aria-label={configT("openaiApiKey")}
             type="password"
           />
           <button type="button" onClick={onStartApiKeyLogin} disabled={isBusy}>
-            Connect
-          </button>
+            {configT("connect")}</button>
         </div>
       ) : null}
     </div>
@@ -1078,10 +1075,10 @@ function ReadonlyConfigSection({ rows }: { rows: ConfigInventoryRow[] }) {
   return (
     <div className="settings-section" id="settings-all-config">
       <div className="settings-section-heading">
-        <h3>All Config</h3>
+        <h3>{configT("allConfig")}</h3>
       </div>
       {rows.length === 0 ? (
-        <div className="settings-state compact">No effective config values.</div>
+        <div className="settings-state compact">{configT("noEffectiveConfigValues")}</div>
       ) : (
         <div className="settings-inventory-list">
           {rows.map((row) => (
@@ -1100,7 +1097,7 @@ function ReadonlyConfigRow({ row }: { row: ConfigInventoryRow }) {
         <span>{row.keyPath}</span>
         <small>
           {row.valueType} · {row.originLabel}
-          {row.isEditable ? " · editable above" : ""}
+          {row.isEditable ? configT("editableAbove") : ""}
         </small>
       </div>
       <div className="settings-inventory-value">
@@ -1119,7 +1116,7 @@ function ResourceOverview({
   return (
     <div className="settings-section" id="settings-resources">
       <div className="settings-section-heading">
-        <h3>Resources</h3>
+        <h3>{configT("resources")}</h3>
       </div>
       <div className="settings-resource-sections">
         {sections.map((section) => (
@@ -1209,7 +1206,7 @@ function SettingsField({
       <div className="settings-control">
         {field.isUnsupported ? (
           <div className="settings-readonly-value">
-            {field.unsupportedValue ?? "Unsupported value"}
+            {field.unsupportedValue ?? configT("unsupportedValue")}
           </div>
         ) : field.kind === "select" ? (
           <select
@@ -1218,7 +1215,7 @@ function SettingsField({
               onChange(field.keyPath, event.target.value)
             }
           >
-            <option value={unsetValue}>{field.unsetLabel ?? "Unset"}</option>
+            <option value={unsetValue}>{field.unsetLabel ?? configT("unset")}</option>
             {field.options?.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -1237,7 +1234,7 @@ function SettingsField({
             placeholder={field.placeholder}
           />
         )}
-        <small title={effectiveLabel}>Effective: {effectiveLabel}</small>
+        <small title={effectiveLabel}>{configT("effective")}{effectiveLabel}</small>
       </div>
     </label>
   );
@@ -1249,7 +1246,7 @@ function formatDraftValue(
   unsetValue: string,
 ) {
   if (value === unsetValue) {
-    return field.unsetLabel ?? "Unset";
+    return field.unsetLabel ?? configT("unset");
   }
   return field.options?.find((option) => option.value === value)?.label ?? value;
 }
