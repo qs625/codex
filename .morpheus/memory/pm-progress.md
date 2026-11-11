@@ -28,19 +28,6 @@
   validation: rejected gray scheme replaced by white/blue; fixed review PASS; no live user-client control
   commit: 3eb3838a2 (design only)
 
-- id: R297-memory-understanding-size
-  owner: /self/owner_dev
-  checkout: fixed dev1
-  branch: existing owner branch
-  task_type: pure documentation maintenance
-  depends_on: user memory skill limits and R283–296 installed evidence
-  files: memory/project-understanding.md; historical archive and index
-  base_commit: 459adfb81
-  status: implementing
-  next_action: preserve current constraints/evidence while reducing understanding to<=300lines; archive detail; fixed read-only review and commit
-  validation: pending; no product/build changes
-  commit: none
-
 ## Installed
 
 Complete Capsule `3f178439cd2696cb8e69c5b964272d32c4653543fd2421e028bb07e23d405ae8`,
@@ -64,7 +51,9 @@ new schedule. Rollback/limitations: `scripts/cargo-trial.md`.
 [Earlier delivery](pm-progress-archive/round281-282-installed.md).
 [Prior corrections](pm-progress-archive/round284-288-closed.md).
 
-Dev1 active only R297 docs; dev2/dev3 idle and synchronized459adfb81. Preserve
+R297 memory cleanup merged6e1fe5943: understanding268lines/preferences62, original
+663line understanding archived byte-exact; fixed review and3committed hashes PASS.
+All three dev owners idle; final documentation synchronization pending. Preserve
 original untracked and stash backups. No forced synchronization of active work.
 Three fixed development checkouts only. DeepSeek paused. Existing daily01:00
 Asia/Shanghai cleanup retained, `~/.sia` preserved. No active goal.
