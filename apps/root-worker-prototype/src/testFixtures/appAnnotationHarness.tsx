@@ -17,6 +17,8 @@ declare global {
   interface Window {
     appAnnotationHarness: {
       setLocale: (locale: "en" | "zh-CN") => void;
+      removeAnnotation: (id: string) => void;
+      consumeAnnotations: () => void;
       addCount: () => number;
       composerSnapshot: () => string;
       deferNextSend: () => void;
@@ -80,13 +82,18 @@ function Harness() {
   const [staleTargetVisible, setStaleTargetVisible] = useState(true);
   const [threadId, setThreadId] = useState<string | null>("thread-1");
   const [markdownVersion, setMarkdownVersion] = useState(0);
+  const [confirmedConsumption, setConfirmedConsumption] = useState<{
+    annotations: AppDomAnnotationDraft[];
+    token: number;
+  } | null>(null);
 
   const latestAppAnnotation =
-    [...composer.annotations].reverse().find(isAppDomAnnotationDraft) ?? null;
+    [...composer.annotations].reverse().find((annotation): annotation is AppDomAnnotationDraft =>
+      isAppDomAnnotationDraft(annotation) && annotation.threadId === threadId) ?? null;
   const appAnnotation = useAppAnnotationController({
     threadId,
     threadPath: "/self",
-    draftAnnotations: composer.annotations,
+    draftAnnotations: composer.annotations.filter((annotation) => annotation.threadId === threadId),
     onAddToPrompt: async (draft) => {
       if (deferredAdd) await deferredAdd.promise;
       if (rejectNextAdd) {
@@ -120,10 +127,20 @@ function Harness() {
       }
     },
     reopenRequest,
-    confirmedConsumption: null,
+    confirmedConsumption,
   });
 
   window.appAnnotationHarness = {
+    removeAnnotation: (id) => {
+      composer.annotations = composer.annotations.filter((annotation) => annotation.id !== id);
+      rerender((value) => value + 1);
+    },
+    consumeAnnotations: () => {
+      const annotations = composer.annotations.filter((annotation): annotation is AppDomAnnotationDraft =>
+        isAppDomAnnotationDraft(annotation) && annotation.threadId === threadId);
+      composer.annotations = composer.annotations.filter((annotation) => annotation.threadId !== threadId);
+      setConfirmedConsumption((current) => ({ annotations, token: (current?.token ?? 0) + 1 }));
+    },
     setLocale: (locale) => { localeStore.setPreference(locale); },
     addCount: () => addCount,
     composerSnapshot: () => JSON.stringify(composer),
