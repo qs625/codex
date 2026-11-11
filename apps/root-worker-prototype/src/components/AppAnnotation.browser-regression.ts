@@ -9,6 +9,91 @@ import { createServer, type ViteDevServer } from "vite";
 
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 
+test("App annotation identity, opacity and dirty switching stay consistent across batches", { timeout: 45_000 }, async () => {
+  const server = await createServer({ root: appRoot, logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 } });
+  let browser: Browser | null = null;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable(), headless: true });
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/appAnnotationHarness.html`);
+    await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
+    await page.locator(".app-annotation-trigger").click();
+    await page.getByTestId("business-target-1").click();
+    await page.getByLabel("Comment for selection #1").fill("Original source comment");
+    await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+    await page.getByTestId("business-target-1").hover();
+    assert.equal(await page.locator(".app-annotation-outline.prospective").count(), 0);
+    assert.deepEqual(await page.locator(".app-annotation-outline.committed").evaluateAll(
+      (nodes) => nodes.map((node) => getComputedStyle(node).opacity)), ["1"]);
+    const firstSource = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
+    await page.getByTestId("business-target-2").hover();
+    assert.equal(await page.locator(".app-annotation-badge.prospective").textContent(), "2");
+    await page.getByTestId("business-target-2").click();
+    const pending = page.getByLabel("Comment for selection #2");
+    await pending.fill("Pending /path Tool 中文");
+    const pendingNode = await pending.elementHandle();
+    await page.getByTestId("business-target-1").click();
+    await page.getByRole("status").filter({ hasText: "Add the current annotation to the prompt before switching." }).waitFor();
+    assert.equal(await pending.inputValue(), "Pending /path Tool 中文");
+    assert.equal(await pendingNode!.evaluate((node) => node.isConnected && document.activeElement === node), true);
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), firstSource);
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.addCount()), 1);
+    await page.evaluate(() => window.appAnnotationHarness.setLocale("zh-CN"));
+    await page.getByRole("status").filter({ hasText: "先将当前标注加入输入框，再切换。" }).waitFor();
+    await page.evaluate(() => window.appAnnotationHarness.setLocale("en"));
+    await page.getByTestId("business-target-2").click();
+    assert.equal(await page.locator(".app-annotation-editor-status").count(), 0, "same active target is not guarded");
+    await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+    const source = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
+    const batches = JSON.parse(source).annotations;
+    assert.deepEqual(batches.map((batch: { selections: Array<{ ordinal: number }> }) =>
+      batch.selections.map((selection) => selection.ordinal)), [[1], [2]]);
+    assert.notEqual(batches[0].id, batches[1].id);
+    assert.equal(batches[1].selections[0].comment, "Pending /path Tool 中文");
+    await page.getByTestId("business-target-1").click();
+    const original = page.getByLabel("Comment for selection #1");
+    await original.waitFor();
+    assert.equal(await original.inputValue(), "Original source comment");
+    assert.equal(await page.getByRole("button", { name: "✓ Added to prompt", exact: true }).isDisabled(), true);
+    assert.equal(await page.locator(".app-annotation-outline.committed").count(), 2);
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), source);
+    await original.fill("Edited source comment");
+    await page.getByTestId("business-target-2").click();
+    await page.getByRole("status").filter({ hasText: "Add the current annotation to the prompt before switching." }).waitFor();
+    assert.equal(await original.inputValue(), "Edited source comment");
+    await page.getByRole("button", { name: "Update prompt", exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
+    const updated = JSON.parse(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot())).annotations;
+    assert.equal(updated[0].id, batches[0].id);
+    assert.equal(updated[0].selections[0].id, batches[0].selections[0].id);
+    assert.equal(updated[0].selections[0].ordinal, 1);
+    assert.deepEqual(updated[1], batches[1]);
+    await page.getByTestId("business-target-2").click();
+    await page.getByLabel("Comment for selection #2").waitFor();
+    assert.equal(await page.locator(".app-annotation-outline.prospective").count(), 0);
+    const beforeDelete = await page.evaluate(() => window.appAnnotationHarness.composerSnapshot());
+    await page.locator(".app-annotation-trigger").focus();
+    await page.keyboard.press("Delete");
+    assert.equal(await page.locator(".app-annotation-editor").count(), 0);
+    await page.getByTestId("business-target-1").click();
+    await page.locator(".app-annotation-switch-status").filter({
+      hasText: "Add the current annotation to the prompt before switching.",
+    }).waitFor();
+    assert.equal(await page.locator(".app-annotation-editor").count(), 0,
+      "deleting all source selections remains a dirty edit rather than a clean empty picking batch");
+    assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), beforeDelete);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("unsent App batches keep ordinary annotation boxes across Add, reopen and composer lifecycle", { timeout: 45_000 }, async () => {
   const server = await createServer({
     root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 },
@@ -27,7 +112,7 @@ test("unsent App batches keep ordinary annotation boxes across Add, reopen and c
     await trigger.click();
     for (const target of [1, 2]) {
       await page.getByTestId(`business-target-${target}`).click();
-      await page.getByLabel("Comment for selection #1").fill(`Raw batch ${target} /path 中文`);
+      await page.getByLabel(`Comment for selection #${target}`).fill(`Raw batch ${target} /path 中文`);
       await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
       await page.waitForFunction((count) => window.appAnnotationHarness.addCount() === count, target);
       await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
@@ -68,14 +153,11 @@ test("unsent App batches keep ordinary annotation boxes across Add, reopen and c
       assert.equal(await badge.evaluate((node) =>
         node instanceof Element ? getComputedStyle(node).pointerEvents : null), "none");
     }
-    // Previously added frames do not become pending targets or intercept a new pick.
+    // Existing targets activate their original batch rather than a duplicate.
     await page.getByTestId("business-target-1").click();
     await page.getByLabel("Comment for selection #1").waitFor();
-    await trigger.focus();
-    await page.keyboard.press("Delete");
     assert.equal(await boxes.count(), 2);
-    await page.keyboard.press("Tab");
-    assert.equal(await page.locator(".app-annotation-editor").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "✓ Added to prompt", exact: true }).isDisabled(), true);
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw);
     await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
     await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
@@ -90,18 +172,18 @@ test("unsent App batches keep ordinary annotation boxes across Add, reopen and c
     await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw);
     await trigger.click();
-    await page.getByLabel("Comment for selection #1").waitFor();
+    await page.getByLabel("Comment for selection #2").waitFor();
     assert.equal(await boxes.count(), 2, "reopened current batch must not also be projected as another box");
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw,
       "rebinding an existing DOM node never rewrites its stored descriptor");
     await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
-    await page.getByLabel("Comment for selection #1").waitFor();
+    await page.getByLabel("Comment for selection #2").waitFor();
     assert.equal(await boxes.count(), 2);
     await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
     await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
     await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-1"));
-    await page.getByLabel("Comment for selection #1").waitFor();
-    assert.equal(await page.getByLabel("Comment for selection #1").inputValue(), "Raw batch 2 /path 中文");
+    await page.getByLabel("Comment for selection #2").waitFor();
+    assert.equal(await page.getByLabel("Comment for selection #2").inputValue(), "Raw batch 2 /path 中文");
     assert.equal(await boxes.count(), 2, "another thread's source collection must not delete the reopened batch");
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.composerSnapshot()), raw);
     await page.evaluate((id) => window.appAnnotationHarness.removeAnnotation(id), batches[0].id);
@@ -116,7 +198,7 @@ test("unsent App batches keep ordinary annotation boxes across Add, reopen and c
     await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
     await page.waitForFunction(() => !document.querySelector(".app-annotation-editor"));
     await page.evaluate(() => window.appAnnotationHarness.reopenLatest());
-    await page.getByLabel("Comment for selection #1").waitFor();
+    await page.locator(".app-annotation-editor textarea").waitFor();
     const latest = await page.evaluate(() => window.appAnnotationHarness.lastAdded()!.id);
     await page.evaluate((id) => window.appAnnotationHarness.removeAnnotation(id), latest);
     await page.waitForFunction(() => !document.querySelector(".app-annotation-outline.committed"));
@@ -247,7 +329,7 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
     await page.getByRole("button", { name: "Annotate Morpheus UI", exact: true }).click();
     for (const [target, comment] of [[1, "First batch"], [2, "Second batch"]] as const) {
       await page.getByTestId(`business-target-${target}`).click();
-      await page.getByLabel("Comment for selection #1").fill(comment);
+      await page.getByLabel(`Comment for selection #${target}`).fill(comment);
       if (target === 1) {
         const editor = await page.locator(".app-annotation-editor").elementHandle();
         const summary = await page.locator(".app-annotation-editor-summary").textContent();
@@ -268,7 +350,7 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
         await page.evaluate(() => window.appAnnotationHarness.failNextAdd());
         await page.getByRole("button", { name: "Add to prompt", exact: true }).click();
         await page.getByRole("alert").waitFor();
-        const failedInput = page.getByLabel("Comment for selection #1");
+        const failedInput = page.getByLabel("Comment for selection #2");
         await failedInput.focus();
         const failedInputNode = await failedInput.elementHandle();
         for (const locale of ["zh-CN", "en"] as const) {
@@ -279,7 +361,7 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
           assert.equal(await failedInputNode!.evaluate((node) => document.activeElement === node), true,
             "reprojecting a cached UiError must not steal focus");
         }
-        assert.equal(await page.getByLabel("Comment for selection #1").inputValue(), comment);
+        assert.equal(await page.getByLabel("Comment for selection #2").inputValue(), comment);
         assert.equal(await page.getByTestId("composer-annotation-card").count(), 1);
         await page.evaluate(() => window.appAnnotationHarness.deferNextAdd());
       }
@@ -313,7 +395,7 @@ test("Annotate stays idle with Markdown and preserves DOM across parent renders"
     assert.equal(completed.annotations.length, 2);
     assert.notEqual(completed.annotations[0].id, completed.annotations[1].id);
     assert.deepEqual(completed.annotations.map((item: { comment: string }) => item.comment),
-      ["#1 First batch", "#1 Second batch"]);
+      ["#1 First batch", "#2 Second batch"]);
     assert.equal(await page.evaluate(() => window.appAnnotationHarness.sendCount()), 0);
     await page.evaluate(() => window.appAnnotationHarness.switchThread("thread-2"));
     await page.locator(".app-annotation-overlays").waitFor({ state: "detached" });
@@ -646,7 +728,7 @@ test(
         await committed.evaluateAll((elements) =>
           elements.map((element) => getComputedStyle(element).opacity),
         ),
-        ["0.45", "0.45", "1"],
+        ["1", "1", "1"],
       );
       assert.equal(await editor.count(), 1);
       assert.equal(
