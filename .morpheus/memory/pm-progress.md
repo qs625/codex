@@ -2,6 +2,19 @@
 
 ## Active
 
+- id: R298-compact-source-action
+  owner: /self/owner_dev
+  checkout: fixed dev1
+  branch: existing owner branch
+  task_type: explicit Compact action cleanup
+  depends_on: current installed Config; R286 global color design remains unapproved
+  files: ConfigWorkspace.tsx, necessary local CSS/catalog/browser assertions
+  base_commit: dec484d86
+  status: pending_capsule_delivery
+  next_action: canonical complete Capsule then installed Compact check
+  validation: fixed reviewer5path PASS; PM verified manifest digest/path set and5committed hashes then Git merged; browser2 serial/tsc/Vite PASS, preserves path/gates and no backend/native
+  commit: 62d6afbcf (merged)
+
 - id: R295-provider-config-integration
   owner: /self/ui_design (unique design owner)
   checkout: no development checkout
