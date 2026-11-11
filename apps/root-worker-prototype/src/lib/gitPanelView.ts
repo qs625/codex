@@ -1,4 +1,5 @@
 import type { ChangedFileSummary } from "./threadAnalysis";
+import { shellText } from "../i18n/catalogs/shell";
 
 export type GitSnapshot = Awaited<
   ReturnType<Window["codexDesktop"]["readGitSnapshot"]>
@@ -25,7 +26,7 @@ export function buildGitPanelViewModel(
       unstagedChanges: [],
       changeCount: changedFiles.length,
       graphCommitCount: 0,
-      branchLabel: "Auto",
+      branchLabel: shellText()("auto"),
     };
   }
 
@@ -45,7 +46,7 @@ export function buildGitPanelViewModel(
     unstagedChanges,
     changeCount: snapshot.changes.length,
     graphCommitCount: countGitGraphCommits(snapshot.graph),
-    branchLabel: snapshot.selectedRef ?? snapshot.branch ?? "Auto",
+    branchLabel: snapshot.selectedRef ?? snapshot.branch ?? shellText()("auto"),
   };
 }
 

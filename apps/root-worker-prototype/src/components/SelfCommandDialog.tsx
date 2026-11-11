@@ -1,4 +1,6 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef } from "react";
+import { useI18n } from "../i18n/react";
+import "../i18n/catalogs/shell";
 
 export type SelfCommandProject = {
   id: "/self";
@@ -53,6 +55,7 @@ export function SelfCommandDialog({
   text: string;
   unavailableMessage: string | null;
 }) {
+  const { t } = useI18n("shell");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const submitDisabled = isSelfCommandSubmitDisabled({
     isSubmitting,
@@ -105,10 +108,10 @@ export function SelfCommandDialog({
         <header className="self-command-header">
           <div>
             <span className="self-command-eyebrow">/self</span>
-            <h2 id="self-command-title">Morpheus self command</h2>
+            <h2 id="self-command-title">{t("selfTitle")}</h2>
           </div>
           <button
-            aria-label="Close self command"
+            aria-label={t("selfClose")}
             className="self-command-close"
             onClick={onClose}
             type="button"
@@ -120,12 +123,12 @@ export function SelfCommandDialog({
           {project ? project.workspace : unavailableMessage}
         </div>
         <textarea
-          aria-label="Self command input"
+          aria-label={t("selfInput")}
           className="self-command-input"
           disabled={!project || isSubmitting}
           onChange={(event) => onTextChange(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask /self to change Morpheus..."
+          placeholder={t("selfPlaceholder")}
           ref={textareaRef}
           rows={5}
           value={text}
@@ -137,14 +140,14 @@ export function SelfCommandDialog({
             onClick={onClose}
             type="button"
           >
-            Cancel
+            {t("cancel")}
           </button>
           <button
             className="self-command-primary"
             disabled={submitDisabled}
             type="submit"
           >
-            {isSubmitting ? "Sending..." : "Send to /self"}
+            {isSubmitting ? t("sending") : t("sendSelf")}
           </button>
         </footer>
       </form>

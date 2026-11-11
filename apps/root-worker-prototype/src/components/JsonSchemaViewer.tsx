@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { useI18n } from "../i18n/react";
+import { inspectText } from "../i18n/catalogs/inspect";
 
 const MAX_SCHEMA_NODES = 500;
 const MAX_SCHEMA_DEPTH = 12;
@@ -7,13 +9,14 @@ type SchemaRecord = Record<string, unknown>;
 type RenderBudget = { remaining: number; omissionRendered: boolean };
 
 export function JsonSchemaViewer({ schema }: { schema: unknown }) {
+  const { t } = useI18n("inspect");
   const budget: RenderBudget = {
     remaining: MAX_SCHEMA_NODES,
     omissionRendered: false,
   };
   return (
-    <div className="json-schema-viewer" aria-label="Input JSON Schema">
-      {renderStructuredValue("Schema", schema, 0, budget, true)}
+    <div className="json-schema-viewer" aria-label={t("schemaInput")}>
+      {renderStructuredValue(t("schema"), schema, 0, budget, true)}
     </div>
   );
 }
@@ -25,9 +28,10 @@ function renderSchemaNode(
   name?: string,
   required = false,
 ): ReactNode {
+  const t = inspectText();
   if (!consumeBudget(budget)) return renderOmission(budget);
   if (depth > MAX_SCHEMA_DEPTH) {
-    return <SchemaLimit copy="Nested schema depth limit reached." />;
+    return <SchemaLimit copy={t("schemaDepth")} />;
   }
 
   const properties = isRecord(schema.properties) ? schema.properties : null;
@@ -52,9 +56,9 @@ function renderSchemaNode(
   return (
     <section className="json-schema-node">
       <header>
-        <strong>{name ?? stringValue(schema.title) ?? "Schema"}</strong>
+        <strong>{name ?? stringValue(schema.title) ?? t("schema")}</strong>
         <span className="json-schema-type">{schemaTypeLabel(schema)}</span>
-        {required ? <span className="json-schema-required">required</span> : null}
+        {required ? <span className="json-schema-required">{t("required")}</span> : null}
       </header>
       {typeof schema.description === "string" ? <p>{schema.description}</p> : null}
       <div className="json-schema-facts">
@@ -62,7 +66,7 @@ function renderSchemaNode(
       </div>
       {properties
         ? renderGroup(
-            "Properties",
+            t("properties"),
             Object.keys(properties)
               .sort((left, right) => left.localeCompare(right))
               .map((propertyName) => () =>
@@ -80,12 +84,12 @@ function renderSchemaNode(
         : null}
       {schema.items !== undefined
         ? renderGroup(
-            "Array items",
+            t("arrayItems"),
             Array.isArray(schema.items)
               ? schema.items.map((item, index) => () =>
-                  renderStructuredValue(`Item ${index + 1}`, item, depth + 1, budget, true),
+                  renderStructuredValue(t("item", { index: index + 1 }), item, depth + 1, budget, true),
                 )
-              : [() => renderStructuredValue("Items", schema.items, depth + 1, budget, true)],
+              : [() => renderStructuredValue(t("items"), schema.items, depth + 1, budget, true)],
             budget,
           )
         : null}
@@ -96,7 +100,7 @@ function renderSchemaNode(
         return renderGroup(
           schemaKeywordLabel(keyword),
           branches.map((branch, index) => () =>
-            renderStructuredValue(`Option ${index + 1}`, branch, depth + 1, budget, true),
+            renderStructuredValue(t("option", { index: index + 1 }), branch, depth + 1, budget, true),
           ),
           budget,
           keyword,
@@ -104,10 +108,10 @@ function renderSchemaNode(
       })}
       {schema.additionalProperties !== undefined
         ? renderGroup(
-            "Additional properties",
+            t("additionalProperties"),
             [() =>
               renderStructuredValue(
-                "Allowed",
+                t("allowed"),
                 schema.additionalProperties,
                 depth + 1,
                 budget,
@@ -180,10 +184,11 @@ function renderStructuredValue(
   schemaObject = false,
   required = false,
 ): ReactNode {
+  const t = inspectText();
   if (budget.remaining <= 0) return renderOmission(budget);
   if (depth > MAX_SCHEMA_DEPTH) {
     consumeBudget(budget);
-    return <SchemaLimit copy="Nested schema depth limit reached." />;
+    return <SchemaLimit copy={t("schemaDepth")} />;
   }
   if (isRecord(value)) {
     return schemaObject
@@ -195,7 +200,7 @@ function renderStructuredValue(
     return renderGroup(
       label,
       value.map((item, index) => () =>
-        renderStructuredValue(`Item ${index + 1}`, item, depth + 1, budget),
+        renderStructuredValue(t("item", { index: index + 1 }), item, depth + 1, budget),
       ),
       budget,
     );
@@ -229,7 +234,7 @@ function consumeBudget(budget: RenderBudget) {
 function renderOmission(budget: RenderBudget) {
   if (budget.omissionRendered) return null;
   budget.omissionRendered = true;
-  return <SchemaLimit copy="Remaining schema omitted from this view." />;
+  return <SchemaLimit copy={inspectText()("schemaOmitted")} />;
 }
 
 function SchemaValue({ label, value }: { label: string; value: unknown }) {
@@ -255,13 +260,21 @@ function schemaTypeLabel(schema: SchemaRecord) {
 }
 
 function schemaKeywordLabel(keyword: string) {
+  switch (keyword) {
+    case "allOf": case "anyOf": case "oneOf": case "format": case "default":
+    case "examples": case "minimum": case "maximum": case "multipleOf":
+    case "minLength": case "maxLength": case "pattern":
+    case "minItems": case "maxItems": case "uniqueItems":
+      return inspectText()(keyword);
+  }
   return keyword.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (value) => value.toUpperCase());
 }
 
 function schemaFactLabel(keyword: string) {
-  if (keyword === "enum") return "Allowed values";
-  if (keyword === "const") return "Constant";
-  if (keyword === "$ref") return "Reference";
+  const t = inspectText();
+  if (keyword === "enum") return t("allowedValues");
+  if (keyword === "const") return t("constant");
+  if (keyword === "$ref") return t("reference");
   return schemaKeywordLabel(keyword);
 }
 
