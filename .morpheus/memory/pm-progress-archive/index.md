@@ -352,3 +352,4 @@
 - [R280 completed delivery progress](round280-completed-delivery-progress.md): R273/R279 integration and earlier R274/R278 delivery evidence; final installed verification is in ../pm-progress.md.
 - [R298 Compact action installed](round298-installed.md): cb8a8fef/source686123baa, single Open file action, no Copy; exact manifest/signature/process and limited live checks.
 - [R299 unified open icons installed](round299-installed.md):073c0ec0/source9e51dd277, all3surfaces actual SVG/title/aria/28px verified; no persistent label.
+- [R301 Annotate visibility installed](round301-installed.md):bb28827a/sourcef3e8b0795, opacity/new ordinal/source activation and pending guard; exact integrity and limited live entry checks.

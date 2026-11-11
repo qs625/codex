@@ -6,9 +6,10 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule：`073c0ec0d6b77627f8c838f3fb48243f53c423c85caff3134e7ef661442d2fe6`。
-  source `9e51dd277a02584c31bf91323915ff12aca4d440`；manifest exact、288 entries、
-  signature、control/进程链 PASS，payload PID96682、app-server PID96689（当次验收身份，非固定配置）。
+- Installed Capsule：`bb28827a2ff8e9185ab14fe0b1fb18c9bc800fbbdce8c196db89d76d30e27565`。
+  source `f3e8b0795630d6fe8619ad5d2f41db9135440b3c`；manifest exact、288 entries、
+  signature、control/进程链 PASS，payload PID5564、app-server PID5574（当次验收身份，非固定配置）。
+  [R301标注身份](pm-progress-archive/round301-installed.md)：普通框opacity1，新编号沿未发送集合max，旧身份保留。
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
   [R298 Compact按钮交付](pm-progress-archive/round298-installed.md)：单个“打开文件”，无复制源路径。
 - i18n、R290、R292、R293/R294、R296 已 installed；R295 是待用户确认的设计，未实现。

@@ -2,19 +2,6 @@
 
 ## Active
 
-- id: R301-annotate-style-number
-  owner: /self/owner_dev_3
-  checkout: fixed dev3
-  branch: existing owner branch
-  task_type: installed App Annotate regression follow-up
-  depends_on: R296 all-unsent box projection
-  files: AppAnnotation and necessary CSS/browser fixture, exact scope after root cause
-  base_commit: current main after dispatch docs
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule then bounded installed checks without user draft Add
-  validation: fixed reviewer4path PASS, PM matched manifest digest/path set/all committed hashes and merged; old baseline expectedFAIL, repaired browser4/focused54/tsc/Vite PASS; opacity1/new ordinal highwater/source identity/zero-store dirtyguard; historical ordinals not rewritten
-  commit: 2dcac4aaa (merged)
-
 - id: R300-action-label-audit
   owner: /self/ui_design_2 (read-only); /self/ui_design owns R295 board
   checkout: none
@@ -23,9 +10,9 @@
   depends_on: current UI/source, no renderer interference
   files: short source/baseline findings only, no competing board
   base_commit: current installed UI
-  status: researching
-  next_action: prioritize duplicate action labels suitable for buttons/icons; field/status/a11y retained; R295 findings go lead, others report scope
-  validation: pending
+  status: findings_delivered
+  next_action: R295 lead incorporates1–3; Inspect/workspace/Browser4–6 remain read-only follow-up inventory, not implementation scope
+  validation: source/baseline only; field/status/a11y retained, no renderer/code changes
   commit: none
 
 - id: R295-provider-config-integration
@@ -56,9 +43,12 @@
 
 ## Installed
 
-Complete Capsule `073c0ec0d6b77627f8c838f3fb48243f53c423c85caff3134e7ef661442d2fe6`,
-source `9e51dd277a02584c31bf91323915ff12aca4d440`, built with adopted fork Cargo.
-Manifest exact288entries/signature/control/process PASS, payload96682/app-server96689.
+Complete Capsule `bb28827a2ff8e9185ab14fe0b1fb18c9bc800fbbdce8c196db89d76d30e27565`,
+source `f3e8b0795630d6fe8619ad5d2f41db9135440b3c`, built with adopted fork Cargo.
+Manifest exact288entries/signature/control/process PASS, payload5564/app-server5574.
+R301 ordinary opacity/new ordinal/source activation+dirtyguard installed;
+live entry/Esc/console0errors,31snapshots30equal/1design recovery turn changed.
+Full behavior isolated browser4/focused54. No real user draft Add.
 R298/R299 installed: no Copy source path, Skills/Instructions/Compact icon-only
 Open file action, actual SVG/empty text/title/aria/28px all3surfaces verified.
 Console0errors/31history snapshots equal. Broad keyboard/bilingual/narrow/path
@@ -80,6 +70,7 @@ new schedule. Rollback/limitations: `scripts/cargo-trial.md`.
 [Latest delivery and Cargo experiment](pm-progress-archive/round283-296-installed.md).
 [Compact action delivery](pm-progress-archive/round298-installed.md).
 [Unified open icons](pm-progress-archive/round299-installed.md).
+[Annotate visibility and identity](pm-progress-archive/round301-installed.md).
 [Earlier delivery](pm-progress-archive/round281-282-installed.md).
 [Prior corrections](pm-progress-archive/round284-288-closed.md).
 
