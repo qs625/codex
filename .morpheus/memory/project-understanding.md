@@ -6,9 +6,10 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule：`3f178439cd2696cb8e69c5b964272d32c4653543fd2421e028bb07e23d405ae8`。
-  source `459adfb812b484562d9597ad36d2f70c26a384cf`；manifest exact、288 entries、
-  signature、control/进程链 PASS，payload PID89296、app-server PID89307（当次验收身份，非固定配置）。
+- Installed Capsule：`cb8a8fefbdb992eb487486b06583372a651399032b3215dc2adc709ff20f4e9a`。
+  source `686123baafab2345ba54852b313e9f9bcea6a0a4`；manifest exact、288 entries、
+  signature、control/进程链 PASS，payload PID94579、app-server PID94587（当次验收身份，非固定配置）。
+  [R298 Compact按钮交付](pm-progress-archive/round298-installed.md)：单个“打开文件”，无复制源路径。
 - i18n、R290、R292、R293/R294、R296 已 installed；R295 是待用户确认的设计，未实现。
   安装证据：[R296 integrity](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)；
   同目录 control-after/history-comparison/locale-live 保留实际验收入口，不将局部 live PASS 扩大为全场景。

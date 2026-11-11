@@ -350,3 +350,4 @@
 - [R243 marketplace snapshot](2026-11-06-closeout/round243-marketplace-snapshot.md): Git/source/normalized Eq snapshot has real authority; limited NO-GO, no edits/validation.
 - [Progress before R266 delivery](round266-pre-delivery-progress.md): retained earlier delivery and queue evidence; current queue is in ../pm-progress.md.
 - [R280 completed delivery progress](round280-completed-delivery-progress.md): R273/R279 integration and earlier R274/R278 delivery evidence; final installed verification is in ../pm-progress.md.
+- [R298 Compact action installed](round298-installed.md): cb8a8fef/source686123baa, single Open file action, no Copy; exact manifest/signature/process and limited live checks.

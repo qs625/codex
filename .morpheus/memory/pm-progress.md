@@ -2,18 +2,18 @@
 
 ## Active
 
-- id: R298-compact-source-action
+- id: R299-config-open-icon
   owner: /self/owner_dev
   checkout: fixed dev1
   branch: existing owner branch
-  task_type: explicit Compact action cleanup
-  depends_on: current installed Config; R286 global color design remains unapproved
-  files: ConfigWorkspace.tsx, necessary local CSS/catalog/browser assertions
-  base_commit: dec484d86
-  status: pending_capsule_delivery
-  next_action: canonical complete Capsule then installed Compact check
-  validation: fixed reviewer5path PASS; PM verified manifest digest/path set and5committed hashes then Git merged; browser2 serial/tsc/Vite PASS, preserves path/gates and no backend/native
-  commit: 62d6afbcf (merged)
+  task_type: explicit follow-up unify Skill/Instructions/Compact open actions
+  depends_on: R290 per-row open and R298 Compact action
+  files: ConfigResources/ConfigWorkspace, necessary CSS/catalog/browser tests
+  base_commit: pending final R298 docs commit
+  status: implementing
+  next_action: compact icon-only Open file button with tooltip/aria, right aligned for resource rows and Compact; preserve file names, gates and exact paths; review/tests
+  validation: pending; no R286 global palette/backend/native changes
+  commit: none
 
 - id: R295-provider-config-integration
   owner: /self/ui_design (unique design owner)
@@ -43,9 +43,13 @@
 
 ## Installed
 
-Complete Capsule `3f178439cd2696cb8e69c5b964272d32c4653543fd2421e028bb07e23d405ae8`,
-source `459adfb812b484562d9597ad36d2f70c26a384cf`, built with adopted fork Cargo.
-Manifest exact288entries/signature/control/process PASS, payload89296/app-server89307.
+Complete Capsule `cb8a8fefbdb992eb487486b06583372a651399032b3215dc2adc709ff20f4e9a`,
+source `686123baafab2345ba54852b313e9f9bcea6a0a4`, built with adopted fork Cargo.
+Manifest exact288entries/signature/control/process PASS, payload94579/app-server94587.
+R298 Compact single Open file/打开文件 action installed; no Copy source path.
+Actual label confirmed; later page drift stopped geometry checks, right alignment
+and bilingual/two-scope/narrow layout have isolated browser proof. Console0errors,
+31history snapshots equal. Evidence `~/.morpheus/analysis-artifacts/round298-delivery/`.
 R283 desktop bilingual, R290 resources, R292 build entrypoints, R293/R294 User
 defaults/model select and R296 all-unsent Annotate boxes installed.
 Live locale switch preserved textarea identity/value, Config corrections confirmed,
@@ -61,6 +65,7 @@ new schedule. Rollback/limitations: `scripts/cargo-trial.md`.
 ## References and constraints
 
 [Latest delivery and Cargo experiment](pm-progress-archive/round283-296-installed.md).
+[Compact action delivery](pm-progress-archive/round298-installed.md).
 [Earlier delivery](pm-progress-archive/round281-282-installed.md).
 [Prior corrections](pm-progress-archive/round284-288-closed.md).
 
