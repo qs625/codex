@@ -1,3 +1,5 @@
+import { analysisText } from "../i18n/catalogs/analysis";
+
 type ScheduleOccurrence = {
   startsAt: string;
 };
@@ -118,15 +120,15 @@ class ScheduleDisplayValue {
     switch (kind) {
       case "every_interval":
         return typeof record.interval_ms === "number"
-          ? `Every ${formatScheduleDurationWords(record.interval_ms)}`
-          : "Every interval";
+          ? analysisText()("every", { duration: formatScheduleDurationWords(record.interval_ms) })
+          : analysisText()("interval");
       case "once_after":
         return typeof record.delay_ms === "number"
-          ? `Once after ${formatScheduleDurationWords(record.delay_ms)}`
-          : "Once after delay";
+          ? analysisText()("after", { duration: formatScheduleDurationWords(record.delay_ms) })
+          : analysisText()("delay");
       case "every_day_at":
         return [
-          "Daily",
+          analysisText()("daily"),
           stringOrNull(record.time),
           stringOrNull(record.timezone),
         ]
@@ -134,7 +136,7 @@ class ScheduleDisplayValue {
           .join(" ");
       case "every_week_at":
         return [
-          "Weekly",
+          analysisText()("weekly"),
           formatScheduleWeekdays(record.weekdays),
           stringOrNull(record.time),
           stringOrNull(record.timezone),
@@ -142,7 +144,7 @@ class ScheduleDisplayValue {
           .filter(Boolean)
           .join(" ");
       case "once_at":
-        return "Once";
+        return analysisText()("once");
       default:
         return this.argumentText();
     }
@@ -338,29 +340,25 @@ function formatScheduleDuration(timeoutMs: number) {
 
 function formatScheduleDurationWords(timeoutMs: number) {
   if (timeoutMs % 1000 !== 0) {
-    return `${timeoutMs} milliseconds`;
+    return analysisText()("milliseconds", { count: timeoutMs });
   }
 
   const totalSeconds = timeoutMs / 1000;
   if (totalSeconds % 60 !== 0) {
-    return plural(totalSeconds, "second");
+    return analysisText()("seconds", { count: totalSeconds });
   }
 
   const totalMinutes = totalSeconds / 60;
   if (totalMinutes % 60 !== 0) {
-    return plural(totalMinutes, "minute");
+    return analysisText()("minutes", { count: totalMinutes });
   }
 
   const totalHours = totalMinutes / 60;
   if (totalHours % 24 !== 0) {
-    return plural(totalHours, "hour");
+    return analysisText()("hours", { count: totalHours });
   }
 
-  return plural(totalHours / 24, "day");
-}
-
-function plural(value: number, unit: string) {
-  return `${value} ${unit}${value === 1 ? "" : "s"}`;
+  return analysisText()("days", { count: totalHours / 24 });
 }
 
 function formatScheduleWeekdays(value: unknown) {

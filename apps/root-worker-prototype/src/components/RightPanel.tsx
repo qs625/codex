@@ -71,7 +71,7 @@ import {
   type WorkspaceOpenableRightPanelObject,
   type WorkspaceObjectDragPayload,
 } from "../lib/workspaceObjectDrag";
-import type { RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
+import { runtimeRestartPresentation, type RuntimeRestartProgress } from "../lib/runtimeRestartProgress";
 import type { TerminalCommandFocusRequest } from "../lib/terminalCommandFocus";
 import {
   resolveThreadAnalysisCommandFocus,
@@ -191,6 +191,12 @@ const GIT_GRAPH_COMMIT_ROW_HEIGHT = 42;
 const GIT_COMMIT_FILE_ROW_HEIGHT = 28;
 const GIT_COMMIT_FILES_STATE_HEIGHT = 34;
 const GIT_COMMIT_FILES_BLOCK_MARGIN_BOTTOM = 6;
+import { useI18n } from "../i18n/react";
+import { workspaceText } from "../i18n/catalogs/workspace";
+import { initText } from "../i18n/catalogs/initContext";
+import { filesText } from "../i18n/catalogs/files";
+import { formatNumber } from "../i18n";
+
 function formatByteSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return "0 B";
@@ -370,6 +376,7 @@ export function RightPanel({
     mode: ContextInspectorMode,
   ) => void;
 }) {
+  const { t, locale } = useI18n("workspace");
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
     thread,
@@ -378,7 +385,7 @@ export function RightPanel({
   );
   const workflowPanel = useMemo(
     () => buildWorkflowPanelViewModel(thread, availableWorkflows),
-    [availableWorkflows, thread],
+    [availableWorkflows, thread, locale],
   );
   const { contextUsage } = threadAnalysis;
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
@@ -609,12 +616,12 @@ export function RightPanel({
           </div>
         ) : null}
 
-        <nav className="panel-rail" aria-label="Right panel views">
+        <nav className="panel-rail" aria-label={t("views")}>
           {(
             [
               {
                 view: "skills",
-                label: "Thread Analysis",
+                label: t("analysis"),
                 icon: <GearIcon />,
                 badge:
                   todoStats.openCount > 0
@@ -627,19 +634,19 @@ export function RightPanel({
               },
               {
                 view: "context-inspector",
-                label: "Init Context",
+                label: t("init"),
                 icon: <InitContextIcon />,
                 badge: contextInspectorItem ? "1" : "",
               },
               {
                 view: "preview",
-                label: "File Preview",
+                label: t("preview"),
                 icon: <DocumentIcon />,
                 badge: preview ? "1" : "",
               },
               {
                 view: "git",
-                label: "Git Changes",
+                label: t("gitChanges"),
                 icon: <BranchIcon />,
                 badge:
                   threadAnalysis.changedFiles.length > 0
@@ -648,19 +655,19 @@ export function RightPanel({
               },
               {
                 view: "browser",
-                label: "Browser",
+                label: t("browser"),
                 icon: <BrowserIcon />,
                 badge: "",
               },
               {
                 view: "terminal",
-                label: "Terminal",
+                label: t("terminal"),
                 icon: <TerminalIcon />,
                 badge: String(countActiveCommandItemsWithProcess(thread) || ""),
               },
               {
                 view: "workflow",
-                label: "Workflow",
+                label: t("workflow"),
                 icon: <GridIcon />,
                 badge:
                   workflowPanel.selectedRun?.statusTone === "running"
@@ -677,7 +684,7 @@ export function RightPanel({
             }>
           ).map((item) => (
             <button
-              key={item.label}
+              key={item.view}
               type="button"
               draggable={workspaceObjectKindForView(item.view) != null}
               className={`panel-rail-button ${
@@ -720,7 +727,7 @@ export function RightPanel({
             >
               <span className="panel-rail-icon">{item.icon}</span>
               {item.view === "context-inspector" && contextTooltipVisible ? (
-                <span role="tooltip" className="init-context-tooltip">Init Context</span>
+                <span role="tooltip" className="init-context-tooltip">{t("init")}</span>
               ) : null}
               {item.badge ? (
                 <span className="panel-rail-badge">{item.badge}</span>
@@ -738,12 +745,13 @@ function WorkflowPanel({
 }: {
   model: ReturnType<typeof buildWorkflowPanelViewModel>;
 }) {
+  const t = workspaceText();
   const run = model.selectedRun;
   return (
     <div className="skills-panel workflow-panel">
       <header className="panel-content-header">
         <div className="panel-content-copy">
-          <h2>{run ? run.workflowName : "Workflow"}</h2>
+          <h2>{run ? run.workflowName : t("workflow")}</h2>
         </div>
         {run ? (
           <span className={`workflow-status-pill ${run.statusTone}`}>
@@ -768,25 +776,26 @@ function WorkflowPanel({
 }
 
 function WorkflowRunSummary({ run }: { run: WorkflowRunView }) {
+  const t = workspaceText();
   return (
     <section className="workflow-summary-card">
       <div className="workflow-summary-grid">
         <WorkflowSummaryMetric
-          label="Runner"
-          value={run.runnerStatus || "unknown"}
+          label={t("runner")}
+          value={run.runnerStatus || t("unknown")}
         />
         <WorkflowSummaryMetric
-          label="Run"
+          label={t("run")}
           value={run.statusLabel}
           tone={run.statusTone}
         />
         <WorkflowSummaryMetric
-          label="Updated"
+          label={t("updated")}
           value={formatWorkflowTimestamp(run.updatedAt)}
         />
       </div>
       <div className="workflow-message" title={run.message}>
-        {run.message || "No workflow message."}
+        {run.message || t("noWorkflowMessage")}
       </div>
       <div className="workflow-run-meta">
         <span title={run.runId}>{run.runId}</span>
@@ -814,12 +823,13 @@ function WorkflowSummaryMetric({
 }
 
 function WorkflowStageRail({ run }: { run: WorkflowRunView }) {
+  const t = workspaceText();
   return (
     <section className="context-section-card workflow-graph-card">
       <div className="context-section-header">
         <div>
-          <span className="context-section-eyebrow">Graph</span>
-          <strong>Stages</strong>
+          <span className="context-section-eyebrow">{t("graph")}</span>
+          <strong>{t("stages")}</strong>
         </div>
         <span className={`workflow-graph-source ${run.graphSource}`}>
           {run.graphSource}
@@ -827,7 +837,7 @@ function WorkflowStageRail({ run }: { run: WorkflowRunView }) {
       </div>
 
       {run.stages.length > 0 ? (
-        <ol className="workflow-stage-list" aria-label="Workflow stages">
+        <ol className="workflow-stage-list" aria-label={t("workflowStages")}>
           {run.stages.map((stage, index) => (
             <WorkflowStageRow
               key={stage.id}
@@ -837,7 +847,7 @@ function WorkflowStageRail({ run }: { run: WorkflowRunView }) {
           ))}
         </ol>
       ) : (
-        <div className="workflow-graph-empty">Graph unavailable</div>
+        <div className="workflow-graph-empty">{t("graphUnavailable")}</div>
       )}
 
       {run.graphNote ? (
@@ -869,15 +879,16 @@ function WorkflowStageRow({
 }
 
 function WorkflowTimeline({ timeline }: { timeline: WorkflowTimelineItem[] }) {
+  const t = workspaceText();
   return (
     <section className="context-section-card workflow-timeline-card">
       <div className="context-section-header">
         <div>
-          <span className="context-section-eyebrow">Progress</span>
-          <strong>Recent Events</strong>
+          <span className="context-section-eyebrow">{t("progress")}</span>
+          <strong>{t("recentEvents")}</strong>
         </div>
         <span className="context-inline-metric">
-          {timeline.length} event{timeline.length === 1 ? "" : "s"}
+          {t("events", { count: timeline.length })}
         </span>
       </div>
 
@@ -910,17 +921,18 @@ function WorkflowEmptyState({
 }: {
   availableWorkflows: WorkflowSummary[];
 }) {
+  const t = workspaceText();
   return (
     <div className="workflow-empty-state">
       <div className="empty-card">
-        <p>No workflow activity in this thread.</p>
+        <p>{t("noWorkflow")}</p>
       </div>
       {availableWorkflows.length > 0 ? (
         <section className="context-section-card workflow-available-card">
           <div className="context-section-header">
             <div>
-              <span className="context-section-eyebrow">Available</span>
-              <strong>Workflows</strong>
+              <span className="context-section-eyebrow">{t("available")}</span>
+              <strong>{t("workflows")}</strong>
             </div>
             <span className="context-inline-metric">
               {availableWorkflows.length}
@@ -941,19 +953,20 @@ function WorkflowEmptyState({
 }
 
 function formatWorkflowStageStatus(status: WorkflowStageView["status"]) {
+  const t = workspaceText();
   switch (status) {
     case "completed":
-      return "Done";
+      return t("done");
     case "current":
-      return "Current";
+      return t("current");
     case "failed":
-      return "Failed";
+      return t("failed");
     case "aborted":
-      return "Aborted";
+      return t("aborted");
     case "pending":
-      return "Waiting";
+      return t("waiting");
     default:
-      return "Unknown";
+      return t("unknown");
   }
 }
 
@@ -980,6 +993,7 @@ function ThreadAnalysisPanel({
   planUpdate: ThreadPlanUpdate | null;
   runtimeRestartProgress: RuntimeRestartProgress | null;
 }) {
+  const t = workspaceText();
   const { contextUsage, monitors, runtime } = analysis;
   const displayedMonitorSections = monitors.sections;
   const displayedMonitorCount = displayedMonitorSections.reduce(
@@ -1000,9 +1014,9 @@ function ThreadAnalysisPanel({
     <div className="skills-panel context-usage-panel">
       <header className="panel-content-header">
         <div className="panel-content-copy">
-          <h2>Thread Analysis</h2>
+          <h2>{t("analysis")}</h2>
           <span className="thread-analysis-metadata">
-            Lifetime {runtime.lifetimeLabel} · {runtime.compactionCount} compactions
+            {t("lifetime", { duration: runtime.lifetimeLabel, count: runtime.compactionCount })}
           </span>
         </div>
       </header>
@@ -1024,17 +1038,17 @@ function ThreadAnalysisPanel({
         <section className="context-budget-card">
           <div className="context-budget-header">
             <div>
-              <h3 className="analysis-section-title">Context</h3>
+              <h3 className="analysis-section-title">{t("context")}</h3>
               <strong>
                 {contextUsage.hasBudgetData
                   ? `${contextUsage.budgetUsedPercent}%`
-                  : "Unavailable"}
+                  : t("unavailable")}
               </strong>
             </div>
             <span className="context-budget-note">
               {contextUsage.hasBudgetData
                 ? `${formatTokenCount(contextUsage.usedTokens)} / ${formatTokenCount(contextUsage.contextWindowTokens)}`
-                : "Waiting for token usage"}
+                : t("waitingUsage")}
             </span>
           </div>
           <div className="context-category-row">
@@ -1059,10 +1073,9 @@ function ThreadAnalysisPanel({
 
         <section className="context-section-card">
           <div className="context-section-header">
-            <h3 className="analysis-section-title">Monitors</h3>
+            <h3 className="analysis-section-title">{t("monitors")}</h3>
             <span className="context-inline-metric">
-              {displayedMonitorCount} item
-              {displayedMonitorCount === 1 ? "" : "s"} · {displayedEventCount} event{displayedEventCount === 1 ? "" : "s"}
+              {t("monitorCount", { items: t("items", { count: displayedMonitorCount }), events: t("events", { count: displayedEventCount }) })}
             </span>
           </div>
 
@@ -1081,7 +1094,7 @@ function ThreadAnalysisPanel({
                           key={monitor.id}
                           type="button"
                           className="monitor-row clickable"
-                          aria-label={`Open terminal for ${monitor.label}`}
+                          aria-label={t("openMonitor", { label: monitor.label })}
                           onClick={() => onFocusCommandMonitor(monitor)}
                         >
                           <MonitorRowContent monitor={monitor} />
@@ -1103,7 +1116,7 @@ function ThreadAnalysisPanel({
 
         <section className="context-section-card">
           <div className="context-section-header">
-            <h3 className="analysis-section-title">Skills</h3>
+            <h3 className="analysis-section-title">{t("skills")}</h3>
             <span className="context-inline-metric">
               {contextUsage.loadedSkills} / {contextUsage.totalSkills}
             </span>
@@ -1125,7 +1138,7 @@ function ThreadAnalysisPanel({
             </div>
           ) : (
             <div className="empty-card">
-              <p>No loaded skills yet.</p>
+              <p>{t("noSkills")}</p>
             </div>
           )}
         </section>
@@ -1133,6 +1146,12 @@ function ThreadAnalysisPanel({
       </div>
     </div>
   );
+}
+
+function contextSectionLabel(section: InjectedContextItem["sections"][number], index: number) {
+  const t = initText();
+  const { structured } = buildContextSectionPresentation(section.structured);
+  return structured ? t(structured.type) : section.label.trim() || t("section", { index: index + 1 });
 }
 
 export function ContextInspector({
@@ -1150,6 +1169,7 @@ export function ContextInspector({
   onSelectSection?: (sectionIndex: number | null) => void;
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
+  const { t } = useI18n("initContext");
   const inspectorRef = useRef<HTMLDivElement | null>(null);
   const previousSectionIndex = useRef(selectedSectionIndex);
   const [uiState, dispatchUi] = useReducer(
@@ -1190,7 +1210,7 @@ export function ContextInspector({
         <header className="panel-content-header context-inspector-header">
           <div className="panel-content-copy">
             <h2 id="context-inspector-title" tabIndex={-1}>
-              Init Context
+              {t("title")}
             </h2>
           </div>
         </header>
@@ -1207,29 +1227,28 @@ export function ContextInspector({
           <strong>{contextInspectorTitle(item)}</strong>
           {item.preview ? <p>{item.preview}</p> : null}
           {item.injectionReason ? (
-            <p>Injection reason: {item.injectionReason}</p>
+            <p>{t("injectionReason", { reason: item.injectionReason })}</p>
           ) : null}
           <div className="context-inspector-metrics">
             <span>
-              {item.sections.length} section
-              {item.sections.length === 1 ? "" : "s"}
+              {t("sectionCount", { count: item.sections.length })}
             </span>
-            <span>{formatByteSize(contextCapturedBytes(item))} captured</span>
+            <span>{t("captured", { size: formatByteSize(contextCapturedBytes(item)) })}</span>
           </div>
         </section>
         <label className="context-inspector-selector">
-          <span className="sr-only">Context section</span>
+          <span className="sr-only">{t("sectionSelector")}</span>
           <select
-            aria-label="Context section"
+            aria-label={t("sectionSelector")}
             value={selectedSection ? selectedSectionIndex! : ""}
             onChange={(event) =>
               onSelectSection?.(event.target.value === "" ? null : Number(event.target.value))
             }
           >
-            <option value="">Sections</option>
+            <option value="">{t("sections")}</option>
             {item.sections.map((section, index) => (
               <option key={`${section.id ?? section.label}:${index}`} value={index}>
-                {section.label.trim() || `Section ${index + 1}`}
+                {contextSectionLabel(section, index)}
               </option>
             ))}
           </select>
@@ -1284,6 +1303,7 @@ export function ContextInspectorPanel({
   onSelectSection?: (sectionIndex: number | null) => void;
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
+  const { t } = useI18n("initContext");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (threadId && scrollRef.current) {
@@ -1302,7 +1322,7 @@ export function ContextInspectorPanel({
         <header className="panel-content-header context-inspector-header">
           <div className="panel-content-copy">
             <h2 id="context-inspector-title" tabIndex={-1}>
-              Init Context
+              {t("title")}
             </h2>
           </div>
         </header>
@@ -1317,23 +1337,22 @@ export function ContextInspectorPanel({
         >
           {loading ? (
             <section className="context-inspector-empty" role="status">
-              <strong>Loading current context</strong>
-              <span>Reading the typed effective context for this thread.</span>
+              <strong>{t("loading")}</strong>
+              <span>{t("reading")}</span>
             </section>
           ) : requestedItemId === null ? (
             <section className="context-inspector-empty">
-              <strong>No current Init Context</strong>
-              <span>This thread has no typed effective context available.</span>
+              <strong>{t("noCurrent")}</strong>
+              <span>{t("noEffective")}</span>
             </section>
           ) : !item ? (
             <section className="context-inspector-unavailable" role="alert">
-              <strong>Current context unavailable</strong>
+              <strong>{t("unavailable")}</strong>
               <span>
-                The typed effective context identity is not present in this
-                thread replay.
+                {t("identityMissing")}
               </span>
               <button type="button" onClick={onRetry}>
-                Retry current thread
+                {t("retryThread")}
               </button>
             </section>
           ) : (
@@ -1359,11 +1378,12 @@ function ContextInspectorOverview({
   item: InjectedContextItem;
   onSelectSection?: (sectionIndex: number) => void;
 }) {
+  const t = initText();
   if (item.sections.length === 0) {
     return (
       <section className="context-inspector-empty">
-        <strong>No context sections captured</strong>
-        <span>The typed item contains no section text.</span>
+        <strong>{t("noSections")}</strong>
+        <span>{t("noSectionText")}</span>
       </section>
     );
   }
@@ -1371,7 +1391,7 @@ function ContextInspectorOverview({
   return (
     <section
       className="context-inspector-section-list"
-      aria-label="Captured context sections"
+      aria-label={t("capturedSections")}
     >
       {item.sections.map((section, index) => {
         const presentation = buildContextSectionPresentation(
@@ -1386,7 +1406,8 @@ function ContextInspectorOverview({
           >
             <span className={`context-section-kind ${presentation.kind}`} />
             <span className="context-inspector-section-copy">
-              <strong>{section.label.trim() || `Section ${index + 1}`}</strong>
+              <strong>{contextSectionLabel(section, index)}</strong>
+              {presentation.structured && section.label ? <small>{t("capturedLabel", { label: section.label })}</small> : null}
             </span>
             <span className="context-inspector-section-size">
               {formatByteSize(
@@ -1421,6 +1442,7 @@ function ContextInspectorSection({
   >;
   onUpdateMode?: (sectionKey: string, mode: ContextInspectorMode) => void;
 }) {
+  const t = initText();
   const sectionRef = useRef<HTMLElement | null>(null);
   const mode =
     presentation.availability === "structured"
@@ -1444,13 +1466,14 @@ function ContextInspectorSection({
       <section ref={sectionRef} className="context-inspector-semantic">
         <div className="context-section-header">
           <div>
-            <h3 className="sr-only" tabIndex={-1}>{label.trim() || `Section ${index + 1}`}</h3>
+            <h3 className="sr-only" tabIndex={-1}>{presentation.structured ? t(presentation.structured.type) : label.trim() || t("section", { index: index + 1 })}</h3>
+            {presentation.structured && label ? <span className="context-inline-metric">{t("capturedLabel", { label })}</span> : null}
           </div>
           <div className="context-inspector-header-actions">
-            {mode === "structured" ? <ContextCopyButton label="Copy section" text={text} /> : null}
+            {mode === "structured" ? <ContextCopyButton label={t("copySection")} text={text} /> : null}
             {mode === "structured" && presentation.structured ? (
               <ContextCopyButton
-                label="Copy structured values"
+                label={t("copyStructured")}
                 text={JSON.stringify(presentation.structured, null, 2)}
               />
             ) : null}
@@ -1460,7 +1483,7 @@ function ContextInspectorSection({
                 className="context-inspector-collapse"
                 onClick={collapseAll}
               >
-                Collapse all
+                {t("collapseAll")}
               </button>
             ) : null}
           </div>
@@ -1468,7 +1491,7 @@ function ContextInspectorSection({
         <div
           className="context-inspector-mode-switch"
           role="group"
-          aria-label="Context presentation"
+          aria-label={t("presentation")}
         >
           <button
             type="button"
@@ -1480,7 +1503,7 @@ function ContextInspectorSection({
               onUpdateMode?.(sectionKey, "structured");
             }}
           >
-            Structured
+            {t("structured")}
           </button>
           <button
             type="button"
@@ -1491,7 +1514,7 @@ function ContextInspectorSection({
               onUpdateMode?.(sectionKey, "exact");
             }}
           >
-            Exact
+            {t("exact")}
           </button>
         </div>
         {mode === "structured" && presentation.structured ? (
@@ -1505,12 +1528,12 @@ function ContextInspectorSection({
           />
         ) : mode === "exact" ? null : (
           <p className="context-inspector-empty-copy">
-            Structured view unavailable.
+            {t("unavailableSentence")}
           </p>
         )}
         {presentation.availability !== "structured" ? (
           <div className="context-inspector-unavailable" role="status">
-            <strong>Structured view unavailable</strong>
+            <strong>{t("unavailableTitle")}</strong>
             <span>{structuredUnavailableCopy(presentation.availability)}</span>
           </div>
         ) : null}
@@ -1522,31 +1545,32 @@ function ContextInspectorSection({
             <span className="context-inline-metric">
               {formatByteSize(new TextEncoder().encode(text).byteLength)}
             </span>
-            <ContextCopyButton label="Copy exact text" text={text} />
+            <ContextCopyButton label={t("copyExact")} text={text} />
           </div>
         </div>
-        <pre tabIndex={0} aria-label="Exact model-visible text">{text}</pre>
+        <pre tabIndex={0} aria-label={t("exactText")}>{text}</pre>
       </section>
     </>
   );
 }
 
 function ContextCopyButton({ label, text }: { label: string; text: string }) {
-  const [status, setStatus] = useState("");
+  const t = initText();
+  const [status, setStatus] = useState<"copied" | "failed" | null>(null);
   return (
     <span className="context-inspector-copy-control">
       <button
         type="button"
         onClick={() => {
           void copyContextText(text).then((copied) =>
-            setStatus(copied ? `${label} copied` : "Copy failed"),
+            setStatus(copied ? "copied" : "failed"),
           );
         }}
       >
         {label}
       </button>
       <span className="context-inspector-copy-status" aria-live="polite">
-        {status}
+        {status === "copied" ? t("copied", { label }) : status === "failed" ? t("copyFailed") : ""}
       </span>
     </span>
   );
@@ -1578,36 +1602,37 @@ function StructuredContextFacts({
   expandedKeys: ReadonlySet<string>;
   onToggle: (key: string) => void;
 }) {
+  const t = initText();
   switch (structured.type) {
     case "permissions":
       return (
         <div className="context-inspector-status-groups">
-          <SemanticGroup title="Approval">
+          <SemanticGroup title={t("approval")}>
             <ContextFactList
               facts={[
-                ["Approval policy", structured.approvalPolicy ?? "Unknown"],
-                ["Reviewer", structured.approvalsReviewer ??
-                  (structured.approvalPolicy === "never" ? "Not applicable" : "Unknown")],
+                [t("approvalPolicy"), structured.approvalPolicy ?? t("unknown")],
+                [t("reviewer"), structured.approvalsReviewer ??
+                  (structured.approvalPolicy === "never" ? t("notApplicable") : t("unknown"))],
               ]}
             />
           </SemanticGroup>
-          <SemanticGroup title="Sandbox & network">
+          <SemanticGroup title={t("sandboxNetwork")}>
             <ContextFactList
               facts={[
-                ["Sandbox policy", structured.sandboxPolicy ?? "Unknown"],
-                ["Writable roots", structured.sandboxPolicy === "danger-full-access"
+                [t("sandboxPolicy"), structured.sandboxPolicy ?? t("unknown")],
+                [t("writableRoots"), structured.sandboxPolicy === "danger-full-access"
                   && structured.writableRoots.length === 0
-                  ? "Full disk access" : structured.writableRoots],
-                ["Network access", statusBadge(structured.networkAccess)],
+                  ? t("fullDisk") : structured.writableRoots],
+                [t("networkAccess"), statusBadge(structured.networkAccess)],
               ]}
             />
           </SemanticGroup>
-          <SemanticGroup title="Permission tools">
+          <SemanticGroup title={t("permissionTools")}>
             <ContextFactList
               facts={[
-                ["Interactive approval", statusBadge(structured.execPermissionApprovals)],
+                [t("interactiveApproval"), statusBadge(structured.execPermissionApprovals)],
                 [
-                  "Permission requests",
+                  t("permissionRequests"),
                   statusBadge(structured.requestPermissionsTool),
                 ],
               ]}
@@ -1619,17 +1644,17 @@ function StructuredContextFacts({
       return (
         <>
           <ContextFactList
-            facts={[["Availability", statusBadge(structured.available)]]}
+            facts={[[t("availability"), statusBadge(structured.available)]]}
           />
           <p className="context-inspector-note">
-            No connector inventory was captured in this typed snapshot.
+            {t("noConnectors")}
           </p>
         </>
       );
     case "skills":
       return (
         <CollectionRenderer
-          emptyCopy="No skills captured"
+          emptyCopy={t("noSkills")}
           items={structured.skills.map((skill, itemIndex) => ({
             key: `${itemIndex}`,
             title: skill.name,
@@ -1638,10 +1663,10 @@ function StructuredContextFacts({
             detail: (
               <ContextFactList
                 facts={[
-                  ["Description", skill.description],
-                  ["Location", skill.path],
-                  ["Scope", skill.scope],
-                  ["Plugin", skill.pluginId ?? "None"],
+                  [t("description"), skill.description, true],
+                  [t("location"), skill.path],
+                  [t("scope"), skill.scope],
+                  [t("plugin"), skill.pluginId ?? t("none")],
                 ]}
               />
             ),
@@ -1653,12 +1678,12 @@ function StructuredContextFacts({
           footer={
             <ContextFactList
               facts={[
-                ["Total", structured.totalCount],
-                ["Omitted", structured.omittedCount],
-                ["Root aliases", structured.rootAliases],
+                [t("total"), structured.totalCount],
+                [t("omitted"), structured.omittedCount],
+                [t("rootAliases"), structured.rootAliases],
                 [
-                  "Truncated descriptions",
-                  `${structured.truncatedDescriptionCount} (${structured.truncatedDescriptionChars} chars)`,
+                  t("truncatedDescriptions"),
+                  t("chars", { count: structured.truncatedDescriptionCount, chars: structured.truncatedDescriptionChars }),
                 ],
               ]}
             />
@@ -1668,7 +1693,7 @@ function StructuredContextFacts({
     case "workflows":
       return (
         <CollectionRenderer
-          emptyCopy="No workflows captured"
+          emptyCopy={t("noWorkflows")}
           items={structured.workflows.map((workflow, itemIndex) => ({
             key: workflow.id || `${itemIndex}`,
             title: workflow.name,
@@ -1677,10 +1702,10 @@ function StructuredContextFacts({
             detail: (
               <ContextFactList
                 facts={[
-                  ["Description", workflow.description],
-                  ["ID", workflow.id],
-                  ["Source", workflow.source],
-                  ["When to use", workflow.whenToUse],
+                  [t("description"), workflow.description, true],
+                  [t("id"), workflow.id],
+                  [t("source"), workflow.source],
+                  [t("whenToUse"), workflow.whenToUse],
                 ]}
               />
             ),
@@ -1689,23 +1714,23 @@ function StructuredContextFacts({
           rendererKind="workflows"
           expandedKeys={expandedKeys}
           onToggle={onToggle}
-          footer={<span>{structured.omittedCount} omitted</span>}
+          footer={<span>{t("omittedCount", { count: structured.omittedCount })}</span>}
         />
       );
     case "agents":
       return (
         <CollectionRenderer
-          emptyCopy="No agent types captured"
+          emptyCopy={t("noAgents")}
           items={structured.agents.map((agent, itemIndex) => ({
             key: `${itemIndex}`,
             title: agent.name,
             summary: agent.description,
-            meta: agent.source ?? "Source not recorded",
+            meta: agent.source ?? t("sourceNotRecorded"),
             detail: (
               <ContextFactList
                 facts={[
-                  ["Description", agent.description],
-                  ["Source", agent.source ?? "Not recorded"],
+                  [t("description"), agent.description, true],
+                  [t("source"), agent.source ?? t("notRecorded")],
                 ]}
               />
             ),
@@ -1714,21 +1739,21 @@ function StructuredContextFacts({
           rendererKind="agents"
           expandedKeys={expandedKeys}
           onToggle={onToggle}
-          footer={<span>{structured.omittedCount} omitted</span>}
+          footer={<span>{t("omittedCount", { count: structured.omittedCount })}</span>}
         />
       );
     case "plugins":
       return (
         <CollectionRenderer
-          emptyCopy="No plugins captured"
+          emptyCopy={t("noPlugins")}
           items={structured.plugins.map((plugin, itemIndex) => ({
             key: `${itemIndex}`,
             title: plugin.displayName,
-            summary: plugin.description ?? "No description captured",
+            summary: plugin.description ?? t("noDescription"),
             detail: (
               <ContextFactList
                 facts={[
-                  ["Description", plugin.description ?? "Not recorded"],
+                  [t("description"), plugin.description ?? t("notRecorded"), true],
                 ]}
               />
             ),
@@ -1737,7 +1762,7 @@ function StructuredContextFacts({
           rendererKind="plugins"
           expandedKeys={expandedKeys}
           onToggle={onToggle}
-          footer={<span>Availability not recorded · Status Unknown</span>}
+          footer={<span>{t("unknownAvailability")}</span>}
         />
       );
     case "agentRole":
@@ -1745,12 +1770,12 @@ function StructuredContextFacts({
         <>
           <ContextFactList
             facts={[
-              ["Role", structured.name],
-              ["Source", structured.source ?? "Not recorded"],
+              [t("role"), structured.name],
+              [t("source"), structured.source ?? t("notRecorded")],
             ]}
           />
           <p className="context-inspector-note">
-            The exact role document remains available in Exact.
+            {t("exactRole")}
           </p>
         </>
       );
@@ -1760,30 +1785,30 @@ function StructuredContextFacts({
           <div>
             <ContextFactList
               facts={[
-                ["Current date", structured.currentDate ?? "Unknown"],
-                ["Timezone", structured.timezone ?? "Unknown"],
+                [t("currentDate"), structured.currentDate ?? t("unknown")],
+                [t("timezone"), structured.timezone ?? t("unknown")],
               ]}
             />
           </div>
           {structured.environments.map((environment, environmentIndex) => (
             <SemanticGroup
               key={`${environment.id}:${environmentIndex}`}
-              title={environment.id ?? `Environment ${environmentIndex + 1}`}
+              title={environment.id ?? t("environmentIndex", { index: environmentIndex + 1 })}
             >
               <ContextFactList
                 facts={[
-                  ["Working directory", environment.cwd],
-                  ["Shell", environment.shell],
+                  [t("workingDirectory"), environment.cwd],
+                  [t("shell"), environment.shell],
                 ]}
               />
             </SemanticGroup>
           ))}
           {structured.network ? (
-            <SemanticGroup title="Network policy">
+            <SemanticGroup title={t("networkPolicy")}>
               <ContextFactList
                 facts={[
-                  ["Allowed domains", structured.network.allowedDomains],
-                  ["Denied domains", structured.network.deniedDomains],
+                  [t("allowedDomains"), structured.network.allowedDomains],
+                  [t("deniedDomains"), structured.network.deniedDomains],
                 ]}
               />
             </SemanticGroup>
@@ -1793,8 +1818,8 @@ function StructuredContextFacts({
     case "multiAgentContext":
       return (
         <>
-          <ContextFactList facts={[["Current thread", structured.currentThreadPath || "Unknown path"]]} />
-          <h4>Direct subagents</h4>
+          <ContextFactList facts={[[t("currentThread"), structured.currentThreadPath || t("unknownPath")]]} />
+          <h4>{t("directSubagents")}</h4>
           {structured.directSubagentPaths.length > 0 ? (
             <ul className="context-inspector-compact-list">
               {structured.directSubagentPaths.map((path) => (
@@ -1802,7 +1827,7 @@ function StructuredContextFacts({
               ))}
             </ul>
           ) : (
-            <TypedEmpty copy="No direct subagents captured" />
+            <TypedEmpty copy={t("noSubagents")} />
           )}
         </>
       );
@@ -1810,28 +1835,28 @@ function StructuredContextFacts({
       return (
         <div className="context-inspector-status-groups">
           <p className="context-inspector-snapshot-note">
-            Captured snapshot — not live
+            {t("snapshot")}
           </p>
           <SemanticGroup
-            title="Commands"
+            title={t("commands")}
           >
             {structured.runningCommands.length > 0 ? (
               <CollectionRenderer
-                emptyCopy="No captured commands"
+                emptyCopy={t("noCommands")}
                 items={structured.runningCommands.map((command) => ({
                   key: String(command.commandId),
-                  title: `Command ${command.commandId}`,
+                  title: t("command", { id: command.commandId }),
                   summary: command.label,
                   meta: command.callId,
                   detail: (
                     <ContextFactList
                       facts={[
-                        ["Label", command.label],
-                        ["Call ID", command.callId],
+                        [t("label"), command.label],
+                        [t("callId"), command.callId],
                         ["TTY", yesNo(command.tty)],
-                        ["Notify", command.notifyOn],
-                        ["Latest output", command.latestOutputTail ?? "None"],
-                        ["Output truncated", yesNo(command.outputTruncated)],
+                        [t("notify"), command.notifyOn],
+                        [t("latestOutput"), command.latestOutputTail ?? t("none")],
+                        [t("outputTruncated"), yesNo(command.outputTruncated)],
                       ]}
                     />
                   ),
@@ -1842,13 +1867,13 @@ function StructuredContextFacts({
                 onToggle={onToggle}
               />
             ) : (
-              <TypedEmpty copy="No captured commands" />
+              <TypedEmpty copy={t("noCommands")} />
             )}
           </SemanticGroup>
           <ContextFactList facts={[
-            ["Pending event sources", structured.pendingPollEventSourceCount],
-            ["Pending event items", structured.pendingPollEventItemCount],
-            ["Active subscriptions", structured.activeSubscriptionCount],
+            [t("pendingSources"), structured.pendingPollEventSourceCount],
+            [t("pendingItems"), structured.pendingPollEventItemCount],
+            [t("activeSubscriptions"), structured.activeSubscriptionCount],
           ]} />
         </div>
       );
@@ -1856,17 +1881,17 @@ function StructuredContextFacts({
       return (
         <div className="context-inspector-tool-groups">
           {structured.tools.length === 0 ? (
-            <TypedEmpty copy="No tools captured" />
+            <TypedEmpty copy={t("noTools")} />
           ) : (
             toolGroups(structured.tools).map(([namespace, tools]) => (
                 <CollectionRenderer
                   key={namespace}
-                  emptyCopy="No tools captured"
+                  emptyCopy={t("noTools")}
                   items={tools.map(({ tool, index }) => ({
                     key: tool.name ?? `${index}`,
                     title: canonicalToolName(tool),
                     summary:
-                      tool.description?.trim() || "No description captured",
+                      tool.description?.trim() || t("noDescription"),
                     meta: toolSchemaStatus(tool.inputSchema),
                     detail: (
                       <ToolDetails
@@ -1972,11 +1997,12 @@ function ToolDetails({
   expandedKeys: ReadonlySet<string>;
   onToggle: (key: string) => void;
 }) {
+  const t = initText();
   return (
     <div className="context-inspector-tool-details">
-      <p className="context-inspector-description">{tool.description ?? "Unavailable"}</p>
+      <p className="context-inspector-description">{tool.description ?? t("unavailableValue")}</p>
       <NestedDisclosure
-        title="Input schema"
+        title={t("inputSchema")}
         summary={toolSchemaStatus(tool.inputSchema)}
         disclosureKey={`${sectionKey}:tools:${toolIndex}:schema`}
         expandedKeys={expandedKeys}
@@ -1989,8 +2015,8 @@ function ToolDetails({
         )}
       </NestedDisclosure>
       <NestedDisclosure
-        title="Raw provider JSON"
-        summary="Exact captured audit value"
+        title={t("rawProviderJson")}
+        summary={t("exactAudit")}
         disclosureKey={`${sectionKey}:tools:${toolIndex}:raw`}
         expandedKeys={expandedKeys}
         onToggle={onToggle}
@@ -2027,7 +2053,7 @@ function toolGroups(
 function canonicalToolName(tool: StructuredTool) {
   const namespace = tool.namespace?.trim();
   const name = tool.name?.trim();
-  if (!name) return "Unavailable tool name";
+  if (!name) return initText()("unavailableToolName");
   return namespace ? `${namespace}.${name}` : name;
 }
 
@@ -2085,19 +2111,19 @@ function TypedEmpty({ copy }: { copy: string }) {
   return <div className="context-inspector-typed-empty">{copy}</div>;
 }
 
-function ContextFactList({ facts }: { facts: Array<[string, ReactNode]> }) {
+function ContextFactList({ facts }: { facts: Array<[string, ReactNode, boolean?]> }) {
   return (
     <dl className="context-inspector-facts">
-      {facts.map(([label, value], index) => (
-        <React.Fragment key={`${label}:${index}`}>
-          <dt className={label === "Description" ? "sr-only" : undefined}>{label}</dt>
+      {facts.map(([label, value, hideLabel], index) => (
+        <React.Fragment key={index}>
+          <dt className={hideLabel ? "sr-only" : undefined}>{label}</dt>
           <dd>
             {Array.isArray(value)
               ? value.length > 0
                 ? value.map((entry, entryIndex) => (
                     <span key={`${entry}:${entryIndex}`}>{entry}</span>
                   ))
-                : "None"
+                : initText()("none")
               : value}
           </dd>
         </React.Fragment>
@@ -2123,13 +2149,14 @@ function structuredUnavailableCopy(
     typeof buildContextSectionPresentation
   >["availability"],
 ): string {
+  const t = initText();
   switch (availability) {
     case "missing":
-      return "No typed representation was captured. Showing exact text.";
+      return t("noTyped");
     case "malformed":
-      return "The typed representation is malformed. Showing exact text.";
+      return t("malformed");
     case "unknown":
-      return "This typed representation is not recognized. Showing exact text.";
+      return t("unrecognized");
     case "structured":
       return "";
     default:
@@ -2140,7 +2167,7 @@ function structuredUnavailableCopy(
 function statusBadge(value: boolean): ReactNode {
   return (
     <span className={`context-status-badge ${value ? "enabled" : "disabled"}`}>
-      {value ? "Enabled" : "Disabled"}
+      {value ? initText()("enabled") : initText()("disabled")}
     </span>
   );
 }
@@ -2153,20 +2180,21 @@ function toolSchemaStatus(
     { type: "tools" }
   >["tools"][number]["inputSchema"],
 ): string {
+  const t = initText();
   switch (schema.status) {
     case "complete":
-      return `Schema complete · ${schema.captured_bytes} bytes`;
+      return t("schemaComplete", { bytes: schema.captured_bytes });
     case "omittedDueToSize":
-      return `Schema omitted · ${schema.captured_bytes}/${schema.max_bytes} bytes`;
+      return t("schemaOmitted", { bytes: schema.captured_bytes, max: schema.max_bytes });
     case "unavailable":
-      return "Schema unavailable";
+      return t("schemaUnavailable");
     default:
       return assertNever(schema);
   }
 }
 
 function yesNo(value: boolean): string {
-  return value ? "Yes" : "No";
+  return value ? initText()("yes") : initText()("no");
 }
 
 function assertNever(value: never): never {
@@ -2180,25 +2208,27 @@ function RuntimeRestartProgressCard({
 }: {
   progress: RuntimeRestartProgress | null;
 }) {
+  const t = workspaceText();
   if (!progress) {
     return null;
   }
+  const presentation = runtimeRestartPresentation(progress);
   const meta = [
-    progress.requestId ? ["Request", progress.requestId] : null,
-    progress.releaseId ? ["Release", progress.releaseId] : null,
-    progress.activationId ? ["Activation", progress.activationId] : null,
-    progress.generationId ? ["Generation", progress.generationId] : null,
+    progress.requestId ? [t("request"), progress.requestId] : null,
+    progress.releaseId ? [t("release"), progress.releaseId] : null,
+    progress.activationId ? [t("activation"), progress.activationId] : null,
+    progress.generationId ? [t("generation"), progress.generationId] : null,
     progress.supervisionKind === "degraded"
-      ? ["Observed processes", String(progress.observedProcessCount ?? 0)]
+      ? [t("observedProcesses"), String(progress.observedProcessCount ?? 0)]
       : null,
     progress.supervisionKind === "degraded"
-      ? ["Warnings", String(progress.warningCount ?? 0)]
+      ? [t("warnings"), String(progress.warningCount ?? 0)]
       : null,
     progress.supervisionKind === "direct_payload_observed_exited"
-      ? ["Direct payload exited", "Yes"]
+      ? [t("directExited"), t("yes")]
       : null,
     progress.supervisionKind === "legacy_takeover_complete"
-      ? ["Observed exited", String(progress.observedIdentityCount ?? 0)]
+      ? [t("observedExited"), String(progress.observedIdentityCount ?? 0)]
       : null,
   ].filter((item): item is [string, string] => Boolean(item));
 
@@ -2208,14 +2238,14 @@ function RuntimeRestartProgressCard({
     >
       <div className="context-section-header">
         <div>
-          <span className="context-section-eyebrow">Runtime Restart</span>
-          <strong>{progress.stageLabel}</strong>
+          <span className="context-section-eyebrow">{t("runtimeRestart")}</span>
+          <strong>{presentation.stageLabel}</strong>
         </div>
         <span className={`runtime-restart-pill ${progress.status}`}>
           {formatRuntimeRestartStatus(progress.status)}
         </span>
       </div>
-      <p className="runtime-restart-message">{progress.message}</p>
+      <p className="runtime-restart-message">{presentation.message}</p>
       {progress.reason &&
       (progress.status === "failed" ||
         progress.status === "degraded") ? (
@@ -2223,8 +2253,8 @@ function RuntimeRestartProgressCard({
       ) : null}
       {meta.length > 0 ? (
         <dl className="runtime-restart-meta">
-          {meta.map(([label, value]) => (
-            <div key={label}>
+          {meta.map(([label, value], index) => (
+            <div key={index}>
               <dt>{label}</dt>
               <dd title={value}>{value}</dd>
             </div>
@@ -2236,15 +2266,16 @@ function RuntimeRestartProgressCard({
 }
 
 function formatRuntimeRestartStatus(status: RuntimeRestartProgress["status"]) {
+  const t = workspaceText();
   switch (status) {
     case "active":
-      return "Running";
+      return t("running");
     case "completed":
-      return "Completed";
+      return t("completed");
     case "degraded":
-      return "Available with warnings";
+      return t("degraded");
     case "failed":
-      return "Failed";
+      return t("failed");
   }
 }
 
@@ -2261,7 +2292,7 @@ function MonitorRowContent({ monitor }: { monitor: MonitorSummary }) {
         ) : null}
       </div>
       <span className={`monitor-status ${statusClassName(monitor.status)}`}>
-        {monitor.status}
+        {monitor.statusLabel ?? monitor.status}
       </span>
     </>
   );
@@ -2296,6 +2327,7 @@ export function ScheduleAgendaLayout({
   locale?: string;
   timeZone?: string;
 }) {
+  const { t, locale: uiLocale } = useI18n("workspace");
   if (groups.length === 0) {
     return null;
   }
@@ -2305,10 +2337,10 @@ export function ScheduleAgendaLayout({
     0,
   );
   const groupsId = "schedule-agenda-groups";
-  const presentation = buildScheduleAgendaPresentation(groups, { locale, timeZone });
+  const presentation = buildScheduleAgendaPresentation(groups, { locale: locale ?? uiLocale, timeZone });
 
   return (
-    <div className="schedule-agenda" aria-label="Upcoming schedule events">
+    <div className="schedule-agenda" aria-label={t("scheduleEvents")}>
       <button
         type="button"
         className="schedule-agenda-header"
@@ -2317,9 +2349,9 @@ export function ScheduleAgendaLayout({
         onClick={onToggleCollapsed}
       >
         <span className="schedule-agenda-chevron" aria-hidden="true" />
-        <span className="schedule-agenda-title">Upcoming</span>
+        <span className="schedule-agenda-title">{t("upcoming")}</span>
         <span className="schedule-agenda-count">
-          {itemCount} item{itemCount === 1 ? "" : "s"}
+          {t("items", { count: itemCount })}
         </span>
       </button>
       <div id={groupsId} className="schedule-agenda-groups" hidden={collapsed}>
@@ -2361,13 +2393,14 @@ function GoalDetailPanel({
   onPause: () => void;
   onResume: () => void;
 }) {
+  const t = workspaceText();
   const primaryAction = getGoalPrimaryAction(goal);
 
   return (
     <section className="context-section-card goal-detail-card">
       <div className="context-section-header">
         <div>
-          <h3 className="analysis-section-title">Goal</h3>
+          <h3 className="analysis-section-title">{t("goal")}</h3>
           {goal ? <span className="context-inline-metric">{formatGoalStatus(goal.status)}</span> : null}
         </div>
         <div className="goal-detail-actions">
@@ -2388,10 +2421,10 @@ function GoalDetailPanel({
             type="button"
             className="goal-detail-cancel"
             disabled={!goal || !!action}
-            title={goal ? "Cancel goal" : "No active goal"}
+            title={goal ? t("cancelGoal") : t("noActiveGoal")}
             onClick={onCancel}
           >
-            {action === "clear" ? "Cancelling" : "Cancel"}
+            {action === "clear" ? t("cancelling") : t("cancel")}
           </button>
         </div>
       </div>
@@ -2404,11 +2437,11 @@ function GoalDetailPanel({
           </div>
         </>
       ) : (
-        <p className="goal-detail-empty">No active goal.</p>
+        <p className="goal-detail-empty">{t("noGoal")}</p>
       )}
       {actionError ? (
         <p className="goal-detail-error" role="status">
-          Could not update goal: {actionError}
+          {t("goalError", { error: actionError })}
         </p>
       ) : null}
     </section>
@@ -2416,6 +2449,7 @@ function GoalDetailPanel({
 }
 
 function getGoalPrimaryAction(goal: ThreadGoal | null) {
+  const t = workspaceText();
   if (!goal) {
     return null;
   }
@@ -2424,14 +2458,14 @@ function getGoalPrimaryAction(goal: ThreadGoal | null) {
     case "active":
       return {
         kind: "pause" as const,
-        label: "Pause",
-        title: "Pause goal",
+        label: t("pause"),
+        title: t("pauseGoal"),
       };
     case "paused":
       return {
         kind: "resume" as const,
-        label: "Resume",
-        title: "Resume goal",
+        label: t("resume"),
+        title: t("resumeGoal"),
       };
     case "budgetLimited":
     case "complete":
@@ -2440,36 +2474,39 @@ function getGoalPrimaryAction(goal: ThreadGoal | null) {
 }
 
 function formatGoalActionProgress(action: GoalActionKind) {
+  const t = workspaceText();
   switch (action) {
     case "set":
-      return "Setting";
+      return t("setting");
     case "pause":
-      return "Pausing";
+      return t("pausing");
     case "resume":
-      return "Resuming";
+      return t("resuming");
     case "clear":
-      return "Cancelling";
+      return t("cancelling");
   }
 }
 
 function formatGoalStatus(status: ThreadGoal["status"]) {
+  const t = workspaceText();
   switch (status) {
     case "active":
-      return "Goal active";
+      return t("goalActive");
     case "paused":
-      return "Goal paused";
+      return t("goalPaused");
     case "budgetLimited":
-      return "Budget limited";
+      return t("budgetLimited");
     case "complete":
-      return "Goal complete";
+      return t("goalComplete");
   }
 }
 
 function formatGoalTokens(goal: ThreadGoal) {
+  const t = workspaceText();
   if (goal.tokenBudget && goal.tokenBudget > 0) {
-    return `${formatTokenCount(goal.tokensUsed)} / ${formatTokenCount(goal.tokenBudget)} tokens`;
+    return t("goalBudget", { used: formatTokenCount(goal.tokensUsed), budget: formatTokenCount(goal.tokenBudget) });
   }
-  return `${formatTokenCount(goal.tokensUsed)} tokens`;
+  return t("goalTokens", { used: formatTokenCount(goal.tokensUsed) });
 }
 
 function formatGoalDuration(seconds: number) {
@@ -2498,19 +2535,20 @@ function CurrentPlanCard({
 }: {
   planUpdate: ThreadPlanUpdate | null;
 }) {
+  const t = workspaceText();
   const plan = planUpdate?.plan ?? [];
   return (
     <section
       className="context-section-card current-plan-card"
-      aria-label="Current thread plan"
+      aria-label={t("currentPlan")}
     >
       <div className="current-plan-header">
         <div>
-          <h3 className="analysis-section-title">Plan</h3>
+          <h3 className="analysis-section-title">{t("plan")}</h3>
         </div>
         {plan.length > 0 ? (
           <span className="current-plan-count">
-            {plan.length} step{plan.length === 1 ? "" : "s"}
+            {t("steps", { count: plan.length })}
           </span>
         ) : null}
       </div>
@@ -2530,7 +2568,7 @@ function CurrentPlanCard({
           ))}
         </ol>
       ) : (
-        <div className="current-plan-empty">No plan published yet.</div>
+        <div className="current-plan-empty">{t("noPlan")}</div>
       )}
     </section>
   );
@@ -2541,15 +2579,16 @@ function planStatusClass(step: ThreadPlanStep) {
 }
 
 function formatPlanStatus(status: ThreadPlanStep["status"]) {
+  const t = workspaceText();
   switch (status) {
     case "completed":
-      return "Done";
+      return t("done");
     case "inProgress":
-      return "In progress";
+      return t("inProgress");
     case "blocked":
-      return "Blocked";
+      return t("blocked");
     case "pending":
-      return "Pending";
+      return t("pending");
   }
 }
 
@@ -2564,6 +2603,7 @@ function GitPanel({
   onOpenDiff: (change: GitChange, mode: "staged" | "unstaged") => void;
   thread: Thread | null;
 }) {
+  const { t, locale } = useI18n("files");
   const gitPanelRef = useRef<HTMLDivElement | null>(null);
   const [changesCollapsed, setChangesCollapsed] = useState(false);
   const [graphPanePercent, setGraphPanePercent] = useState(66);
@@ -2588,7 +2628,7 @@ function GitPanel({
 
   const gitPanelView = useMemo(
     () => buildGitPanelViewModel(snapshot, changedFiles),
-    [changedFiles, snapshot],
+    [changedFiles, snapshot, locale],
   );
 
   function updatePaneSplit(clientY: number) {
@@ -2654,7 +2694,7 @@ function GitPanel({
     >
       <section
         className={`git-section git-graph-section ${changesCollapsed ? "changes-collapsed" : ""}`}
-        aria-label="Git graph"
+        aria-label={t("gitGraph")}
         style={
           !changesCollapsed ? { flexBasis: `${graphPanePercent}%` } : undefined
         }
@@ -2662,10 +2702,10 @@ function GitPanel({
         <GitSectionHeader
           graphToolbar
           count={0}
-          title="Graph"
+          title={t("graph")}
           trailing={
             <>
-              <label className="git-ref-select-label" title="Select Git ref">
+              <label className="git-ref-select-label" title={t("selectRef")}>
                 <BranchIcon />
                 <select
                   className="git-ref-select"
@@ -2676,10 +2716,10 @@ function GitPanel({
                   onChange={(event) => {
                     setSelectedGraphRef(event.target.value || null);
                   }}
-                  aria-label="Select Git branch or ref"
+                  aria-label={t("selectBranch")}
                   title={gitPanelView.branchLabel}
                 >
-                  <option value="">Auto</option>
+                  <option value="">{t("auto")}</option>
                   {(snapshot?.refs ?? []).map((ref) => (
                     <option key={ref.name} value={ref.name}>
                       {ref.head ? "* " : ""}
@@ -2693,8 +2733,8 @@ function GitPanel({
                 className="git-icon-button"
                 disabled={!thread || !hasProjectCwd || loading}
                 onClick={refresh}
-                title="Refresh Git view"
-                aria-label="Refresh Git view"
+                title={t("refreshGit")}
+                aria-label={t("refreshGit")}
               >
                 <RefreshIcon />
               </button>
@@ -2703,15 +2743,15 @@ function GitPanel({
         />
         <div className="git-graph-list drag-scroll-region" {...graphScroll}>
           {!thread ? (
-            <GitEmptyState message="Select a thread to inspect its repository." />
+            <GitEmptyState message={t("selectThread")} />
           ) : !hasProjectCwd ? (
-            <GitEmptyState message="This thread has no project workspace." />
+            <GitEmptyState message={t("noWorkspace")} />
           ) : loading && !snapshot ? (
-            <GitEmptyState message="Loading Git graph..." />
+            <GitEmptyState message={t("loadingGraph")} />
           ) : snapshot?.available === false ? (
             <GitEmptyState
               message={
-                snapshot.error ?? "Git is unavailable for this workspace."
+                snapshot.error ?? t("gitUnavailable")
               }
             />
           ) : snapshot && gitPanelView.graphCommitCount > 0 ? (
@@ -2724,7 +2764,7 @@ function GitPanel({
               selectedCommitHash={selectedCommitHash}
             />
           ) : (
-            <GitEmptyState message="No commits found in this repository." />
+            <GitEmptyState message={t("noCommits")} />
           )}
         </div>
       </section>
@@ -2734,7 +2774,7 @@ function GitPanel({
           className="git-pane-splitter"
           role="separator"
           aria-orientation="horizontal"
-          aria-label="Resize Git graph and changes panes"
+          aria-label={t("resizeGit")}
           aria-valuemin={35}
           aria-valuemax={82}
           aria-valuenow={Math.round(graphPanePercent)}
@@ -2749,7 +2789,7 @@ function GitPanel({
 
       <section
         className={`git-section git-changes-section ${changesCollapsed ? "collapsed" : ""}`}
-        aria-label="Git changes"
+        aria-label={t("gitChanges")}
         style={
           !changesCollapsed
             ? { flexBasis: `${100 - graphPanePercent}%` }
@@ -2760,15 +2800,15 @@ function GitPanel({
           collapsed={changesCollapsed}
           count={gitPanelView.changeCount}
           onToggle={() => setChangesCollapsed((collapsed) => !collapsed)}
-          title="Changes"
+          title={t("changes")}
           trailing={
             <button
               type="button"
               className="git-icon-button"
               disabled={!thread || !hasProjectCwd || loading}
               onClick={refresh}
-              title="Refresh changes"
-              aria-label="Refresh changes"
+              title={t("refreshChanges")}
+              aria-label={t("refreshChanges")}
             >
               <RefreshIcon />
             </button>
@@ -2780,11 +2820,11 @@ function GitPanel({
             {...changesScroll}
           >
             {loading && !snapshot ? (
-              <GitEmptyState message="Loading changes..." />
+              <GitEmptyState message={t("loadingChanges")} />
             ) : snapshot?.available === false ? (
               <GitEmptyState
                 message={
-                  snapshot.error ?? "Git is unavailable for this workspace."
+                  snapshot.error ?? t("gitUnavailable")
                 }
               />
             ) : snapshot ? (
@@ -2797,7 +2837,7 @@ function GitPanel({
                   onToggle={() =>
                     setStagedChangesCollapsed((collapsed) => !collapsed)
                   }
-                  title="Staged Changes"
+                  title={t("stagedChanges")}
                 />
                 <GitChangeGroup
                   changes={gitPanelView.unstagedChanges}
@@ -2807,11 +2847,11 @@ function GitPanel({
                   onToggle={() =>
                     setUnstagedChangesCollapsed((collapsed) => !collapsed)
                   }
-                  title="Changes"
+                  title={t("changes")}
                 />
               </>
             ) : (
-              <GitEmptyState message="Select a Git repository to inspect changes." />
+              <GitEmptyState message={t("selectRepository")} />
             )}
           </div>
         ) : null}
@@ -2835,6 +2875,7 @@ function GitSectionHeader({
   title: string;
   trailing?: ReactNode;
 }) {
+  const { t } = useI18n("files");
   return (
     <div
       className={`git-section-header ${graphToolbar ? "graph-toolbar" : ""}`}
@@ -2846,7 +2887,7 @@ function GitSectionHeader({
             className="git-section-toggle"
             onClick={onToggle}
             aria-expanded={!collapsed}
-            title={`${collapsed ? "Expand" : "Collapse"} ${title}`}
+            title={t(collapsed ? "expand" : "collapse", { title })}
           >
             <ChevronDownIcon />
           </button>
@@ -2967,6 +3008,7 @@ function GitGraphRow({
   onOpenFileDiff: (file: GitCommitFile) => void;
   onToggle: () => void;
 }) {
+  const { t } = useI18n("files");
   const headRef = commit.refs.find((ref) => ref.startsWith("HEAD -> "));
   const otherRefs = commit.refs.filter((ref) => ref !== headRef).slice(0, 3);
   const extraRefCount = Math.max(
@@ -2980,7 +3022,7 @@ function GitGraphRow({
       role="button"
       tabIndex={0}
       aria-expanded={isSelected}
-      aria-label={`${isSelected ? "Hide" : "Show"} files changed by ${commit.shortHash}`}
+      aria-label={t(isSelected ? "hideFiles" : "showFiles", { hash: commit.shortHash })}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
@@ -3023,9 +3065,9 @@ function GitGraphRow({
             ) : null}
           </div>
           <span className="git-graph-meta">
-            {commit.author} · {commit.relativeTime || "recently"} ·{" "}
+            {commit.author} · {commit.relativeTime || t("recently")} ·{" "}
             {commit.shortHash}
-            {isMerge ? ` · merge ${commit.parents.length}` : ""}
+            {isMerge ? ` · ${t("merge", { count: commit.parents.length })}` : ""}
           </span>
         </div>
         <span className="git-graph-row-affordance" aria-hidden="true">
@@ -3052,28 +3094,29 @@ function GitCommitFileList({
   isLoading: boolean;
   onOpenFileDiff: (file: GitCommitFile) => void;
 }) {
+  const { t } = useI18n("files");
   if (isLoading && !filesSnapshot) {
     return (
-      <div className="git-commit-files-state">Loading commit files...</div>
+      <div className="git-commit-files-state">{t("loadingCommit")}</div>
     );
   }
   if (filesSnapshot?.available === false) {
     return (
       <div className="git-commit-files-state error">
-        {filesSnapshot.error ?? "Failed to read commit files."}
+        {filesSnapshot.error ?? t("commitFailed")}
       </div>
     );
   }
   if (!filesSnapshot || filesSnapshot.files.length === 0) {
     return (
       <div className="git-commit-files-state">
-        No file changes in this commit.
+        {t("noCommitChanges")}
       </div>
     );
   }
 
   return (
-    <div className="git-commit-files" aria-label="Commit changed files">
+    <div className="git-commit-files" aria-label={t("commitFiles")}>
       {filesSnapshot.files.map((file) => (
         <GitCommitFileRow
           key={`${file.status}:${file.path}:${file.originalPath ?? ""}`}
@@ -3092,6 +3135,7 @@ export function GitCommitFileRow({
   file: GitCommitFile;
   onOpenDiff: (file: GitCommitFile) => void;
 }) {
+  const { t } = useI18n("files");
   const directory = directoryName(file.path);
   return (
     <button
@@ -3104,8 +3148,8 @@ export function GitCommitFileRow({
       onKeyDown={(event) => {
         event.stopPropagation();
       }}
-      aria-label={`Open commit diff for ${file.path}`}
-      title={`Open commit diff for ${file.path}`}
+      aria-label={t("openCommit", { path: file.path })}
+      title={t("openCommit", { path: file.path })}
     >
       <span
         className={`git-file-kind ${gitStatusClass(file.status)}`}
@@ -3117,7 +3161,7 @@ export function GitCommitFileRow({
         <strong title={file.path}>{baseName(file.path)}</strong>
         <span title={file.path}>{directory}</span>
         {file.originalPath ? (
-          <span title={file.originalPath}>from {file.originalPath}</span>
+          <span title={file.originalPath}>{t("from", { path: file.originalPath })}</span>
         ) : null}
       </div>
       <span className={`git-commit-file-status ${gitStatusClass(file.status)}`}>
@@ -3338,7 +3382,7 @@ export function GitChangeGroup({
         <div className="git-change-rows" id={rowsId}>
           {changes.map((change) => (
             <GitChangeRow
-              key={`${title}:${change.path}:${change.originalPath ?? ""}`}
+              key={`${mode}:${change.path}:${change.originalPath ?? ""}`}
               change={change}
               mode={mode}
               onOpenDiff={onOpenDiff}
@@ -3359,13 +3403,14 @@ export function GitChangeRow({
   mode: "staged" | "unstaged";
   onOpenDiff: (change: GitChange, mode: "staged" | "unstaged") => void;
 }) {
+  const { t } = useI18n("files");
   const status =
     (mode === "staged" ? change.stagedStatus : change.unstagedStatus) ??
     change.stagedStatus ??
     change.unstagedStatus ??
     "M";
   const directory = directoryName(change.path);
-  const label = `Open ${mode} diff for ${change.path}`;
+  const label = t(mode === "staged" ? "openStaged" : "openUnstaged", { path: change.path });
   return (
     <article
       className="git-change-row clickable"
@@ -3683,6 +3728,7 @@ export function FilePreviewPanel({
   previewRootId: string | null;
   thread: Thread | null;
 }) {
+  const { t } = useI18n("files");
   const savePreviewDraftRef = useRef<() => void>(() => {});
   const previewRenderMode = filePreviewRenderMode(preview);
   const showingGitDiffPreview =
@@ -3750,7 +3796,7 @@ export function FilePreviewPanel({
           onClick={startEditing}
         >
           <PencilIcon />
-          Edit
+          {t("edit")}
         </button>
       ) : (
         <div className="preview-edit-actions preview-header-edit-actions">
@@ -3761,7 +3807,7 @@ export function FilePreviewPanel({
             disabled={!previewDirty || isSavingPreview}
           >
             <SaveIcon />
-            {isSavingPreview ? "Saving" : "Save"}
+            {t(isSavingPreview ? "saving" : "save")}
           </button>
           <button
             type="button"
@@ -3770,7 +3816,7 @@ export function FilePreviewPanel({
             disabled={isSavingPreview}
           >
             <XIcon />
-            Cancel
+            {t("cancel")}
           </button>
         </div>
       )
@@ -3794,7 +3840,7 @@ export function FilePreviewPanel({
           <button type="button" className="preview-lsp-button plain" disabled>
             {workspaceModeLabel.toUpperCase()}
           </button>
-          {preview?.lsp.enabled ? <span>language server</span> : null}
+          {preview?.lsp.enabled ? <span>{t("languageServer")}</span> : null}
           {threadRootPath ? (
             <span className="preview-utility-cwd">
               {trimPath(threadRootPath)}
@@ -3807,8 +3853,8 @@ export function FilePreviewPanel({
             <button
               type="button"
               className="panel-inline-action preview-open-browser-button"
-              aria-label="Open preview in Browser"
-              title="Open in Browser"
+              aria-label={t("openBrowser")}
+              title={t("openInBrowser")}
               onClick={onOpenPreviewInBrowser}
             >
               <BrowserIcon />
@@ -3817,7 +3863,7 @@ export function FilePreviewPanel({
           <button
             type="button"
             className="panel-inline-action preview-open-button"
-            aria-label="Open preview in system editor"
+            aria-label={t("openEditor")}
             onClick={onOpenPreviewExternally}
             disabled={!preview}
           >
@@ -3838,12 +3884,12 @@ export function FilePreviewPanel({
               {filePanelView === "tree"
                 ? threadRootPath
                   ? trimPath(threadRootPath)
-                  : "Workspace Browser"
+                  : t("workspaceBrowser")
                 : showingGitDiffPreview && gitDiffPreview?.path
                   ? gitDiffPreview.path
                   : preview
                     ? preview.displayPath
-                    : "Linked Context"}
+                    : t("linkedContext")}
             </h2>
           </div>
           <div className="preview-header-actions">
@@ -3852,8 +3898,8 @@ export function FilePreviewPanel({
               <button
                 type="button"
                 className="panel-inline-action preview-open-browser-button"
-                aria-label="Open preview in Browser"
-                title="Open in Browser"
+                aria-label={t("openBrowser")}
+                title={t("openInBrowser")}
                 onClick={onOpenPreviewInBrowser}
               >
                 <BrowserIcon />
@@ -3863,7 +3909,7 @@ export function FilePreviewPanel({
               <button
                 type="button"
                 className="panel-inline-action preview-open-button"
-                aria-label="Open preview in system editor"
+                aria-label={t("openEditor")}
                 onClick={onOpenPreviewExternally}
                 disabled={!preview || showingGitDiffPreview}
               >
@@ -3897,7 +3943,7 @@ export function FilePreviewPanel({
             />
           ) : null}
           {!showingGitDiffPreview && previewLoading ? (
-            <div className="preview-empty">Loading file…</div>
+            <div className="preview-empty">{t("loadingFile")}</div>
           ) : null}
           {!showingGitDiffPreview && !previewLoading && previewError ? (
             <div className="preview-empty">{previewError}</div>
@@ -3908,8 +3954,7 @@ export function FilePreviewPanel({
           !preview ? (
             <div className="preview-empty">
               <p>
-                Open a local file link in the conversation to pin code context
-                here.
+                {t("pinContext")}
               </p>
             </div>
           ) : null}
@@ -3980,12 +4025,11 @@ export function FilePreviewPanel({
                 className="preview-pdf-frame"
                 data={preview.pdf.url}
                 type={preview.pdf.mimeType}
-                aria-label={`PDF preview for ${preview.pdf.name}`}
+                aria-label={t("pdfPreview", { name: preview.pdf.name })}
               >
                 <div className="preview-empty">
                   <p>
-                    This PDF cannot be embedded here. Use the open button to
-                    view it in the system app.
+                    {t("pdfFallback")}
                   </p>
                 </div>
               </object>
@@ -4008,7 +4052,7 @@ export function FilePreviewPanel({
                     className={`preview-lsp-button ${previewLspState(preview)}`}
                     disabled
                   >
-                    {preview.lsp.lspStatus.phase.toUpperCase()}
+                    {t(`phase_${preview.lsp.lspStatus.phase}`)}
                   </button>
                 </div>
                 <div className="preview-utility-secondary">
@@ -4017,11 +4061,11 @@ export function FilePreviewPanel({
                   <span>
                     {preview.lsp.lspStatus.detail ??
                       preview.lsp.serverLabel ??
-                      "LSP idle"}
+                      t("lspIdle")}
                   </span>
                   <span className="preview-utility-separator">•</span>
                   <span className="preview-utility-cwd">
-                    {preview.lsp.workspaceRoot ?? "No workspace root"}
+                    {preview.lsp.workspaceRoot ?? t("noRoot")}
                   </span>
                 </div>
               </div>
@@ -4071,7 +4115,7 @@ export function FilePreviewPanel({
                     }}
                     language={preview.language}
                     loading={
-                      <div className="preview-empty">Loading editor…</div>
+                      <div className="preview-empty">{t("loadingEditor")}</div>
                     }
                     options={{
                       automaticLayout: true,
@@ -4110,12 +4154,13 @@ export function GitDiffPreviewPanel({
   error: string | null;
   loading: boolean;
 }) {
+  const { t } = useI18n("files");
   if (loading) {
-    return <div className="preview-empty">Loading Git diff...</div>;
+    return <div className="preview-empty">{t("loadingGitDiff")}</div>;
   }
   if (!diff) {
     return (
-      <div className="preview-empty">{error ?? "No Git diff selected."}</div>
+      <div className="preview-empty">{error ?? t("noDiff")}</div>
     );
   }
 
@@ -4140,8 +4185,8 @@ export function GitDiffPreviewPanel({
             {"modeLabel" in diff && diff.modeLabel
               ? diff.modeLabel
               : diff.staged
-                ? "staged"
-                : "unstaged"}
+                ? t("staged")
+                : t("unstaged")}
           </span>
           {diff.originalPath ? (
             <>
@@ -4166,13 +4211,13 @@ export function GitDiffPreviewPanel({
           <div className="preview-empty">
             {error ??
               diff.error ??
-              "This change cannot be shown as a side-by-side text diff."}
+              t("diffFallback")}
           </div>
           {diff.unifiedDiff ? (
             <Editor
               height="100%"
               language="diff"
-              loading={<div className="preview-empty">Loading diff...</div>}
+              loading={<div className="preview-empty">{t("loadingDiff")}</div>}
               options={{
                 automaticLayout: true,
                 contextmenu: false,
@@ -4198,7 +4243,7 @@ export function GitDiffPreviewPanel({
             height="100%"
             language={diff.language}
             loading={
-              <div className="preview-empty">Loading diff editor...</div>
+              <div className="preview-empty">{t("loadingDiffEditor")}</div>
             }
             modified={diff.newContent}
             original={diff.oldContent}
@@ -4241,6 +4286,7 @@ function CwdFileTreePanel({
   rootPath: string | null;
   hasThread: boolean;
 }) {
+  const { t } = useI18n("files");
   const expandedDirectoryLookup =
     buildCwdTreeExpandedDirectoryLookup(expandedDirectories);
 
@@ -4249,8 +4295,8 @@ function CwdFileTreePanel({
       <div className="preview-empty">
         <p>
           {hasThread
-            ? "This chat has no project cwd to browse."
-            : "Select a thread to browse its cwd file tree."}
+            ? t("noCwd")
+            : t("selectTree")}
         </p>
       </div>
     );
@@ -4265,7 +4311,7 @@ function CwdFileTreePanel({
   }
 
   if (isLoadingRoot) {
-    return <div className="preview-empty">Loading file tree…</div>;
+    return <div className="preview-empty">{t("loadingTree")}</div>;
   }
 
   return (
@@ -4283,7 +4329,7 @@ function CwdFileTreePanel({
         <div
           className="cwd-tree-list"
           role="tree"
-          aria-label="Thread cwd file tree"
+          aria-label={t("tree")}
         >
           {rootEntries.map((entry) => (
             <CwdTreeEntryRow
@@ -4301,7 +4347,7 @@ function CwdFileTreePanel({
         </div>
       ) : (
         <div className="preview-empty">
-          <p>No files found in this cwd.</p>
+          <p>{t("noFiles")}</p>
         </div>
       )}
       {rootError && rootEntries.length > 0 ? (
@@ -4332,6 +4378,7 @@ function CwdTreeEntryRow({
   onOpenFile: (path: string) => void;
   onToggleDirectory: (path: string) => void;
 }) {
+  const { t } = useI18n("files");
   const isDirectory = entry.kind === "directory";
   const isExpanded = isDirectory && expandedDirectoryLookup.has(entry.path);
   const childEntries = entriesByPath[entry.path] ?? [];
@@ -4378,7 +4425,7 @@ function CwdTreeEntryRow({
             className="cwd-tree-loading"
             style={{ paddingLeft: `${28 + depth * 16}px` }}
           >
-            Loading…
+            {t("loading")}
           </div>
         ) : childEntries.length > 0 ? (
           childEntries.map((child) => (
@@ -4406,7 +4453,7 @@ function CwdTreeEntryRow({
             className="cwd-tree-loading"
             style={{ paddingLeft: `${28 + depth * 16}px` }}
           >
-            Empty directory
+            {t("emptyDirectory")}
           </div>
         )
       ) : null}
@@ -4423,6 +4470,7 @@ export function buildCwdTreeExpandedDirectoryLookup(
 export function SkillLoadBadge({ skill }: {
   skill: { kind: ThreadSkill["kind"]; loadCount?: number | null };
 }) {
+  const { t } = useI18n("files");
   const kind = formatSkillKind(skill.kind);
   const count = skill.loadCount;
   const available = typeof count === "number" && Number.isInteger(count) && count >= 0;
@@ -4430,8 +4478,8 @@ export function SkillLoadBadge({ skill }: {
     <span className={`skill-kind-badge ${skill.kind}`}>
       <span aria-hidden="true">{kind}{available ? ` · ${count}` : ""}</span>
       <span className="sr-only">
-        {available ? `${kind} skill, loaded ${count} time${count === 1 ? "" : "s"}`
-          : `${kind} skill, load count unavailable`}
+        {available ? t("skillLoads", { kind, count })
+          : t("skillLoadsUnavailable", { kind })}
       </span>
     </span>
   );
@@ -4440,11 +4488,11 @@ export function SkillLoadBadge({ skill }: {
 function formatSkillKind(kind: ThreadSkill["kind"]) {
   switch (kind) {
     case "explicit":
-      return "Explicit";
+      return filesText()("explicit");
     case "implicit":
-      return "Implicit";
+      return filesText()("implicit");
     case "all":
-      return "All";
+      return filesText()("all");
     default:
       return kind;
   }

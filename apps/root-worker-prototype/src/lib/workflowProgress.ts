@@ -4,6 +4,8 @@ import type {
   ThreadWorkflowRunProgressKind,
   WorkflowSummary,
 } from "../types";
+import { analysisText } from "../i18n/catalogs/analysis";
+import { localeStore } from "../i18n";
 
 type WorkflowStageStatus =
   | "completed"
@@ -98,12 +100,12 @@ class WorkflowProgressCollection {
   }
 }
 
-const FEATURE_DEV_STAGES: Array<{ id: string; label: string }> = [
+const FEATURE_DEV_STAGES = [
   { id: "research", label: "Research" },
   { id: "implement", label: "Implement" },
   { id: "review_fix", label: "Review/Fix" },
   { id: "verify", label: "Verify" },
-];
+] as const;
 
 const WORKFLOW_TIMELINE_LIMIT = 10;
 
@@ -184,8 +186,8 @@ function buildWorkflowRunView(
       latestEvent.workflowId === "feature-dev" ? "fallback" : "missing",
     graphNote:
       latestEvent.workflowId === "feature-dev"
-        ? "Using built-in feature-dev stage fallback; graph metadata is not in this update."
-        : "Graph metadata is unavailable for this workflow.",
+        ? analysisText()("fallbackGraph")
+        : analysisText()("missingGraph"),
     timeline,
   };
 }
@@ -201,6 +203,7 @@ function workflowStagesForRun(
     event.workflowId === "feature-dev" ? FEATURE_DEV_STAGES : [];
   return stageTemplates.map((stage, index) => ({
     ...stage,
+    label: analysisText()(stage.id),
     status: stageStatusForRun(event.kind, index),
   }));
 }
@@ -268,17 +271,17 @@ function statusToneForKind(
 function formatWorkflowKind(kind: ThreadWorkflowRunProgressKind) {
   switch (kind) {
     case "started":
-      return "Started";
+      return analysisText()("started");
     case "resumed":
-      return "Resumed";
+      return analysisText()("resumed");
     case "completed":
-      return "Completed";
+      return analysisText()("completed");
     case "failed":
-      return "Failed";
+      return analysisText()("failed");
     case "aborted":
-      return "Aborted";
+      return analysisText()("aborted");
     default:
-      return "Unknown";
+      return analysisText()("unknown");
   }
 }
 
@@ -300,9 +303,9 @@ export function formatWorkflowStatus(status: unknown): string {
 
 export function formatWorkflowTimestamp(updatedAt: number): string {
   if (!Number.isFinite(updatedAt) || updatedAt <= 0) {
-    return "time unavailable";
+    return analysisText()("timeUnavailable");
   }
-  return new Date(updatedAt * 1000).toLocaleString();
+  return new Date(updatedAt * 1000).toLocaleString(localeStore.getSnapshot().locale);
 }
 
 function compareWorkflowProgressRecords(

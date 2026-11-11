@@ -3,6 +3,8 @@ import {
   type ContextUsageAnalysis,
 } from "./contextUsage";
 import type { Thread, ThreadItem, Turn } from "../types";
+import { analysisText } from "../i18n/catalogs/analysis";
+import { localeStore } from "../i18n";
 import {
   isRunningCommandExecutionStatus,
   selectActiveCommandItems,
@@ -22,6 +24,7 @@ export type MonitorSummary = {
   label: string;
   detail: string;
   status: string;
+  statusLabel?: string;
   eventCount: number;
   latestEvent: string | null;
 };
@@ -148,7 +151,7 @@ function formatThreadLifetime(
 ) {
   const seconds = calculateThreadLifetimeSeconds(createdAt, nowValue);
   if (seconds === null) {
-    return "Unavailable";
+    return analysisText()("unavailable");
   }
   if (seconds >= 86_400) {
     const days = Math.floor(seconds / 86_400);
@@ -222,6 +225,8 @@ function buildMonitorSections(
   const publicMonitors = activeMonitors.map(toPublicMonitorSummary);
   const sections = MONITOR_SECTIONS.map((section) => ({
     ...section,
+    title: analysisText()(section.kind === "command" ? "commands" : "schedules"),
+    emptyLabel: analysisText()(section.kind === "command" ? "noCommands" : "noSchedules"),
     monitors: publicMonitors.filter((monitor) => monitor.kind === section.kind),
   }));
 
@@ -498,6 +503,7 @@ function buildCommandMonitorSummary(
     label: item.command,
     detail: item.cwd,
     status,
+    statusLabel: localizedStatusLabel(item.status),
     eventCount: 0,
     latestEvent: null,
   };
@@ -543,6 +549,7 @@ function buildMonitorSummary(
     detail: monitorDetail(kind, args, item.output),
     status:
       item.status === "completed" ? "Listening" : statusLabel(item.status),
+    statusLabel: item.status === "completed" ? analysisText()("listening") : localizedStatusLabel(item.status),
     eventCount: 0,
     latestEvent: null,
     schedule,
@@ -582,7 +589,7 @@ function monitorDetail(
     formatScheduleArgument(args.schedule) ??
     stringOrNull(outputRecord.schedule_summary) ??
     displayUnknown(args.schedule) ??
-    "schedule unavailable"
+    analysisText()("scheduleUnavailable")
   );
 }
 
@@ -637,7 +644,7 @@ function buildScheduleAgenda(
 }
 
 function formatAgendaTime(value: string, timeZone: string | undefined) {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -663,12 +670,12 @@ function formatAgendaDateLabel(
     timeZone,
   );
   if (dateKey === todayKey) {
-    return "Today";
+    return analysisText()("today");
   }
   if (dateKey === tomorrowKey) {
-    return "Tomorrow";
+    return analysisText()("tomorrow");
   }
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
     weekday: "short",
     month: "short",
     day: "numeric",
@@ -724,6 +731,14 @@ function statusLabel(status: string) {
   }
 
   return status || "Unknown";
+}
+
+function localizedStatusLabel(status: string) {
+  const t = analysisText();
+  if (status === "completed") return t("completed");
+  if (status === "failed") return t("failed");
+  if (isRunningCommandExecutionStatus(status)) return t("running");
+  return status || t("unknown");
 }
 
 function isMonitorTool(tool: string): tool is keyof typeof MONITOR_TOOLS {

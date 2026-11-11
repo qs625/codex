@@ -1,8 +1,36 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { runtimeRestartProgressFromStatus } from "./runtimeRestartProgress";
+import { runtimeRestartPresentation, runtimeRestartProgressFromStatus } from "./runtimeRestartProgress";
+import { localeStore, assertCatalogParity } from "../i18n";
+import { en, zhCN } from "../i18n/catalogs/runtime";
 import type { NotificationEnvelope } from "../types";
+
+test("cached restart facts reproject language without changing raw reasons or identities", () => {
+  assertCatalogParity(en, zhCN);
+  const progress = runtimeRestartProgressFromStatus({
+    connected: true,
+    lifecycle: {
+      type: "installedArtifactUpdate", phase: "candidateStaged",
+      requestId: "raw-id", reason: "RAW_E_PROVIDER",
+    },
+  })!;
+  const original = structuredClone(progress);
+  try {
+    localeStore.setPreference("zh-CN");
+    const zh = runtimeRestartPresentation(progress);
+    assert.equal(zh.stageLabel, "候选版本已暂存");
+    assert.match(zh.message, /RAW_E_PROVIDER$/);
+    localeStore.setPreference("en");
+    assert.equal(runtimeRestartPresentation(progress).message, progress.message);
+    assert.deepEqual(progress, original);
+    const supervision = { ...progress, stage: "supervisionDegraded", warningCount: 1, observedProcessCount: 2 };
+    assert.equal(runtimeRestartPresentation(supervision).message,
+      "Runtime supervision continued with 1 warning and 2 observed processes.");
+    localeStore.setPreference("zh-CN");
+    assert.match(runtimeRestartPresentation(supervision).message, /1 条警告和2 个已观察进程/);
+  } finally { localeStore.setPreference("en"); }
+});
 
 test("projects current Runtime restart lifecycle facts", () => {
   const progress = runtimeRestartProgressFromStatus(
