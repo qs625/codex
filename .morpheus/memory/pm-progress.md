@@ -2,99 +2,35 @@
 
 ## Active
 
-- id: R316-disable-app-cdp
-  owner: /self/owner_dev_3
-  status: merged_pending_capsule
-  next_action: cb8251d5d Gitmerged exact2reviewedhash PASS; missing/emptyport disabled, onlyexplicitvalidport enables, noLauncher/authchanges. 79focused/tsc/Vite PASS. PM Capsule then confirm noAppCDP listener/proxy; current debug sessions detached.
+- Current delivery: [R295–316 installed results, evidence and limitations](pm-progress-archive/round295-316-installed.md). Capsule0c214b4bd6a9/source845a27167; AppCDP9222/9223 closed, BrowserMCP available.
 
 - id: R317-browser-evaluate
   owner: /self/owner_dev_3
-  status: implementation
-  next_action: userapproved browser action evaluate for ownedwebpage only, isolatedworld/internalDebugger noexternalCDP/Node/mainrenderer/Playwrightpage API; 16Ki code/boundedresult/timeoutcancel+crossThreadtests. Archive failedR312WIP before clean newtranche; fixedreview/realHTTP/debugbuild then PMdelivery.
+  status: reviewed_focused_pass_native_fixture_startup_blocked
+  next_action: userapproved evaluate onlyownedwebpage/isolatedworld/internalDebugger/noport,16Ki code/boundedresult/terminate.5path fixedreview+71focused PASS, actualHTTP test blocked before appReady/no evaluatecalls; one bounded native sample of exactfixturePID approved. No mock-as-realPASS; debug/frontend/commit pending realverification. R312failedWIP archived with hashes, clean separatetranche.
 
 - id: apply-patch-tool-visual
   owner: /self/ui_design_2
   status: design_complete_awaiting_user_approval
   next_action: user clarified onlyapply_patch UI, no wholeApp redraw/no othermessage fold. Same update-tool-item/review.html finalce78f9e07/assets29d0b5d8 fullscope fixedPASS; 5state tool-onlyfiles/diff with surroundingmessages unchanged, realGPTcompleted/diff reference and gaps disclosed. Awaitfinaluserapproval then implementation; not product.
 
-- id: R314-new-tool-image-validation
-  owner: /self/owner_dev_2; fixed dev2
-  status: installed
-  next_action: 310f84427 installedaae2/source59502f35d exactCapsulemanifest/hashPASS; 4focused realdurable/reload/async-reconstruct + forkdebug PASS. Onlynewtool ingress Function/Custom+asyncnotification badslot→safeInputText/rawaudit kept; no oldhistory/UserInput/wire/oldturn changes. Actualbadimage oldui_design rebuilt byuserrequest; archive this completeditem next queue refresh.
-
-- id: R315-raw-tool-names
-  owner: /self/owner_dev
-  status: installed
-  next_action: b0dd2b46b merged exact3hash PASS; collab raw identifiers close_agent etc never translated, 5 deadcatalogkeys removed; focused/frontendbuild PASS. Batch Capsule.
-
-- id: R313-local-html-click
-  owner: /self/owner_dev_2
-  status: installed
-  next_action: af28b5c88 merged exactApphash PASS; remove only localHTML click→Browser specialcase, use ordinary filetab. User clarified scope; standardMarkdown/web links preserved. BuildPASS; focused4fail identical baseline (not regression).
-
 - R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
 
 - id: R310-client-mcp-browser
   owner: /self/owner_dev_3; fixed dev3
-  status: installed_P1_background_actionability_investigation
-  next_action: installed133dfd/source253ec3778 manifest288/hash/signature/process PASS; actual automatictool+PMopen/fill/Enter/scroll/image PASS. RealCore two tempthreads distincttabs/crossdenial PASS but after originalUI restored background fill element_obscured; dev3 read-only rootcause, no bypass/focus-steal. Tempthreads/pages closed+archived via helper; originalselected/draft0 restored, fixture stopped. Evidence round310-delivery/acceptance-boundary.json; 20s cancellation limitation unchanged.
+  status: installed_background_limit_R312_failedWIP_archived
+  next_action: installed browser10actions works with ownedthread isolation; background0viewport found installed. R312bounds/emulation/hiddenhost probes did not deliver reliablecapture, finalemulation had nativecrash/startupissues, no release. Full7path archived ~/.morpheus/round312-archive, no failedWIP inR317. Do not claim completebackground/screenshot support. Actual initialtool/cleanup evidence round310-delivery/;20s cancelbound retained.
 
 - id: R309-workspace-chrome
   owner: /self/owner_dev; fixed dev1
-  status: merged_pending_capsule
-  next_action: user DOM annotations remove previewURL row and selected icon, path h2→en Workspace/zh 工作目录. ExactDOM locate before deletion, fixed review/focused frontendbuild/commit. Terminal header two buttons/config migration only read-only inventory to designer; implement after Config design gate, preserve reachable settings.
+  status: two_items_installed_third_icon_target_missing
+  next_action: URLstatusrow removal+Workspace/工作目录 installed259d5d056. Third5796542 selection onlyemptyspan/no locator/rect/image, cannot safelyidentify; pending exactuserannotation, no blinddeletion. Terminal migration delivered inR295.
 
-- id: R305-real-request-phase
-  owner: /self/owner_dev_2; dev1 read-only WS/auth chain input
-  checkout: fixed dev2
-  branch: existing owner branch
-  task_type: minimum redacted per-attempt diagnostics for real stalled reviewer
-  depends_on: R302AB installed/verified; current real transport phase unproven
-  files: existing attempt telemetry/tracing ownership paths, exact scope pending proposal
-  base_commit: e63d04aab
-  status: R307_verified_R308_projection_complete_compact_pending
-  next_action: R308 offline projection reviewed/guarded PASS: failed531items/77images/minimal143439665B vs oldsuccess520/77/143432181B (delta7484), control576/0/1766772B; not actualwire/no causality or proven size limit. PM once normalcompact15:11:34 turn01a1ce98-fabd-7220-aaa8-9ae10d70f0f0, designer waits real summary/durable boundary, no repeat/clear. R307 realterminal generic24B detail Bad Request; field cause unknown, requestID unrecoverable. Installed2dee/sourceebe5403be verified; diagnostic off/flag absent. Evidence r308-local-projection/RESULT.md, round307-delivery/.
-  validation: installed ed4da3bcd3/source98496dfbf; manifest288/hash/signature/control/process chain PASS, payload62801/appserver62808. Actual phase proves enabled, startup gate row absent (investigate). Reviewer turn01a1ce2d-cd2b-7103-a1c5-582247d7ea12 WS preflight failed twice then HTTP open27693ms provider_failure/retry; 13:16:48 no assistant/tool. Historical stall root cause still unknown. Evidence ~/.morpheus/analysis-artifacts/round305-delivery/.
-  commit: R306 c050f1fde installed releasea518e6e952b5/sourceaa97172c1; exact3reviewed hashes/focused/forkdebug/isolatedDBgateon-off PASS. Installed288/hash/signature/control PASS, payload67078/appserver67086, safe phase samePID. R305 excludes auth/mutex wait; WS before firstbusiness/HTTP opening fail. Startup window excluded by existing1000row threadless retention, no logger change. Evidence ~/.morpheus/analysis-artifacts/round306-delivery/ and r306-typed-failures/RESULT.md.
+- R305–308 diagnosis is closed: retry semantics fixed, genericBadRequest cause unknown, failed compact and audited reviewer replacement preserved in delivery archive. Diagnostic flag removed/off; no repeated old requests.
 
-- id: R302-reviewer-stalled-active
-  owner: /self/owner_dev_2
-  checkout: fixed dev2
-  branch: existing owner branch
-  task_type: runtime/model-request liveness investigation and minimal fix
-  depends_on: real reviewer thread01a1c3c9 recovery logs
-  files: request establishment/cancellation owner paths, exact scope after reproduction
-  base_commit: de51fe35f
-  status: installed_complete_pending_archive
-  next_action: confirmed A+B closed in delivery archive; unresolved realphase moves to R305, no repeat interrupt/input or frontend guessed state
-  validation: livefinal/interrupted/generationnotpending after normal interrupt, DBcanonicalactive/legacyfinal captured; loopback250ms headers stall1.3s no retry vs postheaders3attempts; slow live flow completed. Historical5h exacttransport location unknown.
-  commit: A ecfab3709 and B9e9803768 merged; Astate48/debug53.59s and Bopening3/SSE6/debug19.25s/fixedbinary3states PASS
+- R302 installed fixes and R300 incorporated icon findings are closed in the delivery archive; unrelated broad UI inventory is not an implementation mandate.
 
-- id: R300-action-label-audit
-  owner: /self/ui_design_2 (read-only); /self/ui_design owns R295 board
-  checkout: none
-  branch: none
-  task_type: user-requested overall action-label simplification
-  depends_on: current UI/source, no renderer interference
-  files: short source/baseline findings only, no competing board
-  base_commit: current installed UI
-  status: findings_delivered
-  next_action: R295 lead incorporates1–3; Inspect/workspace/Browser4–6 remain read-only follow-up inventory, not implementation scope
-  validation: source/baseline only; field/status/a11y retained, no renderer/code changes
-  commit: none
-
-- id: R295-provider-config-integration
-  owner: /self/ui_design (unique design owner)
-  checkout: no development checkout
-  branch: none
-  task_type: Provider inline editing/models/auth and Account within Config
-  depends_on: explicit user confirmation; existing R293/R294 preserved
-  files: .morpheus/design/provider-config-integration/review.html and assets
-  base_commit: current merged Config
-  status: installed_Provider_structure_verified
-  next_action: installedaae2/source59502f35d integrity288/hash/signature PASS; actualOpenAI connectedfullshell1728x1085 beforeafterfactsstable, designerrealview_imagePASS170selector/gap16/detail613/authInDetail. Fixture11states/narrow/CSSzoom PASS separate; realauth/pending/multiwidth/browser200 not claimed. Priorfe42wronglayout/initialwrongPNG preserved. No realauth/configmutations.
-  validation: current13states/21PNG; HTMLbaf37142/assets21aeffc8, PM HTMLhash/anchors verified, designer30markers/ref/alt/PNG/static PASS. Earlier PASS applies only old board; revised review pending, no product or installed claim.
-  commit: f77723d14 (design only)
+- R295 delivered and installed width-state visual verified; original approvedc099/assets5378 and 5d7dc6344 implementation details/limits are in the delivery archive above.
 
 - id: R286-config-button-clarity
   owner: /self/ui_design_2

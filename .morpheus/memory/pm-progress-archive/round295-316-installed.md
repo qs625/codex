@@ -1,0 +1,19 @@
+# R295–316 delivery and investigation closure
+
+2026-11-12. Current installed Capsule `0c214b4bd6a9cf37c0ff99431dc0ac3ce9674cf54f55214051638cbf241815a9`, source `845a27167ad065693be4a6920aef847a4a58aa5a`. Manifest288/hash/symlink/signature/control/process chain passed. Runtime23218/Core23225 at acceptance; PIDs are historical observations.
+
+- R295 initial implementation b9a820ceb9 passed functional checks but failed approved Provider geometry. User identified mismatch. Auditor confirmed row-inline editor, auth after list and no narrow selector. Screenshot `provider-audit-actual-initial.png` was actually Config default page and was withdrawn as Provider visual evidence; DOM/source findings remain valid.
+- Rework5d7dc6344:170px selector/16px gap/independent detail; single auth owner portal inside detail before models; narrow native selector; original approved board c09952c0/assets5378e171 unchanged. Exact9 reviewed hashes and11 actual fixture images passed independent code/visual review and affected tests/build.
+- Installed `aae2…` OpenAI connected full-shell screenshot at1728×1085 had stable before/after facts and designer view_image PASS. Auth in detail,170/16/613 geometry. This does not claim installed pending/cancel/multiple sizes or real browser200% acceptance. Evidence `~/.morpheus/analysis-artifacts/provider-visual-delivery/`.
+- Terminal float fix c6d5cc645 installed; default/step/range/storage semantics preserved.
+- R313 af28b5c88 removed only localHTML click→Browser specialcase, retaining ordinary filetab/web/Markdown behavior. Four focused failures matched baseline; build passed.
+- R314310f84427 installed. New tool Function/Custom and async notification ingress validates inline image envelope/base64; specific invalid slot becomes safe error text, other content/success and raw audit preserved. Four actual durable/reload/notification tests and fork debug passed. User explicitly excluded oldhistory compatibility, scans and migration. UserInput and valid-base64 invalid pixels are outside scope.
+- R315 b0dd2b46b installed: raw collaboration tool identifiers are not localized; focused/frontendbuild passed.
+- R316 cb8251d5d installed: remote debugging disabled absent/empty explicit port; main enabled gates reused, no Launcher/auth changes.79focused/tsc/Vite passed. Actual9222/9223 connections refused, main's only TCP listener was loopback BrowserMCP, and browser list returned[]. Evidence `round316-delivery/installed-integrity-and-ports.json`.
+- R311 read-only rate investigation is separately archived in `round311-token-rate.md`.
+- R302 status authority fix ecfab3709 and HTTP opening timeout9e9803768 were installed and independently exercised; evidence `round302-runtime-status/RESULT.md` and `round302-304-delivery/`.
+- R305/306 phase diagnostics f4b7bc466/c050f1fde localized WSclosed then HTTP400; R307180e588d8 preserved owned CodexErr across in-process adapters, fixing nonretry→Stream retry corruption. Installed release fixture confirmed permanent error once and real stream retry/cancel.
+- R308 guarded offline projection143439665B failed vs143432181B oldsuccessful prefix, same77valid images, did not prove size-limit causality. Generic24B detail Bad Request remains unattributed. One normal compact also failed with no durable summary; old fixed reviewer was retired with original history audit, unique replacement reviewed exact board successfully.
+- Later ui_design contained a directly confirmed new invalid-base64 tool image; user ordered that thread rebuilt, not oldhistory repaired. Current same-canonical replacement retained approved artifacts and completed installed visual audit.
+
+Diagnostics flag was removed; subsequent actual startup enabled=false captured before retention. No payload trace, history/DB edits or oldimage compatibility was introduced.
