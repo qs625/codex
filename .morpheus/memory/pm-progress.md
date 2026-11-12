@@ -2,6 +2,26 @@
 
 ## Active
 
+- id: apply-patch-tool-visual
+  owner: /self/ui_design_2
+  status: design_complete_awaiting_user_approval
+  next_action: user clarified onlyapply_patch UI, no wholeApp redraw/no othermessage fold. Same update-tool-item/review.html finalce78f9e07/assets29d0b5d8 fullscope fixedPASS; 5state tool-onlyfiles/diff with surroundingmessages unchanged, realGPTcompleted/diff reference and gaps disclosed. Awaitfinaluserapproval then implementation; not product.
+
+- id: R314-new-tool-image-validation
+  owner: /self/owner_dev_2; fixed dev2
+  status: merged_pending_capsule
+  next_action: 310f84427 Gitmerged exact6reviewedhash PASS; 4focused realdurable/reload/async-reconstruct + forkdebug PASS. Onlynewtool ingress Function/Custom+asyncnotification badslot→safeInputText/rawaudit kept; no oldhistory/UserInput/wire/oldturn changes. PM fullCapsule; actualbadimage oldui_design rebuilt byuserrequest.
+
+- id: R315-raw-tool-names
+  owner: /self/owner_dev
+  status: merged_pending_capsule
+  next_action: b0dd2b46b merged exact3hash PASS; collab raw identifiers close_agent etc never translated, 5 deadcatalogkeys removed; focused/frontendbuild PASS. Batch Capsule.
+
+- id: R313-local-html-click
+  owner: /self/owner_dev_2
+  status: merged_pending_capsule
+  next_action: af28b5c88 merged exactApphash PASS; remove only localHTML click→Browser specialcase, use ordinary filetab. User clarified scope; standardMarkdown/web links preserved. BuildPASS; focused4fail identical baseline (not regression).
+
 - R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
 
 - id: R310-client-mcp-browser
@@ -61,8 +81,8 @@
   depends_on: explicit user confirmation; existing R293/R294 preserved
   files: .morpheus/design/provider-config-integration/review.html and assets
   base_commit: current merged Config
-  status: merged_pending_capsule
-  next_action: b9a820ceb9 Gitmerged no conflicts; exact34reviewedhash PASS incl8generated, fullsource/generatedreview/focused/frontend/backend/CAS/secretunknown preservation PASS. User approvedc099/assets5378; waitR312 then canonicalCapsule+installedConfig/auth/locale/terminal/advancedcapability/responsive acceptance; avoid real auth/secretconfig mutations. Oldreviewer retained/retired audit ~/.morpheus/analysis-artifacts/r295-reviewer-retirement/.
+  status: installed_Provider_design_mismatch_rework
+  next_action: fe42/source89039920f installed integrityPASS; user foundProvider differs. Auditor confirms row-inline editor/authafterlist/missing narrowselect vs approved selector170+gap16+detail. dev1 reworks exactc099/5378 with singleauthportal, actualfixture metadata/same-size visualreview required; prior tests onlyfunctional/overflow missedlayout. Initial provider-audit PNG actuallyConfigdefault, withdrawn asProvider evidence, DOM/source remainvalid. Noauth/configmutation. Oldui_design badnewimage closed/rebuilt userrequest, rawhistory notcompat; newlead audits.
   validation: current13states/21PNG; HTMLbaf37142/assets21aeffc8, PM HTMLhash/anchors verified, designer30markers/ref/alt/PNG/static PASS. Earlier PASS applies only old board; revised review pending, no product or installed claim.
   commit: f77723d14 (design only)
 
