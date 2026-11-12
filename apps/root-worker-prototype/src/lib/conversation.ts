@@ -840,7 +840,7 @@ function buildConversationItemEntries(
         text: summarizeCollabAgentToolCall(item),
         timestamp,
         attachments: [],
-        toolName: formatCollabAgentToolTitle(item),
+        toolName: formatCollabAgentToolName(item.tool),
         toolStatus: item.status,
         ...toolDetails(() => formatCollabAgentToolDetails(item), [item]),
         toolCategory: "multiAgent",
@@ -2104,27 +2104,6 @@ function formatCollabAgentToolName(
       return "close_agent";
     default:
       return tool;
-  }
-}
-
-function formatCollabAgentToolTitle(
-  item: Extract<ThreadItem, { type: "collabAgentToolCall" }>,
-) {
-  switch (item.tool) {
-    case "spawnAgent":
-      return getTranslator("conversation")("spawnAgentTitle");
-    case "sendInput":
-    case "resumeAgent":
-      return getTranslator("conversation")("followupTaskTitle");
-    case "wait":
-      return getTranslator("conversation")("waitAgentTitle");
-    case "listAgents":
-    case "list_agents":
-      return getTranslator("conversation")("listAgentsTitle");
-    case "closeAgent":
-      return getTranslator("conversation")("closeAgentTitle");
-    default:
-      return formatCollabAgentToolName(item.tool);
   }
 }
 

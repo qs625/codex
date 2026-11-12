@@ -71,6 +71,32 @@ function makeThread(items: Thread["turns"][number]["items"]): Thread {
   };
 }
 
+test("tool identifiers remain raw across English and Chinese projections", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  const tools = ["spawnAgent", "sendInput", "resumeAgent", "wait", "listAgents", "list_agents", "closeAgent"] as const;
+  const expected = ["spawn_agent", "followup_task", "followup_task", "wait_agent", "list_agents", "list_agents", "close_agent", "namespace.Raw_Tool"];
+  const thread = makeThread([
+    ...tools.map((tool, index) => ({
+      type: "collabAgentToolCall" as const, id: `raw-tool-${index}`, tool, status: "completed" as const,
+      senderThreadId: "thread-1", senderPath: "/root", receiverThreadIds: [],
+      receiverPaths: [], timeoutMs: null, prompt: null, model: null, reasoningEffort: null, agentsStates: {},
+    })),
+    { type: "builtinToolCall", id: "raw-builtin", tool: "namespace.Raw_Tool",
+      status: "completed", arguments: { path: "/Raw/路径", id: "ID-A" }, output: {} },
+  ]);
+  const raw = JSON.stringify(thread);
+  try {
+    let state: ReturnType<typeof buildConversationState> | undefined;
+    for (const locale of ["en", "zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      state = buildConversationState(thread, state);
+      assert.deepEqual(state.entries.map((entry) => entry.toolName), expected);
+      assert.match(state.entries.at(-1)?.toolDetails ?? "", /\/Raw\/路径/);
+      assert.equal(JSON.stringify(thread), raw);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
+});
+
 test("the same Thread and previous projection retranslate captions while preserving cell identity and raw content", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   const thread = makeThread([
@@ -877,7 +903,7 @@ test("groups continuous ordinary and command tools while preserving inter-agent 
       [
         "tool",
         "multiAgent",
-        "spawn agent",
+        "spawn_agent",
         "/root -> /root/worker",
         undefined,
       ],
@@ -3132,12 +3158,12 @@ test("keeps inter-agent message transactions in distinct visible cells", () => {
       {
         id: "spawn-1",
         kind: "tool",
-        entries: [["multiAgent", "spawn agent"]],
+        entries: [["multiAgent", "spawn_agent"]],
       },
       {
         id: "send-1",
         kind: "tool",
-        entries: [["multiAgent", "followup task"]],
+        entries: [["multiAgent", "followup_task"]],
       },
     ],
   );
@@ -3550,7 +3576,7 @@ test("shows typed list_agents collab tool calls", () => {
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [["multiAgent", "list agents", "listed 1 agent"]],
+    [["multiAgent", "list_agents", "listed 1 agent"]],
   );
   assert.match(entries[0]?.toolDetails ?? "", /Tool\nlist_agents/);
   assert.match(entries[0]?.toolDetails ?? "", /path_prefix\n\/root/);
@@ -3595,7 +3621,7 @@ test("labels external code agent providers in collab tool details", () => {
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [["multiAgent", "spawn agent", "/root -> Codex CLI /root/external"]],
+    [["multiAgent", "spawn_agent", "/root -> Codex CLI /root/external"]],
   );
   assert.match(entries[0]?.toolDetails ?? "", /message\nwork on this/);
   assert.match(entries[0]?.toolDetails ?? "", /model\ngpt-5\.5/);
@@ -3688,7 +3714,7 @@ test("summarizes mixed native and external list_agents provider states", () => {
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [["multiAgent", "list agents", "listed 3 agents (Claude Code, OpenCode)"]],
+    [["multiAgent", "list_agents", "listed 3 agents (Claude Code, OpenCode)"]],
   );
   assert.match(
     entries[0]?.toolDetails ?? "",
@@ -4253,7 +4279,7 @@ test("summarizes wait_agent with receiver path and timeout", () => {
     entries.map((entry) => [entry.toolName, entry.text, entry.toolDetails]),
     [
       [
-        "wait for agent",
+        "wait_agent",
         "wait on /root/worker for 30s",
         "Tool\nwait_agent\n\nStatus\ncompleted\n\ntarget\n/root/worker\n\ntimeout_ms\n30000",
       ],
