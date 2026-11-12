@@ -81,8 +81,8 @@
   depends_on: explicit user confirmation; existing R293/R294 preserved
   files: .morpheus/design/provider-config-integration/review.html and assets
   base_commit: current merged Config
-  status: installed_Provider_design_mismatch_rework
-  next_action: fe42/source89039920f installed integrityPASS; user foundProvider differs. Auditor confirms row-inline editor/authafterlist/missing narrowselect vs approved selector170+gap16+detail. dev1 reworks exactc099/5378 with singleauthportal, actualfixture metadata/same-size visualreview required; prior tests onlyfunctional/overflow missedlayout. Initial provider-audit PNG actuallyConfigdefault, withdrawn asProvider evidence, DOM/source remainvalid. Noauth/configmutation. Oldui_design badnewimage closed/rebuilt userrequest, rawhistory notcompat; newlead audits.
+  status: Provider_rework_merged_pending_capsule
+  next_action: 5d7dc6344 Gitmerged after R314producer success; exact9reviewedhash + 3visualbound producthash PASS, designer truly11fixtureviewsPASS/code/fourbrowser/tsc/Vite PASS. Wide170/16detail+authportal/narrowselect peroriginalc099. Generate finalcandidate and installedfullshell/realzoom acceptance. Priorfe42 layoutwrong/initialPNGactuallyConfigdefault preserved audit, no falsevisualPASS. No realauth/configmutations.
   validation: current13states/21PNG; HTMLbaf37142/assets21aeffc8, PM HTMLhash/anchors verified, designer30markers/ref/alt/PNG/static PASS. Earlier PASS applies only old board; revised review pending, no product or installed claim.
   commit: f77723d14 (design only)
 
