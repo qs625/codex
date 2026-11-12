@@ -6,8 +6,13 @@
 
 - id: R317-browser-evaluate
   owner: /self/owner_dev_3
-  status: reviewed_focused_pass_native_fixture_startup_blocked
-  next_action: userapproved evaluate onlyownedwebpage/isolatedworld/internalDebugger/noport,16Ki code/boundedresult/terminate.5path fixedreview+71focused PASS, actualHTTP test blocked before appReady/no evaluatecalls; one bounded native sample of exactfixturePID approved. No mock-as-realPASS; debug/frontend/commit pending realverification. R312failedWIP archived with hashes, clean separatetranche.
+  status: installed_effective
+  next_action: owner1dcc4080a merged5bb2c4cf1; final5file reviewed/HTTP/commit hashes verified. FinalHTTP attempt10 PASS; earlier attempt9 withdrawn. Delivered with R319 Capsule4f67a1a1176/source780ab043f. Installed MCP DOM mutation/async/result/script_error/sync-loop timeout and recovery PASS; no Node bridge exposed. Evidence ~/.morpheus/round317-evidence/ and ~/.morpheus/round319-evidence/installed-browser-checks.json.
+
+- id: R319-browser-response-format
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_effective_ui_click_verification_unavailable
+  next_action: 780ab043f 12path reviewed/HTTP/commit hashes matched; fixedreview/focused47/47/dualHTTP finalattempt5/rootbuild PASS. Capsule4f67a1a1176 installed, payload47418/Core47427; 288manifest hashes/symlinks/deepstrict signature/control chain PASS; AppCDP9222/9223 closed. Installed MCP Page/Result/Error/YAML, timeout recovery, close→oldID snapshot/evaluate tab_not_found PASS; self-created tab/server cleaned. UI click unverified because ComputerUse inventory exposes no Morpheus window; realElectron sharedUI close fixture verifies destroyed/zero addedlisteners/B preserved. Background fill element_obscured remains known viewport limitation. Evidence ~/.morpheus/round319-evidence/{installed-integrity.json,installed-browser-checks.json}, failures1..4 preserved. All3dev synced780ab043f, dev1 originaluntracked retained. R318 stopped no code; no REPL/worker/RPC/newdeps/CDP.
 
 - id: apply-patch-tool-visual
   owner: /self/ui_design_2
