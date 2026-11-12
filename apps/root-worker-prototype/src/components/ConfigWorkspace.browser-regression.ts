@@ -105,7 +105,7 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.equal(await page.getByLabel("Approval policy", { exact: true }).isVisible(), true);
     assert.doesNotMatch(await page.locator(".config-execution").innerText(), explanations);
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.getByRole("button", { name: "custom", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button').click();
     await page.getByLabel("Provider ID / reference key", { exact: true }).fill("renamed");
     await page.getByLabel("Display name", { exact: true }).fill("Retained name");
     assert.doesNotMatch(await page.locator(".config-workspace-provider-editor").innerText(), explanations);
@@ -115,10 +115,11 @@ test("Config keeps the original draft through context changes, conflict and read
     assert.ok(await page.getByLabel("Default provider", { exact: true }).getAttribute("aria-describedby"));
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     assert.equal(await page.getByRole("alertdialog").count(), 0);
-    await page.getByRole("button", { name: "second", exact: true }).click();
+    await page.locator('[data-provider-id="second"] > button').click();
     await page.getByLabel("Display name", { exact: true }).fill("Second retained name");
+    await page.locator('[data-provider-id="custom"] > button').click();
     await page.getByRole("button", { name: "Undo rename", exact: true }).click();
-    await page.getByRole("button", { name: "custom", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button').click();
     assert.equal(await page.getByLabel("Display name", { exact: true }).inputValue(), "Retained name");
     assert.equal(await page.getByLabel("Provider ID / reference key", { exact: true }).inputValue(), "custom");
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();

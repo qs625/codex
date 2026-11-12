@@ -45,7 +45,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.equal(JSON.parse(await page.locator("output").innerText()).reads.length, initialReadCount);
     assert.match(await page.locator(".config-workspace-target").innerText(), /\/home\/config.toml/);
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
-    await page.getByRole("button", { name: "custom", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button').click();
     await page.locator("#provider-id").fill("raw-renamed-provider");
     await page.getByRole("tab", { name: "Config", exact: true }).click();
     const ref = page.locator("#config-field-model_provider");
@@ -88,7 +88,7 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     assert.match(await page.locator(".config-workspace-header").innerText(), /\/work\/A/);
     await page.getByRole("tab", { name: "用户默认配置", exact: true }).click();
     await page.getByRole("tab", { name: "Provider", exact: true }).click();
-    await page.getByRole("button", { name: "openai", exact: true }).click();
+    await page.locator('[data-provider-id="openai"] > button').click();
     await page.getByLabel("OpenAI API 密钥", { exact: true }).fill("raw-secret-draft");
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await page.getByLabel("OpenAI API key", { exact: true }).inputValue(), "raw-secret-draft");

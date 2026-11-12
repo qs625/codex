@@ -1,6 +1,11 @@
 import { getTranslator, registerCatalog, type Translator } from "../index";
 
 export const en = {
+  providerFieldId: "ID",
+  providerFieldEnv: "API key env",
+  providerAccount: "Account",
+  providerManualModels: "Manually configured models",
+  providerCompleteRequiredFields: "Unsaved changes · Complete required fields or repair invalid values.",
   application: "Application",
   providerStillReferenced: "Update the references to this provider before discarding it.",
   retryAccountRead: "Retry account read",
@@ -363,6 +368,11 @@ export const en = {
 } as const;
 
 export const zhCN = {
+  providerFieldId: "ID",
+  providerFieldEnv: "API key 环境变量",
+  providerAccount: "账号",
+  providerManualModels: "手工配置的模型",
+  providerCompleteRequiredFields: "未保存的更改 · 请补全必填字段或修正无效值。",
   application: "应用",
   providerStillReferenced: "请先修改对此 Provider 的引用，再放弃该条目。",
   retryAccountRead: "重试读取账号",

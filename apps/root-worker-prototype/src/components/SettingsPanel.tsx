@@ -67,11 +67,13 @@ export function SettingsPanel({
   workspacePath,
   accountOnly = false,
   embeddedSection,
+  embeddedTarget,
 }: {
   onClose: () => void;
   workspacePath: string;
   accountOnly?: boolean;
   embeddedSection?: "provider" | "application" | null;
+  embeddedTarget?: HTMLElement | null;
 }) {
   const { locale } = useI18n("config");
   const presentationSource = useRef<ConfigReadResponse | null>(null);
@@ -461,18 +463,19 @@ export function SettingsPanel({
   }
 
   if (embeddedSection !== undefined) {
-    return <div className="config-connections" hidden={embeddedSection === null}>
+    if (!embeddedTarget || embeddedSection === null) return null;
+    return createPortal(<div className="config-connections">
       {embeddedSection === "provider" && <>
-        <div className="config-section-heading"><h3 id="config-openai-auth" tabIndex={-1}>{configT("builtinProviderAuthentication")}</h3>
+        <div className="config-section-heading"><h3 id="config-openai-auth" tabIndex={-1}>{configT("providerAccount")}</h3>
           <button type="button" className="config-open-file" title={configT("retryAccountRead")} aria-label={configT("retryAccountRead")}
             disabled={authMutationBusy || accountStatus !== "ready"} onClick={() => void loadAccount()}><RefreshIcon /></button>
         </div>
-        {notice && <p role="status">{notice()}</p>}
         <OpenAiAuthControls accountStatus={authMutationBusy ? "saving" : accountStatus} apiKeyDraft={apiKeyDraft}
           authError={displayText(authError)} authState={openAiAuthState}
           onApiKeyChange={setApiKeyDraft} onCancelLogin={() => void cancelLogin()}
           onStartApiKeyLogin={() => void startApiKeyLogin()} onStartChatgptLogin={() => void startChatgptLogin()}
           onStartDeviceLogin={() => void startDeviceLogin()} pendingLogin={pendingLogin} />
+        {notice && <p role="status">{notice()}</p>}
       </>}
       {embeddedSection === "application" && <>
         <ApplicationSettings />
@@ -480,7 +483,7 @@ export function SettingsPanel({
           onEndpointChange={(endpoint) => setAndroidDraft((draft) => ({ ...draft, endpoint }))}
           onTokenChange={(token) => setAndroidDraft((draft) => ({ ...draft, token }))} />
       </>}
-    </div>;
+    </div>, embeddedTarget);
   }
   const panel = (
     <div
@@ -1080,10 +1083,10 @@ function OpenAiAuthControls({
 
   return (
     <div className="settings-auth-panel">
-      <div className={`settings-auth-status ${authState.status}`}>
+      {!pendingLogin && <div className={`settings-auth-status ${authState.status}`}>
         <span>{authState.label}</span>
         <small>{accountStatus === "loading" ? configT("checking") : authState.detail}</small>
-      </div>
+      </div>}
 
       {authError ? <div className="settings-auth-error">{authError}</div> : null}
 
@@ -1104,7 +1107,7 @@ function OpenAiAuthControls({
         </div>
       ) : null}
 
-      {authState.status !== "authenticated" ? (
+      {authState.status !== "authenticated" && !pendingLogin ? (
         <div className="settings-auth-actions">
           <button type="button" onClick={onStartChatgptLogin} disabled={isBusy || Boolean(pendingLogin)}>
             ChatGPT
@@ -1114,7 +1117,7 @@ function OpenAiAuthControls({
         </div>
       ) : null}
 
-      {authState.status !== "authenticated" ? (
+      {authState.status !== "authenticated" && !pendingLogin ? (
         <div className="settings-api-key-row">
           <input
             value={apiKeyDraft}

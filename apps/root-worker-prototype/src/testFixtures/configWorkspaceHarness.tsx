@@ -26,9 +26,12 @@ const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
 const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
 const compactSource = new URLSearchParams(location.search).get("compactSource");
+const providerVisual = new URLSearchParams(location.search).has("providerVisual");
+const visualHeight = Number(new URLSearchParams(location.search).get("visualHeight")) || 957;
 let settingsReads = 0;
 let runApplies = 0;
 let accountConnected = false;
+let accountType = "apiKey";
 let cancelFails = false;
 let loginNumber = 0;
 let completeDuringStart = false;
@@ -101,12 +104,15 @@ window.codexDesktop = {
   },
   readAccount: async () => {
     if (accountReadFails) throw Error("RAW_ACCOUNT_SECRET");
-    return { account: accountConnected ? { type: "apiKey" } : null, requiresOpenaiAuth: true };
+    return { account: accountConnected ? accountType === "chatgpt"
+      ? { type: "chatgpt", email: "fixture@example.invalid", planType: "pro" }
+      : { type: "apiKey" } : null, requiresOpenaiAuth: true };
   },
   startAccountLogin: async (params: { type: string }) => {
     loginStarts++;
     if (deferLogin) await new Promise<void>((resolve) => { finishLogin = resolve; });
-    if (params.type === "apiKey") { accountConnected = true; return { type: "apiKey" }; }
+    if (params.type === "apiKey") { accountType = "apiKey"; accountConnected = true; return { type: "apiKey" }; }
+    accountType = "chatgpt";
     const loginId = `login-${++loginNumber}`;
     if (completeDuringStart) {
       accountConnected = true;
@@ -155,7 +161,8 @@ function Harness() {
   const [paneWidth, setPaneWidth] = useState<number | undefined>(() => Number(new URLSearchParams(location.search).get("pane")) || undefined);
   const ref = useRef<ConfigWorkspaceHandle>(null);
   return <>
-    <div style={{ display: "flex", flexWrap: "wrap", height: 90, overflow: "auto" }}>
+    {providerVisual && <aside style={{ position: "absolute", left: 12, top: 12, width: 210, fontSize: 12 }}>Synthetic component fixture · not installed<br />850 × 957 Config pane in 1584 × 993 canvas</aside>}
+    <div hidden={providerVisual} style={{ display: providerVisual ? "none" : "flex", flexWrap: "wrap", height: 90, overflow: "auto" }}>
       {["A", "B", "C"].map((id) => <button key={id} onClick={() => setThread(id)}>Select {id}</button>)}
       <button onClick={() => setThread(null)}>Select none</button>
       <button onClick={() => ref.current?.requestClose()}>Close Config</button>
@@ -198,8 +205,10 @@ function Harness() {
       {i18nFixture && <RunConfigPicker disabled={false} models={[runModel]} modelsError={null} modelsLoading={false}
         onApply={(value) => { runApplies++; setOpened(JSON.stringify(value)); }} selectedThread={runThread} />}
     </div>
-    <output style={{ display: "block", height: 30, overflow: "auto", overflowWrap: "anywhere" }}>{opened}</output>
-    <div className="workspace-tab-panel" style={{ height: "calc(100vh - 120px)", maxWidth: paneWidth }}>{closed ? <p>Config closed</p> : <ConfigWorkspace
+    <output style={{ display: providerVisual ? "none" : "block", height: 30, overflow: "auto", overflowWrap: "anywhere" }}>{opened}</output>
+    <div className="workspace-tab-panel" style={providerVisual
+      ? { position: "absolute", left: paneWidth ? 0 : 238, top: 36, width: paneWidth ?? 850, height: visualHeight }
+      : { height: "calc(100vh - 120px)", maxWidth: paneWidth }}>{closed ? <p>Config closed</p> : <ConfigWorkspace
       models={catalogState === "empty" || catalogState === "error" ? [] : fixtureModels}
       modelsLoading={catalogState === "loading"}
       modelsError={catalogState === "error" ? "RAW_MODEL_DIRECTORY_ERROR" : null}
