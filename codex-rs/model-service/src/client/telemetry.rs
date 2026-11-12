@@ -384,6 +384,10 @@ impl RequestTelemetry for ApiTelemetry {
             })
             .unwrap_or(0);
         if let Some(timing) = attempt_timing {
+            if let Some(error) = error {
+                let (class, status) = crate::phase_trace::PhaseFailure::http(error);
+                crate::ProviderPhase::failure("http_attempt", timing.context, class, status);
+            }
             if error.is_none() {
                 if let Ok(mut latest) = self.latest_http_attempt.lock() {
                     *latest = Some((timing, usage_attempt));

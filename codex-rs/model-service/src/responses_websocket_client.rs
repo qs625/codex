@@ -419,6 +419,7 @@ impl ResponsesWebsocketConnection {
                                 telemetry,
                                 input_sources,
                                 usage_attempt,
+                                context,
                             )
                             .await
                         }
@@ -800,6 +801,37 @@ fn json_header_value(value: Value) -> Option<HeaderValue> {
     HeaderValue::from_str(&value).ok()
 }
 
+fn websocket_failure_class(error: &WsError) -> crate::phase_trace::PhaseFailure {
+    use crate::phase_trace::PhaseFailure;
+    match error {
+        WsError::Io(_) => PhaseFailure::Io,
+        WsError::ConnectionClosed | WsError::AlreadyClosed => PhaseFailure::Closed,
+        WsError::Protocol(_) | WsError::Utf8(_) | WsError::HttpFormat(_) | WsError::AttackAttempt => PhaseFailure::Protocol,
+        WsError::Http(_) => PhaseFailure::Api,
+        WsError::Tls(_) => PhaseFailure::Tls,
+        WsError::Capacity(_) | WsError::WriteBufferFull(_) => PhaseFailure::Capacity,
+        _ => PhaseFailure::WebsocketOther,
+    }
+}
+
+fn reader_idle_error(context: ProviderAttemptContext) -> ApiError {
+    crate::ProviderPhase::failure("ws_reader", context, crate::phase_trace::PhaseFailure::Idle, None);
+    ApiError::Stream("idle timeout waiting for websocket".into())
+}
+
+fn reader_consumer_error(context: ProviderAttemptContext) -> ApiError {
+    crate::ProviderPhase::failure("ws_reader", context, crate::phase_trace::PhaseFailure::ConsumerDropped, None);
+    ApiError::Stream("response event consumer dropped".into())
+}
+
+fn reader_api_failure(context: ProviderAttemptContext, error: &ApiError) {
+    let status = match error {
+        ApiError::Transport(TransportError::Http { status, .. }) | ApiError::Api { status, .. } => Some(*status),
+        _ => None,
+    };
+    crate::ProviderPhase::failure("ws_reader", context, crate::phase_trace::PhaseFailure::Api, status);
+}
+
 async fn read_websocket_response_stream(
     ws_stream: &mut WsStream,
     tx_event: mpsc::Sender<std::result::Result<ResponseEvent, ApiError>>,
@@ -807,6 +839,7 @@ async fn read_websocket_response_stream(
     telemetry: Option<Arc<dyn WebsocketTelemetry>>,
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
     usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
+    context: ProviderAttemptContext,
 ) -> Result<(), ApiError> {
     let mut generation = crate::responses_generation::ResponsesGeneration::default();
     let mut last_server_model: Option<String> = None;
@@ -815,7 +848,7 @@ async fn read_websocket_response_stream(
         let poll_start = Instant::now();
         let response = timeout_at(response_deadline, ws_stream.next())
             .await
-            .map_err(|_| ApiError::Stream("idle timeout waiting for websocket".into()));
+            .map_err(|_| reader_idle_error(context));
         if let Some(t) = telemetry.as_ref() {
             let event = summarize_websocket_poll(&response);
             t.on_ws_event(event.as_ref(), poll_start.elapsed());
@@ -823,9 +856,15 @@ async fn read_websocket_response_stream(
         let message = match response {
             Ok(Some(Ok(msg))) => msg,
             Ok(Some(Err(err))) => {
+                let status = match &err {
+                    WsError::Http(response) => Some(response.status()),
+                    _ => None,
+                };
+                crate::ProviderPhase::failure("ws_reader", context, websocket_failure_class(&err), status);
                 return Err(ApiError::Stream(err.to_string()));
             }
             Ok(None) => {
+                crate::ProviderPhase::failure("ws_reader", context, crate::phase_trace::PhaseFailure::Closed, None);
                 return Err(ApiError::Stream(
                     "stream closed before response.completed".into(),
                 ));
@@ -843,6 +882,7 @@ async fn read_websocket_response_stream(
                         map_wrapped_websocket_error_event(wrapped_error, text.to_string())
                 {
                     let mut error = error;
+                    reader_api_failure(context, &error);
                     model_service_api::attach_model_input_source(&mut error, &input_sources);
                     return Err(error);
                 }
@@ -873,10 +913,8 @@ async fn read_websocket_response_stream(
                             tx_event.send(Ok(ResponseEvent::RateLimits(snapshot))),
                         )
                         .await
-                        .map_err(|_| ApiError::Stream("idle timeout waiting for websocket".into()))?
-                        .map_err(|_| {
-                            ApiError::Stream("response event consumer dropped".to_string())
-                        })?;
+                        .map_err(|_| reader_idle_error(context))?
+                        .map_err(|_| reader_consumer_error(context))?;
                     }
                     continue;
                 }
@@ -888,8 +926,8 @@ async fn read_websocket_response_stream(
                         tx_event.send(Ok(ResponseEvent::ServerModel(model.clone()))),
                     )
                     .await
-                    .map_err(|_| ApiError::Stream("idle timeout waiting for websocket".into()))?
-                    .map_err(|_| ApiError::Stream("response event consumer dropped".to_string()))?;
+                    .map_err(|_| reader_idle_error(context))?
+                    .map_err(|_| reader_consumer_error(context))?;
                     last_server_model = Some(model);
                 }
                 if let Some(verifications) = model_verifications {
@@ -898,8 +936,8 @@ async fn read_websocket_response_stream(
                         tx_event.send(Ok(ResponseEvent::ModelVerifications(verifications))),
                     )
                     .await
-                    .map_err(|_| ApiError::Stream("idle timeout waiting for websocket".into()))?
-                    .map_err(|_| ApiError::Stream("response event consumer dropped".to_string()))?;
+                    .map_err(|_| reader_idle_error(context))?
+                    .map_err(|_| reader_consumer_error(context))?;
                 }
                 match processed {
                     Ok(Some(event)) => {
@@ -907,12 +945,8 @@ async fn read_websocket_response_stream(
                         let next_deadline = Instant::now() + idle_timeout;
                         timeout_at(next_deadline, tx_event.send(Ok(event)))
                             .await
-                            .map_err(|_| {
-                                ApiError::Stream("idle timeout waiting for websocket".into())
-                            })?
-                            .map_err(|_| {
-                                ApiError::Stream("response event consumer dropped".to_string())
-                            })?;
+                            .map_err(|_| reader_idle_error(context))?
+                            .map_err(|_| reader_consumer_error(context))?;
                         response_deadline = next_deadline;
                         if is_completed {
                             break;
@@ -921,15 +955,18 @@ async fn read_websocket_response_stream(
                     Ok(None) => {}
                     Err(error) => {
                         let mut error = error.into_api_error();
+                        reader_api_failure(context, &error);
                         model_service_api::attach_model_input_source(&mut error, &input_sources);
                         return Err(error);
                     }
                 }
             }
             Message::Binary(_) => {
+                crate::ProviderPhase::failure("ws_reader", context, crate::phase_trace::PhaseFailure::Protocol, None);
                 return Err(ApiError::Stream("unexpected binary websocket event".into()));
             }
             Message::Close(_) => {
+                crate::ProviderPhase::failure("ws_reader", context, crate::phase_trace::PhaseFailure::Closed, None);
                 return Err(ApiError::Stream(
                     "websocket closed by server before response.completed".into(),
                 ));
@@ -1171,6 +1208,48 @@ mod tests {
         tokio::spawn(async move {
             crate::ProviderPhase::attempt_event("first_business_fixture", "end", context);
             crate::ProviderPhase::attempt_event("terminal_fixture", "completed", context);
+            let secret = "fixture-private-value https://private.invalid/?token=credential";
+            let fixtures = [
+                Some(Err(WsError::Io(std::io::Error::other(secret)))),
+                Some(Err(WsError::Protocol(tungstenite::error::ProtocolError::ResetWithoutClosingHandshake))),
+                Some(Ok(Message::Close(None))),
+                Some(Ok(Message::Binary(Vec::new().into()))),
+                Some(Ok(Message::Text(json!({
+                    "type":"error", "status":429,
+                    "error":{"type":"rate_limit_error","message":secret}
+                }).to_string().into()))),
+                None,
+            ];
+            for fixture in fixtures {
+                let (tx_command, _rx_command) = mpsc::channel(1);
+                let (tx_message, rx_message) = mpsc::unbounded_channel();
+                if let Some(message) = fixture { tx_message.send(message).unwrap(); }
+                let mut stream = WsStream {
+                    tx_command, rx_message,
+                    pump_task: tokio::spawn(std::future::pending::<()>()),
+                };
+                let (tx_event, _rx_event) = mpsc::channel(8);
+                assert!(read_websocket_response_stream(
+                    &mut stream, tx_event, Duration::from_millis(5),
+                    None, Vec::new(), None, context,
+                ).await.is_err());
+                drop(tx_message);
+            }
+            for error in [
+                TransportError::Timeout,
+                TransportError::Build(secret.into()),
+                TransportError::Network(secret.into()),
+                TransportError::RetryLimit,
+                TransportError::Http {
+                    status: StatusCode::UNAUTHORIZED, url: Some(secret.into()),
+                    headers: Some(HeaderMap::new()), body: Some(secret.into()),
+                },
+            ] {
+                let (class, status) = crate::phase_trace::PhaseFailure::http(&error);
+                crate::ProviderPhase::failure("http_attempt", context, class, status);
+            }
+            crate::ProviderPhase::failure("status_outside_allowlist", context,
+                crate::phase_trace::PhaseFailure::Api, Some(StatusCode::from_u16(999).unwrap()));
         }.instrument(task_span)).await.unwrap();
         let output = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
         for phase in ["ws_existing_lock", "ws_request_lock"] {
@@ -1184,15 +1263,29 @@ mod tests {
                 assert!(line.contains(field), "{line}");
             }
         }
+        for class in ["io", "closed", "protocol", "api", "idle",
+                      "http_timeout", "http_status", "http_build", "http_network", "http_retry_limit"] {
+            let line = output.lines().find(|line| line.contains(&format!("error_class=\"{class}\""))).unwrap();
+            for field in ["phase-thread", "phase-turn", "logical_request_id=91", "send_ordinal=2"] {
+                assert!(line.contains(field), "{line}");
+            }
+        }
+        assert!(output.contains("http_status=429"));
+        assert!(output.contains("http_status=401"));
+        assert!(!output.contains("http_status=999"));
         for boundary in ["failed", "dropped"] {
             assert_eq!(output.lines().filter(|line|
                 line.contains("phase=\"http_apply_auth\"") &&
                 line.contains(&format!("boundary=\"{boundary}\""))
             ).count(), 2);
         }
-        for forbidden in ["fixture-private-value", "response_id", "headers", "prompt", "token", "http://"] {
+        for forbidden in ["fixture-private-value", "response_id", "headers", "prompt", "token", "http://", "https://", "credential"] {
             assert!(!output.contains(forbidden));
         }
+        crate::initialize_provider_phase_trace(std::path::Path::new("/nonexistent-r305-diagnostic-home"));
+        let before = bytes.lock().unwrap().len();
+        crate::ProviderPhase::failure("off_fixture", context, crate::phase_trace::PhaseFailure::Api, Some(StatusCode::BAD_GATEWAY));
+        assert_eq!(bytes.lock().unwrap().len(), before);
     }
 
     #[test]
