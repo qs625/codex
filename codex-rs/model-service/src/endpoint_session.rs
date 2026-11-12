@@ -123,6 +123,7 @@ impl<T: HttpTransport> EndpointSession<T> {
     where
         C: Fn(&mut Request),
     {
+        let stream_idle_timeout = self.provider.stream_idle_timeout;
         let make_request = || {
             let mut request = self.make_request(&method, path, &extra_headers, body.as_ref());
             configure(&mut request);
@@ -145,11 +146,150 @@ impl<T: HttpTransport> EndpointSession<T> {
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt);
                     }
-                    transport.stream(request).await
+                    // No stream activity is possible until headers arrive. Apply the
+                    // existing idle budget to each opening attempt, not the response body
+                    // or the total generation duration. The ordinary retry policy owns recovery.
+                    match tokio::time::timeout(stream_idle_timeout, transport.stream(request)).await {
+                        Ok(result) => result,
+                        Err(_) => {
+                            tracing::warn!(
+                                attempt,
+                                idle_timeout_ms = stream_idle_timeout.as_millis(),
+                                "HTTP stream opening timed out"
+                            );
+                            Err(TransportError::Timeout)
+                        }
+                    }
                 }
             },
         )
         .await
         .map_err(ApiError::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use bytes::Bytes;
+    use futures::StreamExt;
+    use model_service_api::AuthProvider;
+    use model_service_api::RetryConfig;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+    use std::time::Duration;
+    use tokio::sync::Notify;
+
+    struct NoAuth;
+    impl AuthProvider for NoAuth {
+        fn add_auth_headers(&self, _: &mut HeaderMap) {}
+    }
+
+    struct PendingGuard(Arc<AtomicUsize>);
+    impl Drop for PendingGuard {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct HeaderFixture {
+        calls: Arc<AtomicUsize>,
+        dropped: Arc<AtomicUsize>,
+        started: Arc<Notify>,
+    }
+
+    #[async_trait]
+    impl HttpTransport for HeaderFixture {
+        async fn execute(&self, _: Request) -> Result<Response, TransportError> {
+            unreachable!("stream-only fixture")
+        }
+
+        async fn stream(&self, _: Request) -> Result<StreamResponse, TransportError> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                let _guard = PendingGuard(Arc::clone(&self.dropped));
+                self.started.notify_one();
+                return std::future::pending().await;
+            }
+            Ok(StreamResponse {
+                status: http::StatusCode::OK,
+                headers: HeaderMap::new(),
+                bytes: Box::pin(futures::stream::once(async {
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    Ok(Bytes::from_static(b"slow body"))
+                })),
+            })
+        }
+    }
+
+    fn session(retries: u64, timeout: Duration) -> EndpointSession<HeaderFixture> {
+        EndpointSession::new(
+            HeaderFixture {
+                calls: Arc::new(AtomicUsize::new(0)),
+                dropped: Arc::new(AtomicUsize::new(0)),
+                started: Arc::new(Notify::new()),
+            },
+            Provider {
+                name: "local".to_string(),
+                base_url: "http://localhost".to_string(),
+                query_params: None,
+                headers: HeaderMap::new(),
+                retry: RetryConfig {
+                    max_attempts: retries,
+                    base_delay: Duration::from_millis(1),
+                    retry_429: false,
+                    retry_5xx: false,
+                    retry_transport: true,
+                },
+                stream_idle_timeout: timeout,
+            },
+            Arc::new(NoAuth),
+        )
+    }
+
+    #[tokio::test]
+    async fn stream_opening_timeout_is_typed_and_drops_pending_transport() {
+        let session = session(0, Duration::from_millis(10));
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            session.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}),
+        )
+        .await
+        .expect("opening must have a finite inactivity bound");
+        assert!(matches!(result, Err(ApiError::Transport(TransportError::Timeout))));
+        assert_eq!(session.transport.dropped.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn stream_opening_timeout_retries_without_limiting_body_duration() {
+        let session = session(1, Duration::from_millis(10));
+        let mut response = tokio::time::timeout(
+            Duration::from_secs(2),
+            session.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}),
+        )
+        .await
+        .expect("retry must finish")
+        .expect("second opening should succeed");
+        assert_eq!(session.transport.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(session.transport.dropped.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            response.bytes.next().await.unwrap().unwrap(),
+            Bytes::from_static(b"slow body"),
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelling_stream_opening_drops_transport_before_idle_budget() {
+        let session = session(0, Duration::from_secs(60));
+        let mut opening = Box::pin(
+            session.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}),
+        );
+        tokio::select! {
+            _ = session.transport.started.notified() => {}
+            _ = &mut opening => panic!("headers should remain pending"),
+        }
+        drop(opening);
+        assert_eq!(session.transport.dropped.load(Ordering::SeqCst), 1);
+        assert_eq!(session.transport.calls.load(Ordering::SeqCst), 1);
     }
 }
