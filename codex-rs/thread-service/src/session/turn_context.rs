@@ -35,7 +35,10 @@ use tool_service_api::FunctionCallError;
 pub(super) async fn prepare_model_provider_request(
     provider: &SharedModelProvider,
 ) -> PreparedModelProviderRequest {
-    match provider.request_setup().await {
+    let phase = model_service::ProviderPhase::start("auth_prepare");
+    let result = provider.request_setup().await;
+    phase.finish(if result.is_ok() { "end" } else { "failed" });
+    match result {
         Ok(setup) => PreparedModelProviderRequest {
             capabilities: provider.capabilities_for_request_setup(&setup),
             setup: Ok(setup),
@@ -1022,7 +1025,10 @@ impl Session {
             provider_auth_manager,
         );
         let prepared_model_provider_request =
-            prepare_model_provider_request(&provider_for_context).await;
+            tracing::Instrument::instrument(
+                prepare_model_provider_request(&provider_for_context),
+                model_service::ProviderPhase::request_span(&thread_id.to_string(), &sub_id),
+            ).await;
         let provider_capabilities = prepared_model_provider_request.capabilities;
         let session_telemetry_for_context = session_telemetry;
         let tools_config = ToolsConfig::new(&ToolsConfigParams {

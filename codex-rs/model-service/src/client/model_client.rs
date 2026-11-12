@@ -529,12 +529,15 @@ impl ModelClient {
     }
 
     pub(super) async fn current_client_setup(&self) -> Result<CurrentClientSetup> {
+        let phase = crate::ProviderPhase::start("auth_prepare");
+        let result = self.state.provider.request_setup().await;
+        phase.finish(if result.is_ok() { "end" } else { "failed" });
         let model_service_api::ModelProviderRequestSetup {
             auth,
             auth_source,
             api_provider,
             api_auth,
-        } = self.state.provider.request_setup().await?;
+        } = result?;
         Ok(CurrentClientSetup {
             auth,
             auth_source,

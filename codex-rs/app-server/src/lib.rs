@@ -643,6 +643,8 @@ pub async fn run_main_with_transport_options(
 
     let feedback_layer = feedback.logger_layer();
     let feedback_metadata_layer = feedback.metadata_layer();
+    let provider_phase_trace_enabled =
+        model_service::initialize_provider_phase_trace(&config.codex_home);
     let log_db = state_db.clone().map(log_db::start);
     let log_db_layer = log_db
         .clone()
@@ -663,6 +665,11 @@ pub async fn run_main_with_transport_options(
             None => error!("{}", warning.summary),
         }
     }
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "provider_phase_gate",
+        enabled = provider_phase_trace_enabled,
+    );
     let installation_id = resolve_installation_id(&config.codex_home).await?;
     let transport_shutdown_token = CancellationToken::new();
     let mut transport_accept_handles = Vec::<JoinHandle<()>>::new();

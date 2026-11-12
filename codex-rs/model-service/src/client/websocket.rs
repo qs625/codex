@@ -175,10 +175,12 @@ impl ModelClientSession {
             auth_context,
             request_route_telemetry,
         } = params;
+        let phase = crate::ProviderPhase::start("ws_existing_check");
         let needs_new = match self.websocket_session.connection.as_ref() {
             Some(conn) => conn.is_closed().await,
             None => true,
         };
+        phase.finish(if needs_new { "new_connection" } else { "reused_connection" });
 
         if needs_new {
             self.websocket_session.last_request = None;

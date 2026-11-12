@@ -307,6 +307,7 @@ impl ApiTelemetry {
     }
 
     fn emit_terminal(context: model_service_api::ProviderAttemptContext, outcome: &'static str) {
+        crate::ProviderPhase::attempt_event("stream_terminal", outcome, context);
         tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = context.logical_request_id, send_ordinal = context.send_ordinal, outcome);
     }
 }
@@ -331,6 +332,11 @@ impl RequestTelemetry for ApiTelemetry {
     }
 
     fn on_request_transport_invoked(&self, attempt: u64) {
+        if let Some(context) = self.http_attempts.lock().ok()
+            .and_then(|attempts| attempts.get(&attempt).map(|(context, _, _)| *context))
+        {
+            crate::ProviderPhase::attempt_event("http_transport", "invoked", context);
+        }
         let usage = self.http_attempts.lock().ok()
             .and_then(|attempts| attempts.get(&attempt).and_then(|(_, _, usage)| usage.clone()));
         if let Some(usage) = usage {

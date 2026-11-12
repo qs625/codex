@@ -43,7 +43,6 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tracing::Instrument;
-use tracing::Span;
 use tracing::debug;
 use tracing::error;
 use tracing::info;
@@ -253,7 +252,10 @@ impl ResponsesWebsocketConnection {
     }
 
     pub async fn is_closed(&self) -> bool {
-        self.stream.lock().await.is_none()
+        let phase = crate::ProviderPhase::start("ws_existing_lock");
+        let guard = self.stream.lock().await;
+        phase.finish("acquired");
+        guard.is_none()
     }
 
     #[instrument(
@@ -272,7 +274,9 @@ impl ResponsesWebsocketConnection {
             ApiError::Stream(format!("failed to encode websocket request: {err}"))
         })?;
 
+        let phase = crate::ProviderPhase::start("ws_ack_lock");
         let mut guard = self.stream.lock().await;
+        phase.finish("acquired");
         let Some(ws_stream) = guard.as_mut() else {
             return Err(ApiError::Stream(
                 "websocket connection is closed".to_string(),
@@ -358,7 +362,9 @@ impl ResponsesWebsocketConnection {
             }
         };
 
+        let phase = crate::ProviderPhase::start_attempt("ws_request_lock", context, connection_reused);
         let mut guard = stream.lock_owned().await;
+        phase.finish("acquired");
         let Some(ws_stream) = guard.as_mut() else {
             let error = ApiError::Stream("websocket connection is closed".to_string());
             record_websocket_presend_failure(
@@ -369,7 +375,8 @@ impl ResponsesWebsocketConnection {
             );
             return Err(error);
         };
-        if let Err(err) = send_websocket_request(
+        let phase = crate::ProviderPhase::start_attempt("ws_send", context, connection_reused);
+        let send_result = send_websocket_request(
             ws_stream,
             request_body,
             idle_timeout,
@@ -378,15 +385,16 @@ impl ResponsesWebsocketConnection {
             Some(context),
             usage_attempt.clone(),
         )
-        .await
-        {
+        .await;
+        phase.finish(if send_result.is_ok() { "end" } else { "failed" });
+        if let Err(err) = send_result {
             let failed_stream = guard.take();
             drop(guard);
             drop(failed_stream);
             return Err(err);
         }
 
-        let current_span = Span::current();
+        let current_span = crate::ProviderPhase::task_span();
         tokio::spawn(
             async move {
                 if let Some(model) = server_model {
@@ -400,6 +408,7 @@ impl ResponsesWebsocketConnection {
                         .send(Ok(ResponseEvent::ServerReasoningIncluded(true)))
                         .await;
                 }
+                let phase = crate::ProviderPhase::start_attempt("ws_reader", context, connection_reused);
                 let result = {
                     match guard.as_mut() {
                         Some(ws_stream) => {
@@ -418,6 +427,7 @@ impl ResponsesWebsocketConnection {
                         )),
                     }
                 };
+                phase.finish(if result.is_ok() { "end" } else { "failed" });
 
                 if let Err(err) = result {
                     let failed_stream = guard.take();
@@ -1088,6 +1098,102 @@ mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn phase_trace_records_pending_websocket_locks_and_dropped_waiters() {
+        use std::io::Write;
+        use tracing_subscriber::prelude::*;
+        #[derive(Clone)]
+        struct Writer(Arc<std::sync::Mutex<Vec<u8>>>);
+        impl Write for Writer {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("diagnostics")).unwrap();
+        std::fs::write(home.path().join("diagnostics/provider-phase-trace.flag"), b"1").unwrap();
+        crate::initialize_provider_phase_trace(home.path());
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                crate::initialize_provider_phase_trace(std::path::Path::new("/nonexistent-r305-diagnostic-home"));
+            }
+        }
+        let _reset = Reset;
+        let bytes = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let writer = Writer(bytes.clone());
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::fmt::layer()
+                .with_writer(std::io::sink)
+                .with_filter(tracing_subscriber::filter::LevelFilter::TRACE))
+            .with(tracing_subscriber::fmt::layer()
+                .with_ansi(false).without_time()
+                .with_writer(move || writer.clone())
+                .with_filter(tracing_subscriber::filter::LevelFilter::WARN));
+        let _subscriber = tracing::subscriber::set_default(subscriber);
+        let connection = ResponsesWebsocketConnection {
+            stream: Arc::new(Mutex::new(None)),
+            idle_timeout: Duration::from_millis(5),
+            server_reasoning_included: false,
+            models_etag: None,
+            server_model: None,
+            telemetry: None,
+        };
+        // The production response reader owns this guard across its response.
+        let reader_guard = connection.stream.lock().await;
+        {
+            let waiting = connection.is_closed();
+            tokio::pin!(waiting);
+            assert!(tokio::time::timeout(Duration::from_millis(20), &mut waiting).await.is_err());
+        }
+        let context = ProviderAttemptContext { logical_request_id: 91, send_ordinal: 2 };
+        {
+            let request = model_service_api::ResponsesWsRequest::ResponseProcessed(
+                model_service_api::ResponseProcessedWsRequest { response_id: "fixture-private-value".into() }
+            );
+            let waiting = connection.stream_finalized_request(
+                FinalizedResponsesWsRequest::finalize(request), true, context, None,
+            );
+            tokio::pin!(waiting);
+            assert!(tokio::time::timeout(Duration::from_millis(20), &mut waiting).await.is_err());
+        }
+        drop(reader_guard);
+        assert!(connection.is_closed().await);
+        crate::endpoint_session::tests::exercise_auth_phase_fixtures().await;
+        let request_span = crate::ProviderPhase::request_span("phase-thread", "phase-turn");
+        let task_span = request_span.in_scope(|| {
+            let filtered_parent = tracing::info_span!("filtered_provider_parent");
+            filtered_parent.in_scope(crate::ProviderPhase::task_span)
+        });
+        tokio::spawn(async move {
+            crate::ProviderPhase::attempt_event("first_business_fixture", "end", context);
+            crate::ProviderPhase::attempt_event("terminal_fixture", "completed", context);
+        }.instrument(task_span)).await.unwrap();
+        let output = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+        for phase in ["ws_existing_lock", "ws_request_lock"] {
+            assert!(output.lines().any(|line| line.contains(phase) && line.contains("boundary=\"start\"")));
+            assert!(output.lines().any(|line| line.contains(phase) && line.contains("boundary=\"dropped\"")));
+        }
+        assert!(output.contains("boundary=\"acquired\""));
+        for phase in ["first_business_fixture", "terminal_fixture"] {
+            let line = output.lines().find(|line| line.contains(phase)).unwrap();
+            for field in ["phase-thread", "phase-turn", "logical_request_id=91", "send_ordinal=2"] {
+                assert!(line.contains(field), "{line}");
+            }
+        }
+        for boundary in ["failed", "dropped"] {
+            assert_eq!(output.lines().filter(|line|
+                line.contains("phase=\"http_apply_auth\"") &&
+                line.contains(&format!("boundary=\"{boundary}\""))
+            ).count(), 2);
+        }
+        for forbidden in ["fixture-private-value", "response_id", "headers", "prompt", "token", "http://"] {
+            assert!(!output.contains(forbidden));
+        }
+    }
 
     #[test]
     fn websocket_config_enables_permessage_deflate() {

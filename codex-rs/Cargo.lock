@@ -8894,6 +8894,7 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
  "transport-client",
  "transport-client-identity",
  "transport-client-types",
