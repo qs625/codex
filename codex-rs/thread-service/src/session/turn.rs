@@ -2944,10 +2944,11 @@ pub(super) async fn record_code_mode_initial_output_for_test(
 }
 
 pub(super) async fn record_durable_tool_output(
-    response_item: ResponseItem,
+    mut response_item: ResponseItem,
     sess: &Session,
     turn_context: &TurnContext,
 ) -> CodexResult<()> {
+    crate::tool_image_input::admit_tool_images(&mut response_item);
     let call_id = match &response_item {
         ResponseItem::FunctionCallOutput { call_id, .. }
         | ResponseItem::CustomToolCallOutput { call_id, .. } => call_id.clone(),

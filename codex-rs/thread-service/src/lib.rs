@@ -44,6 +44,7 @@ mod context;
 mod context_usage;
 pub use context_usage::context_usage_from_rollout;
 mod cache_usage;
+mod tool_image_input;
 pub use cache_usage::cache_usage_from_rollout;
 mod environment_selection;
 mod goal;

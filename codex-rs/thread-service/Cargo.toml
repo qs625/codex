@@ -32,6 +32,7 @@ test-support = [
 
 [dependencies]
 anyhow = { workspace = true }
+base64 = { workspace = true }
 app-server-protocol = { workspace = true }
 async-channel = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
@@ -154,7 +155,6 @@ codex-code-mode = { workspace = true }
 approval-service = { workspace = true }
 assert_matches = { workspace = true }
 async-trait = { workspace = true }
-base64 = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 config-service = { workspace = true, features = ["test-support"] }
 skill-service = { workspace = true }
