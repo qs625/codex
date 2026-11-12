@@ -2,6 +2,16 @@
 
 ## Active
 
+- id: R316-disable-app-cdp
+  owner: /self/owner_dev_3
+  status: merged_pending_capsule
+  next_action: cb8251d5d Gitmerged exact2reviewedhash PASS; missing/emptyport disabled, onlyexplicitvalidport enables, noLauncher/authchanges. 79focused/tsc/Vite PASS. PM Capsule then confirm noAppCDP listener/proxy; current debug sessions detached.
+
+- id: R317-browser-evaluate
+  owner: /self/owner_dev_3
+  status: implementation
+  next_action: userapproved browser action evaluate for ownedwebpage only, isolatedworld/internalDebugger noexternalCDP/Node/mainrenderer/Playwrightpage API; 16Ki code/boundedresult/timeoutcancel+crossThreadtests. Archive failedR312WIP before clean newtranche; fixedreview/realHTTP/debugbuild then PMdelivery.
+
 - id: apply-patch-tool-visual
   owner: /self/ui_design_2
   status: design_complete_awaiting_user_approval
@@ -9,17 +19,17 @@
 
 - id: R314-new-tool-image-validation
   owner: /self/owner_dev_2; fixed dev2
-  status: merged_pending_capsule
-  next_action: 310f84427 Gitmerged exact6reviewedhash PASS; 4focused realdurable/reload/async-reconstruct + forkdebug PASS. Onlynewtool ingress Function/Custom+asyncnotification badslot→safeInputText/rawaudit kept; no oldhistory/UserInput/wire/oldturn changes. PM fullCapsule; actualbadimage oldui_design rebuilt byuserrequest.
+  status: installed
+  next_action: 310f84427 installedaae2/source59502f35d exactCapsulemanifest/hashPASS; 4focused realdurable/reload/async-reconstruct + forkdebug PASS. Onlynewtool ingress Function/Custom+asyncnotification badslot→safeInputText/rawaudit kept; no oldhistory/UserInput/wire/oldturn changes. Actualbadimage oldui_design rebuilt byuserrequest; archive this completeditem next queue refresh.
 
 - id: R315-raw-tool-names
   owner: /self/owner_dev
-  status: merged_pending_capsule
+  status: installed
   next_action: b0dd2b46b merged exact3hash PASS; collab raw identifiers close_agent etc never translated, 5 deadcatalogkeys removed; focused/frontendbuild PASS. Batch Capsule.
 
 - id: R313-local-html-click
   owner: /self/owner_dev_2
-  status: merged_pending_capsule
+  status: installed
   next_action: af28b5c88 merged exactApphash PASS; remove only localHTML click→Browser specialcase, use ordinary filetab. User clarified scope; standardMarkdown/web links preserved. BuildPASS; focused4fail identical baseline (not regression).
 
 - R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
@@ -81,8 +91,8 @@
   depends_on: explicit user confirmation; existing R293/R294 preserved
   files: .morpheus/design/provider-config-integration/review.html and assets
   base_commit: current merged Config
-  status: Provider_rework_merged_pending_capsule
-  next_action: 5d7dc6344 Gitmerged after R314producer success; exact9reviewedhash + 3visualbound producthash PASS, designer truly11fixtureviewsPASS/code/fourbrowser/tsc/Vite PASS. Wide170/16detail+authportal/narrowselect peroriginalc099. Generate finalcandidate and installedfullshell/realzoom acceptance. Priorfe42 layoutwrong/initialPNGactuallyConfigdefault preserved audit, no falsevisualPASS. No realauth/configmutations.
+  status: installed_Provider_structure_verified
+  next_action: installedaae2/source59502f35d integrity288/hash/signature PASS; actualOpenAI connectedfullshell1728x1085 beforeafterfactsstable, designerrealview_imagePASS170selector/gap16/detail613/authInDetail. Fixture11states/narrow/CSSzoom PASS separate; realauth/pending/multiwidth/browser200 not claimed. Priorfe42wronglayout/initialwrongPNG preserved. No realauth/configmutations.
   validation: current13states/21PNG; HTMLbaf37142/assets21aeffc8, PM HTMLhash/anchors verified, designer30markers/ref/alt/PNG/static PASS. Earlier PASS applies only old board; revised review pending, no product or installed claim.
   commit: f77723d14 (design only)
 
