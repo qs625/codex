@@ -2977,10 +2977,6 @@ function App() {
     if (selectedThread?.id) {
       try {
         const preview = await readFilePreview(target);
-        if (preview.localDocument?.url) {
-          handleOpenArtifactUrl(preview.localDocument.url);
-          return;
-        }
         upsertWorkspaceObjectTab(
           workspaceTabForFile(preview, selectedTreeRootId),
         );
