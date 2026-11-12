@@ -203,7 +203,7 @@ fn assert_curated_gmail_repo(repo_path: &Path) {
 }
 
 struct StubHttpClient {
-    result: Result<Response, model_service_api::ModelRequestError>,
+    result: Result<Response, String>,
 }
 
 impl StubHttpClient {
@@ -220,7 +220,7 @@ impl StubHttpClient {
 
     fn error(message: &str) -> Self {
         Self {
-            result: Err(model_service_api::ModelRequestError::new(message)),
+            result: Err(message.to_string()),
         }
     }
 }
@@ -231,7 +231,7 @@ impl HttpClientApi for StubHttpClient {
         _request: Request,
     ) -> model_service_api::ModelFuture<'_, Result<Response, model_service_api::ModelRequestError>>
     {
-        let result = self.result.clone();
+        let result = self.result.clone().map_err(model_service_api::ModelRequestError::new);
         Box::pin(async move { result })
     }
 }

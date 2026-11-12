@@ -666,11 +666,15 @@ impl fmt::Display for ModelServiceError {
 impl std::error::Error for ModelServiceError {}
 
 /// Error returned while executing a request through a resolved model client.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ModelRequestError {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<ModelRequestErrorKind>,
+    /// In-process adapters transfer the original error without reclassifying it.
+    /// This is not a wire field; legacy serialized errors retain their fallback.
+    #[serde(skip)]
+    original: Option<Box<CodexErr>>,
 }
 
 /// Machine-readable request error category preserved across model-service adapters.
@@ -687,6 +691,7 @@ impl ModelRequestError {
         Self {
             message: message.into(),
             kind: None,
+            original: None,
         }
     }
 
@@ -694,6 +699,7 @@ impl ModelRequestError {
         Self {
             message: "context window exceeded".to_string(),
             kind: Some(ModelRequestErrorKind::ContextWindowExceeded),
+            original: None,
         }
     }
 
@@ -703,16 +709,25 @@ impl ModelRequestError {
             CodexErr::InvalidModelInput(error) => Self {
                 message: error.message.clone(),
                 kind: Some(ModelRequestErrorKind::InvalidModelInput(error)),
+                original: None,
             },
             CodexErr::RefreshTokenFailed(error) => Self {
                 message: error.to_string(),
                 kind: Some(ModelRequestErrorKind::RefreshTokenFailed(error)),
+                original: None,
             },
-            err => Self::new(err.to_string()),
+            err => Self {
+                message: err.to_string(),
+                kind: None,
+                original: Some(Box::new(err)),
+            },
         }
     }
 
     pub fn into_codex_err(self) -> CodexErr {
+        if let Some(original) = self.original {
+            return *original;
+        }
         match self.kind {
             Some(ModelRequestErrorKind::ContextWindowExceeded) => CodexErr::ContextWindowExceeded,
             Some(ModelRequestErrorKind::InvalidModelInput(error)) => {
@@ -732,7 +747,11 @@ impl fmt::Display for ModelRequestError {
     }
 }
 
-impl std::error::Error for ModelRequestError {}
+impl std::error::Error for ModelRequestError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.original.as_deref().map(|error| error as _)
+    }
+}
 
 /// Runtime model catalog manager used internally by the model domain.
 ///
@@ -1021,6 +1040,99 @@ mod tests {
             source_usage: report, end_turn: None,
         };
         assert_eq!(serde_json::from_value::<ModelResponseEvent>(serde_json::to_value(&event).unwrap()).unwrap(), event);
+    }
+
+    #[test]
+    fn request_error_owned_source_preserves_http_retry_matrix() {
+        use transport_client_types::TransportError;
+        // Exercise the existing HTTP classification before crossing the same
+        // adapter used by production. Do not invent a second retry policy.
+        for (status, body, retryable) in [
+            (400, "invalid request fixture", false),
+            (400, r#"{"error":{"type":"invalid_request_error","message":"fixture","code":"fixture_code","param":"input[2]"}}"#, false),
+            (400, r#"{"error":{"code":"cyber_policy"}}"#, false),
+            (401, "unauthorized fixture", true), // no recovery: existing policy
+            (408, "timeout fixture", true),
+            (429, "rate limit fixture", false),
+            (429, r#"{"error":{"type":"usage_limit_reached"}}"#, false),
+            (429, r#"{"error":{"type":"usage_not_included"}}"#, false),
+            (500, "server fixture", true),
+            (503, r#"{"error":{"code":"server_is_overloaded"}}"#, false),
+            (503, r#"{"error":{"code":"slow_down"}}"#, false),
+            (503, "unavailable fixture", true),
+            (502, "gateway fixture", true),
+        ] {
+            let original = map_api_error(ApiError::Transport(TransportError::Http {
+                status: http::StatusCode::from_u16(status).unwrap(),
+                url: Some("https://fixture.invalid/responses".into()),
+                headers: None,
+                body: Some(body.into()),
+            }));
+            assert_eq!(original.is_retryable(), retryable, "HTTP {status}");
+            let variant = std::mem::discriminant(&original);
+            let ui_error = original.to_codex_protocol_error();
+            let message = original.to_string();
+            let restored = ModelRequestError::from_codex_err(original).into_codex_err();
+            assert_eq!(std::mem::discriminant(&restored), variant, "HTTP {status}");
+            assert_eq!(restored.is_retryable(), retryable, "HTTP {status}");
+            assert_eq!(restored.to_codex_protocol_error(), ui_error);
+            assert_eq!(restored.to_string(), message);
+        }
+    }
+
+    #[test]
+    fn request_error_owned_source_preserves_stream_delay_and_io_details() {
+        let delay = std::time::Duration::from_millis(137);
+        let original = CodexErr::Stream("stream fixture".into(), Some(delay));
+        let request = ModelRequestError::from_codex_err(original);
+        assert_eq!(request.to_string(), "stream disconnected before completion: stream fixture");
+        assert!(std::error::Error::source(&request).unwrap().downcast_ref::<CodexErr>().is_some());
+        let restored = request.into_codex_err();
+        assert!(restored.is_retryable());
+        assert!(matches!(restored, CodexErr::Stream(message, Some(wait))
+            if message == "stream fixture" && wait == delay));
+        let restored = ModelRequestError::from_codex_err(CodexErr::Io(
+            std::io::Error::new(std::io::ErrorKind::ConnectionReset, "transient auth fixture"),
+        )).into_codex_err();
+        assert!(restored.is_retryable());
+        assert!(matches!(restored, CodexErr::Io(error)
+            if error.kind() == std::io::ErrorKind::ConnectionReset));
+    }
+
+    #[test]
+    fn request_error_existing_typed_kinds_keep_details() {
+        let details = protocol::error::InvalidModelInputError {
+            message: "input fixture".into(),
+            error_type: Some("invalid_request_error".into()),
+            code: Some("fixture_code".into()),
+            param: Some("input[2]".into()),
+            input_index: Some(2),
+            source: Some(protocol::error::ModelInputItemReference {
+                kind: protocol::error::ModelInputItemKind::FunctionCall,
+                call_id: "fixture_call".into(),
+            }),
+        };
+        let request = ModelRequestError::from_codex_err(CodexErr::InvalidModelInput(details.clone()));
+        let request: ModelRequestError = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
+        assert!(matches!(request.into_codex_err(), CodexErr::InvalidModelInput(error) if error == details));
+        let request = ModelRequestError::from_codex_err(CodexErr::ContextWindowExceeded);
+        let request: ModelRequestError = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
+        assert!(matches!(request.into_codex_err(), CodexErr::ContextWindowExceeded));
+        assert!(matches!(
+            ModelRequestError::from_codex_err(CodexErr::TurnAborted).into_codex_err(),
+            CodexErr::TurnAborted,
+        ));
+    }
+
+    #[test]
+    fn request_error_legacy_serde_shape_and_fallback_remain_explicit() {
+        let error = ModelRequestError::from_codex_err(CodexErr::InvalidRequest("fixture".into()));
+        let json = serde_json::to_value(&error).unwrap();
+        assert_eq!(json, serde_json::json!({"message": "fixture"}));
+        let deserialized: ModelRequestError = serde_json::from_value(json).unwrap();
+        assert!(std::error::Error::source(&deserialized).is_none());
+        assert!(matches!(deserialized.into_codex_err(), CodexErr::Stream(_, None)));
+        assert!(matches!(ModelRequestError::new("legacy").into_codex_err(), CodexErr::Stream(_, None)));
     }
 
     #[test]
