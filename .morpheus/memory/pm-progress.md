@@ -10,10 +10,10 @@
   depends_on: existing manager/workspace forms and common toolbar CSS
   files: BrowserPanel.tsx, common CSS, existing browser fixture/test
   base_commit: pending dispatch docs commit
-  status: implementing
-  next_action: URL main middle space, Annotate right after Go, nav/DevTools left; two-row narrow layout; preserve controlled draft/submit/focus/mode/gates
-  validation: pending; no bridge/native/backend or unrelated icon changes
-  commit: none
+  status: pending_capsule_delivery
+  next_action: complete Capsule with R302 and bounded native viewport/toolbar checks
+  validation: fixed reviewer4path PASS; PM verified committed hashes/path set then merged; focused18/tsc/Vite PASS including actual container900/410/320/two variants/bilingual/draft keyboard gates; no bridge/native changes
+  commit: c31623c5e (merged)
 
 - id: R303-codex-app-mcp-research
   owner: /self/owner_dev_3
@@ -23,9 +23,9 @@
   depends_on: shipped app identity verified despite filename ChatGPT.app
   files: read-only app.asar and codex-app-tools helper; ~/.morpheus/round303-evidence
   base_commit: external artifact v26.1103.41825
-  status: researching
-  next_action: close exact helper spawn authority and transport/lifecycle evidence
-  validation: static two-stage MCP stdio helper→0600 Unix socket→desktop dynamic tools confirmed; REA partial/native mismatch limitations; no target execution or credentials
+  status: completed_pending_archive
+  next_action: retain report ~/.morpheus/round303-evidence/brief.md; no implementation requested
+  validation: actual bundled mcp config/helper stdio→0600 Unix socket→desktop tools lifecycle confirmed; exact runtime parentunknown/defaultdisabled not every startup; REA partial/native mismatch; no target execution/credentials
   commit: none
 
 - id: R302-reviewer-stalled-active
@@ -36,10 +36,10 @@
   depends_on: real reviewer thread01a1c3c9 recovery logs
   files: request establishment/cancellation owner paths, exact scope after reproduction
   base_commit: de51fe35f
-  status: implementing
-  next_action: first remove lifecycle write authority from metadata upsert conflict while retaining insert initialization; deterministic late-snapshot regressions. Separate preheaders idle-budget fix tranche. Reviewer normal cancellation complete and original review may resume.
+  status: pending_capsule_delivery
+  next_action: A+B merged after committed hash checks, canonical complete Capsule with R304; normal restart and bounded status/Browser native checks, then same reviewer recovery
   validation: livefinal/interrupted/generationnotpending after normal interrupt, DBcanonicalactive/legacyfinal captured; loopback250ms headers stall1.3s no retry vs postheaders3attempts; slow live flow completed. Historical5h exacttransport location unknown.
-  commit: none
+  commit: A ecfab3709 and B9e9803768 merged; Astate48/debug53.59s and Bopening3/SSE6/debug19.25s/fixedbinary3states PASS
 
 - id: R300-action-label-audit
   owner: /self/ui_design_2 (read-only); /self/ui_design owns R295 board
