@@ -1,4 +1,5 @@
 use super::*;
+use tracing::Instrument;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 struct StreamTerminalGuard {
@@ -26,6 +27,7 @@ impl Drop for StreamTerminalGuard {
         if !self.emitted.swap(true, Ordering::AcqRel)
             && let Some(context) = self.context
         {
+            crate::ProviderPhase::attempt_event("stream_terminal", self.outcome, context);
             tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = context.logical_request_id, send_ordinal = context.send_ordinal, outcome = self.outcome);
         }
     }
@@ -257,7 +259,7 @@ where
             &items_added,
         );
         terminal.outcome("provider_eof");
-    });
+    }.instrument(crate::ProviderPhase::task_span()));
 
     (
         ResponseStream {
@@ -279,6 +281,7 @@ fn response_event_is_metadata(event: &ResponseEvent) -> bool {
 }
 
 fn record_first_event(timing: ProviderAttemptTiming) {
+    crate::ProviderPhase::attempt_event("stream_first_business_event", "end", timing.context);
     let now = std::time::Instant::now();
     let total_first_event_ms = now
         .saturating_duration_since(timing.send_started)

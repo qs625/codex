@@ -326,6 +326,13 @@ impl ModelClientSession {
                 self.request_transport_phase = RequestTransportPhase::HttpFallback;
             }
         }
+        let phase = crate::ProviderPhase::start("request_transport_selected");
+        phase.finish(match self.request_transport_phase {
+            RequestTransportPhase::WebSocket { .. } => "websocket",
+            RequestTransportPhase::WebSocketProbe { .. } => "websocket_probe",
+            RequestTransportPhase::HttpFallback => "http_fallback",
+            _ => "non_websocket",
+        });
     }
 
     pub(super) async fn ensure_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
@@ -1212,6 +1219,7 @@ async fn preflight_websocket_stream(
     mut stream: ApiResponseStream,
     attempt_timing: ProviderAttemptTiming,
 ) -> WebsocketPreflightOutcome {
+    let phase = crate::ProviderPhase::start("ws_preflight");
     let upstream_request_id = stream.upstream_request_id().map(str::to_string);
     let mut buffered_metadata = Vec::new();
     loop {
@@ -1220,10 +1228,17 @@ async fn preflight_websocket_stream(
                 buffered_metadata.push(Ok(event));
             }
             Some(Err(err)) if is_websocket_stream_disconnect_error(&err) => {
+                phase.finish("failed");
                 tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = attempt_timing.context.logical_request_id, send_ordinal = attempt_timing.context.send_ordinal, outcome = "provider_failure");
                 return WebsocketPreflightOutcome::DisconnectedBeforeEvent(err);
             }
             Some(first) => {
+                phase.finish(if first.is_ok() { "first_business_event" } else { "failed" });
+                crate::ProviderPhase::attempt_event(
+                    "ws_preflight",
+                    if first.is_ok() { "first_business_event" } else { "failed" },
+                    attempt_timing.context,
+                );
                 if first
                     .as_ref()
                     .is_ok_and(|event| !websocket_preflight_event_is_metadata(event))
@@ -1239,6 +1254,7 @@ async fn preflight_websocket_stream(
                 ));
             }
             None => {
+                phase.finish("eof");
                 tracing::trace!(target: "codex_otel.trace_safe", event = "provider_stream_terminal", logical_request_id = attempt_timing.context.logical_request_id, send_ordinal = attempt_timing.context.send_ordinal, outcome = "provider_eof");
                 return WebsocketPreflightOutcome::DisconnectedBeforeEvent(ApiError::Stream(
                     "responses websocket stream ended before first event".to_string(),

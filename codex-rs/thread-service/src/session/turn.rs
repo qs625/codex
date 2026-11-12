@@ -3067,20 +3067,29 @@ async fn try_run_sampling_request_observed(
         model_service_tier(turn_context.config.service_tier.as_deref()),
         turn_metadata_header.map(ToOwned::to_owned),
     );
-    let started_response = client_session
-        .stream_responses_started(TurnModelRequest {
-            usage_observer,
-            request: model_request,
-            model_info: turn_context.model_info.clone(),
-            session_telemetry: turn_context.session_telemetry.clone(),
-            turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
-            inference_trace,
-        })
-        .instrument(trace_span!("stream_request"))
-        .or_cancel(&cancellation_token)
-        .await
-        .map_err(|_| CodexErr::TurnAborted)?
-        .map_err(|err| err.into_codex_err())?;
+    // Construct provider futures inside the diagnostic scope as well as polling
+    // them there: instrumented callees may capture their parent at construction.
+    let started_response = async {
+        client_session
+            .stream_responses_started(TurnModelRequest {
+                usage_observer,
+                request: model_request,
+                model_info: turn_context.model_info.clone(),
+                session_telemetry: turn_context.session_telemetry.clone(),
+                turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
+                inference_trace,
+            })
+            .instrument(trace_span!("stream_request"))
+            .await
+    }
+    .instrument(model_service::ProviderPhase::request_span(
+        &sess.thread_id().to_string(),
+        &turn_context.sub_id,
+    ))
+    .or_cancel(&cancellation_token)
+    .await
+    .map_err(|_| CodexErr::TurnAborted)?
+    .map_err(|err| err.into_codex_err())?;
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();

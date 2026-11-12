@@ -30,6 +30,11 @@ mod usage_observation;
 pub mod test_support;
 mod transport_state;
 mod transport_telemetry;
+mod phase_trace;
+#[doc(hidden)]
+pub use phase_trace::ProviderPhase;
+#[doc(hidden)]
+pub use phase_trace::initialize_provider_phase_trace;
 
 pub use api_runtime_factory::DefaultApiRuntimeFactory;
 pub use chat_completions_client::ChatCompletionsClient;

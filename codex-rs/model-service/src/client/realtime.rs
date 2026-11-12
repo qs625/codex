@@ -78,6 +78,7 @@ impl ModelClient {
             turn_state,
             telemetry: Some(websocket_telemetry),
         };
+        let phase = crate::ProviderPhase::start("ws_connect");
         let result = match tokio::time::timeout(
             websocket_connect_timeout,
             ResponsesWebsocketConnectorRuntime::connect(connector.as_ref(), request),
@@ -87,6 +88,11 @@ impl ModelClient {
             Ok(result) => result,
             Err(_) => Err(ApiError::Transport(TransportError::Timeout)),
         };
+        phase.finish(match &result {
+            Ok(_) => "end",
+            Err(ApiError::Transport(TransportError::Timeout)) => "timedOut",
+            Err(_) => "failed",
+        });
         let error_message = result.as_ref().err().map(telemetry_api_error_message);
         let response_debug = result
             .as_ref()
@@ -155,7 +161,10 @@ impl ModelClient {
         }
         headers.extend(build_session_headers(Some(session_id), Some(thread_id)));
         headers.extend(self.build_responses_identity_headers());
-        if let Some(header_value) = self.generate_attestation_header_for().await {
+        let phase = crate::ProviderPhase::start("ws_attestation");
+        let attestation = self.generate_attestation_header_for().await;
+        phase.finish("end");
+        if let Some(header_value) = attestation {
             headers.insert(X_OAI_ATTESTATION_HEADER, header_value);
         }
         headers.insert(

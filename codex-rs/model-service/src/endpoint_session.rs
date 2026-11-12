@@ -97,10 +97,10 @@ impl<T: HttpTransport> EndpointSession<T> {
                 let transport = &self.transport;
                 let telemetry = self.request_telemetry.clone();
                 async move {
-                    let request = auth
-                        .apply_auth(request)
-                        .await
-                        .map_err(TransportError::from)?;
+                    let phase = crate::ProviderPhase::start("http_apply_auth");
+                    let result = auth.apply_auth(request).await;
+                    phase.finish(if result.is_ok() { "end" } else { "failed" });
+                    let request = result.map_err(TransportError::from)?;
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt);
                     }
@@ -139,19 +139,24 @@ impl<T: HttpTransport> EndpointSession<T> {
                 let transport = &self.transport;
                 let telemetry = self.request_telemetry.clone();
                 async move {
-                    let request = auth
-                        .apply_auth(request)
-                        .await
-                        .map_err(TransportError::from)?;
+                    let phase = crate::ProviderPhase::start("http_apply_auth");
+                    let result = auth.apply_auth(request).await;
+                    phase.finish(if result.is_ok() { "end" } else { "failed" });
+                    let request = result.map_err(TransportError::from)?;
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt);
                     }
                     // No stream activity is possible until headers arrive. Apply the
                     // existing idle budget to each opening attempt, not the response body
                     // or the total generation duration. The ordinary retry policy owns recovery.
+                    let phase = crate::ProviderPhase::start("http_transport_open");
                     match tokio::time::timeout(stream_idle_timeout, transport.stream(request)).await {
-                        Ok(result) => result,
+                        Ok(result) => {
+                            phase.finish(if result.is_ok() { "opened" } else { "failed" });
+                            result
+                        },
                         Err(_) => {
+                            phase.finish("timedOut");
                             tracing::warn!(
                                 attempt,
                                 idle_timeout_ms = stream_idle_timeout.as_millis(),
@@ -169,7 +174,7 @@ impl<T: HttpTransport> EndpointSession<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use async_trait::async_trait;
     use bytes::Bytes;
@@ -245,6 +250,41 @@ mod tests {
             },
             Arc::new(NoAuth),
         )
+    }
+
+    pub(crate) async fn exercise_auth_phase_fixtures() {
+        struct FixtureAuth(bool);
+        impl AuthProvider for FixtureAuth {
+            fn add_auth_headers(&self, _: &mut HeaderMap) {}
+            fn apply_auth(&self, _: Request) -> model_service_api::AuthProviderFuture<'_, Result<Request, model_service_api::AuthError>> {
+                Box::pin(async move {
+                    if self.0 {
+                        return std::future::pending().await;
+                    }
+                    Err(model_service_api::AuthError::Build("fixture-private-value".into()))
+                })
+            }
+        }
+        for pending in [false, true] {
+            let mut fixture = session(0, Duration::from_millis(5));
+            fixture.auth = Arc::new(FixtureAuth(pending));
+            for stream in [false, true] {
+                let call = async {
+                    if stream {
+                        fixture.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}).await.map(|_| ())
+                    } else {
+                        fixture.execute(Method::POST, "responses", HeaderMap::new(), None).await.map(|_| ())
+                    }
+                };
+                let result = tokio::time::timeout(Duration::from_millis(20), call).await;
+                if pending {
+                    assert!(result.is_err());
+                } else {
+                    assert!(result.unwrap().is_err());
+                }
+            }
+            assert_eq!(fixture.transport.calls.load(Ordering::SeqCst), 0);
+        }
     }
 
     #[tokio::test]
