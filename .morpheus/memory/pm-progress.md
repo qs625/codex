@@ -2,6 +2,18 @@
 
 ## Active
 
+- R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
+
+- id: R310-client-mcp-browser
+  owner: /self/owner_dev_3; fixed dev3
+  status: merged_pending_capsule
+  next_action: 403ce76f7 merged exact8hash PASS; Node157/realRmcp-Electron/threadisolation/config/tsc/Vite/forkdebug PASS. PM canonical fullCapsule then actual runtime config/browser tools/two disposablethread ownedtabs/no UI hijack acceptance. Onebrowser10actions/mainprocessHTTP/nohelper/noauth; cancellation up to20s/effects observe. Evidence ~/.morpheus/round310-evidence/delivery.md.
+
+- id: R309-workspace-chrome
+  owner: /self/owner_dev; fixed dev1
+  status: merged_pending_capsule
+  next_action: user DOM annotations remove previewURL row and selected icon, path h2→en Workspace/zh 工作目录. ExactDOM locate before deletion, fixed review/focused frontendbuild/commit. Terminal header two buttons/config migration only read-only inventory to designer; implement after Config design gate, preserve reachable settings.
+
 - id: R305-real-request-phase
   owner: /self/owner_dev_2; dev1 read-only WS/auth chain input
   checkout: fixed dev2
@@ -10,8 +22,8 @@
   depends_on: R302AB installed/verified; current real transport phase unproven
   files: existing attempt telemetry/tracing ownership paths, exact scope pending proposal
   base_commit: e63d04aab
-  status: R307_merged_pending_capsule
-  next_action: PM build/install R307 180e588d8 owned CodexErr adapter preservation; exact2 reviewed hashes PASS, API matrix/plugin/forkdebug/localAPI→thread400one-attempt+Streamretrycancel PASS. Verify actual reviewer typed error/turn terminal and gateoff; rejected field remains unknown. PM-owned flag removed; currentPID remains on until normal install. No duplicate input/interrupt.
+  status: R307_verified_R308_projection_complete_compact_pending
+  next_action: R308 offline projection reviewed/guarded PASS: failed531items/77images/minimal143439665B vs oldsuccess520/77/143432181B (delta7484), control576/0/1766772B; not actualwire/no causality or proven size limit. PM once normalcompact15:11:34 turn01a1ce98-fabd-7220-aaa8-9ae10d70f0f0, designer waits real summary/durable boundary, no repeat/clear. R307 realterminal generic24B detail Bad Request; field cause unknown, requestID unrecoverable. Installed2dee/sourceebe5403be verified; diagnostic off/flag absent. Evidence r308-local-projection/RESULT.md, round307-delivery/.
   validation: installed ed4da3bcd3/source98496dfbf; manifest288/hash/signature/control/process chain PASS, payload62801/appserver62808. Actual phase proves enabled, startup gate row absent (investigate). Reviewer turn01a1ce2d-cd2b-7103-a1c5-582247d7ea12 WS preflight failed twice then HTTP open27693ms provider_failure/retry; 13:16:48 no assistant/tool. Historical stall root cause still unknown. Evidence ~/.morpheus/analysis-artifacts/round305-delivery/.
   commit: R306 c050f1fde installed releasea518e6e952b5/sourceaa97172c1; exact3reviewed hashes/focused/forkdebug/isolatedDBgateon-off PASS. Installed288/hash/signature/control PASS, payload67078/appserver67086, safe phase samePID. R305 excludes auth/mutex wait; WS before firstbusiness/HTTP opening fail. Startup window excluded by existing1000row threadless retention, no logger change. Evidence ~/.morpheus/analysis-artifacts/round306-delivery/ and r306-typed-failures/RESULT.md.
 
@@ -49,9 +61,9 @@
   depends_on: explicit user confirmation; existing R293/R294 preserved
   files: .morpheus/design/provider-config-integration/review.html and assets
   base_commit: current merged Config
-  status: design_revision
-  next_action: revise same board for in-page language/account/connections and flat peer navigation (no redundant Config parent heading); user endorsed Provider-embedded OpenAI login direction, advanced backend scope not yet explicitly approved; fixed review revised board before implementation decision
-  validation: fixed reviewer final PASS; HTML8677dab5/assetsfb9de028;12states/18PNG/28markers static checks PASS; no product or installed claim, reference gaps disclosed
+  status: user_approved_rebuilding_unrecoverable_fixed_reviewer
+  next_action: user approved latest Config, no repeat approval. Oldreviewer normalturn+onecompact genericBadRequest/no durableboundary, no safe existing local recovery found; PM invokes only-unrecoverable rebuild exception. Designer archive/retain oldID/rollout/evidence, retire runtime and create unique replacement fixedreviewer, full independent currentboard review (no oldPASS), stop if fresh also400. Then dev1 implementation. No history/DB edits or R286 expansion.
+  validation: current13states/21PNG; HTMLbaf37142/assets21aeffc8, PM HTMLhash/anchors verified, designer30markers/ref/alt/PNG/static PASS. Earlier PASS applies only old board; revised review pending, no product or installed claim.
   commit: f77723d14 (design only)
 
 - id: R286-config-button-clarity
