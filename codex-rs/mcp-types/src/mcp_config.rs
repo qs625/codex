@@ -22,6 +22,7 @@ pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
 const COMPUTER_USE_HTTP_URL_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_URL";
 const COMPUTER_USE_HTTP_TOKEN_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN";
 const COMPUTER_USE_DISABLED_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_DISABLED";
+const BROWSER_MCP_URL_ENV_VAR: &str = "MORPHEUS_BROWSER_MCP_URL";
 
 /// MCP runtime settings derived from `codex_core::config::Config`.
 ///
@@ -122,7 +123,51 @@ pub fn effective_mcp_servers_from_configured(
             EffectiveMcpServer::configured(server),
         );
     }
+    // The desktop listener is process-owned and never persisted to user config.
+    // Reserve this name so an inherited stale config cannot impersonate it.
+    servers.remove("morpheus_browser");
+    if let Some(server) = host_browser_http_server(env::var(BROWSER_MCP_URL_ENV_VAR).ok()) {
+        servers.insert("morpheus_browser".to_string(), EffectiveMcpServer::configured(server));
+    }
     with_codex_apps_mcp(servers, auth_context, config)
+}
+
+fn host_browser_http_server(endpoint: Option<String>) -> Option<McpServerConfig> {
+    let url = endpoint?;
+    let parsed = Url::parse(&url).ok()?;
+    if parsed.scheme() != "http"
+        || parsed.host_str() != Some("127.0.0.1")
+        || parsed.port().is_none_or(|port| port == 0)
+        || parsed.path() != "/mcp"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    Some(McpServerConfig {
+        transport: McpServerTransportConfig::StreamableHttp {
+            url,
+            bearer_token_env_var: None,
+            http_headers: None,
+            env_http_headers: None,
+        },
+        experimental_environment: None,
+        enabled: true,
+        required: false,
+        supports_parallel_tool_calls: false,
+        disabled_reason: None,
+        startup_timeout_sec: Some(Duration::from_secs(5)),
+        tool_timeout_sec: Some(Duration::from_secs(25)),
+        default_tools_approval_mode: None,
+        enabled_tools: None,
+        disabled_tools: None,
+        scopes: None,
+        oauth: None,
+        oauth_resource: None,
+        tools: HashMap::new(),
+    })
 }
 
 fn computer_use_disabled() -> bool {
@@ -281,6 +326,24 @@ mod tests {
     use super::*;
     use codex_config_types::Constrained;
     use plugin_service_api::AppConnectorId;
+
+    #[test]
+    fn desktop_browser_endpoint_is_runtime_only_loopback_http() {
+        for endpoint in [
+            "https://127.0.0.1:123/mcp", "http://localhost:123/mcp",
+            "http://127.0.0.1/mcp", "http://127.0.0.1:0/mcp",
+            "http://127.0.0.1:123/other", "http://127.0.0.1:123/mcp?x=1",
+            "http://user@127.0.0.1:123/mcp",
+        ] {
+            assert!(host_browser_http_server(Some(endpoint.to_string())).is_none(), "{endpoint}");
+        }
+        assert!(host_browser_http_server(None).is_none());
+        let config = host_browser_http_server(Some("http://127.0.0.1:12345/mcp".into())).unwrap();
+        assert!(config.enabled);
+        assert!(!config.supports_parallel_tool_calls);
+        assert!(matches!(config.transport,
+            McpServerTransportConfig::StreamableHttp { bearer_token_env_var: None, .. }));
+    }
 
     fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
         McpConfig {

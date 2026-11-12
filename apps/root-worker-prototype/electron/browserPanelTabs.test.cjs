@@ -768,7 +768,7 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     mainSource,
-    /async function loadBrowserPanelTabUrl\([\s\S]*\{ requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID \} = \{\},[\s\S]*tab\.pendingNavigationSurfaceId = surfaceId;[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);[\s\S]*if \(requireVisiblePanel\) \{[\s\S]*ensureBrowserPanelTabAttachedForNavigation\(panel, tab, \{[\s\S]*raise: true,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*tab\.view\.webContents\.loadURL\(normalized\.url\)[\s\S]*await waitForBrowserPanelNavigationTarget\(panel, tab, \{[\s\S]*requireVisiblePanel,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*completeBrowserPanelNavigation\(panel, tab, navigationSequence\);/,
+    /async function loadBrowserPanelTabUrl\([\s\S]*\{ requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID, signal \} = \{\},[\s\S]*tab\.pendingNavigationSurfaceId = surfaceId;[\s\S]*stopBrowserPanelWebContentsLoad\(tab\);[\s\S]*if \(requireVisiblePanel\) \{[\s\S]*ensureBrowserPanelTabAttachedForNavigation\(panel, tab, \{[\s\S]*raise: true,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*tab\.view\.webContents\.loadURL\(normalized\.url\)[\s\S]*await waitForBrowserPanelNavigationTarget\(panel, tab, \{[\s\S]*requireVisiblePanel,[\s\S]*surfaceId,[\s\S]*\}\);[\s\S]*completeBrowserPanelNavigation\(panel, tab, navigationSequence\);/,
   );
   assert.match(
     mainSource,
