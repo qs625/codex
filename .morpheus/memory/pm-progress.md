@@ -2,6 +2,45 @@
 
 ## Active
 
+- id: R304-browser-toolbar-layout
+  owner: /self/owner_dev
+  checkout: fixed dev1
+  branch: existing owner branch
+  task_type: explicit Browser toolbar arrangement correction
+  depends_on: existing manager/workspace forms and common toolbar CSS
+  files: BrowserPanel.tsx, common CSS, existing browser fixture/test
+  base_commit: pending dispatch docs commit
+  status: implementing
+  next_action: URL main middle space, Annotate right after Go, nav/DevTools left; two-row narrow layout; preserve controlled draft/submit/focus/mode/gates
+  validation: pending; no bridge/native/backend or unrelated icon changes
+  commit: none
+
+- id: R303-codex-app-mcp-research
+  owner: /self/owner_dev_3
+  checkout: no product modifications
+  branch: none
+  task_type: installed Codex desktop MCP architecture research
+  depends_on: shipped app identity verified despite filename ChatGPT.app
+  files: read-only app.asar and codex-app-tools helper; ~/.morpheus/round303-evidence
+  base_commit: external artifact v26.1103.41825
+  status: researching
+  next_action: close exact helper spawn authority and transport/lifecycle evidence
+  validation: static two-stage MCP stdio helper→0600 Unix socket→desktop dynamic tools confirmed; REA partial/native mismatch limitations; no target execution or credentials
+  commit: none
+
+- id: R302-reviewer-stalled-active
+  owner: /self/owner_dev_2
+  checkout: fixed dev2
+  branch: existing owner branch
+  task_type: runtime/model-request liveness investigation and minimal fix
+  depends_on: real reviewer thread01a1c3c9 recovery logs
+  files: request establishment/cancellation owner paths, exact scope after reproduction
+  base_commit: de51fe35f
+  status: implementing
+  next_action: first remove lifecycle write authority from metadata upsert conflict while retaining insert initialization; deterministic late-snapshot regressions. Separate preheaders idle-budget fix tranche. Reviewer normal cancellation complete and original review may resume.
+  validation: livefinal/interrupted/generationnotpending after normal interrupt, DBcanonicalactive/legacyfinal captured; loopback250ms headers stall1.3s no retry vs postheaders3attempts; slow live flow completed. Historical5h exacttransport location unknown.
+  commit: none
+
 - id: R300-action-label-audit
   owner: /self/ui_design_2 (read-only); /self/ui_design owns R295 board
   checkout: none
