@@ -14,7 +14,7 @@ function parseRemoteDebuggingConfig(env = process.env) {
 
   const rawPort = env[REMOTE_DEBUGGING_PORT_ENV];
   if (rawPort == null || String(rawPort).trim() === "") {
-    return enabledConfig(DEFAULT_REMOTE_DEBUGGING_PORT, env);
+    return { enabled: false };
   }
 
   const portText = String(rawPort).trim();
