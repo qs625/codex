@@ -3,6 +3,8 @@ const nodeFs = require("node:fs");
 const fs = require("node:fs/promises");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
+const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
+const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
@@ -283,6 +285,7 @@ async function stopRootWorkerDirectChildren(reason) {
     error.code = "computer-use-helper-exit-unproven";
     throw error;
   }
+  await browserMcpServer.stop();
   return { appServer: appServerStop, computerUse: computerUseStop };
 }
 
@@ -306,15 +309,60 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
 const appServerClient = new AppServerClient({
   autoStart: false,
 });
+const browserMcpTools = createBrowserMcpTools({
+  entries: () => Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
+    panel.destroying || panel.window.isDestroyed() ? [] : panel.tabs.map((tab) => ({ panel, tab }))),
+  open: async (url, threadId, signal) => {
+    const ownedPanel = Array.from(browserPanelsByWindowId.values()).find((panel) =>
+      !panel.destroying && !panel.window.isDestroyed() && panel.tabs.some((tab) => tab.state.threadId === threadId));
+    const window = ownedPanel?.window ?? BrowserWindow.getAllWindows().find((candidate) =>
+      !candidate.isDestroyed() && rendererThreadContextByWindowId.get(candidate.id) === threadId);
+    if (!window) {
+      throw Object.assign(new Error("Open this thread in a Morpheus window, then retry."), { code: "thread_window_unavailable" });
+    }
+    const panel = browserPanelForWindow(window);
+    // Do not select a tab, switch threads, or steal the user's current surface.
+    const tab = await createBrowserPanelTab(panel, { activate: false, threadId });
+    try {
+      await navigateBrowserMcpTab({ panel, tab }, url, signal);
+      return { panel, tab };
+    } catch (error) {
+      await closeBrowserPanelTab(panel, tab.id);
+      throw error;
+    }
+  },
+  navigate: navigateBrowserMcpTab,
+  close: async ({ panel, tab }) => {
+    await closeBrowserPanelTab(panel, tab.id);
+    sendBrowserPanelState(panel);
+  },
+});
+const browserMcpServer = createBrowserMcpServer(browserMcpTools);
+async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
+  signal.throwIfAborted();
+  const stop = () => {
+    if (!tab.view.webContents.isDestroyed()) stopBrowserPanelWebContentsLoad(tab);
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    await loadBrowserPanelTabUrl(panel, tab, url, { requireVisiblePanel: false, signal });
+    signal.throwIfAborted();
+    sendBrowserPanelState(panel);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
 if (payloadLaunchClaim.ok) {
   void (
     computerUseHttpSupervisor?.start() ??
     Promise.resolve({ MORPHEUS_COMPUTER_USE_DISABLED: "1" })
   )
-    .then((computerUseEnvironment) => {
+    .then(async (computerUseEnvironment) => {
+      const browserMcpUrl = await browserMcpServer.start();
       Object.assign(
         appServerClient.privateEnvironment,
         computerUseEnvironment,
+        { MORPHEUS_BROWSER_MCP_URL: browserMcpUrl },
       );
       return appServerClient.start();
     })
@@ -2829,7 +2877,7 @@ async function loadBrowserPanelTabUrl(
   panel,
   tab,
   target,
-  { requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID } = {},
+  { requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID, signal } = {},
 ) {
   const normalized = normalizeBrowserTarget(target);
   if (!normalized.ok) {
@@ -2844,6 +2892,7 @@ async function loadBrowserPanelTabUrl(
   if (requireVisiblePanel === false) {
     await ensureBrowserPanelTabInitialNavigationBootstrap(panel, tab);
   }
+  signal?.throwIfAborted();
   const navigationSequence = ++tab.navigationSequence;
   const navigationStartUrl =
     tab.view.webContents.getURL() || tab.state.url || null;
