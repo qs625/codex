@@ -1,8 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 
 const {
-  DEFAULT_REMOTE_DEBUGGING_PORT,
   REMOTE_DEBUGGING_ADDRESS,
   REMOTE_DEBUGGING_BACKEND_PORT_ENV,
   REMOTE_DEBUGGING_DISABLE_ENV,
@@ -11,35 +13,13 @@ const {
   parseRemoteDebuggingConfig,
 } = require("./remoteDebugging.cjs");
 
-test("parseRemoteDebuggingConfig enables loopback CDP by default", () => {
-  assert.deepEqual(parseRemoteDebuggingConfig({}), {
-    enabled: true,
-    port: DEFAULT_REMOTE_DEBUGGING_PORT,
-    backendPort: "9223",
-    address: REMOTE_DEBUGGING_ADDRESS,
-    cdpUrl: "http://127.0.0.1:9222",
-    backendCdpUrl: "http://127.0.0.1:9223",
-    proxy: {
-      enabled: true,
-      port: DEFAULT_REMOTE_DEBUGGING_PORT,
-      backendPort: "9223",
-      address: REMOTE_DEBUGGING_ADDRESS,
-    },
-  });
-  assert.deepEqual(parseRemoteDebuggingConfig({ [REMOTE_DEBUGGING_PORT_ENV]: "" }), {
-    enabled: true,
-    port: DEFAULT_REMOTE_DEBUGGING_PORT,
-    backendPort: "9223",
-    address: REMOTE_DEBUGGING_ADDRESS,
-    cdpUrl: "http://127.0.0.1:9222",
-    backendCdpUrl: "http://127.0.0.1:9223",
-    proxy: {
-      enabled: true,
-      port: DEFAULT_REMOTE_DEBUGGING_PORT,
-      backendPort: "9223",
-      address: REMOTE_DEBUGGING_ADDRESS,
-    },
-  });
+test("missing or blank debug port never enables CDP, including backend-only and DevTools env", () => {
+  for (const env of [
+    {}, { [REMOTE_DEBUGGING_PORT_ENV]: "" }, { [REMOTE_DEBUGGING_PORT_ENV]: "  \t" },
+    { [REMOTE_DEBUGGING_BACKEND_PORT_ENV]: "9223" },
+    { [REMOTE_DEBUGGING_BACKEND_PORT_ENV]: "invalid" },
+    { ROOT_WORKER_OPEN_DEVTOOLS: "1" },
+  ]) assert.deepEqual(parseRemoteDebuggingConfig(env), { enabled: false });
 });
 
 test("parseRemoteDebuggingConfig disables CDP with explicit disable env", () => {
@@ -95,7 +75,7 @@ test("parseRemoteDebuggingConfig accepts explicit backend port for the proxy", (
 });
 
 test("parseRemoteDebuggingConfig rejects invalid backend ports", () => {
-  for (const backendPort of ["nope", "9222"]) {
+  for (const backendPort of ["nope", "9222", "09222", "0", "-1", "65536", "1.5", "Infinity"]) {
     const config = parseRemoteDebuggingConfig({
       [REMOTE_DEBUGGING_PORT_ENV]: "9222",
       [REMOTE_DEBUGGING_BACKEND_PORT_ENV]: backendPort,
@@ -106,14 +86,14 @@ test("parseRemoteDebuggingConfig rejects invalid backend ports", () => {
 });
 
 test("parseRemoteDebuggingConfig rejects invalid ports without enabling CDP", () => {
-  for (const value of ["0", "-1", "65536", "abc", "123abc"]) {
+  for (const value of ["0", "-1", "65536", "abc", "123abc", "1.5", "Infinity", "9".repeat(40)]) {
     const config = parseRemoteDebuggingConfig({ [REMOTE_DEBUGGING_PORT_ENV]: value });
     assert.equal(config.enabled, false);
     assert.match(config.warning, /expected 1\.\.65535/);
   }
 });
 
-test("applyRemoteDebuggingConfig appends default port and loopback address", () => {
+test("applyRemoteDebuggingConfig leaves Chromium switches unset by default", () => {
   const app = fakeApp();
   const logger = fakeLogger();
 
@@ -123,13 +103,41 @@ test("applyRemoteDebuggingConfig appends default port and loopback address", () 
     logger,
   );
 
-  assert.equal(config.enabled, true);
-  assert.deepEqual(app.switches, [
-    ["remote-debugging-port", "9223"],
-    ["remote-debugging-address", "127.0.0.1"],
-  ]);
+  assert.deepEqual(config, { enabled: false });
+  assert.deepEqual(app.switches, []);
   assert.equal(logger.warns.length, 0);
-  assert.equal(logger.errors.length, 1);
+  assert.equal(logger.errors.length, 0);
+});
+
+test("explicit boundary ports keep backend valid, distinct and loopback-only", () => {
+  for (const [port, backendPort] of [["1", "2"], ["65535", "65534"], ["0001", "2"]]) {
+    const config = parseRemoteDebuggingConfig({ [REMOTE_DEBUGGING_PORT_ENV]: port });
+    assert.equal(config.enabled, true);
+    assert.equal(config.backendPort, backendPort);
+    assert.notEqual(config.port, backendPort);
+    assert.equal(config.address, "127.0.0.1");
+  }
+});
+
+test("actual main enabled gate never starts the proxy without explicit debug opt-in", () => {
+  const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("function startRemoteDebuggingCompatibilityProxy()");
+  const end = source.indexOf("async function createBrowserPanelDebugTarget", start);
+  assert.ok(start >= 0 && end > start);
+  for (const env of [{}, { [REMOTE_DEBUGGING_BACKEND_PORT_ENV]: "9223" },
+    { [REMOTE_DEBUGGING_PORT_ENV]: "" }, { [REMOTE_DEBUGGING_PORT_ENV]: "0" },
+    { [REMOTE_DEBUGGING_PORT_ENV]: "41235", [REMOTE_DEBUGGING_DISABLE_ENV]: "1" },
+    { [REMOTE_DEBUGGING_PORT_ENV]: "41235" }]) {
+    const config = parseRemoteDebuggingConfig(env);
+    let starts = 0;
+    vm.runInNewContext(`let remoteDebuggingProxy = null;\n${source.slice(start, end)}\nstartRemoteDebuggingCompatibilityProxy();`, {
+      remoteDebuggingConfig: config,
+      startRemoteDebuggingProxy: () => { starts++; return {}; },
+      createBrowserPanelDebugTarget: () => { throw new Error("Must never create targets during startup"); },
+      console: fakeLogger(),
+    });
+    assert.equal(starts, config.enabled ? 1 : 0);
+  }
 });
 
 test("applyRemoteDebuggingConfig appends override port and loopback address", () => {
