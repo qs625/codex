@@ -5,14 +5,12 @@ import "../i18n/catalogs/terminal";
 import type { FitAddon as XTermFitAddon } from "@xterm/addon-fit";
 import type { Terminal as XTermTerminal } from "@xterm/xterm";
 
-import { GearIcon, PlusIcon, StopIcon, XIcon } from "./icons";
+import { PlusIcon, XIcon } from "./icons";
 import {
-  TERMINAL_FONT_FAMILIES,
   readTerminalDisplayPreferences,
-  resetTerminalDisplayPreferences,
-  storeTerminalDisplayPreferences,
+  currentTerminalDisplayPreferences,
+  subscribeTerminalDisplayPreferences,
   terminalFontFamilyValue,
-  updateTerminalDisplayPreferences,
 } from "../lib/terminalDisplayPreferences";
 import {
   createTerminalStateRequestSequencer,
@@ -149,9 +147,9 @@ export function TerminalPanel({
   const [localError, setLocalError] = useState<string | null>(null);
   const [terminalStateLoaded, setTerminalStateLoaded] = useState(false);
   const [displayPreferences, setDisplayPreferences] = useState(
-    readTerminalDisplayPreferences,
+    currentTerminalDisplayPreferences,
   );
-  const [showDisplaySettings, setShowDisplaySettings] = useState(false);
+  useEffect(() => subscribeTerminalDisplayPreferences(setDisplayPreferences), []);
   const [terminalFocusRequestToken, setTerminalFocusRequestToken] = useState(0);
   const isManagerVariant = variant === "manager";
   const detachedTerminalTabIdSet = useMemo(
@@ -823,20 +821,6 @@ export function TerminalPanel({
       .catch((error) => setLocalError(toTerminalError(error)));
   };
 
-  const updateDisplayPreferences = (
-    patch: Parameters<typeof updateTerminalDisplayPreferences>[1],
-  ) => {
-    setDisplayPreferences((current) => {
-      const next = updateTerminalDisplayPreferences(current, patch);
-      storeTerminalDisplayPreferences(next);
-      return next;
-    });
-  };
-
-  const resetDisplayPreferences = () => {
-    setDisplayPreferences(resetTerminalDisplayPreferences());
-  };
-
   const terminalTabDragPayload = (
     tab: TerminalPanelState["tabs"][number],
   ): Extract<WorkspaceObjectDragPayload, { kind: "terminal" }> => ({
@@ -863,102 +847,6 @@ export function TerminalPanel({
             <div className="panel-content-copy">
               <h2 title={activeTab?.title}>{activeTab?.title ?? t("terminal")}</h2>
             </div>
-            <div className="terminal-header-actions">
-              <button
-                type="button"
-                className="panel-inline-action terminal-display-settings-button"
-                aria-expanded={showDisplaySettings}
-                aria-label={t("settings")}
-                title={t("settings")}
-                onClick={() => setShowDisplaySettings((current) => !current)}
-              >
-                <GearIcon />
-              </button>
-              <button
-                type="button"
-                className="panel-inline-action terminal-terminate"
-                aria-label={t("terminateActive")}
-                title={t("terminate")}
-                disabled={
-                  !activeTab?.canTerminate || !isInteractive(activeTab.status)
-                }
-                onClick={() => {
-                  if (
-                    activeTab &&
-                    window.confirm(t("confirmTerminate", { title: activeTab.title }))
-                  ) {
-                    void window.codexDesktop
-                      .terminateTerminal(activeTab.id)
-                      .catch((error) => setLocalError(toTerminalError(error)));
-                  }
-                }}
-              >
-                <StopIcon />
-              </button>
-            </div>
-            {showDisplaySettings ? (
-              <div
-                className="terminal-display-settings"
-                aria-label={t("settings")}
-              >
-                <div className="terminal-display-settings-heading">
-                  <span>{t("display")}</span>
-                  <button type="button" onClick={resetDisplayPreferences}>
-                    {t("reset")}
-                  </button>
-                </div>
-                <label className="settings-inline-field">
-                  <span>{t("fontFamily")}</span>
-                  <select
-                    value={displayPreferences.fontFamily}
-                    onChange={(event) =>
-                      updateDisplayPreferences({
-                        fontFamily: event.target
-                          .value as typeof displayPreferences.fontFamily,
-                      })
-                    }
-                  >
-                    {TERMINAL_FONT_FAMILIES.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.id === "system" ? t("systemMonospace") : option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="terminal-display-settings-grid">
-                  <label className="settings-inline-field">
-                    <span>{t("fontSize")}</span>
-                    <input
-                      type="number"
-                      min="10"
-                      max="22"
-                      step="1"
-                      value={displayPreferences.fontSize}
-                      onChange={(event) =>
-                        updateDisplayPreferences({
-                          fontSize: Number(event.target.value),
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="settings-inline-field">
-                    <span>{t("lineHeight")}</span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="2"
-                      step="0.05"
-                      value={displayPreferences.lineHeight}
-                      onChange={(event) =>
-                        updateDisplayPreferences({
-                          lineHeight: Number(event.target.value),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-              </div>
-            ) : null}
           </header>
 
           {liveCommands.length > 0 ? (

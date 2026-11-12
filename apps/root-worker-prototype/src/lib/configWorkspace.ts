@@ -64,6 +64,7 @@ export function buildWorkspaceWrite(
     value === null ? snapshot.values[key] !== undefined : !same(value, snapshot.values[key]),
   ));
   const providers = Object.values(draft.providers).filter((change) => {
+    if (change.patch) return Object.keys(change.patch).length > 0;
     if (!change.originalId) return change.value !== null;
     if (!change.value) return true;
     const original = snapshot.providers.find((row) =>
@@ -85,7 +86,7 @@ export function draftProviderChoices(snapshot: ConfigWorkspaceReadResponse, draf
     const change = isOwnedProvider(snapshot, row)
       ? Object.values(draft.providers).find((edit) => edit.originalId === row.id)
       : undefined;
-    if (change) {
+    if (change && !change.patch) {
       if (change.value) choices.set(change.value.id, change.value.name || change.value.id);
     } else choices.set(row.id, row.name ?? row.id);
   }
@@ -101,11 +102,26 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
   const ownIds = new Map<string, number>();
   for (const row of snapshot.providers.filter((row) => isOwnedProvider(snapshot, row))) {
     const edit = Object.values(draft.providers).find((change) => change.originalId === row.id);
-    const id = edit ? edit.value?.id : row.id;
+    const id = edit && !edit.patch ? edit.value?.id : row.id;
     if (id) ownIds.set(id, (ownIds.get(id) ?? 0) + 1);
   }
   const editedIds = new Set<string>();
   for (const change of Object.values(draft.providers)) {
+    if (change.patch) {
+      const original = snapshot.providers.find((row) => row.id === change.originalId && isOwnedProvider(snapshot, row));
+      for (const [key, value] of Object.entries(change.patch)) {
+        if (!["name", "baseUrl"].includes(key) || !original?.editableFields?.includes(key as "name" | "baseUrl")) errors.push(configT("readonly"));
+        if (value === null) continue;
+        if (key === "name" && !value.trim()) errors.push(configT("providerDisplayNameIsRequired"));
+        if (key === "baseUrl") {
+          try {
+            const url = new URL(value);
+            if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error();
+          } catch { errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters")); }
+        }
+      }
+      continue;
+    }
     const value = change.value;
     if (!value) continue;
     if (!/^[a-z0-9][a-z0-9._-]*$/.test(value.id)) errors.push(configT("providerIdMustBeALowercaseRegistryKey"));

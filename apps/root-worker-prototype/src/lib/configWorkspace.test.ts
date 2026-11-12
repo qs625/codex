@@ -26,6 +26,26 @@ function snapshot(): ConfigWorkspaceReadResponse {
   };
 }
 
+test("advanced provider patches preserve references, distinguish clear from untouched and enforce capabilities", () => {
+  const original = snapshot();
+  original.providers[0] = { ...original.providers[0]!, readonlyReason: "Advanced",
+    editableFields: ["name", "baseUrl"] };
+  const draft = emptyConfigDraft();
+  draft.providers["provider:one"] = { originalId: "one", value: null, patch: { name: "Renamed" } };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)?.providers, [
+    { originalId: "one", value: null, patch: { name: "Renamed" } },
+  ]);
+  draft.providers["provider:one"]!.patch = { baseUrl: null };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  draft.providers["provider:one"]!.patch = { baseUrl: "https://user:secret@example.test/?key=secret" };
+  assert.ok(validateWorkspaceDraft(original, draft).length > 0);
+  draft.providers["provider:one"]!.patch = { envKey: "SECRET_KEY" };
+  assert.ok(validateWorkspaceDraft(original, draft).length > 0);
+  draft.providers["provider:one"]!.patch = {};
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
+});
+
 test("model choices project the existing catalog by provider without changing drafts or custom values", () => {
   const original = snapshot();
   const draft = emptyConfigDraft();

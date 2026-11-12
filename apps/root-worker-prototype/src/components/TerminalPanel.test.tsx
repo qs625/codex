@@ -427,8 +427,8 @@ test("TerminalPanel workspace variant renders only the detached session content 
   assert.match(managerSource, /aria-label=\{t\("liveCommands"\)\}/);
   assert.match(managerSource, /aria-label=\{t\("tabs"\)\}/);
   assert.match(managerSource, /aria-label=\{t\("newShellTerminal"\)\}/);
-  assert.match(managerSource, /aria-label=\{t\("settings"\)\}/);
-  assert.match(managerSource, /aria-label=\{t\("terminateActive"\)\}/);
+  assert.doesNotMatch(managerSource, /aria-label=\{t\("settings"\)\}/);
+  assert.doesNotMatch(managerSource, /aria-label=\{t\("terminateActive"\)\}/);
   assert.match(source, /className="terminal-viewport-shell"/);
   assert.match(
     source,

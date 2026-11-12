@@ -344,6 +344,29 @@ pub struct ConfigWorkspaceProvider {
     pub env_key: Option<String>,
     pub origin: Option<ConfigLayerMetadata>,
     pub readonly_reason: Option<String>,
+    #[serde(default)]
+    pub editable_fields: Vec<ConfigWorkspaceProviderPatchField>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfigWorkspaceProviderPatchField {
+    Id,
+    Name,
+    BaseUrl,
+    WireApi,
+    EnvKey,
+}
+
+#[cfg(feature = "schema-export")]
+fn provider_patch_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+    let mut schema = <Option<BTreeMap<ConfigWorkspaceProviderPatchField, Option<String>>> as JsonSchema>::json_schema(generator);
+    if let schemars::schema::Schema::Object(object) = &mut schema {
+        object.object.get_or_insert_with(Default::default).property_names =
+            Some(Box::new(generator.subschema_for::<ConfigWorkspaceProviderPatchField>()));
+    }
+    schema
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -434,6 +457,10 @@ pub struct ConfigWorkspaceProviderEdit {
     pub original_id: Option<String>,
     /// None removes the original registry key.
     pub value: Option<ConfigWorkspaceProviderFields>,
+    /// Same-ID safe field edits; absent keys are untouched, null clears a key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", schemars(schema_with = "provider_patch_schema"))]
+    pub patch: Option<std::collections::BTreeMap<ConfigWorkspaceProviderPatchField, Option<String>>>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

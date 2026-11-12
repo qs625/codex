@@ -1288,6 +1288,7 @@ export type ConfigWorkspaceTarget = {
   identity: string | null;
   readonlyReason: string | null;
 };
+export type ConfigWorkspaceProviderPatchField = "id" | "name" | "baseUrl" | "wireApi" | "envKey";
 export type ConfigWorkspaceProvider = {
   id: string;
   name: string | null;
@@ -1296,6 +1297,7 @@ export type ConfigWorkspaceProvider = {
   envKey: string | null;
   origin: ConfigLayerMetadata | null;
   readonlyReason: string | null;
+  editableFields?: ConfigWorkspaceProviderPatchField[];
 };
 export type ConfigWorkspaceModelOption = {
   index: number;
@@ -1346,6 +1348,7 @@ export type ConfigWorkspaceWriteParams = {
   providers: Array<{
     originalId: string | null;
     value: ConfigWorkspaceProviderFields | null;
+    patch?: Partial<Record<ConfigWorkspaceProviderPatchField, string | null>>;
   }>;
   models: Array<{
     index: number | null;

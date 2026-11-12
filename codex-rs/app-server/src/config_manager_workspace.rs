@@ -89,6 +89,7 @@ wire_api = "responses"
             file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
         }, ConfigWorkspaceScope::User, no_thread());
         request.providers.push(ConfigWorkspaceProviderEdit {
+            patch: None,
             original_id: Some("custom.one".into()),
             value: Some(ConfigWorkspaceProviderFields {
                 id: "custom.two".into(), name: "Renamed".into(),
@@ -120,7 +121,7 @@ wire_api = "responses"
         }, ConfigWorkspaceScope::User, no_thread());
         let before = std::fs::read_to_string(&path).unwrap();
         let mut removal = baseline.clone();
-        removal.providers.push(ConfigWorkspaceProviderEdit { original_id: Some("advanced".into()), value: None });
+        removal.providers.push(ConfigWorkspaceProviderEdit { original_id: Some("advanced".into()), value: None, patch: None });
         assert_eq!(manager.workspace_write(removal, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigLayerReadonly));
         let mut unknown = baseline.clone();
         unknown.fields.insert("experimental_bearer_token".into(), serde_json::json!("forbidden"));
@@ -129,6 +130,67 @@ wire_api = "responses"
         stale.target.version = "stale".into();
         assert_eq!(manager.workspace_write(stale, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
         assert_eq!(std::fs::read_to_string(path).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn advanced_patch_preserves_secret_and_unknown_bytes_and_clears_only_touched_field() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::{BaseUrl, Name};
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        let secret = "experimental_bearer_token = 'private-value' # keep exact";
+        let unknown = "future_setting = { nested = 'opaque' } # keep this too";
+        std::fs::write(&path, format!(
+            "model_provider = 'custom.one'\n[model_providers.\"custom.one\"]\nname = 'Before'\nbase_url = 'https://example.test/v1'\nwire_api = 'responses'\n{secret}\n{unknown}\n"
+        )).unwrap();
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        let request = || params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        let mut change = request();
+        change.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("custom.one".into()), value: None,
+            patch: Some(BTreeMap::from([(Name, Some("After".into()))])),
+        });
+        let stale = change.clone();
+        manager.workspace_write(change, runtime(no_thread(), None)).await.unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(secret) && saved.contains(unknown));
+        let parsed: TomlValue = toml::from_str(&saved).unwrap();
+        assert_eq!(parsed["model_providers"]["custom.one"]["name"].as_str(), Some("After"));
+        assert_eq!(parsed["model_providers"]["custom.one"]["base_url"].as_str(), Some("https://example.test/v1"));
+        assert_eq!(manager.workspace_write(stale, runtime(no_thread(), None)).await.unwrap_err().write_error_code(), Some(ConfigWriteErrorCode::ConfigVersionConflict));
+        let mut clear = request();
+        clear.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("custom.one".into()), value: None,
+            patch: Some(BTreeMap::from([(BaseUrl, None)])),
+        });
+        manager.workspace_write(clear, runtime(no_thread(), None)).await.unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains(secret) && saved.contains(unknown));
+        let parsed: TomlValue = toml::from_str(&saved).unwrap();
+        assert!(parsed["model_providers"]["custom.one"].get("base_url").is_none());
+        assert_eq!(parsed["model_providers"]["custom.one"]["name"].as_str(), Some("After"));
+    }
+
+    #[test]
+    fn provider_patch_rejects_unknown_keys_and_mixed_whole_values() {
+        assert!(serde_json::from_value::<ConfigWorkspaceProviderEdit>(serde_json::json!({
+            "originalId": "custom", "value": null, "patch": { "secret": "no" }
+        })).is_err());
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        let mut request = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        request.providers.push(serde_json::from_value(serde_json::json!({
+            "originalId": "custom", "patch": {"name": "After"},
+            "value": {"id": "custom", "name": "Other", "baseUrl": "https://example.test", "wireApi": "responses", "envKey": null}
+        })).unwrap());
+        let original: TomlValue = toml::from_str("[model_providers.custom]\nname='Before'\nexperimental_bearer_token='private'\n").unwrap();
+        assert!(workspace_edits(&request, &original).is_err());
+        assert_eq!(safe_provider_patch_fields(&toml::from_str::<TomlValue>("name='Safe'\nbase_url='https://user:password@example.test/?token=private'\n").unwrap()),
+            vec![app_server_protocol::ConfigWorkspaceProviderPatchField::Name]);
     }
 
     #[cfg(unix)]
@@ -259,6 +321,20 @@ fn valid_env_key(key: &str) -> bool {
     })
 }
 
+fn safe_provider_url(base: &str) -> bool {
+    url::Url::parse(base).is_ok_and(|url| matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none())
+}
+
+fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
+    use app_server_protocol::ConfigWorkspaceProviderPatchField::{BaseUrl, Name};
+    let Some(table) = value.as_table() else { return Vec::new(); };
+    let mut fields = Vec::new();
+    if table.get("name").is_none_or(|value| value.as_str().is_some()) { fields.push(Name); }
+    if table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url)) { fields.push(BaseUrl); }
+    fields
+}
+
 fn workspace_edits(
     params: &ConfigWorkspaceWriteParams,
     original: &TomlValue,
@@ -284,6 +360,28 @@ fn workspace_edits(
             }
             let previous = original.get("model_providers").and_then(|registry| registry.get(id))
                 .ok_or_else(|| conflict("Provider source changed. Reload before saving."))?;
+            if let Some(patch) = &provider.patch {
+                if provider.value.is_some() || basic_provider(previous) {
+                    return Err(invalid("Field patches require an existing advanced provider."));
+                }
+                let allowed = safe_provider_patch_fields(previous);
+                for (field, value) in patch {
+                    if !allowed.contains(field) { return Err(unavailable("Provider field is not safely editable.")); }
+                    let key = match field {
+                        app_server_protocol::ConfigWorkspaceProviderPatchField::Name => "name",
+                        app_server_protocol::ConfigWorkspaceProviderPatchField::BaseUrl => "base_url",
+                        _ => return Err(invalid("Only name and base URL support field patches.")),
+                    };
+                    if let Some(value) = value {
+                        if key == "name" && value.trim().is_empty() { return Err(invalid("Provider display name is required.")); }
+                        if key == "base_url" && !safe_provider_url(value) {
+                            return Err(invalid("Base URL must be HTTP(S) without credentials or query parameters."));
+                        }
+                    }
+                    edits.push(edit(vec!["model_providers".into(), id.clone(), key.into()], serde_json::to_value(value).map_err(|_| invalid("Invalid provider patch."))?));
+                }
+                continue;
+            }
             if !basic_provider(previous) {
                 return Err(unavailable("Advanced providers must be edited in their source file."));
             }
@@ -323,6 +421,7 @@ fn workspace_edits(
         } else if provider.original_id.is_none() {
             return Err(invalid("A provider removal requires its original ID."));
         }
+        if provider.patch.is_some() { return Err(invalid("A field patch requires its original provider ID.")); }
     }
     if !params.models.is_empty() {
         let mut models = original.get("model_options").and_then(TomlValue::as_array).cloned().unwrap_or_default();
@@ -375,6 +474,9 @@ fn validate_references(effective: &TomlValue) -> Result<(), ConfigManagerError> 
 }
 
 impl ConfigManager {
+    pub(crate) fn workspace_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
+        safe_provider_patch_fields(value)
+    }
     pub(crate) fn workspace_base_user_path(&self) -> Result<AbsolutePathBuf, ConfigManagerError> {
         AbsolutePathBuf::from_absolute_path(self.codex_home().join(CONFIG_TOML_FILE))
             .map_err(|error| ConfigManagerError::io("base User config path unavailable", error))
