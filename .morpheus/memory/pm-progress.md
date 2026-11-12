@@ -6,8 +6,8 @@
 
 - id: R310-client-mcp-browser
   owner: /self/owner_dev_3; fixed dev3
-  status: merged_pending_capsule
-  next_action: 403ce76f7 merged exact8hash PASS; Node157/realRmcp-Electron/threadisolation/config/tsc/Vite/forkdebug PASS. PM canonical fullCapsule then actual runtime config/browser tools/two disposablethread ownedtabs/no UI hijack acceptance. Onebrowser10actions/mainprocessHTTP/nohelper/noauth; cancellation up to20s/effects observe. Evidence ~/.morpheus/round310-evidence/delivery.md.
+  status: installed_P1_background_actionability_investigation
+  next_action: installed133dfd/source253ec3778 manifest288/hash/signature/process PASS; actual automatictool+PMopen/fill/Enter/scroll/image PASS. RealCore two tempthreads distincttabs/crossdenial PASS but after originalUI restored background fill element_obscured; dev3 read-only rootcause, no bypass/focus-steal. Tempthreads/pages closed+archived via helper; originalselected/draft0 restored, fixture stopped. Evidence round310-delivery/acceptance-boundary.json; 20s cancellation limitation unchanged.
 
 - id: R309-workspace-chrome
   owner: /self/owner_dev; fixed dev1
@@ -61,8 +61,8 @@
   depends_on: explicit user confirmation; existing R293/R294 preserved
   files: .morpheus/design/provider-config-integration/review.html and assets
   base_commit: current merged Config
-  status: user_approved_rebuilding_unrecoverable_fixed_reviewer
-  next_action: user approved latest Config, no repeat approval. Oldreviewer normalturn+onecompact genericBadRequest/no durableboundary, no safe existing local recovery found; PM invokes only-unrecoverable rebuild exception. Designer archive/retain oldID/rollout/evidence, retire runtime and create unique replacement fixedreviewer, full independent currentboard review (no oldPASS), stop if fresh also400. Then dev1 implementation. No history/DB edits or R286 expansion.
+  status: merged_pending_capsule
+  next_action: b9a820ceb9 Gitmerged no conflicts; exact34reviewedhash PASS incl8generated, fullsource/generatedreview/focused/frontend/backend/CAS/secretunknown preservation PASS. User approvedc099/assets5378; waitR312 then canonicalCapsule+installedConfig/auth/locale/terminal/advancedcapability/responsive acceptance; avoid real auth/secretconfig mutations. Oldreviewer retained/retired audit ~/.morpheus/analysis-artifacts/r295-reviewer-retirement/.
   validation: current13states/21PNG; HTMLbaf37142/assets21aeffc8, PM HTMLhash/anchors verified, designer30markers/ref/alt/PNG/static PASS. Earlier PASS applies only old board; revised review pending, no product or installed claim.
   commit: f77723d14 (design only)
 
