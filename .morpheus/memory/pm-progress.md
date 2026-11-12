@@ -10,10 +10,10 @@
   depends_on: R302AB installed/verified; current real transport phase unproven
   files: existing attempt telemetry/tracing ownership paths, exact scope pending proposal
   base_commit: e63d04aab
-  status: pending_diagnostic_capsule
-  next_action: PM create temporary codex_home/diagnostics/provider-phase-trace.flag exact1, canonical Capsule install; verify actualPID gate and same-reviewer phase. Remove PM-owned flag after capture and confirm off at normal restart; no payload/secrets/protocol.
-  validation: actualgpt6.1sol low/openai WSeligible/nooverrides; no tracegate and no phase logs, actual auth/WS/HTTP/prepare phase unknown. Socket/Active not phase proof.
-  commit: f4b7bc466 merged; PM15reviewed hashes matched; actualDBgateon14rows/firstterminalids/off0phase and forkdebug PASS, realstall still unknown
+  status: R306_merged_pending_capsule
+  next_action: PM canonical Capsule build/install c050f1fde typed failure classification; then sample same reviewer without repeated input/interrupt. Remove PM-owned exact1 flag after capture and confirm off at normal restart; no payload/secrets/protocol.
+  validation: installed ed4da3bcd3/source98496dfbf; manifest288/hash/signature/control/process chain PASS, payload62801/appserver62808. Actual phase proves enabled, startup gate row absent (investigate). Reviewer turn01a1ce2d-cd2b-7103-a1c5-582247d7ea12 WS preflight failed twice then HTTP open27693ms provider_failure/retry; 13:16:48 no assistant/tool. Historical stall root cause still unknown. Evidence ~/.morpheus/analysis-artifacts/round305-delivery/.
+  commit: R305 f4b7bc466 installed; R306 c050f1fde merged exact3reviewed hashes PASS; focused/forkdebug/actualDBgateon-off and sensitive negative assertions PASS. R305 realphase excludes auth/mutex wait; WS reader before firstbusiness and HTTP opening return failures; typed class pending installation. Startup window excluded by existing1000row threadless retention, no logger change. Evidence ~/.morpheus/analysis-artifacts/r306-typed-failures/RESULT.md.
 
 - id: R302-reviewer-stalled-active
   owner: /self/owner_dev_2
