@@ -193,3 +193,25 @@ test("terminal display preferences normalize updates and reset to defaults", () 
     DEFAULT_TERMINAL_DISPLAY_PREFERENCES,
   );
 });
+
+test("line-height steps display and persist without floating-point tails", () => {
+  const storage = makeStorage();
+  for (let hundredths = 100; hundredths <= 200; hundredths += 5) {
+    const expected = hundredths / 100;
+    const updated = updateTerminalDisplayPreferences(
+      DEFAULT_TERMINAL_DISPLAY_PREFERENCES,
+      { lineHeight: expected },
+    );
+    assert.equal(updated.lineHeight, expected);
+    assert.equal(String(updated.lineHeight), String(expected));
+    storeTerminalDisplayPreferences(updated, storage);
+    assert.equal(readTerminalDisplayPreferences(storage).lineHeight, expected);
+  }
+  assert.equal(readTerminalDisplayPreferences(makeStorage(
+    JSON.stringify({ lineHeight: 1.18 }),
+  )).lineHeight, 1.18);
+  assert.equal(updateTerminalDisplayPreferences(
+    DEFAULT_TERMINAL_DISPLAY_PREFERENCES, { lineHeight: NaN },
+  ).lineHeight, 1.18);
+  resetTerminalDisplayPreferences(storage);
+});

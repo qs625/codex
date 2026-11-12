@@ -245,7 +245,9 @@ function interactiveNumber(
     return fallback;
   }
   const clamped = Math.min(max, Math.max(min, value));
-  return Math.round(clamped / step) * step;
+  // Divide integer step counts by the scale to avoid decimal multiplication tails.
+  const scale = 1 / step;
+  return Math.round(clamped * scale) / scale;
 }
 
 function getLocalStorage(): PreferenceStorage | null {
