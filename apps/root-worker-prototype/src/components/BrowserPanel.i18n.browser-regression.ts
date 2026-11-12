@@ -52,6 +52,71 @@ test("Browser chrome accessible names and cached errors follow locale without ch
         assert.equal(await node!.evaluate((element) => document.activeElement === element), true);
         assert.deepEqual(await page.evaluate(() => window.browserI18nHarness.calls()), ["create"]);
       }
+      // Both browser surfaces keep the URL between navigation and the final Annotate action.
+      for (const variant of ["manager", "workspace"]) {
+        await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/browserI18nHarness.html${variant === "workspace" ? "?workspace=1" : ""}`);
+        const toolbar = page.locator(".browser-toolbar");
+        await toolbar.waitFor();
+        const url = toolbar.getByRole("textbox");
+        const originalUrlNode = await url.elementHandle();
+        await url.fill("https://example.com/unsent-draft");
+        for (const locale of ["en", "zh-CN"] as const) {
+          await page.evaluate((locale) => window.browserI18nHarness.setLocale(locale), locale);
+          const go = toolbar.locator(".browser-go-button");
+          const annotate = toolbar.getByRole("button", { name: locale === "en" ? "Annotate" : "标注", exact: true });
+          for (const width of [900, 410, 320]) {
+            // Keep the viewport wide: the panel itself must drive the narrow layout.
+            await page.locator(".browser-panel").evaluate((element, width) => { (element as HTMLElement).style.width = `${width}px`; }, width);
+            const inputBox = await url.boundingBox();
+            const goBox = await go.boundingBox();
+            const annotateBox = await annotate.boundingBox();
+            const toolbarBox = await toolbar.boundingBox();
+            const backBox = await toolbar.locator(".browser-icon-button").first().boundingBox();
+            assert.ok(inputBox && goBox && annotateBox && toolbarBox && backBox);
+            assert.ok(inputBox.width >= 150);
+            assert.ok(inputBox.x + inputBox.width <= goBox.x && goBox.x + goBox.width <= annotateBox.x);
+            assert.ok(annotateBox.x + annotateBox.width <= toolbarBox.x + toolbarBox.width);
+            assert.ok(Math.abs(inputBox.y - goBox.y) < 1 && Math.abs(goBox.y - annotateBox.y) < 1);
+            assert.equal(inputBox.y > backBox.y, width <= 480);
+            assert.equal(await toolbar.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+            assert.equal(await url.inputValue(), "https://example.com/unsent-draft");
+            assert.equal(await originalUrlNode!.evaluate((element) => element.isConnected), true);
+            await url.focus();
+            await page.keyboard.press("Tab");
+            assert.equal(await go.evaluate((element) => element === document.activeElement), true);
+            await page.keyboard.press("Tab");
+            assert.equal(await annotate.evaluate((element) => element === document.activeElement), true);
+          }
+        }
+        await page.evaluate(() => window.browserI18nHarness.setLocale("en"));
+        await url.focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => window.browserI18nHarness.calls().includes("navigate:https://example.com/unsent-draft"));
+        assert.deepEqual(await page.evaluate(() => window.browserI18nHarness.calls()), ["navigate:https://example.com/unsent-draft"]);
+        assert.equal(await url.evaluate((element) => element === document.activeElement), true);
+        const annotate = toolbar.getByRole("button", { name: "Annotate", exact: true });
+        await annotate.click();
+        await page.waitForFunction(() => document.querySelector(".browser-annotation-toggle")?.getAttribute("aria-pressed") === "true");
+        await url.fill("https://example.com/annotating");
+        await url.press("Enter");
+        await page.waitForFunction(() => window.browserI18nHarness.calls().includes("navigate:https://example.com/annotating"));
+        assert.deepEqual(await page.evaluate(() => window.browserI18nHarness.calls()), [
+          "navigate:https://example.com/unsent-draft", "annotate:true", "navigate:https://example.com/annotating",
+        ]);
+        assert.equal(await toolbar.getByRole("button", { name: "Go back", exact: true }).isDisabled(), true);
+        assert.equal(await toolbar.getByRole("button", { name: "Go forward", exact: true }).isDisabled(), true);
+        await page.evaluate(() => window.browserI18nHarness.setLoading(true));
+        await toolbar.getByRole("button", { name: "Stop loading", exact: true }).waitFor();
+        await page.evaluate(() => window.browserI18nHarness.setLoading(false));
+        await toolbar.getByRole("button", { name: "Reload", exact: true }).waitFor();
+        const devTools = toolbar.locator(".browser-icon-button").nth(3);
+        await devTools.click();
+        await page.waitForFunction(() => (document.querySelectorAll(".browser-toolbar .browser-icon-button")[3] as HTMLButtonElement)?.disabled);
+        await page.evaluate(() => window.browserI18nHarness.finishDevTools());
+        await page.waitForFunction(() => !(document.querySelectorAll(".browser-toolbar .browser-icon-button")[3] as HTMLButtonElement)?.disabled);
+        await page.evaluate(() => window.browserI18nHarness.clearTabs());
+        await toolbar.waitFor({ state: "detached" });
+      }
     } finally {
       await browser?.close();
       await server.close();

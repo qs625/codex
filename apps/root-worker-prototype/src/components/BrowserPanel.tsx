@@ -1560,14 +1560,6 @@ export function BrowserPanel({
                   disabled={devToolsButtonDisabled}
                   onClick={openActiveTabDevTools}
                 />
-                <button
-                  type="button"
-                  className={`browser-annotation-toggle ${annotationEnabled ? "active" : ""}`}
-                  aria-pressed={annotationEnabled}
-                  onClick={() => void toggleAnnotationMode()}
-                >
-                  {tBrowser("annotate")}
-                </button>
                 <input
                   aria-label={tBrowser("url")}
                   value={address}
@@ -1584,6 +1576,14 @@ export function BrowserPanel({
                   disabled={!hasBrowserApi}
                 >
                   {tBrowser("go")}
+                </button>
+                <button
+                  type="button"
+                  className={`browser-annotation-toggle ${annotationEnabled ? "active" : ""}`}
+                  aria-pressed={annotationEnabled}
+                  onClick={() => void toggleAnnotationMode()}
+                >
+                  {tBrowser("annotate")}
                 </button>
               </form>
 
@@ -1660,14 +1660,6 @@ export function BrowserPanel({
             disabled={devToolsButtonDisabled}
             onClick={openActiveTabDevTools}
           />
-          <button
-            type="button"
-            className={`browser-annotation-toggle ${annotationEnabled ? "active" : ""}`}
-            aria-pressed={annotationEnabled}
-            onClick={() => void toggleAnnotationMode()}
-          >
-            {tBrowser("annotate")}
-          </button>
           <input
             aria-label={tBrowser("workspaceUrl")}
             value={address}
@@ -1684,6 +1676,14 @@ export function BrowserPanel({
             disabled={!hasBrowserApi}
           >
             {tBrowser("go")}
+          </button>
+          <button
+            type="button"
+            className={`browser-annotation-toggle ${annotationEnabled ? "active" : ""}`}
+            aria-pressed={annotationEnabled}
+            onClick={() => void toggleAnnotationMode()}
+          >
+            {tBrowser("annotate")}
           </button>
         </form>
       ) : null}

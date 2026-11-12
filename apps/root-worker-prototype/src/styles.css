@@ -7609,6 +7609,7 @@ button.input-fact-content {
 }
 
 .browser-panel {
+  container: browserPane / inline-size;
   min-height: 0;
   background: rgba(252, 251, 249, 0.52);
 }
@@ -7725,7 +7726,7 @@ button.input-fact-content {
 
 .browser-toolbar {
   display: grid;
-  grid-template-columns: 28px 28px 28px 28px auto minmax(0, 1fr) auto;
+  grid-template-columns: 28px 28px 28px 28px minmax(0, 1fr) auto auto;
   gap: 6px;
   align-items: center;
   padding: 8px 10px;
@@ -7739,6 +7740,12 @@ button.input-fact-content {
   border-bottom: 0;
   background: #ffffff;
   box-shadow: none;
+}
+
+@container browserPane (max-width: 480px) {
+  .browser-toolbar input { grid-column: 1 / 6; grid-row: 2; }
+  .browser-toolbar .browser-go-button { grid-column: 6; grid-row: 2; }
+  .browser-toolbar .browser-annotation-toggle { grid-column: 7; grid-row: 2; }
 }
 
 .browser-icon-button,
