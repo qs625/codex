@@ -24,6 +24,7 @@ test("Browser chrome accessible names and cached errors follow locale without ch
       await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/browserI18nHarness.html`);
       await page.getByRole("button", { name: "Close Original 网站 title", exact: true }).waitFor();
       await page.getByRole("button", { name: "Close New tab", exact: true }).waitFor();
+      assert.equal(await page.locator(".browser-status-row").count(), 0);
       await page.getByRole("button", { name: "New browser tab", exact: true }).click();
       await page.getByText("Could not create a tab.", { exact: true }).waitFor();
       for (const locale of ["zh-CN", "en"] as const) {
@@ -35,6 +36,7 @@ test("Browser chrome accessible names and cached errors follow locale without ch
           name: locale === "en" ? "Close New tab" : "关闭 新标签页", exact: true,
         }).waitFor();
         await page.getByText(locale === "en" ? "Could not create a tab." : "无法新建标签页。", { exact: true }).waitFor();
+        assert.equal(await page.locator(".browser-status-row").innerText(), locale === "en" ? "Could not create a tab." : "无法新建标签页。");
         assert.deepEqual(await page.evaluate(() => window.browserI18nHarness.calls()), ["create"]);
       }
       const input = page.getByRole("textbox", { name: "Browser URL", exact: true });
@@ -57,6 +59,7 @@ test("Browser chrome accessible names and cached errors follow locale without ch
         await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/browserI18nHarness.html${variant === "workspace" ? "?workspace=1" : ""}`);
         const toolbar = page.locator(".browser-toolbar");
         await toolbar.waitFor();
+        assert.equal(await page.locator(".browser-status-row").count(), 0);
         const url = toolbar.getByRole("textbox");
         const originalUrlNode = await url.elementHandle();
         await url.fill("https://example.com/unsent-draft");
@@ -107,6 +110,7 @@ test("Browser chrome accessible names and cached errors follow locale without ch
         assert.equal(await toolbar.getByRole("button", { name: "Go forward", exact: true }).isDisabled(), true);
         await page.evaluate(() => window.browserI18nHarness.setLoading(true));
         await toolbar.getByRole("button", { name: "Stop loading", exact: true }).waitFor();
+        assert.equal(await page.locator(".browser-status-row").count(), 0);
         await page.evaluate(() => window.browserI18nHarness.setLoading(false));
         await toolbar.getByRole("button", { name: "Reload", exact: true }).waitFor();
         const devTools = toolbar.locator(".browser-icon-button").nth(3);

@@ -3882,11 +3882,9 @@ export function FilePreviewPanel({
       {!isWorkspaceVariant ? (
         <header className="panel-content-header preview-header">
           <div className="panel-content-copy">
-            <h2>
+            <h2 title={filePanelView === "tree" ? threadRootPath ?? undefined : undefined}>
               {filePanelView === "tree"
-                ? threadRootPath
-                  ? trimPath(threadRootPath)
-                  : t("workspaceBrowser")
+                ? t("workspace")
                 : showingGitDiffPreview && gitDiffPreview?.path
                   ? gitDiffPreview.path
                   : preview

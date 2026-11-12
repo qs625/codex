@@ -216,21 +216,15 @@ function BrowserDevToolsButton({
 }
 
 function BrowserStatusRow({
-  displayUrl,
   error,
-  loading,
 }: {
-  displayUrl: string;
   error: string | null;
-  loading: boolean;
 }) {
-  const { t: tBrowser } = useI18n("browser");
+  if (!error) return null;
   return (
     <div className="browser-status-row" role="status">
-      <span className={`browser-status-dot ${loading ? "loading" : "idle"}`} />
-      <span title={error ?? displayUrl}>
-        {error ?? (displayUrl || tBrowser("ready"))}
-      </span>
+      <span className="browser-status-dot idle" />
+      <span title={error}>{error}</span>
     </div>
   );
 }
@@ -1588,9 +1582,7 @@ export function BrowserPanel({
               </form>
 
               <BrowserStatusRow
-                displayUrl={displayUrl}
                 error={error}
-                loading={activeTab.loading}
               />
             </>
           ) : null}
@@ -1689,9 +1681,7 @@ export function BrowserPanel({
       ) : null}
       {!isManagerVariant && !workspaceSelectionMissing ? (
         <BrowserStatusRow
-          displayUrl={displayUrl}
           error={error}
-          loading={activeTab?.loading ?? false}
         />
       ) : null}
       {activeTab ? (

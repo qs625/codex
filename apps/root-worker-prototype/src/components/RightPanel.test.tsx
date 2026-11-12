@@ -5724,6 +5724,25 @@ test("cwd tree expansion preserves deep broad mixed and collapsed rendering", ()
   assert.match(markup, /padding-left:44px/);
 });
 
+test("workspace tree heading follows locale while retaining the real root and file access", () => {
+  try {
+    for (const [locale, heading] of [["en", "Workspace"], ["zh-CN", "工作目录"]] as const) {
+      localeStore.setPreference(locale);
+      const markup = renderPreviewPanel({
+        filePanelView: "tree",
+        fileTreeEntriesByPath: {
+          "/tmp": [{ path: "/tmp/README.md", name: "README.md", kind: "file" }],
+        },
+      });
+      assert.match(markup, new RegExp(`<h2 title="/tmp">${heading}</h2>`));
+      assert.match(markup, /class="preview-utility-cwd">\/tmp<\/span>/);
+      assert.match(markup, /title="\/tmp\/README\.md"/);
+      const preview = renderPreviewPanel({ preview: makeMarkdownPreview() });
+      assert.doesNotMatch(preview, new RegExp(`<h2[^>]*>${heading}</h2>`));
+    }
+  } finally { localeStore.setPreference("en"); }
+});
+
 test("cwd tree keeps root and expanded directory loading and empty states", () => {
   const thread = makeThread([]);
   const rootLoadingMarkup = renderRightPanel(thread, "preview", null, {
