@@ -3,6 +3,8 @@ import { useI18n } from "../i18n/react";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
+import { ApplicationSettings } from "./ApplicationSettings";
+import { CopyIcon, RefreshIcon } from "./icons";
 
 import {
   pendingLoginFromResponse,
@@ -64,10 +66,12 @@ export function SettingsPanel({
   onClose,
   workspacePath,
   accountOnly = false,
+  embeddedSection,
 }: {
   onClose: () => void;
   workspacePath: string;
   accountOnly?: boolean;
+  embeddedSection?: "provider" | "application" | null;
 }) {
   const { locale } = useI18n("config");
   const presentationSource = useRef<ConfigReadResponse | null>(null);
@@ -94,6 +98,13 @@ export function SettingsPanel({
     null,
   );
   const [authError, setAuthError] = useState<DisplayText | null>(null);
+  const completedLogin = useRef<string | null>(null);
+  const pendingLoginRef = useRef(pendingLogin);
+  const startingLogin = useRef(false);
+  const earlyLoginCompletions = useRef<AccountLoginCompletedNotification[]>([]);
+  const accountReadSequence = useRef(0);
+  const authMutation = useRef(false);
+  const [authMutationBusy, setAuthMutationBusy] = useState(false);
   const [error, setError] = useState<DisplayText | null>(null);
   const [notice, setNotice] = useState<(() => string) | null>(null);
   const [androidDraft, setAndroidDraft] = useState<AndroidConnectionDraft>({
@@ -145,6 +156,7 @@ export function SettingsPanel({
   }
 
   useEffect(() => {
+    if (embeddedSection !== undefined) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -153,7 +165,10 @@ export function SettingsPanel({
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, embeddedSection]);
+  useEffect(() => {
+    if (embeddedSection !== undefined && embeddedSection !== "provider") setApiKeyDraft("");
+  }, [embeddedSection]);
 
   useEffect(() => {
     return window.codexDesktop.subscribe((payload) => {
@@ -248,20 +263,27 @@ export function SettingsPanel({
   }
 
   async function loadAccount() {
+    const sequence = ++accountReadSequence.current;
+    const confirmingLogin = pendingLoginRef.current;
     setAccountStatus("loading");
     try {
       const response = (await window.codexDesktop.readAccount({
         refreshToken: false,
       })) as GetAccountResponse;
+      if (sequence !== accountReadSequence.current) return;
       setAccountResponse(response);
-      if (response.account) {
+      if (response.account && confirmingLogin && pendingLoginRef.current?.loginId === confirmingLogin.loginId
+        && completedLogin.current === confirmingLogin.loginId) {
+        completedLogin.current = null;
+        pendingLoginRef.current = null;
         setPendingLogin(null);
         setAuthError(null);
+        setNotice(() => () => configT("openaiAuthenticationCompleted"));
       }
-    } catch (accountError) {
-      setAuthError(toErrorMessage(accountError));
+    } catch {
+      if (sequence === accountReadSequence.current) setAuthError(() => () => configT("accountReadFailed"));
     } finally {
-      setAccountStatus("ready");
+      if (sequence === accountReadSequence.current) setAccountStatus("ready");
     }
   }
 
@@ -328,34 +350,31 @@ export function SettingsPanel({
   }
 
   function handleLoginCompleted(notification: AccountLoginCompletedNotification) {
-    if (notification.loginId && !pendingLogin?.loginId) {
-      void loadAccount();
+    const current = pendingLoginRef.current;
+    if (!current) {
+      if (startingLogin.current) earlyLoginCompletions.current.push(notification);
       return;
     }
-    if (
-      notification.loginId &&
-      pendingLogin?.loginId &&
-      notification.loginId !== pendingLogin.loginId
-    ) {
-      return;
-    }
-    setPendingLogin(null);
+    if (notification.loginId !== current.loginId) return;
     if (notification.success) {
       setAuthError(null);
-      setNotice(() => () => configT("openaiAuthenticationCompleted"));
+      completedLogin.current = current.loginId;
       void loadAccount();
       return;
     }
-    setAuthError(() => notification.error ?? (() => configT("openaiAuthenticationFailed")));
-    void loadAccount();
+    pendingLoginRef.current = null;
+    setPendingLogin(null);
+    setAuthError(() => () => configT("openaiAuthenticationFailed"));
   }
 
   async function startApiKeyLogin() {
+    if (authMutation.current || pendingLoginRef.current) return;
     const apiKey = apiKeyDraft.trim();
     if (!apiKey) {
       setAuthError(() => () => configT("enterAnApiKeyBeforeConnecting"));
       return;
     }
+    authMutation.current = true; setAuthMutationBusy(true);
     setAccountStatus("saving");
     setAuthError(null);
     try {
@@ -366,9 +385,10 @@ export function SettingsPanel({
       setApiKeyDraft("");
       setNotice(() => () => configT("apiKeyConnected"));
       await loadAccount();
-    } catch (loginError) {
-      setAuthError(toErrorMessage(loginError));
+    } catch {
+      setAuthError(() => () => configT("openaiAuthenticationFailed"));
     } finally {
+      authMutation.current = false; setAuthMutationBusy(false);
       setAccountStatus("ready");
     }
   }
@@ -384,45 +404,84 @@ export function SettingsPanel({
   async function startManagedLogin(
     params: { type: "chatgpt" } | { type: "chatgptDeviceCode" },
   ) {
+    if (authMutation.current || pendingLoginRef.current) return;
+    authMutation.current = true; setAuthMutationBusy(true);
     setAccountStatus("saving");
     setAuthError(null);
+    startingLogin.current = true;
+    earlyLoginCompletions.current = [];
     try {
       const response = (await window.codexDesktop.startAccountLogin(
         params,
       )) as LoginAccountResponse;
       const nextPending = pendingLoginFromResponse(response);
+      completedLogin.current = null;
+      pendingLoginRef.current = nextPending;
       setPendingLogin(nextPending);
+      startingLogin.current = false;
+      const completion = earlyLoginCompletions.current.find((item) => item.loginId === nextPending?.loginId);
+      earlyLoginCompletions.current = [];
+      if (completion) handleLoginCompleted(completion);
       if (nextPending?.authUrl) {
         await window.codexDesktop.openLink(nextPending.authUrl);
         setNotice(() => () => configT("openedChatgptSigninInYourBrowser"));
       }
-    } catch (loginError) {
-      setAuthError(toErrorMessage(loginError));
+    } catch {
+      setAuthError(() => () => configT("openaiAuthenticationFailed"));
     } finally {
+      authMutation.current = false; setAuthMutationBusy(false);
+      startingLogin.current = false;
+      earlyLoginCompletions.current = [];
       setAccountStatus("ready");
     }
   }
 
   async function cancelLogin() {
-    if (!pendingLogin) {
+    if (!pendingLogin || authMutation.current) {
       return;
     }
+    authMutation.current = true; setAuthMutationBusy(true);
     setAccountStatus("saving");
     setAuthError(null);
     try {
       await window.codexDesktop.cancelAccountLogin({
         loginId: pendingLogin.loginId,
       });
+      completedLogin.current = null;
+      pendingLoginRef.current = null;
       setPendingLogin(null);
       setNotice(() => () => configT("openaiSigninCanceled"));
       await loadAccount();
-    } catch (cancelError) {
-      setAuthError(toErrorMessage(cancelError));
+    } catch {
+      setAuthError(() => () => configT("cancelLoginFailed"));
     } finally {
+      authMutation.current = false; setAuthMutationBusy(false);
       setAccountStatus("ready");
     }
   }
 
+  if (embeddedSection !== undefined) {
+    return <div className="config-connections" hidden={embeddedSection === null}>
+      {embeddedSection === "provider" && <>
+        <div className="config-section-heading"><h3 id="config-openai-auth" tabIndex={-1}>{configT("builtinProviderAuthentication")}</h3>
+          <button type="button" className="config-open-file" title={configT("retryAccountRead")} aria-label={configT("retryAccountRead")}
+            disabled={authMutationBusy || accountStatus !== "ready"} onClick={() => void loadAccount()}><RefreshIcon /></button>
+        </div>
+        {notice && <p role="status">{notice()}</p>}
+        <OpenAiAuthControls accountStatus={authMutationBusy ? "saving" : accountStatus} apiKeyDraft={apiKeyDraft}
+          authError={displayText(authError)} authState={openAiAuthState}
+          onApiKeyChange={setApiKeyDraft} onCancelLogin={() => void cancelLogin()}
+          onStartApiKeyLogin={() => void startApiKeyLogin()} onStartChatgptLogin={() => void startChatgptLogin()}
+          onStartDeviceLogin={() => void startDeviceLogin()} pendingLogin={pendingLogin} />
+      </>}
+      {embeddedSection === "application" && <>
+        <ApplicationSettings />
+        <AndroidConnectionSection connectionInfo={androidConnectionInfo} endpoint={androidDraft.endpoint} token={androidDraft.token}
+          onEndpointChange={(endpoint) => setAndroidDraft((draft) => ({ ...draft, endpoint }))}
+          onTokenChange={(token) => setAndroidDraft((draft) => ({ ...draft, token }))} />
+      </>}
+    </div>;
+  }
   const panel = (
     <div
       className="settings-layer"
@@ -491,7 +550,7 @@ export function SettingsPanel({
               </div>
               <div className="settings-provider-list">
                 <OpenAiProviderCard
-                  accountStatus={accountStatus}
+                  accountStatus={authMutationBusy ? "saving" : accountStatus}
                   authError={displayText(authError)}
                   authState={openAiAuthState}
                   apiKeyDraft={apiKeyDraft}
@@ -663,6 +722,7 @@ export function AndroidConnectionSection({
 }) {
   useI18n("config");
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
     "idle",
@@ -683,7 +743,7 @@ export function AndroidConnectionSection({
     let cancelled = false;
     setCopyState("idle");
     setQrError(null);
-    if (!payload) {
+    if (!payload || !revealed) {
       setQrDataUrl(null);
       return;
     }
@@ -706,7 +766,7 @@ export function AndroidConnectionSection({
     return () => {
       cancelled = true;
     };
-  }, [payload]);
+  }, [payload, revealed]);
 
   async function copyPayload() {
     if (!payload || !navigator.clipboard) {
@@ -762,7 +822,8 @@ export function AndroidConnectionSection({
             />
           </div>
           <div className="android-connect-qr-panel">
-            {payload && qrDataUrl ? (
+            <button type="button" disabled={!payload} onClick={() => setRevealed((value) => !value)}>{revealed ? configT("hideQr") : configT("showQr")}</button>
+            {revealed && payload && qrDataUrl ? (
               <img
                 alt={configT("androidCompanionConnectionQr")}
                 className="android-connect-qr"
@@ -770,20 +831,19 @@ export function AndroidConnectionSection({
               />
             ) : (
               <div className="android-connect-qr-placeholder">
-                {endpointError ?? qrError ?? configT("generatingQr")}
+                {endpointError ?? qrError ?? (revealed ? configT("generatingQr") : "")}
               </div>
             )}
           </div>
         </div>
         <div className="android-connect-payload-row">
-          <code>{payload || configT("enterAWsOrWssEndpointToGenerateATypedPayload")}</code>
-          <button type="button" onClick={() => void copyPayload()} disabled={!payload}>
-            {copyState === "copied" ? configT("copied2") : configT("copyPayload")}
-          </button>
+          {revealed && <code>{payload}</code>}
+          <button className="config-open-file" type="button" title={configT("copyAndroidPayload")} aria-label={configT("copyAndroidPayload")} onClick={() => void copyPayload()} disabled={!payload}><CopyIcon /></button>
+          {copyState === "copied" && <span role="status">{configT("copied2")}</span>}
         </div>
         {copyState === "failed" ? (
           <div className="settings-auth-error">
-            {configT("couldNotCopyThePayloadSelectTheTextAndCopyItManually")}</div>
+            {configT("connectionCopyFailed")}</div>
         ) : null}
         <div className="settings-provider-note">
           {configT("thisQrUsesTheWebsocketListenerOnTheSameAppserverProcessAsTheDesktopClientReplaceTheEndpointWithYourTunnelUrlWhenExposingThatListenerOutsideTheLocalNetwork")}</div>
@@ -1046,10 +1106,10 @@ function OpenAiAuthControls({
 
       {authState.status !== "authenticated" ? (
         <div className="settings-auth-actions">
-          <button type="button" onClick={onStartChatgptLogin} disabled={isBusy}>
+          <button type="button" onClick={onStartChatgptLogin} disabled={isBusy || Boolean(pendingLogin)}>
             ChatGPT
           </button>
-          <button type="button" onClick={onStartDeviceLogin} disabled={isBusy}>
+          <button type="button" onClick={onStartDeviceLogin} disabled={isBusy || Boolean(pendingLogin)}>
             {configT("deviceCode")}</button>
         </div>
       ) : null}
@@ -1062,8 +1122,9 @@ function OpenAiAuthControls({
             placeholder={configT("openaiApiKey")}
             aria-label={configT("openaiApiKey")}
             type="password"
+            disabled={isBusy || Boolean(pendingLogin)}
           />
-          <button type="button" onClick={onStartApiKeyLogin} disabled={isBusy}>
+          <button type="button" onClick={onStartApiKeyLogin} disabled={isBusy || Boolean(pendingLogin)}>
             {configT("connect")}</button>
         </div>
       ) : null}

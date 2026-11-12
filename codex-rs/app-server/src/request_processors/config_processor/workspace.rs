@@ -110,10 +110,18 @@ fn project_provider(
     owned: bool,
 ) -> ConfigWorkspaceProvider {
     let simple = ConfigManager::workspace_provider_is_basic(value);
+    use app_server_protocol::ConfigWorkspaceProviderPatchField::{Id, Name, BaseUrl, WireApi, EnvKey};
+    let editable_fields = if owned && layer.disabled_reason.is_none() {
+        if simple { vec![Id, Name, BaseUrl, WireApi, EnvKey] }
+        else { ConfigManager::workspace_provider_patch_fields(value) }
+    } else { Vec::new() };
     let text = |key| simple.then(|| value.get(key).and_then(toml::Value::as_str).map(str::to_owned)).flatten();
     ConfigWorkspaceProvider {
-        id: id.into(), name: text("name"), base_url: text("base_url"),
+        id: id.into(),
+        name: if editable_fields.contains(&Name) { value.get("name").and_then(toml::Value::as_str).map(str::to_owned) } else { text("name") },
+        base_url: if editable_fields.contains(&BaseUrl) { value.get("base_url").and_then(toml::Value::as_str).map(str::to_owned) } else { text("base_url") },
         wire_api: text("wire_api"), env_key: text("env_key"),
+        editable_fields,
         origin: Some(app_server_protocol::ConfigLayerMetadata {
             name: layer.name.clone(), version: layer.version.clone(),
         }),
@@ -282,6 +290,7 @@ impl ConfigRequestProcessor {
             providers.insert(id.clone(), ConfigWorkspaceProvider {
                 id: id.clone(), name: Some(provider.name.clone()), base_url: None, wire_api: None, env_key: None,
                 origin: None, readonly_reason: Some("Built-in provider".into()),
+                editable_fields: Vec::new(),
             });
         }
         for layer in layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, false) {
@@ -305,6 +314,7 @@ impl ConfigRequestProcessor {
                     base_url: None, wire_api: None, env_key: None,
                     origin: layers.origins().get("model_options").cloned(),
                     readonly_reason: Some("Provider derived from inline model configuration.".into()),
+                    editable_fields: Vec::new(),
                 });
             }
         }

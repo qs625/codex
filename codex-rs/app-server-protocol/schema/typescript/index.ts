@@ -104,6 +104,7 @@ export type { ConfigWorkspaceModelOption } from "./ConfigWorkspaceModelOption";
 export type { ConfigWorkspaceProvider } from "./ConfigWorkspaceProvider";
 export type { ConfigWorkspaceProviderEdit } from "./ConfigWorkspaceProviderEdit";
 export type { ConfigWorkspaceProviderFields } from "./ConfigWorkspaceProviderFields";
+export type { ConfigWorkspaceProviderPatchField } from "./ConfigWorkspaceProviderPatchField";
 export type { ConfigWorkspaceReadParams } from "./ConfigWorkspaceReadParams";
 export type { ConfigWorkspaceReadResponse } from "./ConfigWorkspaceReadResponse";
 export type { ConfigWorkspaceResource } from "./ConfigWorkspaceResource";

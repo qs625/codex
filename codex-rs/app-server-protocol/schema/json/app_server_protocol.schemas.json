@@ -5570,6 +5570,13 @@
             "null"
           ]
         },
+        "editableFields": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceProviderPatchField"
+          },
+          "type": "array"
+        },
         "envKey": {
           "type": [
             "string",
@@ -5621,6 +5628,22 @@
             "null"
           ]
         },
+        "patch": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": "Same-ID safe field edits; absent keys are untouched, null clears a key.",
+          "propertyNames": {
+            "$ref": "#/definitions/ConfigWorkspaceProviderPatchField"
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "value": {
           "anyOf": [
             {
@@ -5663,6 +5686,16 @@
         "wireApi"
       ],
       "type": "object"
+    },
+    "ConfigWorkspaceProviderPatchField": {
+      "enum": [
+        "id",
+        "name",
+        "baseUrl",
+        "wireApi",
+        "envKey"
+      ],
+      "type": "string"
     },
     "ConfigWorkspaceReadParams": {
       "properties": {

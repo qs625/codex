@@ -2,7 +2,7 @@ import { configT } from "../i18n/catalogs/config";
 import { useI18n } from "../i18n/react";
 import { useEffect, useState } from "react";
 import { MarkdownContent } from "../lib/markdown";
-import { OpenIcon } from "./icons";
+import { OpenIcon, RefreshIcon } from "./icons";
 import type { ConfigWorkspaceReadResponse, ConfigWorkspaceScope } from "../types";
 
 export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile }: {
@@ -41,12 +41,12 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
   const ready = preview?.path === source?.path && !loading && !error;
   return <div className="config-resources">
     <div className="config-section-heading"><h2>{section === "instructions" ? configT("instructions") : configT("skills")}</h2>
-      <button type="button" className="config-link" onClick={onReload}>{configT("refreshSources")}</button></div>
+      <button type="button" className="config-open-file" title={configT(resources.unavailableReason || !resources.sources.length ? "retrySources" : "refreshSources")} aria-label={configT(resources.unavailableReason || !resources.sources.length ? "retrySources" : "refreshSources")} onClick={onReload}><RefreshIcon /></button></div>
     {resources.roots.length > 0 && <div className="config-resource-roots" aria-label={configT("sources")}><strong>{configT("sources")}</strong>
       {resources.roots.map((path) => <div className="config-workspace-path" key={path}>{path}</div>)}
     </div>}
-    {resources.unavailableReason && <p role="status">{configT("sourcesUnavailable")}<button type="button" onClick={onReload}>{configT("retrySources")}</button></p>}
-    {!resources.sources.length && !resources.unavailableReason && <p>{configT("noSourcesReturned")}<button type="button" onClick={onReload}>{configT("retrySources")}</button></p>}
+    {resources.unavailableReason && <p role="status">{configT("sourcesUnavailable")}</p>}
+    {!resources.sources.length && !resources.unavailableReason && <p>{configT("noSourcesReturned")}</p>}
     {resources.sources.length > 0 && <div className="config-resource-columns">
       <div className="config-resource-list" role="list" aria-label={configT("resourceSources", { section: section === "skills" ? configT("skills") : configT("instructions") })}>
         {resources.sources.map((item, index) => <div className="config-resource-row" role="listitem" key={item.path}>
@@ -70,7 +70,7 @@ export function ConfigResources({ section, scope, snapshot, onReload, onOpenFile
       <section className="config-resource-detail" aria-label={configT("selectedSourcePreview")} aria-busy={loading}>
         {source && <>
           {loading && <p role="status">{configT("readingSelectedSource")}</p>}
-          {error && <p role="alert">{configT("sourceCouldNotBeRead")}<button type="button" onClick={() => setAttempt((value) => value + 1)}>{configT("retrySourceRead")}</button></p>}
+          {error && <p role="alert">{configT("sourceCouldNotBeRead")}<button type="button" className="config-open-file" title={configT("retrySourceRead")} aria-label={configT("retrySourceRead")} onClick={() => setAttempt((value) => value + 1)}><RefreshIcon /></button></p>}
           {ready && preview && <article className="config-resource-content">
             {preview.content ? <MarkdownContent readOnlySource text={preview.content} /> : <p>{configT("emptySourceFile")}</p>}
           </article>}

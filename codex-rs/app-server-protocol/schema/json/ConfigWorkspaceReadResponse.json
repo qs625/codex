@@ -299,6 +299,13 @@
             "null"
           ]
         },
+        "editableFields": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceProviderPatchField"
+          },
+          "type": "array"
+        },
         "envKey": {
           "type": [
             "string",
@@ -341,6 +348,16 @@
         "id"
       ],
       "type": "object"
+    },
+    "ConfigWorkspaceProviderPatchField": {
+      "enum": [
+        "id",
+        "name",
+        "baseUrl",
+        "wireApi",
+        "envKey"
+      ],
+      "type": "string"
     },
     "ConfigWorkspaceResource": {
       "properties": {

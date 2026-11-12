@@ -69,8 +69,9 @@ test("Android connection section renders typed QR payload inputs", () => {
   assert.match(markup, /Mobile connect QR/);
   assert.match(markup, /wss:\/\/tunnel.example\/root-worker/);
   assert.match(markup, /capability-token/);
-  assert.match(markup, /morpheus.androidConnection/);
-  assert.match(markup, /Copy Payload/);
+  assert.doesNotMatch(markup, /morpheus.androidConnection/);
+  assert.match(markup, /Show QR/);
+  assert.match(markup, /aria-label="Copy Android connection"/);
 });
 
 test("Android connection section omits empty tokens from generated payload", () => {

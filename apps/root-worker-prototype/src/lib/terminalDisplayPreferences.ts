@@ -1,5 +1,16 @@
 const TERMINAL_DISPLAY_PREFERENCES_STORAGE_KEY =
   "root-worker-prototype:terminal-display-preferences";
+let liveDisplayPreferences: TerminalDisplayPreferences | null = null;
+const displayListeners = new Set<(value: TerminalDisplayPreferences) => void>();
+export function subscribeTerminalDisplayPreferences(listener: (value: TerminalDisplayPreferences) => void) {
+  displayListeners.add(listener);
+  return () => { displayListeners.delete(listener); };
+}
+function notifyDisplayPreferences(value: TerminalDisplayPreferences) {
+  liveDisplayPreferences = value;
+  for (const listener of displayListeners) listener(value);
+}
+export function currentTerminalDisplayPreferences() { return liveDisplayPreferences ?? readTerminalDisplayPreferences(); }
 
 const NERD_FONT_FAMILY_STACK =
   '"CaskaydiaCove Nerd Font Mono", "CaskaydiaMono Nerd Font Mono", "CaskaydiaCove NFM", "CaskaydiaMono NFM", "Cascadia Code NF", "Symbols Nerd Font", "JetBrainsMono Nerd Font Mono"';
@@ -157,6 +168,7 @@ export function resetTerminalDisplayPreferences(
       // Keep the in-memory reset even when persistence is unavailable.
     }
   }
+  notifyDisplayPreferences(DEFAULT_TERMINAL_DISPLAY_PREFERENCES);
   return DEFAULT_TERMINAL_DISPLAY_PREFERENCES;
 }
 
@@ -164,6 +176,8 @@ export function storeTerminalDisplayPreferences(
   preferences: TerminalDisplayPreferences,
   storage: PreferenceStorage | null | undefined = getLocalStorage(),
 ) {
+  const next = normalizeTerminalDisplayPreferences(preferences);
+  notifyDisplayPreferences(next);
   if (!storage) {
     return;
   }
@@ -171,7 +185,7 @@ export function storeTerminalDisplayPreferences(
   try {
     storage.setItem(
       TERMINAL_DISPLAY_PREFERENCES_STORAGE_KEY,
-      JSON.stringify(normalizeTerminalDisplayPreferences(preferences)),
+      JSON.stringify(next),
     );
   } catch {
     // The current display update must not depend on storage availability.

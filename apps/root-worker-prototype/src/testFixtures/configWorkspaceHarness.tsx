@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { ConfigWorkspace, type ConfigWorkspaceHandle } from "../components/ConfigWorkspace";
-import { SettingsPanel } from "../components/SettingsPanel";
 import { RunConfigPicker } from "../components/RunConfigPicker";
 import { localeStore } from "../i18n";
 import { LocaleProvider } from "../i18n/react";
@@ -25,11 +24,19 @@ let emptyResources = false;
 let longPaths = false;
 const longResources = new URLSearchParams(location.search).has("longResources");
 const i18nFixture = new URLSearchParams(location.search).has("i18n");
-const fullSettings = new URLSearchParams(location.search).has("fullSettings");
 const unsetDefaults = new URLSearchParams(location.search).has("unsetDefaults");
 const compactSource = new URLSearchParams(location.search).get("compactSource");
 let settingsReads = 0;
 let runApplies = 0;
+let accountConnected = false;
+let cancelFails = false;
+let loginNumber = 0;
+let completeDuringStart = false;
+let accountReadFails = false;
+let deferLogin = false;
+let finishLogin: (() => void) | null = null;
+let loginStarts = 0;
+const notifications = new Set<(payload: unknown) => void>();
 const runModel = { id: "raw-model", model: "raw-model", displayName: "Raw Model", modelProvider: "custom",
   description: "raw model description", supportedReasoningEfforts: [{ reasoningEffort: "low", description: "raw effort" }, { reasoningEffort: "high", description: "raw effort high" }],
   defaultReasoningEffort: "low", serviceTiers: [], hidden: false, isDefault: true } as RunModel;
@@ -64,9 +71,9 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
     }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null }],
     providers: [
       { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
-      { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses", envKey: "API_KEY", origin, readonlyReason: null },
-      { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null },
-      { id: "advanced", name: null, baseUrl: null, wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file." },
+      { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses", envKey: "API_KEY", origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
+      { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
+      { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
     ],
     compactPreview: compactSource === "error" ? null : {
       source: compactSource === "file" ? "userFile" : "builtIn",
@@ -88,8 +95,31 @@ window.codexDesktop = {
       layers: [{ ...origin, config: {}, disabledReason: null }],
     };
   },
-  subscribe: () => () => {},
-  readAccount: async () => ({ account: null, requiresOpenaiAuth: true }),
+  subscribe: (callback: (payload: unknown) => void) => {
+    notifications.add(callback);
+    return () => { notifications.delete(callback); };
+  },
+  readAccount: async () => {
+    if (accountReadFails) throw Error("RAW_ACCOUNT_SECRET");
+    return { account: accountConnected ? { type: "apiKey" } : null, requiresOpenaiAuth: true };
+  },
+  startAccountLogin: async (params: { type: string }) => {
+    loginStarts++;
+    if (deferLogin) await new Promise<void>((resolve) => { finishLogin = resolve; });
+    if (params.type === "apiKey") { accountConnected = true; return { type: "apiKey" }; }
+    const loginId = `login-${++loginNumber}`;
+    if (completeDuringStart) {
+      accountConnected = true;
+      for (const callback of notifications) callback({ type: "notification", notification: {
+        method: "account/login/completed", params: { loginId, success: true },
+      } });
+    }
+    return params.type === "chatgptDeviceCode"
+      ? { type: "chatgptDeviceCode", loginId, verificationUrl: "https://example.test/device", userCode: "FIXTURE-CODE" }
+      : { type: "chatgpt", loginId, authUrl: "https://example.test/login" };
+  },
+  cancelAccountLogin: async () => { if (cancelFails) throw Error("RAW_SECRET_URL"); return { status: "canceled" }; },
+  openLink: async () => {},
   getAndroidConnectionInfo: async () => ({ enabled: false, reason: "raw listener unavailable" }),
   readWorkspaceConfig: async (request: ConfigWorkspaceReadParams) => {
     reads.push(request);
@@ -121,7 +151,6 @@ function Harness() {
   const [thread, setThread] = useState<string | null>("A");
   const [closed, setClosed] = useState(false);
   const [opened, setOpened] = useState("");
-  const [account, setAccount] = useState(false);
   const [catalogState, setCatalogState] = useState("ready");
   const [paneWidth, setPaneWidth] = useState<number | undefined>(() => Number(new URLSearchParams(location.search).get("pane")) || undefined);
   const ref = useRef<ConfigWorkspaceHandle>(null);
@@ -130,6 +159,14 @@ function Harness() {
       {["A", "B", "C"].map((id) => <button key={id} onClick={() => setThread(id)}>Select {id}</button>)}
       <button onClick={() => setThread(null)}>Select none</button>
       <button onClick={() => ref.current?.requestClose()}>Close Config</button>
+      <button onClick={() => ref.current?.requestSection("application")}>Open Application settings</button>
+      <button onClick={() => { completeDuringStart = !completeDuringStart; }}>Toggle early completion</button>
+      <button onClick={() => { accountReadFails = !accountReadFails; }}>Toggle account read failure</button>
+      <button onClick={() => { deferLogin = !deferLogin; }}>Toggle login delay</button>
+      <button onClick={() => { finishLogin?.(); finishLogin = null; }}>Complete login start</button>
+      <button onClick={() => { for (const callback of notifications) callback({
+        type: "notification", notification: { method: "account/updated" },
+      }); }}>Account updated</button>
       <button onClick={() => { failReads = !failReads; }}>Toggle read failure</button>
       <button onClick={() => { conflict = !conflict; }}>Toggle conflict</button>
       <button onClick={() => { finishWrite?.(); finishWrite = null; }}>Complete write</button>
@@ -142,8 +179,20 @@ function Harness() {
       <button onClick={() => { longPaths = true; setThread((value) => value === "A" ? "B" : "A"); }}>Long paths</button>
       <button onClick={() => setPaneWidth(410)}>Pane 410</button>
       <button onClick={() => setPaneWidth(undefined)}>Pane full</button>
+      <button onClick={() => { cancelFails = !cancelFails; }}>Toggle cancel failure</button>
+      <button onClick={() => {
+        for (const callback of notifications) callback({ type: "notification", notification: {
+          method: "account/login/completed", params: { loginId: "old-login", success: true },
+        } });
+      }}>Complete old login</button>
+      <button onClick={() => {
+        accountConnected = true;
+        for (const callback of notifications) callback({ type: "notification", notification: {
+          method: "account/login/completed", params: { loginId: `login-${loginNumber}`, success: true },
+        } });
+      }}>Complete current login</button>
       {["ready", "loading", "error", "empty"].map((state) => <button key={state} onClick={() => setCatalogState(state)}>Model catalog {state}</button>)}
-      <button onClick={() => setOpened(JSON.stringify({ writes, reads, settingsReads, runApplies }))}>Inspect calls</button>
+      <button onClick={() => setOpened(JSON.stringify({ writes, reads, settingsReads, runApplies, loginStarts }))}>Inspect calls</button>
       <button onMouseDown={(event) => event.stopPropagation()} style={i18nFixture ? { position: "fixed", left: 0, top: 0, zIndex: 100000 } : undefined} onClick={() => localeStore.setPreference("en")}>Language English</button>
       <button onMouseDown={(event) => event.stopPropagation()} style={i18nFixture ? { position: "fixed", left: 0, top: 36, zIndex: 100000 } : undefined} onClick={() => localeStore.setPreference("zh-CN")}>Language Chinese</button>
       {i18nFixture && <RunConfigPicker disabled={false} models={[runModel]} modelsError={null} modelsLoading={false}
@@ -154,13 +203,9 @@ function Harness() {
       models={catalogState === "empty" || catalogState === "error" ? [] : fixtureModels}
       modelsLoading={catalogState === "loading"}
       modelsError={catalogState === "error" ? "RAW_MODEL_DIRECTORY_ERROR" : null}
-      ref={ref} selectedThreadId={thread} isActive={!account} onCloseApproved={() => setClosed(true)}
-      onOpenFile={setOpened} onShowThread={setThread} onOpenAccount={() => setAccount(true)} onBusyChange={() => {}}
+      ref={ref} selectedThreadId={thread} isActive onCloseApproved={() => setClosed(true)}
+      onOpenFile={setOpened} onShowThread={setThread} onBusyChange={() => {}}
     />}</div>
-    {account && i18nFixture ? <SettingsPanel accountOnly={!fullSettings} workspacePath="/work/A" onClose={() => setAccount(false)} /> : account && <div role="dialog" aria-label="Account" style={{ position: "fixed", inset: 20, background: "#ddd", padding: 20 }}>
-      <label>Account API key<input type="password" /></label>
-      <button onClick={() => setAccount(false)}>Close account</button>
-    </div>}
   </>;
 }
 createRoot(document.getElementById("root")!).render(<LocaleProvider><Harness /></LocaleProvider>);

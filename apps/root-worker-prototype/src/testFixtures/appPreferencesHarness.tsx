@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AppPreferences } from "../components/AppPreferences";
+import { ApplicationSettings } from "../components/ApplicationSettings";
 import { LocaleProvider } from "../i18n/react";
 import { localeStore } from "../i18n";
 import "../styles.css";
@@ -21,7 +22,7 @@ function StatefulApp() {
       <input aria-label="Draft" value={draft} onChange={(event) => setDraft(event.target.value)} />
       <button onClick={() => setTab("Other")}>Outside target</button>
       <div data-testid="facts">{JSON.stringify({ attachment: "image-1", thread: "thread-1", tab, activeTurn: "running" })}</div>
-      {config ? <div data-testid="config">Config</div> : null}
+      {config ? <div data-testid="config"><ApplicationSettings /></div> : null}
       <output data-testid="expanded">{String(open)}</output>
     </section>
   </main>;

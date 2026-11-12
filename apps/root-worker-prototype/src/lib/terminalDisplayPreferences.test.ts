@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   DEFAULT_TERMINAL_DISPLAY_PREFERENCES,
   TERMINAL_FONT_FAMILIES,
+  currentTerminalDisplayPreferences,
+  subscribeTerminalDisplayPreferences,
   readTerminalDisplayPreferences,
   resetTerminalDisplayPreferences,
   storeTerminalDisplayPreferences,
@@ -25,6 +27,23 @@ function makeStorage(initialValue: string | null = null) {
     },
   };
 }
+
+test("same-renderer listeners receive preferences even when storage fails", () => {
+  const values: number[] = [];
+  const unsubscribe = subscribeTerminalDisplayPreferences((value) => values.push(value.fontSize));
+  const unavailable = {
+    getItem: () => null,
+    setItem: () => { throw new Error("blocked"); },
+    removeItem: () => { throw new Error("blocked"); },
+  };
+  storeTerminalDisplayPreferences({ fontFamily: "nerd", fontSize: 17, lineHeight: 1.2 }, unavailable);
+  assert.equal(currentTerminalDisplayPreferences().fontSize, 17);
+  assert.deepEqual(values, [17]);
+  unsubscribe();
+  resetTerminalDisplayPreferences(unavailable);
+  assert.deepEqual(currentTerminalDisplayPreferences(), DEFAULT_TERMINAL_DISPLAY_PREFERENCES);
+  assert.deepEqual(values, [17]);
+});
 
 test("terminal display preferences fall back for missing, malformed, and invalid storage", () => {
   assert.deepEqual(

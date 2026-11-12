@@ -1,6 +1,17 @@
 import { getTranslator, registerCatalog, type Translator } from "../index";
 
 export const en = {
+  application: "Application",
+  providerStillReferenced: "Update the references to this provider before discarding it.",
+  retryAccountRead: "Retry account read",
+  connectionCopyFailed: "Could not copy the connection. Retry copying.",
+  accountReadFailed: "Could not confirm the account. Retry the account read.",
+  cancelLoginFailed: "Could not cancel sign-in. Retry cancellation.",
+  retryLanguage: "Retry saving language",
+  resetTerminalDisplay: "Reset terminal display",
+  showQr: "Show QR",
+  hideQr: "Hide QR",
+  copyAndroidPayload: "Copy Android connection",
   contextWindowLimit: "context window",
   maxContextWindowLimit: "max context window",
   autoCompactTokenLimit: "auto compact token limit",
@@ -352,6 +363,17 @@ export const en = {
 } as const;
 
 export const zhCN = {
+  application: "应用",
+  providerStillReferenced: "请先修改对此 Provider 的引用，再放弃该条目。",
+  retryAccountRead: "重试读取账号",
+  connectionCopyFailed: "无法复制连接，请重试复制。",
+  accountReadFailed: "无法确认账号，请重试读取账号。",
+  cancelLoginFailed: "无法取消登录，请重试取消。",
+  retryLanguage: "重试保存语言",
+  resetTerminalDisplay: "重置终端显示",
+  showQr: "显示二维码",
+  hideQr: "隐藏二维码",
+  copyAndroidPayload: "复制 Android 连接",
   contextWindowLimit: "上下文窗口",
   maxContextWindowLimit: "最大上下文窗口",
   autoCompactTokenLimit: "自动 Compact token 限制",

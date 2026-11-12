@@ -287,10 +287,6 @@ const GitDiffPreviewPanel = lazyRightPanelComponent("GitDiffPreviewPanel");
 const RightPanel = lazyRightPanelComponent("RightPanel");
 import { ConfigWorkspace, type ConfigWorkspaceHandle } from "./components/ConfigWorkspace";
 
-const SettingsPanel = lazy(async () => {
-  const module = await import("./components/SettingsPanel");
-  return { default: module.SettingsPanel };
-});
 
 function conversationWorkspaceTabId(threadId: string) {
   return `conversation:${threadId}`;
@@ -459,7 +455,6 @@ function App() {
     useState(false);
   const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAppPreferencesOpen, setIsAppPreferencesOpen] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
@@ -3080,6 +3075,14 @@ function App() {
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
   }
 
+  function openApplicationSettings() {
+    if (configWorkspaceRef.current) configWorkspaceRef.current.requestSection("application");
+    else {
+      try { localStorage.setItem("config-workspace:section", "application"); } catch { /* optional preference */ }
+    }
+    openConfigWorkspace();
+  }
+
   useEffect(() => {
     function openSettings(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
@@ -3871,7 +3874,6 @@ function App() {
   const browserNativeModalOverlayActive =
     isAppPreferencesOpen ||
     isSelfCommandOpen ||
-    isSettingsOpen ||
     isCreatingChatThread ||
     (isToolInspectorOpen && selectedToolInspectorItem != null) ||
     selectedAnnotationInspectorEntry != null ||
@@ -3917,7 +3919,7 @@ function App() {
           onSelectThread={selectThread}
           onSetNewProjectName={setNewProjectName}
           onOpenSettings={openConfigWorkspace}
-          settingsAction={<AppPreferences onOpenConfig={openConfigWorkspace} onOpenChange={setIsAppPreferencesOpen} />}
+          settingsAction={<AppPreferences onOpenConfig={openApplicationSettings} onOpenChange={setIsAppPreferencesOpen} />}
           onSubmitNewThreadDraft={(draft) => void submitNewThreadDraft(draft)}
           onToggleProject={toggleProject}
           onToggleTreeNode={toggleTreeNode}
@@ -4098,11 +4100,10 @@ function App() {
                 modelsLoading={runModelsLoading}
                 modelsError={runModelsError}
                 selectedThreadId={selectedThreadId}
-                isActive={activeWorkspaceTab?.kind === "config" && !isSettingsOpen}
+                isActive={activeWorkspaceTab?.kind === "config"}
                 onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
                 onOpenFile={(path) => void openFilePathInWorkspace(path)}
                 onShowThread={selectThread}
-                onOpenAccount={() => setIsSettingsOpen(true)}
                 onBusyChange={() => {}}
               />
             </div>}
@@ -4456,15 +4457,6 @@ function App() {
         }
         onArchiveThread={(threadId) => void archiveThread(threadId)}
       />
-      {isSettingsOpen ? (
-        <Suspense fallback={null}>
-          <SettingsPanel
-            accountOnly
-            onClose={() => setIsSettingsOpen(false)}
-            workspacePath={workspace}
-          />
-        </Suspense>
-      ) : null}
       <SelfCommandDialog
         error={selfCommandError}
         isOpen={isSelfCommandOpen}
