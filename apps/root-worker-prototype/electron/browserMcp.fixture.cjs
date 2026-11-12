@@ -3,12 +3,39 @@
 const { app, BrowserWindow } = require("electron");
 const http = require("node:http");
 const readline = require("node:readline");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { closeBrowserPanelTabLifecycle } = require("./browserPanelTabs.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 
 let server;
 let pages;
 const tabs = [];
+const panel = { tabs, activeTabId: null, visible: false };
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "browser-evaluate-fixture-"));
+app.setPath("userData", scratch);
+console.error(`Electron evaluate fixture scratch: ${JSON.stringify(scratch)}`);
+process.on("exit", () => fs.rmSync(scratch, { recursive: true, force: true }));
+app.on("window-all-closed", () => {});
+async function closeTab(tab) {
+  const contents = tab.view.webContents;
+  const debuggerApi = contents.debugger;
+  await closeBrowserPanelTabLifecycle(panel, tab.id, {
+    detachAttachedView() {}, attachActiveView() {},
+    disposeTab: async () => {
+      if (!contents.isDestroyed()) {
+        const destroyed = new Promise(resolve => contents.once("destroyed", resolve));
+        tab.window.destroy();
+        await destroyed;
+      }
+    },
+  });
+  return { destroyed: contents.isDestroyed(), evaluateListeners: debuggerApi.listenerCount("message"),
+    nativeDestroyedListeners: tab.baselineDestroyedListeners.size,
+    ownershipListeners: contents.rawListeners("destroyed").filter(listener => !tab.baselineDestroyedListeners.has(listener)).length };
+}
 let nextId = 0;
 async function settledLoad(window, url) {
   await window.loadURL(url);
@@ -33,7 +60,9 @@ app.whenReady().then(async () => {
       const window = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true, sandbox: true } });
       // Fixtures use webContents directly; production resolves the existing
       // panel/tab lifecycle and renderer thread-window context instead.
-      const tab = { id: `tab-${++nextId}`, state: { threadId, error: null }, view: { webContents: window.webContents }, window };
+      // Capture Electron's own listeners before MCP adds its ownership cleanup.
+      const baselineDestroyedListeners = new Set(window.webContents.rawListeners("destroyed"));
+      const tab = { id: `tab-${++nextId}`, state: { threadId, error: null }, view: { webContents: window.webContents }, window, baselineDestroyedListeners };
       tabs.push(tab);
       try {
         if (new URL(url).pathname === "/slow") console.log(JSON.stringify({ started: "slow" }));
@@ -55,8 +84,7 @@ app.whenReady().then(async () => {
       signal.throwIfAborted();
     },
     close: async ({ tab }) => {
-      tabs.splice(tabs.indexOf(tab), 1);
-      tab.window.destroy();
+      await closeTab(tab);
     },
   });
   server = createBrowserMcpServer({ ...tools, timeoutMs: 1000 });
@@ -70,8 +98,8 @@ app.whenReady().then(async () => {
     }
     if (line.startsWith("close ")) {
       const tab = tabs.find((item) => item.id === line.slice(6));
-      if (tab) { tabs.splice(tabs.indexOf(tab), 1); tab.window.destroy(); }
-      console.log(JSON.stringify({ closed: line.slice(6) }));
+      const cleanup = tab ? await closeTab(tab) : null;
+      console.log(JSON.stringify({ closed: line.slice(6), cleanup }));
     }
     if (line.startsWith("debug ") || line.startsWith("undebug ")) {
       const [action, id] = line.split(" ");

@@ -14,6 +14,39 @@ const {
 const mainSource = readSource("main.cjs");
 const surfaceSource = readSource("browserPanelSurface.cjs");
 
+test("UI and MCP concurrent close share disposal and only remove the same destroyed tab", async () => {
+  const tab = { id: "one" }, other = { id: "other" };
+  const panel = { tabs: [tab, other], activeTabId: "one", visible: false };
+  let release, disposals = 0;
+  const hooks = {
+    detachAttachedView() {}, attachActiveView() {},
+    disposeTab: async () => { disposals++; await new Promise(resolve => { release = resolve; }); },
+  };
+  const first = closeBrowserPanelTabLifecycle(panel, "one", hooks);
+  const second = closeBrowserPanelTabLifecycle(panel, "one", hooks);
+  await Promise.resolve();
+  assert.equal(disposals, 1);
+  assert.deepEqual(panel.tabs, [tab, other]);
+  // Native destroyed handler can remove the original before disposal resolves.
+  const replacement = { id: "one" };
+  panel.tabs = [replacement, other];
+  release();
+  assert.equal(await first, true);
+  assert.equal(await second, true);
+  assert.deepEqual(panel.tabs, [replacement, other]);
+});
+
+test("failed disposal keeps the live tab registered and permits another close attempt", async () => {
+  const tab = { id: "one" };
+  const panel = { tabs: [tab], activeTabId: "one", visible: false };
+  const hooks = { detachAttachedView() {}, attachActiveView() {}, disposeTab: async () => { throw new Error("dispose failed"); } };
+  await assert.rejects(closeBrowserPanelTabLifecycle(panel, "one", hooks), /dispose failed/);
+  assert.deepEqual(panel.tabs, [tab]);
+  hooks.disposeTab = async () => {};
+  assert.equal(await closeBrowserPanelTabLifecycle(panel, "one", hooks), true);
+  assert.equal(await closeBrowserPanelTabLifecycle(panel, "one", hooks), false);
+});
+
 test("browser tabs retain their creation thread across navigation and state replay", () => {
   const createSource = sourceSlice(
     mainSource,
@@ -526,8 +559,8 @@ test("closeBrowserPanelTabLifecycle keeps the panel empty after closing its last
 
   await Promise.resolve();
   assert.deepEqual(events, ["detach:loaded-tab", "dispose-start:loaded-tab"]);
-  assert.deepEqual(panel.tabs, []);
-  assert.equal(panel.activeTabId, null);
+  assert.deepEqual(panel.tabs, [{ id: "loaded-tab" }]);
+  assert.equal(panel.activeTabId, "loaded-tab");
   assert.equal(panel.attachedTabId, null);
 
   lifecycle.resolveDispose();
@@ -558,8 +591,8 @@ test("closeBrowserPanelTabLifecycle waits for active tab disposal before attachi
 
   await Promise.resolve();
   assert.deepEqual(events, ["detach:loaded-tab", "dispose-start:loaded-tab"]);
-  assert.deepEqual(panel.tabs, [{ id: "blank-tab" }]);
-  assert.equal(panel.activeTabId, "blank-tab");
+  assert.deepEqual(panel.tabs, [{ id: "loaded-tab" }, { id: "blank-tab" }]);
+  assert.equal(panel.activeTabId, "loaded-tab");
   assert.equal(panel.attachedTabId, null);
 
   lifecycle.resolveDispose();
@@ -630,7 +663,7 @@ test("closeBrowserPanelTabLifecycle leaves the active visible tab alone when clo
 
   await Promise.resolve();
   assert.deepEqual(events, ["dispose-start:background-tab"]);
-  assert.deepEqual(panel.tabs, [{ id: "active-tab" }]);
+  assert.deepEqual(panel.tabs, [{ id: "active-tab" }, { id: "background-tab" }]);
   assert.equal(panel.activeTabId, "active-tab");
   assert.equal(panel.attachedTabId, "active-tab");
 

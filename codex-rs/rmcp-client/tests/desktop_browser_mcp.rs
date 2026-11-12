@@ -48,7 +48,24 @@ async fn client(url: &str) -> RmcpClient {
 async fn call(client: &RmcpClient, thread: &str, arguments: Value) -> rmcp::model::CallToolResult {
     // This is the exact metadata builder used by tool_call_execution in Core.
     let meta = mcp_types::with_mcp_tool_call_thread_id_meta(None, thread);
-    client.call_tool("browser".into(), Some(arguments), meta, Some(Duration::from_secs(5))).await.unwrap()
+    let result = client.call_tool("browser".into(), Some(arguments), meta, Some(Duration::from_secs(5))).await.unwrap();
+    let content = serde_json::to_value(&result.content).unwrap();
+    let text = content[0]["text"].as_str().unwrap();
+    let data = result.structured_content.as_ref().unwrap();
+    if data["error"].is_object() { assert!(text.starts_with("### Error\n")); }
+    if data.get("tabs").is_some() { assert!(text.contains("### Open tabs\n")); }
+    if data.get("snapshotId").is_some() {
+        assert!(text.contains("### Snapshot\n"));
+        assert!(text.contains(&format!("Snapshot ID: {}", data["snapshotId"])));
+        for item in data["elements"].as_array().unwrap() {
+            assert!(text.contains(&format!("  ref: {}", item["ref"])));
+        }
+    }
+    if data.get("observation") == Some(&json!("snapshot_required")) {
+        assert!(text.contains("Previous snapshot refs are invalid"));
+        assert!(!text.contains("### Snapshot\n"));
+    }
+    result
 }
 
 fn data(result: rmcp::model::CallToolResult) -> Value {
@@ -68,7 +85,11 @@ async fn real_backend_http_two_thread_browser_isolation() {
     let electron = std::env::var("MORPHEUS_TEST_ELECTRON").expect("set MORPHEUS_TEST_ELECTRON");
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/root-worker-prototype/electron/browserMcp.fixture.cjs");
-    let mut process: Child = Command::new(electron).arg(fixture)
+    let mut command = Command::new(electron);
+    command.arg(fixture.canonicalize().unwrap());
+    #[cfg(target_os = "macos")]
+    command.args(["-ApplePersistenceIgnoreState", "YES"]);
+    let mut process: Child = command
         .env_remove("ELECTRON_RUN_AS_NODE")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
         .kill_on_drop(true).spawn().unwrap();
@@ -108,6 +129,14 @@ async fn real_backend_http_two_thread_browser_isolation() {
         "action":"fill","tabId":aid,"snapshotId":a_snapshot["snapshotId"],
         "ref":element(&a_snapshot, "Name"),"text":"A private",
     })).await);
+    assert_eq!(a_fill["observation"], "snapshot_required");
+    assert!(a_fill.get("snapshotId").is_none());
+    assert_eq!(b_fill["observation"], "snapshot_required");
+    assert_eq!(call(&a, "thread-A", json!({
+        "action":"click","tabId":aid,"snapshotId":a_snapshot["snapshotId"],"ref":element(&a_snapshot,"Apply"),
+    })).await.structured_content.unwrap()["error"]["code"], "stale_reference");
+    let a_fill = data(call(&a, "thread-A", json!({"action":"snapshot","tabId":aid})).await);
+    let b_fill = data(call(&b, "thread-B", json!({"action":"snapshot","tabId":bid})).await);
     for action in ["snapshot", "navigate", "click", "fill", "press", "scroll", "screenshot", "close"] {
         let mut args = json!({"action":action,"tabId":bid});
         match action {
@@ -212,6 +241,38 @@ async fn real_backend_http_two_thread_browser_isolation() {
     assert_eq!(closed["closed"], true);
     assert_eq!(call(&a, "thread-A", json!({"action":"snapshot","tabId":aid})).await.structured_content.unwrap()["error"]["code"], "tab_not_found");
     assert_eq!(data(call(&b, "thread-B", json!({"action":"list"})).await)["tabs"].as_array().unwrap().len(), 1);
+    // The user's UI close path uses the same real tab lifecycle, without MCP close.
+    let ui_tab = data(call(&a, "thread-A", json!({"action":"open","url":format!("{url}?ui-close")})).await);
+    let old_id = ui_tab["tabId"].as_str().unwrap();
+    let other = data(call(&b, "thread-B", json!({"action":"snapshot","tabId":bid})).await);
+    process.stdin.as_mut().unwrap().write_all(format!("close {old_id}\n").as_bytes()).await.unwrap();
+    let ui_closed = line(&mut stdout).await;
+    assert_eq!(ui_closed["cleanup"]["destroyed"], true);
+    assert_eq!(ui_closed["cleanup"]["evaluateListeners"], 0);
+    assert_eq!(ui_closed["cleanup"]["ownershipListeners"], 0);
+    for action in ["snapshot", "click", "fill", "evaluate", "navigate", "screenshot", "close"] {
+        let mut args = json!({"action":action,"tabId":old_id});
+        match action {
+            "click" | "fill" => {
+                args["snapshotId"] = ui_tab["snapshotId"].clone();
+                args["ref"] = json!(element(&ui_tab, "Name"));
+                if action == "fill" { args["text"] = json!("stale"); }
+            }
+            "evaluate" => { args["code"] = json!("() => 1"); }
+            "navigate" => { args["url"] = json!(url); }
+            _ => {}
+        }
+        assert_eq!(call(&a, "thread-A", args).await.structured_content.unwrap()["error"]["code"], "tab_not_found");
+    }
+    // Other tab's existing refs survive; same URL creates a distinct identity.
+    assert_eq!(data(call(&b, "thread-B", json!({
+        "action":"click","tabId":bid,"snapshotId":other["snapshotId"],"ref":element(&other,"Apply"),
+    })).await)["performed"], true);
+    let replacement = data(call(&a, "thread-A", json!({"action":"open","url":format!("{url}?ui-close")})).await);
+    assert_ne!(replacement["tabId"], old_id);
+    assert_eq!(call(&a, "thread-A", json!({
+        "action":"click","tabId":replacement["tabId"],"snapshotId":ui_tab["snapshotId"],"ref":element(&ui_tab,"Name"),
+    })).await.structured_content.unwrap()["error"]["code"], "stale_reference");
     process.stdin.as_mut().unwrap().write_all(b"restart\n").await.unwrap();
     let restarted = line(&mut stdout).await;
     let c = client(restarted["endpoint"].as_str().unwrap()).await;

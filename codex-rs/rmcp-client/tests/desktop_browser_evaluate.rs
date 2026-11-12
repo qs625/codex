@@ -37,9 +37,16 @@ async fn client(endpoint: &str) -> RmcpClient {
 }
 
 async fn call(client: &RmcpClient, thread: &str, args: Value) -> Value {
-    client.call_tool("browser".into(), Some(args),
+    let result = client.call_tool("browser".into(), Some(args),
         mcp_types::with_mcp_tool_call_thread_id_meta(None, thread),
-        Some(Duration::from_secs(5))).await.unwrap().structured_content.unwrap()
+        Some(Duration::from_secs(5))).await.unwrap();
+    let content = serde_json::to_value(&result.content).unwrap();
+    let text = content[0]["text"].as_str().unwrap();
+    let data = result.structured_content.unwrap();
+    if data["error"].is_object() { assert!(text.starts_with("### Error\n")); }
+    if data.get("resultText").is_some() { assert!(text.contains("### Result\n")); }
+    if data.get("snapshotId").is_some() { assert!(text.contains("### Snapshot\n")); }
+    data
 }
 
 async fn evaluate(client: &RmcpClient, thread: &str, tab: &str, code: &str) -> Value {
@@ -185,6 +192,16 @@ async fn real_owned_evaluate_bounds_termination_and_isolation() {
         assert_eq!(changed[if command == "navigate" { "navigated" } else { "closed" }], aid);
         if command == "navigate" {
             assert_eq!(value(evaluate(&a, "thread-A", aid, "() => document.title").await), "Evaluate fixture");
+        } else {
+            assert_eq!(changed["cleanup"]["destroyed"], true);
+            // Measure cleanup after the real in-flight HTTP call has settled,
+            // not merely when native destruction precedes its terminal result.
+            child.stdin.as_mut().unwrap().write_all(b"cleanup\n").await.unwrap();
+            let settled = line(&mut stdout).await;
+            assert_eq!(settled["cleanup"]["destroyed"], true);
+            assert_eq!(settled["cleanup"]["evaluateListeners"], 0);
+            assert_eq!(settled["cleanup"]["ownershipListeners"], 0);
+            assert_eq!(evaluate(&a, "thread-A", aid, "() => 1").await["error"]["code"], "tab_not_found");
         }
     }
     assert_eq!(value(evaluate(&b, "thread-B", bid, "() => document.title").await), "Evaluate fixture");

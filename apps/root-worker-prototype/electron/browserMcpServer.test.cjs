@@ -1,10 +1,96 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
-const { createBrowserMcpTools, supportedUrl, pressKey } = require("./browserMcpTools.cjs");
+const { createBrowserMcpTools, pageOperation, supportedUrl, pressKey } = require("./browserMcpTools.cjs");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { EventEmitter } = require("node:events");
+
+test("UI closure before open resumes never grants ownership or installs a stale listener", async () => {
+  for (const mode of ["destroyed", "removed", "missing_contents", "wrong_thread"]) {
+    const contents = new EventEmitter();
+    let executed = 0;
+    Object.assign(contents, {
+      isDestroyed: () => mode === "destroyed",
+      executeJavaScriptInIsolatedWorld: async () => { executed++; },
+    });
+    const entry = { tab: {
+      id: "closed", state: { threadId: mode === "wrong_thread" ? "B" : "A" },
+      view: { webContents: mode === "missing_contents" ? undefined : contents },
+    } };
+    const tools = createBrowserMcpTools({
+      entries: () => mode === "removed" ? [] : [entry], open: async () => entry,
+    });
+    const owner = { threadId: "A", signal: new AbortController().signal };
+    await assert.rejects(tools.callTool("browser", { action: "open", url: "https://fixture/" }, owner), { code: "tab_closed" });
+    assert.equal(contents.listenerCount("destroyed"), 0);
+    assert.equal(executed, 0);
+    assert.deepEqual(await tools.callTool("browser", { action: "list" }, owner), { tabs: [] });
+  }
+});
+
+test("fill invalidates the old refs without a second snapshot read", async () => {
+  class Input { set value(value) { this.current = value; } }
+  const el = new Input();
+  Object.assign(el, {
+    tagName: "INPUT", type: "text", isConnected: true, focus() {}, dispatchEvent() {}, scrollIntoView() {},
+    getBoundingClientRect: () => ({ x: 0, y: 0, width: 10, height: 10 }),
+  });
+  const context = vm.createContext({
+    window: { scrollX: 0, scrollY: 0 },
+    location: { href: "https://fixture/" }, document: { elementFromPoint: () => el },
+    getComputedStyle: () => ({ visibility: "visible", display: "block" }),
+    HTMLInputElement: Input, Event: class {}, el,
+    __morpheusBrowserSnapshot: { id: "s1", url: "https://fixture/", refs: new Map([["e1", el]]) },
+  });
+  const perform = vm.runInContext(`(${pageOperation.toString()})`, context);
+  assert.equal(perform("browser_type", { snapshotId: "s1", ref: "e1", text: "changed" }).performed, true);
+  assert.equal(el.current, "changed");
+  assert.equal(context.__morpheusBrowserSnapshot, undefined);
+  assert.equal(perform("browser_click", { snapshotId: "s1", ref: "e1" }).error.code, "stale_reference");
+  Object.assign(el, { getAttribute: () => null, innerText: "x".repeat(300), children: [] });
+  context.document.body = { ...el, tagName: "BODY", children: [el], innerText: "x".repeat(300) };
+  context.document.activeElement = el;
+  context.document.querySelectorAll = () => [];
+  for (const [attributes, native, expected] of [
+    [{ "aria-checked": "mixed", "aria-expanded": "true", "aria-selected": "false" }, {}, { checked: "mixed", expanded: true, selected: false }],
+    [{ "aria-checked": "false", "aria-expanded": "false", "aria-selected": "true" }, {}, { checked: false, expanded: false, selected: true }],
+    [{ "aria-checked": "true" }, {}, { checked: true }],
+    [{}, { type: "checkbox", checked: false, indeterminate: false }, { checked: false }],
+    [{}, { type: "checkbox", checked: true, indeterminate: true }, { checked: "mixed" }],
+  ]) {
+    Object.assign(el, native, { getAttribute: key => attributes[key] ?? null });
+    const entry = perform("browser_snapshot", { snapshotId: "states", maxChars: 2000 }).elements[0];
+    for (const [key, value] of Object.entries(expected)) assert.equal(entry[key], value);
+  }
+  el.getAttribute = () => null;
+  const bounded = perform("browser_snapshot", { snapshotId: "bounded", maxChars: 100 });
+  assert.equal(bounded.elements.length, 0);
+  assert.equal(bounded.focusedRef, null);
+  assert.equal(context.__morpheusBrowserSnapshot.refs.size, 0);
+  assert.equal(perform("browser_click", { snapshotId: "bounded", ref: "e1" }).error.code, "stale_reference");
+
+  const contents = new EventEmitter();
+  let calls = 0;
+  Object.assign(contents, {
+    getURL: () => "https://fixture/", getTitle: () => "fixture",
+    isLoading: () => false, isLoadingMainFrame: () => false, isDestroyed: () => false,
+    executeJavaScriptInIsolatedWorld: async () => (++calls === 1 ? { snapshotId: "s1", elements: [] } : { performed: true }),
+  });
+  const entry = { tab: { id: "t1", state: { threadId: "A" }, view: { webContents: contents } } };
+  const tools = createBrowserMcpTools({ entries: () => [entry], open: async () => entry });
+  const owner = { threadId: "A", signal: new AbortController().signal };
+  await tools.callTool("browser", { action: "open", url: "https://fixture/" }, owner);
+  const result = await tools.callTool("browser", { action: "fill", tabId: "t1", snapshotId: "s1", ref: "e1", text: "changed" }, owner);
+  assert.equal(calls, 2);
+  assert.equal(result.observation, "snapshot_required");
+  assert.equal(result.snapshotId, undefined);
+  assert.equal(contents.listenerCount("destroyed"), 1);
+  contents.emit("destroyed");
+  assert.equal(contents.listenerCount("destroyed"), 0);
+  await assert.rejects(tools.callTool("browser", { action: "snapshot", tabId: "t1" }, owner), { code: "tab_not_found" });
+});
 
 test("HTTP lifecycle, JSON-RPC handshake, validation, cancellation and restart", async () => {
   const server = createBrowserMcpServer({
@@ -91,6 +177,7 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   const tab = {
     id: "tab", state: { threadId: "A", error: null },
     view: { webContents: {
+      once() {},
       getURL: () => "https://example.com/", getTitle: () => "fixture",
       isDestroyed: () => false, isLoading: () => false, isLoadingMainFrame: () => false,
       executeJavaScriptInIsolatedWorld: async () => {

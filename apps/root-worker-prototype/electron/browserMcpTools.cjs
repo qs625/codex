@@ -30,6 +30,7 @@ const browserTool = {
     depth: { type: "integer", minimum: 1, maximum: 8 },
   }, ["action"]),
 };
+browserTool.description += " Responses show Page, Result and DOM-derived YAML Snapshot sections from the same structured data; this is not a complete Playwright accessibility tree. Fill invalidates prior snapshot refs and returns snapshot_required without re-reading the page. Close destroys the owned tab; later operations on its old ID return tab_not_found. Screenshots are native MCP images, not disk links.";
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
@@ -141,6 +142,18 @@ function pageOperation(operation, args) {
       H1: "heading", H2: "heading", H3: "heading", H4: "heading", P: "paragraph",
       LI: "listitem", NAV: "navigation", MAIN: "main",
     })[el.tagName] || el.tagName.toLowerCase();
+    const states = el => {
+      const result = {};
+      for (const key of ["checked", "expanded", "selected"]) {
+        const value = el.getAttribute(`aria-${key}`);
+        if (value === "true" || value === "false") result[key] = value === "true";
+        else if (key === "checked" && value === "mixed") result[key] = "mixed";
+      }
+      if (el.tagName === "INPUT" && ["checkbox", "radio"].includes(el.type) && result.checked === undefined) {
+        result.checked = el.indeterminate ? "mixed" : el.checked;
+      }
+      return result;
+    };
     const root = document.body;
     let visited = 0;
     function walk(el, depth) {
@@ -153,7 +166,7 @@ function pageOperation(operation, args) {
         refs.set(ref, el);
         elements.push({
           ref, role: roleOf(el), name, depth, tag: el.tagName.toLowerCase(),
-          type: el.getAttribute("type"), disabled: Boolean(el.disabled),
+          type: el.getAttribute("type"), disabled: Boolean(el.disabled), ...states(el),
         });
       }
       if (depth < (args.depth ?? 4)) for (const child of el.children) walk(child, depth + 1);
@@ -171,10 +184,9 @@ function pageOperation(operation, args) {
         ref, tag: el.tagName.toLowerCase(), role: roleOf(el),
         type: el.getAttribute("type"),
         name,
-        disabled: Boolean(el.disabled),
+        disabled: Boolean(el.disabled), ...states(el),
       });
     }
-    globalThis.__morpheusBrowserSnapshot = { id: args.snapshotId, refs, url: location.href };
     const maxChars = args.maxChars ?? 8000;
     const text = root?.innerText ?? "";
     const filtered = query ? text.split("\n").filter((line) => line.toLowerCase().includes(query)).join("\n") : text;
@@ -186,6 +198,9 @@ function pageOperation(operation, args) {
       if (size > budget) break;
       bounded.push(entry); budget -= size;
     }
+    const returnedRefs = new Set(bounded.map(entry => entry.ref));
+    for (const ref of refs.keys()) if (!returnedRefs.has(ref)) refs.delete(ref);
+    globalThis.__morpheusBrowserSnapshot = { id: args.snapshotId, refs, url: location.href };
     return { snapshotId: args.snapshotId, text: filtered.slice(0, budget), elements: bounded,
       truncated: filtered.length > budget || bounded.length !== elements.length,
       scrollX: window.scrollX, scrollY: window.scrollY,
@@ -216,6 +231,7 @@ function pageOperation(operation, args) {
         ["text", "search", "email", "url", "tel", "password", "number"].includes(el.type)) && !el.isContentEditable)) {
       return { error: { code: "not_editable", message: "Choose a writable text field." } };
     }
+    delete globalThis.__morpheusBrowserSnapshot;
     el.focus();
     if (el.isContentEditable) el.textContent = args.text;
     else {
@@ -288,7 +304,15 @@ function createBrowserMcpTools(adapter) {
         const reused = Boolean(entry);
         if (!entry) {
           entry = await adapter.open(url, threadId, signal);
-          owners.set(entry.tab, threadId);
+          check(signal);
+          const ownedTab = entry?.tab;
+          const contents = ownedTab?.view?.webContents;
+          if (!contents || contents.isDestroyed() || ownedTab.state.threadId !== threadId ||
+              !adapter.entries().some(candidate => candidate.tab === ownedTab)) {
+            fail("tab_closed", "Browser tab closed before opening completed.");
+          }
+          owners.set(ownedTab, threadId);
+          contents.once("destroyed", () => owners.delete(ownedTab));
         } else if (url && (name !== "open_in_browser" || entry.tab.view.webContents.getURL() !== url)) {
           await adapter.navigate(entry, url, signal);
         }
@@ -363,6 +387,7 @@ function createBrowserMcpTools(adapter) {
         // Actions can initiate navigation. Return pending explicitly, rather
         // than mistaking a successful input dispatch for a completed load.
         if (tab.view.webContents.isLoadingMainFrame()) return { ...state(tab), status: "navigation_pending" };
+        if (name === "browser_type") return { ...state(tab), ...result, observation: "snapshot_required" };
         const snapshot = await execute("browser_snapshot", { ...args, snapshotId: randomUUID() });
         check(signal);
         return {

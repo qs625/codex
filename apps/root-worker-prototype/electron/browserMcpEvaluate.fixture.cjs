@@ -7,6 +7,7 @@ const http = require("node:http");
 const readline = require("node:readline");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
+const { closeBrowserPanelTabLifecycle } = require("./browserPanelTabs.cjs");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "browser-evaluate-fixture-"));
 console.error(`Electron evaluate fixture scratch: ${JSON.stringify(scratch)}`);
 console.error(JSON.stringify({ fixtureStage: "script-start", pid: process.pid }));
@@ -21,6 +22,24 @@ console.error(JSON.stringify({ fixtureStage: "after-process-per-site" }));
 app.on("window-all-closed", () => {});
 let host, pages, server;
 const tabs = [];
+const panel = { tabs, activeTabId: null, visible: false };
+let closedEvidence;
+async function closeTab(tab) {
+  const contents = tab.view.webContents;
+  const debuggerApi = contents.debugger;
+  await closeBrowserPanelTabLifecycle(panel, tab.id, {
+    detachAttachedView() {}, attachActiveView() {},
+    disposeTab: async () => {
+      if (!contents.isDestroyed()) {
+        const destroyed = new Promise(resolve => contents.once("destroyed", resolve));
+        contents.close({ waitForBeforeUnload: false });
+        await destroyed;
+      }
+    },
+  });
+  closedEvidence = { contents, debuggerApi };
+  return { destroyed: contents.isDestroyed() };
+}
 let nextId = 0;
 const deadline = setTimeout(() => { console.error("Evaluate fixture deadline"); app.exit(1); }, 45000);
 process.on("exit", () => { clearTimeout(deadline); fs.rmSync(scratch, { recursive: true, force: true }); });
@@ -79,8 +98,7 @@ ready.then(async () => {
     },
     navigate: async ({ tab }, pageUrl, signal) => load(tab.view.webContents, pageUrl, signal),
     close: async ({ tab }) => {
-      tabs.splice(tabs.indexOf(tab), 1);
-      tab.view.webContents.close({ waitForBeforeUnload: false });
+      await closeTab(tab);
     },
   });
   server = createBrowserMcpServer({ ...tools, timeoutMs: 2000 });
@@ -89,6 +107,14 @@ ready.then(async () => {
   input.on("line", async line => {
     const [action, id] = line.split(" ");
     const tab = tabs.find(item => item.id === id);
+    if (action === "cleanup") {
+      const { contents, debuggerApi } = closedEvidence;
+      console.log(JSON.stringify({ cleanup: {
+        destroyed: contents.isDestroyed(), evaluateListeners: debuggerApi.listenerCount("message"),
+        ownershipListeners: contents.listenerCount("destroyed"),
+      } }));
+      closedEvidence = null;
+    }
     if (action === "debug" || action === "undebug") {
       if (action === "debug") tab.view.webContents.debugger.attach("1.3");
       else tab.view.webContents.debugger.detach();
@@ -99,9 +125,8 @@ ready.then(async () => {
       console.log(JSON.stringify({ navigated: id }));
     }
     if (action === "close") {
-      tabs.splice(tabs.indexOf(tab), 1);
-      tab.view.webContents.close({ waitForBeforeUnload: false });
-      console.log(JSON.stringify({ closed: id }));
+      const cleanup = await closeTab(tab);
+      console.log(JSON.stringify({ closed: id, cleanup }));
     }
     if (action === "geometry") {
       console.log(JSON.stringify({ tabs: tabs.map(item => ({

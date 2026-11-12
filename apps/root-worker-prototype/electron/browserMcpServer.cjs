@@ -1,6 +1,7 @@
 "use strict";
 
 const http = require("node:http");
+const { formatBrowserResponse } = require("./browserMcpResponse.cjs");
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 // Stateless Streamable HTTP: the desktop owns this listener; Core owns its MCP
@@ -136,7 +137,7 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000 }) {
       ]);
       const { screenshot, ...data } = value;
       reply({ result: {
-        content: [{ type: "text", text: JSON.stringify(data) }, ...(screenshot ? [screenshot] : [])],
+        content: [{ type: "text", text: formatBrowserResponse(data) }, ...(screenshot ? [screenshot] : [])],
         structuredContent: data,
         isError: false,
       } });
@@ -189,7 +190,7 @@ function toolError(code, message) {
   const error = { code, message };
   return {
     isError: true,
-    content: [{ type: "text", text: JSON.stringify({ error }) }],
+    content: [{ type: "text", text: formatBrowserResponse({ error }) }],
     structuredContent: { error },
   };
 }

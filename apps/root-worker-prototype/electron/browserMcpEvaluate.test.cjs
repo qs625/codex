@@ -171,13 +171,13 @@ test("session loss before deadline retains the tools lock until destruction", as
   failClose = false;
   const closing = tools.callTool("browser", { action: "close", tabId: "owned" }, context);
   await new Promise(resolve => setImmediate(resolve));
-  await assert.rejects(tools.callTool("browser", { action: "close", tabId: "owned" }, context), { code: "busy" });
-  await assert.rejects(tools.callTool("browser", { action: "snapshot", tabId: "owned" }, context), { code: "busy" });
+  await assert.rejects(tools.callTool("browser", { action: "close", tabId: "owned" }, context), { code: "tab_not_found" });
+  await assert.rejects(tools.callTool("browser", { action: "open", url: "https://fixture/" }, context), { code: "busy" });
   assert.equal(closeCalls, 2); // one failed attempt, one pending; no duplicate close
   finishClose();
   assert.equal((await closing).closed, true);
   await new Promise(resolve => setImmediate(resolve));
-  await tools.callTool("browser", { action: "snapshot", tabId: "owned" }, context);
+  await assert.rejects(tools.callTool("browser", { action: "snapshot", tabId: "owned" }, context), { code: "tab_not_found" });
   assert.equal(calls.at(-1), "external-session");
 });
 
@@ -223,7 +223,7 @@ test("detach retains the tools lock before abort, deadline or response can race"
     await assert.rejects(tools.callTool("browser", { action: "snapshot", tabId: "owned" }, fresh), { code: "busy" });
     contents.emit("destroyed");
     await new Promise(resolve => setImmediate(resolve));
-    await tools.callTool("browser", { action: "snapshot", tabId: "owned" }, fresh);
+    await assert.rejects(tools.callTool("browser", { action: "snapshot", tabId: "owned" }, fresh), { code: "tab_not_found" });
     assert.equal(calls.at(-1), "external-session");
   }
 });
@@ -311,6 +311,7 @@ test("unknown execution keeps the owning thread busy until document replacement"
 test("evaluate rejects caller identity/targets, excessive code and App/manual/cross-thread tabs before execution", async () => {
   let executions = 0;
   const owned = { id: "owned", state: { threadId: "B" }, view: { webContents: {
+    once() {},
     getURL: () => "https://fixture/", getTitle: () => "fixture", isDestroyed: () => false,
     isLoading: () => false, isLoadingMainFrame: () => false,
     executeJavaScriptInIsolatedWorld: async () => ({ elements: [] }),

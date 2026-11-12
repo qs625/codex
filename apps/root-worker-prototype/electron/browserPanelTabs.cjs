@@ -41,16 +41,28 @@ function isBrowserPanelTabAlreadyAttached({ attachedTabId, tabId }) {
   return Boolean(attachedTabId && tabId && attachedTabId === tabId);
 }
 
-async function closeBrowserPanelTabLifecycle(
+const closingTabs = new WeakMap();
+async function closeBrowserPanelTabLifecycle(panel, tabId, hooks) {
+  const tab = panel.tabs.find(candidate => candidate.id === tabId);
+  if (!tab) return false;
+  const pending = closingTabs.get(tab);
+  if (pending) return pending;
+  // Register before invoking disposal, which can synchronously emit destroyed.
+  const closing = Promise.resolve().then(() => finishCloseBrowserPanelTabLifecycle(panel, tab, hooks));
+  closingTabs.set(tab, closing);
+  try { return await closing; }
+  finally { if (closingTabs.get(tab) === closing) closingTabs.delete(tab); }
+}
+
+async function finishCloseBrowserPanelTabLifecycle(
   panel,
-  tabId,
+  tab,
   { detachAttachedView, disposeTab, attachActiveView },
 ) {
-  const index = panel.tabs.findIndex((tab) => tab.id === tabId);
+  const index = panel.tabs.indexOf(tab);
   if (index === -1) {
     return false;
   }
-  const tab = panel.tabs[index];
   const wasActive = panel.activeTabId === tab.id;
   const nextActiveTabId = nextBrowserTabIdAfterClose(
     panel.tabs,
@@ -60,11 +72,14 @@ async function closeBrowserPanelTabLifecycle(
   if (wasActive) {
     detachAttachedView(panel, tab);
   }
-  panel.tabs.splice(index, 1);
-  if (wasActive) {
+  await disposeTab(panel, tab);
+  // Disposal may emit destroyed and remove the tab through the native event.
+  // Failed disposal must leave a live tab in the registry for recovery.
+  const remainingIndex = panel.tabs.indexOf(tab);
+  if (remainingIndex !== -1) panel.tabs.splice(remainingIndex, 1);
+  if (wasActive && panel.activeTabId === tab.id) {
     panel.activeTabId = nextActiveTabId;
   }
-  await disposeTab(panel, tab);
   if (wasActive && panel.activeTabId && panel.visible) {
     attachActiveView(panel, { raise: true });
   }
