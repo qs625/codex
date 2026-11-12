@@ -15,21 +15,28 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     const executablePath = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
     assert.ok(executablePath);
     browser = await chromium.launch({ executablePath, headless: true });
-    const page = await browser.newPage({ locale: "en-US" });
+    const page = await browser.newPage({ locale: "en-US", viewport: { width: 1584, height: 993 } });
     await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html`);
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    const selector = page.locator(".config-provider-selector");
+    const detail = page.locator(".config-provider-detail");
+    const listBox = await selector.boundingBox();
+    const detailBox = await detail.boundingBox();
+    assert.ok(listBox && detailBox && listBox.x + listBox.width < detailBox.x);
+    assert.equal(await page.locator(".config-provider-list .config-workspace-provider-editor").count(), 0);
+    assert.equal(await detail.locator(".config-workspace-provider-editor").count(), 1);
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
     assert.equal(await page.locator("#provider-id").evaluate((node) => node === document.activeElement), true);
     await page.getByRole("button", { name: "Add model entry", exact: true }).click();
     const newModel = page.getByLabel("Model entry name", { exact: true });
     await newModel.fill("attached-model");
-    assert.equal(await page.getByLabel("Provider for attached-model", { exact: true }).inputValue(), "custom-provider");
+    assert.equal(await newModel.locator("..").getAttribute("data-provider"), "custom-provider");
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
-    await page.getByRole("button", { name: "custom", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button').click();
     await page.locator("#provider-id").fill("renamed-custom");
-    await page.getByRole("button", { name: "second", exact: true }).click();
+    await page.locator('[data-provider-id="second"] > button').click();
     await page.locator(".config-workspace-error .config-link").filter({ hasText: "custom-model" }).click();
     const modelReference = page.getByLabel("Provider for custom-model", { exact: true });
     assert.equal(await modelReference.evaluate((node) => node === document.activeElement), true);
@@ -38,14 +45,16 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     assert.equal(await modelReference.evaluate((node) => node === document.activeElement), true);
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
-    await page.getByRole("button", { name: "custom", exact: true }).click();
-    await modelReference.selectOption("custom-provider");
-    await page.getByRole("button", { name: "second", exact: true }).click();
+    await page.getByRole("tab", { name: "Config", exact: true }).click();
+    await page.locator("#config-field-model_provider").selectOption("custom-provider");
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.locator('[data-provider-id="custom-provider"] > button').click();
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
-    assert.equal(await modelReference.evaluate((node) => node === document.activeElement), true);
+    assert.equal(await page.locator("#config-field-model_provider").evaluate((node) => node === document.activeElement), true);
     await page.getByText("Update the references to this provider before discarding it.", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Discard changes", exact: true }).click();
-    await page.getByRole("button", { name: "advanced", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.locator('[data-provider-id="advanced"] > button').click();
     assert.equal(await page.getByRole("button", { name: "Open source file", exact: true }).count(), 1);
     assert.equal(await page.locator("#provider-id").isDisabled(), true);
     assert.equal(await page.locator("#provider-wireApi").isDisabled(), true);
@@ -57,12 +66,14 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
     assert.deepEqual(JSON.parse(await page.locator("output").innerText()).writes[0].providers,
       [{ originalId: "advanced", value: null, patch: { name: "Advanced rename" } }]);
-    await page.getByRole("button", { name: "openai", exact: true }).click();
+    await page.locator('[data-provider-id="openai"] > button').click();
+    assert.equal(await detail.locator(".config-connections").count(), 1);
+    assert.equal(await page.locator(".config-connections").count(), 1);
     const apiKey = page.getByLabel("OpenAI API key", { exact: true });
     await apiKey.fill("unsubmitted-secret");
-    await page.getByRole("button", { name: "custom", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button').click();
     assert.equal(await apiKey.count(), 0);
-    await page.getByRole("button", { name: "openai", exact: true }).click();
+    await page.locator('[data-provider-id="openai"] > button').click();
     assert.equal(await apiKey.inputValue(), "");
     await apiKey.fill("unsubmitted-secret");
     await page.getByRole("tab", { name: "Application", exact: true }).click();
@@ -96,14 +107,27 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     for (const width of [923, 410, 390]) {
       await page.setViewportSize({ width, height: 750 });
       assert.equal(await page.locator(".config-workspace-shell").evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+      await page.getByRole("tab", { name: "Providers", exact: true }).click();
+      if (width <= 410) {
+        assert.equal(await page.locator(".config-provider-select").isVisible(), true);
+        assert.equal(await page.locator(".config-provider-list").isVisible(), false);
+        await page.locator(".config-provider-select").selectOption("provider:custom");
+        assert.equal(await detail.locator("#provider-id").inputValue(), "custom");
+        assert.equal(await detail.locator(".config-workspace-provider-editor").count(), 1);
+      } else {
+        assert.equal(await page.locator(".config-provider-list").isVisible(), true);
+        assert.equal(await page.locator(".config-provider-select").isVisible(), false);
+      }
+      await page.getByRole("tab", { name: "Application", exact: true }).click();
     }
     await page.getByRole("button", { name: "Open Application settings", exact: true }).click();
     assert.equal(await page.locator("#config-application-heading").evaluate((node) => node === document.activeElement), true);
     await page.keyboard.press("Tab");
     assert.equal(await page.getByLabel("Language", { exact: true }).evaluate((node) => node === document.activeElement), true);
+    await page.setViewportSize({ width: 1584, height: 993 });
     await page.reload();
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
-    await page.getByRole("button", { name: "openai", exact: true }).click();
+    await page.locator('[data-provider-id="openai"] > button').click();
     await page.getByRole("button", { name: "Toggle login delay", exact: true }).click();
     await page.getByRole("button", { name: "Device code", exact: true }).click();
     await page.getByRole("button", { name: "Account updated", exact: true }).click();

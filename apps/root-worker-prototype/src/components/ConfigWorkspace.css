@@ -11,7 +11,7 @@
 }
 .config-workspace {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr);
+  grid-template-columns: 160px minmax(0, 1fr);
   grid-template-rows: 38px minmax(0, 1fr);
   width: 100%;
   min-width: 0;
@@ -62,7 +62,6 @@
 .config-workspace [aria-invalid="true"] { border-color: #d92d20; }
 .config-workspace .config-field-error { display: block; color: #b42318; font-size: 11px; padding-top: 3px; }
 .config-workspace-provider-editor { padding: 12px 0; border-bottom: 1px solid #e7e9ed; }
-.config-workspace-provider > .config-workspace-provider-editor { flex-basis: 100%; width: 100%; }
 .config-workspace-provider-editor > .config-link { display: block; margin-bottom: 12px; }
 .config-workspace-provider-editor > small { display: block; margin: 4px 0 8px 140px; }
 .config-workspace-heading, .config-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #e7e9ed; }
@@ -70,6 +69,53 @@
 .config-workspace-provider { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 9px 2px; border-bottom: 1px solid #edf0f3; font-size: 12px; }
 .config-provider-identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; min-width: 0; }
 .config-workspace-provider > div:last-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.config-workspace-provider-scroll { display: flex; flex-direction: column; overflow: hidden; padding-top: 22px; }
+.config-provider-layout { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; flex: 1; min-height: 0; margin-top: 26px; }
+.config-provider-selector { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.config-provider-selector { border: 1px solid #e7e9ed; border-radius: 4px; }
+.config-provider-selector .config-workspace-heading { flex-shrink: 0; padding-top: 0; border-top: 0; }
+.config-provider-list { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.config-provider-list { flex: 1; }
+.config-provider-add { flex-shrink: 0; display: flex; justify-content: center; border-top: 1px solid #e7e9ed; padding: 8px 0; }
+.config-provider-narrow-heading { display: none; }
+.config-provider-list .config-workspace-provider { display: block; padding: 0; border-bottom: 0; }
+.config-provider-list .config-provider-identity { display: block; }
+.config-provider-list .config-provider-identity > small { display: block; padding: 0 10px 6px; }
+.config-provider-list .config-link { display: block; width: 100%; padding: 8px 10px; text-align: left; color: inherit; border-left: 2px solid transparent; }
+.config-provider-list .config-link[aria-pressed="true"] { border-left-color: #155eef; background: #f2f6fd; }
+.config-provider-list .config-workspace-provider > .config-link { width: 100%; padding: 8px 10px; }
+.config-provider-list button.config-provider-option { display: grid; gap: 4px; width: 100%; padding: 10px 12px; text-align: left; background: transparent; border: 0; border-left: 2px solid transparent; border-radius: 0; color: inherit; }
+.config-provider-option strong { font-weight: 500; }
+.config-provider-list button.config-provider-option[aria-pressed="true"] { border-left-color: #155eef; background: #f2f6fd; }
+.config-provider-detail { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.config-provider-detail .config-workspace-provider-editor { padding-top: 0; border: 0; margin-bottom: 16px; }
+.config-workspace-provider-editor { position: relative; }
+.config-provider-fields { min-width: 0; padding: 0; margin: 0; border: 0; }
+.config-provider-fields > small { display: block; margin: 10px 0 0; }
+.config-provider-title { margin: 0; padding-right: 36px; font-size: 20px !important; line-height: 28px; }
+.config-provider-detail legend { font-size: 20px; line-height: 28px; margin-bottom: 2px; }
+.config-provider-source { display: flex; align-items: center; justify-content: space-between; min-height: 24px; font-size: 12px; color: #666; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e7e9ed; }
+.config-provider-source .config-open-file { width: 24px; height: 24px; border: 0; background: transparent; }
+.config-provider-detail .config-workspace-field { grid-template-columns: 120px minmax(0, 1fr); gap: 12px; margin-bottom: 9px; }
+.config-provider-detail .config-workspace-field input, .config-provider-detail .config-workspace-field select { min-height: 30px; }
+.config-provider-facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; margin: 0 0 20px; }
+.config-provider-facts dd { margin: 0; }
+.config-provider-facts dt, .config-provider-facts dd { padding: 8px 0; border-bottom: 1px solid #edf0f3; }
+.config-provider-models .config-workspace-model { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 8px; }
+.config-provider-models .config-workspace-model > button { grid-column: 2; grid-row: 1; }
+.config-provider-models .config-workspace-model > select, .config-provider-models .config-workspace-model > small { grid-column: 1 / -1; }
+.config-provider-models .config-workspace-model input { flex: 1; }
+.config-provider-models .config-workspace-model select { flex: 1; }
+.config-provider-detail-actions { position: absolute; top: 0; right: 0; display: flex; justify-content: flex-end; gap: 8px; }
+.config-provider-models button.config-open-file { border: 1px solid #d9dce2; border-radius: 4px; background: #f8f8f8; color: inherit; }
+.config-provider-detail .config-field-error { grid-column: 2; }
+.config-provider-auth .settings-auth-status, .config-provider-auth .settings-auth-pending { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.config-provider-auth .settings-auth-status span, .config-provider-auth .settings-auth-status small,
+.config-provider-auth .settings-auth-pending strong, .config-provider-auth .settings-auth-pending span { color: inherit; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.config-provider-auth .settings-auth-status small { color: #666; }
+.config-provider-auth .settings-auth-panel { margin-bottom: 16px; }
+.config-provider-auth .config-section-heading h3 { margin: 0; }
+.config-provider-select { display: none; }
 .config-workspace-model { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; border: 0; padding: 6px 0; margin: 0; }
 .config-workspace-model input, .config-workspace-model select { flex: 1 1 160px; }
 .config-workspace-model small { flex-basis: 100%; }
@@ -109,6 +155,16 @@ button.config-resource-select[aria-pressed="true"] { background: #eaf1ff; border
 .config-resource-content h2 { font-size: 17px; }
 .config-resource-notes { margin-top: 16px; color: #777; font-size: 11px; }
 @container configPane (max-width: 640px) {
+  .config-provider-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 16px; }
+  .config-provider-list { display: none; }
+  .config-provider-select { display: block; }
+  .config-provider-selector { display: grid; grid-template-columns: minmax(0, 1fr) 28px; gap: 6px 8px; }
+  .config-provider-selector { border: 0; border-radius: 0; }
+  .config-provider-narrow-heading { display: block; grid-column: 1 / -1; }
+  .config-provider-add { border: 0; padding: 0; }
+  .config-workspace-provider-scroll { padding-top: 16px; }
+  .config-provider-layout { margin-top: 16px; }
+  .config-provider-detail { border-left: 0; border-top: 1px solid #e7e9ed; padding: 16px 0 0; }
   .config-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: 38px auto minmax(0, 1fr); }
   .config-workspace-nav { grid-row: 2; grid-column: 1; display: block; padding: 0 12px; border-right: 0; border-bottom: 1px solid #e7e9ed; }
   .config-workspace-nav [role="tablist"] { flex-direction: row; white-space: nowrap; overflow-x: auto; gap: 12px; }
@@ -121,6 +177,8 @@ button.config-resource-select[aria-pressed="true"] { background: #eaf1ff; border
   .config-workspace-provider-editor > small { margin-left: 0; }
 }
 @container configPane (max-width: 460px) {
+  .config-provider-detail .config-workspace-field { grid-template-columns: minmax(0, 1fr); }
+  .config-provider-detail .config-field-error { grid-column: 1; }
   .config-application-field { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .config-workspace-header { padding: 8px 12px 4px; }
   .config-workspace-scroll { padding: 6px 12px 16px; }
