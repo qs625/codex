@@ -935,6 +935,8 @@ WHERE id = ?
         // Backfill/reconcile callers merge existing git info before upserting, but that
         // read/modify/write is not atomic. Preserve non-null SQLite git fields here so
         // an explicit metadata update cannot be lost if a stale rollout upsert lands later.
+        // Lifecycle is independently owned by set_thread_status. A rollout metadata
+        // snapshot may predate a final status (or a new turn); only initialize it on INSERT.
         sqlx::query(
             r#"
 INSERT INTO threads (
@@ -1005,7 +1007,6 @@ ON CONFLICT(id) DO UPDATE SET
     git_branch = COALESCE(threads.git_branch, excluded.git_branch),
     git_origin_url = COALESCE(threads.git_origin_url, excluded.git_origin_url),
     subscriptions = COALESCE(excluded.subscriptions, threads.subscriptions),
-    thread_status = COALESCE(excluded.thread_status, threads.thread_status),
     title_initialized = MAX(threads.title_initialized, excluded.title_initialized)
             "#,
         )
@@ -3250,6 +3251,88 @@ END
         let expected = serde_json::to_string(&status).expect("status should serialize");
         assert_eq!(thread_status.as_deref(), Some(expected.as_str()));
         assert_eq!(last_run_status.as_deref(), Some(expected.as_str()));
+    }
+
+    #[tokio::test]
+    async fn late_rollout_metadata_cannot_overwrite_lifecycle_owner() {
+        use protocol::protocol::ThreadLifecycleActiveFlag;
+        use protocol::protocol::ThreadLifecycleFinalStatus;
+        use protocol::protocol::ThreadLifecycleWaitReason;
+
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("initialize state");
+        let active = ThreadLifecycleStatus::Active {
+            active_flags: vec![ThreadLifecycleActiveFlag::Running],
+        };
+        for outcome in [
+            ThreadLifecycleStatus::Final { result: ThreadLifecycleFinalStatus::Interrupted },
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ThreadLifecycleStatus::Final { result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted },
+            ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Command },
+            ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Child },
+        ] {
+            let id = ThreadId::new();
+            let initial = test_thread_metadata(&codex_home, id, codex_home.clone());
+            runtime.upsert_thread(&initial).await.expect("insert metadata");
+            runtime.set_thread_status(id, Some(&active)).await.expect("start turn");
+
+            // This is the read/write ordering in apply_rollout_items: the metadata
+            // is read first, then lifecycle finishes while rollout IO is awaiting.
+            let mut stale = runtime.get_thread(id).await.unwrap().unwrap();
+            assert_eq!(stale.thread_status, Some(active.clone()));
+            runtime.set_thread_status(id, Some(&outcome)).await.expect("finish or wait");
+            stale.title = "late rollout title".to_string();
+            runtime.upsert_thread(&stale).await.expect("late rollout flush");
+            let current = runtime.get_thread(id).await.unwrap().unwrap();
+            assert_eq!(current.title, "late rollout title");
+            assert_eq!(current.thread_status, Some(outcome.clone()));
+            let columns: (String, String) = sqlx::query_as(
+                "SELECT thread_status, last_run_status FROM threads WHERE id = ?",
+            )
+            .bind(id.to_string())
+            .fetch_one(runtime.pool.as_ref())
+            .await
+            .unwrap();
+            let expected = serde_json::to_string(&outcome).unwrap();
+            assert_eq!(columns, (expected.clone(), expected));
+
+            // A real new turn still owns the right to become Active. An older
+            // terminal snapshot cannot turn that new work back into a final.
+            runtime.set_thread_status(id, Some(&active)).await.expect("new turn");
+            runtime.upsert_thread(&current).await.expect("older terminal snapshot");
+            assert_eq!(
+                runtime.get_thread(id).await.unwrap().unwrap().thread_status,
+                Some(active.clone()),
+            );
+            runtime.set_thread_status(id, None).await.expect("clear owner status");
+            runtime.upsert_thread(&stale).await.expect("late active after clear");
+            assert_eq!(runtime.get_thread(id).await.unwrap().unwrap().thread_status, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn metadata_initializes_new_thread_status_but_does_not_own_existing_status() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("initialize state");
+        let id = ThreadId::new();
+        let mut initial = test_thread_metadata(&codex_home, id, codex_home.clone());
+        let initial_status = ThreadLifecycleStatus::completed(Some("initial snapshot".to_string()));
+        initial.thread_status = Some(initial_status.clone());
+        runtime.upsert_thread(&initial).await.expect("initialize missing thread");
+        assert_eq!(
+            runtime.get_thread(id).await.unwrap().unwrap().thread_status,
+            Some(initial_status.clone()),
+        );
+        initial.thread_status = None;
+        initial.title = "normal metadata update".to_string();
+        runtime.upsert_thread(&initial).await.expect("metadata-only snapshot");
+        let loaded = runtime.get_thread(id).await.unwrap().unwrap();
+        assert_eq!(loaded.title, initial.title);
+        assert_eq!(loaded.thread_status, Some(initial_status));
     }
 
     #[tokio::test]
