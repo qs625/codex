@@ -2814,9 +2814,13 @@ impl Session {
         ).ok_or_else(|| CodexErr::DurableCheckpointFailed(
             "code-mode notification has no typed display projection".into(),
         ))?;
+        // Keep the original typed display audit while admitting only safe new
+        // image slots into model history. This is not a replay transformation.
+        let mut admitted = item.clone();
+        crate::tool_image_input::admit_tool_images(&mut admitted);
         self.record_conversation_items_with_display_durable(
             turn_context,
-            std::slice::from_ref(item),
+            std::slice::from_ref(&admitted),
             true,
             Some(event),
         ).await

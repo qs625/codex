@@ -21,6 +21,110 @@ const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the mode
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
 
+#[tokio::test]
+async fn new_tool_images_are_admitted_before_durable_write_and_reload() {
+    use protocol::models::FunctionCallOutputContentItem as Part;
+    use protocol::models::FunctionCallOutputPayload;
+    let (mut session, context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let valid = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jN1kAAAAASUVORK5CYII=";
+    let raw = serde_json::json!({
+        "type": "image", "mimeType": "image/png", "data": "%%%raw-audit"
+    });
+    let mcp: ResponseItem = ResponseInputItem::McpToolCallOutput {
+        call_id: "new-mcp".into(),
+        output: protocol::mcp::CallToolResult {
+            content: vec![raw.clone(), serde_json::json!({"type":"text","text":"mcp text"})],
+            structured_content: None, is_error: None, meta: None,
+        },
+    }.into();
+    let custom = ResponseItem::CustomToolCallOutput {
+        call_id: "new-exec".into(), name: Some("exec".into()),
+        output: FunctionCallOutputPayload::from_content_items(vec![
+            Part::InputText { text: "exec text".into() },
+            Part::InputImage { image_url: "data:application/octet-stream;base64,AAAA".into(), detail: None },
+            Part::InputImage { image_url: valid.into(), detail: None },
+        ]),
+    };
+    for item in [mcp, custom] {
+        crate::session::turn::record_durable_tool_output(item, &session, &context)
+            .await.expect("admit and persist new result");
+    }
+    let history = session.clone_history().await;
+    let admitted = history.raw_items().iter().filter(|item| matches!(item,
+        ResponseItem::FunctionCallOutput { .. } | ResponseItem::CustomToolCallOutput { .. }
+    )).cloned().collect::<Vec<_>>();
+    assert_eq!(admitted.len(), 2);
+    let json = serde_json::to_string(&admitted).unwrap();
+    assert!(json.contains("Image unavailable"));
+    assert!(json.contains("mcp text") && json.contains("exec text"));
+    assert!(json.contains(valid));
+    assert!(!json.contains("%%%raw-audit") && !json.contains("application/octet-stream"));
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await.expect("read newly written durable history") else { panic!("resumed history") };
+    let written = resumed.history.iter().filter_map(|item| match item {
+        RolloutItem::ResponseItem(item) if matches!(item,
+            ResponseItem::FunctionCallOutput { .. } | ResponseItem::CustomToolCallOutput { .. }
+        ) => Some(item.clone()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    // `success` is intentionally live-only payload metadata, omitted by the
+    // existing serializer. Compare the durable model-facing representation.
+    assert_eq!(serde_json::to_string(&written).unwrap(), json);
+    // Ordinary reload consumes the already safe result; no historic scan runs.
+    let replayed = serde_json::from_str::<Vec<ResponseItem>>(&json).unwrap();
+    assert_eq!(serde_json::to_string(&replayed).unwrap(), json);
+    assert_eq!(raw["data"], "%%%raw-audit");
+}
+
+#[tokio::test]
+async fn new_async_tool_image_notification_keeps_raw_audit_and_reloads_safe_context() {
+    let (mut session, context) = make_session_and_context().await;
+    let path = attach_thread_persistence(&mut session).await;
+    let original = ResponseItem::CodeModeCellNotification {
+        id: Some("new-notification".into()),
+        origin_turn_id: context.sub_id.clone(),
+        origin_call_id: "exec-origin".into(),
+        cell_id: "cell".into(),
+        status: protocol::models::CodeModeCellStatus::Completed,
+        content: vec![
+            ContentItem::InputText { text: "before".into() },
+            ContentItem::InputImage { image_url: "data:image/png;base64,%%%raw-audit".into(), detail: None },
+            ContentItem::InputImage { image_url: "https://example.test/image.png".into(), detail: None },
+            ContentItem::InputText { text: "after".into() },
+        ],
+    };
+    session.emit_code_mode_notification_durable(&context, &original).await.unwrap();
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&path)
+        .await.unwrap() else { panic!("resumed history") };
+    assert!(resumed.history.iter().any(|item| matches!(item,
+        RolloutItem::EventMsg(EventMsg::CodeModeCellNotificationCompleted(event))
+        if matches!(&event.content[1], ContentItem::InputImage { image_url, .. } if image_url.contains("%%%raw-audit"))
+    )), "raw display audit remains unchanged");
+    let replay = rollout_api::reconstruct_history_from_rollout(
+        &resumed.history,
+        rollout_api::RolloutReconstructionOptions {
+            truncation_policy: TruncationPolicy::Tokens(10_000), summary_prefix: None,
+        },
+    );
+    let mut history = codex_context_manager::ContextManager::new();
+    history.replace(replay.history);
+    let projected = history.for_prompt(&[protocol::openai_models::InputModality::Text, protocol::openai_models::InputModality::Image]);
+    let notifications = projected.iter().filter(|item| matches!(item,
+        ResponseItem::CodeModeCellNotification { .. }
+    )).collect::<Vec<_>>();
+    assert_eq!(notifications.len(), 1, "display audit must not duplicate model context");
+    let ResponseItem::CodeModeCellNotification { content, origin_call_id, status, .. } = notifications[0] else { unreachable!() };
+    assert_eq!(origin_call_id, "exec-origin");
+    assert_eq!(*status, protocol::models::CodeModeCellStatus::Completed);
+    assert_eq!(content.len(), 4);
+    assert!(matches!(&content[0], ContentItem::InputText { text } if text == "before"));
+    assert!(matches!(&content[1], ContentItem::InputText { text } if text.contains("content[1]") && text.contains("Image unavailable")));
+    assert!(matches!(&content[2], ContentItem::InputImage { image_url, .. } if image_url == "https://example.test/image.png"));
+    assert!(matches!(&content[3], ContentItem::InputText { text } if text == "after"));
+    assert!(!serde_json::to_string(&projected).unwrap().contains("%%%raw-audit"));
+}
+
 fn browser_annotation_input() -> UserInput {
     UserInput::ConversationAnnotation {
         id: "annotation".to_string(),
