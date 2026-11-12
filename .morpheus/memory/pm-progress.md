@@ -2,6 +2,19 @@
 
 ## Active
 
+- id: R305-real-request-phase
+  owner: /self/owner_dev_2; dev1 read-only WS/auth chain input
+  checkout: fixed dev2
+  branch: existing owner branch
+  task_type: minimum redacted per-attempt diagnostics for real stalled reviewer
+  depends_on: R302AB installed/verified; current real transport phase unproven
+  files: existing attempt telemetry/tracing ownership paths, exact scope pending proposal
+  base_commit: e63d04aab
+  status: pending_diagnostic_capsule
+  next_action: PM create temporary codex_home/diagnostics/provider-phase-trace.flag exact1, canonical Capsule install; verify actualPID gate and same-reviewer phase. Remove PM-owned flag after capture and confirm off at normal restart; no payload/secrets/protocol.
+  validation: actualgpt6.1sol low/openai WSeligible/nooverrides; no tracegate and no phase logs, actual auth/WS/HTTP/prepare phase unknown. Socket/Active not phase proof.
+  commit: f4b7bc466 merged; PM15reviewed hashes matched; actualDBgateon14rows/firstterminalids/off0phase and forkdebug PASS, realstall still unknown
+
 - id: R302-reviewer-stalled-active
   owner: /self/owner_dev_2
   checkout: fixed dev2
@@ -10,8 +23,8 @@
   depends_on: real reviewer thread01a1c3c9 recovery logs
   files: request establishment/cancellation owner paths, exact scope after reproduction
   base_commit: de51fe35f
-  status: installed_confirmed_defects_followup_phase_investigation
-  next_action: A+B installed and PM releasebinary3states PASS; read-only identify real reviewer new request transport/effective budget/possible auth or queue phase; no repeat interrupt/input or frontend guessed state
+  status: installed_complete_pending_archive
+  next_action: confirmed A+B closed in delivery archive; unresolved realphase moves to R305, no repeat interrupt/input or frontend guessed state
   validation: livefinal/interrupted/generationnotpending after normal interrupt, DBcanonicalactive/legacyfinal captured; loopback250ms headers stall1.3s no retry vs postheaders3attempts; slow live flow completed. Historical5h exacttransport location unknown.
   commit: A ecfab3709 and B9e9803768 merged; Astate48/debug53.59s and Bopening3/SSE6/debug19.25s/fixedbinary3states PASS
 
