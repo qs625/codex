@@ -230,26 +230,49 @@ test("HTTP rejects browser-origin and non-JSON POSTs before any tool side effect
   } finally { await server.stop(); }
 });
 
-test("actual main adapter resolves the thread window without foreground fallback or activation", async () => {
+test("actual main adapter uses owned, selected, then any existing host without UI activation", async () => {
+  const { createBrowserPanelTabLifecycle } = require("./browserPanelTabs.cjs");
   const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const start = source.indexOf("const browserMcpTools = createBrowserMcpTools(");
   const end = source.indexOf("const browserMcpServer =", start);
   const windows = [{ id: 1, isDestroyed: () => false }, { id: 2, isDestroyed: () => false }];
+  const panels = new Map();
+  const selection = new Map([[1, "B"], [2, "A"]]);
   let created = null;
   const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
     createBrowserMcpTools: (value) => value,
-    browserPanelsByWindowId: new Map(),
+    browserPanelsByWindowId: panels,
     windows,
-    rendererThreadContextByWindowId: new Map([[1, "B"], [2, "A"]]),
-    browserPanelForWindow: (window) => ({ window }),
-    createBrowserPanelTab: async (panel, options) => { created = { panel, options }; return { id: "owned" }; },
+    rendererThreadContextByWindowId: selection,
+    browserPanelForWindow: (window) => ({ window, tabs: [], activeTabId: null }),
+    createBrowserPanelTab: async (panel, options) => {
+      created = { panel, options };
+      const activeBefore = panel.activeTabId;
+      const tab = await createBrowserPanelTabLifecycle(panel, options, {
+        allocateTab: () => ({ id: "owned", state: { threadId: options.threadId } }),
+        bindTab() {}, disposeTab() {},
+        selectTab() { assert.fail("Background creation must not select, attach, or focus"); },
+      });
+      assert.equal(panel.activeTabId, activeBefore);
+      return tab;
+    },
     navigateBrowserMcpTab: async () => {},
   });
   await adapter.open("https://example.com", "A", new AbortController().signal);
   assert.equal(created.panel.window.id, 2);
   assert.equal(created.options.activate, false);
   assert.equal(created.options.threadId, "A");
-  await assert.rejects(adapter.open("https://example.com", "missing", new AbortController().signal), { code: "thread_window_unavailable" });
+  await adapter.open("https://example.com", "non-selected", new AbortController().signal);
+  assert.equal(created.panel.window.id, 1);
+  assert.equal(created.options.threadId, "non-selected");
+  assert.equal(created.options.activate, false);
+  panels.set(2, { window: windows[1], activeTabId: "ui-tab", tabs: [{ state: { threadId: "non-selected" } }] });
+  await adapter.open("https://example.com", "non-selected", new AbortController().signal);
+  assert.equal(created.panel.window.id, 2);
+  assert.deepEqual([...selection], [[1, "B"], [2, "A"]]);
+  panels.clear();
+  windows.forEach(window => { window.isDestroyed = () => true; });
+  await assert.rejects(adapter.open("https://example.com", "A", new AbortController().signal), { code: "window_unavailable" });
 });
 
 test("key dispatch releases and detaches after cancellation or a rejected keyDown; never borrows sessions", async () => {
