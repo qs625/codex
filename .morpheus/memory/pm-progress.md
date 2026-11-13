@@ -9,8 +9,8 @@
 
 - id: R322-background-browser-viewport
   owner: /self/owner_dev; fixed dev1
-  status: architecture_assessment
-  next_action: firstOSRprobe no readyfacts timeout is stageunknown, not compositorfailure. Attempt2 fixture-only ApplePersistenceIgnoreState YES proved ready/nativepaint1280x960/green1147261/layout640x480/hiddenunfocused, owner viewedPNG; samecontents adoption throws alreadyattached. Fullbackground goal unmet, no productionchange/nativeinputPASS. Permanent analysis-artifacts/r322-offscreen/attempt1+2. PM approved read-only finite assessment sortable root/samecontents real surface preserving existingUI/focus/noobscuring; exact window.webContents/IPC/preload/recovery/security impact before implementation/probe. No mirror/duplicatepage/newblindhostcandidate.
+  status: installed_effective_os_ui_checks_unavailable
+  next_action: 8647e48cc Capsule089d02cafef6 installed payload87538;288manifesthash/signature/CDPclosed PASS. InstalledMCP localHTML A/B viewport409x791,fill/click/Enter/scroll/evaluate/nativePNG(actualviewed)/loop-timeout recovery/stateisolation/close→oldIDnotfound PASS;testtabs cleaned. Runtimewindow absent fromComputerUse inventory, OStrafficlights/drag/focus/UIclickclose not claimed; productionfixture covers rootIPC/recovery/beforeunload/focus.12reviewedhash/5HTTPintersection/focused103+final33/HTTP5/tscVite PASS. Evidence analysis-artifacts/r322-product/{installed-integrity.json,installed-browser-checks.json,installed-background.png}; earlierprobe failures preserved. hide/minimize newframe continuity unproven.
 
 - id: R321-token-rate-telebot
   owner: /self/owner_dev_2; fixed dev2
