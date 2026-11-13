@@ -166,3 +166,73 @@ test("buildScheduleOccurrences rejects invalid schedules without falling back", 
     [],
   );
 });
+
+test("daily NY projection retains the existing gap and fold choices", () => {
+  const schedule = { kind: "every_day_at", time: "02:30", timezone: "America/New_York" };
+  assert.deepEqual(buildScheduleOccurrences(schedule, { now: "2026-03-07T00:00:00Z", horizonDays: 3 }), [
+    { startsAt: "2026-03-07T07:30:00.000Z" },
+    { startsAt: "2026-03-08T06:30:00.000Z" },
+    { startsAt: "2026-03-09T06:30:00.000Z" },
+  ]);
+  assert.deepEqual(buildScheduleOccurrences({ ...schedule, time: "01:30" }, { now: "2026-10-31T00:00:00Z", horizonDays: 3 }), [
+    { startsAt: "2026-10-31T05:30:00.000Z" },
+    { startsAt: "2026-11-01T05:30:00.000Z" },
+    { startsAt: "2026-11-02T06:30:00.000Z" },
+  ]);
+});
+
+test("invalid zones retain local-parts fallback and later builds observe the current local zone", () => {
+  const previous = process.env.TZ;
+  try {
+    const outputs = [];
+    for (const zone of ["UTC", "Asia/Shanghai"]) {
+      process.env.TZ = zone;
+      const options = { now: "2026-03-06T12:00:00Z", horizonDays: 1 };
+      outputs.push(buildScheduleOccurrences({ kind: "every_day_at", time: "09:30", timezone: "Invalid/Zone" }, options));
+      assert.deepEqual(
+        buildScheduleOccurrences({ kind: "every_day_at", time: "09:30" }, options),
+        buildScheduleOccurrences({ kind: "every_day_at", time: "09:30", timezone: zone }, options),
+      );
+    }
+    assert.notDeepEqual(outputs[0], outputs[1]);
+  } finally {
+    if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
+  }
+});
+
+test("transient Intl construction and format failures fall back without preventing later reads", () => {
+  const previous = process.env.TZ;
+  const Native = Intl.DateTimeFormat;
+  const nativeParts = Native.prototype.formatToParts;
+  try {
+    process.env.TZ = "UTC";
+    const schedule = { kind: "every_day_at", time: "09:30", timezone: "UTC" };
+    const options = { now: "2026-03-06T12:00:00Z", horizonDays: 1 };
+    const expected = buildScheduleOccurrences(schedule, options);
+    let failedConstruction = false;
+    let recoveredConstruction = false;
+    Intl.DateTimeFormat = new Proxy(Native, {
+      construct(target, args) {
+        if (!failedConstruction) { failedConstruction = true; throw new RangeError("transient fixture"); }
+        recoveredConstruction = true;
+        return Reflect.construct(target, args, target);
+      },
+    });
+    assert.deepEqual(buildScheduleOccurrences(schedule, options), expected);
+    assert.equal(recoveredConstruction, true);
+    Intl.DateTimeFormat = Native;
+    let failedFormat = false;
+    let recoveredFormat = false;
+    Native.prototype.formatToParts = function (date) {
+      if (!failedFormat) { failedFormat = true; throw new RangeError("transient fixture"); }
+      recoveredFormat = true;
+      return nativeParts.call(this, date);
+    };
+    assert.deepEqual(buildScheduleOccurrences(schedule, options), expected);
+    assert.equal(recoveredFormat, true);
+  } finally {
+    Intl.DateTimeFormat = Native;
+    Native.prototype.formatToParts = nativeParts;
+    if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous;
+  }
+});

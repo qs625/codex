@@ -266,7 +266,21 @@ class ScheduleOccurrenceProjection {
     timezone: string | null,
     includeStart: (start: ZonedDateStart) => boolean = () => true,
   ) {
-    return zonedDateStarts(this.now, this.horizonEnd, timezone)
+    let formatter: Intl.DateTimeFormat | undefined;
+    const formatterForZone = () => (formatter ??= new Intl.DateTimeFormat("en-US", {
+      timeZone: timezone ?? undefined,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }));
+    const partsForZone: ZonedPartsReader | null = timezone
+      ? (date) => intlParts(date, formatterForZone)
+      : null;
+    return zonedDateStarts(this.now, this.horizonEnd, partsForZone)
       .filter(includeStart)
       .map((start) =>
         dateFromZonedParts(
@@ -276,7 +290,7 @@ class ScheduleOccurrenceProjection {
           time.hour,
           time.minute,
           time.second,
-          timezone,
+          partsForZone,
         ),
       )
       .filter((date) => this.isWithinOccurrenceWindow(date))
@@ -416,8 +430,10 @@ function parseWeekdays(value: unknown) {
     .filter((weekday): weekday is number => typeof weekday === "number");
 }
 
-function zonedDateStarts(now: Date, horizonEnd: Date, timezone: string | null) {
-  const start = datePartsForZone(now, timezone);
+type ZonedPartsReader = (date: Date) => ReturnType<typeof intlParts>;
+
+function zonedDateStarts(now: Date, horizonEnd: Date, partsForZone: ZonedPartsReader | null) {
+  const start = datePartsForZone(now, partsForZone);
   const totalDays = Math.ceil(
     (horizonEnd.getTime() - now.getTime()) / (24 * 60 * 60 * 1000),
   );
@@ -447,27 +463,27 @@ function dateFromZonedParts(
   hour: number,
   minute: number,
   second: number,
-  timezone: string | null,
+  partsForZone: ZonedPartsReader | null,
 ) {
-  if (!timezone) {
+  if (!partsForZone) {
     return new Date(year, month - 1, day, hour, minute, second);
   }
   const utcGuess = Date.UTC(year, month - 1, day, hour, minute, second);
-  const offset = timeZoneOffsetMs(new Date(utcGuess), timezone);
+  const offset = timeZoneOffsetMs(new Date(utcGuess), partsForZone);
   const firstPass = new Date(utcGuess - offset);
-  const refinedOffset = timeZoneOffsetMs(firstPass, timezone);
+  const refinedOffset = timeZoneOffsetMs(firstPass, partsForZone);
   return new Date(utcGuess - refinedOffset);
 }
 
-function datePartsForZone(date: Date, timezone: string | null) {
-  if (!timezone) {
+function datePartsForZone(date: Date, partsForZone: ZonedPartsReader | null) {
+  if (!partsForZone) {
     return {
       year: date.getFullYear(),
       month: date.getMonth() + 1,
       day: date.getDate(),
     };
   }
-  const parts = intlParts(date, timezone);
+  const parts = partsForZone(date);
   return {
     year: parts.year,
     month: parts.month,
@@ -475,8 +491,8 @@ function datePartsForZone(date: Date, timezone: string | null) {
   };
 }
 
-function timeZoneOffsetMs(date: Date, timezone: string) {
-  const parts = intlParts(date, timezone);
+function timeZoneOffsetMs(date: Date, partsForZone: ZonedPartsReader) {
+  const parts = partsForZone(date);
   const asUtc = Date.UTC(
     parts.year,
     parts.month - 1,
@@ -488,20 +504,10 @@ function timeZoneOffsetMs(date: Date, timezone: string) {
   return asUtc - date.getTime();
 }
 
-function intlParts(date: Date, timezone: string) {
+function intlParts(date: Date, formatterForZone: () => Intl.DateTimeFormat) {
   try {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
     const parts = Object.fromEntries(
-      formatter
+      formatterForZone()
         .formatToParts(date)
         .filter((part) => part.type !== "literal")
         .map((part) => [part.type, Number(part.value)]),
