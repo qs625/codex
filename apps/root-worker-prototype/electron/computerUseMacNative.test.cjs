@@ -732,6 +732,60 @@ function findSwiftc() {
   return xcrunSwiftc.status === 0 ? xcrunSwiftc.stdout.trim() : null;
 }
 
+test("Swift application role query enables lazy windows and preserves failure fallback", (t) => {
+  const swiftc = findSwiftc();
+  if (!swiftc) return t.skip("swiftc is not available");
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
+  const start = source.indexOf("func windowElements(pid:");
+  const end = source.indexOf("\nfunc sameAxElement(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = source.slice(start, end);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-root-role-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fixture = `
+import Foundation
+typealias AXUIElement = Int
+typealias CFTypeRef = Any
+typealias CFString = String
+let kAXRoleAttribute = "AXRole"
+let kAXWindowsAttribute = "AXWindows"
+enum AXError { case success, failure }
+var calls: [String] = []
+var roleFails = false
+var windowsFail = false
+var enabled = false
+func AXUIElementCreateApplication(_ pid: pid_t) -> AXUIElement { Int(pid) }
+func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+  calls.append(attribute)
+  if roleFails { return nil }
+  enabled = true
+  return "AXApplication"
+}
+func AXUIElementCopyAttributeValue(_ app: AXUIElement, _ attribute: CFString, _ value: inout CFTypeRef?) -> AXError {
+  calls.append(attribute)
+  if windowsFail { return .failure }
+  value = enabled ? [11, 12] : [11]
+  return .success
+}
+${body}
+precondition(windowElements(pid: 42) == [11, 12])
+precondition(calls == ["AXRole", "AXWindows"])
+calls = []; enabled = false; roleFails = true
+precondition(windowElements(pid: 42) == [11])
+precondition(calls == ["AXRole", "AXWindows"])
+calls = []; windowsFail = true
+precondition(windowElements(pid: 42).isEmpty)
+precondition(calls == ["AXRole", "AXWindows"])
+`;
+  const input = path.join(root, "fixture.swift");
+  const output = path.join(root, "fixture");
+  fs.writeFileSync(input, fixture);
+  const compiled = spawnSync(swiftc, [input, "-o", output], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(compiled.status, 0, compiled.stderr);
+  const result = spawnSync(output, [], { encoding: "utf8", timeout: 5_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 function compileNativeHelper(t) {
   if (process.platform !== "darwin") {
     t.skip("Swift native Computer Use helper is macOS-only");

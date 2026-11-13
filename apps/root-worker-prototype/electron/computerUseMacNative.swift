@@ -577,6 +577,10 @@ func mainWindowElement(pid: pid_t) -> AXUIElement? {
 
 func windowElements(pid: pid_t) -> [AXUIElement] {
   let app = AXUIElementCreateApplication(pid)
+  // Query the application role before its windows. Some applications lazily
+  // expose their accessibility tree on this standard root query. A failed
+  // role query must not prevent the normal windows fallback.
+  _ = axString(app, kAXRoleAttribute)
   var value: CFTypeRef?
   guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success else {
     return []
