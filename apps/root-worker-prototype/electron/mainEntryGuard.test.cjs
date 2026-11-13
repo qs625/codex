@@ -3,8 +3,11 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { EventEmitter } = require("node:events");
+const vm = require("node:vm");
 
-const { runMainEntry } = require("./mainEntryGuard.cjs");
+const { runMainEntry: runEntry, createMainFatalGuard } = require("./mainEntryGuard.cjs");
+const runMainEntry = options => runEntry({ events: new EventEmitter(), ...options });
 
 test("Electron Main entry syntax failure writes evidence and exits 1", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "main-entry-"));
@@ -43,7 +46,113 @@ test("Electron Main entry initialization failure exits once even if evidence fai
   });
 
   assert.deepEqual(exits, [1]);
-  assert.equal(logs.length, 2);
+  assert.equal(logs.length, 1);
+});
+
+test("runtime fatal hooks latch before logging, reuse cleanup and preserve bounded original stack", async () => {
+  const events = new EventEmitter(), exits = [], evidence = [];
+  let stops = 0, logs = 0;
+  const guard = createMainFatalGuard({
+    events, exit: code => exits.push(code),
+    logError() { logs++; throw new Error("logger broken"); },
+    writeFailureEvidence: async value => { evidence.push(value); },
+  });
+  guard.setShutdown(() => { stops++; events.emit("uncaughtException", Error("recursive")); });
+  const error = new Error("original-runtime-stack");
+  error.stack += "x".repeat(20000);
+  events.emit("uncaughtException", error);
+  events.emit("unhandledRejection", Error("concurrent"));
+  await guard.fail(Error("again"));
+  assert.deepEqual(exits, [1]); assert.equal(stops, 1); assert.equal(logs, 1);
+  assert.equal(evidence.length, 1);
+  assert.match(evidence[0].reason, /^uncaughtException\nError: original-runtime-stack/);
+  assert(evidence[0].reason.length < 16500);
+  guard.dispose();
+});
+
+test("async fatal exits even when evidence and shutdown reject", async () => {
+  const events = new EventEmitter(), exits = [];
+  const guard = createMainFatalGuard({
+    events, exit: code => exits.push(code), logError() { throw Error("logging"); },
+    writeFailureEvidence() { throw Error("disk"); },
+  });
+  guard.setShutdown(() => Promise.reject(Error("stop")));
+  events.emit("unhandledRejection", Error("async-fatal"));
+  await guard.fail(Error("duplicate"));
+  assert.deepEqual(exits, [1]);
+  guard.dispose();
+});
+
+test("hard deadline exits once despite hung cleanup and evidence", async () => {
+  const exits = [];
+  const guard = createMainFatalGuard({
+    events: new EventEmitter(), deadlineMs: 10,
+    exit: code => exits.push(code), logError() {},
+    writeFailureEvidence: () => new Promise(() => {}),
+  });
+  guard.setShutdown(() => new Promise(() => {}));
+  void guard.fail(Error("hung"));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(exits, [1]);
+  guard.dispose();
+});
+
+test("normal quit does not call fatal evidence, shutdown or exit", () => {
+  const events = new EventEmitter();
+  const unexpected = () => assert.fail("normal quit entered fatal handling");
+  const guard = createMainFatalGuard({ events, exit: unexpected, writeFailureEvidence: unexpected });
+  guard.setShutdown(unexpected);
+  events.emit("quit");
+  guard.dispose();
+});
+
+test("real main shutdown seam coalesces concurrent attempts and retries a failed normal quit", async () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("let directChildrenStop = null;");
+  const end = source.indexOf("async function exitPayloadAfterOwnedChildrenStopped", start);
+  assert(start >= 0 && end > start);
+  let attempts = 0, helperStops = 0, browserStops = 0;
+  let release;
+  const context = vm.createContext({
+    fatalPayloadExitRequested: false,
+    appServerClient: { status: { connected: true }, stop() {
+      attempts++;
+      if (attempts === 1) return Promise.reject(Error("first normal stop fails"));
+      return new Promise(resolve => { release = () => resolve({ ok: true }); });
+    } },
+    computerUseHttpSupervisor: { async stop() { helperStops++; return { stopped: true }; } },
+    browserMcpServer: { async stop() { browserStops++; } },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  await assert.rejects(context.stopRootWorkerDirectChildren("normal quit"), /first normal stop fails/);
+  const normal = context.stopRootWorkerDirectChildren("retry normal quit");
+  context.fatalPayloadExitRequested = true;
+  const fatal = context.stopRootWorkerDirectChildren("concurrent fatal");
+  assert.equal(normal, fatal); assert.equal(attempts, 2);
+  release(); await fatal;
+  await context.stopRootWorkerDirectChildren("already stopped update exit");
+  assert.equal(attempts, 2); assert.equal(helperStops, 1); assert.equal(browserStops, 1);
+});
+
+test("real main IPC admission stops at fatal latch without changing normal requests", () => {
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("const ipcMain = {");
+  const end = source.indexOf("\nconst {", start);
+  assert(start >= 0 && end > start);
+  let invoke, event, calls = 0;
+  const context = vm.createContext({
+    fatalPayloadExitRequested: false,
+    electronIpcMain: {
+      handle(_channel, callback) { invoke = callback; },
+      on(_channel, callback) { event = callback; },
+    },
+    work() { calls++; return 17; },
+  });
+  vm.runInContext(source.slice(start, end) + '\nipcMain.handle("test", work); ipcMain.on("event", work);', context);
+  assert.equal(invoke(), 17); event(); assert.equal(calls, 2);
+  context.fatalPayloadExitRequested = true;
+  assert.throws(() => invoke(), /terminating/); event();
+  assert.equal(calls, 2);
 });
 
 test("Electron Main entry loads the normal Main module exactly once", async () => {

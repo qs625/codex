@@ -13,7 +13,7 @@ const {
   app,
   BaseWindow,
   dialog,
-  ipcMain,
+  ipcMain: electronIpcMain,
   Menu,
   net,
   Notification,
@@ -25,6 +25,21 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+// Fatal shutdown may briefly await evidence/child cleanup. Do not admit new
+// renderer work during that bounded interval; use the existing fatal latch.
+const ipcMain = {
+  handle(channel, handler) {
+    electronIpcMain.handle(channel, (...args) => {
+      if (fatalPayloadExitRequested) throw new Error("Electron Main is terminating");
+      return handler(...args);
+    });
+  },
+  on(channel, handler) {
+    electronIpcMain.on(channel, (...args) => {
+      if (!fatalPayloadExitRequested) handler(...args);
+    });
+  },
+};
 const {
   adaptApplicationMenu,
   applicationWindowForEvent,
@@ -272,7 +287,17 @@ const computerUseHttpSupervisor = packagedComputerUseHelper?.executablePath
       logger: console,
     })
   : null;
-async function stopRootWorkerDirectChildren(reason) {
+let directChildrenStop = null;
+function stopRootWorkerDirectChildren(reason) {
+  // Fatal, quit and update exits share the current attempt. A failed normal
+  // quit may be retried after its caller restores normal operation.
+  directChildrenStop ??= stopRootWorkerDirectChildrenOnce(reason).catch(error => {
+    if (!fatalPayloadExitRequested) directChildrenStop = null;
+    throw error;
+  });
+  return directChildrenStop;
+}
+async function stopRootWorkerDirectChildrenOnce(reason) {
   const appServerStop = appServerClient.status.connected
     ? await appServerClient.stop(reason)
     : { ok: true };
@@ -319,9 +344,10 @@ const appServerClient = new AppServerClient({
   autoStart: false,
 });
 const browserMcpTools = createBrowserMcpTools({
-  entries: () => Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
+  entries: () => fatalPayloadExitRequested ? [] : Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
     panel.destroying || panel.window.isDestroyed() ? [] : panel.tabs.map((tab) => ({ panel, tab }))),
   open: async (url, threadId, signal) => {
+    if (fatalPayloadExitRequested) throw new Error("Electron Main is terminating");
     const ownedPanel = Array.from(browserPanelsByWindowId.values()).find((panel) =>
       !panel.destroying && !panel.window.isDestroyed() && panel.tabs.some((tab) => tab.state.threadId === threadId));
     const window = ownedPanel?.window ?? [...windows].find((candidate) =>
@@ -496,6 +522,12 @@ let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
 let quittingAfterAppServerStop = false;
 let fatalPayloadExitRequested = false;
+require("./mainEntryGuard.cjs").setMainFatalShutdown(() => {
+  fatalPayloadExitRequested = true;
+  quittingAfterAppServerStop = true;
+  bootstrapRuntimeRecovery?.dispose?.();
+  return stopRootWorkerDirectChildren("fatal Electron Main error");
+});
 const defaultWorkspace = resolveDefaultWorkspace();
 const devServerUrl =
   process.env.ROOT_WORKER_DEV_SERVER_URL ?? "http://127.0.0.1:5173";
@@ -2010,7 +2042,8 @@ async function activateCurrentPayloadWindow() {
 }
 
 function requestPayloadWindowActivation() {
-  return payloadStartupReady.then(() => activateCurrentPayloadWindow());
+  return payloadStartupReady.then(() =>
+    fatalPayloadExitRequested ? null : activateCurrentPayloadWindow());
 }
 
 if (payloadLaunchClaim.ok) {

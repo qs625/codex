@@ -20,7 +20,9 @@ use crate::control::update_locked;
 use crate::migration::migrate_legacy_state;
 use crate::process::ProcessIdentity;
 use crate::process::TerminationPolicy;
-use crate::process::terminate_identity_and_wait;
+use crate::process::terminate_owned_group;
+use crate::process::wait_without_reaping;
+use crate::process::group_is_gone;
 use crate::seed::discover_seed;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -28,6 +30,7 @@ use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -222,7 +225,7 @@ fn supervise_cycle(
     target: &CapsuleTarget,
     launcher_path: &Path,
 ) -> Result<()> {
-    best_effort_stop_persisted_direct_child(paths);
+    stop_persisted_direct_child(paths)?;
     let state = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
     let origin_release_id = state.selected.capsule().release_id.clone();
@@ -342,6 +345,7 @@ fn launch_and_wait(
     };
     let mut command = std::process::Command::new(&verified.executable);
     command
+        .process_group(0)
         .args(&verified.manifest.launch.arguments)
         .env_clear()
         .envs(build_payload_environment(
@@ -364,61 +368,43 @@ fn launch_and_wait(
             ));
         }
     };
-    let pid = match i32::try_from(child.id()) {
-        Ok(pid) => pid,
-        Err(_) => {
-            reap_unregistered_child(&mut child);
-            return LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch(
-                "spawned payload pid does not fit i32".to_string(),
-            ));
+    // std::process::Child owns wait/reap; it has no background reaper.
+    // Keep even an immediately exiting child unreaped to pin PID and PGID.
+    let pid = child.id() as i32;
+    let identity = loop {
+        match ProcessIdentity::observe(pid) {
+            Ok(Some(identity)) => break identity,
+            result => {
+                best_effort_diagnostic(paths, &capsule.release_id, "payload_identity_unproven",
+                    &format!("cannot safely clean or replace unreaped payload {pid}: {result:?}"));
+                std::thread::sleep(RETRY_MAX_DELAY);
+            }
         }
     };
-    let identity = match ProcessIdentity::observe(pid) {
-        Ok(Some(identity)) => identity,
-        Ok(None) => {
-            return match child.wait() {
-                Ok(status) => LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch(
-                    format!("payload exited before its process identity was observed: {status}"),
-                )),
-                Err(error) => {
-                    reap_unregistered_child(&mut child);
-                    LaunchAttemptOutcome::FailedBeforeRunning(crate::io_error(
-                        "wait for early payload exit",
-                        error,
-                    ))
-                }
-            };
-        }
-        Err(error) => {
-            reap_unregistered_child(&mut child);
-            return LaunchAttemptOutcome::FailedBeforeRunning(crate::io_error(
-                "observe direct payload identity",
-                error,
-            ));
-        }
-    };
+    #[cfg(test)]
+    crate::process::record_test_group(identity);
     match persist_running_selection_and_child(paths, origin_release_id, capsule, identity) {
         Ok(true) => {}
         Ok(false) => {
-            reap_unregistered_child(&mut child);
+            let _ = wait_owned_child(paths, capsule, identity, &mut child);
             return LaunchAttemptOutcome::SelectionChanged;
         }
         Err(error) => {
-            reap_unregistered_child(&mut child);
+            let _ = wait_owned_child(paths, capsule, identity, &mut child);
             best_effort_clear_direct_child(paths, Some(identity));
             return LaunchAttemptOutcome::FailedBeforeRunning(error);
         }
     }
-    match child.wait() {
-        Ok(status) => LaunchAttemptOutcome::RanThenExited(status),
-        Err(error) => {
-            reap_unregistered_child(&mut child);
-            LaunchAttemptOutcome::RanThenWaitFailed(crate::io_error(
-                "wait for direct payload",
-                error,
-            ))
+    loop {
+        match wait_without_reaping(pid) {
+            Ok(()) => break,
+            Err(error) => {
+                best_effort_diagnostic(paths, &capsule.release_id, "payload_wait_failed", &error.to_string());
+                std::thread::sleep(RETRY_MAX_DELAY);
+            }
         }
     }
+    LaunchAttemptOutcome::RanThenExited(wait_owned_child(paths, capsule, identity, &mut child))
 }
 
 fn persist_running_selection_and_child(
@@ -454,9 +440,41 @@ fn apply_running_candidate_if_origin(
     true
 }
 
-fn reap_unregistered_child(child: &mut std::process::Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+fn wait_owned_child(
+    paths: &LauncherPaths, capsule: &CapsuleRef, identity: ProcessIdentity,
+    child: &mut std::process::Child,
+) -> ExitStatus {
+    // No candidate fallback/retry until this gate succeeds. Retaining the
+    // unreaped leader guards every negative-PGID signal against PID reuse.
+    loop {
+        match terminate_owned_group(identity, TerminationPolicy::default()) {
+            Ok(()) => break,
+            Err(error) => {
+                best_effort_diagnostic(paths, &capsule.release_id, "payload_group_cleanup_failed", &error.to_string());
+                std::thread::sleep(RETRY_MAX_DELAY);
+            }
+        }
+    }
+    let status = loop {
+        match child.wait() {
+            Ok(status) => break status,
+            Err(error) => {
+                best_effort_diagnostic(paths, &capsule.release_id, "payload_reap_failed", &error.to_string());
+                std::thread::sleep(RETRY_MAX_DELAY);
+            }
+        }
+    };
+    // After reaping the pinned leader, require full group disappearance too.
+    // This phase never sends signals: a subsequently reused PGID is not ours.
+    loop {
+        match group_is_gone(identity.pid) {
+            Ok(true) => return status,
+            result => {
+                best_effort_diagnostic(paths, &capsule.release_id, "payload_group_not_reaped", &format!("{result:?}"));
+                std::thread::sleep(RETRY_MAX_DELAY);
+            }
+        }
+    }
 }
 
 fn apply_running_candidate(
@@ -482,24 +500,19 @@ fn apply_running_candidate(
     });
 }
 
-fn best_effort_stop_persisted_direct_child(paths: &LauncherPaths) {
-    let child = ControlState::load(&paths.control)
-        .ok()
-        .flatten()
-        .and_then(|state| state.direct_child);
+fn stop_persisted_direct_child(paths: &LauncherPaths) -> Result<()> {
+    let child = ControlState::load(&paths.control)?.and_then(|state| state.direct_child);
     if let Some(child) = child {
-        if let Err(error) =
-            terminate_identity_and_wait(child.identity, TerminationPolicy::default())
-        {
-            best_effort_diagnostic(
-                paths,
-                &child.release_id,
-                "direct_child_cleanup_failed",
-                &error.to_string(),
-            );
+        if child.identity.is_alive().map_err(|error| crate::io_error("observe prior payload", error))? {
+            // This is not our child, so we cannot pin it with WNOWAIT. Do not
+            // signal a guessed group or overlap a still-live prior executor.
+            return Err(LauncherError::Conflict("prior payload still alive; replacement blocked".to_string()));
         }
+        // No owned group was created in this executor. Preserve the existing
+        // stale-identity recovery without ever signalling the stale PID/PGID.
         best_effort_clear_direct_child(paths, Some(child.identity));
     }
+    Ok(())
 }
 
 fn best_effort_clear_direct_child(paths: &LauncherPaths, expected: Option<ProcessIdentity>) {
@@ -639,6 +652,10 @@ fn build_payload_environment(
         "RUNTIME_CAPSULE_RELEASE_ID".to_string(),
         release_id.to_string(),
     );
+    environment.insert(
+        "RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH".to_string(),
+        paths.failure_evidence.to_string_lossy().into_owned(),
+    );
     environment.insert("RUNTIME_CAPSULE_TARGET_OS".to_string(), target.os.clone());
     environment.insert(
         "RUNTIME_CAPSULE_TARGET_ARCH".to_string(),
@@ -698,6 +715,203 @@ fn rfc3339_now() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use sha2::{Digest, Sha256};
+
+    fn isolated_capsule(root: &Path, script: &str) -> (CapsuleRef, CapsuleTarget) {
+        use crate::capsule::{CapsuleEntry, CapsuleLaunch, CapsuleManifest, CapsuleProcessSupervision};
+        std::fs::create_dir_all(root).expect("capsule dir");
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        std::fs::write(root.join("run"), script).expect("script");
+        std::fs::set_permissions(root.join("run"), std::fs::Permissions::from_mode(0o755)).expect("mode");
+        let target = CapsuleTarget { os: std::env::consts::OS.into(), arch: std::env::consts::ARCH.into() };
+        let mut manifest = CapsuleManifest {
+            schema_version: 2, release_id: String::new(), target: target.clone(),
+            launch: CapsuleLaunch { executable: "run".into(), arguments: vec![], cwd: None },
+            process_supervision: CapsuleProcessSupervision {
+                contract: "cooperative-observed-v1".into(),
+                prohibited_behaviors: ["daemonize", "double-fork", "setsid", "process-group-escape"]
+                    .into_iter().map(String::from).collect(),
+            },
+            entries: vec![CapsuleEntry::File {
+                path: "run".into(), sha256: format!("{:x}", Sha256::digest(script.as_bytes())), executable: true,
+            }],
+            metadata: serde_json::Value::Null,
+        };
+        manifest.release_id = crate::compute_release_id(&manifest).expect("release");
+        std::fs::write(root.join("capsule.json"), serde_json::to_vec(&manifest).expect("json")).expect("manifest");
+        let record = load_and_verify_capsule(root, &target).expect("verified fixture");
+        (capsule_ref(&record), target)
+    }
+
+    fn initialize_isolated(paths: &LauncherPaths, candidate: &CapsuleRef) {
+        paths.ensure().expect("paths");
+        ControlState::load_or_initialize(&paths.control, crate::TrustedSeed {
+            capsule: candidate.clone(), trust_anchor: candidate.root.clone(), metadata: serde_json::Value::Null,
+        }).expect("control");
+    }
+
+    fn preserve_test_evidence(name: &str, root: &Path) {
+        if let Some(out) = std::env::var_os("R330_TEST_OUTPUT") {
+            let out = PathBuf::from(out).join(name);
+            for relative in ["old/run", "old/capsule.json", "new/run", "new/capsule.json",
+                "capsule/run", "capsule/capsule.json", "started", "grandchild",
+                "state/control.json", "state/failure-evidence.json",
+                "state/failure-evidence.json.main-fatal.json", "electron/exit.json", "electron/starts"] {
+                let from = root.join(relative);
+                if from.exists() {
+                    let to = out.join(relative);
+                    std::fs::create_dir_all(to.parent().expect("parent")).expect("evidence dir");
+                    std::fs::copy(from, to).expect("persist test evidence");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn production_cycle_cleans_descendants_before_retry_and_selected_replacement() {
+        // This invokes real manifest verification, spawn, wait and control state.
+        // It creates no installed app and never reads the real Launcher state.
+        for ending in ["exit 0", "exit 1", "kill -KILL $$", "while :; do /bin/sleep 1; done"] {
+            let temp = tempfile::tempdir().expect("isolated state");
+            let marker = temp.path().join("started");
+            let grandchild = temp.path().join("grandchild");
+            let script = format!(
+                "#!/bin/sh\n/bin/sh -c 'trap \"\" TERM; /bin/sh -c '\\''trap \"\" TERM; echo $$ > \"{}\"; while :; do /bin/sleep 1; done'\\'' & wait' &\nwhile [ ! -s '{}' ]; do /bin/sleep 0.01; done\necho $$ >> '{}'\n{}\n",
+                grandchild.display(), grandchild.display(), marker.display(), ending
+            );
+            let (candidate, target) = isolated_capsule(&temp.path().join("old"), &script);
+            let (replacement, _) = isolated_capsule(&temp.path().join("new"), "#!/bin/sh\nexit 0\n");
+            let paths = LauncherPaths::new(temp.path().join("state"));
+            initialize_isolated(&paths, &candidate);
+            let control = paths.control.clone();
+            let marker_copy = marker.clone();
+            let replacement_copy = replacement.clone();
+            let changes_selection = ending.starts_with("while");
+            let observer = std::thread::spawn(move || {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !marker_copy.exists() {
+                    assert!(std::time::Instant::now() < deadline, "spawn marker deadline");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let pid: i32 = std::fs::read_to_string(&marker_copy).expect("marker").trim().parse().expect("pid");
+                if changes_selection {
+                    update_locked(&control, |state| {
+                        apply_selected_candidate(state, &replacement_copy); Ok(())
+                    }).expect("select replacement");
+                    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+                }
+                pid
+            });
+            let result = supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"));
+            let pid = observer.join().expect("observer");
+            assert!(group_is_gone(pid).expect("old group gone before cycle returns"));
+            assert_eq!(unsafe { libc::kill(unsafe { libc::getpid() }, 0) }, 0, "runner survived");
+            if changes_selection {
+                result.expect("selection change");
+                assert_eq!(ControlState::load(&paths.control).expect("state").expect("control").selected.capsule(), &replacement);
+                supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("replacement ran and exited under existing retry policy");
+            } else {
+                result.expect_err("ordinary and fatal exits retain retry policy");
+                std::fs::remove_file(&grandchild).expect("reset readiness for second cycle");
+                supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("retry runs after old cleanup");
+                assert_eq!(std::fs::read_to_string(&marker).expect("two starts").lines().count(), 2);
+            }
+            preserve_test_evidence(
+                if changes_selection { "selection-hang" } else if ending == "exit 0" { "normal-retry" }
+                else if ending == "exit 1" { "fatal-retry" } else { "killed-retry" },
+                temp.path()
+            );
+        }
+    }
+
+    #[test]
+    fn production_launcher_retries_real_electron_fatal_with_durable_original_stack() {
+        let (Ok(electron), Ok(fixture)) = (
+            std::env::var("R330_ELECTRON"), std::env::var("R330_ELECTRON_FIXTURE")
+        ) else {
+            eprintln!("real Electron fixture requires explicit R330_ELECTRON and R330_ELECTRON_FIXTURE");
+            return;
+        };
+        let temp = tempfile::tempdir().expect("isolated Electron Launcher");
+        let out = temp.path().join("electron");
+        std::fs::create_dir(&out).expect("output");
+        let quote = |value: &str| format!("'{}'", value.replace('\'', "'\\''"));
+        let script = format!(
+            "#!/bin/sh\nexport R330_OUTPUT={}\nexport R330_MODE=runtime\necho $$ >> {}/starts\nexec {} {} -ApplePersistenceIgnoreState YES\n",
+            quote(out.to_str().expect("utf8")), quote(out.to_str().expect("utf8")), quote(&electron), quote(&fixture)
+        );
+        let (candidate, target) = isolated_capsule(&temp.path().join("capsule"), &script);
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        initialize_isolated(&paths, &candidate);
+        for count in 1..=2 {
+            supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("fatal requires retry");
+            let starts = std::fs::read_to_string(out.join("starts")).expect("starts");
+            assert_eq!(starts.lines().count(), count);
+            for pid in starts.lines().map(|line| line.parse().expect("pid")) {
+                assert!(group_is_gone(pid).expect("prior Electron group gone"));
+            }
+            let evidence: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(paths.root.join("failure-evidence.json.main-fatal.json")).expect("original durable stack")
+            ).expect("json");
+            assert_eq!(evidence["releaseId"], candidate.release_id);
+            assert!(evidence["message"].as_str().expect("stack").contains("R330 runtime original stack"));
+            let exit: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("exit.json")).expect("exit facts")).expect("json");
+            assert_eq!(exit["dialogs"], 0);
+            assert_eq!(exit["code"], 1);
+        }
+        preserve_test_evidence("real-electron-retry", temp.path());
+    }
+
+    #[test]
+    fn payload_environment_supplies_owned_failure_path_and_release() {
+        let paths = LauncherPaths::new(PathBuf::from("/isolated/state"));
+        let environment = build_payload_environment(&paths, Path::new("/isolated/launcher"),
+            Path::new("/isolated/capsule"), "sha256:owned-release",
+            &CapsuleTarget { os: "macos".into(), arch: "aarch64".into() });
+        assert_eq!(environment["RUNTIME_CAPSULE_FAILURE_EVIDENCE_PATH"], "/isolated/state/failure-evidence.json");
+        assert_eq!(environment["RUNTIME_CAPSULE_RELEASE_ID"], "sha256:owned-release");
+    }
+
+    #[test]
+    fn clean_restart_and_stale_identity_recover_but_live_prior_payload_blocks_without_signals() {
+        let temp = tempfile::tempdir().expect("state");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        let marker = temp.path().join("must-not-spawn");
+        let script = format!("#!/bin/sh\necho started > '{}'\nexit 0\n", marker.display());
+        let (candidate, target) = isolated_capsule(&temp.path().join("candidate"), &script);
+        initialize_isolated(&paths, &candidate);
+        stop_persisted_direct_child(&paths).expect("clean restart");
+        let identity = ProcessIdentity::observe(unsafe { libc::getpid() }).expect("self").expect("identity");
+        update_locked(&paths.control, |state| {
+            state.direct_child = Some(DirectChild { release_id: candidate.release_id.clone(), identity }); Ok(())
+        }).expect("live prior child");
+        assert!(stop_persisted_direct_child(&paths).is_err());
+        supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("unproven prior cleanup blocks viable candidate");
+        assert!(!marker.exists(), "no replacement spawned while cleanup unproven");
+        assert_eq!(ProcessIdentity::observe(identity.pid).expect("self not signalled"), Some(identity));
+        update_locked(&paths.control, |state| {
+            state.direct_child.as_mut().expect("child").identity.start_identity += 1; Ok(())
+        }).expect("stale identity");
+        stop_persisted_direct_child(&paths).expect("stale policy");
+        assert!(ControlState::load(&paths.control).expect("state").expect("control").direct_child.is_none());
+        assert_eq!(ProcessIdentity::observe(identity.pid).expect("reused PID not signalled"), Some(identity));
+        assert!(wait_without_reaping(identity.pid).is_err(), "non-child WNOWAIT must fail rather than reap");
+    }
+
+    #[test]
+    fn post_spawn_persistence_failure_uses_the_same_group_gate() {
+        let temp = tempfile::tempdir().expect("state");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        let (candidate, target) = isolated_capsule(&temp.path().join("candidate"), "#!/bin/sh\n/bin/sleep 30 & wait\n");
+        initialize_isolated(&paths, &candidate);
+        std::fs::write(&paths.control.control, b"{}").expect("inject invalid persistence");
+        let outcome = launch_and_wait(&paths, &candidate.release_id, &candidate, &target, Path::new("/isolated/test-launcher"));
+        assert!(matches!(outcome, LaunchAttemptOutcome::FailedBeforeRunning(_)));
+        // launch_and_wait cannot return this outcome until the owned group
+        // has passed the same no-live/reap/ESRCH gate as registered payloads.
+        preserve_test_evidence("post-spawn-persist-error", temp.path());
+    }
 
     fn capsule(release: &str) -> CapsuleRef {
         CapsuleRef {
@@ -858,11 +1072,17 @@ mod tests {
 
     #[test]
     fn unregistered_child_is_reaped() {
+        let temp = tempfile::tempdir().expect("state");
+        let paths = LauncherPaths::new(temp.path().join("state"));
+        paths.ensure().expect("paths");
         let mut child = std::process::Command::new("/bin/sh")
             .args(["-c", "sleep 30"])
+            .process_group(0)
             .spawn()
             .expect("spawn child");
-        reap_unregistered_child(&mut child);
+        let identity = ProcessIdentity::observe(child.id() as i32).expect("observe").expect("identity");
+        crate::process::record_test_group(identity);
+        wait_owned_child(&paths, &capsule("isolated"), identity, &mut child);
         assert!(child.try_wait().expect("observe child").is_some());
     }
 }
