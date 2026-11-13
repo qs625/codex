@@ -3640,6 +3640,8 @@ test("conversation display keeps exec command item and typed notification summar
   assert.deepEqual(
     entries.map((entry) => ({
       id: entry.id,
+      kind: entry.kind,
+      inputFact: entry.inputFact,
       toolCategory: entry.toolCategory,
       toolName: entry.toolName,
       toolStatus: entry.toolStatus,
@@ -3649,6 +3651,8 @@ test("conversation display keeps exec command item and typed notification summar
     [
       {
         id: "cmd-1",
+        kind: "tool",
+        inputFact: undefined,
         toolCategory: "command",
         toolName: "git rev-parse --short HEAD",
         toolStatus: "completed",
@@ -3658,15 +3662,20 @@ test("conversation display keeps exec command item and typed notification summar
       },
       {
         id: "cmd-1:notification:exit",
-        toolCategory: "command",
-        toolName: "git rev-parse --short HEAD",
-        toolStatus: "completed",
-        text: "Command notification • exit 0 • git rev-parse --short HEAD",
-        toolDetails:
-          "Kind\nexit\n\nCommand\ngit rev-parse --short HEAD\n\nCommand ID\ncmd-1\n\nExit Code\n0\n\nMessage\nCommand cmd-1 has exited with code 0.",
+        kind: "event",
+        inputFact: {
+          kind: "command", title: "Command completed", detail: null,
+          status: "completed", inspectItemId: "cmd-1",
+        },
+        toolCategory: undefined,
+        toolName: undefined,
+        toolStatus: undefined,
+        text: "Command completed",
+        toolDetails: undefined,
       },
     ],
   );
+  assert.equal(entries.find(entry => entry.id === entries[1]?.inputFact?.inspectItemId)?.kind, "tool");
   assert.equal(
     JSON.stringify(
       entries.map((entry) => ({
@@ -3735,7 +3744,7 @@ test("stale active command tail does not reorder command after later messages", 
   const entries = buildConversationEntries(thread);
 
   assert.deepEqual(
-    entries.map((entry) => [entry.id, entry.toolStatus]),
+    entries.map((entry) => [entry.id, entry.toolStatus ?? entry.inputFact?.status]),
     [
       ["cmd-1", "completed"],
       ["cmd-1:notification:exit", "completed"],
@@ -3743,6 +3752,8 @@ test("stale active command tail does not reorder command after later messages", 
       ["agent-after", undefined],
     ],
   );
+  assert.equal(entries[1]?.kind, "event");
+  assert.equal(entries[1]?.inputFact?.inspectItemId, "cmd-1");
   assert.deepEqual(thread.activeCommandItems, []);
 });
 
@@ -3860,7 +3871,10 @@ test("updateThreadItem preserves started time when completion updates the same i
   });
 });
 
-test("command wait item notifications create visible conversation entries", () => {
+test("command wait item notifications create visible conversation entries", (t) => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  t.after(() => localeStore.setPreference(previousLocale));
+  localeStore.setPreference("en");
   const updated = updateThreadItem(
     makeThread(),
     "turn-1",
@@ -3886,9 +3900,14 @@ test("command wait item notifications create visible conversation entries", () =
       [
         "wait-1",
         "event",
-        "Waited for command 7 with timeout 1s after exit notification: completed, exit 0 in 250ms.",
+        "Waited for command 7: completed. Timeout: 1s. Notification: exit. Exit code: 0. Elapsed: 250ms.",
       ],
     ],
+  );
+  localeStore.setPreference("zh-CN");
+  assert.deepEqual(
+    buildConversationEntries(updated).map(entry => [entry.id, entry.kind, entry.text]),
+    [["wait-1", "event", "已等待命令 7：已完成。 超时：1秒。 通知：exit。 退出码：0。 已用时间：250毫秒。"]],
   );
 });
 
@@ -5102,9 +5121,14 @@ test("mergeThreadSnapshot accepts source-proven same-turn compact history", () =
       ["ctx-1", "context"],
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
+      ["cmd-after-compact:notification:exit", "event"],
       ["user-followup", "message"],
     ],
   );
+  assert.deepEqual(conversation.entries.find(entry => entry.id === "cmd-after-compact:notification:exit")?.inputFact, {
+    kind: "command", title: "Command completed", detail: null,
+    status: "completed", inspectItemId: "cmd-after-compact",
+  });
 });
 
 test("mergeThreadSnapshot keeps generic distinct compact markers without source evidence", () => {
@@ -7341,8 +7365,13 @@ test("compact-triggering turn keeps same-turn output after compact even when thr
       ["ctx-1", "context"],
       ["assistant-after-compact", "message"],
       ["cmd-after-compact", "tool"],
+      ["cmd-after-compact:notification:exit", "event"],
     ],
   );
+  assert.deepEqual(conversation.entries.find(entry => entry.id === "cmd-after-compact:notification:exit")?.inputFact, {
+    kind: "command", title: "Command completed", detail: null,
+    status: "completed", inspectItemId: "cmd-after-compact",
+  });
 });
 
 test("generic updateThreadItem does not count compact markers", () => {
@@ -8328,11 +8357,17 @@ test("recovered compact running turn keeps later live visible items after post-c
       ["ctx-1", "context"],
       ["user-after-compact", "message"],
       ["agent-after-compact", "message"],
-      ["cmd-live:notification:exit", "tool"],
+      ["cmd-live:notification:exit", "event"],
       ["builtin-after-compact", "tool"],
       ["dynamic-after-compact", "tool"],
     ],
   );
+  assert.deepEqual(conversation.entries.find(entry => entry.id === "cmd-live:notification:exit")?.inputFact, {
+    kind: "command", title: "Command completed", detail: null,
+    status: "completed", inspectItemId: "cmd-live",
+  });
+  // A notification without its command must not create an inspectable tool.
+  assert.equal(conversation.entries.some(entry => entry.id === "cmd-live"), false);
 });
 
 test("recovered compact running turn rejects command notifications before compact", () => {
@@ -8555,7 +8590,7 @@ test("active compact head rejects missing-turn user item at compact boundary", (
   );
 });
 
-test("active compact thread rejects untimed command but keeps later child lifecycle state", () => {
+test("active compact thread rejects untimed command but shows child input on the recipient consumption turn", () => {
   const threadAfterUser = {
     ...makeThread(),
     lifecycleStatus: { type: "active" as const, activeFlags: ["running"] },
@@ -8591,14 +8626,20 @@ test("active compact thread rejects untimed command but keeps later child lifecy
     "turn-command",
     command,
   );
-  const updated = updateThreadItem(withCommand, "turn-child", childCompletion, {
+  assert.equal(withCommand, threadAfterUser);
+  // Native producer emits the recipient's consuming TurnContext, not the child source turn.
+  const updated = updateThreadItem(withCommand, "turn-user", childCompletion, {
     completedAtMs: 12_001,
     syntheticTurnStatus: "completed",
   });
-  const entries = buildConversationEntries(updated);
+  const repeated = updateThreadItem(updated, "turn-user", childCompletion, {
+    completedAtMs: 12_001,
+    syntheticTurnStatus: "completed",
+  });
+  const entries = buildConversationEntries(repeated);
 
   assert.deepEqual(
-    updated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    repeated.turns.flatMap((turn) => turn.items.map((item) => item.id)),
     [
       "compact-1",
       "compact-1:summary",
@@ -8609,7 +8650,14 @@ test("active compact thread rejects untimed command but keeps later child lifecy
   );
   assert.deepEqual(
     entries.map((entry) => entry.id),
-    ["compact-1", "compact-1:summary", "ctx-1", "user-after-compact"],
+    ["compact-1", "compact-1:summary", "ctx-1", "user-after-compact", "child-after-compact"],
+  );
+  assert.deepEqual(repeated.lifecycleStatus, threadAfterUser.lifecycleStatus);
+  assert.deepEqual(
+    entries.filter(entry => entry.id === "child-after-compact").map(entry => ({
+      turnId: entry.turnId, kind: entry.kind, category: entry.toolCategory, status: entry.toolStatus,
+    })),
+    [{ turnId: "turn-user", kind: "tool", category: "childCompletion", status: "completed" }],
   );
 });
 
@@ -11694,7 +11742,13 @@ test("collab status item notifications target the recipient thread", () => {
       completedAtMs: 3_000,
     },
   ]);
-  assert.deepEqual(entries, []);
+  assert.deepEqual(entries.map(entry => ({
+    id: entry.id, turnId: entry.turnId, kind: entry.kind,
+    category: entry.toolCategory, status: entry.toolStatus, text: entry.text,
+  })), [{
+    id: "subagent-complete", turnId: "turn-child", kind: "tool",
+    category: "childCompletion", status: "completed", text: "done",
+  }]);
 });
 
 test("collab status completion notifications join the active parent turn", () => {
@@ -11919,7 +11973,12 @@ test("child completion state stays ordered before later parent messages", () => 
   );
   assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    ["wait for worker", "continuing after worker"],
+    ["wait for worker", "done", "continuing after worker"],
+  );
+  assert.deepEqual(
+    buildConversationEntries(updated).filter(entry => entry.id === "subagent-complete")
+      .map(entry => [entry.turnId, entry.toolCategory, entry.toolStatus]),
+    [["turn-parent", "childCompletion", "completed"]],
   );
 });
 
@@ -11983,7 +12042,12 @@ test("turn lifecycle updates preserve live child completion items", () => {
   );
   assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    ["run worker"],
+    ["run worker", "done"],
+  );
+  assert.deepEqual(
+    buildConversationEntries(updated).filter(entry => entry.id === "subagent-complete")
+      .map(entry => [entry.turnId, entry.toolCategory, entry.toolStatus]),
+    [["turn-parent", "childCompletion", "completed"]],
   );
 });
 
@@ -12175,10 +12239,16 @@ test("terminal child status does not hide restored conversation history or keep 
   );
   assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    ["please fix this", "I fixed it."],
+    ["please fix this", "I fixed it.", "completed"],
+  );
+  assert.deepEqual(
+    buildConversationEntries(updated).filter(entry => entry.id === "child-shutdown")
+      .map(entry => [entry.toolCategory, entry.toolStatus]),
+    [["childCompletion", "failed"]],
   );
   assert.equal(getThreadPresenceLabel(updated), "Done");
   assert.equal(threadDisplayStatusClass(updated), "done");
+  assert.deepEqual(updated.lifecycleStatus, restoredThread.lifecycleStatus);
 });
 
 test("initialized live child completion preserves existing assistant messages", () => {
@@ -12238,7 +12308,12 @@ test("initialized live child completion preserves existing assistant messages", 
   );
   assert.deepEqual(
     buildConversationEntries(updated).map((entry) => entry.text),
-    ["run worker", "Worker is running."],
+    ["run worker", "Worker is running.", "done"],
+  );
+  assert.deepEqual(
+    buildConversationEntries(updated).filter(entry => entry.id === "child-complete")
+      .map(entry => [entry.toolCategory, entry.toolStatus]),
+    [["childCompletion", "completed"]],
   );
 });
 
