@@ -2,6 +2,101 @@
 
 ## Active
 
+- id: continuous-code-health-goal
+  owner: PM; three fixed dev owners
+  status: active
+  next_action: Active usergoal2026-11-14/no budget. Runtime6c8416afc Capsulef2d62bca98cf verified;clock~93%/context~95% synthetic gains. Mainfda2c01cd deadSet4linesdelete merged/reviewedhash+545/546knownUNKNOWN+tscVitePASS,pendingbatch. Realstream chain identityretained/no worthwhilehotspot. Snapshotprobe628 confirmed~122ms normalize/prefixindex85.5/retained31.3/find3.8 at1000turn,1,998,000prefixitems (~N²),6casesexit0/wall7.447s. dev2perf nowbasefda: simplest lazy matcherindex thunk in normalize two places, eachmatcher private memo getter, existing eagercalls untouched;no incrementalprefixstate/countcopy needed because complexbranches still use originalfreshbuilder firstread. Productthread.ts+test only pendingreview;reasoning multi-readconsumption/aliases/active/moved/duplicate regressions required. Samefda before/after plain1000 normalize≥40%/fullsnapshot≥30%,mixed no meaningfulregression/fulloutputs equal;fixedreview thenbench/fulltests/tscVite. No5000multiround/cacheframework/authority. Evidence incoming-conversation-performance/snapshot-prefix-attribution. dev1/dev3standby;9303closed_no_action unchanged.
+
+- id: late-child-compact-contract
+  owner: PM; readonly research /self/owner_dev_3
+  status: closed_no_action_unknown_9303_retained
+  next_action: Native event.turnId recipient consumptionTurnContext/child source onlytrace;external durableinput turn separate;backend existingturnpriority/unknownactive fallback proven.8558 migrated628bee663,9303originalblock remains UNKNOWN/onlyfailure. Proposal≤2Rusttests+temporarybridge could test4finite contracts but cannotprove arbitraryoldturn+untimednewID productionreachability; PM rejected as costwithoutclosure. Noimplementation/Cargo/newauthority/skip. Reopen only with concrete corresponding event/durablecompactorder/authoritative target/tombstone/live-read evidence;does not block othercodehealth.
+
+- id: recorded-patch-viewer-fix
+  owner: /self/owner_dev_2
+  status: installed_pending_os_visual_acceptance
+  next_action: b35beee71 merged after9 exactpaths/individual+aggregate reviewed hashes PASS. Semantic UnifiedPatchView uses suppliedhunks/true line numbers, record+Gitunifiedfallback share; full oldnew Git DiffEditor unchanged, no historical diskread.39related tests/tscVite/fixedcode+actualBrowservisual PASS;4oldregex failures reproduced on c7998 baseline, logs retained. Capsule6edabc8ff40254990a428b22127e35b267e8788b97a3272f29c66f332a633913 sourceb35beee71 actualpayload88987/oldhost5856;288manifest/signature/control PASS/9222+9223closed. Evidence analysis-artifacts/recorded-patch-viewer-fix/. No repeat unchanged checks.
+
+- id: git-sidebar-layout-and-badge
+  owner: /self/owner_dev_3
+  status: installed_pending_os_visual_acceptance
+  next_action: 5851c9ff455 merged as393b7bf99 after manifest b0d1a374…8230/exact8paths/all reviewed hashes verified. Fixedcode+actualBrowser images PASS,26focused+25statusparser/tscVite PASS;4oldregex baseline failure evidence preserved.0/74/doublegroup/narrow/scroll/singlestatus/badge74/one sharedread/staleA→B3 ignoresA74 PASS; self-createdtabs/Vite cleaned. Integration32relatedtests/tscVite and fixedreviewer full mergedRightPanel/styles context PASS. Capsule42eaf4546d38da24a2a4ee791fe0bbb66f57bdb5415a6dfd669087c18801e699 source393b7bf99 actualpayload92219 PPID5856 installed;288manifest/signature/control PASS,9222/9223closed, Launcher unchanged. CU RootWorker inventory0 so installed OS visual not claimed. dev3 clean synced393b7bf99. Evidence ~/.morpheus/git-sidebar-fix-evidence/.
+
+- id: capsule-delivery-2026-11-13
+  owner: PM
+  status: installed_pending_visual_acceptance
+  next_action: Runtime restart completed; selected/externalCurrent/directChild release9b9151d5e9210c83c2fb0577421f84e32e5a219979f5be1fb3ddc126edf13f64, manifest source2c84db410, actualpayload46107 PPID5856;288 entries hashes/symlinks and payload deepstrict PASS,9222/9223 closed. Old Launcher5856 unchanged; no new Rust supervision claim. Includes R324/R328/R331/R332/R333/R334 and Inspect warmgray plus client fatal capture/nonzeroexit. Real installed Firefox window68 background start visual:auto returned semantic AX, captureRequested:false/no image, explicit partial/controlsTruncated, scope stopped without input. Not a cold Firefox activation test (prior readonly role probe already enabled AX). Installed UI acceptance pending; no deliberate live crash.
+
+- id: R333-computer-use-ax-coverage
+  owner: /self/owner_dev; fixed dev1
+  status: installed_cold_activation_unverified
+  next_action: 73df2053a included in installed6c8416afc Capsule. Read application AXRole before AXWindows, role failure preserves fallback. Exact Firefox revision/readonly probe supports lazy activation. Installed Firefox background AX observation succeeded after earlier probe had enabled AX; cold activation not independently retested. Evidence analysis-artifacts/r333/.
+
+- id: R334-computer-use-ax-first-output
+  owner: /self/owner_dev; fixed dev1
+  status: installed_ax_first_verified
+  next_action: 3888e513675 included in installed6c8416afc Capsule. Real Firefox background start auto returned semantic AX/captureRequested:false/no image and explicit partial; scope stopped without input. Native/HTTP/-O and safety fixtures PASS; no-image HTTP coordinate branch still fixture-injection coverage only. Evidence analysis-artifacts/r334/validation.json; installed observation in capsule-delivery record.
+
+- id: R332-provider-direct-api-key
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_pending_os_ui_acceptance
+  next_action: c413ca52b7 included in installed6c8416afc Capsule. Existing bearer Set clears same-provider env fields atomically; absent/blank preserves, Clear removes direct only. Typed form write-only; explicit source reads unchanged. Rust/provider/schema/frontend/browser verification PASS with fake credentials. Evidence round332-evidence/. Installation integrity verified, OS UI interaction not claimed.
+
+- id: inspect-command-output-background
+  owner: /self/owner_dev_2; fixed dev2; design /self/ui_design
+  status: installed_pending_os_visual_acceptance
+  next_action: Approved design225eb701d/product4a4f4a5fa included in installed6c8416afc Capsule. Inspector warmgray/ANSI/selection/slider source fixture and17tests/tscVite PASS. DOM focus not OS focus; intercepted copy not actual clipboard; DPR2 not200%zoom. OS visual unavailable through CU. Evidence analysis-artifacts/inspect-command-output-background/verification.md.
+
+- id: compact-threshold-investigation
+  owner: /self/owner_dev; fixed dev1
+  status: readonly_complete_evidence_retained
+  next_action: Report analysis-artifacts/compact-threshold-investigation/REPORT.md and findings.json. R329 actual installed; default90% raw500k trigger450k. Conditional source reconstruction375480+76265historicalreasoning=451745, previous444194; plausible UI/backend count mismatch. Actual header/flag/triggerreason/count/historical config snapshot/UI denominator absent, cannot assert unique cause or duplicate-count bug; context-exceeded recovery not excluded.475k denominator79.048% is conditional, UI prefers override/catalog500k (75.096%). No product/config/API changes. Do not blindly remove reasoning compensation or change90%.
+
+- id: full-app-upgrade-coordinator
+  owner: /self/owner_dev_3; fixed dev3
+  status: cancelled_user_scope_correction
+  next_action: User clarified requirement is client captures diagnostics then exits nonzero for existing Launcher retry; PM overexpanded to Launcher descendant cleanup/outer upgrade. Stop coordinator/Recovery route, do not require descendant proof or outer update for client delivery. No tools/scripts/signals/install performed by research; dev3 clean. Existing Capsule workflow successfully activated9b9151d5 while oldhost5856 remains. New Rust supervision is not installed.
+
+- id: R331-project-model-options-refresh
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_pending_os_ui_acceptance
+  next_action: 9353c1cf01 included in installed6c8416afc Capsule. Save success refetches existing catalog, preserves valid unapplied draft and old models until success. Focused/browser/tscVite and R332 regressions PASS. OS UI interaction not independently verified.
+
+- id: R330-main-fatal-supervision
+  owner: /self/owner_dev; fixed dev1
+  status: client_installed_launcher_upgrade_cancelled
+  next_action: 3acba2921 reviewed client guard installed in Capsule9b9151d5/source2c84db410: fatal capture/bounded stack+release/nonzeroexit. Originalhost5856 retry remains; Rust ownedPG supervision not installed. User clarified client-only requirement; outerApp/descendant-check/Recovery delivery route cancelled as PM scope expansion. Prior JS46/native7/process2/supervisor13/nonrelease/Vite reviews retain evidence; no deliberate current live crash. R328 integration reviewed/merged and now installed.
+
+- id: R329-telebot-subagent-reasoning-replay
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_pending_user_new_request
+  next_action: a3ee0998e Capsule04a09bc9df installedpayload13158;288hash/signature/CDPclosed PASS. Generalincomingtext→user/input/None fixesfalseassistantspawn withno actualreasoning, realassistant/durable untouched.4reviewedhash/fixedreview/protocol2+Prompt2+wire15/rootdebugbuild PASS. Noautochildretry/historymigration,liveafter onlyusernewrequest. Safe-lineage ties exactrequest/parent/child, no historicalwirecaptureclaim; evidence ~/.morpheus/round329-evidence/.
+
+- id: R328-browser-tab-persistence
+  owner: /self/owner_dev_2; fixed dev2
+  status: installed_pending_installed_restore_acceptance
+  next_action: 881952a85 plus integration5d0a6dfb7 included in installed6c8416afc Capsule. Navigation metadata only/new capabilities/closed tabs stay closed;84focused and two isolated natural exit/relaunch runs PASS. Repeated Capsule restarts do not prove every installed tab restore branch. Evidence analysis-artifacts/r328-browser-restore/INTEGRATION.md.
+
+- id: R327-local-html-app-image-zoom
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_full_app_visual_pending
+  next_action: 230687454 merged0b5717ad4 inclR326, Capsulec65e2a72cc installedpayload5556;288hash/signature/portsclosed PASS.18linecontroller+mainloader usesactualtabthread projectroot/existingclassifier,docdir tokenresource unchanged.5reviewedhash/68focused/native trustedclick→rootopen/fallback0/assetFD+negative/tscVite/fixedreview PASS. Installed AppZoomableImage visual notyet; userpreview reopenedMCP tab1, do not alsoopenexternalbrowser (usercorrected duplicateopen). Evidence ~/.morpheus/round327-evidence/.
+
+- id: R326-installed-js-error
+  owner: /self/owner_dev; fixed dev1
+  status: merged_capsule_build_in_progress
+  next_action: exactnative mainclosed reproduced Objectdestroyed at destroyBrowserPanel2735 fromBaseWindow nativeid afterMarkDestroyed.9ad27b5e4 3files merged aftercommithash PASS; stableownID restoresBrowserWindow semantics,61focused/nativeclosed+fullcomposition/Vite/fixedreview PASS. Userpopup causality notestablished. Round326Capsulebuilding, maybatchR327 ifready before restart. Evidence analysis-artifacts/r326/delivery.json with original/fixed same mainhash. No protocol/authority/mainchange.
+
+- id: R325-browser-window-host-routing
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_effective
+  next_action: d1f432d2e merged5166ca15b3, Capsule361880a9d1 installed payload98020;288hash/signature/CDPclosed PASS. NoUIselection PMformalMCP opened applypatch localreview tab1 leftforuser;dev3 independentCorethread newtab2 viewport409x896/listonlyown/close/oldIDrefusal PASS,no forgedmetadata/UIchange. Evidence installed-owner-dev3.json/installed-open-design.json. Hostowned→selectedcaller→anylivewindow;callerownership/activatefalse.5hash/74focused/dualHTTP/tscVite PASS;hiddenfixtureEnterfailure preserved/no hiddenminimizeclaim.
+
+- id: R324-generation-popup
+  owner: /self/owner_dev; fixed dev1; design /self/ui_design
+  status: installed_pending_os_visual_acceptance
+  next_action: 70d8c423d included in installed6c8416afc Capsule. Single heading/aligned metrics/independent samples and unknown handling. Unit/renderer/tscVite and13 source-fixture screenshots PASS; DPR2 not200%zoom. OS visual not verified. Evidence analysis-artifacts/r324-product/delivery.json.
+
 - id: R323-deepseek-context-breakdown
   owner: /self/owner_dev_2; fixed dev2
   status: installed_pending_live_observation
@@ -35,9 +130,9 @@
   next_action: 780ab043f 12path reviewed/HTTP/commit hashes matched; fixedreview/focused47/47/dualHTTP finalattempt5/rootbuild PASS. Capsule4f67a1a1176 installed, payload47418/Core47427; 288manifest hashes/symlinks/deepstrict signature/control chain PASS; AppCDP9222/9223 closed. Installed MCP Page/Result/Error/YAML, timeout recovery, close→oldID snapshot/evaluate tab_not_found PASS; self-created tab/server cleaned. UI click unverified because ComputerUse inventory exposes no Morpheus window; realElectron sharedUI close fixture verifies destroyed/zero addedlisteners/B preserved. Background fill element_obscured remains known viewport limitation. Evidence ~/.morpheus/round319-evidence/{installed-integrity.json,installed-browser-checks.json}, failures1..4 preserved. All3dev synced780ab043f, dev1 originaluntracked retained. R318 stopped no code; no REPL/worker/RPC/newdeps/CDP.
 
 - id: apply-patch-tool-visual
-  owner: /self/ui_design_2
-  status: design_complete_awaiting_user_approval
-  next_action: revised tab-only final HTML8d45155e39/assets6e5b9ddc09 (9refs) independently hash verified, fixedreviewer viewed5new images PASS. No inline patch/list fold/chevron; only open existingdiff-kindtab, running disabled, otherstates onlyrealrecord; historical source same threadId/itemId typedFileChange no worktree fallback, temporary scroll/focus only. Opened defaultbrowser, R320 installed will open viaMCP. Submit finalnewdraft for explicit user confirmation before owner implementation; originalotherdirection accepted. No product code yet.
+  owner: /self/owner_dev_2; design /self/ui_design_2
+  status: installed_pending_os_visual_acceptance
+  next_action: c7998f2ab merged after exact20paths/reviewed hashes verified (aggregate93cc5a88…4986). Fixed code+actual Browser visual review PASS;218focused/Electronprojection/syntax/tscVite PASS, firstfixture flex/toolbar failures retained. Installed Capsule63e693e03002abe1c5b813bb62293d2e604baae55d5f4e926b4d7ce4b66088cc/sourcec7998f2ab, actualpayload63876 PPID5856;288manifest entries/deepstrict/control release consistency PASS,9222/9223closed. Oldhost5856 unchanged. Defaultfold/perfileMADR/+n/-m/recorddiff adapter/no worktreefallback delivered. CU Root Worker inventory0 so installed OS visual/Space key not verified; sourcefixture visual passed, don't conflate. Evidence analysis-artifacts/apply-patch-recorded-diff/. Owner clean; sync idle dev checkouts next.
 
 - R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
 

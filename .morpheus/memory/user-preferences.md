@@ -3,7 +3,8 @@
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
-- 产品界面和 footer 弹层保持简洁，只呈现用户需要的指标、范围与必要状态；不堆叠测量公式、内部机制或实现原理说明。
+- 设计稿准备好或用户询问时，直接在内置 Browser 打开，不只提供链接或等用户要求打开；已有对应 tab 优先复用，不重复打开外部浏览器（2026-11-13明确要求）。
+- 产品界面和 footer 弹层保持简洁，只呈现用户需要的指标、范围与必要状态；不堆叠测量公式、内部机制或实现原理说明。TTFT/token 速率 popup 去掉长解释，精简文案并保持数值、单位与短状态对齐（2026-11-13再次明确）。
 - 动作能由 button 表达时，直接使用清晰按钮/图标并移除重复的常驻 action label；打开文件等通用动作可仅图标，保留 tooltip/aria 名称。必须落实到可见设计画面，不能只在说明中承诺。字段名称、状态与必要说明保留，不把所有 label 一刀切删除（用户2026-11-11整体UI要求，11-12再次纠正Config稿）。
 - Config 增加、删除等意义明确的动作使用纯图标按钮，不显示 Add/Delete 文字；OpenAI/GPT账号只在Provider详情配置，Application页不重复账号摘要或跳转入口（用户2026-11-12设计标注）。
 - i18n不翻译工具名/协议工具标识，显示原始专用名称；只翻周围普通界面说明和状态（用户2026-11-12标注“关闭 Agent”）。
@@ -19,7 +20,7 @@
 - Morpheus 自身源码的主 checkout 固定为 `~/.morpheus/source_workspace`；普通开发 worktree 固定使用相邻的 `source_workspace-dev`、`source_workspace-dev-2`、`source_workspace-dev-3`，后续构建也从这套 checkout 执行，不再使用 `~/Projects/my-codex*`。
 - 产品改动要选择合适的构建重启时机：重大 bugfix、重大 feature、Launcher/runtime/安装恢复链路改动，或需要真实安装态验收的修改，应从 `~/.morpheus/source_workspace` 立即构建 Launcher 期望的完整 Runtime Capsule并 full restart；低风险小修复不必每次单独重启，可以记录后与后续改动批量交付。必须区分“已 merge”和“已安装生效”，并持续记录待交付 commit 与当前 installed release。纯文档/协作规则修改无需构建重启。
 - 普通 dev checkout 的 owner 阶段不要求 release 构建；涉及 Rust/app-server/backend 启动路径时，owner 只需跑相关 focused tests 和 debug 后端编译（例如 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`）。release build、完整 Runtime Capsule 构建、full restart 和安装态 self-debug 验证由 PM 在合并 canonical main 后负责。
-- 任何涉及 Morpheus 客户端、前端 UI、Browser/Terminal 面板、Playwright/CDP/browser-use 调试链路，或用户可见安装态行为的修复，在 Runtime Capsule 重启安装生效后，都应使用项目 `self-debug` skill（配合 `browser-use` 和 `playwright-cli` 连接当前客户端 CDP）调试当前运行客户端自己做安装态验收；如果 self-debug 发现问题，应继续修改，不要把“已 merge / 已构建 / 已重启”当成完成。
+- 涉及 Morpheus 客户端、前端 UI、Browser/Terminal 或用户可见安装态行为的修复，Runtime Capsule 重启后使用 `self-debug` 验收：网页使用所属线程 Browser MCP，客户端 UI 使用 Computer Use，版本与日志只读检查；禁止 App 级 CDP。发现问题继续修复，不把“已 merge / 已构建 / 已重启”当成完成。
 - 预期 Runtime Capsule 重启恢复提示只应防止为了同一个已完成 restart 请求连续重复调用 `request_runtime_restart`；如果后续又完成新的代码修改或需要交付新的 Runtime Capsule，应按正常构建交付规则继续调用 restart。
 - Morpheus 的 runtime、transport、agent lifecycle 和状态机改动必须把“让模型持续运行”作为最高级产品原则。安全性、持久化或一致性增强不能通过把原本可恢复/retryable 的路径改成 terminal error、静默停 turn 或要求用户手工重发来实现；应优先自动恢复、持久化重试、transport fallback、降级和 typed reconciliation。只有用户明确取消，或存在无法安全自动推进的明确 non-retryable 错误/外部副作用歧义时才可停止；停止时也必须保留 durable 状态、原因和可继续/接管入口。替换既有自动恢复路径时，新的恢复闭环必须与保护性限制一起交付和安装验收，不能让安装版本停留在“旧恢复已禁用、新恢复尚未生效”的中间状态。
 - 恢复机制本身应优先简单：断链后保留已经明确完成并持久化的数据，撤回或丢弃无法可靠保留的未完成片段，再从 durable history 重试；不要为了保存所有中间态引入庞大状态机、跨层 schema 和审计复杂度。
