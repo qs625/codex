@@ -487,6 +487,69 @@ function makeInitContextItem(
   };
 }
 
+test("snapshot matchers retain private reasoning consumption across repeated index reads", () => {
+  const first: ThreadItem = { type: "reasoning", id: "first", summary: ["shared"], content: [] };
+  const second: ThreadItem = { ...first, id: "second" };
+  const incoming: ThreadItem = { ...first, id: "incoming" };
+  const thread: Thread = {
+    ...makeThread(),
+    turns: [
+      { ...makeTurn("live", [first, second]), status: "running", completedAt: null },
+      makeTurn("snapshot", [incoming]),
+      makeTurn("continuation", [makeAgentMessage("answer", "synthetic")]),
+    ],
+  };
+  const normalized = normalizeThreadSnapshot(thread);
+  assert.deepEqual(normalized.turns.map(turn => [turn.id, turn.items.map(item => item.id)]), [
+    ["live", ["second"]], ["continuation", ["answer"]],
+  ]);
+  assert.equal(normalized.turns[0]?.items[0], second);
+  assert.deepEqual(thread.turns[0]?.items, [first, second], "matching must not mutate source items");
+  assert.equal(normalized.threadUsage, thread.threadUsage);
+});
+
+test("snapshot matcher laziness preserves completed, moved, alias and duplicate-turn branches", () => {
+  const shared = makeAgentMessage("shared", "synthetic");
+  const running = (turn: Turn): Turn => ({ ...turn, status: "running", completedAt: null });
+  const cases: Array<{ turns: Turn[]; expected: Array<[string, string[]]> }> = [
+    {
+      turns: [makeTurn("a", [shared]), makeTurn("b", [{ ...shared }])],
+      expected: [["a", ["shared"]], ["b", ["shared"]]],
+    },
+    {
+      turns: [running(makeTurn("a", [shared])), running(makeTurn("b", [{ ...shared }]))],
+      expected: [["b", ["shared"]]],
+    },
+    {
+      turns: [
+        running(makeTurn("a", [makeInitContextItem("init-a")])),
+        running(makeTurn("b", [makeInitContextItem("init-b")])),
+      ],
+      expected: [["b", ["init-b"]]],
+    },
+    {
+      turns: [
+        makeTurn("a", [makeAgentMessage("first", "first")]),
+        makeTurn("a", [makeAgentMessage("second", "second")]),
+      ],
+      // Completed full snapshots replace absent items; only in-flight turns retain them.
+      expected: [["a", ["second"]]],
+    },
+    {
+      turns: [
+        { ...makeTurn("a", [shared]), itemsView: "partial" },
+        makeTurn("b", [{ ...shared }]),
+      ],
+      expected: [["b", ["shared"]]],
+    },
+  ];
+  for (const { turns, expected } of cases) {
+    const normalized = normalizeThreadSnapshot({ ...makeThread(), turns });
+    assert.deepEqual(normalized.turns.map(turn => [turn.id, turn.items.map(item => item.id)]), expected);
+  }
+  assert.deepEqual(normalizeThreadSnapshot(makeThread()).turns, []);
+});
+
 function makeEmptyInitContextItem(
   id: string,
 ): Extract<ThreadItem, { type: "injectedContext" }> {

@@ -2216,7 +2216,7 @@ export function normalizeThreadSnapshot(thread: Thread): Thread {
       }
 
       const incomingMatcher = createTurnItemMatcher(
-        buildTurnItemIndex([
+        () => buildTurnItemIndex([
           { turn: normalizedTurn, items: normalizedTurn.items },
         ]),
       );
@@ -2224,7 +2224,7 @@ export function normalizeThreadSnapshot(thread: Thread): Thread {
         getRetainedUnmatchedTurn(existing, incomingMatcher),
       );
       const existingMatcher = createTurnItemMatcher(
-        buildTurnItemIndex(
+        () => buildTurnItemIndex(
           retainedExistingTurns.map((existing) => ({
             turn: existing,
             items: existing.items,
@@ -3309,7 +3309,17 @@ type TurnItemMatcher = {
   index: TurnItemIndex;
 };
 
-function createTurnItemMatcher(index: TurnItemIndex): TurnItemMatcher {
+function createTurnItemMatcher(
+  index: TurnItemIndex | (() => TurnItemIndex),
+): TurnItemMatcher {
+  if (typeof index === "function") {
+    let resolved: TurnItemIndex | undefined;
+    return {
+      get index() {
+        return (resolved ??= index());
+      },
+    };
+  }
   return {
     index,
   };
