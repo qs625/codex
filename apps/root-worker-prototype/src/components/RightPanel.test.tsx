@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import React from "react";
 import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
-import { localeStore } from "../i18n";
+import { getTranslator, localeStore } from "../i18n";
+import { TerminalPanel } from "./TerminalPanel";
 import { applyStoredWorkspaceTabOrder, storeWorkspaceTabOrder, upsertWorkspaceTab, type WorkspaceObjectTab } from "../lib/workspaceTabs";
 
 import type {
@@ -2408,25 +2409,28 @@ test("workspace object drag data carries concrete browser and terminal tab ident
   });
 });
 
-// Execute the production handlers with a small closure, not a copied model of
-// their logic. This covers callback behavior, not browser/React drag dispatch.
-function loadWorkspaceDragHandlers(
+// Execute selected production bindings with a small closure, not a copied
+// behavioral model. This does not simulate browser/React event dispatch.
+function loadProductionBindings(
   source: string,
   names: string[],
   scope: Record<string, unknown>,
 ) {
-  const file = ts.createSourceFile("drag.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const file = ts.createSourceFile("production.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declarations = new Map<string, string>();
   function visit(node: ts.Node) {
     if (ts.isFunctionDeclaration(node) && node.name && names.includes(node.name.text)) {
       declarations.set(node.name.text, node.getText(file));
+    } else if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && names.includes(node.name.text) && node.initializer) {
+      declarations.set(node.name.text, `const ${node.getText(file)};`);
     }
     ts.forEachChild(node, visit);
   }
   visit(file);
-  for (const name of names) assert.ok(declarations.has(name), `production handler ${name}`);
+  for (const name of names) assert.ok(declarations.has(name), `production binding ${name}`);
   const compiled = ts.transpileModule([...declarations.values()].join("\n"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+    fileName: "bindings.tsx",
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, jsx: ts.JsxEmit.React },
   });
   return new Function(...Object.keys(scope), `${compiled.outputText}\nreturn {${names.join(",")}};`)(
     ...Object.values(scope),
@@ -2436,7 +2440,7 @@ function loadWorkspaceDragHandlers(
 test("raw workspace drag opens an unbound placeholder that still binds to a concrete tab", () => {
   const { appSource } = readSources(["app"]);
   const workspaceTabsRef: { current: Array<Record<string, unknown>> } = { current: [] };
-  const handlers = loadWorkspaceDragHandlers(appSource, [
+  const handlers = loadProductionBindings(appSource, [
     "browserWorkspaceTabId", "terminalWorkspaceTabId",
     "workspaceTabForBrowser", "workspaceTabForTerminal",
     "openBrowserInWorkspace", "openTerminalInWorkspace", "openRightPanelObjectInWorkspace",
@@ -2474,7 +2478,7 @@ test("return drag expands the target panel but only concrete IDs close and focus
     const key = kind === "browser" ? "browserTabId" : "terminalTabId";
     for (const concrete of [false, true]) {
       const actions: unknown[] = [];
-      const app = loadWorkspaceDragHandlers(appSource, ["handleReturnWorkspaceObjectToRightPanel"], {
+      const app = loadProductionBindings(appSource, ["handleReturnWorkspaceObjectToRightPanel"], {
         // The identity-free entry would match the old undefined comparison.
         workspaceTabsRef: { current: [
           { kind, id: "unbound" }, { kind, id: "workspace-7", [key]: `${kind}-7` },
@@ -2487,7 +2491,7 @@ test("return drag expands the target panel but only concrete IDs close and focus
         setRightPanelTerminalTabFocusRequest: (update: (current: null) => unknown) =>
           actions.push(["focus", update(null)]),
       });
-      const panel = loadWorkspaceDragHandlers(rightPanelSource, [
+      const panel = loadProductionBindings(rightPanelSource, [
         "workspaceObjectKindForView", "getReturnableWorkspaceObject", "handleWorkspaceObjectReturnDrop",
       ], {
         preview: null,
@@ -2551,8 +2555,30 @@ test("detached workspace objects are hidden from the right panel while workspace
   );
   assert.match(browserPanelSource, /managerNativeViewBlocked/);
   assert.match(browserPanelSource, /browserSurfaceIdRef/);
-  assert.match(browserPanelSource, /Browser content is open in workspace\./);
-  assert.match(terminalPanelSource, /Terminal session is open in workspace\./);
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    for (const locale of ["en", "zh-CN"] as const) {
+      localeStore.setPreference(locale);
+      const browserNotice = getTranslator("browser", locale)("inWorkspace");
+      const terminalNotice = getTranslator("terminal", locale)("inWorkspace");
+      assert.notEqual(browserNotice, "inWorkspace");
+      assert.notEqual(terminalNotice, "inWorkspace");
+      const browserProps = { nativeOverlayActive: false, resizing: false, navigationRequest: null };
+      const detachedBrowser = renderToStaticMarkup(<BrowserPanel {...browserProps} detachedBrowserTabIds={["owned-browser"]} />);
+      const localBrowser = renderToStaticMarkup(<BrowserPanel {...browserProps} />);
+      const closedBrowser = renderToStaticMarkup(<BrowserPanel {...browserProps} variant="workspace" />);
+      const closedNotice = getTranslator("browser", locale)("tabClosed");
+      assert.notEqual(closedNotice, "tabClosed");
+      assert.ok(closedBrowser.includes(closedNotice));
+      assert.equal(localBrowser.includes(closedNotice), false);
+      const detachedTerminal = renderToStaticMarkup(<TerminalPanel thread={null} detachedTerminalTabIds={["owned-terminal"]} />);
+      const localTerminal = renderToStaticMarkup(<TerminalPanel thread={null} />);
+      assert.ok(detachedBrowser.includes(browserNotice));
+      assert.ok(detachedTerminal.includes(terminalNotice));
+      assert.equal(localBrowser.includes(browserNotice), false);
+      assert.equal(localTerminal.includes(terminalNotice), false);
+    }
+  } finally { localeStore.setPreference(previousLocale); }
 });
 
 test("workspace Browser and Terminal tabs can be explicitly returned to the right panel", () => {
@@ -2908,10 +2934,24 @@ test("browser native view hides under app overlays and restores with measured bo
     browserPanelSource,
     /requestAnimationFrame\(watchBounds\)/,
   );
-  assert.match(
-    appSource,
-    /const browserNativeModalOverlayActive =[\s\S]*isSelfCommandOpen \|\|[\s\S]*isSettingsOpen \|\|[\s\S]*isCreatingChatThread \|\|[\s\S]*\(isToolInspectorOpen && selectedToolInspectorItem != null\)[\s\S]*selectedAnnotationInspectorEntry != null \|\|[\s\S]*appAnnotation\.overlayActive/,
-  );
+  const modalScope = {
+    isAppPreferencesOpen: false, isSelfCommandOpen: false, isCreatingChatThread: false,
+    isToolInspectorOpen: false, selectedToolInspectorItem: null,
+    selectedAnnotationInspectorEntry: null, appAnnotation: { overlayActive: false },
+    workspaceAddMenuOpen: true, annotationEnabled: true,
+  };
+  const overlayActive = (overrides: Record<string, unknown>) => loadProductionBindings(
+    appSource, ["browserNativeModalOverlayActive"], { ...modalScope, ...overrides },
+  ).browserNativeModalOverlayActive;
+  assert.equal(overlayActive({}), false, "nonmodal menu and annotation mode do not hide the native Browser");
+  for (const key of ["isAppPreferencesOpen", "isSelfCommandOpen", "isCreatingChatThread"]) {
+    assert.equal(overlayActive({ [key]: true }), true, key);
+  }
+  assert.equal(overlayActive({ selectedAnnotationInspectorEntry: {} }), true);
+  assert.equal(overlayActive({ appAnnotation: { overlayActive: true } }), true);
+  assert.equal(overlayActive({ isToolInspectorOpen: true }), false, "no inspector item");
+  assert.equal(overlayActive({ selectedToolInspectorItem: {} }), false, "closed inspector");
+  assert.equal(overlayActive({ isToolInspectorOpen: true, selectedToolInspectorItem: {} }), true);
   assert.match(
     appSource,
     /variant="workspace"[\s\S]*nativeOverlayActive=\{browserNativeModalOverlayActive\}[\s\S]*nativePreviewOverlayActive=\{workspaceAddMenuOpen\}/,
@@ -3251,53 +3291,102 @@ test("browser API detection requires tab actions", () => {
   }
 });
 
-test("browser DevTools keeps optional capability detection and one shared toolbar action", () => {
+test("browser DevTools keeps optional capability detection and one shared toolbar action", async () => {
   const browserPanelSource = readSource("browserPanel");
-  const stylesSource = readSource("styles");
-  const openDevToolsSource = sourceSlice(
-    browserPanelSource,
-    "const openActiveTabDevTools = () => {",
-    "const createTab = () => {",
-  );
-  const commandRunnerSource = sourceSlice(
-    browserPanelSource,
-    "export async function runBrowserDevToolsCommand",
-    "export function resolveBrowserPanelTabSelection",
-  );
-
-  assertMatches(browserPanelSource, [
-    /function BrowserDevToolsButton\(\{/,
-    /function BrowserStatusRow\(\{/,
-    /aria-label="Open DevTools"/,
-    /title="Open DevTools"/,
-    /const hasBrowserDevToolsApi =[\s\S]*currentBrowserPanelApi\(\)\?\.openBrowserDevTools != null/,
-    /<BrowserDevToolsButton[\s\S]*disabled=\{devToolsButtonDisabled\}[\s\S]*onClick=\{openActiveTabDevTools\}/,
+  for (const locale of ["en", "zh-CN"] as const) {
+    const translator = getTranslator("browser", locale);
+    const { BrowserDevToolsButton: Button } = loadProductionBindings(
+      browserPanelSource, ["BrowserDevToolsButton"], {
+        React, useI18n: () => ({ t: translator }), CodeIcon: () => null,
+      },
+    );
+    let clicked = 0;
+    const onClick = () => { clicked++; };
+    for (const disabled of [false, true]) {
+      const element = Button({ disabled, onClick });
+      assert.equal(element.type, "button");
+      assert.equal(element.props["aria-label"], translator("devTools"));
+      assert.equal(element.props.title, translator("devTools"));
+      assert.equal(element.props.disabled, disabled);
+      assert.equal(element.props.onClick, onClick);
+      if (!disabled) element.props.onClick();
+    }
+    assert.equal(clicked, 1);
+  }
+  for (const api of [null, {}, { openBrowserDevTools: () => {} }]) for (const hasTab of [false, true]) for (const pending of [false, true]) {
+    const available = api !== null && "openBrowserDevTools" in api;
+    const gate = loadProductionBindings(browserPanelSource, ["hasBrowserDevToolsApi", "devToolsButtonDisabled"], {
+      currentBrowserPanelApi: () => api,
+      activeTab: hasTab ? { id: "clicked-tab" } : null, openingDevTools: pending,
+    });
+    assert.equal(gate.hasBrowserDevToolsApi, available);
+    assert.equal(gate.devToolsButtonDisabled, !available || !hasTab || pending);
+    if (!available || !hasTab || pending) {
+      const { openActiveTabDevTools } = loadProductionBindings(browserPanelSource, ["openActiveTabDevTools"], {
+        currentBrowserPanelApi: () => api, activeTab: hasTab ? { id: "clicked-tab" } : null,
+        openingDevTools: pending, setLocalError: () => assert.fail("guarded DevTools action entered"),
+      });
+      openActiveTabDevTools();
+    }
+  }
+  const clickedTab = { id: "clicked-tab" };
+  const nextState = { activeTabId: clickedTab.id };
+  const effects: unknown[] = [];
+  const api = {
+    openBrowserDevTools: async (request: unknown) => {
+      effects.push(["open", request]);
+      return nextState;
+    },
+  };
+  const pending = { current: false };
+  const { openActiveTabDevTools } = loadProductionBindings(browserPanelSource, ["openActiveTabDevTools"], {
+    currentBrowserPanelApi: () => api, activeTab: clickedTab, openingDevTools: false,
+    runBrowserDevToolsCommand,
+    setLocalError: (error: unknown) => effects.push(["error", error]),
+    lastAppliedBrowserStateRevisionRef: { current: 7 },
+    setOpeningDevTools: (value: boolean) => effects.push(["pending", value]),
+    browserDevToolsCommandPendingRef: pending,
+    selectBrowserTabForSurfaceIfNeeded: async (targetApi: unknown) => {
+      assert.equal(targetApi, api);
+      effects.push(["select"]);
+    },
+    showNativeBrowserView: async (targetApi: unknown, tab: unknown) => {
+      assert.equal(targetApi, api);
+      assert.equal(tab, clickedTab);
+      effects.push(["show", tab]);
+    },
+    browserSurfaceIdRef: { current: "clicked-surface" },
+    applyBrowserState: (state: unknown) => {
+      assert.equal(state, nextState);
+      effects.push(["apply", state]);
+    },
+    applyBrowserCommandError: (...args: unknown[]) => effects.push(["failure", ...args]),
+  });
+  openActiveTabDevTools();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(effects, [
+    ["error", null], ["pending", true], ["select"], ["show", clickedTab],
+    ["open", { surfaceId: "clicked-surface", tabId: clickedTab.id }],
+    ["pending", false], ["apply", nextState],
   ]);
-  assert.equal(
-    [...browserPanelSource.matchAll(/<BrowserDevToolsButton/g)].length,
-    2,
-  );
-  assertMatches(openDevToolsSource, [
-    /const tab = activeTab/,
-    /!tab \|\| !browserApi\?\.openBrowserDevTools \|\| openingDevTools/,
-    /runBrowserDevToolsCommand\(\{[\s\S]*openDevTools: browserApi\.openBrowserDevTools,[\s\S]*surfaceId: browserSurfaceIdRef\.current,[\s\S]*tab,/,
-    /setLocalError\([\s\S]*Could not open DevTools\./,
-  ]);
-  assertMatches(commandRunnerSource, [
-    /if \(pending\.current\) \{[\s\S]*return null/,
-    /await selectTabForSurface\(\)/,
-    /await showTab\(tab\)/,
-    /openDevTools\(\{ surfaceId, tabId: tab\.id \}\)/,
-    /finally \{[\s\S]*pending\.current = false[\s\S]*onPendingChange\(false\)/,
-  ]);
-  assert.equal(
-    [...browserPanelSource.matchAll(/<BrowserStatusRow/g)].length,
-    2,
-  );
-  assert.match(
-    stylesSource,
-    /\.browser-toolbar \{[\s\S]*grid-template-columns: 28px 28px 28px 28px auto minmax\(0, 1fr\) auto;/,
-  );
+  assert.equal(pending.current, false);
+  // Check binding at use sites, without fixing the number or source order of
+  // toolbar variants. The gate and callback themselves are exercised above.
+  const file = ts.createSourceFile("BrowserPanel.tsx", browserPanelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let actions = 0;
+  function visit(node: ts.Node) {
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(file) === "BrowserDevToolsButton") {
+      actions++;
+      for (const [prop, binding] of [["disabled", "devToolsButtonDisabled"], ["onClick", "openActiveTabDevTools"]]) {
+        const attribute: ts.JsxAttributeLike | undefined = node.attributes.properties.find(attribute => ts.isJsxAttribute(attribute) && attribute.name.getText(file) === prop);
+        assert.ok(attribute && ts.isJsxAttribute(attribute) && attribute.initializer && ts.isJsxExpression(attribute.initializer));
+        assert.equal(attribute.initializer.expression?.getText(file), binding);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  assert.ok(actions > 0, "the shared action must be wired into a toolbar");
 });
 
 test("browser DevTools command pins the clicked tab, suppresses duplicates, and retries after failure", async () => {
@@ -3693,7 +3782,7 @@ test("Git diff publication activates opens but never steals focus on ordinary co
   const activations: string[] = [];
   let preview: GitDiffPreviewState | null = null;
   let snapshots: Record<string, GitDiffPreviewState> = {};
-  const { handleGitDiffPreviewChange } = loadWorkspaceDragHandlers(appSource, [
+  const { handleGitDiffPreviewChange } = loadProductionBindings(appSource, [
     "gitDiffWorkspaceTabId", "workspaceTabForGitDiff", "activateWorkspaceTab",
     "commitWorkspaceTabs", "upsertWorkspaceObjectTab", "handleGitDiffPreviewChange",
   ], {
@@ -3846,7 +3935,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /kind: "diff"/,
     /gitDiffWorkspaceStateById/,
     /onGitDiffPreviewChange=\{handleGitDiffPreviewChange\}/,
-    /state\.loading \|\|[\s\S]*workspaceTabsRef\.current\.some\(\(item\) => item\.id === tab\.id\)[\s\S]*upsertWorkspaceObjectTab\(tab, \{ activate: state\.loading \}\)/,
     /activeWorkspaceTab\?\.kind === "diff"[\s\S]*<GitDiffPreviewPanel[\s\S]*diff=\{activeWorkspaceDiffState\.diff\}/,
     /activeWorkspaceTab\?\.kind !== "file"[\s\S]*<FilePreviewPanel[\s\S]*variant="workspace"[\s\S]*gitDiffPreview=\{null\}/,
   ]);
@@ -4122,8 +4210,6 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /function nextBrowserPanelSurfaceId\(\)/,
     /const browserSurfaceIdRef = useRef\(nextBrowserPanelSurfaceId\(\)\)/,
     /hideBrowserView\(\{ surfaceId \}\)/,
-    /Browser tab closed\./,
-    /Browser content is open in workspace\./,
     /const browserSurfaceRef = useRef\(\{/,
     /detachedBrowserTabIds/,
     /const onBrowserTabIdsChangeRef = useRef\(onBrowserTabIdsChange\)/,
@@ -4136,10 +4222,10 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /const handleAddressInputBlur = \([\s\S]*event: React\.FocusEvent<HTMLInputElement>,[\s\S]*\) => \{/,
     /event\.currentTarget\.form\?\.contains\(nextFocusedElement\)[\s\S]*return;[\s\S]*syncAddressFromTab\(activeTab\)/,
     /onFocus=\{\(\) => \{[\s\S]*addressInputFocusedRef\.current = true/,
-    /aria-label="Browser URL"[\s\S]*onBlur=\{handleAddressInputBlur\}/,
-    /aria-label="Workspace browser URL"[\s\S]*onBlur=\{handleAddressInputBlur\}/,
+    /aria-label=\{tBrowser\("url"\)\}[\s\S]*onBlur=\{handleAddressInputBlur\}/,
+    /aria-label=\{tBrowser\("workspaceUrl"\)\}[\s\S]*onBlur=\{handleAddressInputBlur\}/,
     /isManagerVariant \? "browser-panel-manager" : "browser-panel-workspace"/,
-    /!isManagerVariant && !workspaceSelectionMissing \? \([\s\S]*browser-toolbar browser-toolbar-workspace[\s\S]*aria-label="Workspace browser URL"[\s\S]*\) : null/,
+    /!isManagerVariant && !workspaceSelectionMissing \? \([\s\S]*browser-toolbar browser-toolbar-workspace[\s\S]*aria-label=\{tBrowser\("workspaceUrl"\)\}[\s\S]*\) : null/,
     /<div ref=\{viewportRef\} className="browser-native-viewport">/,
   ]);
   assertDoesNotMatchAny(rightPanelSource, [/nativeViewSuppressed/]);
