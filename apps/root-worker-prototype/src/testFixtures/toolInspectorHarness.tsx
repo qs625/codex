@@ -6,6 +6,7 @@ import { localeStore } from "../i18n";
 import { SelfCommandDialog } from "../components/SelfCommandDialog";
 import { useSelfCommandController } from "../components/useSelfCommandController";
 import "../styles.css";
+import "@xterm/xterm/css/xterm.css";
 const exampleImage = new URL("../../../../.morpheus/design/tool-inspect/assets/reference-public-example.jpg", import.meta.url).href;
 Object.assign(window, { codexDesktop: {
   getSelfProject: async () => { throw new Error("RAW_SELF_FIXTURE"); },
@@ -21,7 +22,9 @@ declare global {
 
 function Harness() {
   const self = useSelfCommandController({ formatError: String, onThreadStarted: () => {} });
-  const [scenario, setScenario] = useState<Scenario>("js");
+  const [scenario, setScenario] = useState<Scenario>(
+    new URLSearchParams(location.search).get("scenario") === "command" ? "command" : "js",
+  );
   const [width, setWidth] = useState(420);
   const [partial, setPartial] = useState("first partial output");
   const [visible, setVisible] = useState(true);
@@ -50,11 +53,12 @@ function Harness() {
   }
   if (scenario === "command") item = {
     type: "commandExecution", id: scenario, command: "node --version", cwd: "/fixture",
-    status: "completed", aggregatedOutput: "\u001b[32mv22.0.0\u001b[0m\n", exitCode: 0, durationMs: 0,
+    status: "completed", aggregatedOutput: partial, exitCode: 0, durationMs: 0,
   };
   return <>
     <style>{`body{margin:0;min-width:0}.fixture-inspector{position:relative;height:660px;max-width:calc(100vw - 16px);margin:8px auto}.fixture-inspector>.tool-inspector-view{height:100%;width:100%}`}</style>
     <button ref={triggerRef} type="button" onClick={() => setVisible(true)}>Inspect fixture</button>
+    {scenario === "command" ? <textarea aria-label="Recorded command output" value={partial} onChange={event => setPartial(event.target.value)} /> : null}
     <button type="button" onClick={() => { void self.open(); }}>Self fixture</button>
     <SelfCommandDialog {...self} onClose={self.close} onSubmit={() => { void self.submit(); }} onTextChange={self.setText} />
     <div className="fixture-inspector" style={{ width }}>

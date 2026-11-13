@@ -6034,7 +6034,8 @@ button.input-fact-content {
 }
 
 .terminal-output-inspector {
-  background: #1c1917;
+  background: #f5f5f4;
+  color: #292524;
 }
 
 .terminal-output-controls {
@@ -6042,14 +6043,14 @@ button.input-fact-content {
   justify-content: flex-end;
   min-height: 30px;
   padding: 4px 8px;
-  border-bottom: 1px solid #44403c;
+  border-bottom: 1px solid #e7e5e4;
 }
 
 .terminal-output-controls button {
-  border: 1px solid #57534e;
+  border: 1px solid #d6d3d1;
   border-radius: 6px;
-  background: #292524;
-  color: #d6d3d1;
+  background: #fafaf9;
+  color: #57534e;
   font-size: 10px;
   line-height: 1.2;
   cursor: pointer;
@@ -6059,7 +6060,7 @@ button.input-fact-content {
   height: min(430px, 50vh);
   min-height: 210px;
   padding: 9px 6px 6px 10px;
-  background: #1c1917;
+  background: #f5f5f4;
 }
 
 .terminal-output-view .xterm,
@@ -6070,6 +6071,10 @@ button.input-fact-content {
 .terminal-output-view .xterm-viewport {
   scrollbar-color: #57534e #1c1917;
   scrollbar-width: thin;
+}
+
+.terminal-output-inspector .xterm-viewport {
+  scrollbar-color: #78716c #f5f5f4;
 }
 
 .tool-command-footer {
