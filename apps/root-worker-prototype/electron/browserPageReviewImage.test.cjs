@@ -315,3 +315,92 @@ test("main binds review capability to the exact top-frame document and rechecks 
     /invalidateReviewImageDocument\(tab\)[\s\S]*sendReviewImageCapability\(tab\)/,
   );
 });
+
+test("MCP local review registration drives the real guest request into the owning root, never another tab binding", { timeout: 5000 }, async () => {
+  const fs = require("node:fs/promises");
+  const path = require("node:path");
+  const { pathToFileURL } = require("node:url");
+  const { createLocalHtmlDocumentRegistry, sameLocalHtmlDocumentTarget } = require("./localHtmlDocument.cjs");
+  const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
+  const review = require("./reviewImagePreview.cjs");
+  const root = await fs.mkdtemp(path.join(require("node:os").tmpdir(), "mcp-review-"));
+  try {
+    const directory = path.join(root, ".morpheus/design/test");
+    await fs.mkdir(path.join(directory, "assets"), { recursive: true });
+    const html = path.join(directory, "review.html");
+    await fs.writeFile(html, "<button data-morpheus-review-image='assets/state.png'>Image</button>");
+    await fs.writeFile(path.join(directory, "assets/state.png"), Buffer.from([137,80,78,71,13,10,26,10,0]));
+    const contents = new EventEmitter();
+    let destroyed = false;
+    Object.assign(contents, { id: 71, url: "", isDestroyed: () => destroyed, getURL() { return this.url; } });
+    const guestCommands = [];
+    contents.send = (channel, payload) => guestCommands.push({ channel, payload });
+    const tab = { state: { threadId: "caller-A" }, id: "A-tab", view: { webContents: contents }, reviewImageGeneration: 4 };
+    const window = {}; // BaseWindow intentionally has no webContents.
+    const panel = { window, tabs: [tab] };
+    const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({ protocolName: "morpheus-file-preview" });
+    const controller = createBrowserMcpLocalFiles({
+      registry: localHtmlDocumentRegistry,
+      localHtmlContext: async threadId => { assert.equal(threadId, "caller-A"); return { projectRoot: root }; },
+      navigate: async (_entry, url) => { contents.url = url; contents.emit("did-navigate", {}, url); },
+    });
+    await controller.navigate({ tab }, pathToFileURL(html).href, new AbortController().signal);
+    const ipcMain = new EventEmitter(), rootEvents = [];
+    const reviewImageAssetRegistry = review.createReviewImageAssetRegistry();
+    let complete;
+    const rootContents = { send(channel, payload) { rootEvents.push({ channel, payload }); complete?.(); } };
+    const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
+    const bindingStart = source.indexOf("function trustedReviewImageBinding(");
+    const bindingEnd = source.indexOf("function invalidateReviewImageDocument(", bindingStart);
+    const routeStart = source.indexOf("ipcMain.on(REVIEW_IMAGE_GUEST_EVENT_CHANNEL");
+    const routeEnd = source.indexOf('ipcMain.handle("codex:terminal:getState"', routeStart);
+    const context = vm.createContext({
+      ...review, localHtmlDocumentRegistry, sameLocalHtmlDocumentTarget,
+      ipcMain, reviewImageAssetRegistry,
+      browserPanelTabOwnerForWebContents: sender => sender === contents ? { panel, tab } : null,
+      rootContentsForWindow: host => { assert.equal(host, window); return rootContents; },
+    });
+    vm.runInContext(source.slice(bindingStart, bindingEnd) + source.slice(routeStart, routeEnd), context);
+    context.tab = tab;
+    vm.runInContext("sendReviewImageCapability(tab)", context);
+    const preload = loadPreload();
+    preload.ipcRenderer.emit(guestCommands[0].channel, {}, guestCommands[0].payload);
+    const trigger = new FakeElement();
+    trigger.setAttribute("data-morpheus-review-image", "assets/state.png");
+    const click = activation(trigger);
+    preload.document.dispatch("click", click.event);
+    assert.equal(click.prevented(), 1);
+    assert.equal(click.stopped(), 1);
+    const frame = {}; frame.top = frame;
+    const event = { sender: contents, senderFrame: frame };
+    const request = preload.sent[0];
+    const opened = new Promise(resolve => { complete = resolve; });
+    ipcMain.emit(request.channel, event, request.payload);
+    await opened;
+    assert.equal(rootEvents[0].payload.tabId, "A-tab");
+    const handle = rootEvents[0].payload.assetHandle;
+    const binding = vm.runInContext("trustedReviewImageBinding(tab)", context);
+    assert.equal(reviewImageAssetRegistry.read(handle, binding).mimeType, "image/png");
+    assert.throws(() => reviewImageAssetRegistry.read(handle, { ...binding, webContentsId: 72 }), { code: "stale-handle" });
+    for (const rejected of [
+      { sender: {}, senderFrame: frame },
+      { sender: contents, senderFrame: { top: frame } },
+    ]) ipcMain.emit(request.channel, rejected, request.payload);
+    assert.equal(rootEvents.length, 1);
+    const token = tab.localDocumentToken;
+    // Ordinary HTML with the same marker cannot acquire a guest capability.
+    await fs.writeFile(path.join(directory, "ordinary.html"), "<button data-morpheus-review-image='assets/state.png'>Image</button>");
+    await controller.navigate({ tab }, pathToFileURL(path.join(directory, "ordinary.html")).href, new AbortController().signal);
+    assert.equal(localHtmlDocumentRegistry.documentForToken(token), null);
+    vm.runInContext("sendReviewImageCapability(tab)", context);
+    assert.equal(guestCommands.at(-1).payload.enabled, false);
+    ipcMain.emit(request.channel, event, request.payload);
+    assert.equal(rootEvents.length, 1);
+    destroyed = true; contents.emit("destroyed");
+    assert.equal(vm.runInContext("trustedReviewImageBinding(tab)", context), null);
+    ipcMain.emit(request.channel, event, request.payload);
+    assert.equal(rootEvents.length, 1);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
