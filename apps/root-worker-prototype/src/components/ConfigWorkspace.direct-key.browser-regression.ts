@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+test("Provider credentials are write-only direct keys with explicit clear and no env input", { timeout: 60_000 }, async () => {
+  const server = await createServer({ root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent",
+    server: { host: "127.0.0.1", port: 0 } });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await server.listen();
+    const address = server.httpServer!.address();
+    assert.ok(address && typeof address !== "string");
+    const executablePath = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(existsSync);
+    assert.ok(executablePath);
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage({ locale: "en-US" });
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/configWorkspaceHarness.html?directKey=1`);
+    await page.getByRole("button", { name: "Language English", exact: true }).click();
+    await page.getByRole("tab", { name: "User defaults", exact: true }).click();
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await page.locator('[data-provider-id="custom"] > button').click();
+    const key = page.locator("#provider-apiKey");
+    assert.equal(await key.getAttribute("type"), "password");
+    assert.equal(await key.inputValue(), "");
+    assert.equal(await page.locator("#provider-envKey").count(), 0);
+    await page.getByText(/Enter a new key to replace that source/).waitFor();
+    const fake = "fixture-credential-without-a-required-prefix";
+    await key.fill(fake);
+    // Emptying an unsaved input means untouched, never an implicit clear.
+    await key.fill("");
+    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    await key.fill("   ");
+    assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
+    await key.fill(fake);
+    await page.locator("#provider-name").fill("Custom with direct key");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    await page.waitForFunction(() => {
+      const key = document.querySelector<HTMLInputElement>("#provider-apiKey");
+      return key?.value === "" && key.matches(":enabled");
+    });
+    await page.getByRole("button", { name: "Inspect key facts", exact: true }).click();
+    assert.deepEqual(JSON.parse(await page.locator("output").innerText()), {
+      configured: true, keySets: 1, keyClears: 0, legacyKeySource: false,
+    });
+    await page.getByRole("button", { name: "Inspect calls", exact: true }).click();
+    assert.equal(await page.evaluate(value => document.body.innerText.includes(value) || JSON.stringify(localStorage).includes(value), fake), false);
+    await page.locator("#provider-name").fill("Changed name");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("#provider-apiKey")?.matches(":enabled"));
+    await page.getByRole("button", { name: "Inspect key facts", exact: true }).click();
+    assert.equal(JSON.parse(await page.locator("output").innerText()).keySets, 1);
+    await page.getByRole("button", { name: "Clear saved API key", exact: true }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("button", { name: "Complete write", exact: true }).click();
+    await page.getByRole("button", { name: "Inspect key facts", exact: true }).click();
+    assert.deepEqual(JSON.parse(await page.locator("output").innerText()), {
+      configured: false, keySets: 1, keyClears: 1, legacyKeySource: false,
+    });
+    await page.locator('[data-provider-id="openai"] > button').click();
+    assert.equal(await page.locator("#provider-apiKey").count(), 0);
+    await page.getByLabel("OpenAI API key", { exact: true }).waitFor();
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

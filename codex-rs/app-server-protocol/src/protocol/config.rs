@@ -357,14 +357,26 @@ pub enum ConfigWorkspaceProviderPatchField {
     BaseUrl,
     WireApi,
     EnvKey,
+    /// Write-only API credential: absent keeps it, null clears it, nonempty sets it.
+    ApiKey,
 }
 
 #[cfg(feature = "schema-export")]
 fn provider_patch_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
     let mut schema = <Option<BTreeMap<ConfigWorkspaceProviderPatchField, Option<String>>> as JsonSchema>::json_schema(generator);
     if let schemars::schema::Schema::Object(object) = &mut schema {
-        object.object.get_or_insert_with(Default::default).property_names =
+        let validation = object.object.get_or_insert_with(Default::default);
+        validation.property_names =
             Some(Box::new(generator.subschema_for::<ConfigWorkspaceProviderPatchField>()));
+        let mut credential = <Option<String> as JsonSchema>::json_schema(generator);
+        if let schemars::schema::Schema::Object(value) = &mut credential {
+            value.metadata = Some(Box::new(schemars::schema::Metadata {
+                description: Some("Write-only API key. Omit to preserve, null to clear, nonempty to replace the provider credential source.".into()),
+                write_only: true,
+                ..Default::default()
+            }));
+        }
+        validation.properties.insert("apiKey".into(), credential);
     }
     schema
 }
@@ -451,16 +463,29 @@ pub struct ConfigWorkspaceProviderFields {
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigWorkspaceProviderEdit {
     pub original_id: Option<String>,
     /// None removes the original registry key.
     pub value: Option<ConfigWorkspaceProviderFields>,
-    /// Same-ID safe field edits; absent keys are untouched, null clears a key.
+    /// Safe field edits; absent keys are untouched, null clears a key.
+    /// apiKey is write-only and may accompany basic/new provider metadata.
+    /// Setting it replaces this provider's environment credential source;
+    /// clearing it removes only the directly stored credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", schemars(schema_with = "provider_patch_schema"))]
     pub patch: Option<std::collections::BTreeMap<ConfigWorkspaceProviderPatchField, Option<String>>>,
+}
+
+impl std::fmt::Debug for ConfigWorkspaceProviderEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigWorkspaceProviderEdit")
+            .field("original_id", &self.original_id)
+            .field("value", &self.value)
+            .field("patch_fields", &self.patch.as_ref().map(|patch| patch.keys().collect::<Vec<_>>()))
+            .finish()
+    }
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

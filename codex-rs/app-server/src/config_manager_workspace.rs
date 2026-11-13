@@ -133,6 +133,91 @@ wire_api = "responses"
     }
 
     #[tokio::test]
+    async fn workspace_direct_key_patch_is_write_only_atomic_and_used_by_auth() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::{ApiKey, Name};
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        std::fs::write(&path, "[model_providers.custom]\nname='Custom'\nbase_url='https://example.test/v1'\nenv_key='R332_MUST_NOT_READ_ENV'\nenv_key_instructions='legacy'\nrequest_max_retries=2\n").unwrap();
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        let request = |patch| {
+            let mut request = params(&path, ConfigLayerSource::User {
+                file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+            }, ConfigWorkspaceScope::User, no_thread());
+            request.providers.push(ConfigWorkspaceProviderEdit {
+                original_id: Some("custom".into()), value: None, patch: Some(patch),
+            });
+            request
+        };
+        let fake = "fixture-direct-token-not-restricted-to-sk";
+        let set = request(BTreeMap::from([(ApiKey, Some(fake.into()))]));
+        assert!(!format!("{set:?}").contains(fake));
+        assert!(serde_json::to_string(&set).unwrap().contains(fake));
+        manager.workspace_write(set, runtime(no_thread(), None)).await.unwrap();
+        let load = || {
+            let data: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            data["model_providers"]["custom"].clone()
+        };
+        let provider = load();
+        assert!(provider.get("env_key").is_none() && provider.get("env_key_instructions").is_none());
+        assert_eq!(provider["request_max_retries"].as_integer(), Some(2));
+        let info: model_service_api::ModelProviderInfo = provider.try_into().unwrap();
+        assert!(info.env_key.is_none());
+        let auth = model_service_api::resolve_provider_auth(None, &info).unwrap();
+        assert!(auth.to_auth_headers().get("authorization").unwrap() == format!("Bearer {fake}").as_str());
+        manager.workspace_write(request(BTreeMap::from([(Name, Some("Renamed".into()))])), runtime(no_thread(), None)).await.unwrap();
+        assert!(load()["experimental_bearer_token"].as_str() == Some(fake));
+        let before = std::fs::read_to_string(&path).unwrap();
+        let invalid_key = format!("{fake}\n");
+        let error = manager.workspace_write(request(BTreeMap::from([(ApiKey, Some(invalid_key.clone()))])), runtime(no_thread(), None)).await.unwrap_err();
+        assert!(!error.to_string().contains(fake));
+        assert!(std::fs::read_to_string(&path).unwrap() == before);
+        manager.workspace_write(request(BTreeMap::from([(ApiKey, None)])), runtime(no_thread(), None)).await.unwrap();
+        assert!(load().get("experimental_bearer_token").is_none());
+        assert!(load().get("env_key").is_none());
+        std::fs::write(&path, format!("[model_providers.custom]\nname='Custom'\nenv_key='R332_LEGACY_SOURCE'\nexperimental_bearer_token='{fake}'\n")).unwrap();
+        manager.workspace_write(request(BTreeMap::from([(ApiKey, None)])), runtime(no_thread(), None)).await.unwrap();
+        assert!(load().get("experimental_bearer_token").is_none());
+        assert_eq!(load()["env_key"].as_str(), Some("R332_LEGACY_SOURCE"));
+    }
+
+    #[tokio::test]
+    async fn workspace_new_provider_key_uses_existing_bearer_field_and_auth_providers_reject_key_edits() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey;
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        let mut request = params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        request.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: None,
+            value: Some(ConfigWorkspaceProviderFields {
+                id: "custom".into(), name: "Custom".into(), base_url: "https://example.test/v1".into(),
+                wire_api: "responses".into(), env_key: None,
+            }),
+            patch: Some(BTreeMap::from([(ApiKey, Some("fixture-new-provider-token".into()))])),
+        });
+        let edits = workspace_edits(&request, &TomlValue::Table(Default::default())).unwrap();
+        assert!(edits.iter().any(|edit| edit.value.get("experimental_bearer_token").is_some()));
+        let manager = ConfigManager::without_managed_config_for_tests(home);
+        manager.workspace_write(request, runtime(no_thread(), None)).await.unwrap();
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let info: model_service_api::ModelProviderInfo = saved["model_providers"]["custom"].clone().try_into().unwrap();
+        assert!(info.env_key.is_none());
+        let auth = model_service_api::resolve_provider_auth(None, &info).unwrap();
+        assert!(auth.to_auth_headers().get("authorization").unwrap() == "Bearer fixture-new-provider-token");
+        for value in [
+            "name='OAuth'\nrequires_openai_auth=true\n",
+            "name='AWS'\naws={region='us-east-1'}\n",
+            "name='Command'\nauth={command='fixture'}\n",
+        ] {
+            let provider: TomlValue = toml::from_str(value).unwrap();
+            assert!(!safe_provider_patch_fields(&provider).contains(&ApiKey));
+        }
+    }
+
+    #[tokio::test]
     async fn advanced_patch_preserves_secret_and_unknown_bytes_and_clears_only_touched_field() {
         use app_server_protocol::ConfigWorkspaceProviderPatchField::{BaseUrl, Name};
         let temp = tempfile::tempdir().unwrap();
@@ -327,11 +412,16 @@ fn safe_provider_url(base: &str) -> bool {
 }
 
 fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
-    use app_server_protocol::ConfigWorkspaceProviderPatchField::{BaseUrl, Name};
+    use app_server_protocol::ConfigWorkspaceProviderPatchField::{ApiKey, BaseUrl, Name};
     let Some(table) = value.as_table() else { return Vec::new(); };
     let mut fields = Vec::new();
     if table.get("name").is_none_or(|value| value.as_str().is_some()) { fields.push(Name); }
     if table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url)) { fields.push(BaseUrl); }
+    if !table.contains_key("auth") && !table.contains_key("aws")
+        && !table.get("requires_openai_auth").and_then(TomlValue::as_bool).unwrap_or(false)
+        && !table.contains_key("http_headers") && !table.contains_key("env_http_headers")
+        && table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url))
+    { fields.push(ApiKey); }
     fields
 }
 
@@ -360,16 +450,18 @@ fn workspace_edits(
             }
             let previous = original.get("model_providers").and_then(|registry| registry.get(id))
                 .ok_or_else(|| conflict("Provider source changed. Reload before saving."))?;
-            if let Some(patch) = &provider.patch {
-                if provider.value.is_some() || basic_provider(previous) {
-                    return Err(invalid("Field patches require an existing advanced provider."));
-                }
+            if let Some(patch) = &provider.patch
+                && provider.value.is_none() {
                 let allowed = safe_provider_patch_fields(previous);
                 for (field, value) in patch {
                     if !allowed.contains(field) { return Err(unavailable("Provider field is not safely editable.")); }
                     let key = match field {
                         app_server_protocol::ConfigWorkspaceProviderPatchField::Name => "name",
                         app_server_protocol::ConfigWorkspaceProviderPatchField::BaseUrl => "base_url",
+                        app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey => {
+                            append_provider_key_edits(&mut edits, id, value)?;
+                            continue;
+                        }
                         _ => return Err(invalid("Only name and base URL support field patches.")),
                     };
                     if let Some(value) = value {
@@ -417,11 +509,23 @@ fn workspace_edits(
                 "name": value.name, "base_url": value.base_url, "wire_api": value.wire_api,
             });
             if let Some(key) = &value.env_key { entry["env_key"] = JsonValue::String(key.clone()); }
+            if let Some(patch) = &provider.patch {
+                if patch.keys().any(|field| *field != app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey) {
+                    return Err(invalid("Only the API key can accompany provider metadata."));
+                }
+                if let Some(key) = patch.get(&app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey) {
+                    if let Some(key) = key {
+                        validate_provider_key(key)?;
+                        entry["experimental_bearer_token"] = JsonValue::String(key.clone());
+                        entry.as_object_mut().expect("provider object").remove("env_key");
+                    }
+                }
+            }
             edits.push(edit(vec!["model_providers".into(), id.clone()], entry));
         } else if provider.original_id.is_none() {
             return Err(invalid("A provider removal requires its original ID."));
         }
-        if provider.patch.is_some() { return Err(invalid("A field patch requires its original provider ID.")); }
+        if provider.patch.is_some() && provider.value.is_none() { return Err(invalid("A field patch requires its original provider ID.")); }
     }
     if !params.models.is_empty() {
         let mut models = original.get("model_options").and_then(TomlValue::as_array).cloned().unwrap_or_default();
@@ -445,6 +549,29 @@ fn workspace_edits(
             .map_err(|error| invalid(error.to_string()))?));
     }
     Ok(edits)
+}
+
+fn validate_provider_key(value: &str) -> Result<(), ConfigManagerError> {
+    if value.trim().is_empty() || value.len() > 16_384 || value.bytes().any(|byte| byte < 0x20 || byte == 0x7f) {
+        return Err(invalid("API key must be nonempty and contain no control characters."));
+    }
+    Ok(())
+}
+
+fn append_provider_key_edits(
+    edits: &mut Vec<ConfigWriteEdit>,
+    id: &str,
+    key: &Option<String>,
+) -> Result<(), ConfigManagerError> {
+    if let Some(key) = key {
+        validate_provider_key(key)?;
+        for field in ["env_key", "env_key_instructions"] {
+            edits.push(edit(vec!["model_providers".into(), id.into(), field.into()], JsonValue::Null));
+        }
+    }
+    edits.push(edit(vec!["model_providers".into(), id.into(), "experimental_bearer_token".into()],
+        serde_json::to_value(key).map_err(|_| invalid("Invalid API key edit."))?));
+    Ok(())
 }
 
 fn validate_references(effective: &TomlValue) -> Result<(), ConfigManagerError> {

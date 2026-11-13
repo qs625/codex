@@ -10,6 +10,9 @@ export type ConfigWorkspaceProviderEdit = { originalId: string | null,
  */
 value: ConfigWorkspaceProviderFields | null,
 /**
- * Same-ID safe field edits; absent keys are untouched, null clears a key.
+ * Safe field edits; absent keys are untouched, null clears a key.
+ * apiKey is write-only and may accompany basic/new provider metadata.
+ * Setting it replaces this provider's environment credential source;
+ * clearing it removes only the directly stored credential.
  */
 patch?: { [key in ConfigWorkspaceProviderPatchField]?: string | null } | null, };

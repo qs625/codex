@@ -360,7 +360,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   const editorOriginal = snapshot?.providers.find((row) => providerSelectionKey(snapshot, row) === editor) ?? null;
   const editorValue = editorChange?.value ?? (editorOriginal ? {
     ...providerFields(editorOriginal),
-    ...Object.fromEntries(Object.entries(editorChange?.patch ?? {}).map(([key, value]) => [key, value ?? ""])),
+    ...Object.fromEntries(Object.entries(editorChange?.patch ?? {}).filter(([key]) => key !== "apiKey").map(([key, value]) => [key, value ?? ""])),
   } : null);
   function updateProvider(patch: Partial<ConfigWorkspaceProviderFields>) {
     if (!editor || !editorValue || !editable) return;
@@ -369,7 +369,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       for (const [key, value] of Object.entries(patch)) {
         const field = key as ConfigWorkspaceProviderPatchField;
         if (!editorOriginal.editableFields?.includes(field)) continue;
-        const original = editorOriginal[field];
+        const original = field === "apiKey" ? null : editorOriginal[field];
         if ((value ?? "") === (original ?? "")) delete changes[field];
         else changes[field] = value || null;
       }
@@ -383,8 +383,27 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
     setDraft({ ...draft, models, providers: { ...draft.providers, [editor]: {
       originalId: editorChange?.originalId ?? editorOriginal?.id ?? null,
       value: { ...editorValue, ...patch },
+      patch: editorChange?.patch,
     } } });
     setNotice(null);
+  }
+  function updateProviderKey(value: string | null) {
+    if (!editor || !editorValue || !editable ||
+        (editorOriginal && !editorOriginal.editableFields?.includes("apiKey"))) return;
+    const patch = { ...editorChange?.patch };
+    if (value !== null && !value.trim()) delete patch.apiKey;
+    else patch.apiKey = value;
+    if (!Object.keys(patch).length && editorOriginal && !editorOriginal.editableFields?.includes("id")) {
+      const providers = { ...draft.providers };
+      delete providers[editor];
+      setDraft({ ...draft, providers });
+      return;
+    }
+    setDraft({ ...draft, providers: { ...draft.providers, [editor]: {
+      originalId: editorChange?.originalId ?? editorOriginal?.id ?? null,
+      value: editorChange?.value ?? (!editorOriginal || editorOriginal.editableFields?.includes("id") ? editorValue : null),
+      ...(Object.keys(patch).length ? { patch } : {}),
+    } } });
   }
   function changeField(key: string, value: JsonConfigValue) {
     setDraft({ ...draftRef.current, fields: { ...draftRef.current.fields, [key]: value } });
@@ -510,11 +529,11 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
       {builtinOpenAi ? <dl className="config-provider-facts">
         <dt>{configT("providerFieldId")}</dt><dd>{editorOriginal.id}</dd>
         <dt>{configT("wireApi")}</dt><dd>{editorOriginal.wireApi ?? configT("unavailable")}</dd>
-      </dl> : (["id", "name", "baseUrl", "wireApi", "envKey"] as const).map((key) =>
+      </dl> : (["id", "name", "baseUrl", "wireApi"] as const).map((key) =>
         <div className="config-workspace-field" key={key}>
           <label htmlFor={`provider-${key}`}>{({
             id: configT("providerFieldId"), name: configT("name"), baseUrl: configT("baseUrl"),
-            wireApi: configT("wireApi"), envKey: configT("providerFieldEnv"),
+            wireApi: configT("wireApi"),
           })[key]}</label>
           {key === "wireApi" ? <select id={`provider-${key}`} disabled={!capability(key)} value={editorOriginal && !capability(key) ? "" : editorValue[key]}
             onChange={(event) => updateProvider({ wireApi: event.target.value })}>
@@ -525,10 +544,19 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
             aria-label={key === "id" ? configT("providerIdReferenceKey") : key === "name" ? configT("displayName") : undefined}
             aria-invalid={key === "baseUrl" && invalidUrl}
             aria-describedby={key === "baseUrl" && invalidUrl ? "provider-baseUrl-error" : showValidation && errors.length ? "config-draft-validation" : undefined}
-            onChange={(event) => updateProvider({ [key]: key === "envKey" ? event.target.value || null : event.target.value })} />}
+            onChange={(event) => updateProvider({ [key]: event.target.value })} />}
           {key === "baseUrl" && invalidUrl && <small className="config-field-error" id="provider-baseUrl-error">{configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters")}</small>}
         </div>)}
-      {!builtinOpenAi && <small>{configT("secretsHidden")}</small>}
+      {!builtinOpenAi && <div className="config-workspace-field">
+        <label htmlFor="provider-apiKey">{configT("providerFieldApiKey")}</label>
+        <input id="provider-apiKey" type="password" autoComplete="new-password"
+          disabled={!capability("apiKey")} value={editorChange?.patch?.apiKey ?? ""}
+          placeholder={configT("providerKeyUnchanged")}
+          onChange={event => updateProviderKey(event.target.value)} />
+        <button type="button" disabled={!capability("apiKey")} onClick={() => updateProviderKey(null)}>{configT("clearProviderKey")}</button>
+        <small>{editorChange?.patch?.apiKey === null ? configT("providerKeyWillClear")
+          : editorOriginal?.envKey ? configT("providerKeyReplaceEnv") : configT("providerKeyWriteOnly")}</small>
+      </div>}
       {!builtinOpenAi && editorOriginal?.readonlyReason && <small>{editorOriginal.readonlyReason}</small>}
       </fieldset>
     </div>;

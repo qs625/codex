@@ -5635,7 +5635,17 @@
               "null"
             ]
           },
-          "description": "Same-ID safe field edits; absent keys are untouched, null clears a key.",
+          "description": "Safe field edits; absent keys are untouched, null clears a key. apiKey is write-only and may accompany basic/new provider metadata. Setting it replaces this provider's environment credential source; clearing it removes only the directly stored credential.",
+          "properties": {
+            "apiKey": {
+              "description": "Write-only API key. Omit to preserve, null to clear, nonempty to replace the provider credential source.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true
+            }
+          },
           "propertyNames": {
             "$ref": "#/definitions/ConfigWorkspaceProviderPatchField"
           },
@@ -5688,14 +5698,25 @@
       "type": "object"
     },
     "ConfigWorkspaceProviderPatchField": {
-      "enum": [
-        "id",
-        "name",
-        "baseUrl",
-        "wireApi",
-        "envKey"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "id",
+            "name",
+            "baseUrl",
+            "wireApi",
+            "envKey"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Write-only API credential: absent keeps it, null clears it, nonempty sets it.",
+          "enum": [
+            "apiKey"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ConfigWorkspaceReadParams": {
       "properties": {
