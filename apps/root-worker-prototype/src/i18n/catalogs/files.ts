@@ -1,6 +1,10 @@
 import { getTranslator, registerCatalog } from "../index";
 
 export const en = {
+  patchEmpty: "No changed lines in the recorded content.",
+  patchRangesOnly: "Only supplied patch ranges are shown. Omitted lines are not reconstructed.",
+  patchChanges: "Patch changes", patchOldLine: "Old", patchNewLine: "New",
+  patchChangeKind: "Change", patchUnavailable: "Recorded patch is unavailable or incomplete.",
   graph: "Graph", gitGraph: "Git graph", selectRef: "Select Git ref",
   selectBranch: "Select Git branch or ref", auto: "Auto", refreshGit: "Refresh Git view",
   selectThread: "Select a thread to inspect its repository.",
@@ -39,6 +43,10 @@ export const en = {
   detail_plain: "No language server is configured for this file type.",
 } as const;
 export const zhCN = {
+  patchEmpty: "记录内容中没有变更行。",
+  patchRangesOnly: "仅显示补丁提供的行区间，不补造未记录的行。",
+  patchChanges: "补丁差异", patchOldLine: "原行", patchNewLine: "新行",
+  patchChangeKind: "变更", patchUnavailable: "记录补丁不可用或不完整。",
   graph: "提交图", gitGraph: "Git 提交图", selectRef: "选择 Git 引用",
   selectBranch: "选择 Git 分支或引用", auto: "自动", refreshGit: "刷新 Git 视图",
   selectThread: "选择 Thread 以查看其仓库。",

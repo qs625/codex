@@ -4,7 +4,8 @@ import { isChatCompatCwd } from "../lib/chatCompat";
 import type { FilePanelView, FilePreview } from "../types";
 import { UiError } from "../lib/shared";
 import { filesText } from "../i18n/catalogs/files";
-import { patchFileAvailable, patchFileKind, recordedPatchDiff, type RecordedFileChange } from "../lib/recordedFileChange";
+import { patchFileAvailable, patchFileKind, recordedPatchDiff, recordedPatchHunks, type RecordedFileChange } from "../lib/recordedFileChange";
+import type { PatchHunk } from "../lib/unifiedPatch";
 
 type GitFileDiffSnapshot = Awaited<
   ReturnType<Window["codexDesktop"]["readGitFileDiff"]>
@@ -15,7 +16,7 @@ type GitCommitFileDiffSnapshot = Awaited<
 
 export type GitDiffPreviewSnapshot =
   (GitFileDiffSnapshot | GitCommitFileDiffSnapshot) & {
-    recordedPatch?: { threadId: string; itemId: string; index: number; path: string };
+    recordedPatch?: { threadId: string; itemId: string; index: number; path: string; hunks: PatchHunk[] };
   };
 
 export type GitDiffPreviewState = {
@@ -32,6 +33,8 @@ export type GitDiffPreviewState = {
 export function recordedFileChangePreview(threadId: string, item: RecordedFileChange, index: number): GitDiffPreviewState | null {
   const file = item.changes[index];
   if (!threadId || !file || !patchFileAvailable(item, index)) return null;
+  const hunks = recordedPatchHunks(file);
+  if (!hunks) return null;
   const path = file.move_path ?? file.path;
   const modeLabel = item.status === "completed" ? "Recorded patch · Completed" : item.status === "failed" ? "Recorded proposal · Failed" : "Proposed changes · Declined";
   return {
@@ -47,7 +50,7 @@ export function recordedFileChangePreview(threadId: string, item: RecordedFileCh
       staged: false, status: patchFileKind(file), language: "diff",
       oldLabel: null, newLabel: null, oldContent: "", newContent: "",
       unifiedDiff: recordedPatchDiff(file), error: null, modeLabel,
-      recordedPatch: { threadId, itemId: item.id, index, path: file.path },
+      recordedPatch: { threadId, itemId: item.id, index, path: file.path, hunks },
     },
   };
 }

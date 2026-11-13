@@ -1,4 +1,5 @@
 import type { ThreadItem } from "../types";
+import { logicalContentLines, parseUnifiedPatch, type PatchHunk, type PatchLine } from "./unifiedPatch";
 
 export type RecordedFileChange = Extract<ThreadItem, { type: "fileChange" }>;
 export type RecordedPatchFile = RecordedFileChange["changes"][number];
@@ -15,61 +16,40 @@ export function patchFilePath(file: RecordedPatchFile) {
   return file.move_path != null ? `${file.path} → ${file.move_path}` : file.path;
 }
 
-function contentLines(content: string) {
-  if (content === "") return [];
-  return content.replace(/\n$/, "").split("\n");
-}
-
-// Updates contain recorded unified hunks, not complete before/after files.
-// Reject incomplete or extra hunk data rather than inventing historical totals.
-export function patchFileCounts(file: RecordedPatchFile): PatchCounts | null {
+export function recordedPatchHunks(file: RecordedPatchFile): PatchHunk[] | null {
   if (typeof file.diff !== "string") return null;
   const kind = patchFileKind(file);
   if (kind === "A" || kind === "D") {
-    const lines = contentLines(file.diff).length;
-    return { added: kind === "A" ? lines : 0, removed: kind === "D" ? lines : 0 };
+    const lines = logicalContentLines(file.diff);
+    if (!lines.length) return [];
+    const adding = kind === "A";
+    const rows: PatchLine[] = lines.map((text, index) => ({
+      kind: adding ? "add" : "remove", text,
+      oldLine: adding ? null : index + 1, newLine: adding ? index + 1 : null,
+    }));
+    if (!file.diff.endsWith("\n")) rows.push({
+      kind: "meta", text: "\\ No newline at end of file", oldLine: null, newLine: null,
+    });
+    return [{
+      header: adding ? `@@ -0,0 +1,${lines.length} @@` : `@@ -1,${lines.length} +0,0 @@`,
+      oldStart: adding ? 0 : 1, oldCount: adding ? 0 : lines.length,
+      newStart: adding ? 1 : 0, newCount: adding ? lines.length : 0,
+      lines: rows,
+    }];
   }
   if (kind !== "M" && kind !== "R") return null;
-  const lines = contentLines(recordedPatchDiff(file));
-  let hunk: { old: number; next: number; wantOld: number; wantNext: number } | null = null;
-  let seen = false;
-  let added = 0;
-  let removed = 0;
-  let oldEnd = 0;
-  let nextEnd = 0;
-  const complete = () => hunk !== null && hunk.old === hunk.wantOld && hunk.next === hunk.wantNext;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith("@@")) {
-      if (hunk && !complete()) return null;
-      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$/.exec(line);
-      if (!match) return null;
-      const startOld = Number(match[1]);
-      const wantOld = Number(match[2] ?? 1);
-      const startNext = Number(match[3]);
-      const wantNext = Number(match[4] ?? 1);
-      if (![startOld, wantOld, startNext, wantNext, startOld + wantOld, startNext + wantNext].every(Number.isSafeInteger) ||
-        (startOld === 0 && wantOld !== 0) || (startNext === 0 && wantNext !== 0) ||
-        startOld < oldEnd || startNext < nextEnd) return null;
-      oldEnd = startOld + wantOld;
-      nextEnd = startNext + wantNext;
-      hunk = { old: 0, next: 0, wantOld, wantNext };
-      seen = true;
-    } else if (!hunk) {
-      if (!/^(?:--- |\+\+\+ |diff --git |index )/.test(line)) return null;
-    } else if (line === "\\ No newline at end of file") {
-      continue;
-    } else if (complete()) {
-      return null;
-    } else {
-      if (line.startsWith("+")) { added++; hunk.next++; }
-      else if (line.startsWith("-")) { removed++; hunk.old++; }
-      else if (line.startsWith(" ")) { hunk.old++; hunk.next++; }
-      else return null;
-      if (hunk.old > hunk.wantOld || hunk.next > hunk.wantNext) return null;
-    }
+  return parseUnifiedPatch(recordedPatchDiff(file));
+}
+
+export function patchFileCounts(file: RecordedPatchFile): PatchCounts | null {
+  const hunks = recordedPatchHunks(file);
+  if (!hunks) return null;
+  const counts = { added: 0, removed: 0 };
+  for (const hunk of hunks) for (const line of hunk.lines) {
+    if (line.kind === "add") counts.added++;
+    if (line.kind === "remove") counts.removed++;
   }
-  return seen && complete() ? { added, removed } : null;
+  return counts;
 }
 
 export function patchFileAvailable(item: RecordedFileChange, index: number) {
@@ -80,7 +60,7 @@ export function patchFileAvailable(item: RecordedFileChange, index: number) {
 export function recordedPatchDiff(file: RecordedPatchFile) {
   const kind = patchFileKind(file);
   if (kind === "A" || kind === "D") {
-    return contentLines(file.diff ?? "").map(line => `${kind === "A" ? "+" : "-"}${line}`).join("\n");
+    return logicalContentLines(file.diff ?? "").map(line => `${kind === "A" ? "+" : "-"}${line}`).join("\n");
   }
   const trailer = file.move_path != null ? `\n\nMoved to: ${file.move_path}` : "";
   return trailer && file.diff?.endsWith(trailer) ? file.diff.slice(0, -trailer.length) : file.diff ?? "";

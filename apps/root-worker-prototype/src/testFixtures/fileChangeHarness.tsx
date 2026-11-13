@@ -23,6 +23,15 @@ const files: RecordedFileChange["changes"] = [
   { kind: "delete", path: "obsolete.txt", diff: "old\nline\n" },
   { kind: "update", path: "src/features/checkpoint/legacy/old-checkpoint-handler.ts", move_path: "src/features/checkpoint/implementation/new-checkpoint-handler.ts", diff: "@@ -1 +1 @@\n-export const name = 'old';\n+export const name = 'new';\n\n\nMoved to: src/features/checkpoint/implementation/new-checkpoint-handler.ts" },
 ];
+const gitFixture: NonNullable<GitDiffPreviewState["diff"]> = {
+  available: true, binary: false, root: "/fixture", path: "src/checkpoint.ts",
+  originalPath: null, staged: false, status: "M", language: "typescript",
+  oldLabel: "old", newLabel: "new", error: null,
+  oldContent: "export function checkpoint() {\n  return false;\n}\n",
+  newContent: "export function checkpoint() {\n  const saved = true;\n  return saved;\n}\n",
+  unifiedDiff: `diff --git a/src/checkpoint.ts b/src/checkpoint.ts\nindex 111..222 100644\n--- a/src/checkpoint.ts\n+++ b/src/checkpoint.ts\n${files[0].diff}`,
+};
+const multiHunk = "@@ -10,2 +10,3 @@ first recorded range\n same\n-old\n+new\n+more\n@@ -50 +51 @@ second recorded range\n-last\n+final\n\\ No newline at end of file\n";
 function Harness() {
   const [status, setStatus] = useState("completed");
   const [mode, setMode] = useState("normal");
@@ -32,7 +41,13 @@ function Harness() {
   const [diff, setDiff] = useState<GitDiffPreviewState | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const origin = useRef<{ scrollTop: number; trigger: HTMLElement; itemId: string; path: string; index: number } | null>(null);
-  const item: RecordedFileChange = { type: "fileChange", id: "recorded-patch", status, changes: mode === "no-files" ? [] : files.map((file, index) => index !== 1 ? file : mode === "missing" ? { ...file, diff: undefined } : mode === "empty" ? { ...file, diff: "" } : file) };
+  const item: RecordedFileChange = { type: "fileChange", id: "recorded-patch", status, changes: mode === "no-files" ? [] : files.map((file, index) => {
+    if (index === 0 && mode === "multi-hunk") return { ...file, diff: multiHunk };
+    if (index === 0 && mode === "long-lines") return { ...file, diff: `@@ -100 +100 @@\n-${"old text ".repeat(60)}\n+${"new text ".repeat(60)}\n` };
+    if (index === 0 && mode === "malformed") return { ...file, diff: "@@ -1,5 +1 @@\n-old\n+new" };
+    if (index === 3 && mode === "rename-only") return { ...file, diff: `\n\nMoved to: ${file.move_path}` };
+    return index !== 1 ? file : mode === "missing" ? { ...file, diff: undefined } : mode === "empty" ? { ...file, diff: "" } : file;
+  }) };
   const entry = (id: string, text: string): ConversationEntry => ({ id, kind: "message", role: "agent", author: "Assistant", text, timestamp: "", attachments: [] });
   const entries: ConversationEntry[] = [
     entry("before", "Before patch: ordinary message stays visible."),
@@ -62,7 +77,9 @@ function Harness() {
       <p>Source fixture · recorded data only · no disk/Git access</p>
       <div className="fixture-controls">
         <select aria-label="Patch status" value={status} onChange={e => setStatus(e.target.value)}>{["inProgress", "completed", "failed", "declined", "unknown"].map(s => <option key={s}>{s}</option>)}</select>
-        <select aria-label="Record mode" value={mode} onChange={e => setMode(e.target.value)}>{["normal", "missing", "empty", "no-files"].map(s => <option key={s}>{s}</option>)}</select>
+        <select aria-label="Record mode" value={mode} onChange={e => setMode(e.target.value)}>{["normal", "missing", "empty", "no-files", "multi-hunk", "long-lines", "malformed", "rename-only"].map(s => <option key={s}>{s}</option>)}</select>
+        <button onClick={() => { setDiff({ loading: false, error: null, diff: gitFixture }); setActive("git-full"); }}>Git old/new fixture</button>
+        <button onClick={() => { setDiff({ loading: false, error: null, diff: { ...gitFixture, available: false, oldContent: "", newContent: "" } }); setActive("git-patch"); }}>Git patch-only fixture</button>
         <button onClick={() => setReload(value => value + 1)}>History reload</button>
         <button role="tab" onClick={back}>Conversation</button>
         {tabs.map(tab => <button key={tab.id} onClick={() => setActive(tab.id)}>{tab.title}</button>)}

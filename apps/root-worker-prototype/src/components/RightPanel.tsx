@@ -9,6 +9,8 @@ import React, {
   type ReactNode,
 } from "react";
 import Editor, { DiffEditor } from "@monaco-editor/react";
+import { UnifiedPatchView } from "./UnifiedPatchView";
+import { parseUnifiedPatch } from "../lib/unifiedPatch";
 
 import {
   ArrowLeftIcon,
@@ -4173,12 +4175,15 @@ export function GitDiffPreviewPanel({
 
   const status = diff.status ?? "M";
   const canRenderSideBySide = diff.available && !diff.binary;
+  const patchHunks = diff.recordedPatch
+    ? diff.recordedPatch.hunks
+    : !canRenderSideBySide && !diff.binary ? parseUnifiedPatch(diff.unifiedDiff) : null;
   return (
     <div className={`preview-editor-shell git-diff-preview-shell${diff.recordedPatch ? " recorded-patch-preview-shell" : ""}`}>
       <div className="preview-utility-strip">
         <div className="preview-utility-primary">
           <span
-            className={`preview-signal ${diff.available ? "ready" : "unavailable"}`}
+            className={`preview-signal ${diff.available || patchHunks ? "ready" : "unavailable"}`}
           />
           <button type="button" className="preview-lsp-button plain" disabled>
             DIFF
@@ -4213,7 +4218,12 @@ export function GitDiffPreviewPanel({
           ) : null}
         </div>
       </div>
-      {!canRenderSideBySide ? (
+      {patchHunks ? <>
+        {!diff.recordedPatch && (errorText || diff.error) ? <div className="patch-range-note" role="status">{errorText || diff.error}</div> : null}
+        <UnifiedPatchView hunks={patchHunks} />
+      </> : diff.recordedPatch ? (
+        <div className="preview-empty">{t("patchUnavailable")}</div>
+      ) : !canRenderSideBySide ? (
         <div className="preview-git-diff-fallback">
           <div className="preview-empty">
             {diff.recordedPatch && "modeLabel" in diff ? diff.modeLabel : errorText ??

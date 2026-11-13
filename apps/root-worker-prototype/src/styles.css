@@ -5909,6 +5909,26 @@ button.input-fact-content {
   text-align: right;
 }
 
+.patch-view { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.patch-range-note { flex: none; margin: 0; padding: 8px 12px; color: #737982; font-size: 11px; }
+.patch-view-scroll { flex: 1; min-height: 0; overflow: auto; }
+.patch-view-table { width: 100%; border-spacing: 0; font: 12px/22px "SFMono-Regular", Consolas, monospace; }
+.patch-view-table th { font-weight: 500; }
+.patch-view-table td, .patch-view-table th { padding-top: 0; padding-bottom: 0; border: 0; }
+.patch-view-table thead tr { background: #f8fafc; color: #656b73; text-align: left; }
+.patch-hunk { background: #eff6ff; color: #334e83; white-space: pre; }
+.patch-hunk td { padding: 4px 12px; }
+.patch-gap { background: #f8fafc; color: #737982; text-align: center; }
+.patch-line-context { background: #fff; color: #30343a; }
+.patch-line-add { background: #eaf7f0; color: #166534; }
+.patch-line-remove { background: #fff0ee; color: #9f3037; }
+.patch-line-meta { background: #f8fafc; color: #737982; }
+.patch-line-number { position: sticky; width: 4.5em; min-width: 4.5em; padding: 0 8px; background: inherit; text-align: right; font-variant-numeric: tabular-nums; user-select: none; }
+.patch-old { left: 0; }
+.patch-new { left: 4.5em; }
+.patch-line-sign { position: sticky; left: 9em; width: 2em; min-width: 2em; background: inherit; text-align: center; user-select: none; }
+.patch-code { padding: 0 12px; white-space: pre; }
+
 .tool-inspector-header-meta {
   color: #78716c;
   font-size: 11px;
