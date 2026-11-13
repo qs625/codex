@@ -18,6 +18,10 @@ class WebContentsView {
   setBackgroundColor(color) { this.background = color; }
 }
 class BaseWindow extends EventEmitter {
+  get id() {
+    if (this.dead) throw new TypeError("Object has been destroyed");
+    return 17;
+  }
   constructor() {
     super(); this.dead = false; this.bounds = { width: 800, height: 600 }; this.children = [];
     this.contentView = {
@@ -42,6 +46,21 @@ function setup() {
     options: { backgroundColor: "#123456" }, webPreferences: {}, getPanel: () => panel });
   return { ...composition, panel };
 }
+
+test("the same immutable native ID remains readable during and after closed cleanup", () => {
+  const native = new BaseWindow();
+  native.destroy();
+  assert.throws(() => native.id, /Object has been destroyed/);
+  const { window } = setup();
+  const id = window.id;
+  let closedId;
+  window.on("closed", () => { closedId = window.id; });
+  window.destroy();
+  assert.equal(closedId, id);
+  assert.equal(window.id, id);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(window, "id"),
+    { value: id, writable: false, enumerable: false, configurable: false });
+});
 
 test("only the registered root main frame resolves an application window", () => {
   const { window, rootContents, panel } = setup();

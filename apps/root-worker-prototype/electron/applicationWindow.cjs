@@ -19,6 +19,9 @@ function applicationWindowForEvent(windows, event) {
 
 function createApplicationWindow({ BaseWindow, WebContentsView, options, webPreferences, getPanel }) {
   const window = new BaseWindow({ ...options, show: false });
+  // Match BrowserWindow's public JS identity lifetime: native getters are
+  // unavailable by the time "closed" runs, but teardown still owns this ID.
+  Object.defineProperty(window, "id", { value: window.id, writable: false });
   const rootView = new WebContentsView({ webPreferences });
   const rootContents = rootView.webContents;
   rootView.setBackgroundColor(options.backgroundColor);
