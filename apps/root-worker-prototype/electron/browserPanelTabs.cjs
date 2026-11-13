@@ -132,7 +132,7 @@ async function createBrowserPanelTabWithNavigation(
 
 async function createBrowserPanelTabLifecycle(
   panel,
-  { activate },
+  { activate = true },
   { allocateTab, bindTab, disposeTab, selectTab },
 ) {
   const previousActiveTabId = panel.activeTabId;
@@ -140,7 +140,7 @@ async function createBrowserPanelTabLifecycle(
   panel.tabs.push(tab);
   try {
     bindTab(panel, tab);
-    if (activate || !panel.activeTabId) {
+    if (activate) {
       selectTab(panel, tab.id);
     }
     return tab;

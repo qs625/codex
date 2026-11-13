@@ -102,6 +102,8 @@ async fn real_backend_http_two_thread_browser_isolation() {
     let ready = line(&mut stdout).await;
     let endpoint = ready["endpoint"].as_str().unwrap();
     let url = ready["pageUrl"].as_str().unwrap();
+    let host_before = ready["host"].clone();
+    assert_eq!(host_before["selectedThread"], "telebot-selected");
     let a = client(endpoint).await;
     let b = client(endpoint).await;
     let a_parallel = client(endpoint).await;
@@ -340,6 +342,8 @@ async fn real_backend_http_two_thread_browser_isolation() {
     let restarted = line(&mut stdout).await;
     let c = client(restarted["endpoint"].as_str().unwrap()).await;
     assert_eq!(data(call(&c, "thread-B", json!({"action":"list"})).await)["tabs"].as_array().unwrap().len(), 1);
+    process.stdin.as_mut().unwrap().write_all(b"host\n").await.unwrap();
+    assert_eq!(line(&mut stdout).await["host"], host_before);
     drop(process.stdin.take());
     assert!(tokio::time::timeout(Duration::from_secs(10), process.wait()).await.unwrap().unwrap().success());
 }

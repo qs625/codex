@@ -325,9 +325,10 @@ const browserMcpTools = createBrowserMcpTools({
     const ownedPanel = Array.from(browserPanelsByWindowId.values()).find((panel) =>
       !panel.destroying && !panel.window.isDestroyed() && panel.tabs.some((tab) => tab.state.threadId === threadId));
     const window = ownedPanel?.window ?? [...windows].find((candidate) =>
-      !candidate.isDestroyed() && rendererThreadContextByWindowId.get(candidate.id) === threadId);
+      !candidate.isDestroyed() && rendererThreadContextByWindowId.get(candidate.id) === threadId) ??
+      [...windows].find((candidate) => !candidate.isDestroyed());
     if (!window) {
-      throw Object.assign(new Error("Open this thread in a Morpheus window, then retry."), { code: "thread_window_unavailable" });
+      throw Object.assign(new Error("Open a Morpheus client window, then retry."), { code: "window_unavailable" });
     }
     const panel = browserPanelForWindow(window);
     // Do not select a tab, switch threads, or steal the user's current surface.
