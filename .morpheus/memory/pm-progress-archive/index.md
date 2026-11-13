@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [2026-11-14 cleanup delivery](2026-11-14-cleanup-delivery.md): snapshot lazy indexes, context labels and config render choices installed; full integrity evidence, known test boundary and no-action/deferred candidates retained.
+
 - [Project understanding history — 2026-11-11](project-understanding-history-2026-11-11.md)：R297 压缩前663行原文，含历史安装/验证、逐符号 ownership 与 NO-GO；旧状态以当前 project-understanding.md 和新证据为准。
 - [R283–R296 installed delivery](round283-296-installed.md)：Capsule3f178439/source459adfb81，288 entries/signature/进程链、31历史快照一致；i18n/Config/Annotate 有限 live 验收，Cargo pinned trial/回退与记忆整理。归档由 PM 在 canonical 提交，集成时保持此入口。
 
