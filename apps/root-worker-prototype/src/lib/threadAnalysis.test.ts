@@ -70,6 +70,76 @@ function makeThread(
   };
 }
 
+test("agenda invalid zones throw only when occurrence time labels are evaluated, including limit zero", () => {
+  const thread = makeThread([{
+    type: "builtinToolCall", id: "agenda", tool: "schedule_subscribe", status: "completed",
+    arguments: { schedule: { kind: "once_at", run_at: "2026-03-07T01:00:00Z" } },
+    output: { subscription_id: "sub-agenda" },
+  }]);
+  const options = { now: "2026-03-06T12:00:00Z", agendaTimeZone: "Invalid/Zone" };
+  assert.throws(() => buildThreadAnalysis(thread, 0, null, options), RangeError);
+  assert.throws(() => buildThreadAnalysis(thread, 0, null, { ...options, agendaLimit: 0 }), RangeError);
+  assert.deepEqual(buildThreadAnalysis(makeThread([]), 0, null, options).monitors.scheduleAgenda, []);
+  assert.deepEqual(buildThreadAnalysis(thread, 0, null, { ...options, now: "2026-03-08T00:00:00Z" }).monitors.scheduleAgenda, []);
+  assert.deepEqual(buildThreadAnalysis(thread, 0, null, { ...options, agendaTimeZone: "UTC", agendaLimit: 0 }).monitors.scheduleAgenda, []);
+});
+
+test("agenda formatters sample locale and default zone independently on later builds", () => {
+  const previousTZ = process.env.TZ;
+  const previousLocale = localeStore.getSnapshot().preference;
+  const thread = makeThread([{
+    type: "builtinToolCall", id: "agenda", tool: "schedule_subscribe", status: "completed",
+    arguments: { schedule: { kind: "once_at", run_at: "2026-03-07T01:00:00Z" } },
+    output: { subscription_id: "sub-agenda" },
+  }]);
+  const options = { now: "2026-03-06T12:00:00Z" };
+  try {
+    process.env.TZ = "UTC";
+    localeStore.setPreference("en");
+    const en = buildThreadAnalysis(thread, 0, null, options).monitors.scheduleAgenda;
+    localeStore.setPreference("zh-CN");
+    const zh = buildThreadAnalysis(thread, 0, null, options).monitors.scheduleAgenda;
+    assert.notEqual(en[0]!.dateLabel, zh[0]!.dateLabel);
+    assert.deepEqual(
+      en[0]!.items.map(({ rule: _rule, ...facts }) => facts),
+      zh[0]!.items.map(({ rule: _rule, ...facts }) => facts),
+    );
+    process.env.TZ = "Asia/Shanghai";
+    const local = buildThreadAnalysis(thread, 0, null, options).monitors.scheduleAgenda;
+    assert.equal(en[0]!.items[0]!.timeLabel, "01:00");
+    assert.equal(local[0]!.items[0]!.timeLabel, "09:00");
+    assert.equal(local[0]!.items[0]!.id, en[0]!.items[0]!.id);
+  } finally {
+    localeStore.setPreference(previousLocale);
+    if (previousTZ === undefined) delete process.env.TZ; else process.env.TZ = previousTZ;
+  }
+});
+
+test("agenda format and formatToParts errors propagate and do not poison later builds", () => {
+  const Native = Intl.DateTimeFormat;
+  const thread = makeThread([{
+    type: "builtinToolCall", id: "agenda", tool: "schedule_subscribe", status: "completed",
+    arguments: { schedule: { kind: "once_at", run_at: "2026-03-07T01:00:00Z" } },
+    output: { subscription_id: "sub-agenda" },
+  }]);
+  const options = { now: "2026-03-06T12:00:00Z", agendaTimeZone: "UTC" };
+  const expected = buildThreadAnalysis(thread, 0, null, options);
+  for (const method of ["format", "formatToParts"] as const) {
+    const failure = new RangeError(`fixture ${method}`);
+    try {
+      Intl.DateTimeFormat = new Proxy(Native, {
+        construct(target, args) {
+          const formatter = Reflect.construct(target, args, target);
+          Object.defineProperty(formatter, method, { value: () => { throw failure; } });
+          return formatter;
+        },
+      });
+      assert.throws(() => buildThreadAnalysis(thread, 0, null, options), error => error === failure);
+    } finally { Intl.DateTimeFormat = Native; }
+    assert.deepEqual(buildThreadAnalysis(thread, 0, null, options), expected);
+  }
+});
+
 test("returns command and schedule monitor sections when no thread is selected", () => {
   const analysis = buildThreadAnalysis(null, 4);
 

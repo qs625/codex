@@ -550,6 +550,18 @@ function buildScheduleAgenda(
   const limit = options.agendaLimit ?? 20;
   const horizonDays = options.agendaHorizonDays ?? 7;
   const timeZone = options.agendaTimeZone;
+  let timeFormatter: Intl.DateTimeFormat | undefined;
+  let partsFormatter: Intl.DateTimeFormat | undefined;
+  let labelFormatter: Intl.DateTimeFormat | undefined;
+  const getTimeFormatter = () => (timeFormatter ??= new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone,
+  }));
+  const getPartsFormatter = () => (partsFormatter ??= new Intl.DateTimeFormat("en-US", {
+    year: "numeric", month: "2-digit", day: "2-digit", timeZone,
+  }));
+  const getLabelFormatter = () => (labelFormatter ??= new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
+    weekday: "short", month: "short", day: "numeric", timeZone,
+  }));
   const items = monitors
     .filter((monitor) => monitor.kind === "schedule")
     .flatMap((monitor) => {
@@ -569,7 +581,7 @@ function buildScheduleAgenda(
         label: monitor.label,
         rule,
         startsAt: occurrence.startsAt,
-        timeLabel: formatAgendaTime(occurrence.startsAt, timeZone),
+        timeLabel: formatAgendaTime(occurrence.startsAt, getTimeFormatter),
       }));
     })
     .sort((left, right) => left.startsAt.localeCompare(right.startsAt))
@@ -577,7 +589,7 @@ function buildScheduleAgenda(
 
   const groups = new Map<string, ScheduleAgendaGroup>();
   for (const item of items) {
-    const dateKey = formatAgendaDateKey(item.startsAt, timeZone);
+    const dateKey = formatAgendaDateKey(item.startsAt, getPartsFormatter);
     const existing = groups.get(dateKey);
     if (existing) {
       existing.items.push(item);
@@ -585,38 +597,36 @@ function buildScheduleAgenda(
     }
     groups.set(dateKey, {
       dateKey,
-      dateLabel: formatAgendaDateLabel(item.startsAt, now, timeZone),
+      dateLabel: formatAgendaDateLabel(item.startsAt, now, getPartsFormatter, getLabelFormatter),
       items: [item],
     });
   }
   return [...groups.values()];
 }
 
-function formatAgendaTime(value: string, timeZone: string | undefined) {
-  return new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone,
-  }).format(new Date(value));
+type AgendaFormatter = () => Intl.DateTimeFormat;
+
+function formatAgendaTime(value: string, getFormatter: AgendaFormatter) {
+  return getFormatter().format(new Date(value));
 }
 
-function formatAgendaDateKey(value: string, timeZone: string | undefined) {
-  const parts = agendaDateParts(new Date(value), timeZone);
+function formatAgendaDateKey(value: string, getFormatter: AgendaFormatter) {
+  const parts = agendaDateParts(new Date(value), getFormatter);
   return `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
 }
 
 function formatAgendaDateLabel(
   value: string,
   now: Date,
-  timeZone: string | undefined,
+  getPartsFormatter: AgendaFormatter,
+  getLabelFormatter: AgendaFormatter,
 ) {
   const date = new Date(value);
-  const dateKey = formatAgendaDateKey(value, timeZone);
-  const todayKey = formatAgendaDateKey(now.toISOString(), timeZone);
+  const dateKey = formatAgendaDateKey(value, getPartsFormatter);
+  const todayKey = formatAgendaDateKey(now.toISOString(), getPartsFormatter);
   const tomorrowKey = formatAgendaDateKey(
     new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-    timeZone,
+    getPartsFormatter,
   );
   if (dateKey === todayKey) {
     return analysisText()("today");
@@ -624,21 +634,11 @@ function formatAgendaDateLabel(
   if (dateKey === tomorrowKey) {
     return analysisText()("tomorrow");
   }
-  return new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    timeZone,
-  }).format(date);
+  return getLabelFormatter().format(date);
 }
 
-function agendaDateParts(date: Date, timeZone: string | undefined) {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone,
-  });
+function agendaDateParts(date: Date, getFormatter: AgendaFormatter) {
+  const formatter = getFormatter();
   const parts = Object.fromEntries(
     formatter
       .formatToParts(date)
