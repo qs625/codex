@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>生成指标弹层 · R324</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#292524;background:#fff;font:14px/1.55 system-ui,sans-serif}.layout{display:grid;grid-template-columns:142px minmax(0,1fr)}aside{position:sticky;top:0;height:100vh;overflow:auto;border-right:1px solid #e7e5e4;padding:18px 12px}nav a{display:block;padding:7px 0;color:inherit}main{min-width:0;max-width:1500px;padding:0 24px 32px}section{padding:20px 0;border-bottom:1px solid #e7e5e4;scroll-margin-top:12px}h1,h2{font-size:16px;margin:0 0 8px}p{margin:8px 0}.pair{display:grid;grid-template-columns:minmax(0,2fr) minmax(230px,1fr);gap:16px;align-items:start}figure{margin:10px 0;min-width:0}figure button{display:block;width:100%;padding:0;background:white;border:1px solid #e7e5e4;cursor:zoom-in}figure img{display:block;width:100%;height:auto}figcaption,.note{font-size:12px;color:#78716c}figcaption{margin-top:6px}a,button{touch-action:manipulation}button:focus-visible,a:focus-visible{outline:2px solid #2563eb;outline-offset:3px}dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 14px;margin:10px 0}dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;vertical-align:top;border-bottom:1px solid #eee;padding:8px}code{font-size:12px;overflow-wrap:anywhere}.review-lightbox{padding:0;border:0;max-width:96vw;max-height:94vh;background:white;color:inherit}.review-lightbox::backdrop{background:#000a}.review-lightbox__dialog{display:flex;flex-direction:column;max-width:96vw;max-height:94vh;padding:10px;gap:8px}.review-lightbox__close{align-self:flex-end}.review-lightbox__image{min-height:0;max-width:100%;max-height:calc(94vh - 100px);object-fit:contain}.review-lightbox__caption{margin:0;max-height:60px;overflow:auto;font-size:12px}.locked{overflow:hidden}@media(max-width:760px){.layout{display:block}aside{position:static;height:auto;border-right:0;border-bottom:1px solid #ddd;padding:10px 16px}nav{display:flex;flex-wrap:wrap;gap:16px}main{padding:0 16px 24px}.pair{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:3px}dd{margin-bottom:10px}.review-lightbox{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh}.review-lightbox__dialog{max-width:100vw;max-height:100dvh}.review-lightbox__image{max-height:calc(100dvh - 110px)}}
+</style>
+</head>
+<body><div class="layout">
+<aside><strong>生成指标弹层</strong><nav aria-label="设计步骤"><a href="#opened">有样本</a><a href="#empty">无样本</a><a href="#baseline">真实依据</a><a href="#brief">实现与验收</a></nav></aside>
+<main>
+<section id="opened" data-review-id="opened" data-review-kind="story">
+<h1>1 · 打开后只看两项读数</h1>
+<p>悬停或聚焦既有生成指标入口，保留一个范围标题；两项数值右对齐，各自下一行只放短样本与必要覆盖状态。点击固定、再次点击或 Escape 关闭，沿现有行为。</p>
+<div class="pair">
+<figure><button type="button" data-morpheus-review-image="assets/story-opened.png" data-source="R324 synthetic · 历史真实基线局部投影，示例数字"><img src="assets/story-opened.png" alt="完整Morpheus历史上下文中，生成弹层只有一个自上次Compact标题、TTFT 2.1秒与生成速率42tok每秒，两项各自显示短样本数与部分覆盖"></button><figcaption>仅弹层为提案，数值与样本为合成示例。历史 footer 未有生成入口，原样保留；当前入口与定位依源码，不新增、移动或染色。</figcaption></figure>
+<figure><button type="button" data-morpheus-review-image="assets/reference-dsh-details.png" data-source="DSH 0.2.1-rc.2-687f282 · 复用R277历史真实截图"><img src="assets/reference-dsh-details.png" alt="真实DSH用量弹层，以短标签和右侧数值组成紧凑行"></button><figcaption>采用短标签、数值对齐与中性密度；拒绝其缓存字段、统计口径和品牌，不当作 TTFT 状态证据。</figcaption></figure>
+</div></section>
+<section id="empty" data-review-id="empty" data-review-kind="story">
+<h2>2 · 无样本仍保留两项</h2>
+<p>没有有效样本时数值为“—”，每项下方只显示“无样本”；更新中保留已有值，仅追加一次短状态。弹层可随既有可用宽度收窄，不把缺失当作 0 或新增帮助入口。</p>
+<div class="pair">
+<figure><button type="button" data-morpheus-review-image="assets/story-empty.png" data-source="R324 synthetic · 220px弹层布局示意，非窄pane实测"><img src="assets/story-empty.png" alt="同一完整Morpheus上下文内的收窄生成弹层，TTFT和生成速率均为横杠，各有无样本短状态"></button><figcaption>220px 弹层示意；不是 390px 客户端或200%实测。名称与数值不拆行，较长样本状态只在其独立行换行。</figcaption></figure>
+<figure><button type="button" data-morpheus-review-image="assets/reference-dsh-details.png" data-source="DSH历史真实弹层 · 只提供行密度参考，无对应无样本实拍"><img src="assets/reference-dsh-details.png" alt="真实DSH数值弹层，作为无样本布局的行对齐参考，非无样本状态"></button><figcaption>沿用行对齐模式；无样本、更新中及窄态没有匹配参考实拍，状态沿当前代码，不虚构参考能力。</figcaption></figure>
+</div></section>
+<section id="baseline" data-review-id="baseline" data-review-kind="evidence">
+<h2>真实依据与范围</h2>
+<figure><button type="button" data-morpheus-review-image="assets/baseline-history.png" data-source="2026-11-10 installed 661abf8c · R277只读历史基线 · 1728×1085"><img src="assets/baseline-history.png" alt="11月10日真实Morpheus完整shell和composer，footer只有Context与Cache，尚无本次生成弹层"></button><figcaption>本次 CU inventory 未列 Morpheus Runtime，未开放 App CDP；没有当前 R324 popup 实采。当前结构以 ComposerUsageFooter.tsx 与 styles.css 核实：重复范围标题、通用双列 dl 挤入长覆盖文案、解释段落。</figcaption></figure>
+<p class="note">两张提案实际以此基线与 DSH 真图输入 imagegen 出草图，再恢复目标弹层外的全部基线像素，局部校准文字、对齐与尺寸；生成草图漂移未交付。保留原 shell、composer 与 footer，不重画 Context/Cache。</p>
+</section>
+<section id="brief" data-review-id="brief" data-review-kind="implementation">
+<h2>实现与验收</h2>
+<dl>
+<dt>最小改动</dt><dd>只改 <code>ComposerUsageFooter.tsx</code> generation 分支、<code>styles.css</code> generation 专属样式及 usage 本地化短文案。保留 header 范围一次，删重复 h3、两条独立长覆盖行与 explanation 段落；勿全局修改通用 dl 影响 Context/Cache。</dd>
+<dt>两行结构</dt><dd>每项是 label/value 同行 + 独立 meta 行：TTFT / 生成速率（英文 Gen rate）；值及现单位右对齐、tabular-nums、不换行。294px 上限、12px 内距、约146px常态高度为目标，不锁死高度；保现180px最小可用宽与240px高度上限/内部滚动。</dd>
+<dt>样本与状态</dt><dd>各自真实有效样本：TTFT取其样本，速率取 <code>generationRate.samples</code>；只显示“18 个样本”或“18 个样本 · 部分覆盖 / 覆盖未知”。无样本、未知、不可用沿现 typed 判定分别显示；未知不能写成0，不可用不投影坏样本。“更新中…”只出现一次。无需显示冗余“已测量”。</dd>
+<dt>数据 owner</dt><dd>不改 R321 指标、候选请求分母、累计周期与后端。不同指标不共用 completed 做比例，不从中文长字符串解析样本；仅做安全结构化显示映射。未知覆盖不推成完整覆盖；不删类型校验和 invalid/unavailable 门禁。</dd>
+<dt>交互 / 可访问</dt><dd>不新增控件、焦点、dialog 或 tooltip 入口。沿现 hover 间隙/200ms关闭、focus打开、click/Space固定、Escape和外点关闭；保持原焦点语义，不抢 composer。tooltip不增加tabstop；aria内容也缩成指标名/值/单位/样本/必要状态，不把长定义挪到隐藏说明中。</dd>
+</dl>
+<table aria-label="待实现验收矩阵"><thead><tr><th>验收</th><th>通过标准（待产品实现）</th></tr></thead><tbody>
+<tr><td>有值 / 不同覆盖</td><td>只一个范围标题；两值右边界一致；样本各自独立，partial/unknown准确，无长解释或迁移/分母段落。</td></tr>
+<tr><td>无样本 / 不可用 / pending</td><td>“—”加对应短状态，不写成0；pending保值并仅一条短状态，不假装已有新样本。</td></tr>
+<tr><td>中英 / 180–294px</td><td>标签/值不打散；meta独立换行，不挤出屏幕；200%与低高度保原定位/滚动/空间不足反馈。</td></tr>
+<tr><td>交互回归</td><td>hover进入popup不中断；pin/blur/Escape/外点、焦点及draft不回归；Context/Cache画面与行为保持。</td></tr>
+</tbody></table>
+<p id="review-status" data-review-id="review-status" data-review-kind="status" data-review-status="pass">固定 /self/ui_design/reviewer：PASS（2026-11-13）。首轮实际查看四图、全部 HTML 与静态检查；最后增量重新查看两张上移22px的状态图，确认弹层阴影与历史 footer 分离。仅设计视觉/静态通过；无当前 popup 实采或匹配无样本/窄态参考实拍，安装态交互、窄屏及200%仍待实现后验证。产品实现待用户确认。</p>
+</section>
+</main></div>
+<dialog class="review-lightbox" aria-label="设计图片预览" aria-describedby="preview-caption"><div class="review-lightbox__dialog"><button class="review-lightbox__close" type="button">关闭</button><img class="review-lightbox__image" alt=""><p id="preview-caption" class="review-lightbox__caption"></p></div></dialog>
+<script>
+(()=>{const d=document.querySelector('dialog'),i=d.querySelector('img'),c=d.querySelector('p'),x=d.querySelector('button');let origin=null,previousOverflow='';const shut=()=>{if(d.open)d.close()};
+document.querySelectorAll('[data-morpheus-review-image]').forEach(b=>{b.addEventListener('morpheus-review-image-rejected',()=>{b.dataset.rejected='true';if(origin===b)shut()});b.addEventListener('click',e=>{if(e.defaultPrevented||b.dataset.rejected||b.hasAttribute('data-morpheus-review-image-error')||d.open||typeof d.showModal!=='function')return;const children=b.querySelectorAll('img');if(children.length!==1)return;const child=children[0];if(child.ownerDocument!==document||!child.complete||!child.naturalWidth||b.getAttribute('data-morpheus-review-image')!==child.getAttribute('src'))return;origin=b;i.src=child.currentSrc;i.alt=child.alt;c.textContent=[child.alt,b.dataset.source].filter(Boolean).join(' · ');previousOverflow=document.documentElement.style.overflow;document.documentElement.classList.add('locked');d.showModal();x.focus()})});x.addEventListener('click',shut);d.addEventListener('click',e=>{if(e.target===d)shut()});d.addEventListener('close',()=>{document.documentElement.classList.remove('locked');document.documentElement.style.overflow=previousOverflow;origin?.focus();origin=null;i.removeAttribute('src')});})();
+</script></body></html>
