@@ -208,44 +208,30 @@ const MAX_TREND_TURNS = 16;
 function toolBreakdownOrder(): Array<{
   id: ContextUsageToolBreakdownId;
   categoryId: ContextUsageCategoryId;
-  label: string;
-  description: string;
 }> { return [
   {
     id: "applyPatch",
     categoryId: "fileWrites",
-    label: getTranslator("usage")("fileWrites"),
-    description: getTranslator("usage")("patchDescription"),
   },
   {
     id: "fileOperations",
     categoryId: "fileReads",
-    label: getTranslator("usage")("fileReads"),
-    description: getTranslator("usage")("readsDescription"),
   },
   {
     id: "commands",
     categoryId: "commands",
-    label: getTranslator("usage")("commands"),
-    description: getTranslator("usage")("shellDescription"),
   },
   {
     id: "interAgent",
     categoryId: "interAgent",
-    label: getTranslator("usage")("interAgent"),
-    description: getTranslator("usage")("interAgentDescription"),
   },
   {
     id: "searchMedia",
     categoryId: "searchMedia",
-    label: getTranslator("usage")("searchMedia"),
-    description: getTranslator("usage")("mediaDescription"),
   },
   {
     id: "otherTools",
     categoryId: "otherTools",
-    label: getTranslator("usage")("otherTools"),
-    description: getTranslator("usage")("otherToolsDescription"),
   },
 ]; }
 
@@ -531,9 +517,7 @@ function buildToolCategoryUnits(
     const inputUnits = sanitizeUnitCount(value?.input);
     const outputUnits = sanitizeUnitCount(value?.output);
     return {
-      ...bucket,
-      inputUnits,
-      outputUnits,
+      categoryId: bucket.categoryId,
       totalUnits: inputUnits + outputUnits,
     };
   });

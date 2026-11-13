@@ -545,6 +545,29 @@ test("uses last token usage for budget percent and context usage ratios for toke
   );
 });
 
+test("six tool buckets retain uneven small-total rounding and final-bucket remainder", () => {
+  const thread = makeThread([]);
+  thread.contextUsage = {
+    totalBytes: 11, budgetUsedPercent: null,
+    categories: {
+      compact: 0, skillsMetadata: 0, concreteSkills: 0, toolsMetadata: 0,
+      toolCalls: 11, userMessages: 0, llmMessages: 0, reasoning: 0,
+    },
+    loadedSkills: { loadedCount: 0, totalCount: 0, skills: [] },
+    toolBreakdown: {
+      applyPatch: { input: 1, output: 0 }, fileOperations: { input: 1, output: 1 },
+      commands: { input: 0, output: 3 }, interAgent: { input: 2, output: 2 },
+      searchMedia: { input: 5, output: 0 }, otherTools: { input: 3, output: 3 },
+    },
+  };
+  const result = buildComposerContextUsage(thread);
+  assert.deepEqual(result.categories.map(({ id, fraction }) => [id, fraction]), [
+    ["fileWrites", 1 / 11], ["fileReads", 1 / 11], ["commands", 2 / 11],
+    ["interAgent", 2 / 11], ["searchMedia", 3 / 11], ["otherTools", 2 / 11],
+  ]);
+  assert.equal(result.percent, null);
+});
+
 test("backend explicit empty loaded skills overrides stale thread skill state", () => {
   const thread = makeThread(
     [
