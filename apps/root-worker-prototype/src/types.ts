@@ -1296,7 +1296,7 @@ export type ConfigWorkspaceTarget = {
   identity: string | null;
   readonlyReason: string | null;
 };
-export type ConfigWorkspaceProviderPatchField = "id" | "name" | "baseUrl" | "wireApi" | "envKey";
+export type ConfigWorkspaceProviderPatchField = "id" | "name" | "baseUrl" | "wireApi" | "envKey" | "apiKey";
 export type ConfigWorkspaceProvider = {
   id: string;
   name: string | null;

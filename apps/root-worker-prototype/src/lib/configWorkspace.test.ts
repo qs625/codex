@@ -46,6 +46,37 @@ test("advanced provider patches preserve references, distinguish clear from unto
   assert.equal(buildWorkspaceWrite("user", original, draft), null);
 });
 
+test("direct API key patches distinguish untouched, set and clear without exposing a saved value", () => {
+  const original = snapshot();
+  original.providers[0]!.editableFields = ["id", "name", "baseUrl", "wireApi", "apiKey"];
+  const draft = emptyConfigDraft();
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
+  const fake = "fixture-token-any-provider-prefix";
+  draft.providers.one = { originalId: "one", value: null, patch: { apiKey: fake } };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.ok(buildWorkspaceWrite("user", original, draft)!.providers[0]!.patch!.apiKey === fake);
+  assert.equal(original.providers[0]!.envKey, "API_KEY");
+  draft.providers.one.patch = { apiKey: null };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.equal(buildWorkspaceWrite("user", original, draft)!.providers[0]!.patch!.apiKey, null);
+  draft.providers.one.patch = {};
+  assert.equal(buildWorkspaceWrite("user", original, draft), null);
+  for (const value of [" ", "fixture\ninvalid", "fixture\rinvalid"]) {
+    draft.providers.one.patch = { apiKey: value };
+    const errors = validateWorkspaceDraft(original, draft);
+    assert.ok(errors.length > 0);
+    if (value.trim()) assert.ok(errors.every(error => !error.includes(value)));
+  }
+  draft.providers.new = {
+    originalId: null,
+    value: { id: "new", name: "New", baseUrl: "https://example.test/v1", wireApi: "responses", envKey: null },
+    patch: { apiKey: fake },
+  };
+  delete draft.providers.one;
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.ok(buildWorkspaceWrite("user", original, draft)!.providers[0]!.patch!.apiKey === fake);
+});
+
 test("model choices project the existing catalog by provider without changing drafts or custom values", () => {
   const original = snapshot();
   const draft = emptyConfigDraft();

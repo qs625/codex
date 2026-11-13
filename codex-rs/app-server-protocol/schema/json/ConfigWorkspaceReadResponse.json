@@ -350,14 +350,25 @@
       "type": "object"
     },
     "ConfigWorkspaceProviderPatchField": {
-      "enum": [
-        "id",
-        "name",
-        "baseUrl",
-        "wireApi",
-        "envKey"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "id",
+            "name",
+            "baseUrl",
+            "wireApi",
+            "envKey"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Write-only API credential: absent keeps it, null clears it, nonempty sets it.",
+          "enum": [
+            "apiKey"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ConfigWorkspaceResource": {
       "properties": {

@@ -86,7 +86,7 @@ export function draftProviderChoices(snapshot: ConfigWorkspaceReadResponse, draf
     const change = isOwnedProvider(snapshot, row)
       ? Object.values(draft.providers).find((edit) => edit.originalId === row.id)
       : undefined;
-    if (change && !change.patch) {
+    if (change && (change.value || !change.patch)) {
       if (change.value) choices.set(change.value.id, change.value.name || change.value.id);
     } else choices.set(row.id, row.name ?? row.id);
   }
@@ -102,7 +102,7 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
   const ownIds = new Map<string, number>();
   for (const row of snapshot.providers.filter((row) => isOwnedProvider(snapshot, row))) {
     const edit = Object.values(draft.providers).find((change) => change.originalId === row.id);
-    const id = edit && !edit.patch ? edit.value?.id : row.id;
+    const id = edit && (edit.value || !edit.patch) ? edit.value?.id : row.id;
     if (id) ownIds.set(id, (ownIds.get(id) ?? 0) + 1);
   }
   const editedIds = new Set<string>();
@@ -110,7 +110,12 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
     if (change.patch) {
       const original = snapshot.providers.find((row) => row.id === change.originalId && isOwnedProvider(snapshot, row));
       for (const [key, value] of Object.entries(change.patch)) {
-        if (!["name", "baseUrl"].includes(key) || !original?.editableFields?.includes(key as "name" | "baseUrl")) errors.push(configT("readonly"));
+        if (key === "apiKey") {
+          if (change.originalId && !original?.editableFields?.includes("apiKey")) errors.push(configT("readonly"));
+          if (value !== null && (!value.trim() || value.length > 16_384 || /[\u0000-\u001f\u007f]/.test(value))) errors.push(configT("providerApiKeyInvalid"));
+          continue;
+        }
+        if (change.value || !["name", "baseUrl"].includes(key) || !original?.editableFields?.includes(key as "name" | "baseUrl")) errors.push(configT("readonly"));
         if (value === null) continue;
         if (key === "name" && !value.trim()) errors.push(configT("providerDisplayNameIsRequired"));
         if (key === "baseUrl") {
@@ -120,7 +125,7 @@ export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, dr
           } catch { errors.push(configT("providerBaseUrlMustBeHttpsWithoutCredentialsOrQueryParameters")); }
         }
       }
-      continue;
+      if (!change.value) continue;
     }
     const value = change.value;
     if (!value) continue;

@@ -1039,7 +1039,7 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
             let provider = response.providers.iter().find(|provider| provider.id == id).unwrap();
             assert!(provider.readonly_reason.is_some());
             assert!(provider.base_url.is_none());
-            assert!(provider.name.is_none());
+            assert_eq!(provider.name.as_deref(), Some(if id == "advanced" { "Advanced" } else { "Secret URL" }));
         }
         let serialized = serde_json::to_string(&response)?;
         for secret in ["bearer-never-cross-boundary", "header-never-cross-boundary", "query-never-cross-boundary"] {
@@ -1082,6 +1082,37 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
             assert!(!serde_json::to_string(&write_error)?.contains("credential-sentinel"));
             assert_eq!(std::fs::read_to_string(config_path(&temp))?, invalid);
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_provider_key_is_never_returned_and_write_debug_is_redacted() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceProviderEdit, ConfigWorkspaceProviderPatchField, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        let temp = tempfile::tempdir()?;
+        let fake = "r332-write-only-fixture-token";
+        std::fs::write(temp.path().join("config.toml"),
+            format!("[model_providers.custom]\nname='Custom'\nexperimental_bearer_token='{fake}'\n"))?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        assert!(!serde_json::to_string(&response)?.contains(fake));
+        let row = response.providers.iter().find(|provider| provider.id == "custom").unwrap();
+        assert!(row.editable_fields.contains(&ConfigWorkspaceProviderPatchField::ApiKey));
+        let edit = ConfigWorkspaceProviderEdit {
+            original_id: Some("custom".into()), value: None,
+            patch: Some(BTreeMap::from([(ConfigWorkspaceProviderPatchField::ApiKey, Some(fake.into()))])),
+        };
+        assert!(!format!("{edit:?}").contains(fake));
+        let request = app_server_protocol::ConfigWorkspaceWriteParams {
+            scope: ConfigWorkspaceScope::User, context: response.context,
+            target: response.target.unwrap(), fields: BTreeMap::new(), providers: vec![edit], models: vec![],
+        };
+        assert!(!format!("{request:?}").contains(fake));
+        let client: app_server_protocol::ClientRequest = serde_json::from_value(serde_json::json!({
+            "id": 1, "method": "config/workspace/write", "params": request,
+        }))?;
+        assert!(!format!("{client:?}").contains(fake));
         Ok(())
     }
 

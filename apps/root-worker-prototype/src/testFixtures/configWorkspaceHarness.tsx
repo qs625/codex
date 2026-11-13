@@ -15,6 +15,10 @@ document.body.style.minWidth = "0";
 
 let writes: ConfigWorkspaceWriteParams[] = [];
 const catalogRefresh = new URLSearchParams(location.search).has("catalogRefresh");
+const directKeyFixture = new URLSearchParams(location.search).has("directKey");
+let fixtureKey: string | null = null;
+let keySets = 0, keyClears = 0;
+let legacyKeySource = true;
 let catalogReads = 0;
 let holdNextCatalog = false;
 let finishCatalogRead: (() => void) | null = null;
@@ -82,7 +86,10 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       ...addedModels.map((entry, index) => ({ ...entry, index: index + 1, readonlyReason: null }))],
     providers: [
       { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
-      { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses", envKey: "API_KEY", origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
+      { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses",
+        envKey: directKeyFixture ? legacyKeySource ? "FIXTURE_LEGACY_KEY_SOURCE" : null : "API_KEY", origin,
+        readonlyReason: directKeyFixture && fixtureKey ? "Advanced or sensitive fields; edit the source file." : null,
+        editableFields: directKeyFixture && fixtureKey ? ["name", "baseUrl", "apiKey"] : ["id", "name", "baseUrl", "wireApi", "envKey", "apiKey"] },
       { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
       { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
     ],
@@ -168,6 +175,13 @@ window.codexDesktop = {
     writes.push(params);
     await new Promise<void>((resolve) => { finishWrite = resolve; });
     if (conflict) return { ok: false, error: { code: catalogRefresh ? "configValidationError" : "configVersionConflict", message: "Fixture conflict" } };
+    if (directKeyFixture) for (const provider of params.providers) {
+      if (provider.patch && Object.hasOwn(provider.patch, "apiKey")) {
+        const key = provider.patch.apiKey;
+        if (key === null) { fixtureKey = null; keyClears++; }
+        else if (key) { fixtureKey = key; legacyKeySource = false; keySets++; }
+      }
+    }
     if (catalogRefresh) for (const entry of params.models) {
       if (entry.index === null && !entry.remove) addedModels.push({ model: entry.model, provider: entry.provider });
     }
@@ -222,7 +236,13 @@ function Harness() {
         } });
       }}>Complete current login</button>
       {["ready", "loading", "error", "empty"].map((state) => <button key={state} onClick={() => setCatalogState(state)}>Model catalog {state}</button>)}
-      <button onClick={() => setOpened(JSON.stringify({ writes, reads, settingsReads, runApplies, loginStarts }))}>Inspect calls</button>
+      <button onClick={() => setOpened(JSON.stringify({ writes: directKeyFixture ? writes.map(write => ({
+        ...write, providers: write.providers.map(provider => ({ ...provider, patch: provider.patch
+          ? Object.fromEntries(Object.entries(provider.patch).map(([key, value]) => [key, key === "apiKey" && value !== null ? "[redacted]" : value])) : undefined })),
+      })) : writes, reads, settingsReads, runApplies, loginStarts }))}>Inspect calls</button>
+      {directKeyFixture && <button onClick={() => setOpened(JSON.stringify({
+        configured: Boolean(fixtureKey), keySets, keyClears, legacyKeySource,
+      }))}>Inspect key facts</button>}
       <button onMouseDown={(event) => event.stopPropagation()} style={i18nFixture ? { position: "fixed", left: 0, top: 0, zIndex: 100000 } : undefined} onClick={() => localeStore.setPreference("en")}>Language English</button>
       <button onMouseDown={(event) => event.stopPropagation()} style={i18nFixture ? { position: "fixed", left: 0, top: 36, zIndex: 100000 } : undefined} onClick={() => localeStore.setPreference("zh-CN")}>Language Chinese</button>
       {i18nFixture && <RunConfigPicker disabled={false} models={[runModel]} modelsError={null} modelsLoading={false}

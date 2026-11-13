@@ -110,9 +110,9 @@ fn project_provider(
     owned: bool,
 ) -> ConfigWorkspaceProvider {
     let simple = ConfigManager::workspace_provider_is_basic(value);
-    use app_server_protocol::ConfigWorkspaceProviderPatchField::{Id, Name, BaseUrl, WireApi, EnvKey};
+    use app_server_protocol::ConfigWorkspaceProviderPatchField::{Id, Name, BaseUrl, WireApi, EnvKey, ApiKey};
     let editable_fields = if owned && layer.disabled_reason.is_none() {
-        if simple { vec![Id, Name, BaseUrl, WireApi, EnvKey] }
+        if simple { vec![Id, Name, BaseUrl, WireApi, EnvKey, ApiKey] }
         else { ConfigManager::workspace_provider_patch_fields(value) }
     } else { Vec::new() };
     let text = |key| simple.then(|| value.get(key).and_then(toml::Value::as_str).map(str::to_owned)).flatten();
