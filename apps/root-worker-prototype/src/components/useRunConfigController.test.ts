@@ -125,7 +125,6 @@ test("model catalog loader preserves success, failure, finally, and cancellation
   });
   await failure.load();
   assert.deepEqual(failureEvents, [
-    "models:0",
     "error:catalog failed",
     "loading:false",
   ]);
@@ -143,6 +142,18 @@ test("model catalog loader preserves success, failure, finally, and cancellation
   pending.resolve(response);
   await load;
   assert.deepEqual(cancelledEvents, []);
+
+  const resolved = deferred<RunModelListResponse>();
+  const late = createRunModelCatalogLoader({
+    applyError: () => assert.fail("Cancelled resolved request published an error"),
+    applyLoading: () => assert.fail("Cancelled resolved request changed loading"),
+    applyModels: () => assert.fail("Cancelled resolved request replaced the refreshed catalog"),
+    listModels: () => resolved.promise,
+  });
+  const lateLoad = late.load();
+  resolved.resolve(response);
+  late.cancel(); // Invalidate after resolution, before its await continuation.
+  await lateLoad;
 });
 
 test("same-thread updates dedupe while different threads run concurrently", async () => {
@@ -261,7 +272,7 @@ test("App retains submit orchestration and exposes no raw controller internals",
   );
   assert.match(
     controllerSource,
-    /useEffect\(\(\) => \{[\s\S]*createRunModelCatalogLoader[\s\S]*void loader\.load\(\);[\s\S]*return loader\.cancel;/,
+    /const refreshModels = useCallback\(\(\) => \{[\s\S]*catalogLoadRef\.current\?\.cancel\(\);[\s\S]*createRunModelCatalogLoader[\s\S]*catalogLoadRef\.current = loader;[\s\S]*void loader\.load\(\);[\s\S]*useEffect\(\(\) => \{[\s\S]*refreshModels\(\);[\s\S]*return \(\) => catalogLoadRef\.current\?\.cancel\(\);/,
   );
 
   const sendMessageSource = appSource.slice(
@@ -288,6 +299,6 @@ test("App retains submit orchestration and exposes no raw controller internals",
   );
   assert.match(
     annotationSource,
-    /isRunConfigUpdatePending\(threadId\)[\s\S]*Thread configuration is still updating\.[\s\S]*ensureThreadSubscribed\(threadId\)/,
+    /isRunConfigUpdatePending\(threadId\)[\s\S]*throw new UiError\(appEnglish\.configUpdating,[\s\S]*ensureThreadSubscribed\(threadId\)/,
   );
 });

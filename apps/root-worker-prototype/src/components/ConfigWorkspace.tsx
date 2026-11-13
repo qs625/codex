@@ -36,6 +36,7 @@ type Props = {
   onOpenFile: (path: string) => void;
   onShowThread: (threadId: string) => void;
   onBusyChange: (busy: boolean) => void;
+  onSaved?: () => void;
 };
 
 function preference(key: string, fallback: string) {
@@ -284,6 +285,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
         return;
       }
       written = true;
+      props.onSaved?.();
       const selectedId = editor ? draftRef.current.providers[editor]?.value?.id : null;
       if (selectedId) setEditor(`provider:${selectedId}`);
       setDraft(emptyConfigDraft()); setPending(null);

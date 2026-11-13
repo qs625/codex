@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   normalizeModelListResponse,
@@ -119,7 +119,6 @@ export function createRunModelCatalogLoader({
         }
       } catch (error) {
         if (!cancelled) {
-          applyModels([]);
           applyError(toErrorMessage(error));
         }
       } finally {
@@ -202,7 +201,11 @@ export function useRunConfigController({
     }),
   );
 
-  useEffect(() => {
+  const catalogLoadRef = useRef<ReturnType<typeof createRunModelCatalogLoader> | null>(null);
+  const refreshModels = useCallback(() => {
+    catalogLoadRef.current?.cancel();
+    setModelsLoading(true);
+    setModelsError(null);
     const loader = createRunModelCatalogLoader({
       applyError: setModelsError,
       applyLoading: setModelsLoading,
@@ -210,9 +213,14 @@ export function useRunConfigController({
       listModels: () =>
         window.codexDesktop.listModels() as Promise<RunModelListResponse>,
     });
+    catalogLoadRef.current = loader;
     void loader.load();
-    return loader.cancel;
   }, []);
+
+  useEffect(() => {
+    refreshModels();
+    return () => catalogLoadRef.current?.cancel();
+  }, [refreshModels]);
 
   return {
     isPending: controller.isPending,
@@ -221,6 +229,7 @@ export function useRunConfigController({
     models,
     modelsError,
     modelsLoading,
+    refreshModels,
     removeThreads: controller.removeThreads,
     selectedModelContextWindow: resolveModelContextWindow(
       selectedThread,

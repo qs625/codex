@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import "../styles.css";
 import { ConfigWorkspace, type ConfigWorkspaceHandle } from "../components/ConfigWorkspace";
 import { RunConfigPicker } from "../components/RunConfigPicker";
+import { NewThreadPopover } from "../components/Panels";
+import { useRunConfigController } from "../components/useRunConfigController";
 import { localeStore } from "../i18n";
 import { LocaleProvider } from "../i18n/react";
 import type { RunModel, Thread } from "../types";
@@ -12,6 +14,11 @@ import type { ConfigWorkspaceReadParams, ConfigWorkspaceReadResponse, ConfigWork
 document.body.style.minWidth = "0";
 
 let writes: ConfigWorkspaceWriteParams[] = [];
+const catalogRefresh = new URLSearchParams(location.search).has("catalogRefresh");
+let catalogReads = 0;
+let holdNextCatalog = false;
+let finishCatalogRead: (() => void) | null = null;
+const addedModels: Array<{ model: string; provider: string }> = [];
 let failReads = false;
 let conflict = false;
 let finishWrite: (() => void) | null = null;
@@ -71,7 +78,8 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
     values: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom", model_reasoning_effort: "low" }, effectiveValues: unsetDefaults ? {} : { model: saved.get(id) ?? `model-${id}`, model_provider: "custom" },
     inheritedValues: unsetDefaults ? {} : { model: "inherited-model" }, origins: {
       model: origin, model_provider: origin, model_reasoning_effort: origin,
-    }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null }],
+    }, modelOptions: [{ index: 0, model: "custom-model", provider: "custom", readonlyReason: null },
+      ...addedModels.map((entry, index) => ({ ...entry, index: index + 1, readonlyReason: null }))],
     providers: [
       { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
       { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses", envKey: "API_KEY", origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
@@ -87,6 +95,18 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
   };
 }
 window.codexDesktop = {
+  listModels: async () => {
+    catalogReads++;
+    if (holdNextCatalog) {
+      holdNextCatalog = false;
+      await new Promise<void>(resolve => { finishCatalogRead = resolve; });
+    }
+    return { data: [...(catalogRefresh ? [runModel] : []), ...fixtureModels, ...addedModels.map(entry => ({
+      ...runModel, id: entry.model, model: entry.model, modelProvider: entry.provider, displayName: entry.model,
+    }))] };
+  },
+  listThreadProviders: async () => ({ data: [] }),
+  listAgentTypes: async () => ({ data: [] }),
   readConfig: async () => {
     settingsReads++;
     const origin = { name: { type: "user", file: "/home/config.toml", profile: null }, version: "raw-version" };
@@ -147,7 +167,10 @@ window.codexDesktop = {
   writeWorkspaceConfig: async (params: ConfigWorkspaceWriteParams) => {
     writes.push(params);
     await new Promise<void>((resolve) => { finishWrite = resolve; });
-    if (conflict) return { ok: false, error: { code: "configVersionConflict", message: "Fixture conflict" } };
+    if (conflict) return { ok: false, error: { code: catalogRefresh ? "configValidationError" : "configVersionConflict", message: "Fixture conflict" } };
+    if (catalogRefresh) for (const entry of params.models) {
+      if (entry.index === null && !entry.remove) addedModels.push({ model: entry.model, provider: entry.provider });
+    }
     saved.set(params.context.threadId ?? "none", String(params.fields.model ?? "inherited-model"));
     return { ok: true, response: { status: "ok", version: "saved", filePath: params.target.path, overriddenMetadata: null } };
   },
@@ -217,4 +240,38 @@ function Harness() {
     />}</div>
   </>;
 }
-createRoot(document.getElementById("root")!).render(<LocaleProvider><Harness /></LocaleProvider>);
+
+function CatalogRefreshHarness() {
+  const [popup, setPopup] = useState(false);
+  const [calls, setCalls] = useState("");
+  const catalog = useRunConfigController({
+    applyThreadSelection: () => {}, clearGlobalError: () => {}, reportGlobalError: () => {},
+    selectedThread: null, selectedThreadId: null,
+  });
+  return <>
+    <button onClick={() => localeStore.setPreference("en")}>Language English</button>
+    <button onClick={() => setPopup(true)}>Open project creation</button>
+    <button onClick={() => { finishWrite?.(); finishWrite = null; }}>Complete write</button>
+    <button onClick={() => { holdNextCatalog = true; }}>Hold next catalog</button>
+    <button onClick={() => { finishCatalogRead?.(); finishCatalogRead = null; }}>Complete catalog read</button>
+    <button onClick={() => { conflict = !conflict; }}>Toggle conflict</button>
+    <button onClick={() => { failReads = !failReads; }}>Toggle read failure</button>
+    <button onClick={() => setCalls(JSON.stringify({ writes, catalogReads }))}>Inspect calls</button>
+    <output>{calls}</output>
+    <section aria-label="Run picker fixture"><RunConfigPicker disabled={false} selectedThread={runThread}
+      models={catalog.models} modelsLoading={catalog.modelsLoading} modelsError={catalog.modelsError}
+      onApply={() => { runApplies++; }}
+    /></section>
+    {popup && <section aria-label="Project creation fixture"><NewThreadPopover
+      existingProjectPaths={[]} workspacePath="/fixture/project" onCancel={() => setPopup(false)} onSubmit={() => {}}
+      runModels={catalog.models} runModelsLoading={catalog.modelsLoading} runModelsError={catalog.modelsError}
+    /></section>}
+    <ConfigWorkspace models={catalog.models} modelsLoading={catalog.modelsLoading} modelsError={catalog.modelsError}
+      selectedThreadId={null} isActive onSaved={catalog.refreshModels}
+      onCloseApproved={() => {}} onOpenFile={() => {}} onShowThread={() => {}} onBusyChange={() => {}}
+    />
+  </>;
+}
+createRoot(document.getElementById("root")!).render(<LocaleProvider>
+  {catalogRefresh ? <CatalogRefreshHarness /> : <Harness />}
+</LocaleProvider>);

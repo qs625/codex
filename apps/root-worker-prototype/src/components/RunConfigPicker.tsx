@@ -207,6 +207,10 @@ export function RunConfigPicker({
     if (!isOpen || !finishedLoading || !activeSelection) {
       return;
     }
+    if (hasChanged && selectedModel && !selectedModel.current) {
+      syncDraftForModel(selectedModel, draftReasoningEffort, draftServiceTier);
+      return;
+    }
     syncDraftForSelection(
       activeSelection,
       selectedThread?.reasoningEffort ?? null,
@@ -216,6 +220,10 @@ export function RunConfigPicker({
     activeSelection,
     isOpen,
     modelsLoading,
+    hasChanged,
+    selectedModel,
+    draftReasoningEffort,
+    draftServiceTier,
     selectedThread?.reasoningEffort,
     selectedThread?.serviceTier,
   ]);
