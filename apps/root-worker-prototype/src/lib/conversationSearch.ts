@@ -228,8 +228,7 @@ function* normalizeSearchWindowWithOffsets(
   locale: string,
   observeWindow?: ObserveSearchWindow,
 ): Generator<SearchTextMatch[], NormalizedSearchWindow> {
-  const windowText = source.slice(start, end);
-  observeWindow?.(windowText);
+  observeWindow?.(source.slice(start, end));
   const normalizedParts: string[] = [];
   const starts: number[] = [];
   const ends: number[] = [];
