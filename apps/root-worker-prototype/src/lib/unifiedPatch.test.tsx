@@ -81,8 +81,9 @@ test("actual panel uses shared patch view for recorded and Git unified-only sour
   assert.match(recordHtml, /patch-view-table/);
   assert.match(recordHtml, /patch-line-remove/);
   assert.doesNotMatch(recordHtml, /Moved to:|preview-git-diff-fallback/);
+  assert.equal(recordHtml, renderToStaticMarkup(<GitDiffPreviewPanel diff={{ ...state.diff!, unifiedDiff: patch }} error={null} loading={false} />));
   const { recordedPatch: _record, ...git } = state.diff!;
-  const gitHtml = renderToStaticMarkup(<GitDiffPreviewPanel diff={git} error={null} loading={false} />);
+  const gitHtml = renderToStaticMarkup(<GitDiffPreviewPanel diff={{ ...git, unifiedDiff: patch }} error={null} loading={false} />);
   assert.match(gitHtml, /patch-view-table/);
   assert.match(gitHtml, /patch-line-add/);
   const invalidRecord = { ...state.diff!, recordedPatch: { ...state.diff!.recordedPatch!, hunks: undefined as never } };
