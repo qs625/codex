@@ -5,6 +5,7 @@ import React from "react";
 import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 import { localeStore } from "../i18n";
+import { applyStoredWorkspaceTabOrder, storeWorkspaceTabOrder, upsertWorkspaceTab, type WorkspaceObjectTab } from "../lib/workspaceTabs";
 
 import type {
   InitContextStructured,
@@ -3681,6 +3682,59 @@ test("rejects stale terminal focus requests from another thread", () => {
     ),
     true,
   );
+});
+
+test("Git diff publication activates opens but never steals focus on ordinary completion", () => {
+  const appSource = readSource("app");
+  const conversation: WorkspaceObjectTab = { id: "conversation:thread", kind: "conversation", title: "Thread" };
+  const workspaceTabsRef = { current: [conversation] };
+  const storedWorkspaceTabOrderRef = { current: [conversation.id] };
+  let active = conversation.id;
+  const activations: string[] = [];
+  let preview: GitDiffPreviewState | null = null;
+  let snapshots: Record<string, GitDiffPreviewState> = {};
+  const { handleGitDiffPreviewChange } = loadWorkspaceDragHandlers(appSource, [
+    "gitDiffWorkspaceTabId", "workspaceTabForGitDiff", "activateWorkspaceTab",
+    "commitWorkspaceTabs", "upsertWorkspaceObjectTab", "handleGitDiffPreviewChange",
+  ], {
+    workspaceTabsRef, storedWorkspaceTabOrderRef, applyStoredWorkspaceTabOrder, upsertWorkspaceTab,
+    storeWorkspaceTabOrder: (tabs: WorkspaceObjectTab[], _storage: unknown, order: string[]) =>
+      storeWorkspaceTabOrder(tabs, null, order),
+    setWorkspaceTabs: (tabs: WorkspaceObjectTab[]) => { workspaceTabsRef.current = tabs; },
+    setActiveWorkspaceTabId: (id: string) => { active = id; activations.push(id); },
+    setGitDiffPreview: (state: GitDiffPreviewState) => { preview = state; },
+    setGitDiffWorkspaceStateById: (update: (current: Record<string, GitDiffPreviewState>) => Record<string, GitDiffPreviewState>) => { snapshots = update(snapshots); },
+  });
+  const loading: GitDiffPreviewState = { loading: true, diff: null, error: null, targetId: "git-file" };
+  handleGitDiffPreviewChange(loading);
+  assert.equal(active, "diff:git-file");
+  active = conversation.id; // User returns to the conversation before IPC completes.
+  activations.length = 0;
+  const complete: GitDiffPreviewState = { ...loading, loading: false, diff: { ...createInactiveGitDiff(), path: "src/file.ts", status: "M" } };
+  handleGitDiffPreviewChange(complete);
+  assert.equal(preview, complete);
+  assert.equal(snapshots["git-file"], complete);
+  assert.equal(active, conversation.id, "a background completion must not reactivate its diff");
+  assert.deepEqual(activations, []);
+  assert.equal(workspaceTabsRef.current.length, 2, "completion updates the existing tab");
+  assert.equal(workspaceTabsRef.current[1].path, "src/file.ts");
+  const unknown = { ...complete, targetId: "unknown-completion" };
+  handleGitDiffPreviewChange(unknown);
+  assert.equal(snapshots["unknown-completion"], unknown);
+  assert.equal(workspaceTabsRef.current.length, 2, "an unsolicited completion must not create a tab");
+  const recorded = { ...complete, targetId: "recorded-patch", activate: true };
+  handleGitDiffPreviewChange(recorded);
+  assert.equal(active, "diff:recorded-patch", "explicit recorded navigation still opens its tab");
+  assert.equal(workspaceTabsRef.current.length, 3);
+  active = conversation.id;
+  activations.length = 0;
+  handleGitDiffPreviewChange({ ...recorded, activate: false });
+  assert.equal(active, conversation.id);
+  assert.deepEqual(activations, []);
+  const beforeMissing = snapshots;
+  handleGitDiffPreviewChange({ loading: false, diff: null, error: null });
+  assert.equal(snapshots, beforeMissing, "a targetless clear only updates the local preview");
+  assert.equal(workspaceTabsRef.current.length, 3);
 });
 
 test("workspace conversation tabs use concrete thread labels and preserve layout affordances", () => {
