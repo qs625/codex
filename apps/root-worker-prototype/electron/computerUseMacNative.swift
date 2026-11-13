@@ -806,7 +806,8 @@ func axElementCandidate(_ element: AXUIElement) -> [String: Any]? {
   let role = axString(element, kAXRoleAttribute)
   let subrole = axString(element, kAXSubroleAttribute)
   let title = boundedText(axString(element, kAXTitleAttribute))
-  let value = boundedText(axString(element, kAXValueAttribute))
+  let secure = subrole == kAXSecureTextFieldSubrole as String
+  let value = secure ? nil : boundedText(axString(element, kAXValueAttribute))
   let description = boundedText(axString(element, kAXDescriptionAttribute))
   let includedRoles = Set([
     "AXButton",
@@ -839,6 +840,10 @@ func axElementCandidate(_ element: AXUIElement) -> [String: Any]? {
     "pressable": axPressable(element),
     "writable": axWritable(element, role: role),
   ]
+  result["enabled"] = axBool(element, kAXEnabledAttribute)
+  result["focused"] = axBool(element, kAXFocusedAttribute)
+  result["selected"] = axBool(element, kAXSelectedAttribute)
+  if secure { result["valueRedacted"] = true }
   result["role"] = role
   result["subrole"] = subrole
   result["title"] = title
@@ -943,7 +948,7 @@ func accessibilityCandidateMatchesSelector(
   return accessibilityBoundsMatch(candidate["bounds"], selector["bounds"])
 }
 
-func accessibilityElements(window: AXUIElement, limit: Int) -> (elements: [[String: Any]], limitations: [[String: String]]) {
+func accessibilityElements(window: AXUIElement, limit: Int, query: String? = nil) -> (elements: [[String: Any]], limitations: [[String: String]]) {
   guard limit > 0 else {
     return ([], [[
       "code": "accessibility-elements-truncated",
@@ -952,12 +957,14 @@ func accessibilityElements(window: AXUIElement, limit: Int) -> (elements: [[Stri
   }
   var result: [[String: Any]] = []
   var limitations: [[String: String]] = []
-  var queue: [(AXUIElement, Int)] = [(window, 0)]
+  var queue: [(AXUIElement, Int, Int?)] = [(window, 0, nil)]
   var visited = 0
-  while !queue.isEmpty && visited < 600 {
-    let (element, depth) = queue.removeFirst()
+  while !queue.isEmpty && visited < 4000 {
+    let (element, depth, parentIndex) = queue.removeFirst()
     visited += 1
-    if let candidate = axElementCandidate(element) {
+    var descendantParent = parentIndex
+    if var candidate = axElementCandidate(element),
+      query == nil || !accessibilityCandidateMatchingTextKeys(candidate, normalizedQuery: query!).isEmpty {
       if result.count >= limit {
         limitations.append([
           "code": "accessibility-elements-truncated",
@@ -965,22 +972,65 @@ func accessibilityElements(window: AXUIElement, limit: Int) -> (elements: [[Stri
         ])
         break
       }
+      candidate["depth"] = depth
+      candidate["parentIndex"] = parentIndex
+      descendantParent = result.count
       result.append(candidate)
     }
-    if depth >= 6 {
+    let children = boundedAxChildren(element, limit: min(80, 4000 - visited - queue.count))
+    limitations.append(contentsOf: children.limitations.filter { item in
+      !limitations.contains { $0["code"] == item["code"] }
+    })
+    if depth >= 24 {
+      if !children.elements.isEmpty && !limitations.contains(where: { $0["code"] == "accessibility-depth-truncated" }) {
+        limitations.append([
+          "code": "accessibility-depth-truncated",
+          "message": "Accessibility traversal reached depth 24; deeper content was not inspected.",
+        ])
+      }
       continue
     }
-    for child in axChildren(element).prefix(80) {
-      queue.append((child, depth + 1))
+    for child in children.elements {
+      queue.append((child, depth + 1, descendantParent))
     }
   }
-  if visited >= 600 && !queue.isEmpty {
+  if visited >= 4000 && !queue.isEmpty {
     limitations.append([
       "code": "accessibility-traversal-truncated",
       "message": "Accessibility traversal reached the safety visit cap before exhausting the target window tree.",
     ])
   }
   return (result, limitations)
+}
+
+func boundedAxChildren(
+  _ element: AXUIElement,
+  limit: Int
+) -> (elements: [AXUIElement], limitations: [[String: String]]) {
+  var count: CFIndex = 0
+  let countError = AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count)
+  if countError == .noValue || countError == .attributeUnsupported {
+    return ([], [])
+  }
+  guard countError == .success else {
+    return ([], [["code": "accessibility-children-read-error", "message": "AXChildren count failed: \(countError.rawValue)."]])
+  }
+  let requested = min(max(0, limit), count)
+  var limitations: [[String: String]] = []
+  if requested < count {
+    limitations.append([
+      "code": "accessibility-children-truncated",
+      "message": "AXChildren exceeds the remaining bounded traversal budget.",
+    ])
+  }
+  guard requested > 0 else { return ([], limitations) }
+  var values: CFArray?
+  let error = AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, requested, &values)
+  guard error == .success, let values = values as? [AXUIElement] else {
+    limitations.append(["code": "accessibility-children-read-error", "message": "AXChildren prefix read failed: \(error.rawValue)."])
+    return ([], limitations)
+  }
+  return (values, limitations)
 }
 
 func matchingAccessibilityElements(
@@ -995,7 +1045,8 @@ func matchingAccessibilityElements(
   var queue: [(AXUIElement, Int)] = [(window, 0)]
   var visited = 0
   let normalizedQuery = normalizedAccessibilityMatchText(query) ?? ""
-  while !queue.isEmpty && visited < 600 {
+  var partial = false
+  while !queue.isEmpty && visited < 4000 {
     let (element, depth) = queue.removeFirst()
     visited += 1
     if let candidate = axElementCandidate(element),
@@ -1012,14 +1063,17 @@ func matchingAccessibilityElements(
       }
       matches.append((element, candidate))
     }
-    if depth >= 6 {
+    let children = boundedAxChildren(element, limit: min(80, 4000 - visited - queue.count))
+    partial = partial || !children.limitations.isEmpty
+    if depth >= 24 {
+      partial = partial || !children.elements.isEmpty
       continue
     }
-    for child in axChildren(element).prefix(80) {
+    for child in children.elements {
       queue.append((child, depth + 1))
     }
   }
-  return (matches, visited >= 600 && !queue.isEmpty)
+  return (matches, partial || !queue.isEmpty)
 }
 
 func matchingWritableElements(
@@ -1765,7 +1819,11 @@ func observe(_ object: [String: Any]) {
         "message": "Target window bounds were not available for crop metadata.",
       ])
     }
-    let extracted = accessibilityElements(window: window, limit: perceptionLimit)
+    let extracted = accessibilityElements(
+      window: window,
+      limit: perceptionLimit,
+      query: normalizedAccessibilityMatchText(object["accessibilityQuery"] as? String)
+    )
     perception["accessibilityElements"] = extracted.elements
     perceptionLimitations.append(contentsOf: extracted.limitations)
   } else {
@@ -1778,7 +1836,7 @@ func observe(_ object: [String: Any]) {
   }
   perception["limitations"] = perceptionLimitations
   perception["truncated"] = perceptionLimitations.contains {
-    ($0["code"] ?? "").contains("truncated")
+    ($0["code"] ?? "").contains("truncated") || ($0["code"] ?? "").contains("read-error")
   }
   response["perception"] = perception
   if !limitations.isEmpty {
@@ -5447,6 +5505,9 @@ final class McpComputerUseSession {
   var targetPid: pid_t?
   var targetWindowId: Int?
   var includeScreenshotData: Bool
+  var visualMode: String = "auto"
+  var publishedAXPoints: [[String: Any]] = []
+  var publishedImage = false
   var includePerception: Bool
   var perceptionLimit: Int
   var axDetail: String
@@ -5985,7 +6046,8 @@ func mcpRequireTargetCapability(_ token: String) throws -> McpTargetCapability {
 func mcpBoundSession(
   targetRef: String,
   target: McpTargetCapability,
-  reason: String
+  reason: String,
+  visualMode: String = "auto"
 ) throws -> McpComputerUseSession {
   let session = McpComputerUseSession(
     id: "target-\(UUID().uuidString)",
@@ -5999,6 +6061,7 @@ func mcpBoundSession(
       "axDetail": "bounded",
     ]
   )
+  session.visualMode = visualMode
   guard observeMcpSession(session, reason: reason) else {
     mcpDestroyOverlay(session)
     throw McpServerError(
@@ -6032,7 +6095,8 @@ func mcpObserveCapability(
   let session = try mcpBoundSession(
     targetRef: targetRef,
     target: target,
-    reason: "target-observe"
+    reason: "target-observe",
+    visualMode: try mcpVisualMode(args)
   )
   defer { mcpDestroyOverlay(session) }
   let app = liveRunningApplications().first {
@@ -6056,11 +6120,17 @@ func mcpObserveCapability(
   if let query = args["query"] as? String,
     !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
     result["query"] = query
-    result["matches"] = mcpFindText(
+    let found = mcpFindText(
       query: query,
       maxMatches: boundedMcpInt(args["maxMatches"], fallback: 20, min: 1, max: 20),
       session: session
     )
+    result["matches"] = found["matches"] ?? []
+    result["queryCoverage"] = [
+      "matchStatus": found["matchStatus"] ?? "incomplete",
+      "limitations": found["limitations"] ?? [],
+      "matchesTruncated": found["matchesTruncated"] ?? false,
+    ]
   }
   return formatMcpToolResult(
     result,
@@ -6279,17 +6349,11 @@ func handleMcpMessageV2(
             message: "Exactly one of targetRef or scopeRef is required"
           )
         }
-        return formatMcpToolResult(
-          try state.scopes.handle(operation: "observe", arguments: args),
-          includeImageContent: true
-        )
+        return try state.scopes.handleFormatted(operation: "observe", arguments: args)
       }
       return try mcpObserveExactFive(args)
     case "computer.start":
-      return formatMcpToolResult(
-        try state.scopes.handle(operation: "start", arguments: args),
-        includeImageContent: true
-      )
+      return try state.scopes.handleFormatted(operation: "start", arguments: args)
     case "computer.act":
       guard args["targetRef"] == nil, args["scopeRef"] is String else {
         throw McpServerError(
@@ -6299,10 +6363,7 @@ func handleMcpMessageV2(
       }
       _ = try scopeRequiredRef(args)
       _ = try mcpActions(args, allowComponentRefSelector: true)
-      return formatMcpToolResult(
-        try state.scopes.handle(operation: "act", arguments: args),
-        includeImageContent: true
-      )
+      return try state.scopes.handleFormatted(operation: "act", arguments: args)
     case "computer.stop":
       _ = try scopeRequiredRef(args)
       return formatMcpToolResult(
@@ -6768,14 +6829,19 @@ func mcpValidateBindingGuard(
       throw McpServerError(code: -32602, message: "Element reference is incomplete")
     }
     let perception = session.observation?["perception"] as? [String: Any]
-    let candidates = (perception?["accessibilityElements"] as? [[String: Any]]) ?? []
-    let matches = candidates.filter {
-      guard let fingerprint = mcpElementPropertyFingerprint($0, windowGeometry: geometry) else {
-        return false
+    let verified = mcpRevalidatedComponent(
+      fingerprint: expectedFingerprint,
+      current: perception?["accessibilityElements"] as? [[String: Any]] ?? [],
+      geometry: geometry,
+      currentPartial: perception?["truncated"] as? Bool == true,
+      query: {
+        guard let query = scopeComponentQuery(expectedFingerprint) else { return [] }
+        let found = mcpFindText(query: query, maxMatches: 400, session: session)
+        guard ["unique", "multiple"].contains(found["matchStatus"] as? String ?? "") else { return [] }
+        return found["matches"] as? [[String: Any]] ?? []
       }
-      return mcpJsonObjectsEqual(fingerprint, expectedFingerprint)
-    }
-    guard matches.count == 1 else {
+    )
+    guard verified != nil else {
       throw McpServerError(
         code: -32602,
         message: "The referenced Accessibility element is stale or ambiguous"
@@ -6788,8 +6854,12 @@ func mcpValidateBindingGuard(
 func observeMcpSession(
   _ session: McpComputerUseSession,
   reason: String,
+  captureVisual: Bool = true,
   nativeObserve: ([String: Any]) -> [String: Any] = {
     runNativeCommandInProcess("observe", $0)
+  },
+  attachScreenshots: (inout [String: Any]) -> Void = {
+    mcpAttachScreenshots(to: &$0, includeScreenshotData: true)
   }
 ) -> Bool {
   var request: [String: Any] = [
@@ -6807,8 +6877,18 @@ func observeMcpSession(
     request["targetWindowId"] = targetWindowId
   }
   var result = nativeObserve(request)
-  if session.includeScreenshotData {
-    mcpAttachScreenshots(to: &result, includeScreenshotData: true)
+  if captureVisual && session.includeScreenshotData {
+    let semantic = mcpHasSemanticAccessibility(result)
+    let reason = session.visualMode == "always" ? "explicit-visual-request" :
+      semantic ? "semantic-accessibility-available" : "semantic-accessibility-unavailable"
+    result["visual"] = [
+      "mode": session.visualMode,
+      "reason": reason,
+      "captureRequested": session.visualMode == "always" || !semantic,
+    ]
+    if result["ok"] as? Bool != false && (session.visualMode == "always" || !semantic) {
+      attachScreenshots(&result)
+    }
   }
   let hadObservation = session.observation != nil
   session.sequence += 1
@@ -6863,6 +6943,69 @@ func observeMcpSession(
   session.updatedAtMs = nowUnixTimestampMs()
   mcpReconcileOverlayAfterObservation(session)
   return true
+}
+
+func mcpVisualMode(_ arguments: [String: Any]) throws -> String {
+  guard let value = arguments["visual"] else { return "auto" }
+  guard let mode = value as? String, ["auto", "always"].contains(mode) else {
+    throw McpServerError(code: -32602, message: "visual must be auto or always")
+  }
+  return mode
+}
+
+func mcpHasSemanticAccessibility(_ observation: [String: Any]) -> Bool {
+  let controls = (observation["perception"] as? [String: Any])?["accessibilityElements"] as? [[String: Any]] ?? []
+  let chrome = Set(["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"])
+  let containers = Set(["AXWindow", "AXApplication", "AXGroup", "AXToolbar", "AXScrollArea", "AXWebArea", "AXSplitGroup", "AXTabGroup"])
+  return controls.contains { control in
+    let role = control["role"] as? String ?? ""
+    if chrome.contains(control["subrole"] as? String ?? "") || containers.contains(role) {
+      return false
+    }
+    let named = ["title", "description", "value"].contains {
+      !(control[$0] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    return named || control["pressable"] as? Bool == true || control["writable"] as? Bool == true
+  }
+}
+
+func mcpResolvePublishedAXPoint(
+  point: [String: Double],
+  published: [[String: Any]],
+  current: [[String: Any]],
+  geometry: [String: Any],
+  currentPartial: Bool = false,
+  query: (String) -> [[String: Any]]
+) -> [String: Any]? {
+  let oldMatches = published.filter { mcpPoint($0["point"] ?? $0["center"]) == point }
+  guard let old = oldMatches.first,
+    let fingerprint = mcpElementPropertyFingerprint(old, windowGeometry: geometry) else { return nil }
+  guard oldMatches.allSatisfy({
+    guard let other = mcpElementPropertyFingerprint($0, windowGeometry: geometry) else { return false }
+    return mcpJsonObjectsEqual(fingerprint, other)
+  }) else { return nil }
+  return mcpRevalidatedComponent(
+    fingerprint: fingerprint, current: current, geometry: geometry, currentPartial: currentPartial,
+    query: {
+      guard let text = scopeComponentQuery(fingerprint) else { return [] }
+      return query(text)
+    }
+  )
+}
+
+func mcpRevalidatedComponent(
+  fingerprint: [String: Any],
+  current: [[String: Any]],
+  geometry: [String: Any],
+  currentPartial: Bool,
+  query: () -> [[String: Any]]
+) -> [String: Any]? {
+  // A unique item in a partial tree cannot prove global uniqueness. A failed
+  // or incomplete filtered query returns no candidates, never the old subset.
+  let candidates = currentPartial ||
+    scopeUniqueComponent(fingerprint: fingerprint, candidates: current, geometry: geometry) == nil
+      ? query() : current
+  return scopeUniqueComponent(fingerprint: fingerprint, candidates: candidates, geometry: geometry)
 }
 
 func mcpReconcileOverlayAfterObservation(_ session: McpComputerUseSession) {
@@ -6989,7 +7132,7 @@ func mcpRunAction(
   var foregroundLeaseTargetWindowId: Int?
   var foregroundLeaseActivation: [String: Any]?
   var foregroundLeaseRestoration: [String: Any]?
-  let observationSucceeded = observeMcpSession(session, reason: "pre-action")
+  let observationSucceeded = observeMcpSession(session, reason: "pre-action", captureVisual: false)
   let beforeObservation = session.observation
   var dispatchObservation = session.observation
   if !observationSucceeded {
@@ -7156,7 +7299,7 @@ func mcpRunAction(
             "The bound exact window could not acquire a verified foreground lease"
         )
       }
-      guard observeMcpSession(session, reason: "pre-dispatch-foreground") else {
+      guard observeMcpSession(session, reason: "pre-dispatch-foreground", captureVisual: false) else {
         throw McpServerError(
           code: -32602,
           message: session.error?["message"] as? String ??
@@ -7166,7 +7309,7 @@ func mcpRunAction(
       dispatchObservation = session.observation
       try mcpValidateBindingGuard(bindingGuard ?? [:], session: session)
     } else if bindingGuard?["element"] != nil {
-      guard observeMcpSession(session, reason: "pre-dispatch") else {
+      guard observeMcpSession(session, reason: "pre-dispatch", captureVisual: false) else {
         throw McpServerError(
           code: -32602,
           message: session.error?["message"] as? String ?? "Pre-dispatch observation failed"
@@ -7221,7 +7364,7 @@ func mcpRunAction(
   let postObservationError = postObservationSucceeded ? nil : session.error
   var evidence = mcpActionEvidence(rawEvidence, before: dispatchObservation)
   let postActionVisual = mcpPostActionVisualFeedback(
-    mode: foregroundLeaseActivation == nil ? postActionVisualMode : "always",
+    mode: postActionVisualMode,
     status: status,
     evidence: evidence,
     session: session,
@@ -7446,8 +7589,6 @@ func mcpPostActionVisualFeedback(
     feedback["omission"] = error
     return feedback
   }
-  let accessibilityElements =
-    (observation["perception"] as? [String: Any])?["accessibilityElements"] as? [[String: Any]] ?? []
   guard let identity = mcpExactBindingIdentity(observation) else {
     return omitted("exact-target-window-unavailable", "The exact target application/window identity was unavailable after dispatch.")
   }
@@ -7490,7 +7631,7 @@ func mcpPostActionVisualFeedback(
     feedback["source"] = "existing-post-action-observation"
     return feedback
   }
-  if mode == "auto" && !accessibilityElements.isEmpty {
+  if mode == "auto" && mcpHasSemanticAccessibility(observation) {
     return omitted("accessibility-content-available", "Post-action Accessibility content is available, so adaptive visual capture was not needed.")
   }
   guard observation["screenRecordingGranted"] as? Bool == true else {
@@ -8310,16 +8451,44 @@ func mcpFindText(
   maxMatches: Int,
   session: McpComputerUseSession,
   requirePressable: Bool = false,
-  requireWritable: Bool = false
+  requireWritable: Bool = false,
+  queryObserve: ([String: Any]) -> [String: Any] = {
+    runNativeCommandInProcess("observe", $0)
+  }
 ) -> [String: Any] {
   if session.observation == nil {
     observeMcpSession(session, reason: "find-text")
   }
   let normalized = normalizedAccessibilityMatchText(query) ?? ""
-  let perception = session.observation?["perception"] as? [String: Any]
+  var perception = session.observation?["perception"] as? [String: Any]
+  if perception?["truncated"] as? Bool == true {
+    var request: [String: Any] = [
+      "includePerception": true, "axDetail": "full",
+      "accessibilityQuery": normalized,
+    ]
+    request["targetApp"] = session.targetApp
+    request["targetPid"] = session.targetPid.map { Int($0) }
+    request["targetWindowId"] = session.targetWindowId
+    let queried = queryObserve(request)
+    if queried["ok"] as? Bool != false,
+      mcpBindingIdentityMatches(mcpExactBindingIdentity(queried), session.bindingIdentity) {
+      perception = queried["perception"] as? [String: Any]
+    } else {
+      return [
+        "ok": false, "method": "accessibility-text-match", "query": query,
+        "matchStatus": "incomplete", "matchCount": 0, "matches": [], "candidates": [],
+        "point": NSNull(),
+        "limitations": [["code": "accessibility-query-observation-unavailable",
+          "message": "The bounded query could not verify the current exact target window."]],
+      ]
+    }
+  }
   let blockingCodes = Set([
     "accessibility-elements-truncated",
     "accessibility-traversal-truncated",
+    "accessibility-depth-truncated",
+    "accessibility-children-truncated",
+    "accessibility-children-read-error",
     "accessibility-permission-required",
     "perception-disabled",
     "target-unavailable",
@@ -8336,6 +8505,7 @@ func mcpFindText(
       "matches": [],
       "candidates": [],
       "point": NSNull(),
+      "limitations": perception?["limitations"] ?? [],
       "reason": "Text targeting requires enabled target perception.",
     ]
   }
@@ -8351,6 +8521,7 @@ func mcpFindText(
       "matches": [],
       "candidates": [],
       "point": NSNull(),
+      "limitations": perception?["limitations"] ?? [],
       "reason": limitation["message"] ?? "Accessibility candidate extraction was incomplete.",
     ]
   }
@@ -8392,9 +8563,11 @@ func mcpFindText(
     "query": query,
     "matchStatus": status,
     "matchCount": allMatches.count,
+    "matchesTruncated": allMatches.count > maxMatches,
     "matches": Array(matches),
     "candidates": Array(matches),
     "point": matches.first?["point"] ?? NSNull(),
+    "limitations": perception?["limitations"] ?? [],
     "reason": reason,
   ]
 }
@@ -8731,12 +8904,45 @@ func formatMcpToolResult(
     text = "{}"
   }
   var content: [[String: Any]] = [["type": "text", "text": text]]
+  while mcpJsonByteCount([
+    "content": content, "structuredContent": structured,
+    "isError": (structured["ok"] as? Bool) == false,
+  ]) > 24_000 {
+    guard mcpTrimAXDetail(&structured) else { break }
+  }
   content.append(contentsOf: images)
   return [
     "content": content,
     "structuredContent": structured,
     "isError": (structured["ok"] as? Bool) == false && (structured["status"] as? String) != "blocked",
   ]
+}
+
+@discardableResult
+func mcpTrimAXDetail(_ value: inout [String: Any]) -> Bool {
+  if var observation = value["observation"] as? [String: Any],
+    var controls = observation["controls"] as? [[String: Any]], !controls.isEmpty {
+    controls.removeLast()
+    observation["controls"] = controls
+    observation["controlsTruncated"] = true
+    value["observation"] = observation
+    return true
+  }
+  if var matches = value["matches"] as? [[String: Any]], !matches.isEmpty {
+    matches.removeLast()
+    value["matches"] = matches
+    value["matchesTruncated"] = true
+    return true
+  }
+  return false
+}
+
+func mcpPublishedAXPoints(_ formatted: [String: Any]) -> [[String: Any]] {
+  guard let facts = formatted["structuredContent"] as? [String: Any],
+    facts["actAllowed"] as? Bool != false else { return [] }
+  let observation = facts["observation"] as? [String: Any]
+  return (observation?["controls"] as? [[String: Any]] ?? []) +
+    (facts["matches"] as? [[String: Any]] ?? [])
 }
 
 func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
@@ -8781,6 +8987,7 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     mcpAssign(&compact, "scopeRef", result["scopeRef"])
     mcpAssign(&compact, "recoveryOnly", result["recoveryOnly"])
     mcpAssign(&compact, "actAllowed", result["actAllowed"])
+    mcpAssign(&compact, "queryCoverage", result["queryCoverage"])
   case "computer.start":
     compact["observation"] = mcpCompactObservation(state, observation: observation)
     mcpAssign(&compact, "overlay", result["overlay"])
@@ -8867,14 +9074,46 @@ func mcpCompactResult(_ result: [String: Any]) -> [String: Any] {
     compact["limitations"] = Array(limitations.prefix(3)).map(mcpCompactLimitation)
   }
   let facts = mcpPrunedJsonObject(compact)
-  let bounded = mcpEnforceCompactBudget(facts)
+  var proofFacts = facts
+  if result["scopeRef"] != nil || result["observation"] != nil {
+    proofFacts.removeValue(forKey: "matches")
+    proofFacts.removeValue(forKey: "queryCoverage")
+    if var observation = proofFacts["observation"] as? [String: Any] {
+      for key in ["controls", "controlCount", "controlsTruncated", "coverage", "visual"] {
+        observation.removeValue(forKey: key)
+      }
+      proofFacts["observation"] = observation
+    }
+  }
+  let bounded = mcpEnforceCompactBudget(proofFacts)
   guard result["scopeRef"] != nil || result["observation"] != nil else {
     return bounded
   }
-  return mcpPreserveCurrentObservationFacts(
+  var current = mcpPreserveCurrentObservationFacts(
     original: facts,
     bounded: bounded
   )
+  if let steps = facts["steps"] as? [[String: Any]],
+    steps.count > (current["steps"] as? [[String: Any]] ?? []).count {
+    current["stepsTruncated"] = true
+  }
+  if let observation = facts["observation"] as? [String: Any] {
+    var structured = current["observation"] as? [String: Any] ?? [:]
+    for key in ["controls", "controlCount", "controlsTruncated", "coverage", "visual"] {
+      mcpAssign(&structured, key, observation[key])
+    }
+    current["observation"] = structured
+  }
+  mcpAssign(&current, "queryCoverage", facts["queryCoverage"])
+  if let matches = facts["matches"] {
+    current["matches"] = matches
+  }
+  // AX detail has its own bounded output allowance. Keep the existing compact
+  // dispatch/permission proof intact while trimming only optional node detail.
+  while mcpJsonByteCount(current) > 24_000 {
+    guard mcpTrimAXDetail(&current) else { break }
+  }
+  return current
 }
 
 // Preserve fixed-size machine facts after the generic string/detail budget.
@@ -10216,12 +10455,18 @@ func mcpCompactObservation(
     compact["foregroundApplication"] = foregroundApplication
   }
   if !controls.isEmpty {
-    compact["controls"] = Array(controls.prefix(8)).map(mcpCompactControlFact)
+    compact["controls"] = Array(controls.prefix(80)).map(mcpCompactControlFact)
     compact["controlCount"] = controls.count
-    if controls.count > 8 {
+    if controls.count > 80 {
       compact["controlsTruncated"] = true
     }
   }
+  compact["coverage"] = [
+    "partial": perception?["truncated"] as? Bool == true,
+    "nodeLimit": 80, "depthLimit": 24, "visitLimit": 4000, "childrenLimit": 80,
+    "limitations": perception?["limitations"] ?? [],
+  ]
+  mcpAssign(&compact, "visual", observation?["visual"])
   if let screenshot = observation?["screenshot"] as? [String: Any] {
     compact["screenshot"] = mcpCompactScreenshot(screenshot)
   }
@@ -10327,9 +10572,15 @@ func mcpCompactControlFact(_ control: [String: Any]) -> [String: Any] {
   }
   var compact: [String: Any] = [
     "category": category,
-    "label": control["title"] ?? control["description"] ?? control["value"] ?? NSNull(),
+    "label": boundedText((control["title"] ?? control["description"] ?? control["value"]) as? String, 160) as Any,
     "point": control["point"] ?? control["center"] ?? NSNull(),
   ]
+  for key in ["role", "subrole", "depth", "parentIndex", "componentRef", "bounds", "enabled", "focused", "selected", "valueRedacted"] {
+    mcpAssign(&compact, key, control[key])
+  }
+  for key in ["title", "description", "value"] {
+    mcpAssign(&compact, key, boundedText(control[key] as? String, 160))
+  }
   if control["writable"] as? Bool == true {
     compact["writable"] = true
   }
@@ -10474,6 +10725,22 @@ final class InMemoryScopeRuntime {
   private let lock = NSLock()
   private var active: ActiveScope?
 
+  func handleFormatted(operation: String, arguments: [String: Any]) throws -> [String: Any] {
+    let raw = try handle(operation: operation, arguments: arguments)
+    let formatted = formatMcpToolResult(raw, includeImageContent: true)
+    lock.lock()
+    defer { lock.unlock() }
+    if let scope = active,
+      raw["scopeRef"] as? String == scope.scopeRef,
+      let facts = formatted["structuredContent"] as? [String: Any],
+      number(facts["sequence"]).map(Int.init) == scope.session.sequence {
+      scope.session.publishedAXPoints = mcpPublishedAXPoints(formatted)
+      scope.session.publishedImage =
+        (formatted["content"] as? [[String: Any]] ?? []).contains { $0["type"] as? String == "image" }
+    }
+    return formatted
+  }
+
   func handle(
     operation: String,
     arguments: [String: Any]
@@ -10510,7 +10777,8 @@ final class InMemoryScopeRuntime {
     let session = try mcpBoundSession(
       targetRef: targetRef,
       target: target,
-      reason: "scope-start"
+      reason: "scope-start",
+      visualMode: try mcpVisualMode(arguments)
     )
     let scopeRef = scopeRandomCapability()
     let scope = ActiveScope(
@@ -10550,13 +10818,16 @@ final class InMemoryScopeRuntime {
       "scopeRef": scopeRef,
       "state": "ready",
       "foreground": scopeForegroundFact(target),
-      "observation": session.observation as Any,
+      "observation": issuedObservation(scope) as Any,
       "overlay": session.overlay,
     ]
   }
 
   private func observe(_ arguments: [String: Any]) throws -> [String: Any] {
     let scope = try requireActive(arguments)
+    scope.session.publishedAXPoints = []
+    scope.session.publishedImage = false
+    scope.session.visualMode = try mcpVisualMode(arguments)
     guard observeMcpSession(scope.session, reason: "scope-observe") else {
       throw McpServerError(
         code: -32012,
@@ -10571,7 +10842,7 @@ final class InMemoryScopeRuntime {
       "state": "ready",
       "actAllowed": true,
       "foreground": scopeForegroundFact(scope.target),
-      "observation": scope.session.observation as Any,
+      "observation": issuedObservation(scope) as Any,
       "overlay": scope.session.overlay,
     ]
     if let query = arguments["query"] as? String,
@@ -10588,6 +10859,11 @@ final class InMemoryScopeRuntime {
         session: scope.session
       )
       result["query"] = query
+      result["queryCoverage"] = [
+        "matchStatus": matchResult["matchStatus"] ?? "incomplete",
+        "limitations": matchResult["limitations"] ?? [],
+        "matchesTruncated": matchResult["matchesTruncated"] ?? false,
+      ]
       let matches = matchResult["matches"] as? [[String: Any]] ?? []
       result["matches"] = matches.compactMap { match -> [String: Any]? in
         guard let fingerprint = mcpElementPropertyFingerprint(
@@ -10610,17 +10886,22 @@ final class InMemoryScopeRuntime {
 
   private func act(_ arguments: [String: Any]) throws -> [String: Any] {
     let scope = try requireActive(arguments)
+    scope.session.visualMode = try mcpVisualMode(arguments)
+    let publishedPoints = scope.session.publishedAXPoints
+    let publishedImage = scope.session.publishedImage
+    scope.session.publishedAXPoints = []
+    scope.session.publishedImage = false
     let actions = try mcpActions(
       arguments,
       allowComponentRefSelector: true
     )
-    guard observeMcpSession(scope.session, reason: "scope-act") else {
+    guard observeMcpSession(scope.session, reason: "scope-act", captureVisual: false) else {
       throw McpServerError(
         code: -32012,
         message: "Computer Use scope target is stale"
       )
     }
-    let prepared = try actions.map { action -> ([String: Any], [String: Any]) in
+    let prepared = try actions.enumerated().map { index, action -> ([String: Any], [String: Any]) in
       var resolvedAction = action
       var componentFingerprint: [String: Any]?
       if let componentRef = action["componentRef"] as? String {
@@ -10647,11 +10928,42 @@ final class InMemoryScopeRuntime {
       )
       var guardFact = prepared.1
       guardFact["expiresAtMs"] = Int64.max
+      if let type = action["type"] as? String,
+        ["move", "click", "doubleClick", "rightClick", "scroll", "drag"].contains(type) {
+        guard type != "drag", let point = mcpPoint(action) else {
+          throw McpServerError(code: -32602, message: "Coordinate action requires a current observed point")
+        }
+        let currentControls = (scope.session.observation?["perception"] as? [String: Any])?["accessibilityElements"] as? [[String: Any]] ?? []
+        let currentPoint = mcpResolvePublishedAXPoint(
+          point: point, published: publishedPoints, current: currentControls,
+          geometry: scope.target.geometry,
+          currentPartial: (scope.session.observation?["perception"] as? [String: Any])?["truncated"] as? Bool == true,
+          query: { text in
+            let found = mcpFindText(query: text, maxMatches: 400, session: scope.session)
+            guard ["unique", "multiple"].contains(found["matchStatus"] as? String ?? "") else { return [] }
+            return found["matches"] as? [[String: Any]] ?? []
+          }
+        )
+        guard (publishedImage && index == 0) || currentPoint != nil else {
+          throw McpServerError(code: -32602, message: "Coordinate requires the latest returned image or a current AX point; request visual:always")
+        }
+        if let currentPoint, let geometry = mcpWindowGeometry(scope.session.bindingIdentity) {
+          guardFact["element"] = currentPoint
+          guardFact["elementGeometry"] = geometry
+        }
+      }
+      var candidates = (scope.session.observation?["perception"] as? [String: Any])?[
+        "accessibilityElements"
+      ] as? [[String: Any]] ?? []
+      if let componentFingerprint, let query = scopeComponentQuery(componentFingerprint) {
+        let found = mcpFindText(query: query, maxMatches: 400, session: scope.session)
+        candidates = []
+        if ["unique", "multiple"].contains(found["matchStatus"] as? String ?? "") {
+          candidates = found["matches"] as? [[String: Any]] ?? []
+        }
+      }
       if let componentFingerprint,
         let geometry = mcpWindowGeometry(scope.session.bindingIdentity),
-        let candidates = (scope.session.observation?["perception"] as? [String: Any])?[
-          "accessibilityElements"
-        ] as? [[String: Any]],
         let unique = scopeUniqueComponent(
           fingerprint: componentFingerprint,
           candidates: candidates,
@@ -10673,7 +10985,7 @@ final class InMemoryScopeRuntime {
         item.0,
         session: scope.session,
         bindingGuard: item.1,
-        postActionVisualMode: "auto",
+        postActionVisualMode: scope.session.visualMode,
         foregroundSource: nil,
         restoreForegroundAtEnd: false,
         allowForegroundActivation: true
@@ -10692,10 +11004,29 @@ final class InMemoryScopeRuntime {
       "scopeRef": scope.scopeRef,
       "state": "ready",
       "steps": steps,
-      "observation": scope.session.observation as Any,
+      "observation": issuedObservation(scope) as Any,
       "overlay": scope.session.overlay,
       "foreground": scopeForegroundFact(scope.target),
     ]
+  }
+
+  private func issuedObservation(_ scope: ActiveScope) -> [String: Any]? {
+    guard var observation = scope.session.observation,
+      var perception = observation["perception"] as? [String: Any],
+      let geometry = mcpWindowGeometry(scope.session.bindingIdentity) else { return scope.session.observation }
+    let controls = perception["accessibilityElements"] as? [[String: Any]] ?? []
+    perception["accessibilityElements"] = controls.map { control -> [String: Any] in
+      var issued = control
+      if let fingerprint = mcpElementPropertyFingerprint(control, windowGeometry: geometry),
+        scopeComponentQuery(fingerprint) != nil {
+        issued["componentRef"] = try? scopeEncodeComponentRef(
+          fingerprint: fingerprint, generation: scope.generation, key: scope.componentMacKey
+        )
+      }
+      return issued
+    }
+    observation["perception"] = perception
+    return observation
   }
 
   private func stop(_ arguments: [String: Any]) throws -> [String: Any] {
@@ -11097,7 +11428,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
     ],
     [
       "name": "computer.observe",
-      "description": "Observe exactly one targetRef or scopeRef for a fresh exact-window screenshot and bounded Accessibility facts; optional query returns current text matches. start and act already return observations: call observe when freshness or a text query is needed, not automatically after every call. Screen Recording is required for images; failures are typed. The result is audit data, not an action capability.",
+      "description": "Observe exactly one targetRef or scopeRef for bounded Accessibility structure and coverage. visual:auto (default) captures only when semantic AX content is unavailable; visual:always requests a fresh exact-window image. Optional query searches deeper within bounded traversal; incomplete coverage does not prove absence. start and act already return observations: call observe when freshness or a query is needed, not automatically after each call. Screen Recording is required for images; failures are typed. The result is audit data, not an action capability.",
       "annotations": [
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -11106,13 +11437,14 @@ func mcpToolDefinitions() -> [[String: Any]] {
       "inputSchema": objectSchema([
         "targetRef": stringSchema("Opaque target capability returned by computer.inventory."),
         "scopeRef": stringSchema("Opaque scope capability returned by computer.start."),
+        "visual": enumSchema(["auto", "always"], "Default auto uses AX first; always requests an exact-window image."),
         "query": stringSchema("Optional visible text query evaluated against this observation."),
         "maxMatches": integerSchema("Maximum matches to return, from 1 to 20.", 1, 20),
       ]),
     ],
     [
       "name": "computer.start",
-      "description": "Create the single global scope from an inventory targetRef; returns scopeRef, an initial exact-window screenshot and bounded AX facts. Publishes an exact-window frame/virtual cursor without activating or raising the app; prepareForeground is compatibility-only. Screen Recording is required for images, Accessibility for input. Use this observation to choose the first action; no extra observe is required unless facts need refreshing.",
+      "description": "Create the single global scope from an inventory targetRef; returns scopeRef and bounded AX structure with current componentRefs. visual:auto (default) captures only if semantic AX content is unavailable; visual:always requests an exact-window image. Publishes a window frame/virtual cursor without activating or raising the app; prepareForeground is compatibility-only. Screen Recording is required for images, Accessibility for input. Use this observation to choose the first action.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -11120,12 +11452,13 @@ func mcpToolDefinitions() -> [[String: Any]] {
       ],
       "inputSchema": objectSchema([
         "targetRef": stringSchema("Opaque target capability returned by computer.inventory."),
+        "visual": enumSchema(["auto", "always"], "Default auto uses AX first; always requests an exact-window image."),
         "prepareForeground": booleanSchema("Compatibility input; scope creation never activates or raises the target app."),
       ], required: ["targetRef"]),
     ],
     [
       "name": "computer.act",
-      "description": "Supply scopeRef and exactly one of action or actions (1–16 sequential steps; stops on first non-completed step, not atomic). Choose actions from the latest start/act/observe screenshot and AX facts; act returns the latest post-action screenshot when available. Coordinates are global screen points, not screenshot pixels: use the action schema's inventory-bounds conversion. AX actions can run in the background; keyboard/coordinate fallback may activate and re-prove the exact window. Never moves the system cursor. execution/step dispatched facts prove OS dispatch only, not app consumption or task completion; ok is not business success. Inspect the returned screenshot/result; refresh with observe only when needed. If an effect was dispatched before failure, inspect/reconcile before retrying; do not blindly replay.",
+      "description": "Supply scopeRef and exactly one of action or actions (1–16 sequential steps; stops on first non-completed step, not atomic). Choose current componentRefs or current AX points from the latest observation. Arbitrary coordinates require its latest returned image; request visual:always with observe first if needed. Coordinates are global screen points, not pixels. Returns bounded post-action AX structure; visual:auto (default) captures only without semantic AX content, always requests an exact-window image. AX actions can run in the background; keyboard/coordinate fallback may activate and re-prove the exact window. Never moves the system cursor. dispatched proves OS dispatch only, not app consumption or task completion; ok is not business success. Inspect the result before retrying an effect.",
       "annotations": [
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -11133,6 +11466,7 @@ func mcpToolDefinitions() -> [[String: Any]] {
       ],
       "inputSchema": objectSchema([
         "scopeRef": stringSchema("Opaque 256-bit scope capability returned by computer.start."),
+        "visual": enumSchema(["auto", "always"], "Default auto uses AX first; always requests an exact-window post-action image."),
         "action": mcpActionSchema(),
         "actions": [
           "type": "array",

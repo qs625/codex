@@ -287,7 +287,7 @@ test("Swift MCP action post visual captures only exact post-dispatch target wind
   );
   assert.match(
     visualSource,
-    /mode == "auto" && !accessibilityElements\.isEmpty/,
+    /mode == "auto" && mcpHasSemanticAccessibility\(observation\)/,
   );
   assert.match(
     visualSource,
@@ -680,7 +680,7 @@ test("Swift transient observation failure retains the owned host and logical cur
   );
   assert.match(
     helperSource,
-    /let observationSucceeded = observeMcpSession\(session, reason: "pre-action"\)[\s\S]*if !observationSucceeded[\s\S]*"dispatchAttempted": false[\s\S]*"dispatched": false/,
+    /let observationSucceeded = observeMcpSession\(session, reason: "pre-action", captureVisual: false\)[\s\S]*if !observationSucceeded[\s\S]*"dispatchAttempted": false[\s\S]*"dispatched": false/,
   );
   assert.match(
     observeSource,
@@ -828,6 +828,96 @@ function compileNativeHelper(t) {
   );
   return outputPath;
 }
+
+test("Swift AX bounded traversal reports deep, child, read and output coverage", (t) => {
+  const swiftc = findSwiftc();
+  if (!swiftc) return t.skip("swiftc is not available");
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
+  const start = source.indexOf("func accessibilityElements(window:");
+  const end = source.indexOf("\nfunc boundedAxChildren(", start);
+  const candidateStart = source.indexOf("func axElementCandidate(");
+  const candidateEnd = source.indexOf("\nfunc accessibilityCandidateMatchingTextKeys(", candidateStart);
+  const textStart = source.indexOf("func boundedText(");
+  assert.ok(start >= 0 && end > start);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-ax-walk-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const input = path.join(root, "fixture.swift");
+  const output = path.join(root, "fixture");
+  fs.writeFileSync(input, `
+import Foundation
+typealias AXUIElement = Int
+${["Role", "Subrole", "Title", "Value", "Description", "Enabled", "Focused", "Selected"].map((key) => `let kAX${key}Attribute = "${key}"`).join("\n")}
+let kAXSecureTextFieldSubrole = "AXSecureTextField"
+var secureFixture = true
+var secretReads = 0
+func axString(_ element: Int, _ attribute: String) -> String? {
+  switch attribute {
+  case "Role": return "AXTextField"
+  case "Subrole": return secureFixture ? "AXSecureTextField" : nil
+  case "Title": return String(repeating: "界", count: 10_000)
+  case "Value": secretReads += 1; return "private-password"
+  default: return nil
+  }
+}
+func axBool(_ element: Int, _ attribute: String) -> Bool? { true }
+func axRect(_ element: Int) -> [String: Double]? { ["x": 1, "y": 2, "width": 3, "height": 4] }
+func axPressable(_ element: Int) -> Bool { false }
+func axWritable(_ element: Int, role: String?) -> Bool { true }
+func normalizedAccessibilityText(_ value: String?) -> String? { value }
+${source.slice(textStart, candidateStart)}
+${source.slice(candidateStart, candidateEnd).replace("func axElementCandidate(", "func realAXCandidate(")}
+let secureCandidate = realAXCandidate(0)!
+precondition(secretReads == 0)
+precondition(secureCandidate["value"] == nil)
+precondition(secureCandidate["valueRedacted"] as? Bool == true)
+precondition((secureCandidate["title"] as? String)?.count == 160)
+secureFixture = false
+let ordinaryCandidate = realAXCandidate(0)!
+precondition(secretReads == 1 && ordinaryCandidate["value"] as? String == "private-password")
+var shape = "deep"
+var maximumRequested = 0
+func axElementCandidate(_ node: Int) -> [String: Any]? {
+  if shape == "deep" { return node == 14 ? ["title": "Target"] : nil }
+  if shape == "output" { return ["title": "Target"] }
+  return nil
+}
+func accessibilityCandidateMatchingTextKeys(_ candidate: [String: Any], normalizedQuery: String) -> [String] {
+  return candidate["title"] as? String == normalizedQuery ? ["title"] : []
+}
+func boundedAxChildren(_ node: Int, limit: Int) -> (elements: [Int], limitations: [[String: String]]) {
+  precondition(limit >= 0 && limit <= 80)
+  maximumRequested = max(maximumRequested, limit)
+  if shape == "error" { return ([], [["code": "accessibility-children-read-error", "message": "-25204"]]) }
+  let children: [Int]
+  switch shape {
+  case "wide": children = node == 0 ? Array(1...1000) : []
+  case "visit": children = node < 10_000 ? (1...5).map { node * 5 + $0 } : []
+  default: children = node < (shape == "depth" ? 30 : 14) ? [node + 1] : []
+  }
+  return (Array(children.prefix(limit)), children.count > limit
+    ? [["code": "accessibility-children-truncated", "message": "budget"]] : [])
+}
+${source.slice(start, end)}
+let deep = accessibilityElements(window: 0, limit: 80, query: "Target")
+precondition(deep.elements.count == 1)
+precondition(deep.elements[0]["depth"] as? Int == 14)
+precondition(deep.limitations.isEmpty)
+for scenario in ["depth", "wide", "visit", "error", "output"] {
+  shape = scenario
+  let extracted = accessibilityElements(window: 0, limit: scenario == "output" ? 2 : 80)
+  let codes = extracted.limitations.compactMap { $0["code"] }
+  let expected = scenario == "depth" ? "accessibility-depth-truncated" :
+    scenario == "error" ? "accessibility-children-read-error" :
+    scenario == "output" ? "accessibility-elements-truncated" : "accessibility-children-truncated"
+  precondition(codes.contains(expected))
+}
+precondition(maximumRequested <= 80)
+`);
+  const compiled = spawnSync(swiftc, [input, "-o", output], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(compiled.status, 0, compiled.stderr);
+  const result = spawnSync(output, [], { encoding: "utf8", timeout: 5_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
 
 async function launchControlledWindowFixture(
   t,
@@ -2306,6 +2396,161 @@ struct Probe {
         "error": String(repeating: "budget pressure ", count: index >= 2 ? 400 : 0),
       ])
     }
+    let semanticNode: [String: Any] = [
+      "role": "AXLink", "title": "Open", "pressable": true,
+      "center": ["x": 12.0, "y": 14.0],
+      "bounds": ["x": 10.0, "y": 10.0, "width": 4.0, "height": 8.0],
+      "componentRef": String(repeating: "c", count: 600),
+      "depth": 12, "parentIndex": 0,
+    ]
+    let chromeNodes: [[String: Any]] = [
+      ["role": "AXWindow", "title": "Window"],
+      ["role": "AXButton", "subrole": "AXCloseButton", "pressable": true],
+    ]
+    var axFirstRows: [[String: Any]] = []
+    for (mode, nodes, partial, captureVisual) in [
+      ("auto", [semanticNode], false, true),
+      ("auto", chromeNodes, false, true),
+      ("auto", [], false, true),
+      ("always", [semanticNode], false, true),
+      ("auto", [semanticNode], true, true),
+      ("always", [], false, false),
+    ] {
+      let session = McpComputerUseSession(id: "ax-first", args: ["includeScreenshotData": true])
+      session.visualMode = mode
+      var captures = 0
+      let succeeded = observeMcpSession(
+        session, reason: "fixture", captureVisual: captureVisual,
+        nativeObserve: { _ in [
+          "ok": true, "perception": [
+            "enabled": true, "accessibilityElements": nodes, "truncated": partial,
+            "limitations": partial ? [["code": "accessibility-depth-truncated", "message": "depth"]] : [],
+          ],
+        ] },
+        attachScreenshots: { observation in
+          captures += 1
+          observation["screenshot"] = [
+            "mimeType": "image/png", "byteSize": 3,
+            "dataUrl": "data:image/png;base64,AAEC",
+          ]
+        }
+      )
+      precondition(succeeded)
+      let result = formatMcpToolResult([
+        "ok": true, "tool": "computer.observe", "scopeRef": "fixture",
+        "status": "completed", "observation": session.observation!,
+      ], includeImageContent: true)
+      axFirstRows.append(["captures": captures, "result": result])
+    }
+    let changing = McpComputerUseSession(id: "changing", args: ["includeScreenshotData": true])
+    var changingCaptures = 0
+    for nodes in [chromeNodes, [semanticNode], chromeNodes] {
+      _ = observeMcpSession(changing, reason: "change",
+        nativeObserve: { _ in ["ok": true, "perception": ["accessibilityElements": nodes]] },
+        attachScreenshots: { observation in
+          changingCaptures += 1
+          observation["screenshot"] = ["dataUrl": "data:image/png;base64,AAEC", "byteSize": 3]
+        })
+      if nodes.count == 1 { precondition(changing.observation?["screenshot"] == nil) }
+    }
+    var oversizedNode = semanticNode
+    oversizedNode["title"] = String(repeating: "界", count: 160)
+    let oversizedNodes: [[String: Any]] = (0..<80).map { index in
+      var node = oversizedNode
+      node["bounds"] = ["x": Double(index), "y": 10.0, "width": 4.0, "height": 8.0]
+      node["center"] = ["x": Double(index) + 2, "y": 14.0]
+      return node
+    }
+    let axBudgetResult = formatMcpToolResult([
+      "ok": true, "tool": "computer.act", "scopeRef": "fixture",
+      "status": "stopped", "steps": [auditSteps[3]],
+      "observation": [
+        "sequence": 2,
+        "perception": ["accessibilityElements": oversizedNodes],
+      ],
+    ], includeImageContent: true)
+    let querySession = McpComputerUseSession(id: "deep-query", args: [:])
+    let queryTarget: [String: Any] = [
+      "processIdentifier": 123, "bundleIdentifier": "fixture.query",
+      "window": ["windowId": 77],
+    ]
+    querySession.observation = [
+      "targetApp": queryTarget,
+      "perception": ["enabled": true, "truncated": true, "accessibilityElements": [],
+        "limitations": [["code": "accessibility-elements-truncated", "message": "output cap"]]],
+    ]
+    querySession.bindingIdentity = mcpExactBindingIdentity(querySession.observation)
+    let deepQuery = mcpFindText(query: "Open", maxMatches: 20, session: querySession,
+      queryObserve: { request in
+        precondition(request["accessibilityQuery"] as? String == "open")
+        return ["ok": true, "targetApp": queryTarget, "perception": [
+          "enabled": true, "truncated": false,
+          "accessibilityElements": [semanticNode], "limitations": [],
+        ]]
+      })
+    var queryCoverageRows: [[String: Any]] = []
+    for code in ["accessibility-depth-truncated", "accessibility-children-truncated",
+      "accessibility-elements-truncated",
+      "accessibility-traversal-truncated", "accessibility-children-read-error"] {
+      queryCoverageRows.append(mcpFindText(query: "Absent", maxMatches: 20, session: querySession,
+        queryObserve: { _ in ["ok": true, "targetApp": queryTarget, "perception": [
+          "enabled": true, "truncated": true, "accessibilityElements": [],
+          "limitations": [["code": code, "message": "fixture partial"]],
+        ]] }))
+    }
+    let pointGeometry: [String: Any] = ["x": 0.0, "y": 0.0, "width": 100.0, "height": 100.0]
+    var manyNodes = (0..<20).map { index -> [String: Any] in
+      var node = semanticNode
+      node["bounds"] = ["x": Double(index * 5 + 10), "y": 10.0, "width": 4.0, "height": 8.0]
+      return node
+    }
+    manyNodes.append(semanticNode)
+    let guardMatches = mcpFindText(query: "Open", maxMatches: 400, session: querySession,
+      queryObserve: { _ in ["ok": true, "targetApp": queryTarget, "perception": [
+        "enabled": true, "truncated": false, "accessibilityElements": manyNodes, "limitations": [],
+      ]] })
+    let distantDuplicatePoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [],
+      geometry: pointGeometry, query: { _ in guardMatches["matches"] as? [[String: Any]] ?? [] })
+    let budgetPublished = mcpPublishedAXPoints(axBudgetResult)
+    let retainedBudgetPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 2, "y": 14], published: budgetPublished, current: oversizedNodes,
+      geometry: pointGeometry, query: { _ in [] })
+    let droppedBudgetPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 81, "y": 14], published: budgetPublished, current: oversizedNodes,
+      geometry: pointGeometry, query: { _ in [] })
+    let queryBudgetResult = formatMcpToolResult([
+      "ok": true, "tool": "computer.observe", "scopeRef": "fixture",
+      "status": "completed", "matches": oversizedNodes,
+      "observation": ["sequence": 3, "perception": ["accessibilityElements": []]],
+    ], includeImageContent: true)
+    let queryPublished = mcpPublishedAXPoints(queryBudgetResult)
+    let retainedQueryPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 2, "y": 14], published: queryPublished, current: oversizedNodes,
+      geometry: pointGeometry, query: { _ in [] })
+    let droppedQueryPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 81, "y": 14], published: queryPublished, current: oversizedNodes,
+      geometry: pointGeometry, query: { _ in [] })
+    let resolvedDeepPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [],
+      geometry: pointGeometry, query: { _ in [semanticNode] })
+    var movedNode = semanticNode
+    movedNode["bounds"] = ["x": 20.0, "y": 10.0, "width": 4.0, "height": 8.0]
+    let staleDeepPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [],
+      geometry: pointGeometry, query: { _ in [movedNode] })
+    let partialDuplicatePoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [semanticNode],
+      geometry: pointGeometry, currentPartial: true, query: { _ in [semanticNode, semanticNode] })
+    let partialFailedQueryPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [semanticNode],
+      geometry: pointGeometry, currentPartial: true, query: { _ in [] })
+    let partialVerifiedPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [semanticNode],
+      geometry: pointGeometry, currentPartial: true, query: { _ in [semanticNode] })
+    let ambiguousDeepPoint = mcpResolvePublishedAXPoint(
+      point: ["x": 12, "y": 14], published: [semanticNode], current: [],
+      geometry: pointGeometry, query: { _ in [semanticNode, semanticNode] })
     let staleSession = McpComputerUseSession(
       id: "post-observe-failure",
       args: ["windowId": 123, "includeScreenshotData": true]
@@ -3994,6 +4239,19 @@ struct Probe {
       "visualRows": visualRows,
       "auditRows": auditRows,
       "diagnosticRows": diagnosticRows,
+      "axFirstRows": axFirstRows,
+      "changingCaptures": changingCaptures,
+      "axBudgetResult": axBudgetResult,
+      "deepQuery": deepQuery,
+      "queryCoverageRows": queryCoverageRows,
+      "pointChecks": [resolvedDeepPoint != nil, staleDeepPoint == nil, ambiguousDeepPoint == nil],
+      "publicationBudgetChecks": [retainedBudgetPoint != nil, droppedBudgetPoint == nil,
+        retainedQueryPoint != nil, droppedQueryPoint == nil],
+      "queryBudgetResult": queryBudgetResult,
+      "guardMatchCount": (guardMatches["matches"] as? [[String: Any]] ?? []).count,
+      "distantDuplicateRejected": distantDuplicatePoint == nil,
+      "partialUniquenessChecks": [partialDuplicatePoint == nil, partialFailedQueryPoint == nil,
+        partialVerifiedPoint != nil],
       "failedPostObservation": failedPostObservation,
       "stalePostResult": stalePostResult,
       "budgetRows": budgetRows,
@@ -4716,10 +4974,10 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
   assert.match(observeTool.description, /exactly one targetRef or scopeRef/);
   assert.equal(observeTool.inputSchema.properties.maxMatches.maximum, 20);
   assert.deepEqual(startTool.inputSchema.required, ["targetRef"]);
-  assert.match(startTool.description, /initial exact-window screenshot/);
+  assert.match(startTool.description, /bounded AX structure/);
   assert.equal(startTool.inputSchema.properties.prepareForeground.type, "boolean");
   assert.deepEqual(actTool.inputSchema.required, ["scopeRef"]);
-  assert.match(actTool.description, /post-action screenshot/);
+  assert.match(actTool.description, /post-action AX structure/);
   assert.equal(actTool.inputSchema.properties.targetRef, undefined);
   assert.equal(actTool.inputSchema.properties.actions.maxItems, 16);
   assert.equal(inventoryTool.annotations.readOnlyHint, true);
@@ -4845,6 +5103,7 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
   const observe = await server.tool("computer.observe", {
     scopeRef,
     query: "Harmless",
+    visual: "always",
   });
   assert.equal(observe.status, 200);
   assert.equal(observe.body.error, undefined);
@@ -4852,13 +5111,25 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
   assert.equal(observe.body.result.structuredContent.state, "ready");
   assert.ok(Array.isArray(observe.body.result.structuredContent.matches));
 
+  const returnedImages = observe.body.result.content.filter((item) => item.type === "image");
+  const arbitraryPoint = {
+    x: descriptor.geometry.x + 100,
+    y: descriptor.geometry.y + 100,
+  };
+  const coordinateAct = await server.tool("computer.act", {
+    scopeRef,
+    action: { type: "move", ...arbitraryPoint },
+  });
+  if (returnedImages.length) {
+    assert.equal(coordinateAct.body.error, undefined);
+    assert.equal(coordinateAct.body.result.structuredContent.status, "completed");
+  } else {
+    assert.equal(coordinateAct.body.error.code, -32602);
+    assert.match(coordinateAct.body.error.message, /latest returned image or a current AX point/);
+  }
   const singleAct = await server.tool("computer.act", {
     scopeRef,
-    action: {
-      type: "move",
-      x: descriptor.geometry.x + 100,
-      y: descriptor.geometry.y + 100,
-    },
+    action: { type: "wait", ms: 0 },
   });
   assert.equal(singleAct.body.error, undefined);
   assert.equal(singleAct.body.result.structuredContent.status, "completed");
@@ -4868,7 +5139,11 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
       observe.body.result.structuredContent.sequence,
   );
 
-  const batchAct = await server.tool("computer.act", {
+  // An image cannot authorize a second arbitrary coordinate after the first
+  // batch step. Preparation rejects the whole batch before either step runs.
+  const imageObserve = await server.tool("computer.observe", { scopeRef, visual: "always" });
+  assert.equal(imageObserve.body.error, undefined);
+  const rejectedBatch = await server.tool("computer.act", {
     scopeRef,
     actions: [
       {
@@ -4883,9 +5158,25 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
       },
     ],
   });
+  assert.equal(rejectedBatch.body.error.code, -32602);
+  assert.match(rejectedBatch.body.error.message, /latest returned image or a current AX point/);
+  const batchAct = await server.tool("computer.act", {
+    scopeRef,
+    actions: [{ type: "wait", ms: 0 }, { type: "wait", ms: 0 }],
+  });
   assert.equal(batchAct.body.error, undefined);
   assert.equal(batchAct.body.result.structuredContent.status, "completed");
-  assert.equal(batchAct.body.result.structuredContent.steps.length, 2);
+  const batchFacts = batchAct.body.result.structuredContent;
+  assert.equal(batchFacts.execution.stepCount, 2);
+  assert.ok(batchFacts.steps.length >= 1 && batchFacts.steps.length <= 2);
+  if (batchFacts.steps.length < 2) assert.equal(batchFacts.stepsTruncated, true);
+  t.diagnostic(JSON.stringify({
+    imageCount: returnedImages.length,
+    coordinateStatus: coordinateAct.body.result?.structuredContent.status ?? "rejected",
+    rejectedBatchCode: rejectedBatch.body.error.code,
+    completedBatchStepCount: batchFacts.execution.stepCount,
+    returnedBatchStepDetails: batchFacts.steps.length,
+  }));
   assert.ok(batchAct.body.result.structuredContent.observation);
   assert.ok(
     batchAct.body.result.structuredContent.sequence >
@@ -5030,7 +5321,7 @@ test("Swift scope acquisition is side-effect free and act owns foreground fallba
     helperSource.indexOf("func scopeActionRequiresForeground("),
   );
   assert.ok(
-    runActionSource.indexOf('observeMcpSession(session, reason: "pre-action")') <
+    runActionSource.indexOf('observeMcpSession(session, reason: "pre-action", captureVisual: false)') <
       runActionSource.indexOf("mcpValidateBindingGuard(bindingGuard, session: session)"),
   );
   assert.ok(
@@ -5050,6 +5341,9 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
 
   assert.deepEqual(output.publicWire.tools, output.publicDefinitions);
   const definitions = new Map(output.publicDefinitions.map((tool) => [tool.name, tool]));
+  for (const name of ["computer.start", "computer.observe", "computer.act"]) {
+    assert.deepEqual(definitions.get(name).inputSchema.properties.visual.enum, ["auto", "always"]);
+  }
   assert.equal(definitions.size, 5);
   const act = definitions.get("computer.act");
   const schema = act.inputSchema.properties.action;
@@ -5190,6 +5484,36 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.diagnosticRows[5].failedStep.dispatched, false);
   assert.equal(output.diagnosticRows[5].failedStep.dispatchAttempted, undefined);
   assert.equal(output.failedPostObservation, false);
+  assert.deepEqual(output.axFirstRows.map((row) => row.captures), [0, 1, 1, 1, 0, 0]);
+  assert.deepEqual(output.axFirstRows.map((row) => row.result.content.filter((item) => item.type === "image").length), [0, 1, 1, 1, 0, 0]);
+  const axOnly = output.axFirstRows[0].result.structuredContent.observation;
+  assert.equal(axOnly.controls[0].role, "AXLink");
+  assert.equal(axOnly.controls[0].depth, 12);
+  assert.equal(axOnly.controls[0].componentRef.length, 600);
+  assert.equal(axOnly.visual.reason, "semantic-accessibility-available");
+  assert.equal(output.axFirstRows[4].result.structuredContent.observation.coverage.partial, true);
+  assert.equal(output.changingCaptures, 2);
+  const budgetAX = output.axBudgetResult.structuredContent;
+  assert.ok(Buffer.byteLength(JSON.stringify(output.axBudgetResult)) <= 24_000);
+  assert.equal(budgetAX.observation.controlsTruncated, true);
+  assert.ok(budgetAX.observation.controls.length > 0);
+  assert.equal(budgetAX.execution.executed, true);
+  assert.equal(output.deepQuery.matchStatus, "unique");
+  assert.equal(output.deepQuery.matches[0].depth, 12);
+  assert.deepEqual(output.pointChecks, [true, true, true]);
+  assert.equal(output.guardMatchCount, 21);
+  assert.equal(output.distantDuplicateRejected, true);
+  assert.deepEqual(output.partialUniquenessChecks, [true, true, true]);
+  assert.deepEqual(output.publicationBudgetChecks, [true, true, true, true]);
+  assert.equal(output.queryBudgetResult.structuredContent.ok, true);
+  assert.equal(output.queryBudgetResult.structuredContent.matchesTruncated, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(output.queryBudgetResult)) <= 24_000);
+  assert.deepEqual(output.queryCoverageRows.map((row) => row.matchStatus), Array(5).fill("incomplete"));
+  assert.deepEqual(output.queryCoverageRows.map((row) => row.limitations[0].code), [
+    "accessibility-depth-truncated", "accessibility-children-truncated",
+    "accessibility-elements-truncated",
+    "accessibility-traversal-truncated", "accessibility-children-read-error",
+  ]);
   assert.equal(
     output.stalePostResult.content.filter((item) => item.type === "image").length,
     0,
@@ -5533,7 +5857,8 @@ test("Swift native Computer Use helper ranks windows and bounds MCP images", (t)
   assert.equal(output.contractSamples.act.execution.dispatch, "unsupported");
   assert.equal(output.contractSamples.act.execution.executed, false);
   assert.equal(output.contractSamples.act.result.control.category, "text-input");
-  assert.equal(output.contractSamples.act.result.control.bounds, undefined);
+  assert.deepEqual(output.contractSamples.act.result.control.bounds, { x: 20, y: 90, width: 240, height: 30 });
+  assert.equal(output.contractSamples.act.result.control.role, "AXTextField");
   assert.equal(
     output.contractSamples.failure.policy.kind,
     "target-bound-action-unsupported",
