@@ -2,6 +2,26 @@
 
 ## Active
 
+- id: R323-deepseek-context-breakdown
+  owner: /self/owner_dev_2; fixed dev2
+  status: installed_pending_live_observation
+  next_action: 8f61415b1 Capsule55fbef7aa11 installed payload79089,288hash/signature/portsclosed PASS. Shared actualpreparedcap projection fixes DeepSeek147636B text overridden by shortopaque0; ephemeralbasisNone/false/true, optionalknownness DTO/unknown not0. 500K/475K unchanged;~16%=mix18.2%×430423/500K; earliernotwindowshare claim retracted.34reviewedhash/fixedreview/Rust/frontend22/schema/build PASS. No installedliveDeepSeek after claimed; one owner metadata check pending, UI inventory no runtimewindow currently. Evidence analysis-artifacts/r323-context-composition/. R321legacyfixture test-only fix separately documented.
+
+- id: R322-background-browser-viewport
+  owner: /self/owner_dev; fixed dev1
+  status: architecture_assessment
+  next_action: firstOSRprobe no readyfacts timeout is stageunknown, not compositorfailure. Attempt2 fixture-only ApplePersistenceIgnoreState YES proved ready/nativepaint1280x960/green1147261/layout640x480/hiddenunfocused, owner viewedPNG; samecontents adoption throws alreadyattached. Fullbackground goal unmet, no productionchange/nativeinputPASS. Permanent analysis-artifacts/r322-offscreen/attempt1+2. PM approved read-only finite assessment sortable root/samecontents real surface preserving existingUI/focus/noobscuring; exact window.webContents/IPC/preload/recovery/security impact before implementation/probe. No mirror/duplicatepage/newblindhostcandidate.
+
+- id: R321-token-rate-telebot
+  owner: /self/owner_dev_2; fixed dev2
+  status: installed_pending_live_sample_observation
+  next_action: total-output/send→normalcompletion rate includes thinking+wait, independent optional aggregate/no legacybackfill. Function13dafd6a4 merged95a38d1b6 after28reviewedhash PASS; fixedreview/model/cache/frontend/schema/debugbuild PASS. Installed Capsulef670e1b133/source95a38d1b6 payload72344;288hash/signature/CDPclosed PASS. Owner read-only checks telebot newattempt generationRate; no sending prompts or modifying originals. Evidence analysis-artifacts/r321-telebot-generation/ with logs stable; two earlyfailedfull logs overwritten beforearchive, only cause/review retained.
+
+- id: R320-browser-local-files
+  owner: /self/owner_dev_3; fixed dev3
+  status: installed_effective
+  next_action: bdac7b312 Capsule412247ca0379 installed payload66187;288manifesthash/signature PASS,9222/9223closed. MCP absolutepath opened apply_patch review.html (tab browser-tab-2), Chinese DOM and all12actualsrc images loaded, Nodeundefined; no HTTPserver. Initialthread_window_unavailable resolved by ComputerUse selecting existing /self conversation. Leave design tab for user review. Source8path reviewed/HTTP/commithash,69focused/dualHTTP/tsc/Vite PASS; evidence ~/.morpheus/round320-evidence/. R322 viewport remains separate.
+
 - Current delivery: [R295–316 installed results, evidence and limitations](pm-progress-archive/round295-316-installed.md). Capsule0c214b4bd6a9/source845a27167; AppCDP9222/9223 closed, BrowserMCP available.
 
 - id: R317-browser-evaluate
@@ -17,7 +37,7 @@
 - id: apply-patch-tool-visual
   owner: /self/ui_design_2
   status: design_complete_awaiting_user_approval
-  next_action: user clarified onlyapply_patch UI, no wholeApp redraw/no othermessage fold. Same update-tool-item/review.html finalce78f9e07/assets29d0b5d8 fullscope fixedPASS; 5state tool-onlyfiles/diff with surroundingmessages unchanged, realGPTcompleted/diff reference and gaps disclosed. Awaitfinaluserapproval then implementation; not product.
+  next_action: revised tab-only final HTML8d45155e39/assets6e5b9ddc09 (9refs) independently hash verified, fixedreviewer viewed5new images PASS. No inline patch/list fold/chevron; only open existingdiff-kindtab, running disabled, otherstates onlyrealrecord; historical source same threadId/itemId typedFileChange no worktree fallback, temporary scroll/focus only. Opened defaultbrowser, R320 installed will open viaMCP. Submit finalnewdraft for explicit user confirmation before owner implementation; originalotherdirection accepted. No product code yet.
 
 - R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
 
