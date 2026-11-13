@@ -3283,7 +3283,7 @@ function App() {
         state.loading || state.activate ||
         workspaceTabsRef.current.some((item) => item.id === tab.id)
       ) {
-        upsertWorkspaceObjectTab(tab, { activate: state.loading || state.activate });
+        upsertWorkspaceObjectTab(tab, { activate: Boolean(state.loading || state.activate) });
       }
     }
   }
