@@ -42,12 +42,6 @@ type MonitorSection = {
   monitors: MonitorSummary[];
 };
 
-export type ChangedFileSummary = {
-  path: string;
-  displayPath: string;
-  kind: string;
-};
-
 export type ThreadAnalysis = {
   runtime: {
     lifetimeLabel: string;
@@ -59,7 +53,6 @@ export type ThreadAnalysis = {
     sections: MonitorSection[];
     scheduleAgenda: ScheduleAgendaGroup[];
   };
-  changedFiles: ChangedFileSummary[];
 };
 
 export type ScheduleAgendaGroup = {
@@ -131,7 +124,6 @@ export function buildThreadAnalysis(
     runtime: buildRuntimeSummary(thread, options),
     contextUsage,
     monitors,
-    changedFiles: buildChangedFiles(thread),
   };
 }
 
@@ -235,49 +227,6 @@ function buildMonitorSections(
     sections,
     scheduleAgenda: buildScheduleAgenda(activeMonitors, options),
   };
-}
-
-function buildChangedFiles(thread: Thread | null): ChangedFileSummary[] {
-  if (!thread) {
-    return [];
-  }
-
-  const changedFilesByPath = new Map<
-    string,
-    ChangedFileSummary & { lastSeenOrder: number }
-  >();
-  let changeOrder = 0;
-
-  for (const turn of getAnalysisTurns(thread)) {
-    for (const item of turn.items) {
-      if (item.type !== "fileChange" || item.status !== "completed") {
-        continue;
-      }
-
-      for (const change of item.changes) {
-        const filePath = stringOrNull(change.path);
-        if (!filePath) {
-          continue;
-        }
-
-        changeOrder += 1;
-        changedFilesByPath.set(filePath, {
-          path: filePath,
-          displayPath: displayThreadFilePath(thread.cwd, filePath),
-          kind: stringOrNull(change.kind) ?? "modified",
-          lastSeenOrder: changeOrder,
-        });
-      }
-    }
-  }
-
-  return [...changedFilesByPath.values()]
-    .sort(
-      (left, right) =>
-        right.lastSeenOrder - left.lastSeenOrder ||
-        left.displayPath.localeCompare(right.displayPath),
-    )
-    .map(({ lastSeenOrder: _lastSeenOrder, ...file }) => file);
 }
 
 class MonitorInventory {
@@ -828,32 +777,4 @@ function displayUnknown(value: unknown) {
   } catch {
     return null;
   }
-}
-
-function displayThreadFilePath(threadCwd: string, filePath: string) {
-  if (!isAbsoluteFilePath(filePath)) {
-    return filePath;
-  }
-
-  const normalizedCwd = normalizeFilePath(threadCwd).replace(/\/+$/, "");
-  const normalizedFilePath = normalizeFilePath(filePath);
-
-  if (normalizedFilePath === normalizedCwd) {
-    return normalizedFilePath.split("/").at(-1) ?? filePath;
-  }
-
-  const cwdPrefix = `${normalizedCwd}/`;
-  if (normalizedCwd && normalizedFilePath.startsWith(cwdPrefix)) {
-    return normalizedFilePath.slice(cwdPrefix.length);
-  }
-
-  return filePath;
-}
-
-function normalizeFilePath(value: string) {
-  return value.replace(/\\/g, "/");
-}
-
-function isAbsoluteFilePath(value: string) {
-  return value.startsWith("/") || /^[A-Za-z]:\//.test(normalizeFilePath(value));
 }

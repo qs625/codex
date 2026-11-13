@@ -9471,7 +9471,7 @@ test("compact threads still update items retained after the compact marker", () 
   );
 });
 
-test("conversation and right-panel analysis project only the active compact segment", () => {
+test("conversation projects only the active compact segment", () => {
   const archivedItems = Array.from({ length: 1_000 }, (_, index) =>
     makeUserMessage(`old-user-${index}`, `old request ${index}`),
   );
@@ -9519,7 +9519,6 @@ test("conversation and right-panel analysis project only the active compact segm
   )[0]!;
 
   const conversation = buildConversationState(thread);
-  const analysis = buildThreadAnalysis(thread, 0);
 
   assert.equal(thread.turns.length, 2);
   assert.deepEqual(
@@ -9536,10 +9535,6 @@ test("conversation and right-panel analysis project only the active compact segm
       "active-user",
       "active-file",
     ],
-  );
-  assert.deepEqual(
-    analysis.changedFiles.map((file) => file.path),
-    ["/tmp/active.ts", "/tmp/same-turn-post.ts"],
   );
 });
 
