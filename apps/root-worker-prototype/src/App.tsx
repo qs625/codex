@@ -972,6 +972,7 @@ function App() {
     models: runModels,
     modelsError: runModelsError,
     modelsLoading: runModelsLoading,
+    refreshModels: refreshRunModels,
     removeThreads: removeRunConfigThreads,
     selectedModelContextWindow,
     threadForSubmit: threadWithRunConfigForSubmit,
@@ -4095,6 +4096,7 @@ function App() {
                 models={runModels}
                 modelsLoading={runModelsLoading}
                 modelsError={runModelsError}
+                onSaved={refreshRunModels}
                 selectedThreadId={selectedThreadId}
                 isActive={activeWorkspaceTab?.kind === "config"}
                 onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
