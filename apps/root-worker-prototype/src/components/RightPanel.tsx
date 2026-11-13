@@ -380,6 +380,8 @@ export function RightPanel({
   ) => void;
 }) {
   const { t, locale } = useI18n("workspace");
+  const gitController = useGitSnapshotController({ cwd: thread?.cwd ?? null });
+  const gitChangeCount = buildGitPanelViewModel(gitController.snapshot).changeCount;
   const todoStats = useMemo(() => buildTodoStats(todoItems), [todoItems]);
   const threadAnalysis = buildThreadAnalysis(
     thread,
@@ -550,7 +552,7 @@ export function RightPanel({
               />
             ) : activeView === "git" ? (
               <GitPanel
-                changedFiles={threadAnalysis.changedFiles}
+                controller={gitController}
                 onOpenCommitFileDiff={openGitCommitFileDiff}
                 onOpenDiff={openGitFileDiff}
                 thread={thread}
@@ -652,8 +654,8 @@ export function RightPanel({
                 label: t("gitChanges"),
                 icon: <BranchIcon />,
                 badge:
-                  threadAnalysis.changedFiles.length > 0
-                    ? String(threadAnalysis.changedFiles.length)
+                  gitChangeCount !== null && gitChangeCount > 0
+                    ? String(gitChangeCount)
                     : "",
               },
               {
@@ -2598,12 +2600,12 @@ function formatPlanStatus(status: ThreadPlanStep["status"]) {
 }
 
 function GitPanel({
-  changedFiles,
+  controller,
   onOpenCommitFileDiff,
   onOpenDiff,
   thread,
 }: {
-  changedFiles: ThreadAnalysis["changedFiles"];
+  controller: ReturnType<typeof useGitSnapshotController>;
   onOpenCommitFileDiff: (commit: GitGraphCommit, file: GitCommitFile) => void;
   onOpenDiff: (change: GitChange, mode: "staged" | "unstaged") => void;
   thread: Thread | null;
@@ -2629,11 +2631,11 @@ function GitPanel({
     setSelectedGraphRef,
     snapshot,
     toggleSelectedCommit,
-  } = useGitSnapshotController({ cwd: thread?.cwd ?? null });
+  } = controller;
 
   const gitPanelView = useMemo(
-    () => buildGitPanelViewModel(snapshot, changedFiles),
-    [changedFiles, snapshot, locale],
+    () => buildGitPanelViewModel(snapshot),
+    [snapshot, locale],
   );
 
   function updatePaneSplit(clientY: number) {
@@ -2803,7 +2805,7 @@ function GitPanel({
       >
         <GitSectionHeader
           collapsed={changesCollapsed}
-          count={gitPanelView.changeCount}
+          count={gitPanelView.changeCount ?? 0}
           onToggle={() => setChangesCollapsed((collapsed) => !collapsed)}
           title={t("changes")}
           trailing={
@@ -3435,12 +3437,6 @@ export function GitChangeRow({
         }
       }}
     >
-      <span
-        className={`git-status-letter ${gitStatusClass(status)}`}
-        data-drag-scroll-handle="true"
-      >
-        {gitStatusLabel(status)}
-      </span>
       <div className="git-change-copy">
         <strong title={change.path}>{baseName(change.path)}</strong>
         <span title={change.path}>{directory}</span>
@@ -3451,6 +3447,8 @@ export function GitChangeRow({
       <span
         className={`git-change-state ${gitStatusClass(status)}`}
         data-drag-scroll-handle="true"
+        title={status}
+        aria-label={status}
       >
         {gitStatusLabel(status)}
       </span>

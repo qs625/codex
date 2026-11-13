@@ -4730,7 +4730,7 @@ test("does not render todo items inside thread analysis", () => {
   ]);
 });
 
-test("renders git panel with deduped thread file changes", () => {
+test("Git rail does not present conversation changes as a repository count before snapshot load", () => {
   const markup = renderRightPanel(
     makeThread([
       {
@@ -4763,9 +4763,9 @@ test("renders git panel with deduped thread file changes", () => {
     /Select Git branch or ref/,
     /Refresh Git view/,
     /Resize Git graph and changes panes/,
-    /panel-rail-badge">2/,
   ]);
   assertDoesNotMatchAny(markup, [
+    /panel-rail-badge">2/,
     /Focus current Git ref/,
     /Fetch Git refs/,
     /Pull Git refs/,
@@ -4814,6 +4814,9 @@ test("git change groups hide rows when collapsed and expose row diff navigation 
   assert.doesNotMatch(collapsedMarkup, /Open staged diff for src\/App\.tsx/);
   assert.match(rowMarkup, /role="button"/);
   assert.match(rowMarkup, /tabindex="0"/);
+  assert.doesNotMatch(rowMarkup, /git-status-letter/);
+  assert.equal((rowMarkup.match(/git-change-state /g) ?? []).length, 1);
+  assert.match(rowMarkup, /title="R" aria-label="R"/);
 });
 
 test("git commit file rows expose commit diff navigation without toggling the commit row", () => {
@@ -5030,6 +5033,36 @@ test("git snapshot lifecycle fences stale identity and disposed completions", as
   await refreshSnapshot.pending.promise;
   await flushPromiseChain();
   assert.equal(harness.published.length, afterDisposeCount);
+});
+
+test("Git badge snapshot is cleared on repo changes and refresh, and stale refreshes cannot replace it", async () => {
+  const harness = createGitSnapshotHarness();
+  harness.synchronize("/repo-a", null);
+  harness.snapshotRequests[0]!.pending.resolve(makeGitSnapshot());
+  await flushPromiseChain();
+  assert.ok(harness.latest().snapshot);
+
+  harness.lifecycle.refresh();
+  harness.synchronize("/repo-a", null);
+  const staleRefresh = harness.snapshotRequests[1]!;
+  assert.equal(harness.latest().snapshot, null);
+  harness.lifecycle.refresh();
+  harness.synchronize("/repo-a", null);
+  const currentRefresh = harness.snapshotRequests[2]!;
+  currentRefresh.pending.resolve(makeGitSnapshot({ branch: "newest" }));
+  await flushPromiseChain();
+  staleRefresh.pending.resolve(makeGitSnapshot({ branch: "stale" }));
+  await flushPromiseChain();
+  assert.equal(harness.latest().snapshot?.branch, "newest");
+
+  harness.synchronize("/repo-b", null);
+  assert.equal(harness.latest().snapshot, null);
+  harness.synchronize(null, null);
+  harness.snapshotRequests[3]!.pending.resolve(makeGitSnapshot({ root: "/repo-b" }));
+  await flushPromiseChain();
+  assert.equal(harness.latest().snapshot, null);
+  assert.equal(harness.latest().loading, false);
+  assert.equal(harness.snapshotRequests.length, 4);
 });
 
 test("git snapshot lifecycle preserves ref fallback and atomic commit toggles", async () => {
@@ -5602,7 +5635,7 @@ test("git graph styles keep a light theme and full-size visible rail overlay", (
     /\.git-graph-row-main \{[\s\S]*grid-template-columns: var\(--git-graph-visual-width, 58px\) minmax\(0, 1fr\) 28px;/,
     /\.git-graph-copy \{[\s\S]*overflow: hidden;/,
     /\.git-commit-file-row \{[\s\S]*grid-template-columns: 20px minmax\(0, 1fr\) 22px;/,
-    /\.git-change-row \{[\s\S]*grid-template-columns: 22px minmax\(0, 1fr\) 20px;/,
+    /\.git-change-row \{[\s\S]*grid-template-columns: minmax\(0, 1fr\) 20px;/,
     /\.git-graph-dot\.main \{[\s\S]*fill: #fbfaf8;[\s\S]*stroke-width: 3\.4;/,
     /\.git-graph-dot\.branch \{[\s\S]*fill: currentColor;/,
     /\.git-head-ref \{[\s\S]*background: #2563eb;/,
