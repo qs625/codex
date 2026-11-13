@@ -1920,8 +1920,13 @@ async fn run_sampling_request_inner(
         }
         let definition_bytes =
             crate::context_usage::prepared_tool_metadata_bytes(&prepared_tools_json);
-        sess.state.lock().await.history
-            .set_registered_tool_metadata_bytes(definition_bytes);
+        {
+            let mut state = sess.state.lock().await;
+            state.history.set_registered_tool_metadata_bytes(definition_bytes);
+            state.history.set_reasoning_content_replay(
+                turn_context.prepared_model_provider_request.capabilities.replay_reasoning_content,
+            );
+        }
         // Existing history/token usage publication will carry this projection.
         // Statistics must not add persistence or UI backpressure before dispatch.
         let err = match try_run_sampling_request(TrySamplingRequest {

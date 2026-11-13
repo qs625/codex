@@ -1,4 +1,48 @@
 use super::*;
+
+#[test]
+fn reasoning_projection_uses_current_provider_and_observable_representation() {
+    let item = ResponseItem::Reasoning {
+        id: String::new(),
+        summary: vec![],
+        content: Some(vec![ReasoningItemContent::ReasoningText {
+            text: "visible reasoning".repeat(100),
+        }]),
+        encrypted_content: Some("x".repeat(38)),
+    };
+    assert!(estimate_projected_reasoning_bytes(&item, true).unwrap() > 1700);
+    assert_eq!(estimate_projected_reasoning_bytes(&item, false), None);
+    let mut opaque = item.clone();
+    if let ResponseItem::Reasoning { encrypted_content, .. } = &mut opaque {
+        *encrypted_content = Some("x".repeat(4000));
+    }
+    assert_eq!(estimate_projected_reasoning_bytes(&opaque, false), Some(2350));
+    let mut summarized = item.clone();
+    if let ResponseItem::Reasoning { summary, .. } = &mut summarized {
+        summary.push(ReasoningItemReasoningSummary::SummaryText {
+            text: "visible summary".to_string(),
+        });
+    }
+    assert!(estimate_projected_reasoning_bytes(&summarized, false).unwrap() > 15);
+    if let ResponseItem::Reasoning { summary, .. } = &mut summarized {
+        *summary = vec![ReasoningItemReasoningSummary::SummaryText { text: String::new() }];
+    }
+    assert_eq!(estimate_projected_reasoning_bytes(&summarized, false), None);
+    // Projection does not mutate stored history.
+    assert!(matches!(item, ResponseItem::Reasoning { content: Some(_), .. }));
+}
+
+#[test]
+fn reasoning_projection_basis_is_ephemeral_and_false_is_known() {
+    let mut history = ContextManager::new();
+    assert_eq!(history.reasoning_content_replay(), None);
+    history.set_reasoning_content_replay(false);
+    assert_eq!(history.reasoning_content_replay(), Some(false));
+    history.set_reasoning_content_replay(true);
+    assert_eq!(history.reasoning_content_replay(), Some(true));
+    history.replace(vec![]);
+    assert_eq!(history.reasoning_content_replay(), None);
+}
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use codex_utils_output_truncation::TruncationPolicy;

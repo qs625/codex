@@ -1508,6 +1508,20 @@ pub enum ReasoningItemContent {
     Text { text: String },
 }
 
+/// Apply the provider's prepared reasoning replay contract to a model item.
+/// Raw history is never mutated by this request/view projection.
+pub fn project_reasoning_item_for_provider(item: &mut ResponseItem, replay_content: bool) {
+    if replay_content {
+        return;
+    }
+    if let ResponseItem::Reasoning { content, .. } = item
+        && content.as_ref().is_some_and(|parts| parts.iter().any(|part|
+            matches!(part, ReasoningItemContent::ReasoningText { .. })))
+    {
+        *content = None;
+    }
+}
+
 impl From<Vec<UserInput>> for ResponseInputItem {
     fn from(items: Vec<UserInput>) -> Self {
         let mut image_index = 0;

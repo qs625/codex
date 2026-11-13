@@ -89,6 +89,44 @@ test("builds empty analysis when no thread is selected", () => {
   );
 });
 
+test("reasoning knownness is independent of zero and composition keeps window allocation", () => {
+  const thread = makeThread([]);
+  const breakdown = { totalTokens: 430423, inputTokens: 430423, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
+  thread.tokenUsage = { total: breakdown, last: breakdown, modelContextWindow: 500000 };
+  thread.contextUsage = {
+    totalBytes: 1384638,
+    toolsMetadataSource: "registeredTools",
+    budgetUsedPercent: null,
+    categories: {
+      compact: 5984, skillsMetadata: 69426, concreteSkills: 13624, toolsMetadata: 252358,
+      toolCalls: 1017706, userMessages: 9153, llmMessages: 16387, reasoning: 0,
+    },
+    loadedSkills: { loadedCount: 0, totalCount: 0, skills: [] },
+  };
+  const unknown = buildContextUsageAnalysis(thread, 0);
+  assert.equal(unknown.categories.find((row) => row.id === "reasoning")?.unknown, true);
+  assert.equal(unknown.categories.find((row) => row.id === "toolsMetadata")?.sharePercent, 15.7);
+  thread.contextUsage.reasoningBytesKnown = true;
+  const zero = buildContextUsageAnalysis(thread, 0);
+  assert.equal(zero.categories.find((row) => row.id === "reasoning")?.unknown, undefined);
+  assert.equal(zero.categories.find((row) => row.id === "reasoning")?.sharePercent, 0);
+  thread.contextUsage.categories.reasoning = 147636;
+  thread.contextUsage.totalBytes += 147636;
+  const visible = buildContextUsageAnalysis(thread, 0);
+  assert.ok((visible.categories.find((row) => row.id === "reasoning")?.sharePercent ?? 0) > 0);
+  thread.contextUsage.reasoningBytesKnown = false;
+  assert.equal(buildContextUsageAnalysis(thread, 0).categories.find((row) => row.id === "reasoning")?.unknown, true);
+});
+
+test("existing thread without either context snapshot keeps reasoning unknown", () => {
+  const thread = makeThread([]);
+  delete thread.contextUsage;
+  delete thread.threadUsage;
+  const analysis = buildContextUsageAnalysis(thread, 0);
+  assert.equal(analysis.categories.find((row) => row.id === "reasoning")?.unknown, true);
+  assert.equal(analysis.categories.find((row) => row.id === "reasoning")?.sharePercent, 0);
+});
+
 test("composer context geometry uses unrounded history mix within last/window fill", () => {
   const thread = makeThread([]);
   const breakdown = { totalTokens: 220800, inputTokens: 1, cachedInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };

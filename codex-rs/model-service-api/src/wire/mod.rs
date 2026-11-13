@@ -886,6 +886,9 @@ impl FinalizedResponsesApiRequest {
         replay_reasoning_content: bool,
     ) -> Self {
         make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
+        for item in &mut request.input {
+            protocol::models::project_reasoning_item_for_provider(item, replay_reasoning_content);
+        }
         assert_eq!(request.input.len(), request.input_sources.len());
         Self {
             request,
@@ -899,6 +902,9 @@ impl FinalizedResponsesApiRequest {
         capabilities: ProviderCapabilities,
     ) -> Self {
         make_responses_input_items_compatible(&mut request.input, &mut request.input_sources);
+        for item in &mut request.input {
+            protocol::models::project_reasoning_item_for_provider(item, capabilities.replay_reasoning_content);
+        }
         assert_eq!(request.input.len(), request.input_sources.len());
         Self {
             request,
@@ -1120,6 +1126,9 @@ impl FinalizedResponsesWsRequest {
     pub fn finalize(mut request: ResponsesWsRequest) -> Self {
         if let ResponsesWsRequest::ResponseCreate(payload) = &mut request {
             make_responses_input_items_compatible(&mut payload.input, &mut payload.input_sources);
+            for item in &mut payload.input {
+                protocol::models::project_reasoning_item_for_provider(item, false);
+            }
         }
         Self::from_finalized(request, false)
     }
@@ -1422,8 +1431,12 @@ mod tests {
 
     #[test]
     fn finalized_requests_shape_reasoning_for_provider_contract() {
+        let mut item = reasoning_text("deepseek reasoning");
+        if let ResponseItem::Reasoning { encrypted_content, .. } = &mut item {
+            *encrypted_content = Some("x".repeat(38));
+        }
         let deepseek = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
-            responses_request(vec![reasoning_text("deepseek reasoning")]),
+            responses_request(vec![item]),
             ProviderCapabilities {
                 replay_reasoning_content: true,
                 requires_full_history: true,
@@ -1443,6 +1456,7 @@ mod tests {
             deepseek_json["input"][0]["content"][0]["text"],
             "deepseek reasoning"
         );
+        assert_eq!(deepseek_json["input"][0]["encrypted_content"], "x".repeat(38));
         assert!(openai_json["input"][0].get("content").is_none());
     }
 

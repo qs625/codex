@@ -31,6 +31,7 @@ type ContextUsageCategorySummary = {
   description: string;
   units: number;
   sharePercent: number;
+  unknown?: boolean;
 };
 
 type LoadedSkillSummary = {
@@ -377,7 +378,8 @@ function buildEstimatedContextUsageAnalysis(
       0,
       0,
       false,
-    ),
+    ).map((category) => category.id === "reasoning"
+      ? { ...category, unknown: true } : category),
     loadedConcreteSkills,
     turnTrend: snapshot.turnTrend,
   };
@@ -476,7 +478,8 @@ function buildBackendContextUsageAnalysis(
     lastUsedTokens,
     contextWindowTokens,
     hasToolBuckets,
-  );
+  ).map((category) => category.id === "reasoning" && contextUsage.reasoningBytesKnown !== true
+    ? { ...category, unknown: true } : category);
   const reasoningSharePercent =
     categories.find((category) => category.id === "reasoning")?.sharePercent ??
     0;

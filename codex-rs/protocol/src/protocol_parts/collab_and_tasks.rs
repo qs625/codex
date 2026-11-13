@@ -416,6 +416,11 @@ pub struct ThreadContextUsageToolBreakdown {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "protocol/")]
 pub struct ThreadContextUsage {
+    /// Whether reasoning composition was estimated with a current prepared
+    /// provider projection and observable payload. Absent legacy data is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reasoning_bytes_known: Option<bool>,
     /// Present only when Tools Metadata measures the logical definitions prepared
     /// for a model request. Absence means unobserved (or a legacy snapshot).
     #[serde(default, skip_serializing_if = "Option::is_none")]

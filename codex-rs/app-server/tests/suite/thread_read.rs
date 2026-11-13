@@ -1780,6 +1780,7 @@ async fn thread_read_restores_usage_without_notifications() -> Result<()> {
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
                     budget_used_percent: Some(61),
@@ -1870,6 +1871,7 @@ async fn thread_read_recomputes_context_usage_preserving_registered_definitions_
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
                     budget_used_percent: Some(61),

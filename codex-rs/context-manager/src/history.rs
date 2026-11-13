@@ -39,6 +39,9 @@ pub struct ContextManager {
     /// Latest logical tool definitions prepared at the sampling boundary.
     /// Persisted only through the existing typed context-usage snapshot.
     registered_tool_metadata_bytes: Option<i64>,
+    /// Ephemeral view basis from the current prepared request, never replayed
+    /// from model names, old usage snapshots or durable history.
+    reasoning_content_replay: Option<bool>,
     /// Raw history length covered by `last_token_usage`.
     last_token_usage_history_len: Option<usize>,
     /// Reference context snapshot used for diffing and producing model-visible
@@ -72,6 +75,7 @@ impl ContextManager {
             ),
             last_token_usage_history_len: None,
             registered_tool_metadata_bytes: None,
+            reasoning_content_replay: None,
             reference_context_item: None,
         }
     }
@@ -82,6 +86,14 @@ impl ContextManager {
 
     pub fn registered_tool_metadata_bytes(&self) -> Option<i64> {
         self.registered_tool_metadata_bytes
+    }
+
+    pub fn reasoning_content_replay(&self) -> Option<bool> {
+        self.reasoning_content_replay
+    }
+
+    pub fn set_reasoning_content_replay(&mut self, replay: bool) {
+        self.reasoning_content_replay = Some(replay);
     }
 
     pub fn set_registered_tool_metadata_bytes(&mut self, bytes: Option<i64>) {
@@ -298,6 +310,7 @@ impl ContextManager {
     pub fn replace(&mut self, items: Vec<ResponseItem>) {
         self.items = items;
         self.registered_tool_metadata_bytes = None;
+        self.reasoning_content_replay = None;
         self.last_token_usage_history_len = None;
         self.history_version = self.history_version.saturating_add(1);
     }
@@ -716,6 +729,40 @@ pub fn estimate_response_item_model_visible_bytes(item: &ResponseItem) -> i64 {
             }
         }
     }
+}
+
+/// Estimate one already provider-projected reasoning representation. Explicit
+/// plaintext and opaque content represent the same reasoning: do not add them.
+pub fn estimate_projected_reasoning_bytes(item: &ResponseItem, replay: bool) -> Option<i64> {
+    let mut projected = item.clone();
+    protocol::models::project_reasoning_item_for_provider(&mut projected, replay);
+    let ResponseItem::Reasoning { content, summary, encrypted_content, .. } = &mut projected else {
+        return None;
+    };
+    if content.as_ref().is_some_and(|parts| parts.iter().any(|part| match part {
+        protocol::models::ReasoningItemContent::ReasoningText { text }
+        | protocol::models::ReasoningItemContent::Text { text } => !text.is_empty(),
+    })) {
+        // Prefer the full visible plaintext; summary and opaque payload are
+        // alternative representations, not additional reasoning to estimate.
+        summary.clear();
+        *encrypted_content = None;
+        return Some(estimate_response_item_model_visible_bytes(&projected));
+    }
+    if let Some(encrypted) = encrypted_content {
+        let estimate = estimate_reasoning_length(encrypted.len());
+        if estimate > 0 {
+            return Some(i64::try_from(estimate).unwrap_or(i64::MAX));
+        }
+    }
+    if summary.iter().any(|part| match part {
+        protocol::models::ReasoningItemReasoningSummary::SummaryText { text } => !text.is_empty(),
+    }) {
+        *content = None;
+        *encrypted_content = None;
+        return Some(estimate_response_item_model_visible_bytes(&projected));
+    }
+    None
 }
 
 /// Scans one response item for discount-eligible inline image data URLs and

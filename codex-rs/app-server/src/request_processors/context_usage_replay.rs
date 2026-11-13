@@ -191,6 +191,7 @@ pub(super) fn latest_completed_or_last_turn_id(thread: &Thread) -> String {
 
 fn empty_thread_context_usage() -> ThreadContextUsage {
     ThreadContextUsage {
+        reasoning_bytes_known: None,
         tools_metadata_source: None,
         total_bytes: 0,
         budget_used_percent: None,
@@ -338,6 +339,7 @@ pub(super) fn legacy_thread_context_usage_from_rollout_items(
     }
 
     Some(ThreadContextUsage {
+        reasoning_bytes_known: None,
         tools_metadata_source: None,
         total_bytes,
         budget_used_percent: context_budget_percent(token_info.as_ref()),
@@ -679,6 +681,7 @@ mod tests {
             RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
                 ThreadContextUsageUpdatedEvent {
                     usage: ThreadContextUsage {
+                        reasoning_bytes_known: None,
                         tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                         total_bytes: 123,
                         budget_used_percent: Some(64),
@@ -708,6 +711,7 @@ mod tests {
         RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes,
                     budget_used_percent: Some(64),

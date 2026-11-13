@@ -2952,6 +2952,12 @@
         "loadedSkills": {
           "$ref": "#/definitions/ThreadContextUsageLoadedSkills"
         },
+        "reasoningBytesKnown": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "toolBreakdown": {
           "allOf": [
             {

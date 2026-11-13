@@ -1054,7 +1054,9 @@ function ThreadAnalysisPanel({
           </div>
           <div className="context-category-row">
             {contextUsage.categories.map((category) => (
-              <div key={category.id} className="context-category-pill">
+              <div key={category.id} className="context-category-pill"
+                title={category.unknown ? t("reasoningEstimateUnknown") : t("categoryAllocationEstimate")}
+                aria-label={`${category.label}: ${category.unknown ? t("unknown") : `${category.sharePercent}%`}. ${category.unknown ? t("reasoningEstimateUnknown") : t("categoryAllocationEstimate")}`}>
                 <span
                   className="context-category-dot"
                   style={{
@@ -1065,7 +1067,7 @@ function ThreadAnalysisPanel({
                   {category.label}
                 </span>
                 <span className="context-category-pill-value">
-                  {category.sharePercent}%
+                  {category.unknown ? t("unknown") : `${category.sharePercent}%`}
                 </span>
               </div>
             ))}

@@ -208,6 +208,7 @@ fn build_thread_context_usage_inner(
         llm_messages: 0,
         reasoning: 0,
     };
+    let mut reasoning_bytes_known = history.reasoning_content_replay().is_some();
     let mut pending_skill_outputs = HashMap::<String, PendingSkillOutput>::new();
     let mut skills = SkillUsageAccumulator::default();
     let mut tool_breakdown = ToolBreakdownAccumulator::default();
@@ -281,9 +282,13 @@ fn build_thread_context_usage_inner(
                 }
             }
             ResponseItem::Reasoning { .. } => {
-                categories.reasoning = categories
-                    .reasoning
-                    .saturating_add(estimate_response_item_model_visible_bytes(item));
+                if let Some(bytes) = history.reasoning_content_replay()
+                    .and_then(|replay| codex_context_manager::estimate_projected_reasoning_bytes(item, replay))
+                {
+                    categories.reasoning = categories.reasoning.saturating_add(bytes);
+                } else {
+                    reasoning_bytes_known = false;
+                }
             }
             ResponseItem::Compaction { .. } | ResponseItem::ContextCompaction { .. } => {
                 categories.compact = categories
@@ -470,6 +475,7 @@ fn build_thread_context_usage_inner(
         })
     });
     ThreadContextUsage {
+        reasoning_bytes_known: Some(reasoning_bytes_known),
         tools_metadata_source: history.registered_tool_metadata_bytes().map(|_| {
             protocol::protocol::ToolsMetadataSource::RegisteredTools
         }),
@@ -1140,6 +1146,38 @@ mod tests {
         let mut history = ContextManager::new();
         history.record_items(items.iter(), TruncationPolicy::Tokens(10_000));
         build_thread_context_usage_from_history(&history, &[], |_| false)
+    }
+
+    #[test]
+    fn reasoning_composition_distinguishes_unobserved_zero_and_provider_projection() {
+        let mut history = ContextManager::new();
+        let usage = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(usage.reasoning_bytes_known, Some(false));
+        history.set_reasoning_content_replay(false);
+        let zero = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(zero.reasoning_bytes_known, Some(true));
+        assert_eq!(zero.categories.reasoning, 0);
+        let item = ResponseItem::Reasoning {
+            id: String::new(),
+            summary: vec![],
+            content: Some(vec![protocol::models::ReasoningItemContent::ReasoningText {
+                // Length-only fixture from the observed telebot segment;
+                // no user or model text is retained.
+                text: "x".repeat(147_636),
+            }]),
+            encrypted_content: Some("x".repeat(38)),
+        };
+        history.record_items([item].iter(), TruncationPolicy::Bytes(usize::MAX));
+        let hidden = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(hidden.reasoning_bytes_known, Some(false));
+        history.set_reasoning_content_replay(true);
+        let visible = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(visible.reasoning_bytes_known, Some(true));
+        assert!(visible.categories.reasoning >= 147_636);
+        assert_eq!(visible.total_bytes - hidden.total_bytes, visible.categories.reasoning);
+        history.replace(history.raw_items().to_vec());
+        let reloaded = build_thread_context_usage_from_history(&history, &[], |_| false);
+        assert_eq!(reloaded.reasoning_bytes_known, Some(false));
     }
 
     #[test]

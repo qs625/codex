@@ -304,6 +304,9 @@ impl From<CoreThreadContextUsageToolBreakdown> for ThreadContextUsageToolBreakdo
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadContextUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub reasoning_bytes_known: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(optional, type = "\"registeredTools\""))]
     pub tools_metadata_source: Option<String>,
     #[cfg_attr(feature = "schema-export", ts(type = "number"))]
@@ -319,6 +322,7 @@ pub struct ThreadContextUsage {
 impl From<CoreThreadContextUsage> for ThreadContextUsage {
     fn from(value: CoreThreadContextUsage) -> Self {
         Self {
+            reasoning_bytes_known: value.reasoning_bytes_known,
             tools_metadata_source: value.tools_metadata_source.map(|_| "registeredTools".to_string()),
             total_bytes: value.total_bytes,
             budget_used_percent: value.budget_used_percent,
@@ -770,3 +774,32 @@ impl fmt::Display for TurnError {
 }
 
 impl std::error::Error for TurnError {}
+
+#[cfg(test)]
+mod context_usage_knownness_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_and_explicit_knownness_survive_core_to_dto_roundtrip() {
+        let legacy = serde_json::json!({
+            "totalBytes": 0, "budgetUsedPercent": null,
+            "categories": {
+                "compact": 0, "skillsMetadata": 0, "concreteSkills": 0,
+                "toolsMetadata": 0, "toolCalls": 0, "userMessages": 0,
+                "llmMessages": 0, "reasoning": 0
+            },
+            "loadedSkills": { "loadedCount": 0, "totalCount": null, "skills": [] }
+        });
+        for known in [None, Some(false), Some(true)] {
+            let mut core: CoreThreadContextUsage = serde_json::from_value(legacy.clone()).unwrap();
+            assert_eq!(core.reasoning_bytes_known, None);
+            core.reasoning_bytes_known = known;
+            let dto = ThreadContextUsage::from(core);
+            assert_eq!(dto.reasoning_bytes_known, known);
+            let json = serde_json::to_value(&dto).unwrap();
+            assert_eq!(json.get("reasoningBytesKnown").is_some(), known.is_some());
+            let restored: ThreadContextUsage = serde_json::from_value(json).unwrap();
+            assert_eq!(restored, dto);
+        }
+    }
+}

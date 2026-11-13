@@ -4573,7 +4573,10 @@ impl Session {
 
     pub(crate) async fn send_thread_context_usage_event(&self, turn_context: &TurnContext) {
         let usage = {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            state.history.set_reasoning_content_replay(
+                turn_context.prepared_model_provider_request.capabilities.replay_reasoning_content,
+            );
             build_thread_context_usage(
                 &state.history,
                 turn_context,

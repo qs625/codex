@@ -351,6 +351,7 @@ mod tests {
     fn limited_mode_persists_thread_context_usage() {
         let event = EventMsg::ThreadContextUsageUpdated(ThreadContextUsageUpdatedEvent {
             usage: ThreadContextUsage {
+                reasoning_bytes_known: None,
                 tools_metadata_source: None,
                 total_bytes: 256,
                 budget_used_percent: Some(3),

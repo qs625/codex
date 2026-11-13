@@ -515,6 +515,7 @@ mod persisted_usage_projection_tests {
         RolloutItem::EventMsg(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    reasoning_bytes_known: None,
                     tools_metadata_source: (total_bytes > 0).then_some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes,
                     budget_used_percent: None,
