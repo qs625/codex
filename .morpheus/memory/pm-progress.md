@@ -5,8 +5,8 @@
 - id: continuous-code-health-goal
   owner: PM; three fixed dev owners
   status: active
-  runtime: source77a23d10a;Capsulea7cd59603bb51ada4c093283465254d46b1162bcd4bc2ee5697cb6f1ea1eebb0 installed and full integrity verified. Main651f70bc6;all3dev synchronized,dev1 original untracked retained,dev2/dev3 clean.
-  queue: Search cleanup457421e8a merged viaGit;singlefile1+/2-,optionalobserver call evaluates slice only when needed. Fixedreview PASS wholefile75e32b00423a3d05b70541f18a4d87bc6ad7dc388eb8dac91c1e94318b225754 matched;68search+Panels tests/owner tscVite/diffcheck PASS. Evidence dev1 analysis-artifacts/search-window-observer/. Canonical build running,pendingCapsule;observer and Unicode/offset/chunk/abort/yield contracts unchanged,no benchmark/gain claim. Allowners pendingfinal main sync.
+  runtime: source1f120bbc474a8b5daf564187af1281c13c518873;Capsulee268d04195649cd430548e86c1cced0fdf23757e0c3d4c4b148aecc52464c36d installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload47504/appserver47678/originalLauncher5856. Evidence global analysis-artifacts/search-window-observer/installed-integrity.json;restart interruption lost no work.
+  queue: Search cleanup457421e8a merged and installed;singlefile1+/2-,optionalobserver call evaluates slice only when needed. Fixedreview PASS wholefile75e32b00423a3d05b70541f18a4d87bc6ad7dc388eb8dac91c1e94318b225754 matched;68search+Panels tests,owner+canonical tscVite/diffcheck PASS. Evidence dev1 analysis-artifacts/search-window-observer/. Observer/Unicode/offset/chunk/abort/yield unchanged,no benchmark/gain claim. Next synchronize fixeddev checkouts;dev1 originaluntracked retained.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
