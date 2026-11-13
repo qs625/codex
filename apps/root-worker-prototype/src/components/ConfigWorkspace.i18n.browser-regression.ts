@@ -52,12 +52,16 @@ test("Config/account/picker language switches preserve drafts, targets, refs and
     const referenceId = await ref.getAttribute("aria-describedby");
     assert.equal(await ref.getAttribute("aria-invalid"), "true");
     assert.match(await page.locator("#config-provider-reference-error").innerText(), /custom/);
+    const chineseReferenceError = await page.locator("#config-provider-reference-error").innerText();
     await page.getByRole("button", { name: "Language English", exact: true }).click();
     assert.equal(await model.inputValue(), "raw-dirty-model");
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
     await page.getByRole("button", { name: "Undo rename", exact: true }).waitFor();
     assert.equal(await page.locator("#provider-id").inputValue(), "raw-renamed-provider");
     await page.getByRole("tab", { name: "Config", exact: true }).click();
+    const englishReferenceError = await page.locator("#config-provider-reference-error").innerText();
+    assert.notEqual(englishReferenceError, chineseReferenceError);
+    assert.match(englishReferenceError, /custom/);
     assert.equal(await ref.getAttribute("aria-describedby"), referenceId);
     assert.equal(await model.inputValue(), "raw-dirty-model");
     await page.getByRole("tab", { name: "Instructions", exact: true }).click();

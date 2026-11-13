@@ -335,14 +335,14 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
   }, [props.isActive]);
 
   const write = snapshot ? buildWorkspaceWrite(scope, snapshot, draft) : null;
-  const errors = snapshot ? validateWorkspaceDraft(snapshot, draft) : [];
+  const choices = snapshot ? draftProviderChoices(snapshot, draft) : new Map<string, string>();
+  const errors = snapshot ? validateWorkspaceDraft(snapshot, draft, choices) : [];
   const busy = phase === "saving" || phase === "loading" || phase === "savedNeedsRead";
   const editable = phase === "ready" && !pending && !conflict && Boolean(snapshot?.target) && !snapshot?.target?.readonlyReason;
   const canSubmit = phase === "ready" && Boolean(snapshot?.target) && !snapshot?.target?.readonlyReason
     && Boolean(write) && !conflict && errors.length === 0;
   const canSave = editable && canSubmit;
-  const choices = snapshot ? draftProviderChoices(snapshot, draft) : new Map<string, string>();
-  const references = snapshot ? workspaceReferenceErrors(snapshot, draft) : [];
+  const references = snapshot ? workspaceReferenceErrors(snapshot, draft, choices) : [];
   const boundThread = snapshot?.context.threadId ?? null;
   const detached = Boolean(snapshot) && boundThread !== props.selectedThreadId;
   const wasDirty = useRef(false);

@@ -96,9 +96,12 @@ export function draftProviderChoices(snapshot: ConfigWorkspaceReadResponse, draf
   return choices;
 }
 
-export function validateWorkspaceDraft(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft): string[] {
+export function validateWorkspaceDraft(
+  snapshot: ConfigWorkspaceReadResponse,
+  draft: ConfigDraft,
+  choices: ReadonlyMap<string, string> = draftProviderChoices(snapshot, draft),
+): string[] {
   const errors: string[] = [];
-  const choices = draftProviderChoices(snapshot, draft);
   const ownIds = new Map<string, number>();
   for (const row of snapshot.providers.filter((row) => isOwnedProvider(snapshot, row))) {
     const edit = Object.values(draft.providers).find((change) => change.originalId === row.id);
@@ -182,8 +185,11 @@ export function workspaceModelChoices(snapshot: ConfigWorkspaceReadResponse, dra
   return { choices, catalogCount, provider };
 }
 
-export function workspaceReferenceErrors(snapshot: ConfigWorkspaceReadResponse, draft: ConfigDraft) {
-  const choices = draftProviderChoices(snapshot, draft);
+export function workspaceReferenceErrors(
+  snapshot: ConfigWorkspaceReadResponse,
+  draft: ConfigDraft,
+  choices: ReadonlyMap<string, string> = draftProviderChoices(snapshot, draft),
+) {
   const result: Array<{ id: string; target: string; message: string }> = [];
   const selected = fieldDraftValue(snapshot, draft, "model_provider");
   if (typeof selected === "string" && !choices.has(selected)) result.push({

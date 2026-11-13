@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
-  buildWorkspaceWrite, emptyConfigDraft, providerFields, validateWorkspaceDraft, workspaceModelChoices,
+  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, providerFields, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
 function snapshot(): ConfigWorkspaceReadResponse {
@@ -25,6 +25,43 @@ function snapshot(): ConfigWorkspaceReadResponse {
     compactPreview: null, compactError: null, instructions: resources, skills: resources,
   };
 }
+
+test("shared provider choices preserve validation and reference projections without mutating inputs", () => {
+  const original = snapshot();
+  original.providers[0]!.editableFields = ["name", "baseUrl", "apiKey"];
+  const drafts = [emptyConfigDraft()];
+  const renamed = emptyConfigDraft();
+  renamed.providers.one = { originalId: "one", value: { ...providerFields(original.providers[0]!), id: "renamed" } };
+  drafts.push(renamed);
+  const repaired = structuredClone(renamed);
+  repaired.fields.model_provider = "renamed";
+  repaired.models["model:0"] = { index: 0, model: "catalog", provider: "renamed", remove: false };
+  drafts.push(repaired);
+  const removed = emptyConfigDraft();
+  removed.providers.one = { originalId: "one", value: null };
+  removed.fields.model = "";
+  removed.models.new = { index: null, model: "", provider: "missing", remove: false };
+  drafts.push(removed);
+  const added = emptyConfigDraft();
+  added.providers.new = { originalId: null, value: { ...providerFields(original.providers[1]!), id: "new" } };
+  added.fields.model_provider = "new";
+  drafts.push(added);
+  const patched = emptyConfigDraft();
+  patched.providers.one = { originalId: "one", value: null, patch: { name: "New name", apiKey: "fixture\ninvalid" } };
+  drafts.push(patched);
+  for (const draft of drafts) {
+    const before = structuredClone({ original, draft });
+    const choices: ReadonlyMap<string, string> = draftProviderChoices(original, draft);
+    const entries = [...choices];
+    assert.deepEqual(validateWorkspaceDraft(original, draft, choices), validateWorkspaceDraft(original, draft));
+    assert.deepEqual(workspaceReferenceErrors(original, draft, choices), workspaceReferenceErrors(original, draft));
+    assert.deepEqual([...choices], entries);
+    assert.deepEqual({ original, draft }, before);
+  }
+  assert.deepEqual(validateWorkspaceDraft(original, repaired), []);
+  assert.deepEqual(workspaceReferenceErrors(original, repaired), []);
+  assert.equal(workspaceReferenceErrors(original, renamed).length, 2);
+});
 
 test("advanced provider patches preserve references, distinguish clear from untouched and enforce capabilities", () => {
   const original = snapshot();
