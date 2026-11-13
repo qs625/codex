@@ -9,15 +9,16 @@
 <nav aria-label="步骤"><a href="#baseline">真实 baseline</a><a href="#completed">1 完成卡片</a><a href="#expanded">2 跳转 diff tab</a><a href="#running">3 进行中</a><a href="#failed">4 失败</a><a href="#declined">5 拒绝</a><a href="#contract">实现 contract</a><a href="#acceptance">验收与缺口</a></nav>
 <main>
 <h1>Conversation 文件更新 item</h1>
-<p>2026-11-13 用户修正 · apply_patch 卡片没有任何下拉、文件列表折叠或内联 patch；查看 patch 只能跳转现有 diff tab。assistant、user、其它 tool、system 事件的顺序与可见性保持原样。用户认可其余原设计方向；本次导航修订仍待最终确认，不派产品实现。</p>
+<p>2026-11-13 样式复用修订 · apply_patch 复用现 tool / tool group 的轻容器、工具行、状态圆点与字体，不另造重卡片。仍无下拉、文件列表折叠或内联patch，唯一 ↗ 跳转现diff tab；不改变任何消息顺序、可见性或分组语义。此稿替代旧8d45155e39稿，仍待用户最终确认，不派产品实现。</p>
 <section id="baseline" data-review-step="baseline">
 <h2>真实安装态 baseline</h2><p>沿用2026-11-12已取证 capsule <code>2dee5fdb</code>，1728×1085，/telebot conversation 与 Thread分析 / Skill，未见 FileChange；不声称是本日运行版本。五图基于2026-11-10真实 conversation shell，内容为 synthetic；卡片图局部校准原图，tab目标图实际输入同baseline与真实官方diff参考生成。本日另核源码现有 diff tab 路由，未运行产品验收。</p>
+<p>本次 Computer Use inventory 未发现可操作 Morpheus 窗口（AX/ScreenRecording均已授权），未开放CDP。沿用下列已存真实shell；tool样式依据本日源码核查，目标图中另一个独立exec行是synthetic对照，不是假称新取到的真实tool截图。</p>
 <figure><button class="image" type="button" data-morpheus-review-image="assets/baseline-installed-readonly-2dee-20261112.png" data-source="2026-11-12 installed Morpheus · readonly CDP"><img src="assets/baseline-installed-readonly-2dee-20261112.png" alt="当前真实安装态选中telebot conversation，右栏Thread分析和Skill，未见FileChange"></button><figcaption>仅截图与资格检查，未导航、输入、resize；前后选中项和 timeOrigin 一致。</figcaption></figure>
 <figure><button class="image" type="button" data-morpheus-review-image="assets/baseline-conversation-readonly-20261110.png" data-source="2026-11-10 Morpheus readonly conversation baseline"><img src="assets/baseline-conversation-readonly-20261110.png" alt="2026年11月10日真实 conversation 三栏布局和 composer"></button><figcaption>生成时实际输入此 baseline 与下列真实 App 截图，随后局部校准文字和图标，恢复中央目标区域外真实 shell 像素。</figcaption></figure>
 </section>
 <section id="completed" data-review-step="completed">
 <h2>1 · 完成卡片，无下拉</h2><p>Completed 到达 → 显示状态、可靠统计与始终可见的文件列表 → 仅 ↗ 导航到 diff tab；点击卡片、路径文字或空白均不展开内容。</p>
-<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-tabonly-completed.png" data-source="目标设计 · synthetic FileChange"><img src="assets/story-20261113-tabonly-completed.png" alt="apply_patch完成卡片始终显示两文件，无chevron和内联patch，仅右侧导航图标"></button><figcaption>纯图标 ↗ 的 tooltip/aria-label 为“在diff标签页查看此patch”；周围消息持续独立可见。</figcaption></figure>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-toolstyle-completed.png" data-source="目标设计 · 真实shell上校准tool-v3视觉token"><img src="assets/story-20261113-toolstyle-completed.png" alt="apply_patch复用普通tool的轻边框圆角和状态圆点，下方独立exec行同一视觉系统，无下拉"></button><figcaption>与下方独立exec对照：同边框、9px圆角、38px主行、8px圆点和字体；只增加始终可见的两行文件元数据。↗仍是唯一导航动作。</figcaption></figure>
 <figure><button class="image" type="button" data-morpheus-review-image="assets/reference-gpt-app-completed-20261112.png" data-source="2026-11-12 ChatGPT App · com.openai.codex · window 74"><img src="assets/reference-gpt-app-completed-20261112.png" alt="真实 GPT App 历史会话中已编辑example.txt完成卡与增删统计"></button><figcaption>真实完成卡；采用完成事实与统计，拒绝 Undo 及重复文字动作。</figcaption></figure>
 </section>
 <section id="expanded" data-review-step="expanded">
@@ -27,21 +28,23 @@
 </section>
 <section id="running" data-review-step="running">
 <h2>3 · 多文件进行中</h2><p>收到 InProgress → 同 id 显示进行中与已知文件列表 → 终态原地替换；运行中 kind 描述提议动作，不证明文件已写入。</p>
-<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-tabonly-running.png" data-source="目标设计 · typed InProgress"><img src="assets/story-20261113-tabonly-running.png" alt="apply_patch进行中无下拉，patch导航禁用并显示运行中不可用"></button><figcaption>运行中统一禁用导航，tooltip“运行结束后查看记录patch”；无成功统计，不预取当前磁盘diff。外围消息是scope示例，不表示本工具已完成。</figcaption></figure>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-toolstyle-running.png" data-source="目标设计 · tool-v3 doing样式"><img src="assets/story-20261113-toolstyle-running.png" alt="复用tool蓝色doing圆点与紧凑行，运行中文字明确，patch导航禁用"></button><figcaption>复用doing蓝点，文字Running补足非颜色编码；导航禁用且原因邻近可读，无成功统计，不预取磁盘diff。</figcaption></figure>
 <figure><button class="image" type="button" data-morpheus-review-image="assets/reference-gpt-app-completed-20261112.png" data-source="真实 GPT App 完成态 · 仅共用密度参考"><img src="assets/reference-gpt-app-completed-20261112.png" alt="GPT App完成卡，仅用于进行中目标的摘要密度参考"></button><figcaption>采用摘要密度；进行中实拍未找到，本图不证明官方 running 交互。状态依据 typed InProgress。</figcaption></figure>
 </section>
 <section id="failed" data-review-step="failed">
 <h2>4 · 失败仍只导航记录 patch</h2><p>Failed 到达 → 状态与已知路径持续可见 → 有记录差异才启用 ↗，tab标题标记 Failed / Recorded proposal；不宣称已应用或零写入。</p>
-<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-tabonly-failed.png" data-source="目标设计 · Failed且存在记录差异"><img src="assets/story-20261113-tabonly-failed.png" alt="失败卡片显示提议路径与记录可用，无Inspector或下拉，只可导航diff tab"></button><figcaption>本图有记录故启用；无diff时同位置禁用并显示“Patch unavailable”。删除旧Inspector展开记录入口，patch无第二种阅读路径。</figcaption></figure>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-toolstyle-failed.png" data-source="目标设计 · tool-v3 blocked样式，存在记录差异"><img src="assets/story-20261113-toolstyle-failed.png" alt="复用tool红色blocked圆点与Failed文字，文件为提议元数据，只有导航图标"></button><figcaption>同普通tool错误状态样式；本图有记录故启用 ↗，无diff则禁用并显示Patch unavailable。失败提议不被描述成已应用。</figcaption></figure>
 <figure><button class="image" type="button" data-morpheus-review-image="assets/reference-gpt-app-diff-files-20261112.png" data-source="真实 GPT App 变更视图 · 非失败实拍"><img src="assets/reference-gpt-app-diff-files-20261112.png" alt="GPT App真实只读变更视图，用于失败详情的信息层级参考"></button><figcaption>采用可追溯到文件记录的详情层级；失败实拍未找到，不将官方 diff 面板当 Inspector 能力证据。</figcaption></figure>
 </section>
 <section id="declined" data-review-step="declined">
 <h2>5 · 拒绝保留提议文件</h2><p>Declined 到达 → 中性状态与提议文件始终可见 → 有记录diff才启用 ↗，目标tab标记 Declined / Proposed changes，不显示成功统计。</p>
-<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-tabonly-declined.png" data-source="目标设计 · typed Declined且存在记录差异"><img src="assets/story-20261113-tabonly-declined.png" alt="apply_patch拒绝卡片无折叠，始终显示提议文件，只经图标导航diff tab"></button><figcaption>无记录diff时禁用入口；不以拒绝推断当前磁盘完全未变化。</figcaption></figure>
+<figure><button class="image" type="button" data-morpheus-review-image="assets/story-20261113-toolstyle-declined.png" data-source="目标设计 · tool-v3默认中性圆点，typed Declined"><img src="assets/story-20261113-toolstyle-declined.png" alt="复用tool默认灰色圆点与紧凑行，Declined及Proposed changes明确，只可导航记录diff"></button><figcaption>Declined保留中性文字与默认灰点，不映射成红色blocked；有记录才启用入口，不推断磁盘零变化。</figcaption></figure>
 <figure><button class="image" type="button" data-morpheus-review-image="assets/reference-gpt-app-completed-20261112.png" data-source="真实 GPT App 完成卡 · 非拒绝实拍"><img src="assets/reference-gpt-app-completed-20261112.png" alt="GPT App真实完成卡，仅作拒绝态的摘要结构参考"></button><figcaption>采用紧凑摘要；拒绝实拍未找到。拒绝的中性色与提议语义来自 typed Declined，不声称复刻官方状态。</figcaption></figure>
 </section>
 <section id="contract" data-review-section="contract">
 <h2>实现 contract · 待 owner 复核，未授权实现</h2>
+<p><strong>直接复用：</strong><code>Conversation.tsx ToolRow</code> 当前同时承载tool与group样式；复用 <code>.tool-v3-cluster</code> 白底、1px #e3e6ea边框、9px圆角；<code>.tool-v3-row</code> min-height38px、padding7px 12px、18px/minmax/auto三列、gap8px；<code>.tool-v3-status-dot</code> 8px及doing/done/blocked颜色，main标题12.5px/620、摘要12px、meta11.5px与现focus样式。主行紧凑，文件元数据使用同摘要字体并对齐main列，无逐文件框、嵌套卡片或新FileChange色板。长路径允许换行属于必要窄变体，不照搬普通摘要的ellipsis以隐藏必要文件信息。</p>
+<p><strong>不复用行为：</strong>现ToolRow的group header是button，带aria-expanded/hidden列表，普通row整行可Inspect；本item只复用视觉class/token，不直接复用这些动作。FileChange容器与主行均非交互，cursor:default，不套普通row的hover/selected/active交互暗示，只有独立↗ button保留hover/focus；不新增group header、chevron或工具计数badge，不将其它工具纳入本item、不修改现有普通tool/group组件的分组和开合行为。现有status label不接受FileChange四态时，用明确typed映射生成doing/done/blocked/neutral样式与Running/Completed/Failed/Declined文字，不能把Declined等同Failed。</p>
 <p><strong>硬范围：</strong>只设计 FileChange/apply_patch 卡片及通向现diff tab的导航。卡片无chevron、disclosure、aria-expanded、隐藏patch区域或文件列表折叠；点击正文没有展开行为。任何 assistant/user/其它tool/system message 顺序、可见性、独立边界保持原样，不跨message分组或收纳外围文本。</p>
 <p><strong>事实归属：</strong>仅投影 typed <code>ThreadItem FileChange</code> 的 status、id、changes/path/kind/diff；rename 仅来自 typed move_path。统计来自相应 typed diff/content，缺失时不猜零；不从 raw tool 输出、扩展名或空 diff 推断 binary、成功、未写入。</p>
 <p><strong>状态与可用性：</strong>后端仍持有 InProgress / Completed / Failed / Declined，同id原位更新，不插入重复完成消息。运行中导航禁用；Completed/Failed/Declined仅在至少一个文件有可呈现的typed记录差异时启用。显式空content可作为已知空记录呈现，缺字段不等同于空。无changes、无可呈现diff或未知status均禁用，邻近文字“Patch unavailable”，tooltip说明原因；未知kind中性“Change”，不猜成功统计。</p>
@@ -57,6 +60,7 @@
 <section id="acceptance" data-review-section="acceptance">
 <h2>验收与当前门禁</h2>
 <table><thead><tr><th>场景</th><th>验收</th></tr></thead><tbody>
+<tr><td>tool样式复用</td><td>与普通tool对比容器/主行/边框/字号/状态点一致；仅文件摘要高度按内容增加。不产生group header/计数徽标/整行Inspect或clickable hover；非交互容器不继承cursor:pointer。</td></tr>
 <tr><td>仅tool范围</td><td>卡片点击/Enter不展开patch；无chevron/aria-expanded/disclosure。assistant/user/其它tool/system顺序及可见性不变；外围文本不成为卡片子内容。</td></tr>
 <tr><td>单/多文件、rename</td><td>typed 动作、路径和真实统计；同 id 只一条终态；move_path source → target。</td></tr>
 <tr><td>tab导航/返回</td><td>mouse/Enter/Space只导航现diff-kind tab；同item去重、同tab文件选择、原会话保留；切回/关闭返回scroll与focus，导航错误留原会话。</td></tr>
@@ -68,7 +72,7 @@
 <p>官方参考 provenance：2026-11-12，<code>/Applications/ChatGPT.app</code>，bundle <code>com.openai.codex</code>，PID1031/window74，AX trusted 与 ScreenRecording 均 true。通过 Cmd+K 打开已有“Create example.txt with hello”历史会话，Tab/Enter 打开完成卡右侧变更；原始窗口截图独立保存。未发新任务、未触 Undo、未写用户文件。后续检索受 activation-reconciliation-required 停止，不扩大为工具修复。</p>
 <p>官方历史未找到 running、Failed、Declined；这些状态依据协议枚举设计，共用截图仅证明视觉结构。参考缺口不作运行行为 PASS。当前 installed baseline 是 /telebot conversation 与右栏 Thread分析 / Skill，未见 FileChange；20261110 是目标图所用 conversation shell，五幅内容是设计情景，三者不混淆。</p>
 <p>本轮只做源码入口核查与静态设计验证：marker/src/alt/source、图片解码、稳定id/anchors、单dialog、键盘/焦点fallback及窄屏CSS。未运行renderer或导航行为，不继承旧产品测试PASS。running/failed/declined官方逐项实拍与窄屏目标图仍为已明示缺口；实现后真实验收。</p>
-<p data-review-status="pass">2026-11-13 固定 reviewer /self/ui_design_2/reviewer tab-only修订最终PASS：实际核四张状态图及diff tab目标图，12入口/9引用资源静态检查通过，无剩余设计阻塞。PASS仅覆盖静态设计及contract，不证明历史source路由已实现、运行验收或用户最终授权。用户认可其余方向，本次新稿仍待最终确认；未派产品实现。</p>
+<p data-review-status="pass">2026-11-13 固定 reviewer /self/ui_design_2/reviewer tool样式复用修订最终PASS：实际核对四张toolstyle新图及patch-tab目标图，12入口/9资源静态检查通过，无剩余设计阻塞。仅复用tool视觉，不继承分组或整行交互。PASS限静态设计及contract，不代表产品实现、运行验收或用户最终授权；未派产品实现。</p>
 </section>
 </main></div>
 <dialog class="review-lightbox" aria-label="图片预览" aria-describedby="preview-caption"><div class="review-lightbox__dialog"><button class="review-lightbox__close" type="button">关闭</button><img class="review-lightbox__image" alt=""><p id="preview-caption" class="review-lightbox__caption"></p></div></dialog>
