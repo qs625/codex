@@ -130,7 +130,8 @@ test("tool contract rejects caller identity/invalid URLs before touching any tab
     { action: "open", url: "javascript:alert(1)" },
     { action: "open", url: "https://user:pass@example.com" },
     { action: "open", url: "https://example.com", threadId: "B" },
-  ]) await assert.rejects(api.callTool("browser", args, context), /Only HTTP|Invalid threadId/);
+  ]) await assert.rejects(api.callTool("browser", args, context),
+    { code: args.threadId ? "invalid_arguments" : "invalid_url" });
   assert.equal(supportedUrl("http://localhost:123/"), "http://localhost:123/");
 });
 

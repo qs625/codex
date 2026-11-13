@@ -138,13 +138,13 @@ function createLocalHtmlDocumentRegistry({
   const documents = new Map();
   const tokenByCanonicalTarget = new Map();
 
-  function register(document) {
-    const existingToken = tokenByCanonicalTarget.get(
+  function register(document, { temporary = false } = {}) {
+    const existingToken = temporary ? null : tokenByCanonicalTarget.get(
       document.canonicalTarget,
     );
     const token = existingToken ?? createToken();
     documents.set(token, document);
-    tokenByCanonicalTarget.set(document.canonicalTarget, token);
+    if (!temporary) tokenByCanonicalTarget.set(document.canonicalTarget, token);
     const entrySegments = path
       .relative(document.canonicalRoot, document.canonicalTarget)
       .split(path.sep)
@@ -153,6 +153,7 @@ function createLocalHtmlDocumentRegistry({
     return {
       handle: token,
       url: `${protocolName}://document/${encodeURIComponent(token)}/${entrySegments}`,
+      ...(temporary ? { release: () => documents.delete(token) } : {}),
     };
   }
 
@@ -178,7 +179,7 @@ function createLocalHtmlDocumentRegistry({
     const relativePath = segments.map(decodeURIComponent).join(path.sep);
     const candidate = path.resolve(document.canonicalRoot, relativePath);
     const canonicalTarget = await canonicalReadableFile(candidate);
-    if (!pathIsWithinRoot(document.canonicalRoot, canonicalTarget)) {
+    if (documents.get(token) !== document || !pathIsWithinRoot(document.canonicalRoot, canonicalTarget)) {
       return null;
     }
     return {
