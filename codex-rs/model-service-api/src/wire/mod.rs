@@ -1397,6 +1397,75 @@ mod tests {
     }
 
     #[test]
+    fn deepseek_incoming_agent_messages_are_user_input_in_finalized_http_and_websocket() {
+        use protocol::AgentPath;
+        use protocol::protocol::InterAgentCommunication;
+        use protocol::protocol::InterAgentContentPart;
+        use protocol::protocol::InterAgentOperation;
+
+        // A fresh child has no model output or reasoning to replay. A received
+        // spawn instruction must not impersonate such an assistant output.
+        for operation in [
+            InterAgentOperation::SpawnAgent,
+            InterAgentOperation::FollowupTask,
+            InterAgentOperation::SendMessage,
+            InterAgentOperation::ChildCompletion,
+            InterAgentOperation::Unknown,
+        ] {
+            let text = InterAgentCommunication::new(
+                AgentPath::root(),
+                AgentPath::root().join("worker").expect("child path"),
+                Vec::new(),
+                "fixture incoming communication".to_string(),
+                operation,
+            );
+            for communication in [
+                text.clone(),
+                text.with_content_parts(vec![InterAgentContentPart::Text {
+                    text: "fixture incoming communication".to_string(),
+                }]),
+            ] {
+                let durable = serde_json::to_value(&communication).expect("durable communication");
+                let input = communication.to_response_input_item().into();
+                let mut request = responses_request(vec![input]);
+                request.model = "deepseek-flash".to_string();
+                request.reasoning = Some(Reasoning {
+                    effort: Some(ReasoningEffortConfig::High),
+                    summary: None,
+                });
+                let finalized = FinalizedResponsesApiRequest::finalize_with_provider_capabilities(
+                    request,
+                    ProviderCapabilities {
+                        replay_reasoning_content: true,
+                        requires_full_history: true,
+                        ..ProviderCapabilities::default()
+                    },
+                );
+                assert!(finalized.replay_reasoning_content());
+                assert!(finalized.requires_full_history());
+                for wire in [
+                    serde_json::to_value(&finalized).expect("HTTP request"),
+                    serde_json::to_value(finalized.to_websocket_request(None, None))
+                        .expect("WebSocket request"),
+                ] {
+                    assert_eq!(wire["reasoning"]["effort"], "high");
+                    let items = wire["input"].as_array().expect("input");
+                    assert_eq!(items.len(), 1);
+                    assert_eq!(items[0]["role"], "user");
+                    assert_eq!(items[0]["content"][0]["type"], "input_text");
+                    assert!(items[0].get("phase").is_none() || items[0]["phase"].is_null());
+                    assert!(items[0].get("reasoning_text").is_none());
+                    assert_ne!(items[0]["type"], "reasoning");
+                }
+                assert_eq!(
+                    serde_json::to_value(&communication).expect("durable communication after projection"),
+                    durable,
+                );
+            }
+        }
+    }
+
+    #[test]
     fn response_item_serialization_preserves_reasoning_text_for_durable_history() {
         let item = reasoning_text("think before tool");
         let serialized = serde_json::to_value(&item).expect("serialize reasoning");

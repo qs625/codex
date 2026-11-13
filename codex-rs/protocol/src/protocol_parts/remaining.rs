@@ -307,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn inter_agent_communication_response_input_item_uses_non_json_commentary_context() {
+    fn inter_agent_communication_response_input_item_uses_non_json_user_context() {
         let communication = InterAgentCommunication {
             author: AgentPath::root(),
             recipient: AgentPath::root().join("reviewer").expect("recipient path"),
@@ -333,9 +333,9 @@ mod tests {
             panic!("inter-agent context should format as a model message");
         };
 
-        assert_eq!(role, "assistant");
-        assert_eq!(phase, Some(MessagePhase::Commentary));
-        let [ContentItem::OutputText { text }] = content.as_slice() else {
+        assert_eq!(role, "user");
+        assert_eq!(phase, None);
+        let [ContentItem::InputText { text }] = content.as_slice() else {
             panic!("inter-agent context should be a single text item");
         };
         assert!(text.contains("Inter-agent communication received."));
