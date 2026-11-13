@@ -262,6 +262,17 @@ function createBrowserMcpTools(adapter) {
   // Capability marker only: lifecycle and enumeration remain panel.tabs-owned.
   // UI-created tabs (even in the same thread) never acquire MCP ownership.
   const owners = new WeakMap();
+  const grantOwnership = (tab, threadId) => {
+    const contents = tab?.view?.webContents;
+    if (!threadId || !contents || contents.isDestroyed() || tab.state.threadId !== threadId ||
+        !adapter.entries().some(entry => entry.tab === tab)) {
+      fail("tab_closed", "Browser tab closed before ownership could be established.");
+    }
+    if (owners.get(tab) === threadId) return;
+    owners.set(tab, threadId);
+    contents.once("destroyed", () => owners.delete(tab));
+    adapter.ownershipChanged?.(tab);
+  };
   const ownedEntries = (threadId) => adapter.entries().filter(({ tab }) =>
     owners.get(tab) === threadId && tab.state.threadId === threadId);
   const check = (signal) => {
@@ -274,6 +285,9 @@ function createBrowserMcpTools(adapter) {
   });
   return {
     tools: [browserTool],
+    // Main-only restore seam: never part of model arguments or renderer IPC.
+    isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
+    restoreOwnership: grantOwnership,
     async callTool(toolName, input, { threadId, signal }) {
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");
       const { action, ...args } = input ?? {};
@@ -325,8 +339,7 @@ function createBrowserMcpTools(adapter) {
               !adapter.entries().some(candidate => candidate.tab === ownedTab)) {
             fail("tab_closed", "Browser tab closed before opening completed.");
           }
-          owners.set(ownedTab, threadId);
-          contents.once("destroyed", () => owners.delete(ownedTab));
+          grantOwnership(ownedTab, threadId);
         } else if (url && (name !== "open_in_browser" ||
             (entry.tab.view.webContents.getURL() !== url && entry.tab.mcpLocalSourceUrl !== url))) {
           await adapter.navigate(entry, url, signal);

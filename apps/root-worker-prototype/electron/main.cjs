@@ -5,6 +5,7 @@ const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
+const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
@@ -159,6 +160,7 @@ const { normalizeThreadSnapshot } = require("./threadSnapshots.cjs");
 const {
   buildChatCompatCwd,
   buildCreateThreadStartParams,
+  buildThreadListParams,
 } = require("./threadConfig.cjs");
 const {
   listLoadedThreadIds,
@@ -273,6 +275,7 @@ const computerUseHttpSupervisor = packagedComputerUseHelper?.executablePath
     })
   : null;
 async function stopRootWorkerDirectChildren(reason) {
+  freezeBrowserNavigationForQuit();
   const appServerStop = appServerClient.status.connected
     ? await appServerClient.stop(reason)
     : { ok: true };
@@ -299,6 +302,7 @@ async function stopRootWorkerDirectChildren(reason) {
 }
 
 async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
+  freezeBrowserNavigationForQuit();
   try {
     await stopRootWorkerDirectChildren(reason);
     app.exit(code);
@@ -319,6 +323,10 @@ const appServerClient = new AppServerClient({
   autoStart: false,
 });
 const browserMcpTools = createBrowserMcpTools({
+  ownershipChanged: tab => {
+    const panel = browserPanelForTab(tab);
+    if (panel) captureBrowserWindowNavigation(panel);
+  },
   entries: () => Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
     panel.destroying || panel.window.isDestroyed() ? [] : panel.tabs.map((tab) => ({ panel, tab }))),
   open: async (url, threadId, signal) => {
@@ -421,6 +429,7 @@ function broadcastRuntimeStatus(status) {
 }
 const appRelaunch = createAppRelaunchAdapter({
   app,
+  onFailure: resumeBrowserNavigationAfterQuitFailure,
   beforeExit: (reason) =>
     stopRootWorkerDirectChildren(reason ?? "application relaunch"),
 });
@@ -475,7 +484,12 @@ const commandOutputCache = new Map();
 const MAX_PENDING_TERMINAL_NOTIFICATIONS = 4096;
 const BROWSER_PANEL_NAVIGATION_TIMEOUT_MS = 15_000;
 const DEBUG_BROWSER_PANEL = process.env.ROOT_WORKER_DEBUG_BROWSER_PANEL === "1";
-let browserPanelTabCounter = 0;
+const browserNavigationPersistence = createBrowserPanelPersistence({
+  filePath: path.join(app.getPath("userData"), "browser-navigation.json"),
+  onError: code => console.warn("[browser-panel]", code),
+});
+let browserStartupRestorePromise = null;
+let browserRestoreThreadsPromise = null;
 
 const threadRuntimeById = new Map();
 const localFilePreviewTargetsByToken = new Map();
@@ -593,11 +607,12 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-async function createWindow() {
+async function createWindow({ browserSnapshot = null, background = false } = {}) {
   const { window, rootContents } = createApplicationWindow({
     BaseWindow, WebContentsView,
     getPanel: candidate => browserPanelsByWindowId.get(candidate.id),
     options: {
+    show: !background,
     width: 1520,
     height: 980,
     minWidth: 1400,
@@ -647,8 +662,10 @@ async function createWindow() {
   });
   rendererRecoveryByWindowId.set(window.id, rendererRecovery);
   windows.add(window);
+  browserNavigationPersistence.register(window, browserSnapshot);
   const rendererWebContentsId = rootContents.id;
   window.on("closed", () => {
+    browserNavigationPersistence.closed(window);
     rendererRecovery.dispose();
     destroyBrowserPanel(window);
     const terminalPanel = terminalPanelsByWindowId.get(window.id);
@@ -681,6 +698,7 @@ async function createWindow() {
         );
       });
   });
+  rootContents.on("will-prevent-unload", cancelBrowserQuitAfterBeforeUnload);
   rootContents.on(
     "did-fail-load",
     (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
@@ -715,6 +733,9 @@ async function createWindow() {
     });
   });
 
+  if (browserSnapshot) {
+    void restoreBrowserWindowTabs(window, browserSnapshot);
+  }
   try {
     await loadRendererEntry(window, { generation: 1, safeMode: false });
   } catch (error) {
@@ -729,7 +750,171 @@ async function createWindow() {
       rootContents.openDevTools({ mode: "detach" });
     }
   }
+  if (background && !window.isDestroyed()) window.showInactive();
   return window;
+}
+
+async function restoreBrowserStartupWindows() {
+  if (browserStartupRestorePromise) return browserStartupRestorePromise;
+  browserStartupRestorePromise = (async () => {
+    const snapshots = browserNavigationPersistence.takeStartupWindows();
+    if (!snapshots.length) return activateCurrentPayloadWindow();
+    let first = null;
+    for (const snapshot of snapshots) {
+      if (quittingAfterAppServerStop) break;
+      const window = await createWindow({ browserSnapshot: snapshot, background: Boolean(first) });
+      first ??= window;
+    }
+    return first;
+  })();
+  return browserStartupRestorePromise;
+}
+
+async function validateBrowserRestoreThread(threadId) {
+  browserRestoreThreadsPromise ??= (async () => {
+    const threads = new Map();
+    for (const archived of [false, true]) {
+      let cursor = null;
+      const seen = new Set();
+      do {
+        const page = await appServerClient.request("thread/list", {
+          ...buildThreadListParams(cursor), archived,
+        });
+        for (const thread of page.data) threads.set(thread.id, { thread, archived });
+        cursor = page.nextCursor ?? null;
+        if (cursor && seen.has(cursor)) throw new Error("Repeated thread cursor");
+        if (cursor) seen.add(cursor);
+      } while (cursor);
+    }
+    return threads;
+  })();
+  let threads;
+  try { threads = await browserRestoreThreadsPromise; }
+  catch {
+    throw Object.assign(new Error("Core thread metadata is temporarily unavailable."), { code: "restore_backend_unavailable" });
+  }
+  const entry = threads.get(threadId);
+  if (!entry) throw Object.assign(new Error("Saved Browser thread no longer exists."), { code: "restore_thread_missing" });
+  if (entry.archived) throw Object.assign(new Error("Saved Browser thread is archived."), { code: "restore_thread_archived" });
+  if ((entry.thread.lifecycleStatus ?? entry.thread.status)?.type === "closed") {
+    throw Object.assign(new Error("Saved Browser thread is closed."), { code: "restore_thread_closed" });
+  }
+  // notLoaded is a valid durable thread, not a reason to resume or run it.
+}
+
+async function restoreBrowserWindowTabs(window, snapshot) {
+  const panel = browserPanelForWindow(window);
+  const initialActive = panel.activeTabId;
+  panel.restoringNavigation = true;
+  try {
+    await restoreBrowserPanelTabs(snapshot, {
+      createTab: async record => {
+        const tab = await createBrowserPanelTab(panel, { activate: false, threadId: record.threadId });
+        tab.browserRestoreRecord = record;
+        tab.browserRestoreAbort = new AbortController();
+        tab.browserRestorePending = true;
+        return tab;
+      },
+      validateThread: validateBrowserRestoreThread,
+      navigate: async (tab, target) => {
+        await navigateBrowserMcpTab({ panel, tab }, target, tab.browserRestoreAbort.signal);
+        tab.browserRestoreRecord = null;
+      },
+      grantMcp: (tab, threadId) => browserMcpTools.restoreOwnership(tab, threadId),
+      select: tab => {
+        // Setting owner selection does not attach a surface or focus native
+        // contents. The renderer's existing show/bounds flow does that later.
+        if (panel.activeTabId === initialActive) panel.activeTabId = tab.id;
+      },
+      onAllocated: () => { panel.restoringNavigation = false; sendBrowserPanelState(panel); },
+      onSettled: tab => { tab.browserRestorePending = false; },
+      onCreateError: () => console.warn("[browser-panel] restore_tab_creation_failed"),
+      isCancelled: tab => quittingAfterAppServerStop || panel.destroying || window.isDestroyed() ||
+        Boolean(tab && (tab.browserRestoreAbort.signal.aborted || tab.view.webContents.isDestroyed())),
+    });
+  } finally {
+    panel.restoringNavigation = false;
+    if (!panel.destroying && !window.isDestroyed()) sendBrowserPanelState(panel);
+  }
+}
+
+function browserPanelNavigationSnapshot(panel) {
+  const tabs = panel.tabs.map(tab => {
+    let target = tab.pendingNavigationTarget || tab.view.webContents.getURL();
+    try {
+      const parsed = new URL(target);
+      const token = localHtmlDocumentRegistry.tokenForUrl(target);
+      if (token) {
+        const document = localHtmlDocumentRegistry.documentForToken(token);
+        if (tab.browserNavigationSourceCache?.url === target) {
+          target = tab.browserNavigationSourceCache.source;
+        } else {
+          const segments = parsed.pathname.split("/").filter(Boolean).slice(1).map(decodeURIComponent);
+          const canonical = nodeFs.realpathSync(path.resolve(document.canonicalRoot, ...segments));
+          const relative = path.relative(document.canonicalRoot, canonical);
+          if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+            throw new Error("Local navigation is outside its current capability");
+          }
+          const source = pathToFileURL(canonical);
+          source.search = parsed.search;
+          source.hash = parsed.hash;
+          tab.browserNavigationSourceCache = { url: target, source: source.href };
+          target = source.href;
+        }
+      } else if (!["http:", "https:", "file:"].includes(parsed.protocol)) {
+        target = tab.browserRestoreRecord?.target ?? null;
+      }
+    } catch { target = tab.browserRestoreRecord?.target ?? null; }
+    return {
+      target, threadId: tab.state.threadId,
+      mcp: browserMcpTools.isOwned(tab) || tab.browserRestoreRecord?.mcp === true,
+    };
+  });
+  const activeIndex = panel.tabs.findIndex(tab => tab.id === panel.activeTabId);
+  return { tabs, activeIndex: activeIndex < 0 ? null : activeIndex };
+}
+
+function captureBrowserWindowNavigation(panel) {
+  if (panel.destroying || panel.restoringNavigation || panel.window.isDestroyed()) return;
+  browserNavigationPersistence.update(panel.window, browserPanelNavigationSnapshot(panel));
+}
+
+function freezeBrowserNavigationForQuit() {
+  for (const panel of browserPanelsByWindowId.values()) captureBrowserWindowNavigation(panel);
+  browserNavigationPersistence.freezeForQuit();
+  for (const panel of browserPanelsByWindowId.values()) {
+    for (const tab of panel.tabs) {
+      if (tab.browserRestorePending) {
+        tab.browserRestoreCancelledForQuit = true;
+        tab.browserRestoreAbort.abort();
+      }
+    }
+  }
+}
+
+function resumeBrowserNavigationAfterQuitFailure() {
+  if (fatalPayloadExitRequested) return;
+  computerUseQuitReady = false;
+  quittingAfterAppServerStop = false;
+  browserNavigationPersistence.resumeAfterQuitFailure(
+    new Set([...windows].filter(window => !window.isDestroyed())),
+  );
+  for (const panel of browserPanelsByWindowId.values()) {
+    for (const tab of panel.tabs) {
+      if (tab.browserRestoreRecord && tab.browserRestoreCancelledForQuit) {
+        tab.state.loading = false;
+        tab.state.error ??= "restore_cancelled: Browser navigation was cancelled by a quit attempt.";
+      }
+      tab.browserRestoreCancelledForQuit = false;
+    }
+    captureBrowserWindowNavigation(panel);
+  }
+}
+
+function cancelBrowserQuitAfterBeforeUnload() {
+  if (computerUseQuitReady && !fatalPayloadExitRequested) {
+    resumeBrowserNavigationAfterQuitFailure();
+  }
 }
 
 async function loadRendererEntry(
@@ -2038,7 +2223,7 @@ if (payloadLaunchClaim.ok) {
       void ensureDefaultWorkspace()
         .then(async () => {
           await appServerClient.ready();
-          const window = await activateCurrentPayloadWindow();
+          const window = await restoreBrowserStartupWindows();
           resolvePayloadStartupReady();
           // Keep the first window visible before a system permission prompt can
           // wait for user input.
@@ -2054,7 +2239,7 @@ if (payloadLaunchClaim.ok) {
 }
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
+  if (computerUseQuitReady || process.platform !== "darwin") {
     app.quit();
   }
 });
@@ -2070,6 +2255,7 @@ app.on("before-quit", (event) => {
     return;
   }
   bootstrapRuntimeRecovery?.dispose?.();
+  freezeBrowserNavigationForQuit();
   quittingAfterAppServerStop = true;
   computerUseQuitInFlight = Promise.resolve()
     .then(() => stopRootWorkerDirectChildren("application quit"))
@@ -2079,6 +2265,7 @@ app.on("before-quit", (event) => {
     })
     .catch((error) => {
       quittingAfterAppServerStop = false;
+      resumeBrowserNavigationAfterQuitFailure();
       console.error(
         "[prototype] application quit blocked by Computer Use helper shutdown",
         error instanceof Error ? error.message : String(error),
@@ -2810,6 +2997,7 @@ function browserPanelState(panel) {
     updateBrowserPanelLocationState(activeTab);
   }
   const activeState = activeTab?.state ?? emptyBrowserPanelTabState();
+  captureBrowserWindowNavigation(panel);
   return {
     ...activeState,
     revision: panel.stateRevision,
@@ -2851,7 +3039,7 @@ async function createBrowserPanelTab(
           }),
         });
         return {
-          id: `browser-tab-${++browserPanelTabCounter}`,
+          id: `browser-tab-${randomUUID()}`,
           view,
           state: {
             ...emptyBrowserPanelTabState(),
@@ -2906,6 +3094,10 @@ async function loadBrowserPanelTabUrl(
   target,
   { requireVisiblePanel = true, surfaceId = DEFAULT_BROWSER_SURFACE_ID, signal } = {},
 ) {
+  if (tab.browserRestoreAbort && signal !== tab.browserRestoreAbort.signal) {
+    tab.browserRestoreAbort.abort();
+    tab.browserRestoreRecord = null;
+  }
   const normalized = normalizeBrowserTarget(target);
   if (!normalized.ok) {
     tab.state.error = normalized.reason;
@@ -3845,6 +4037,7 @@ function removeDestroyedBrowserPanelTab(panel, tab) {
 }
 
 async function disposeBrowserPanelTab(panel, tab) {
+  tab.browserRestoreAbort?.abort();
   browserPanelTrace("tab:dispose:start", tab, {
     activeTabId: panel.activeTabId,
     attachedTabId: panel.attachedTabId,

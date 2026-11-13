@@ -131,6 +131,8 @@ app.whenReady().then(async () => {
   // Execute the production adapter, with real native composition and its
   // existing registries. No fixture implementation of host fallback.
   const tools = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
+    browserPanelForTab: () => panel,
+    captureBrowserWindowNavigation() {},
     createBrowserMcpTools, windows, rendererThreadContextByWindowId,
     browserPanelsByWindowId: new Map([[panel.window.id, panel]]),
     browserPanelForWindow: window => { if (window !== panel.window) throw new Error("Unexpected host"); return panel; },
