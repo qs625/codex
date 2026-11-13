@@ -12,16 +12,16 @@
 <main>
 <section id="opened" data-review-id="opened" data-review-kind="story">
 <h1>1 · 打开后只看两项读数</h1>
-<p>悬停或聚焦既有生成指标入口，保留一个范围标题；两项数值右对齐，各自下一行只放短样本与必要覆盖状态。点击固定、再次点击或 Escape 关闭，沿现有行为。</p>
+<p>悬停或聚焦既有生成指标入口，保留一个范围标题；两项数值右对齐，各自下一行显示“有效样本/总样本”。点击固定、再次点击或 Escape 关闭，沿现有行为。</p>
 <div class="pair">
-<figure><button type="button" data-morpheus-review-image="assets/story-opened.png" data-source="R324 synthetic · 历史真实基线局部投影，示例数字"><img src="assets/story-opened.png" alt="完整Morpheus历史上下文中，生成弹层只有一个自上次Compact标题、TTFT 2.1秒与生成速率42tok每秒，两项各自显示短样本数与部分覆盖"></button><figcaption>仅弹层为提案，数值与样本为合成示例。历史 footer 未有生成入口，原样保留；当前入口与定位依源码，不新增、移动或染色。</figcaption></figure>
+<figure><button type="button" data-morpheus-review-image="assets/story-opened.png" data-source="R324 synthetic · 历史真实基线局部投影，示例数字"><img src="assets/story-opened.png" alt="完整Morpheus历史上下文中，生成弹层只有一个自上次Compact标题，TTFT为2.1秒和18/20样本，生成速率为42tok每秒和7/10样本，两项总样本各自独立"></button><figcaption>仅弹层为提案，数值与样本为合成示例。历史 footer 未有生成入口，原样保留；当前入口与定位依源码，不新增、移动或染色。</figcaption></figure>
 <figure><button type="button" data-morpheus-review-image="assets/reference-dsh-details.png" data-source="DSH 0.2.1-rc.2-687f282 · 复用R277历史真实截图"><img src="assets/reference-dsh-details.png" alt="真实DSH用量弹层，以短标签和右侧数值组成紧凑行"></button><figcaption>采用短标签、数值对齐与中性密度；拒绝其缓存字段、统计口径和品牌，不当作 TTFT 状态证据。</figcaption></figure>
 </div></section>
 <section id="empty" data-review-id="empty" data-review-kind="story">
 <h2>2 · 无样本仍保留两项</h2>
-<p>没有有效样本时数值为“—”，每项下方只显示“无样本”；更新中保留已有值，仅追加一次短状态。弹层可随既有可用宽度收窄，不把缺失当作 0 或新增帮助入口。</p>
+<p>已知总样本也为零时显示“—”与“0/0 样本 · 无样本”；总数未知则为“8/— 样本”，缺失不能写成零。更新中保留已有值与样本比，仅追加一次短状态。</p>
 <div class="pair">
-<figure><button type="button" data-morpheus-review-image="assets/story-empty.png" data-source="R324 synthetic · 220px弹层布局示意，非窄pane实测"><img src="assets/story-empty.png" alt="同一完整Morpheus上下文内的收窄生成弹层，TTFT和生成速率均为横杠，各有无样本短状态"></button><figcaption>220px 弹层示意；不是 390px 客户端或200%实测。名称与数值不拆行，较长样本状态只在其独立行换行。</figcaption></figure>
+<figure><button type="button" data-morpheus-review-image="assets/story-empty.png" data-source="R324 synthetic · 已知两个分母均为零，220px弹层示意"><img src="assets/story-empty.png" alt="同一完整Morpheus上下文内的收窄生成弹层，TTFT和生成速率均为横杠，各显示0/0样本及无样本短状态"></button><figcaption>两个聚合均已知有效且总数为0；不是未知或缺少新速率聚合。220px为弹层示意，非390px/200%实测；样本状态可独立换行。</figcaption></figure>
 <figure><button type="button" data-morpheus-review-image="assets/reference-dsh-details.png" data-source="DSH历史真实弹层 · 只提供行密度参考，无对应无样本实拍"><img src="assets/reference-dsh-details.png" alt="真实DSH数值弹层，作为无样本布局的行对齐参考，非无样本状态"></button><figcaption>沿用行对齐模式；无样本、更新中及窄态没有匹配参考实拍，状态沿当前代码，不虚构参考能力。</figcaption></figure>
 </div></section>
 <section id="baseline" data-review-id="baseline" data-review-kind="evidence">
@@ -32,19 +32,20 @@
 <section id="brief" data-review-id="brief" data-review-kind="implementation">
 <h2>实现与验收</h2>
 <dl>
-<dt>最小改动</dt><dd>只改 <code>ComposerUsageFooter.tsx</code> generation 分支、<code>styles.css</code> generation 专属样式及 usage 本地化短文案。保留 header 范围一次，删重复 h3、两条独立长覆盖行与 explanation 段落；勿全局修改通用 dl 影响 Context/Cache。</dd>
+<dt>最小改动</dt><dd>允许修改 <code>ComposerUsageFooter.tsx</code> generation 分支、<code>styles.css</code> generation 专属样式、usage 本地化短文案，以及 <code>lib/generationUsage.ts</code> 的显示层 typed 样本投影（复用原解析校验，不改统计定义/后端）。保留 header 范围一次，删重复 h3、两条独立长覆盖行与 explanation 段落；勿全局修改通用 dl 影响 Context/Cache。</dd>
 <dt>两行结构</dt><dd>每项是 label/value 同行 + 独立 meta 行：TTFT / 生成速率（英文 Gen rate）；值及现单位右对齐、tabular-nums、不换行。294px 上限、12px 内距、约146px常态高度为目标，不锁死高度；保现180px最小可用宽与240px高度上限/内部滚动。</dd>
-<dt>样本与状态</dt><dd>各自真实有效样本：TTFT取其样本，速率取 <code>generationRate.samples</code>；只显示“18 个样本”或“18 个样本 · 部分覆盖 / 覆盖未知”。无样本、未知、不可用沿现 typed 判定分别显示；未知不能写成0，不可用不投影坏样本。“更新中…”只出现一次。无需显示冗余“已测量”。</dd>
-<dt>数据 owner</dt><dd>不改 R321 指标、候选请求分母、累计周期与后端。不同指标不共用 completed 做比例，不从中文长字符串解析样本；仅做安全结构化显示映射。未知覆盖不推成完整覆盖；不删类型校验和 invalid/unavailable 门禁。</dd>
+<dt>样本与状态</dt><dd>各项显示 <code>samples/total</code>，如“18/20 样本”与“7/10 样本”；比值已表达部分覆盖，不再重复长文。总数未知用“8/— 样本 · 覆盖未知”，两数均未知用“—/— 样本 · 未知”；有效零总数用“0/0 样本 · 无样本”。不可用只留“不可用”，不展示坏计数；更新中保留最近有效比值，仅一次“更新中…”。</dd>
+<dt>最小 typed 映射</dt><dd><code>buildGenerationUsageDisplay</code> 复用现解析/校验，附带每项独立的 <code>{samples:string|null,total:string|null,state}</code> 元数据：TTFT取 <code>ttftSamples/completedAttempts</code>，但 <code>incomplete || unknownHistory</code> 时其 total 为 null；速率只取 <code>generationRate.samples/generationRate.completedAttempts</code>，不受 TTFT 历史覆盖标记拖成未知。新速率聚合缺失时两数为 null，不用旧 Out 或默认0补。坏字段沿原 invalid/unavailable 门禁，不将无效 total 冒成未知或0。</dd>
+<dt>数据 owner</dt><dd>不改 R321 指标、候选分母、累计周期或后端。现 <code>counts.completed</code> 只含 TTFT 总数，未暴露独立速率分母，不能拿它渲染两项比值；也不能解析本地化 coverage 字符串。只补显示层 typed 投影，不另造统计或恢复定义/迁移/分母解释长文。</dd>
 <dt>交互 / 可访问</dt><dd>不新增控件、焦点、dialog 或 tooltip 入口。沿现 hover 间隙/200ms关闭、focus打开、click/Space固定、Escape和外点关闭；保持原焦点语义，不抢 composer。tooltip不增加tabstop；aria内容也缩成指标名/值/单位/样本/必要状态，不把长定义挪到隐藏说明中。</dd>
 </dl>
 <table aria-label="待实现验收矩阵"><thead><tr><th>验收</th><th>通过标准（待产品实现）</th></tr></thead><tbody>
-<tr><td>有值 / 不同覆盖</td><td>只一个范围标题；两值右边界一致；样本各自独立，partial/unknown准确，无长解释或迁移/分母段落。</td></tr>
-<tr><td>无样本 / 不可用 / pending</td><td>“—”加对应短状态，不写成0；pending保值并仅一条短状态，不假装已有新样本。</td></tr>
+<tr><td>有值 / 独立分母</td><td>一个范围标题、两值对齐；TTFT 18/20与速率7/10各自正确。TTFT总数未知为18/—时，速率仍可7/10；不借另一项/旧Out补数。</td></tr>
+<tr><td>无样本 / 不可用 / pending</td><td>有效零聚合0/0；缺失聚合—/—且未知；坏字段不可用。pending保最近有效比值且仅一条短状态，无长解释。</td></tr>
 <tr><td>中英 / 180–294px</td><td>标签/值不打散；meta独立换行，不挤出屏幕；200%与低高度保原定位/滚动/空间不足反馈。</td></tr>
 <tr><td>交互回归</td><td>hover进入popup不中断；pin/blur/Escape/外点、焦点及draft不回归；Context/Cache画面与行为保持。</td></tr>
 </tbody></table>
-<p id="review-status" data-review-id="review-status" data-review-kind="status" data-review-status="pass">固定 /self/ui_design/reviewer：PASS（2026-11-13）。首轮实际查看四图、全部 HTML 与静态检查；最后增量重新查看两张上移22px的状态图，确认弹层阴影与历史 footer 分离。仅设计视觉/静态通过；无当前 popup 实采或匹配无样本/窄态参考实拍，安装态交互、窄屏及200%仍待实现后验证。产品实现待用户确认。</p>
+<p id="review-status" data-review-id="review-status" data-review-kind="status" data-review-status="pass">R324样本比修订替代6067217ed设计交付。固定 /self/ui_design/reviewer：PASS（2026-11-13）；本轮重新实际查看两张样本比状态图，核对schema/helper，最后复读范围句与typed映射一致性，无剩余阻塞。Designer像素验证：只改两处样本文字，其余画面含footer/trigger完全相同。仅设计视觉/contract静态通过；历史baseline、当前popup实采与匹配空态/窄态参考缺口保留，安装态交互/200%仍待实现后验证。产品实现待用户确认。</p>
 </section>
 </main></div>
 <dialog class="review-lightbox" aria-label="设计图片预览" aria-describedby="preview-caption"><div class="review-lightbox__dialog"><button class="review-lightbox__close" type="button">关闭</button><img class="review-lightbox__image" alt=""><p id="preview-caption" class="review-lightbox__caption"></p></div></dialog>
