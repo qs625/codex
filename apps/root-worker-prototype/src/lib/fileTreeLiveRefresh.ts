@@ -148,10 +148,15 @@ export function reconcileFileTreeDirectory(
   directory: string,
   entries: FileTreeEntry[],
 ): Record<string, FileTreeEntry[]> {
-  return {
-    ...pruneFileTreeDescendants(current, directory, entries),
-    [directory]: entries,
-  };
+  const next = { ...current, [directory]: entries };
+  for (const cachedPath of fileTreeDescendantPathsToRemove(
+    Object.keys(current),
+    directory,
+    entries,
+  )) {
+    delete next[cachedPath];
+  }
+  return next;
 }
 
 export function pruneFileTreeDescendants<T>(
