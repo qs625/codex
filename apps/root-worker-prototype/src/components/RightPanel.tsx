@@ -1155,9 +1155,12 @@ function ThreadAnalysisPanel({
   );
 }
 
-function contextSectionLabel(section: InjectedContextItem["sections"][number], index: number) {
+function contextSectionLabel(
+  section: InjectedContextItem["sections"][number],
+  index: number,
+  structured: ReturnType<typeof buildContextSectionPresentation>["structured"],
+) {
   const t = initText();
-  const { structured } = buildContextSectionPresentation(section.structured);
   return structured ? t(structured.type) : section.label.trim() || t("section", { index: index + 1 });
 }
 
@@ -1255,7 +1258,11 @@ export function ContextInspector({
             <option value="">{t("sections")}</option>
             {item.sections.map((section, index) => (
               <option key={`${section.id ?? section.label}:${index}`} value={index}>
-                {contextSectionLabel(section, index)}
+                {contextSectionLabel(
+                  section,
+                  index,
+                  buildContextSectionPresentation(section.structured).structured,
+                )}
               </option>
             ))}
           </select>
@@ -1413,7 +1420,7 @@ function ContextInspectorOverview({
           >
             <span className={`context-section-kind ${presentation.kind}`} />
             <span className="context-inspector-section-copy">
-              <strong>{contextSectionLabel(section, index)}</strong>
+              <strong>{contextSectionLabel(section, index, presentation.structured)}</strong>
               {presentation.structured && section.label ? <small>{t("capturedLabel", { label: section.label })}</small> : null}
             </span>
             <span className="context-inspector-section-size">

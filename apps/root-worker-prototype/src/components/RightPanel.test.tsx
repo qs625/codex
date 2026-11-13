@@ -714,6 +714,37 @@ test("init context navigation preserves captured order and duplicate section kin
   assert.equal(JSON.stringify(item), before);
 });
 
+test("context section labels agree between selector and overview after validation in both locales", (t) => {
+  const previous = localeStore.getSnapshot().preference;
+  t.after(() => localeStore.setPreference(previous));
+  const item = {
+    type: "injectedContext" as const, id: "labels", title: "Captured", preview: "",
+    sections: [
+      { label: "  Original  ", text: "应用" },
+      { label: "  ", text: "" },
+      { label: "  Malformed  ", text: "exact", structured: { type: "apps", available: "wrong" } as unknown as InitContextStructured },
+      { label: "  Future  ", text: "exact", structured: { type: "future" } as unknown as InitContextStructured },
+      { label: "Captured apps", text: "", structured: { type: "apps" as const, available: false } },
+    ],
+  };
+  const before = JSON.stringify(item);
+  for (const [locale, fallback, apps, capturedLabel] of [
+    ["en", "Section 2", "Apps", "Captured label: Captured apps"],
+    ["zh-CN", "第 2 部分", "应用", "已捕获标签：Captured apps"],
+  ] as const) {
+    localeStore.setPreference(locale);
+    const markup = renderToStaticMarkup(<ContextInspector item={item} selectedSectionIndex={null} />);
+    const expected = ["Original", fallback, "Malformed", "Future", apps];
+    assert.deepEqual([...markup.matchAll(/<option value="\d+"[^>]*>(.*?)<\/option>/g)].map(match => match[1]), expected);
+    const overview = markup.slice(markup.indexOf("</select>"));
+    assert.deepEqual([...overview.matchAll(/<strong>(.*?)<\/strong>/g)].map(match => match[1]), expected);
+    assert.equal((overview.match(/context-section-kind exact/g) ?? []).length, 4);
+    assert.equal((overview.match(/context-section-kind apps/g) ?? []).length, 1);
+    assert.ok(overview.includes(capturedLabel));
+    assert.equal(JSON.stringify(item), before);
+  }
+});
+
 test("empty captured collections retain omission and availability facts", () => {
   for (const structured of [
     { type: "workflows", workflows: [], omittedCount: 2 },
