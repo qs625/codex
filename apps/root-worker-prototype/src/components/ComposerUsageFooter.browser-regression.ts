@@ -31,6 +31,10 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
       result: { status: "unknown", reason: "missing_usage" },
       reportedUsage: { inputTokens: "100", cachedInputTokens: "25" },
       generation: {
+        generationRate: {
+          completedAttempts: "2", samples: "1", outputTokens: "50",
+          totalMicros: "1000000", unavailable: false,
+        },
         completedAttempts: "10", ttftSamples: "10", ttftTotalMicros: "79000000",
         outputSamples: "1", outputTokens: "50", outputTotalMicros: "1000000",
         incomplete: true, unknownHistory: true, ttftUnavailable: false,
@@ -45,16 +49,19 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     assert.match(details!, /7\.9 s · Partial/);
     assert.match(details!, /50 tok\/s · Partial/);
     assert.match(details!, /10 samples · Unknown coverage/);
-    assert.match(details!, /1 sample · Unknown coverage/);
+    assert.match(details!, /1\/2 normal completed attempts since metric update/);
+    assert.match(details!, /Generation rate \(including thinking\)/);
+    assert.match(details!, /full send-to-completion time/);
     const description = await trigger.evaluate((node) =>
       document.getElementById(node.getAttribute("aria-describedby")!)?.textContent);
     assert.doesNotMatch(`${details} ${description} ${await trigger.getAttribute("aria-label")}`,
-      /native|invocation|first.output|transport|network|reasoning|weighted|µs|Σ|Exact measured totals/i);
+      /native|invocation|transport|weighted|µs|Σ|Exact measured totals/i);
     const draft = await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft));
     await page.evaluate(() => window.composerUsageHarness.setLocale("zh-CN"));
     await tooltip.getByRole("heading", { name: "自上次 Compact", exact: true }).waitFor();
     assert.match((await tooltip.textContent())!, /10 个样本 · 覆盖范围未知/);
-    assert.match((await tooltip.textContent())!, /1 个样本 · 覆盖范围未知/);
+    assert.match((await tooltip.textContent())!, /新口径 2 个正常完成请求中有 1 个有效样本/);
+    assert.match((await tooltip.textContent())!, /生成速率（含思考）/);
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
     assert.equal(await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft)), draft);
     await page.evaluate(() => window.composerUsageHarness.setLocale("en"));
@@ -81,7 +88,7 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     assert.equal(await tooltip.count(), 0);
     await trigger.focus();
     await trigger.press("Space");
-    const config = page.getByRole("button", { name: /^运行配置，当前模型/ });
+    const config = page.getByRole("button", { name: /^Run configuration, model/ });
     await config.focus();
     await config.press("Enter");
     assert.equal(await tooltip.count(), 0);

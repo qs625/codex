@@ -4,76 +4,65 @@ import { buildGenerationUsageDisplay } from "./generationUsage";
 import type { GenerationUsageSnapshot } from "../types";
 
 const measured: GenerationUsageSnapshot = {
-  completedAttempts: "2", ttftSamples: "2", ttftTotalMicros: "40000",
-  outputSamples: "2", outputTokens: "100", outputTotalMicros: "400000",
+  completedAttempts: "78", ttftSamples: "78", ttftTotalMicros: "178534123",
+  outputSamples: "0", outputTokens: "0", outputTotalMicros: "0",
   incomplete: false, unknownHistory: false, ttftUnavailable: false, outputUnavailable: false, pending: false,
+  generationRate: { completedAttempts: "2", samples: "2", outputTokens: "100", totalMicros: "400000", unavailable: false },
 };
 
-test("generation metrics use separate sample mean and duration-weighted output totals", () => {
+test("new generation rate is duration weighted and independent of legacy Out/TTFT", () => {
   const display = buildGenerationUsageDisplay(measured);
-  assert.equal(display.ttft, "20 ms");
+  assert.equal(display.ttft, "2.3 s");
   assert.equal(display.output, "250 tok/s");
-  assert.equal(display.counts?.ttft, "2");
-  assert.equal(display.counts?.output, "2");
+  assert.equal(display.outputStatus, "Measured");
+  assert.match(display.outputCoverage, /2\/2 normal completed/);
+  const noTiming = buildGenerationUsageDisplay({ ...measured, ttftSamples: "0", ttftTotalMicros: "0" });
+  assert.equal(noTiming.ttft, "—");
+  assert.equal(noTiming.output, "250 tok/s");
 });
 
-test("generation missing, known empty, and eligible zero output remain distinct", () => {
-  assert.equal(buildGenerationUsageDisplay(undefined).status, "Unknown");
-  const empty = buildGenerationUsageDisplay({ ...measured, completedAttempts: "0",
-    ttftSamples: "0", ttftTotalMicros: "0", outputSamples: "0", outputTokens: "0", outputTotalMicros: "0" });
-  assert.equal(empty.status, "No samples");
-  assert.equal(empty.output, "—");
-  const zero = buildGenerationUsageDisplay({ ...measured, outputTokens: "0" });
+test("legacy telebot snapshot never relabels old Out totals and new samples start empty", () => {
+  const { generationRate: _, ...legacy } = measured;
+  const display = buildGenerationUsageDisplay({ ...legacy, outputSamples: "78", outputTokens: "99999", outputTotalMicros: "1" });
+  assert.equal(display.output, "—");
+  assert.equal(display.outputStatus, "No samples");
+  assert.match(display.outputCoverage, /0\/0/);
+  assert.equal(display.ttft, "2.3 s");
+  assert.match(display.explanation, /including thinking/);
+  assert.match(display.explanation, /survive restarts/);
+});
+
+test("zero output is valid while missing samples remain absent", () => {
+  const zero = buildGenerationUsageDisplay({ ...measured,
+    generationRate: { ...measured.generationRate!, outputTokens: "0" } });
   assert.equal(zero.output, "0 tok/s");
-  assert.equal(zero.ttft, "20 ms");
+  const missing = buildGenerationUsageDisplay({ ...measured,
+    generationRate: { completedAttempts: "3", samples: "0", outputTokens: "0", totalMicros: "0", unavailable: false } });
+  assert.equal(missing.output, "—");
+  assert.match(missing.outputCoverage, /0\/3/);
 });
 
-test("generation pending preserves values and partial denominators stay independent", () => {
-  const display = buildGenerationUsageDisplay({ ...measured, pending: true, outputSamples: "1",
-    incomplete: true, unknownHistory: true });
-  assert.equal(display.ttft, "20 ms");
+test("pending and historical coverage do not erase measured new generation facts", () => {
+  const display = buildGenerationUsageDisplay({ ...measured, incomplete: true, unknownHistory: true, pending: true,
+    generationRate: { ...measured.generationRate!, completedAttempts: "3" } });
+  assert.equal(display.ttftCoverage, "78 samples · Unknown coverage");
   assert.equal(display.output, "250 tok/s");
-  assert.equal(display.status, "Partial");
-  assert.equal(display.counts?.ttft, "2");
-  assert.equal(display.counts?.output, "1");
+  assert.equal(display.outputStatus, "Partial");
+  assert.match(display.outputCoverage, /2\/3/);
   assert.equal(display.pending, true);
-  assert.equal(display.ttftCoverage, "2 samples · Unknown coverage");
-  assert.equal(display.outputCoverage, "1 sample · Unknown coverage");
 });
 
-test("generation metric coverage is independent when only output is ineligible", () => {
-  const display = buildGenerationUsageDisplay({ ...measured, outputSamples: "0",
-    outputTokens: "0", outputTotalMicros: "0" });
-  assert.equal(display.ttftStatus, "Measured");
-  assert.equal(display.outputStatus, "Unknown");
-  assert.equal(display.ttftCoverage, "2/2 completed candidates");
-  assert.equal(display.outputCoverage, "0/2 completed candidates");
-});
-
-test("generation invalid counts, zero phase and overflow never become a displayed zero", () => {
+test("malformed or overflowed new aggregate cannot fall back to legacy Out", () => {
   for (const change of [
-    { outputTotalMicros: "0" }, { ttftSamples: "3" },
-    { outputUnavailable: true }, { outputSamples: "0" },
+    { totalMicros: "0" }, { samples: "3" }, { unavailable: true },
+    { outputTokens: "-1" }, { totalMicros: "340282366920938463463374607431768211456" },
   ]) {
-    const display = buildGenerationUsageDisplay({ ...measured, ...change });
-    assert.equal(display.status, "Unavailable");
-    if ("ttftSamples" in change) {
-      assert.equal(display.ttft, "—");
-      assert.equal(display.output, "250 tok/s");
-    } else assert.equal(display.output, "—");
+    const display = buildGenerationUsageDisplay({ ...measured,
+      generationRate: { ...measured.generationRate!, ...change } });
+    assert.equal(display.output, "—");
+    assert.equal(display.outputStatus, "Unavailable");
+    assert.equal(display.ttft, "2.3 s");
   }
-});
-
-test("generation overflow is independent for TTFT and output aggregates", () => {
-  const output = buildGenerationUsageDisplay({ ...measured, ttftUnavailable: true });
-  assert.equal(output.ttft, "—");
-  assert.equal(output.output, "250 tok/s");
-  const ttft = buildGenerationUsageDisplay({ ...measured, outputUnavailable: true });
-  assert.equal(ttft.ttft, "20 ms");
-  assert.equal(ttft.output, "—");
-});
-
-test("generation compact formatting retains zeros in large values", () => {
-  assert.equal(buildGenerationUsageDisplay({ ...measured,
-    outputTokens: "100000", outputTotalMicros: "1000000" }).output, "100K tok/s");
+  assert.equal(buildGenerationUsageDisplay({ ...measured, ttftUnavailable: true }).output, "250 tok/s");
+  assert.equal(buildGenerationUsageDisplay({ ...measured, completedAttempts: "bad" }).output, "250 tok/s");
 });

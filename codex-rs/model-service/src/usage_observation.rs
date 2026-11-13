@@ -250,6 +250,17 @@ impl ModelUsageAttempt for Attempt {
     }
 
     fn source_completed(&self, usage: &SourceTokenUsage) {
+        if let Ok(mut state) = self.state.lock()
+            && !state.finished
+        {
+            let sent = if state.invalid_timing { None } else { state.sent };
+            let missing_pump = state.generation.is_none();
+            let generation = state.generation.get_or_insert_with(Default::default);
+            generation.incomplete |= missing_pump;
+            if generation.generation_rate.completed_attempts == 0 {
+                generation.generation_rate = generation_rate_sample(sent, Instant::now(), usage);
+            }
+        }
         self.finish(Some(usage), false);
     }
 
@@ -282,6 +293,27 @@ fn generation_sample(
     sample
 }
 
+fn generation_rate_sample(
+    sent: Option<Instant>,
+    completed: Instant,
+    source: &SourceTokenUsage,
+) -> model_service_api::ModelGenerationRateUsage {
+    let mut sample = model_service_api::ModelGenerationRateUsage {
+        completed_attempts: 1, ..Default::default()
+    };
+    if let Some(sent) = sent
+        && let Some(duration) = completed.checked_duration_since(sent)
+        && duration.as_micros() > 0
+        && let SourceTokenCount::Integer { value: output } = &source.output_tokens
+        && *output >= 0
+    {
+        sample.samples = 1;
+        sample.output_tokens = *output as u128;
+        sample.total_micros = duration.as_micros();
+    }
+    sample
+}
+
 impl Drop for Attempt {
     fn drop(&mut self) {
         self.finish(None, false);
@@ -292,6 +324,64 @@ impl Drop for Attempt {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn generation_rate_total_including_reasoning_uses_complete_elapsed() {
+        let start = Instant::now();
+        // The selected telebot attempt: raw total 349 includes reasoning 78.
+        for reasoning in [
+            SourceTokenCount::Integer { value: 78 },
+            SourceTokenCount::Integer { value: 0 },
+            SourceTokenCount::Missing,
+            SourceTokenCount::Invalid,
+        ] {
+            let source = SourceTokenUsage {
+                output_tokens: SourceTokenCount::Integer { value: 349 },
+                reasoning_output_tokens: reasoning,
+                ..Default::default()
+            };
+            let sample = generation_rate_sample(Some(start), start + Duration::from_secs(2), &source);
+            assert_eq!((sample.completed_attempts, sample.samples, sample.output_tokens, sample.total_micros),
+                (1, 1, 349, 2_000_000));
+        }
+        for output in [SourceTokenCount::Missing, SourceTokenCount::Invalid, SourceTokenCount::Integer { value: -1 }] {
+            let sample = generation_rate_sample(Some(start), start + Duration::from_secs(1),
+                &SourceTokenUsage { output_tokens: output, ..Default::default() });
+            assert_eq!((sample.completed_attempts, sample.samples), (1, 0));
+        }
+        let zero = SourceTokenUsage { output_tokens: SourceTokenCount::Integer { value: 0 }, ..Default::default() };
+        assert_eq!(generation_rate_sample(Some(start), start + Duration::from_micros(1), &zero).samples, 1);
+        assert_eq!(generation_rate_sample(Some(start), start, &zero).samples, 0);
+        assert_eq!(generation_rate_sample(None, start, &zero).samples, 0);
+    }
+
+    #[test]
+    fn generation_rate_retry_cancel_and_duplicate_terminal_have_one_owner() {
+        let observation = create_observation();
+        let invocation = observation.observer().unwrap().enter();
+        let cancelled = invocation.begin_attempt(context(), ModelUsageTransport::Http);
+        cancelled.possible_send();
+        cancelled.send_started();
+        cancelled.missing_terminal();
+        let completed = invocation.begin_attempt(context(), ModelUsageTransport::Http);
+        completed.possible_send();
+        completed.send_started();
+        std::thread::sleep(Duration::from_millis(1));
+        let source = SourceTokenUsage { output_tokens: SourceTokenCount::Integer { value: 349 }, ..Default::default() };
+        completed.source_completed(&source);
+        completed.source_completed(&source);
+        completed.missing_terminal();
+        let missing_usage = invocation.begin_attempt(context(), ModelUsageTransport::Http);
+        missing_usage.possible_send();
+        missing_usage.send_started();
+        missing_usage.source_completed(&SourceTokenUsage::default());
+        drop(invocation);
+        let usage = observation.finish();
+        assert_eq!(usage.generation.generation_rate.completed_attempts, 2);
+        assert_eq!(usage.generation.generation_rate.samples, 1);
+        assert_eq!(usage.generation.generation_rate.output_tokens, 349);
+        assert!(usage.generation.incomplete);
+    }
 
     #[test]
     fn generation_uses_independent_completed_counts_and_ratio_of_sums() {

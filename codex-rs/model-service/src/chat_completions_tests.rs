@@ -38,6 +38,7 @@ async fn source_usage_new_details_do_not_change_chat_success_or_legacy_usage() {
             ResponseEvent::Completed { source_usage, token_usage, .. } => {
                 assert_eq!(source_usage.input_tokens, Integer { value: 10 });
                 assert_eq!(source_usage.cached_input_tokens, expected);
+                assert_eq!(source_usage.output_tokens, Integer { value: 2 });
                 assert_eq!(token_usage.unwrap(), TokenUsage {
                     input_tokens: 10, cached_input_tokens: 0, output_tokens: 2,
                     reasoning_output_tokens: 0, total_tokens: 12,
@@ -48,6 +49,34 @@ async fn source_usage_new_details_do_not_change_chat_success_or_legacy_usage() {
         assert!(stream.next().await.is_none());
     }
     assert!(serde_json::from_value::<ChatUsage>(json!({"prompt_tokens": "bad"})).is_err());
+}
+
+#[tokio::test]
+async fn source_usage_chat_total_output_preserves_missing_and_zero() {
+    use protocol::protocol::SourceTokenCount;
+    for (completion, expected) in [
+        (None, SourceTokenCount::Missing),
+        (Some(0), SourceTokenCount::Integer { value: 0 }),
+        (Some(349), SourceTokenCount::Integer { value: 349 }),
+    ] {
+        let mut usage = json!({"prompt_tokens":10,"total_tokens":10});
+        if let Some(completion) = completion {
+            usage["completion_tokens"] = json!(completion);
+        }
+        let response = parse_chat_response(&serde_json::to_vec(&json!({
+            "id":"chat-rate","choices":[{"message":{"content":"fixture"},"finish_reason":"stop"}],
+            "usage":usage,
+        })).unwrap()).unwrap();
+        let mut stream = stream_from_chat_response(response, None).await;
+        let mut completed = false;
+        while let Some(event) = stream.next().await {
+            if let ResponseEvent::Completed { source_usage, .. } = event.unwrap() {
+                assert_eq!(source_usage.output_tokens, expected);
+                completed = true;
+            }
+        }
+        assert!(completed);
+    }
 }
 
 #[tokio::test]

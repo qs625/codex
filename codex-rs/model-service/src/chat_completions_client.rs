@@ -427,6 +427,10 @@ async fn stream_from_chat_response(
                     |value| protocol::protocol::SourceTokenCount::Integer { value },
                 ),
                 cached_input_tokens: response.source_cache.clone(),
+                output_tokens: usage.completion_tokens.map_or(
+                    protocol::protocol::SourceTokenCount::Missing,
+                    |value| protocol::protocol::SourceTokenCount::Integer { value },
+                ),
                 ..Default::default()
             },
         );

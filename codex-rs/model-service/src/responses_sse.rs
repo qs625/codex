@@ -853,6 +853,62 @@ mod source_usage_tests {
         assert_eq!(usage.ended_requests, None);
     }
 
+    #[tokio::test]
+    async fn generation_rate_responses_reasoning_missing_zero_and_no_usage() {
+        struct Telemetry(Arc<dyn model_service_api::ModelUsageAttempt>);
+        impl SseTelemetry for Telemetry {
+            fn on_sse_poll(&self, _: Option<&model_service_api::SseEventTelemetry>, _: Duration) {}
+            fn usage_attempt(&self) -> Option<Arc<dyn model_service_api::ModelUsageAttempt>> { Some(self.0.clone()) }
+        }
+        for (reasoning, output, present, expected) in [
+            (Some(78), 349, true, 1),
+            (Some(0), 0, true, 1),
+            (None, 349, true, 1),
+            (Some(0), -1, true, 0),
+            (None, 0, false, 0),
+        ] {
+            let observation = crate::usage_observation::create_observation();
+            let invocation = observation.observer().unwrap().enter();
+            let attempt = invocation.begin_attempt(model_service_api::ProviderAttemptContext {
+                logical_request_id: 1, send_ordinal: 1,
+            }, model_service_api::ModelUsageTransport::Http);
+            attempt.possible_send();
+            attempt.send_started();
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            let mut response = json!({"id":"fixture","output":[{"id":"r","type":"reasoning"}]});
+            if present {
+                let mut usage = json!({"input_tokens":1,"output_tokens":output,"total_tokens":output+1});
+                if let Some(reasoning) = reasoning {
+                    usage["output_tokens_details"] = json!({"reasoning_tokens":reasoning});
+                }
+                response["usage"] = usage;
+            }
+            let data = format!("data: {}\n\n", json!({"type":"response.completed","response":response}));
+            let response = StreamResponse {
+                status: http::StatusCode::OK, headers: http::HeaderMap::new(),
+                bytes: Box::pin(futures::stream::iter([Ok(bytes::Bytes::from(data))])),
+            };
+            let mut stream = spawn_response_stream(response, Duration::from_secs(1),
+                Some(Arc::new(Telemetry(attempt.clone()))), None, vec![]);
+            while let Some(event) = stream.next().await {
+                if let ResponseEvent::Completed { source_usage, .. } = event.unwrap() {
+                    attempt.source_completed(&source_usage);
+                }
+            }
+            drop(stream);
+            drop(invocation);
+            let usage = observation.finish();
+            let rate = usage.generation.generation_rate;
+            assert_eq!(rate.completed_attempts, 1);
+            assert_eq!(rate.samples, expected);
+            if expected == 1 {
+                assert_eq!(rate.output_tokens, output as u128);
+                assert!(rate.total_micros > 0);
+            }
+            assert_eq!(usage.generation.ttft_samples, 0, "no synthetic first output");
+        }
+    }
+
     #[test]
     fn source_usage_keeps_strict_responses_decode_and_raw_counts() {
         let cases = [

@@ -103,8 +103,17 @@ impl Aggregate {
             result,
             generation: (!self.generation_unknown || self.generation.completed_attempts > 0
                 || self.generation.ttft_samples > 0 || self.generation.output_samples > 0
+                || self.generation.generation_rate.completed_attempts > 0
+                || self.generation.generation_rate.unavailable
                 || self.generation.ttft_overflow || self.generation.output_overflow)
                 .then(|| protocol::protocol::GenerationUsageSnapshot {
+                generation_rate: Some(protocol::protocol::GenerationRateSnapshot {
+                    completed_attempts: self.generation.generation_rate.completed_attempts.to_string(),
+                    samples: self.generation.generation_rate.samples.to_string(),
+                    output_tokens: self.generation.generation_rate.output_tokens.to_string(),
+                    total_micros: self.generation.generation_rate.total_micros.to_string(),
+                    unavailable: self.generation.generation_rate.unavailable,
+                }),
                 completed_attempts: self.generation.completed_attempts.to_string(),
                 ttft_samples: self.generation.ttft_samples.to_string(),
                 ttft_total_micros: self.generation.ttft_total_micros.to_string(),
@@ -155,6 +164,28 @@ impl CacheUsageState {
             }
             aggregate.generation_unknown = generation.unknown_history
                 || (snapshot.epoch_id == self.epoch_id && self.aggregate.generation_unknown);
+            // Legacy checkpoints contain no total-generation samples. Never
+            // reinterpret their output-phase durations under the new label.
+            aggregate.generation.generation_rate = Default::default();
+            if let Some(rate) = generation.generation_rate {
+                let parsed = rate.completed_attempts.parse::<u64>().ok()
+                    .zip(rate.samples.parse::<u64>().ok())
+                    .zip(rate.output_tokens.parse::<u128>().ok())
+                    .zip(rate.total_micros.parse::<u128>().ok())
+                    .filter(|(((completed, samples), tokens), time)| {
+                        samples <= completed
+                            && ((*samples == 0 && *tokens == 0 && *time == 0)
+                                || (*samples > 0 && *time > 0))
+                    });
+                if let Some((((completed_attempts, samples), output_tokens), total_micros)) = parsed {
+                    aggregate.generation.generation_rate = model_service_api::ModelGenerationRateUsage {
+                        completed_attempts, samples, output_tokens, total_micros,
+                        unavailable: rate.unavailable,
+                    };
+                } else {
+                    aggregate.generation.generation_rate.unavailable = true;
+                }
+            }
             if let Ok(completed) = generation.completed_attempts.parse::<u64>() {
                 aggregate.generation.completed_attempts = completed;
                 let ttft = generation.ttft_samples.parse::<u64>().ok()
@@ -474,6 +505,10 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
                     generation.completed_attempts != "0" || generation.ttft_samples != "0"
                         || generation.ttft_total_micros != "0" || generation.output_samples != "0"
                         || generation.output_tokens != "0" || generation.output_total_micros != "0"
+                        || generation.generation_rate.as_ref().is_some_and(|rate|
+                            rate.completed_attempts != "0" || rate.samples != "0"
+                                || rate.output_tokens != "0" || rate.total_micros != "0"
+                                || rate.unavailable)
                 }) {
                     snapshot.generation = None;
                 }
@@ -532,9 +567,41 @@ mod tests {
                 completed_attempts: 2, ttft_samples: 2, ttft_total_micros: 40_000,
                 output_samples: 1, output_tokens: 10, output_total_micros: 100_000,
                 incomplete: false, ttft_overflow: false, output_overflow: false,
+                ..Default::default()
             },
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn generation_rate_legacy_restore_new_samples_restart_and_reset_are_separate() {
+        let mut state = CacheUsageState::new("epoch".into());
+        state.aggregate.merge(generation_usage());
+        let mut legacy = state.snapshot();
+        legacy.generation.as_mut().unwrap().generation_rate = None;
+        let old_completed = legacy.generation.as_ref().unwrap().completed_attempts.clone();
+        let mut restored = CacheUsageState::new("epoch".into());
+        restored.restore_snapshot(legacy);
+        assert_eq!(restored.snapshot().generation.as_ref().unwrap().completed_attempts, old_completed);
+        assert_eq!(restored.aggregate.generation.generation_rate.samples, 0);
+        restored.aggregate.generation.merge(&model_service_api::ModelGenerationUsage {
+            generation_rate: model_service_api::ModelGenerationRateUsage {
+                completed_attempts: 2, samples: 1, output_tokens: 349,
+                total_micros: 2_000_000, unavailable: false,
+            },
+            ..Default::default()
+        });
+        let checkpoint = restored.snapshot();
+        let encoded = serde_json::to_vec(&checkpoint).unwrap();
+        let mut restarted = CacheUsageState::new("epoch".into());
+        restarted.restore_snapshot(serde_json::from_slice(&encoded).unwrap());
+        assert_eq!(restarted.snapshot().generation, checkpoint.generation);
+        assert_eq!(restarted.aggregate.generation.generation_rate.output_tokens, 349);
+        assert_eq!(CacheUsageState::new("new-compact".into()).aggregate.generation.generation_rate.samples, 0);
+        let mut corrupt = restarted.snapshot();
+        corrupt.generation.as_mut().unwrap().generation_rate.as_mut().unwrap().samples = "3".into();
+        restarted.restore_snapshot(corrupt);
+        assert!(restarted.aggregate.generation.generation_rate.unavailable);
     }
 
     #[test]

@@ -2000,10 +2000,49 @@
       ],
       "type": "object"
     },
+    "GenerationRateSnapshot": {
+      "properties": {
+        "completedAttempts": {
+          "type": "string"
+        },
+        "outputTokens": {
+          "type": "string"
+        },
+        "samples": {
+          "type": "string"
+        },
+        "totalMicros": {
+          "type": "string"
+        },
+        "unavailable": {
+          "description": "Sticky aggregate overflow or invalid restored aggregate, not no samples.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "completedAttempts",
+        "outputTokens",
+        "samples",
+        "totalMicros",
+        "unavailable"
+      ],
+      "type": "object"
+    },
     "GenerationUsageSnapshot": {
       "properties": {
         "completedAttempts": {
           "type": "string"
+        },
+        "generationRate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/GenerationRateSnapshot"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent in legacy checkpoints; those output-phase totals are not reused."
         },
         "incomplete": {
           "type": "boolean"

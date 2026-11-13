@@ -538,6 +538,13 @@ export type CacheUsageSnapshot = {
 };
 
 export type GenerationUsageSnapshot = {
+  generationRate?: {
+    completedAttempts: string;
+    samples: string;
+    outputTokens: string;
+    totalMicros: string;
+    unavailable: boolean;
+  };
   completedAttempts: string;
   ttftSamples: string;
   ttftTotalMicros: string;

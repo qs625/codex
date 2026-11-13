@@ -29,6 +29,7 @@ pub struct ModelRequestUsage {
 /// Bounded, request-local sums. No request identities or content are retained.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelGenerationUsage {
+    pub generation_rate: ModelGenerationRateUsage,
     pub completed_attempts: u64,
     pub ttft_samples: u64,
     pub ttft_total_micros: u128,
@@ -40,8 +41,35 @@ pub struct ModelGenerationUsage {
     pub output_overflow: bool,
 }
 
+/// Total provider output over the complete client-observed attempt duration.
+/// Separate from legacy output-phase totals: never mix their denominators.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelGenerationRateUsage {
+    pub completed_attempts: u64,
+    pub samples: u64,
+    pub output_tokens: u128,
+    pub total_micros: u128,
+    pub unavailable: bool,
+}
+
 impl ModelGenerationUsage {
     pub fn merge(&mut self, other: &Self) {
+        let rate = &mut self.generation_rate;
+        let incoming = &other.generation_rate;
+        if let (Some(completed), Some(samples), Some(tokens), Some(time)) = (
+            rate.completed_attempts.checked_add(incoming.completed_attempts),
+            rate.samples.checked_add(incoming.samples),
+            rate.output_tokens.checked_add(incoming.output_tokens),
+            rate.total_micros.checked_add(incoming.total_micros),
+        ) {
+            rate.completed_attempts = completed;
+            rate.samples = samples;
+            rate.output_tokens = tokens;
+            rate.total_micros = time;
+        } else {
+            rate.unavailable = true;
+        }
+        rate.unavailable |= incoming.unavailable;
         if let Some(completed) = self.completed_attempts.checked_add(other.completed_attempts) {
             self.completed_attempts = completed;
         } else { self.incomplete = true; }
@@ -108,6 +136,19 @@ pub struct UnknownModelUsageObservation;
 #[cfg(test)]
 mod generation_tests {
     use super::ModelGenerationUsage;
+
+    #[test]
+    fn generation_rate_overflow_never_wraps_or_uses_legacy_output_phase() {
+        let mut usage = ModelGenerationUsage::default();
+        usage.generation_rate.output_tokens = u128::MAX;
+        usage.output_tokens = 42;
+        let mut incoming = ModelGenerationUsage::default();
+        incoming.generation_rate.output_tokens = 1;
+        usage.merge(&incoming);
+        assert!(usage.generation_rate.unavailable);
+        assert_eq!(usage.generation_rate.output_tokens, u128::MAX);
+        assert_eq!(usage.output_tokens, 42);
+    }
 
     #[test]
     fn generation_overflows_do_not_erase_the_other_metric() {

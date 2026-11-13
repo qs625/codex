@@ -248,7 +248,7 @@ export function ComposerUsageFooter({
           }
         }}>
         <span aria-live="polite">TTFT <strong>{generation.ttft}</strong></span>
-        <span>Out <strong>{generation.output}</strong></span>
+        <span>{t("generationRateShort")} <strong>{generation.output}</strong></span>
         {generation.ttftPartial || generation.outputPartial ? <small>{t("partial")}</small> : null}
       </button>
       </div>
@@ -293,6 +293,7 @@ export function ComposerUsageFooter({
                   <dt>{t("ttftCoverage")}</dt><dd>{generation.ttftCoverage}</dd>
                   <dt>{t("outputCoverage")}</dt><dd>{generation.outputCoverage}</dd>
                 </dl>
+                <p>{generation.explanation}</p>
                 {generation.pending ? <p>{t("updating")}</p> : null}
               </>
             ) : open === "cache" ? (

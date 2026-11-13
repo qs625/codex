@@ -543,6 +543,10 @@ pub struct CacheUsageSnapshot {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerationUsageSnapshot {
+    /// Absent in legacy checkpoints; those output-phase totals are not reused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub generation_rate: Option<GenerationRateSnapshot>,
     pub completed_attempts: String,
     pub ttft_samples: String,
     pub ttft_total_micros: String,
@@ -554,6 +558,17 @@ pub struct GenerationUsageSnapshot {
     pub ttft_unavailable: bool,
     pub output_unavailable: bool,
     pub pending: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationRateSnapshot {
+    pub completed_attempts: String,
+    pub samples: String,
+    pub output_tokens: String,
+    pub total_micros: String,
+    /// Sticky aggregate overflow or invalid restored aggregate, not no samples.
+    pub unavailable: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
