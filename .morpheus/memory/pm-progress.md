@@ -5,9 +5,9 @@
 - id: continuous-code-health-goal
   owner: PM; three fixed dev owners
   status: active
-  validation: changedFiles retirement a0c1d4ec8 Gitfastforwardmerged,3committedreviewedhashes matched,3files1+/156-. Sharedalgorithms/9303block unchanged. Fullrelated694tests693PASS/1original9303UNKNOWN/0skip;failure actual/expected/operator matches retainedbaseline,testdoesnotcallanalysis. Owner tsc/Vite/diffcheck PASS;canonicalbuild running,pendingCapsule. Evidence dev1 analysis-artifacts/changed-files-retirement/{RESULTS.md,tests.log,tsc.log,vite.log}. No newfailure/expansion.
-  runtime: sourcee4e1ea696f33ec88218280428ea78e80f3c63120;Capsulec20c819bc279684c7512519536d5d307e33959b0ac082b960390c46dd2ff1413 installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload52323/appserver52332/originalLauncher5856. Evidence global analysis-artifacts/recorded-patch-no-text/installed-integrity.json;restart interruption lost no work,canonical tsc/Vite passed.
-  queue: dev1 approved retirement of renderer ThreadAnalysis.changedFiles output/type/privatebuilder+3exclusivepathhelpers,base db44fd2c6,<=3files(module+2tests). Entireproductionobjectchain endsprivateRightPanel panel consuming onlycontext/monitor/runtime,no reflection/serialization/IPC;only4testreads. Explicitly supersedes old7001-round keep scope for this dead output only;historicalrecord unchanged. Preserve rawThreadfileChange/Gitdata/getAnalysisTurns+monitor/runtime/context/schedule/compact algorithms,9303block. Remove onlyretiredtests/assertions and unusedanalysis local;activecompact conversation fixtures/order assertions stay. Fixedreview→fullrelatedtests/knownfailureclassification→tscVite/commit→PMmerge/install. No cache/newabstraction/bench;dev2/dev3standby,untracked retained.
+  runtime: sourceb7bdf57d58f03012e989f2f0fe41842ed297ecfd;Capsule3185a91209df28a3756ebea66faa4457de36e0d4c9cae98eaea20590df197d7a installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload55793/appserver55800/originalLauncher5856. Evidence global analysis-artifacts/changed-files-retirement/installed-integrity.json;restart lost no work.
+  validation: changedFiles retirement a0c1d4ec8 merged/installed,3reviewedhashes matched,3files1+/156-. Fullrelated694tests693PASS/1original9303UNKNOWN/0skip;failure matches retainedbaseline,testdoesnotcallanalysis. Owner+canonical tsc/Vite PASS. Evidence dev1 analysis-artifacts/changed-files-retirement/RESULTS.md and rawlogs. Sharedalgorithms/9303block unchanged;old audit keep superseded only for this unused output.
+  queue: No remaining delivery work for changedFiles retirement. Synchronize3fixeddev after memory commit,preserve alloriginaluntracked/evidence. Next evidence-backed queue refresh;no repeat tests/bench needed.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
@@ -165,7 +165,7 @@
   base_commit: R281 Config baseline
   status: design_complete_awaiting_user_approval
   next_action: user confirmation before CSS implementation
-  validation: rejected gray scheme replaced by white/blue; fixed review PASS; no live user-client control
+undefined
   commit: 3eb3838a2 (design only)
 
 ## Installed
