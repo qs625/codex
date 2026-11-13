@@ -1,5 +1,9 @@
 import { registerCatalog } from "../index";
 export const en = {
+  patchFiles_one: "{{count}} file", patchFiles_other: "{{count}} files", patchNoFiles: "File information unavailable", patchFilesLabel: "Files in this patch",
+  patchRunning: "Running", patchCompleted: "Completed", patchFailed: "Failed", patchDeclined: "Declined",
+  patchProposal: "Proposal", patchIncomplete: "Incomplete statistics", patchRunningDisabled: "Running; file navigation unavailable",
+  patchMissing: "Recorded diff unavailable", patchUnavailable: "File navigation unavailable", patchOpen: "View recorded diff",
   edited: "edited",
   commandRunning: "running", statusCompleted: "completed", statusFailed: "failed",
   statusPending: "pending", statusQueued: "queued", statusStarted: "started",
@@ -146,6 +150,10 @@ export const en = {
   eventLabel: "label {{label}}", eventSession: "session {{id}}", watch: "watch", schedule: "schedule",
 } as const;
 export const zhCN = {
+  patchFiles_one: "{{count}} 个文件", patchFiles_other: "{{count}} 个文件", patchNoFiles: "文件信息不可用", patchFilesLabel: "此补丁的文件",
+  patchRunning: "运行中", patchCompleted: "已完成", patchFailed: "失败", patchDeclined: "已拒绝",
+  patchProposal: "提议", patchIncomplete: "统计不完整", patchRunningDisabled: "运行中，文件导航不可用",
+  patchMissing: "记录差异不可用", patchUnavailable: "文件导航不可用", patchOpen: "查看记录差异",
   edited: "已编辑",
   commandRunning: "运行中", statusCompleted: "已完成", statusFailed: "失败",
   statusPending: "待处理", statusQueued: "排队中", statusStarted: "已启动",

@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import { AgentTreeNode } from "./AgentTree";
 import { ApprovalRequestsPanel, ThinkingIndicator } from "./Conversation";
 import { ConversationVirtualList } from "./ConversationVirtualList";
+import type { OpenRecordedPatch } from "./FileChangeRow";
 import { RunConfigPicker } from "./RunConfigPicker";
 import { ComposerUsageFooter } from "./ComposerUsageFooter";
 import {
@@ -1345,6 +1346,7 @@ function ChatSection({
 }
 
 export function ConversationPanel({
+  onOpenRecordedPatch,
   modelContextWindowOverride,
   availableSkills,
   availableWorkflows,
@@ -1432,6 +1434,7 @@ export function ConversationPanel({
   onOpenFilePicker: () => void;
   onRemoveDraftFile: (fileId: string) => void;
   onOpenLocalFile: (target: string) => void;
+  onOpenRecordedPatch?: OpenRecordedPatch;
   onOpenArtifactUrl: (url: string) => void;
   onNavigateToAgent: (threadId: string, agentPath: string) => void;
   onPauseGoal: () => void;
@@ -1886,6 +1889,7 @@ export function ConversationPanel({
       <div
         ref={conversationScrollRef}
         className="conversation-scroll"
+        tabIndex={-1}
         onScroll={onConversationScroll}
       >
         {isHydrationStale ? (
@@ -1903,6 +1907,7 @@ export function ConversationPanel({
               basePath={selectedThread?.cwd ?? null}
             >
               <ConversationVirtualList
+                onOpenRecordedPatch={onOpenRecordedPatch}
                 key={selectedThreadId}
                 cells={conversationCells}
                 conversationKey={selectedThreadId}

@@ -30,8 +30,10 @@ import {
 } from "../lib/conversationScroll";
 import type { ConversationCell } from "../types";
 import type { OpenUserLink } from "../lib/markdown";
+import { FileChangeRow, type OpenRecordedPatch } from "./FileChangeRow";
 
 type ConversationVirtualListProps = {
+  onOpenRecordedPatch?: OpenRecordedPatch;
   cells: ConversationCell[];
   conversationKey?: string | null;
   containerRef: RefObject<HTMLDivElement | null>;
@@ -247,6 +249,7 @@ export function retainLiveSelectedToolEntryIds(
 }
 
 export const ConversationVirtualList = memo(function ConversationVirtualList({
+  onOpenRecordedPatch,
   cells,
   conversationKey = null,
   containerRef,
@@ -793,6 +796,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
                 onInspectAnnotation,
                 selectedInjectedContextItemId,
                 onSelectInjectedContext,
+                onOpenRecordedPatch,
               )}
             </MeasuredConversationCell>
           );
@@ -842,7 +846,10 @@ function renderConversationCell(
     itemId: string,
     sectionIndex?: number | null,
   ) => void,
+  onOpenRecordedPatch?: OpenRecordedPatch,
 ) {
+  const patch = cell.entries[0]?.fileChange;
+  if (patch) return <FileChangeRow item={patch} isOpen={isToolOpen} onToggleOpen={open => onToolOpenChange(cell.id, open)} onOpenRecordedPatch={onOpenRecordedPatch} />;
   if (cell.kind === "event") {
     return (
       <EventRow

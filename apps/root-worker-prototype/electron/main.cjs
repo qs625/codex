@@ -5040,6 +5040,7 @@ function normalizeItem(item) {
         changes: (item.changes ?? []).map((change) => ({
           ...change,
           kind: normalizePatchChangeKind(change.kind),
+          move_path: change.move_path ?? change.kind?.move_path ?? null,
         })),
       };
     case "mcpToolCall":
@@ -5128,7 +5129,7 @@ function normalizePatchChangeKind(kind) {
   if (kind && typeof kind === "object" && typeof kind.type === "string") {
     return kind.type;
   }
-  return "update";
+  return "unknown";
 }
 
 function normalizeThreadSkillKind(kind) {

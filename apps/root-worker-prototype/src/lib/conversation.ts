@@ -694,15 +694,13 @@ function buildConversationItemEntries(
     return [
       {
         id: item.id,
-        kind: "message" as const,
+        kind: "tool" as const,
+        fileChange: item,
         author,
         role: "agent" as const,
-        text: summarizeFileChanges(item),
+        text: `apply_patch · ${item.status} · ${item.changes.map(change => change.path).join(", ")}`,
         timestamp,
-        attachments: item.changes.map((change) => ({
-          kind: "file" as const,
-          label: `${change.path} ${formatDeltaKind(change.kind)}`,
-        })),
+        attachments: [],
       },
     ];
   }
@@ -1572,29 +1570,6 @@ function arrayOfStrings(value: unknown) {
   return Array.isArray(value)
     ? value.map((item) => stringOrFallback(item, "unknown"))
     : [];
-}
-
-function summarizeFileChanges(
-  item: Extract<ThreadItem, { type: "fileChange" }>,
-) {
-  const count = item.changes.length;
-  if (count === 0) {
-    return getTranslator("conversation")("appliedFiles");
-  }
-  if (count === 1) {
-    return getTranslator("conversation")("updatedFile", { path: trimPath(item.changes[0].path) });
-  }
-  return getTranslator("conversation")("updatedFiles", { count });
-}
-
-function formatDeltaKind(kind: string) {
-  if (kind === "added") {
-    return "+0";
-  }
-  if (kind === "deleted") {
-    return "-0";
-  }
-  return getTranslator("conversation")("edited");
 }
 
 function summarizeToolCall(

@@ -5874,6 +5874,41 @@ button.input-fact-content {
   gap: 8px;
 }
 
+.patch-group .tool-v3-summary { flex-wrap: wrap; justify-content: flex-end; }
+.patch-group .tool-v3-header { flex-wrap: wrap; }
+.patch-row .tool-v3-row-main { gap: 8px; }
+.patch-row .tool-v3-row-main .patch-kind { flex: none; width: 14px; font-size: 12px; font-weight: 620; }
+.patch-row .tool-v3-row-main .patch-path { min-width: 0; color: #30343a; font-size: 12.5px; }
+.patch-counts { display: inline-flex; gap: 7px; white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.patch-plus { color: #15803d; }
+.patch-minus { color: #c2414a; }
+.patch-state { color: #737982; font-size: 11.5px; }
+.patch-row[aria-disabled="true"] { cursor: default; }
+.patch-row[aria-disabled="true"]:hover { background: white; }
+
+.recorded-patch-preview-shell .preview-utility-strip {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 12px;
+}
+.recorded-patch-preview-shell .preview-utility-primary {
+  flex: none;
+}
+.recorded-patch-preview-shell .preview-utility-secondary {
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.recorded-patch-preview-shell .preview-utility-secondary > span:first-child {
+  flex: none;
+  white-space: nowrap;
+}
+.recorded-patch-preview-shell .preview-utility-cwd {
+  flex: 1 1 160px;
+  max-width: 100%;
+  text-align: right;
+}
+
 .tool-inspector-header-meta {
   color: #78716c;
   font-size: 11px;

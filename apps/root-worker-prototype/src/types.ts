@@ -190,7 +190,7 @@ export type ThreadItem = ThreadItemTimestamps &
     | {
         type: "fileChange";
         id: string;
-        changes: Array<{ path: string; kind: string }>;
+        changes: Array<{ path: string; kind: string; diff?: string; move_path?: string | null }>;
         status: string;
       }
     | {
@@ -1016,6 +1016,7 @@ export type TodoCardItem = {
 };
 
 export type ConversationEntry = {
+  fileChange?: Extract<ThreadItem, { type: "fileChange" }>;
   id: string;
   turnId?: string;
   kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";

@@ -4174,7 +4174,7 @@ export function GitDiffPreviewPanel({
   const status = diff.status ?? "M";
   const canRenderSideBySide = diff.available && !diff.binary;
   return (
-    <div className="preview-editor-shell git-diff-preview-shell">
+    <div className={`preview-editor-shell git-diff-preview-shell${diff.recordedPatch ? " recorded-patch-preview-shell" : ""}`}>
       <div className="preview-utility-strip">
         <div className="preview-utility-primary">
           <span
@@ -4216,7 +4216,7 @@ export function GitDiffPreviewPanel({
       {!canRenderSideBySide ? (
         <div className="preview-git-diff-fallback">
           <div className="preview-empty">
-            {errorText ??
+            {diff.recordedPatch && "modeLabel" in diff ? diff.modeLabel : errorText ??
               diff.error ??
               t("diffFallback")}
           </div>

@@ -104,6 +104,7 @@ function shouldMergeConversationEntry(
   if (!previousEntry) {
     return false;
   }
+  if (previousEntry.fileChange || nextEntry.fileChange) return false;
 
   if (nextEntry.kind === "compact") {
     return false;

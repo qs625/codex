@@ -71,6 +71,26 @@ function makeThread(items: Thread["turns"][number]["items"]): Thread {
   };
 }
 
+test("FileChange same-id status replacement and history reload retain one standalone recorded item", () => {
+  const item = { type: "fileChange" as const, id: "patch", status: "inProgress", changes: [{ kind: "update", path: "a", move_path: "b", diff: "@@ -1 +1 @@\n-a\n+b" }] };
+  let previous = buildConversationState(makeThread([item]));
+  for (const status of ["completed", "failed", "declined"]) {
+    const snapshot = makeThread([{ ...item, status }]);
+    const next = buildConversationState(snapshot, previous);
+    const reload = buildConversationState(structuredClone(snapshot));
+    for (const state of [next, reload]) {
+      assert.equal(state.entries.filter(entry => entry.id === "patch").length, 1);
+      const projected = state.entries.find(entry => entry.id === "patch")!;
+      assert.equal(projected.kind, "tool");
+      assert.equal(projected.fileChange!.status, status);
+      assert.equal(projected.fileChange!.changes[0].move_path, "b");
+      assert.equal(projected.fileChange!.changes[0].diff, item.changes[0].diff);
+      assert.equal(projected.text.includes("@@"), false);
+    }
+    previous = next;
+  }
+});
+
 test("tool identifiers remain raw across English and Chinese projections", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   const tools = ["spawnAgent", "sendInput", "resumeAgent", "wait", "listAgents", "list_agents", "closeAgent"] as const;

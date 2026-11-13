@@ -4,6 +4,7 @@ import { isChatCompatCwd } from "../lib/chatCompat";
 import type { FilePanelView, FilePreview } from "../types";
 import { UiError } from "../lib/shared";
 import { filesText } from "../i18n/catalogs/files";
+import { patchFileAvailable, patchFileKind, recordedPatchDiff, type RecordedFileChange } from "../lib/recordedFileChange";
 
 type GitFileDiffSnapshot = Awaited<
   ReturnType<Window["codexDesktop"]["readGitFileDiff"]>
@@ -13,10 +14,12 @@ type GitCommitFileDiffSnapshot = Awaited<
 >;
 
 export type GitDiffPreviewSnapshot =
-  | GitFileDiffSnapshot
-  | GitCommitFileDiffSnapshot;
+  (GitFileDiffSnapshot | GitCommitFileDiffSnapshot) & {
+    recordedPatch?: { threadId: string; itemId: string; index: number; path: string };
+  };
 
 export type GitDiffPreviewState = {
+  activate?: boolean;
   loading: boolean;
   diff: GitDiffPreviewSnapshot | null;
   error: string | UiError | null;
@@ -24,6 +27,30 @@ export type GitDiffPreviewState = {
   title?: string | null;
   subtitle?: string | null;
 };
+
+/** A recorded patch never calls Git or reads the current filesystem. */
+export function recordedFileChangePreview(threadId: string, item: RecordedFileChange, index: number): GitDiffPreviewState | null {
+  const file = item.changes[index];
+  if (!threadId || !file || !patchFileAvailable(item, index)) return null;
+  const path = file.move_path ?? file.path;
+  const modeLabel = item.status === "completed" ? "Recorded patch · Completed" : item.status === "failed" ? "Recorded proposal · Failed" : "Proposed changes · Declined";
+  return {
+    activate: true,
+    loading: false,
+    error: null,
+    targetId: `fileChange:${JSON.stringify([threadId, item.id])}`,
+    title: `${path.split("/").at(-1)} · Patch`,
+    subtitle: `${modeLabel} · ${path}`,
+    diff: {
+      available: false, binary: false, root: null, path,
+      originalPath: file.move_path != null ? file.path : null,
+      staged: false, status: patchFileKind(file), language: "diff",
+      oldLabel: null, newLabel: null, oldContent: "", newContent: "",
+      unifiedDiff: recordedPatchDiff(file), error: null, modeLabel,
+      recordedPatch: { threadId, itemId: item.id, index, path: file.path },
+    },
+  };
+}
 
 type GitWorktreeChange = {
   originalPath?: string | null;

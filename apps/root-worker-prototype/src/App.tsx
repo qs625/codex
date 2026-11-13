@@ -22,6 +22,9 @@ import {
   TreeContextMenu,
 } from "./components/Panels";
 import { type GitDiffPreviewState } from "./components/RightPanel";
+import { recordedFileChangePreview } from "./components/useGitDiffPreviewController";
+import type { OpenRecordedPatch } from "./components/FileChangeRow";
+import { canRetainRecordedPatchOrigin, restoreRecordedPatchOrigin } from "./lib/recordedPatchReturn";
 import {
   BrowserPanel,
   type BrowserWorkspaceTabDescriptor,
@@ -548,6 +551,7 @@ function App() {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerThreadIdRef = useRef<string | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
+  const patchReturnRef = useRef<{ tabId: string; targetId: string; threadId: string; itemId: string; path: string; index: number; scrollTop: number; trigger: HTMLElement } | null>(null);
   const conversationStateRef = useRef<ReturnType<
     typeof buildConversationState
   > | null>(null);
@@ -3276,13 +3280,25 @@ function App() {
     const tab = workspaceTabForGitDiff(state);
     if (tab) {
       if (
-        state.loading ||
+        state.loading || state.activate ||
         workspaceTabsRef.current.some((item) => item.id === tab.id)
       ) {
-        upsertWorkspaceObjectTab(tab, { activate: state.loading });
+        upsertWorkspaceObjectTab(tab, { activate: state.loading || state.activate });
       }
     }
   }
+
+  const handleOpenRecordedPatch: OpenRecordedPatch = (item, index, trigger) => {
+    if (!selectedThread || activeWorkspaceTab?.kind !== "conversation") return;
+    const state = recordedFileChangePreview(selectedThread.id, item, index);
+    if (!state) return;
+    patchReturnRef.current = {
+      tabId: activeWorkspaceTab.id, threadId: selectedThread.id,
+      targetId: state.targetId!, itemId: item.id, path: item.changes[index].path, index,
+      scrollTop: conversationScrollRef.current?.scrollTop ?? 0, trigger,
+    };
+    handleGitDiffPreviewChange(state);
+  };
 
   function openRightPanelObjectInWorkspace(
     payload:
@@ -3800,6 +3816,21 @@ function App() {
   );
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
+  useLayoutEffect(() => {
+    const origin = patchReturnRef.current;
+    if (!origin) return;
+    if (!canRetainRecordedPatchOrigin(origin, activeWorkspaceTab, selectedThreadId, workspaceTabs)) {
+      patchReturnRef.current = null;
+      return;
+    }
+    if (activeWorkspaceTab?.id !== origin.tabId) return;
+    const container = conversationScrollRef.current;
+    if (!container) return;
+    return restoreRecordedPatchOrigin({
+      ...origin, container,
+      onDone: () => { if (patchReturnRef.current === origin) patchReturnRef.current = null; },
+    });
+  }, [activeWorkspaceTab?.id, selectedThreadId, workspaceTabs]);
   const activeTerminalThread =
     activeWorkspaceTab?.kind === "terminal" && activeWorkspaceTab.threadId
       ? (threads.find((thread) => thread.id === activeWorkspaceTab.threadId) ??
@@ -4110,6 +4141,7 @@ function App() {
               hidden={activeWorkspaceTab?.kind !== "conversation"}
             >
               <ConversationPanel
+                onOpenRecordedPatch={handleOpenRecordedPatch}
                 modelContextWindowOverride={selectedModelContextWindow}
                 availableSkills={availableSkills}
                 availableWorkflows={availableWorkflows}
