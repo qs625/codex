@@ -79,6 +79,11 @@ fn element(snapshot: &Value, name: &str) -> String {
         .unwrap()["ref"].as_str().unwrap().to_owned()
 }
 
+async fn token_active(process: &mut Child, stdout: &mut Lines<BufReader<ChildStdout>>, url: &str) -> bool {
+    process.stdin.as_mut().unwrap().write_all(format!("token {url}\n").as_bytes()).await.unwrap();
+    line(stdout).await["active"].as_bool().unwrap()
+}
+
 #[tokio::test]
 #[ignore = "requires a development Electron binary; never attaches to installed app"]
 async fn real_backend_http_two_thread_browser_isolation() {
@@ -273,6 +278,64 @@ async fn real_backend_http_two_thread_browser_isolation() {
     assert_eq!(call(&a, "thread-A", json!({
         "action":"click","tabId":replacement["tabId"],"snapshotId":ui_tab["snapshotId"],"ref":element(&ui_tab,"Name"),
     })).await.structured_content.unwrap()["error"]["code"], "stale_reference");
+    // Explicit local inputs share the production controller and preview registry,
+    // never a temporary HTTP server for local HTML/assets.
+    let local_a = data(call(&a, "thread-A", json!({"action":"open","url":ready["localPath"]})).await);
+    let local_b = data(call(&b, "thread-B", json!({"action":"open","url":ready["localUrl"]})).await);
+    let la = local_a["tabId"].as_str().unwrap();
+    let lb = local_b["tabId"].as_str().unwrap();
+    let first_url = local_a["url"].as_str().unwrap();
+    let other_url = local_b["url"].as_str().unwrap();
+    assert_ne!(first_url, other_url);
+    assert_eq!(local_a["title"], "Local HTML");
+    assert!(local_a["text"].as_str().unwrap().contains("本地 Preview"));
+    assert_eq!(data(call(&a, "thread-A", json!({"action":"open","url":ready["localUrl"]})).await)["tabId"], la);
+    data(call(&a, "thread-A", json!({
+        "action":"evaluate","tabId":la,"code":"() => { history.replaceState(null, '', '?mode=2#two'); return null; }",
+    })).await);
+    assert!(token_active(&mut process, &mut stdout, first_url).await);
+    let original_again = data(call(&a, "thread-A", json!({"action":"open","url":ready["localUrl"]})).await);
+    assert_ne!(original_again["tabId"], la);
+    assert_eq!(original_again["reused"], false);
+    data(call(&a, "thread-A", json!({"action":"close","tabId":original_again["tabId"]})).await);
+    let local_dom = data(call(&a, "thread-A", json!({
+        "action":"evaluate","tabId":la,
+        "code":"() => ({color:getComputedStyle(document.querySelector('h1')).color,width:document.querySelector('img').naturalWidth,node:typeof process})",
+    })).await);
+    let dom: Value = serde_json::from_str(local_dom["resultText"].as_str().unwrap()).unwrap();
+    assert_eq!(dom["color"], "rgb(12, 34, 56)");
+    assert_eq!(dom["width"], 3);
+    assert_eq!(dom["node"], "undefined");
+    assert_eq!(call(&a, "thread-A", json!({"action":"evaluate","tabId":lb,"code":"() => 1"})).await.structured_content.unwrap()["error"]["code"], "tab_not_found");
+    for (target, expected) in [
+        (format!("{}/missing.html", ready["localRoot"].as_str().unwrap()), "local_file_not_found"),
+        (ready["localRoot"].as_str().unwrap().to_owned(), "local_file_not_file"),
+        (ready["unsupportedPath"].as_str().unwrap().to_owned(), "unsupported_local_file"),
+    ] {
+        assert_eq!(call(&a, "thread-A", json!({"action":"navigate","tabId":la,"url":target})).await.structured_content.unwrap()["error"]["code"], expected);
+        assert!(token_active(&mut process, &mut stdout, first_url).await);
+    }
+    let second = data(call(&a, "thread-A", json!({"action":"navigate","tabId":la,"url":ready["secondPath"]})).await);
+    assert_eq!(second["title"], "Second HTML");
+    assert!(!token_active(&mut process, &mut stdout, first_url).await);
+    let second_url = second["url"].as_str().unwrap();
+    data(call(&a, "thread-A", json!({"action":"navigate","tabId":la,"url":url})).await);
+    assert!(!token_active(&mut process, &mut stdout, second_url).await);
+    // Remote content cannot acquire file access or borrow the other tab's token.
+    for target in [ready["localUrl"].as_str().unwrap(), other_url] {
+        let code = format!("() => {{ location.href = {}; return null; }}", serde_json::to_string(target).unwrap());
+        let _ = call(&a, "thread-A", json!({"action":"evaluate","tabId":la,"code":code})).await;
+        assert_eq!(data(call(&a, "thread-A", json!({"action":"snapshot","tabId":la})).await)["title"], "MCP fixture");
+    }
+    let reopened = data(call(&a, "thread-A", json!({"action":"navigate","tabId":la,"url":ready["localUrl"]})).await);
+    process.stdin.as_mut().unwrap().write_all(format!("close {la}\n").as_bytes()).await.unwrap();
+    assert_eq!(line(&mut stdout).await["cleanup"]["destroyed"], true);
+    assert!(!token_active(&mut process, &mut stdout, reopened["url"].as_str().unwrap()).await);
+    assert!(token_active(&mut process, &mut stdout, other_url).await);
+    assert_eq!(call(&a, "thread-A", json!({"action":"snapshot","tabId":la})).await.structured_content.unwrap()["error"]["code"], "tab_not_found");
+    assert_eq!(data(call(&b, "thread-B", json!({"action":"snapshot","tabId":lb})).await)["title"], "Local HTML");
+    data(call(&b, "thread-B", json!({"action":"close","tabId":lb})).await);
+    assert!(!token_active(&mut process, &mut stdout, other_url).await);
     process.stdin.as_mut().unwrap().write_all(b"restart\n").await.unwrap();
     let restarted = line(&mut stdout).await;
     let c = client(restarted["endpoint"].as_str().unwrap()).await;

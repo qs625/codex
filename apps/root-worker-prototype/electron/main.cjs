@@ -5,6 +5,7 @@ const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
+const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
@@ -345,7 +346,7 @@ async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
   };
   signal.addEventListener("abort", stop, { once: true });
   try {
-    await loadBrowserPanelTabUrl(panel, tab, url, { requireVisiblePanel: false, signal });
+    await browserMcpLocalFiles.navigate({ panel, tab }, url, signal);
     signal.throwIfAborted();
     sendBrowserPanelState(panel);
   } finally {
@@ -471,6 +472,11 @@ const threadRuntimeById = new Map();
 const localFilePreviewTargetsByToken = new Map();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
   protocolName: FILE_PREVIEW_PROTOCOL,
+});
+const browserMcpLocalFiles = createBrowserMcpLocalFiles({
+  registry: localHtmlDocumentRegistry,
+  navigate: ({ panel, tab }, url, signal) =>
+    loadBrowserPanelTabUrl(panel, tab, url, { requireVisiblePanel: false, signal }),
 });
 const reviewImageAssetRegistry = createReviewImageAssetRegistry();
 const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
@@ -2816,7 +2822,7 @@ function emptyBrowserPanelTabState() {
 
 async function createBrowserPanelTab(
   panel,
-  { url = null, activate = true, threadId = null } = {},
+  { url = null, activate = true, threadId = null, restrictLocalNavigation = false } = {},
 ) {
   const tab = await createBrowserPanelTabLifecycle(
     panel,
@@ -2854,7 +2860,10 @@ async function createBrowserPanelTab(
           annotationGeneration: 1,
         };
       },
-      bindTab: bindBrowserPanelTab,
+      bindTab: (panel, tab) => {
+        bindBrowserPanelTab(panel, tab);
+        if (restrictLocalNavigation) browserMcpLocalFiles.manage(tab);
+      },
       disposeTab: disposeBrowserPanelTab,
       selectTab: selectBrowserPanelTab,
     },
@@ -3026,12 +3035,14 @@ function bindBrowserPanelTab(panel, tab) {
     const normalized = browserPopupTargetAllowed(url);
     if (
       normalized.ok &&
+      browserMcpLocalFiles.popupAllowed(tab, normalized.url) &&
       browserTargetAllowedFromLocalDocument(tab, normalized.url)
     ) {
       void createBrowserPanelTab(panel, {
         url: normalized.url,
         activate: true,
         threadId: tab.state.threadId,
+        restrictLocalNavigation: browserMcpLocalFiles.isManaged(tab),
       })
         .then(() => sendBrowserPanelState(panel))
         .catch((error) => {
