@@ -52,11 +52,6 @@ export function patchFileCounts(file: RecordedPatchFile): PatchCounts | null {
   return counts;
 }
 
-export function patchFileAvailable(item: RecordedFileChange, index: number) {
-  return ["completed", "failed", "declined"].includes(item.status) &&
-    Boolean(item.changes[index] && patchFileCounts(item.changes[index]));
-}
-
 export function recordedPatchDiff(file: RecordedPatchFile) {
   const kind = patchFileKind(file);
   if (kind === "A" || kind === "D") {

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n/react";
 import "../i18n/catalogs/conversation";
-import { patchFileAvailable, patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
+import { patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
 
 export type OpenRecordedPatch = (item: RecordedFileChange, index: number, trigger: HTMLElement) => void;
 
@@ -54,9 +54,9 @@ export function FileChangeRow({ item, isOpen = false, onToggleOpen, onOpenRecord
       </button>
       {item.changes.length ? <div ref={listRef} id={id} className="tool-v3-list" role="group" aria-label={t("patchFilesLabel")} hidden={!isOpen}>
         {item.changes.map((file, index) => {
-          const available = patchFileAvailable(item, index) && Boolean(onOpenRecordedPatch);
           const path = patchFilePath(file);
           const count = values[index];
+          const available = ["completed", "failed", "declined"].includes(status) && count !== null && Boolean(onOpenRecordedPatch);
           const reason = status === "inProgress" ? t("patchRunningDisabled") : !count ? t("patchMissing") : !available ? t("patchUnavailable") : t("patchOpen");
           return <button key={`${index}:${file.path}`} type="button" className={`tool-v3-row patch-row${available ? "" : " unavailable"}`} aria-disabled={!available} title={`${path}\n${label} · ${reason}`} aria-label={`${patchFileKind(file)} ${path} · ${label}${status !== "completed" ? ` · ${t("patchProposal")}` : ""} · ${count ? `+${count.added} −${count.removed}` : "—"} · ${reason}`} data-patch-file-index={index} data-patch-file-path={file.path} onClick={event => { if (available) onOpenRecordedPatch?.(item, index, event.currentTarget); }}>
             <span className={`tool-v3-status-dot ${statusClass}`} aria-hidden="true" />

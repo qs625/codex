@@ -4,7 +4,7 @@ import { isChatCompatCwd } from "../lib/chatCompat";
 import type { FilePanelView, FilePreview } from "../types";
 import { UiError } from "../lib/shared";
 import { filesText } from "../i18n/catalogs/files";
-import { patchFileAvailable, patchFileKind, recordedPatchDiff, recordedPatchHunks, type RecordedFileChange } from "../lib/recordedFileChange";
+import { patchFileKind, recordedPatchDiff, recordedPatchHunks, type RecordedFileChange } from "../lib/recordedFileChange";
 import type { PatchHunk } from "../lib/unifiedPatch";
 
 type GitFileDiffSnapshot = Awaited<
@@ -32,7 +32,7 @@ export type GitDiffPreviewState = {
 /** A recorded patch never calls Git or reads the current filesystem. */
 export function recordedFileChangePreview(threadId: string, item: RecordedFileChange, index: number): GitDiffPreviewState | null {
   const file = item.changes[index];
-  if (!threadId || !file || !patchFileAvailable(item, index)) return null;
+  if (!threadId || !file || !["completed", "failed", "declined"].includes(item.status)) return null;
   const hunks = recordedPatchHunks(file);
   if (!hunks) return null;
   const path = file.move_path ?? file.path;

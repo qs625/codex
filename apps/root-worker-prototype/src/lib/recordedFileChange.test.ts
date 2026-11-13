@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { patchFileCounts, patchFileAvailable, patchFileKind, recordedPatchDiff, type RecordedFileChange } from "./recordedFileChange";
+import { patchFileCounts, patchFileKind, recordedPatchDiff, type RecordedFileChange } from "./recordedFileChange";
 import { recordedFileChangePreview } from "../components/useGitDiffPreviewController";
 import { buildConversationCells } from "./conversationCompact";
 import type { ConversationEntry } from "../types";
@@ -53,10 +53,35 @@ test("record adapter is per item, selects file index, never fabricates before/af
   assert.equal(recordedFileChangePreview("thread", item, -1), null);
   for (const status of ["inProgress", "completed", "failed", "declined", "unknown"]) {
     const available = ["completed", "failed", "declined"].includes(status);
-    assert.equal(patchFileAvailable({ ...item, status }, 0), available);
     const state = recordedFileChangePreview("thread", { ...item, status }, 0);
     assert.equal(Boolean(state), available);
     if (status === "failed" || status === "declined") assert.match(state!.subtitle!, /proposal|Proposed/);
+  }
+});
+
+test("row and adapter agree on terminal status and empty versus unknown patch data", () => {
+  for (const status of ["completed", "failed", "declined", "inProgress", "unknown"]) {
+    for (const file of [
+      { path: "empty-add", kind: "add", diff: "" },
+      { path: "empty-delete", kind: "delete", diff: "" },
+      { path: "missing", kind: "update" },
+      { path: "malformed", kind: "update", diff: "@@ broken\n+x" },
+      { path: "unknown-kind", kind: "unknown", diff: hunk },
+    ]) {
+      const item: RecordedFileChange = { type: "fileChange", id: "gate", status, changes: [file] };
+      const available = ["completed", "failed", "declined"].includes(status) && file.diff === "";
+      const markup = renderToStaticMarkup(React.createElement(FileChangeRow, { item, onOpenRecordedPatch: () => {} }));
+      assert.match(markup, new RegExp(`aria-disabled="${!available}"`));
+      const state = recordedFileChangePreview("thread", item, 0);
+      assert.equal(state !== null, available);
+      if (available) {
+        assert.deepEqual(state!.diff!.recordedPatch!.hunks, []);
+        assert.match(markup, /\+0/);
+        assert.match(markup, /−0/);
+      }
+      const withoutCallback = renderToStaticMarkup(React.createElement(FileChangeRow, { item }));
+      assert.match(withoutCallback, /aria-disabled="true"/);
+    }
   }
 });
 
