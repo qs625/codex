@@ -25,11 +25,33 @@ test("legacy telebot snapshot never relabels old Out totals and new samples star
   const { generationRate: _, ...legacy } = measured;
   const display = buildGenerationUsageDisplay({ ...legacy, outputSamples: "78", outputTokens: "99999", outputTotalMicros: "1" });
   assert.equal(display.output, "—");
-  assert.equal(display.outputStatus, "No samples");
-  assert.match(display.outputCoverage, /0\/0/);
+  assert.equal(display.outputStatus, "Unknown");
+  assert.equal(display.outputCoverage, "Unknown");
   assert.equal(display.ttft, "2.3 s");
-  assert.match(display.explanation, /including thinking/);
-  assert.match(display.explanation, /survive restarts/);
+  assert.deepEqual(display.outputSamples, { samples: null, total: null, state: "unknown" });
+});
+
+test("sample projections preserve separate denominators, unknown totals and exact counts", () => {
+  const display = buildGenerationUsageDisplay({ ...measured,
+    completedAttempts: "20", ttftSamples: "18",
+    generationRate: { ...measured.generationRate!, completedAttempts: "10", samples: "7" } });
+  assert.deepEqual(display.ttftSamples, { samples: "18", total: "20", state: "partial" });
+  assert.deepEqual(display.outputSamples, { samples: "7", total: "10", state: "partial" });
+  for (const flag of ["unknownHistory", "incomplete"] as const) {
+    const historical = buildGenerationUsageDisplay({ ...measured, [flag]: true, pending: true });
+    assert.deepEqual(historical.ttftSamples, { samples: "78", total: null, state: "unknownTotal" });
+    assert.deepEqual(historical.outputSamples, { samples: "2", total: "2", state: "measured" });
+    assert.equal(historical.ttft, "2.3 s"); assert.equal(historical.pending, true);
+  }
+  const empty = buildGenerationUsageDisplay({ ...measured, completedAttempts: "0", ttftSamples: "0", ttftTotalMicros: "0",
+    generationRate: { completedAttempts: "0", samples: "0", outputTokens: "0", totalMicros: "0", unavailable: false } });
+  assert.deepEqual(empty.ttftSamples, { samples: "0", total: "0", state: "empty" });
+  assert.deepEqual(empty.outputSamples, empty.ttftSamples);
+  assert.deepEqual(buildGenerationUsageDisplay(undefined).ttftSamples, { samples: null, total: null, state: "unknown" });
+  const invalid = buildGenerationUsageDisplay({ ...measured, completedAttempts: "bad",
+    generationRate: { ...measured.generationRate!, completedAttempts: "bad" } });
+  assert.deepEqual(invalid.ttftSamples, { samples: null, total: null, state: "unavailable" });
+  assert.deepEqual(invalid.outputSamples, invalid.ttftSamples);
 });
 
 test("zero output is valid while missing samples remain absent", () => {

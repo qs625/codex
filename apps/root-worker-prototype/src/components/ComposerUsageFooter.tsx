@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { buildCacheUsageDisplay } from "../lib/cacheUsage";
-import { buildGenerationUsageDisplay } from "../lib/generationUsage";
+import { buildGenerationUsageDisplay, type GenerationSampleDisplay } from "../lib/generationUsage";
 import { buildComposerContextUsage } from "../lib/contextUsage";
 import type { Thread } from "../types";
 import { useI18n } from "../i18n/react";
@@ -53,7 +53,17 @@ export function ComposerUsageFooter({
   }
   const generationId = useId();
   const generationDescriptionId = `${generationId}-description`;
-  const generationDescription = t("generationDescription", { ...generation });
+  const sampleLabel = (sample: GenerationSampleDisplay) => {
+    if (sample.state === "unavailable") return t("unavailable");
+    const ratio = t("sampleRatio", { samples: sample.samples ?? "—", total: sample.total ?? "—" });
+    const state = sample.state === "empty" ? t("emptySamples")
+      : sample.state === "unknown" ? t("unknown")
+        : sample.state === "unknownTotal" ? t("unknownCoverageShort") : "";
+    return state ? `${ratio} · ${state}` : ratio;
+  };
+  const ttftSamples = sampleLabel(generation.ttftSamples);
+  const outputSamples = sampleLabel(generation.outputSamples);
+  const generationDescription = t("generationDescription", { ...generation, ttftCoverage: ttftSamples, outputCoverage: outputSamples });
   const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<Position | null>(null);
@@ -255,7 +265,7 @@ export function ComposerUsageFooter({
       <span id={generationDescriptionId} className="sr-only">{generationDescription}</span>
       <span className="sr-only" role="status">{spaceMessage}</span>
       {open && position ? (
-        <section className="composer-usage-popover" style={position} role={open === "generation" ? "tooltip" : "dialog"}
+        <section className={`composer-usage-popover${open === "generation" ? " composer-generation-popover" : ""}`} style={position} role={open === "generation" ? "tooltip" : "dialog"}
           onMouseEnter={cancelHoverClose}
           id={open === "generation" ? generationId : undefined}
           aria-label={open === "generation" ? t("generationDetails")
@@ -286,14 +296,18 @@ export function ComposerUsageFooter({
           <div className="composer-usage-popover-body" ref={bodyRef} tabIndex={open === "generation" ? undefined : 0}>
             {open === "generation" ? (
               <>
-                <h3>{t("sinceCompact")}</h3>
-                <dl>
-                  <dt>TTFT</dt><dd>{generation.ttft} · {generation.ttftStatus}</dd>
-                  <dt>{t("outputSpeed")}</dt><dd>{generation.output} · {generation.outputStatus}</dd>
-                  <dt>{t("ttftCoverage")}</dt><dd>{generation.ttftCoverage}</dd>
-                  <dt>{t("outputCoverage")}</dt><dd>{generation.outputCoverage}</dd>
+                <dl className="composer-generation-metrics">
+                  <div>
+                    <dt>TTFT</dt>
+                    <dd><span className="composer-generation-value">{generation.ttft}</span>
+                      <small>{ttftSamples}</small></dd>
+                  </div>
+                  <div>
+                    <dt>{t("generationRateName")}</dt>
+                    <dd><span className="composer-generation-value">{generation.output}</span>
+                      <small>{outputSamples}</small></dd>
+                  </div>
                 </dl>
-                <p>{generation.explanation}</p>
                 {generation.pending ? <p>{t("updating")}</p> : null}
               </>
             ) : open === "cache" ? (

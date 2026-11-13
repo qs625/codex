@@ -53,8 +53,8 @@ test("same usage facts reproject in both languages with independent coverage and
     const { generationRate: _rate, ...legacy } = generation;
     const legacyDisplay = buildGenerationUsageDisplay(legacy);
     assert.equal(legacyDisplay.output, "—");
-    assert.equal(legacyDisplay.outputStatus, "No samples");
-    assert.equal(legacyDisplay.outputCoverage, "0/0 normal completed attempts since metric update");
+    assert.equal(legacyDisplay.outputStatus, "Unknown");
+    assert.equal(legacyDisplay.outputCoverage, "Unknown");
     localeStore.setPreference("zh-CN");
     const chinese = buildGenerationUsageDisplay(generation);
     assert.equal(chinese.ttft, "7.9 秒");

@@ -5601,6 +5601,14 @@ button.input-fact-content {
 .composer-usage-popover small { color: #78716c; line-height: 1.5; }
 .composer-usage-popover dl { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin: 8px 0; }
 .composer-usage-popover dd { margin: 0; font-variant-numeric: tabular-nums; }
+.composer-generation-popover > header { padding: 10px 12px 0; border-bottom: 0; }
+.composer-generation-popover .composer-usage-popover-body { padding: 10px 12px 12px; }
+.composer-generation-popover dl.composer-generation-metrics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; }
+.composer-generation-metrics > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; align-items: baseline; }
+.composer-generation-metrics dt { min-width: 0; grid-column: 1; grid-row: 1; }
+.composer-generation-metrics dd { display: contents; }
+.composer-generation-value { grid-column: 2; grid-row: 1; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; color: #292524; font-weight: 600; }
+.composer-generation-metrics small { grid-column: 1 / -1; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .composer-context-legend { list-style: none; margin: 10px 0 0; padding: 0; }
 .composer-context-legend li { display: flex; align-items: center; gap: 7px; margin: 8px 0; }
 .composer-context-legend li i { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }

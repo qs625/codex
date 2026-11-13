@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import type { GenerationUsageSnapshot } from "../types";
 
 test("generation tooltip preserves focus, pin lifecycle and pointer access", { timeout: 60_000 }, async () => {
   const server = await createServer({
@@ -43,33 +46,101 @@ test("generation tooltip preserves focus, pin lifecycle and pointer access", { t
     }));
     await trigger.focus();
     await tooltip.waitFor();
-    await tooltip.getByRole("heading", { name: "Since compact", exact: true }).waitFor();
+    await tooltip.getByText("Since compact", { exact: true }).waitFor();
     const details = await tooltip.textContent();
     assert.match(details!, /Since compact/);
-    assert.match(details!, /7\.9 s · Partial/);
-    assert.match(details!, /50 tok\/s · Partial/);
-    assert.match(details!, /10 samples · Unknown coverage/);
-    assert.match(details!, /1\/2 normal completed attempts since metric update/);
-    assert.match(details!, /Generation rate \(including thinking\)/);
-    assert.match(details!, /full send-to-completion time/);
+    assert.match(details!, /7\.9 s/);
+    assert.match(details!, /50 tok\/s/);
+    assert.match(details!, /10\/— samples · Coverage unknown/);
+    assert.match(details!, /1\/2 samples/);
+    assert.match(details!, /Gen rate/);
+    assert.equal(await tooltip.locator("h3").count(), 0);
+    assert.equal(details!.match(/Since compact/g)?.length, 1);
+    assert.doesNotMatch(details!, /full send|including thinking|metric update|normal completed/);
     const description = await trigger.evaluate((node) =>
       document.getElementById(node.getAttribute("aria-describedby")!)?.textContent);
     assert.doesNotMatch(`${details} ${description} ${await trigger.getAttribute("aria-label")}`,
       /native|invocation|transport|weighted|µs|Σ|Exact measured totals/i);
     const draft = await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft));
     await page.evaluate(() => window.composerUsageHarness.setLocale("zh-CN"));
-    await tooltip.getByRole("heading", { name: "自上次 Compact", exact: true }).waitFor();
-    assert.match((await tooltip.textContent())!, /10 个样本 · 覆盖范围未知/);
-    assert.match((await tooltip.textContent())!, /新口径 2 个正常完成请求中有 1 个有效样本/);
-    assert.match((await tooltip.textContent())!, /生成速率（含思考）/);
+    await tooltip.getByText("自上次 Compact", { exact: true }).waitFor();
+    assert.match((await tooltip.textContent())!, /10\/— 样本 · 覆盖未知/);
+    assert.match((await tooltip.textContent())!, /1\/2 样本/);
+    assert.match((await tooltip.textContent())!, /生成速率/);
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
     assert.equal(await page.evaluate(() => JSON.stringify(window.composerUsageHarness.snapshot().draft)), draft);
     await page.evaluate(() => window.composerUsageHarness.setLocale("en"));
-    await tooltip.getByRole("heading", { name: "Since compact", exact: true }).waitFor();
+    await tooltip.getByText("Since compact", { exact: true }).waitFor();
     assert.equal(await trigger.evaluate((node) => document.activeElement === node), true);
     assert.equal(await tooltip.locator("button,input,[tabindex]").count(), 0);
     const bounds = await tooltip.boundingBox();
     assert.ok(bounds && bounds.width <= 294 && bounds.height <= 240);
+    const base: GenerationUsageSnapshot = {
+      completedAttempts: "20", ttftSamples: "18", ttftTotalMicros: "37800000",
+      generationRate: { completedAttempts: "10", samples: "7", outputTokens: "294", totalMicros: "7000000", unavailable: false },
+      outputSamples: "99", outputTokens: "99999", outputTotalMicros: "1",
+      incomplete: false, unknownHistory: false, ttftUnavailable: false, outputUnavailable: false, pending: false,
+    };
+    const cases = [
+      { name: "partial", generation: base, ttft: "18/20", rate: "7/10" },
+      { name: "empty", generation: { ...base, completedAttempts: "0", ttftSamples: "0", ttftTotalMicros: "0",
+        generationRate: { completedAttempts: "0", samples: "0", outputTokens: "0", totalMicros: "0", unavailable: false } }, ttft: "0/0", rate: "0/0" },
+      { name: "unknown", generation: { ...base, unknownHistory: true, ttftSamples: "8" }, ttft: "8/—", rate: "7/10" },
+      { name: "missing", generation: { ...base, generationRate: undefined }, ttft: "18/20", rate: "—/—" },
+      { name: "unavailable", generation: { ...base, completedAttempts: "bad", generationRate: { ...base.generationRate!, samples: "-1" } }, ttft: null, rate: null },
+      { name: "pending", generation: { ...base, pending: true }, ttft: "18/20", rate: "7/10" },
+    ];
+    for (const locale of ["en", "zh-CN"] as const) {
+      for (const entry of cases) {
+        await page.evaluate(({ locale, generation }) => {
+          window.composerUsageHarness.setLocale(locale);
+          window.composerUsageHarness.setCache({
+            epochId: "epoch", reportedRequests: "2", endedRequests: null,
+            result: { status: "unknown", reason: "missing_usage" },
+            reportedUsage: { inputTokens: "100", cachedInputTokens: "25" }, generation,
+          });
+        }, { locale, generation: entry.generation });
+        const meta = tooltip.locator(".composer-generation-metrics small");
+        await page.waitForFunction(expected =>
+          document.querySelector(".composer-generation-metrics small")?.textContent?.includes(expected),
+        entry.ttft ?? (locale === "en" ? "Unavailable" : "不可用"));
+        const texts = await meta.allTextContents();
+        assert(texts[0].includes(entry.ttft ?? (locale === "en" ? "Unavailable" : "不可用")));
+        assert(texts[1].includes(entry.rate ?? (locale === "en" ? "Unavailable" : "不可用")));
+        assert.equal(await tooltip.locator("h3").count(), 0);
+        assert.equal((await tooltip.textContent())!.match(/Updating…|更新中…/g)?.length ?? 0, entry.name === "pending" ? 1 : 0);
+        if (entry.name === "pending") assert.equal(await tooltip.locator(".composer-generation-value").first().textContent(), locale === "en" ? "2.1 s" : "2.1 秒");
+        for (const width of [560, 220]) {
+          await page.evaluate(width => window.composerUsageHarness.setPaneWidth(width), width);
+          await page.waitForTimeout(40);
+          assert.equal(await tooltip.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+          const values = await tooltip.locator(".composer-generation-value").evaluateAll(nodes =>
+            nodes.map(node => ({ right: node.getBoundingClientRect().right, overflow: node.scrollWidth > node.clientWidth })));
+          assert(Math.abs(values[0].right - values[1].right) <= 1, "both values right align");
+          assert(values.every(value => !value.overflow));
+        }
+        if (process.env.R324_EVIDENCE_DIR) {
+          await mkdir(process.env.R324_EVIDENCE_DIR, { recursive: true });
+          await page.screenshot({ path: path.join(process.env.R324_EVIDENCE_DIR, `${locale}-${entry.name}.png`) });
+        }
+      }
+    }
+    // Narrow CSS viewport at DPR 2. This checks renderer sizing/rasterization,
+    // not browser 200% zoom or installed desktop zoom.
+    const metrics = await page.context().newCDPSession(page);
+    await metrics.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 2, mobile: false });
+    await page.evaluate(() => window.composerUsageHarness.setPaneWidth(350));
+    await page.waitForTimeout(80);
+    const narrow = await tooltip.boundingBox();
+    assert(narrow && narrow.x >= 0 && narrow.x + narrow.width <= 390 && narrow.height <= 240);
+    assert.equal(await tooltip.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    if (process.env.R324_EVIDENCE_DIR) await page.screenshot({ path: path.join(process.env.R324_EVIDENCE_DIR, "zh-CN-narrow-dpr2.png") });
+    await metrics.send("Emulation.clearDeviceMetricsOverride");
+    await metrics.detach();
+    await page.evaluate(() => {
+      window.composerUsageHarness.setPaneWidth(560);
+      window.composerUsageHarness.setLocale("en");
+    });
     await trigger.press("Space");
     await page.locator("#fixture-outside").focus();
     assert.equal(await tooltip.isVisible(), true, "pinned tooltip survives blur");
