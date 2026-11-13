@@ -484,6 +484,7 @@ const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
 });
 const browserMcpLocalFiles = createBrowserMcpLocalFiles({
   registry: localHtmlDocumentRegistry,
+  localHtmlContext: persistedLocalHtmlContext,
   navigate: ({ panel, tab }, url, signal) =>
     loadBrowserPanelTabUrl(panel, tab, url, { requireVisiblePanel: false, signal }),
 });

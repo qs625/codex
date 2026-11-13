@@ -47,6 +47,74 @@ test("local target normalization preserves literal filename characters and rejec
   }
 });
 
+test("MCP review trust uses the tab's persisted project and keeps temporary resources directory-scoped", async () => fixture(async ({ root, tab }) => {
+  const directory = path.join(root, ".morpheus/design/test");
+  await fs.mkdir(directory, { recursive: true });
+  const review = path.join(directory, "review.html");
+  await fs.writeFile(review, "<button data-morpheus-review-image='assets/a.png'>Image</button>");
+  const registry = createLocalHtmlDocumentRegistry({ protocolName: "morpheus-file-preview" });
+  const callers = [];
+  let contextFails = false;
+  const controller = createBrowserMcpLocalFiles({
+    registry,
+    localHtmlContext: async threadId => {
+      callers.push(threadId);
+      if (contextFails) throw new Error("Unavailable");
+      return { projectRoot: threadId === "A" ? root : directory };
+    },
+    navigate: async ({ tab }, url) => {
+      tab.view.webContents.url = url;
+      tab.view.webContents.emit("did-navigate", {}, url);
+    },
+  });
+  const a = tab(), b = tab();
+  a.state = { threadId: "A" }; b.state = { threadId: "B" };
+  const signal = new AbortController().signal;
+  await controller.navigate({ tab: a }, supportedUrl(review), signal);
+  const token = a.localDocumentToken;
+  assert.equal(registry.documentForToken(token).kind, "trusted-local-review");
+  assert.equal(registry.documentForToken(token).canonicalRoot, await fs.realpath(directory));
+  await controller.navigate({ tab: b }, supportedUrl(review), signal);
+  assert.equal(registry.documentForToken(b.localDocumentToken).kind, "local-html");
+  assert.deepEqual(callers, ["A", "B"]);
+  const other = path.join(directory, "other.html");
+  await fs.writeFile(other, "<h1>ordinary</h1>");
+  await controller.navigate({ tab: b }, supportedUrl(other), signal);
+  assert.deepEqual(callers, ["A", "B"]);
+  contextFails = true;
+  await assert.rejects(controller.navigate({ tab: b }, supportedUrl(review), signal), { code: "local_context_unavailable" });
+  assert.equal(registry.documentForToken(b.localDocumentToken).kind, "local-html");
+  a.view.webContents.emit("destroyed");
+  assert.equal(registry.documentForToken(token), null);
+}));
+
+test("review context lookup cannot register or navigate after cancellation or destruction", async () => fixture(async ({ root, tab }) => {
+  const directory = path.join(root, ".morpheus/design/test");
+  await fs.mkdir(directory, { recursive: true });
+  const file = path.join(directory, "review.html");
+  await fs.writeFile(file, "review");
+  for (const stop of ["abort", "destroy"]) {
+    let entered, resume;
+    const started = new Promise(resolve => { entered = resolve; });
+    const barrier = new Promise(resolve => { resume = resolve; });
+    let registrations = 0;
+    const controller = createBrowserMcpLocalFiles({
+      registry: { register() { registrations++; assert.fail("Stopped request registered a token"); } },
+      localHtmlContext: async () => { entered(); await barrier; return { projectRoot: root }; },
+      navigate: async () => assert.fail("Stopped request navigated"),
+    });
+    const t = tab(); t.state = { threadId: "A" };
+    const cancellation = new AbortController();
+    const pending = controller.navigate({ tab: t }, supportedUrl(file), cancellation.signal);
+    await started;
+    if (stop === "abort") cancellation.abort();
+    else t.view.webContents.emit("destroyed");
+    resume();
+    await assert.rejects(pending, stop === "abort" ? { name: "AbortError" } : { code: "tab_closed" });
+    assert.equal(registrations, 0);
+  }
+}));
+
 test("per-tab preview capabilities serve assets and release independently on commit and destruction", async () => fixture(async ({ root, file, registry, controller, tab }) => {
   const a = tab(), b = tab(), signal = new AbortController().signal;
   await controller.navigate({ tab: a }, supportedUrl(file), signal);

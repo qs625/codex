@@ -3,6 +3,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
+const { localHtmlDocumentKind } = require("./localHtmlDocument.cjs");
 const typed = (code, message) => Object.assign(new Error(message), { code });
 
 async function localDocument(url) {
@@ -25,7 +26,7 @@ async function localDocument(url) {
 
 // Uses the existing preview protocol/registry. A temporary capability belongs
 // to exactly one tab; no global path whitelist, server, or persistent IDs.
-function createBrowserMcpLocalFiles({ registry, navigate }) {
+function createBrowserMcpLocalFiles({ registry, navigate, localHtmlContext }) {
   const states = new WeakMap();
   function bind(tab) {
     let state = states.get(tab);
@@ -100,6 +101,21 @@ function createBrowserMcpLocalFiles({ registry, navigate }) {
       let lease;
       if (new URL(url).protocol === "file:") {
         const document = await localDocument(url);
+        // A marker is never authority. Reuse the persisted caller project's
+        // exact review classification, while keeping this token directory-scoped.
+        const candidateRoot = path.resolve(path.dirname(document.canonicalTarget), "../../..");
+        if (localHtmlContext &&
+            localHtmlDocumentKind(candidateRoot, document.canonicalTarget) === "trusted-local-review") {
+          if (!entry.tab.state?.threadId) throw typed("local_context_unavailable", "Local document thread context is unavailable.");
+          let context;
+          try {
+            context = await localHtmlContext(entry.tab.state.threadId);
+            const projectRoot = await fs.realpath(context.projectRoot);
+            document.kind = localHtmlDocumentKind(projectRoot, document.canonicalTarget);
+          } catch {
+            throw typed("local_context_unavailable", "Local document thread context is unavailable.");
+          }
+        }
         signal.throwIfAborted();
         if (state.destroyed || state.contents.isDestroyed()) throw typed("tab_closed", "Browser tab was closed.");
         lease = registry.register(document, { temporary: true });
