@@ -1,4 +1,3 @@
-import type { ChangedFileSummary } from "./threadAnalysis";
 import { shellText } from "../i18n/catalogs/shell";
 
 export type GitSnapshot = Awaited<
@@ -11,20 +10,19 @@ export type GitGraphCommit = Extract<GitGraphItem, { type: "commit" }>;
 type GitPanelViewModel = {
   stagedChanges: GitChange[];
   unstagedChanges: GitChange[];
-  changeCount: number;
+  changeCount: number | null;
   graphCommitCount: number;
   branchLabel: string;
 };
 
 export function buildGitPanelViewModel(
   snapshot: GitSnapshot | null,
-  changedFiles: ChangedFileSummary[],
 ): GitPanelViewModel {
   if (!snapshot) {
     return {
       stagedChanges: [],
       unstagedChanges: [],
-      changeCount: changedFiles.length,
+      changeCount: null,
       graphCommitCount: 0,
       branchLabel: shellText()("auto"),
     };
@@ -44,7 +42,9 @@ export function buildGitPanelViewModel(
   return {
     stagedChanges,
     unstagedChanges,
-    changeCount: snapshot.changes.length,
+    changeCount: snapshot.available
+      ? new Set(snapshot.changes.map(change => change.path)).size
+      : null,
     graphCommitCount: countGitGraphCommits(snapshot.graph),
     branchLabel: snapshot.selectedRef ?? snapshot.branch ?? shellText()("auto"),
   };

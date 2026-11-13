@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { isChatCompatCwd } from "../lib/chatCompat";
 import type {
@@ -258,7 +258,8 @@ export function useGitSnapshotController({ cwd }: { cwd: string | null }) {
     return lifecycle.fenceRequests;
   }, [cwd, lifecycle, state.refreshToken, state.selectedGraphRef]);
 
-  useEffect(() => {
+  // Clear the previous repository's snapshot before the rail can paint its badge.
+  useLayoutEffect(() => {
     lifecycle.synchronizeIdentity(cwd, state.selectedGraphRef);
   }, [cwd, lifecycle, state.refreshToken, state.selectedGraphRef]);
 

@@ -22,13 +22,12 @@ function gitSnapshot(overrides: Partial<GitSnapshot> = {}): GitSnapshot {
   };
 }
 
-test("buildGitPanelViewModel falls back to thread analysis changes before Git snapshot loads", () => {
-  const model = buildGitPanelViewModel(null, [
-    { path: "/repo/a.ts", displayPath: "a.ts", kind: "modified" },
-    { path: "/repo/b.ts", displayPath: "b.ts", kind: "added" },
-  ]);
+test("Git counts are unknown before a repository snapshot loads or when unavailable", () => {
+  const model = buildGitPanelViewModel(null);
 
-  assert.equal(model.changeCount, 2);
+  assert.equal(model.changeCount, null);
+  assert.equal(buildGitPanelViewModel(gitSnapshot({ available: false })).changeCount, null);
+  assert.equal(buildGitPanelViewModel(gitSnapshot()).changeCount, 0);
   assert.equal(model.graphCommitCount, 0);
   assert.equal(model.branchLabel, "Auto");
   assert.deepEqual(model.stagedChanges, []);
@@ -80,7 +79,6 @@ test("buildGitPanelViewModel partitions changes and counts only commit graph row
       ],
       changes: [staged, unstaged, both],
     }),
-    [],
   );
 
   assert.equal(model.changeCount, 3);
@@ -90,6 +88,22 @@ test("buildGitPanelViewModel partitions changes and counts only commit graph row
   assert.deepEqual(model.unstagedChanges, [unstaged, both]);
 });
 
+test("Git counts unique current paths across staged, unstaged, untracked and rename records", () => {
+  const row = (path: string) => ({
+    path, originalPath: null, stagedStatus: "M", unstagedStatus: "M",
+    staged: true, unstaged: true,
+  });
+  const renamed = { ...row("new/path.ts"), originalPath: "old/path.ts", stagedStatus: "R" };
+  const model = buildGitPanelViewModel(gitSnapshot({ changes: [
+    row("both.ts"), row("both.ts"),
+    { ...row("untracked.ts"), staged: false, stagedStatus: "?", unstagedStatus: "?" },
+    { ...row("staged.ts"), unstaged: false, unstagedStatus: null },
+    renamed,
+  ] }));
+  assert.equal(model.changeCount, 4);
+  assert.ok(model.stagedChanges.includes(renamed));
+  assert.equal(renamed.originalPath, "old/path.ts");
+});
 test("isGitGraphCommit narrows connector rows out of git graph data", () => {
   assert.equal(isGitGraphCommit({ type: "connector", graph: "|/" }), false);
   assert.equal(
