@@ -3300,7 +3300,6 @@ function syntheticTurnDurationMs(timestamps?: {
 }
 
 type TurnItemIndex = {
-  ids: Set<string>;
   itemsById: Map<string, ThreadItem>;
   initContextKeys: Set<string>;
   reasoningFragments: Map<string, number>;
@@ -3319,14 +3318,12 @@ function createTurnItemMatcher(index: TurnItemIndex): TurnItemMatcher {
 function buildTurnItemIndex(
   entries: Array<{ turn?: Turn; items: ThreadItem[] }>,
 ): TurnItemIndex {
-  const ids = new Set<string>();
   const itemsById = new Map<string, ThreadItem>();
   const initContextKeys = new Set<string>();
   const reasoningFragments = new Map<string, number>();
 
   for (const { items } of entries) {
     for (const item of items) {
-      ids.add(item.id);
       itemsById.set(item.id, item);
       const key = initContextItemKey(item);
       if (key) {
@@ -3339,7 +3336,6 @@ function buildTurnItemIndex(
   }
 
   return {
-    ids,
     itemsById,
     initContextKeys,
     reasoningFragments,
