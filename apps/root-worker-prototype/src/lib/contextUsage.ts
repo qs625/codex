@@ -712,21 +712,24 @@ function collectThreadUsage(thread: Thread) {
     }
   }
 
+  const firstTrendTurn = Math.max(0, thread.turns.length - MAX_TREND_TURNS);
   thread.turns.forEach((turn, index) => {
-    const perTurnUnits = initializeCategoryUnits();
+    const perTurnUnits = index >= firstTrendTurn ? initializeCategoryUnits() : null;
 
     for (const item of turn.items) {
-      if (item.type === "contextCompaction") {
-        skillLoads.clear();
+      collectItemSkillLoads(item, skillLoads);
+      if (perTurnUnits) {
+        accumulateItemUnits(item, perTurnUnits);
       }
-      accumulateItemUnits(item, perTurnUnits, skillLoads);
     }
 
-    turnCategoryUnits.push({
-      turnId: turn.id,
-      label: String(index + 1),
-      units: perTurnUnits,
-    });
+    if (perTurnUnits) {
+      turnCategoryUnits.push({
+        turnId: turn.id,
+        label: String(index + 1),
+        units: perTurnUnits,
+      });
+    }
   });
 
   return {
@@ -796,10 +799,35 @@ function sumCategoryUnits(units: Record<ContextUsageCategoryId, number>) {
   return Object.values(units).reduce((sum, value) => sum + value, 0);
 }
 
+function collectItemSkillLoads(
+  item: ThreadItem,
+  skillLoads: Map<string, LoadedSkillSummary>,
+) {
+  if (item.type === "contextCompaction") {
+    skillLoads.clear();
+  } else if (item.type === "userMessage") {
+    for (const content of item.content) {
+      if (content.type !== "skill" || !content.path) {
+        continue;
+      }
+      const existing = skillLoads.get(content.path);
+      if (existing) {
+        existing.loadCount += 1;
+      } else {
+        skillLoads.set(content.path, {
+          name: content.name ?? getTranslator("usage")("unnamedSkill"),
+          path: content.path,
+          kind: "explicit",
+          loadCount: 1,
+        });
+      }
+    }
+  }
+}
+
 function accumulateItemUnits(
   item: ThreadItem,
   units: Record<ContextUsageCategoryId, number>,
-  skillLoads: Map<string, LoadedSkillSummary>,
 ) {
   if (item.type === "userMessage") {
     for (const content of item.content) {
@@ -811,20 +839,6 @@ function accumulateItemUnits(
       if (content.type === "skill") {
         units.skillsMetadata += 36;
         units.concreteSkills += 120;
-        if (!content.path) {
-          continue;
-        }
-        const existing = skillLoads.get(content.path);
-        if (existing) {
-          existing.loadCount += 1;
-        } else {
-          skillLoads.set(content.path, {
-            name: content.name ?? getTranslator("usage")("unnamedSkill"),
-            path: content.path,
-            kind: "explicit",
-            loadCount: 1,
-          });
-        }
         continue;
       }
 

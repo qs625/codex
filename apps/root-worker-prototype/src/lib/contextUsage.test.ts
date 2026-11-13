@@ -1010,3 +1010,51 @@ test("caps turn trend to the most recent turns", () => {
   assert.equal(analysis.turnTrend.turns[0]?.label, "5");
   assert.equal(analysis.turnTrend.turns.at(-1)?.label, "20");
 });
+
+for (const count of [15, 16, 17]) {
+  test(`trend keeps global turn identities and normalized values at ${count} turns`, () => {
+    const thread = makeThread([]);
+    const template = thread.turns[0]!;
+    thread.turns = Array.from({ length: count }, (_, index) => ({
+      ...template,
+      id: `turn-${index + 1}`,
+      items: [{
+        type: "agentMessage" as const, id: `message-${index}`,
+        text: "x".repeat(index + 1), phase: null, memoryCitation: null,
+      }],
+    }));
+    const trend = buildContextUsageAnalysis(thread, 0).turnTrend;
+    const first = Math.max(1, count - 15);
+    const numbers = Array.from({ length: Math.min(count, 16) }, (_, i) => first + i);
+    assert.deepEqual(trend.turns, numbers.map(n => ({ turnId: `turn-${n}`, label: String(n) })));
+    assert.deepEqual(trend.rows.find(row => row.id === "llmMessages")?.cells,
+      numbers.map(n => ({ turnId: `turn-${n}`, label: String(n), units: n, intensity: n / count })));
+    assert.ok(trend.rows.filter(row => row.id !== "llmMessages").every(
+      row => row.cells.every(cell => cell.units === 0 && cell.intensity === 0)));
+  });
+}
+
+test("historical skill facts survive the trend window and reset at each compact", () => {
+  const thread = makeThread([], [{ name: "seed", path: "/seed", kind: "explicit" }]);
+  const template = thread.turns[0]!;
+  thread.turns = Array.from({ length: 40 }, (_, index) => ({
+    ...template, id: `turn-${index + 1}`, items: [],
+  }));
+  const skill = (id: string, path: string): Thread["turns"][number]["items"][number] => ({
+    type: "userMessage", id, content: [{ type: "skill", name: path, path }],
+  });
+  thread.turns[0]!.items.push(skill("old", "/old"));
+  thread.turns[1]!.items.push(skill("repeat", "/old"));
+  let analysis = buildContextUsageAnalysis(thread, 0);
+  assert.deepEqual(analysis.loadedConcreteSkills.map(({ path, loadCount }) => [path, loadCount]),
+    [["/old", 2], ["/seed", 1]]);
+  thread.turns[2]!.items.push({ type: "contextCompaction", id: "compact-1" }, skill("middle", "/middle"));
+  thread.turns[3]!.items.push({ type: "contextCompaction", id: "compact-2" }, skill("early", "/kept"));
+  thread.turns[39]!.items.push(skill("late", "/kept"));
+  analysis = buildContextUsageAnalysis(thread, 0);
+  assert.deepEqual(analysis.loadedConcreteSkills.map(({ path, loadCount }) => [path, loadCount]),
+    [["/kept", 2]]);
+  assert.equal(analysis.totalConcreteLoads, 2);
+  assert.equal(analysis.turnTrend.turns[0]?.label, "25");
+  assert.equal(analysis.turnTrend.rows.find(row => row.id === "concreteSkills")?.cells.at(-1)?.units, 120);
+});
