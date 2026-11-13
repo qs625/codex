@@ -47,7 +47,21 @@ test("record adapter is per item, selects file index, never fabricates before/af
   assert.equal(first.diff!.oldContent, "");
   assert.equal(first.diff!.newContent, "");
   assert.equal(first.diff!.available, false);
-  assert.equal(first.diff!.unifiedDiff, hunk);
+  assert.equal(first.diff!.unifiedDiff, "");
+  assert.deepEqual(first.diff!.recordedPatch, {
+    threadId: "thread", itemId: "same", index: 0, path: "old",
+    hunks: [{
+      header: "@@ -1,2 +1,3 @@", oldStart: 1, oldCount: 2, newStart: 1, newCount: 3,
+      lines: [
+        { kind: "context", text: "same", oldLine: 1, newLine: 1 },
+        { kind: "remove", text: "old", oldLine: 2, newLine: null },
+        { kind: "add", text: "new", oldLine: null, newLine: 2 },
+        { kind: "add", text: "more", oldLine: null, newLine: 3 },
+      ],
+    }],
+  });
+  assert.equal(second.diff!.unifiedDiff, "");
+  assert.deepEqual(second.diff!.recordedPatch!.hunks, []);
   assert.equal(second.diff!.recordedPatch!.index, 1);
   assert.equal(recordedFileChangePreview("thread", item, 2), null);
   assert.equal(recordedFileChangePreview("thread", item, -1), null);

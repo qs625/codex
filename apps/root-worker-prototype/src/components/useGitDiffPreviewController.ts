@@ -4,7 +4,7 @@ import { isChatCompatCwd } from "../lib/chatCompat";
 import type { FilePanelView, FilePreview } from "../types";
 import { UiError } from "../lib/shared";
 import { filesText } from "../i18n/catalogs/files";
-import { patchFileKind, recordedPatchDiff, recordedPatchHunks, type RecordedFileChange } from "../lib/recordedFileChange";
+import { patchFileKind, recordedPatchHunks, type RecordedFileChange } from "../lib/recordedFileChange";
 import type { PatchHunk } from "../lib/unifiedPatch";
 
 type GitFileDiffSnapshot = Awaited<
@@ -49,7 +49,8 @@ export function recordedFileChangePreview(threadId: string, item: RecordedFileCh
       originalPath: file.move_path != null ? file.path : null,
       staged: false, status: patchFileKind(file), language: "diff",
       oldLabel: null, newLabel: null, oldContent: "", newContent: "",
-      unifiedDiff: recordedPatchDiff(file), error: null, modeLabel,
+      // Recorded previews display supplied hunks, never the Git text fallback.
+      unifiedDiff: "", error: null, modeLabel,
       recordedPatch: { threadId, itemId: item.id, index, path: file.path, hunks },
     },
   };
