@@ -167,15 +167,15 @@ test("Main scopes Runtime-fatal exits to the main renderer recovery path", () =>
 
   assert.match(
     mainSource,
-    /window\.webContents\.on\("preload-error"[\s\S]*rendererRecovery\.handleFatal/,
+    /rootContents\.on\("preload-error"[\s\S]*rendererRecovery\.handleFatal/,
   );
   assert.match(
     mainSource,
-    /window\.webContents\.on\(\s*"did-fail-load"[\s\S]*!isMainFrame[\s\S]*rendererRecovery\.handleFatal/,
+    /rootContents\.on\(\s*"did-fail-load"[\s\S]*!isMainFrame[\s\S]*rendererRecovery\.handleFatal/,
   );
   assert.match(
     mainSource,
-    /window\.webContents\.on\("render-process-gone"[\s\S]*rendererRecovery[\s\S]*\.handleRenderProcessGone/,
+    /rootContents\.on\("render-process-gone"[\s\S]*rendererRecovery[\s\S]*\.handleRenderProcessGone/,
   );
   assert.doesNotMatch(
     mainSource,

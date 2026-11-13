@@ -42,7 +42,7 @@ test("transient locale reaches only owned live tabs; new pages use the current f
   assert.throws(() => updateBrowserUiLocale(panel, "system"));
   assert.equal(panel.uiLocale, "zh-CN");
   const main = readFileSync(join(__dirname, "main.cjs"), "utf8");
-  assert.match(main, /window\.webContents !== event\.sender[\s\S]*event\.senderFrame !== event\.sender\.mainFrame/);
+  assert.match(main, /rootContentsForWindow\(window\) !== event\.sender[\s\S]*event\.senderFrame !== event\.sender\.mainFrame/);
   assert.match(main, /on\("dom-ready", \(\) => \{[\s\S]*sendBrowserPageAnnotationCommand\(tab, panel\.uiLocale\)/);
   assert.match(main, /locale: normalizeUiLocale\(locale\)/);
 });

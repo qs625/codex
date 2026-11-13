@@ -154,6 +154,7 @@ test("actual main popup creation inherits the navigation guard without granting 
   const panel = { tabs: [] };
   const context = vm.createContext({
     path, __dirname, browserPanelTabCounter: 0, browserMcpLocalFiles: controller,
+    compositionForWindow: () => ({ observeFocus() {}, syncBrowserViews() {} }),
     DEFAULT_BROWSER_SURFACE_ID: require("./browserPanelSurface.cjs").DEFAULT_BROWSER_SURFACE_ID,
     localHtmlDocumentRegistry: registry,
     ...require("./browserPanelSecurity.cjs"),

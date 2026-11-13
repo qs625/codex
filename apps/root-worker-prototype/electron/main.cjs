@@ -11,9 +11,10 @@ const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
-  BrowserWindow,
+  BaseWindow,
   dialog,
   ipcMain,
+  Menu,
   net,
   Notification,
   protocol,
@@ -24,6 +25,13 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+const {
+  adaptApplicationMenu,
+  applicationWindowForEvent,
+  compositionForWindow,
+  createApplicationWindow,
+  rootContentsForWindow,
+} = require("./applicationWindow.cjs");
 const {
   AppServerClient,
   findPackagedComputerUseHelper,
@@ -316,7 +324,7 @@ const browserMcpTools = createBrowserMcpTools({
   open: async (url, threadId, signal) => {
     const ownedPanel = Array.from(browserPanelsByWindowId.values()).find((panel) =>
       !panel.destroying && !panel.window.isDestroyed() && panel.tabs.some((tab) => tab.state.threadId === threadId));
-    const window = ownedPanel?.window ?? BrowserWindow.getAllWindows().find((candidate) =>
+    const window = ownedPanel?.window ?? [...windows].find((candidate) =>
       !candidate.isDestroyed() && rendererThreadContextByWindowId.get(candidate.id) === threadId);
     if (!window) {
       throw Object.assign(new Error("Open this thread in a Morpheus window, then retry."), { code: "thread_window_unavailable" });
@@ -584,7 +592,10 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 async function createWindow() {
-  const window = new BrowserWindow({
+  const { window, rootContents } = createApplicationWindow({
+    BaseWindow, WebContentsView,
+    getPanel: candidate => browserPanelsByWindowId.get(candidate.id),
+    options: {
     width: 1520,
     height: 980,
     minWidth: 1400,
@@ -597,6 +608,7 @@ async function createWindow() {
         }
       : {}),
     backgroundColor: "#0c1117",
+    },
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -606,11 +618,12 @@ async function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+  adaptApplicationMenu(Menu, BaseWindow);
 
   const rendererRecovery = createRendererCrashRecoveryController({
     recoveryBudget: getRendererRecoveryBudget(),
     showRecoveryShell: (state) =>
-      window.loadURL(
+      rootContents.loadURL(
         `data:text/html;charset=utf-8,${encodeURIComponent(
           rendererCrashRecoveryHtml(state),
         )}`,
@@ -632,7 +645,7 @@ async function createWindow() {
   });
   rendererRecoveryByWindowId.set(window.id, rendererRecovery);
   windows.add(window);
-  const rendererWebContentsId = window.webContents.id;
+  const rendererWebContentsId = rootContents.id;
   window.on("closed", () => {
     rendererRecovery.dispose();
     destroyBrowserPanel(window);
@@ -644,7 +657,7 @@ async function createWindow() {
     stopLocalDirectoryWatch(rendererWebContentsId);
     windows.delete(window);
   });
-  window.webContents.on("render-process-gone", (_event, details) => {
+  rootContents.on("render-process-gone", (_event, details) => {
     if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
       return;
     }
@@ -654,7 +667,7 @@ async function createWindow() {
         exitCode: details?.exitCode,
         threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
         reportedGeneration: rendererGenerationFromUrl(
-          window.webContents.getURL(),
+          rootContents.getURL(),
         ),
       })
       .catch((error) => {
@@ -666,7 +679,7 @@ async function createWindow() {
         );
       });
   });
-  window.webContents.on(
+  rootContents.on(
     "did-fail-load",
     (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
       if (
@@ -684,7 +697,7 @@ async function createWindow() {
       });
     },
   );
-  window.webContents.on("preload-error", (_event, _preloadPath, error) => {
+  rootContents.on("preload-error", (_event, _preloadPath, error) => {
     if (quittingAfterAppServerStop || fatalPayloadExitRequested) {
       return;
     }
@@ -695,7 +708,7 @@ async function createWindow() {
           : `renderer preload failed: ${String(error)}`,
       threadId: rendererThreadContextByWindowId.get(window.id) ?? null,
       reportedGeneration: rendererGenerationFromUrl(
-        window.webContents.getURL(),
+        rootContents.getURL(),
       ),
     });
   });
@@ -711,7 +724,7 @@ async function createWindow() {
   }
   if (isDev) {
     if (process.env.ROOT_WORKER_OPEN_DEVTOOLS !== "0") {
-      window.webContents.openDevTools({ mode: "detach" });
+      rootContents.openDevTools({ mode: "detach" });
     }
   }
   return window;
@@ -744,11 +757,11 @@ async function loadRendererEntry(
     for (const [key, value] of Object.entries(query)) {
       target.searchParams.set(key, value);
     }
-    await window.loadURL(target.toString());
+    await rootContentsForWindow(window).loadURL(target.toString());
     return;
   }
   await ensureBuiltRenderer();
-  await window.loadFile(builtRendererPath(), { query });
+  await rootContentsForWindow(window).loadFile(builtRendererPath(), { query });
 }
 
 function normalizeRendererGeneration(value) {
@@ -821,7 +834,7 @@ async function primeMicrophoneAccessPrompt() {
 function broadcast(channel, payload) {
   for (const window of windows) {
     if (!window.isDestroyed()) {
-      window.webContents.send(channel, payload);
+      rootContentsForWindow(window).send(channel, payload);
     }
   }
 }
@@ -900,7 +913,7 @@ ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
 );
 
 ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   if (!window || window.isDestroyed()) {
     return { ok: false };
   }
@@ -913,7 +926,7 @@ ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
 });
 
 ipcMain.handle("codex:reportRendererFatal", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
   if (!controller || quittingAfterAppServerStop || fatalPayloadExitRequested) {
     return { ok: false };
@@ -934,7 +947,7 @@ ipcMain.handle("codex:reportRendererFatal", async (event, payload = {}) => {
 });
 
 ipcMain.handle("codex:reportRendererHealthy", async (event, payload = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
   const generation = normalizeRendererGeneration(payload?.generation);
   if (!controller || generation === null) {
@@ -944,7 +957,7 @@ ipcMain.handle("codex:reportRendererHealthy", async (event, payload = {}) => {
 });
 
 ipcMain.handle("codex:retryRendererCrash", async (event) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
   if (!controller) {
     return { ok: false, reason: "Renderer recovery is unavailable" };
@@ -957,7 +970,7 @@ ipcMain.handle("codex:retryRendererCrash", async (event) => {
 });
 
 ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   const controller = window ? rendererRecoveryByWindowId.get(window.id) : null;
   if (!controller) {
     return { ok: false, reason: "Renderer recovery is unavailable" };
@@ -1062,7 +1075,7 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
 );
 
 ipcMain.handle("codex:selectProjectDirectory", async (event, defaultPath) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   const result = await dialog.showOpenDialog(window ?? undefined, {
     defaultPath:
       typeof defaultPath === "string" ? defaultPath : defaultWorkspace,
@@ -1424,8 +1437,8 @@ ipcMain.handle("codex:browser:stop", async (event, options) => {
 });
 
 ipcMain.handle("codex:setUiLocale", (event, locale) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  if (!window || window.webContents !== event.sender ||
+  const window = applicationWindowForEvent(windows, event);
+  if (!window || rootContentsForWindow(window) !== event.sender ||
       event.senderFrame !== event.sender.mainFrame) {
     throw new Error("UI locale requires the application main frame");
   }
@@ -1541,7 +1554,7 @@ ipcMain.on(BROWSER_PAGE_ANNOTATION_EVENT_CHANNEL, (event, payload) => {
       notifyRenderer: false,
     });
   }
-  resolved.panel.window.webContents.send(
+  rootContentsForWindow(resolved.panel.window).send(
     BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL,
     {
       tabId: resolved.tab.id,
@@ -1601,7 +1614,7 @@ ipcMain.on(REVIEW_IMAGE_GUEST_EVENT_CHANNEL, (event, payload) => {
         ...asset,
         ...binding,
       });
-      owner.panel.window.webContents.send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
+      rootContentsForWindow(owner.panel.window).send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
         type: "open",
         version: REVIEW_IMAGE_VERSION,
         tabId: owner.tab.id,
@@ -1795,7 +1808,7 @@ ipcMain.handle("codex:terminal:terminate", async (event, tabId) => {
 });
 
 ipcMain.handle("codex:readLocalFile", async (event, target, options = {}) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   const selectedThreadId = window
     ? rendererThreadContextByWindowId.get(window.id) ?? null
     : null;
@@ -2075,7 +2088,7 @@ app.on("before-quit", (event) => {
 });
 
 function browserPanelForEvent(event) {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   if (!window) {
     throw new Error("Browser panel requires an active application window");
   }
@@ -2091,7 +2104,7 @@ function browserPanelTabForPayload(panel, payload) {
 }
 
 function terminalPanelForEvent(event) {
-  const window = BrowserWindow.fromWebContents(event.sender);
+  const window = applicationWindowForEvent(windows, event);
   if (!window) {
     throw new Error("Terminal panel requires an active application window");
   }
@@ -2126,7 +2139,7 @@ function terminalPanelState(panel) {
 
 function sendTerminalPanelState(panel, event = { type: "snapshot" }) {
   if (!panel.window.isDestroyed()) {
-    panel.window.webContents.send("codex:terminal:state", {
+    rootContentsForWindow(panel.window).send("codex:terminal:state", {
       ...event,
       state: terminalPanelState(panel),
     });
@@ -2353,7 +2366,7 @@ function applyTerminalNotification(panel, notification, allowRefresh) {
 
 function sendTerminalPanelDelta(panel, event) {
   if (!panel.window.isDestroyed()) {
-    panel.window.webContents.send("codex:terminal:state", event);
+    rootContentsForWindow(panel.window).send("codex:terminal:state", event);
   }
 }
 
@@ -2768,6 +2781,7 @@ function setBrowserPanelBounds(
   ) {
     attachBrowserPanelTabView(panel, { surfaceId, tab });
   }
+  compositionForWindow(panel.window)?.syncBrowserViews();
 }
 
 function sendBrowserPanelState(panel) {
@@ -2780,7 +2794,7 @@ function sendBrowserPanelState(panel) {
         tabCount: panel.tabs.length,
       });
     }
-    panel.window.webContents.send(
+    rootContentsForWindow(panel.window).send(
       "codex:browser:state",
       browserPanelState(panel),
     );
@@ -2863,6 +2877,8 @@ async function createBrowserPanelTab(
       bindTab: (panel, tab) => {
         bindBrowserPanelTab(panel, tab);
         if (restrictLocalNavigation) browserMcpLocalFiles.manage(tab);
+        compositionForWindow(panel.window).observeFocus(tab.view.webContents);
+        compositionForWindow(panel.window).syncBrowserViews();
       },
       disposeTab: disposeBrowserPanelTab,
       selectTab: selectBrowserPanelTab,
@@ -3832,6 +3848,9 @@ async function disposeBrowserPanelTab(panel, tab) {
     attachedTabId: panel.attachedTabId,
   });
   detachBrowserPanelTabFromAllSurfaces(panel, tab);
+  if (!panel.window.isDestroyed()) {
+    panel.window.contentView.removeChildView(tab.view);
+  }
   stopBrowserPanelNavigation(tab);
   panel.devToolsController.closeForTab(tab);
   await destroyBrowserPanelTabWebContents(tab);
@@ -3915,13 +3934,13 @@ function attachBrowserPanelTabView(
   ) {
     browserPanelTrace("view:attach:already", tab, { raise, bounds, surfaceId });
     tab.view.setBounds(bounds);
+    compositionForWindow(panel.window).syncBrowserViews();
     return true;
   }
   detachBrowserPanelTabFromAllSurfaces(panel, tab);
   detachAttachedBrowserPanelView(panel, { surfaceId });
-  panel.window.contentView.addChildView(tab.view);
   rememberBrowserPanelAttachedTab(panel, surfaceId, tab.id);
-  tab.view.setBounds(bounds);
+  compositionForWindow(panel.window).syncBrowserViews();
   browserPanelTrace("view:attach:done", tab, { raise, bounds, surfaceId });
   return true;
 }
@@ -3989,11 +4008,7 @@ function detachBrowserPanelTabView(panel, tab) {
     })
   ) {
     disableBrowserPageAnnotation(panel, tab);
-    try {
-      panel.window.contentView.removeChildView(tab.view);
-    } catch {
-      // Electron does not expose a child-membership check for ContentView.
-    }
+    compositionForWindow(panel.window).syncBrowserViews();
   }
 }
 
@@ -4127,7 +4142,7 @@ function invalidateReviewImageDocument(tab) {
   advanceReviewImageGeneration(tab);
   const panel = browserPanelForTab(tab);
   if (panel && !panel.window.isDestroyed()) {
-    panel.window.webContents.send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
+    rootContentsForWindow(panel.window).send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
       type: "invalidate",
       version: REVIEW_IMAGE_VERSION,
       tabId: tab.id,
@@ -4164,7 +4179,7 @@ function disableBrowserPageAnnotation(
   advanceBrowserPageAnnotationGeneration(tab);
   sendBrowserPageAnnotationCommand(tab, panel?.uiLocale ?? "en");
   if (notifyRenderer && panel && !panel.window.isDestroyed()) {
-    panel.window.webContents.send(BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL, {
+    rootContentsForWindow(panel.window).send(BROWSER_ANNOTATION_RENDERER_EVENT_CHANNEL, {
       tabId: tab.id,
       event: {
         version: BROWSER_PAGE_ANNOTATION_VERSION,
@@ -4279,7 +4294,7 @@ async function reloadRendererWindows() {
 
 function reloadWindowRenderer(window) {
   return new Promise((resolve, reject) => {
-    const webContents = window.webContents;
+    const webContents = rootContentsForWindow(window);
     if (webContents.isDestroyed()) {
       reject(new Error("Renderer webContents is destroyed"));
       return;
@@ -4309,7 +4324,7 @@ function reloadWindowRenderer(window) {
     webContents.on("did-fail-load", handleFail);
     try {
       if (!isDev) {
-        void window.loadFile(builtRendererPath()).catch((error) => {
+        void webContents.loadFile(builtRendererPath()).catch((error) => {
           cleanup();
           reject(error);
         });

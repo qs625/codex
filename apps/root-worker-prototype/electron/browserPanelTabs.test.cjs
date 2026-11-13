@@ -743,8 +743,8 @@ test("browser panel native view lifecycle raises only on explicit show or tab ac
   );
   assert.match(
     attachFunction,
-    /const bounds = browserPanelBoundsForSurface\(panel, surfaceId\);[\s\S]*const boundsVisible = browserPanelBoundsAreVisible\(bounds\);[\s\S]*shouldAttachBrowserPanelView\(\{[\s\S]*boundsVisible,[\s\S]*panelVisible: panel\.visibleSurfaceIds\.has\(surfaceId\),[\s\S]*\}\)[\s\S]*panel\.window\.contentView\.addChildView\(tab\.view\);[\s\S]*rememberBrowserPanelAttachedTab\(panel, surfaceId, tab\.id\);/,
-    "native Browser views must not attach before panel bounds are visible",
+    /const bounds = browserPanelBoundsForSurface\(panel, surfaceId\);[\s\S]*const boundsVisible = browserPanelBoundsAreVisible\(bounds\);[\s\S]*shouldAttachBrowserPanelView\(\{[\s\S]*boundsVisible,[\s\S]*panelVisible: panel\.visibleSurfaceIds\.has\(surfaceId\),[\s\S]*\}\)[\s\S]*rememberBrowserPanelAttachedTab\(panel, surfaceId, tab\.id\);[\s\S]*compositionForWindow\(panel\.window\)\.syncBrowserViews\(\)/,
+    "surface authorization must precede foreground composition",
   );
   assert.match(
     attachFunction,

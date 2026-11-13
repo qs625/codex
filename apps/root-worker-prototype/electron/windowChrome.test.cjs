@@ -7,7 +7,7 @@ test("main window minimum width matches the base renderer width declaration", ()
   const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
   const stylesSource = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
   const mainWindowOptions = mainSource.match(
-    /async function createWindow\(\) \{\s*const window = new BrowserWindow\(\{([\s\S]*?)\n    title:/,
+    /async function createWindow\(\) \{[\s\S]*?createApplicationWindow\(\{([\s\S]*?)\n    title:/,
   );
   const baseBodyRule = stylesSource.match(/(?:^|\n)body \{([^}]*)\}/);
   assert.ok(mainWindowOptions, "the main createWindow options must be present");
@@ -30,7 +30,7 @@ test("main window uses minimal macOS titlebar chrome without going frameless", (
   assert.match(mainSource, /trafficLightPosition: \{ x: 14, y: 14 \}/);
   assert.doesNotMatch(mainSource, /frame:\s*false/);
   assert.match(appSource, /document\.body\.classList\.toggle\("macos-window-chrome", isMac\)/);
-  assert.match(stylesSource, /body\.macos-window-chrome \.sidebar > \.sidebar-section-header:first-child/);
+  assert.match(stylesSource, /body\.macos-window-chrome \.sidebar > \.sidebar-global-chrome/);
   assert.match(stylesSource, /\.sidebar-window-drag-strip \{[\s\S]*grid-area: drag;[\s\S]*min-height: 22px;/);
   assert.match(stylesSource, /\.section-heading \{[\s\S]*grid-area: heading;[\s\S]*flex-direction: column;/);
   assert.match(stylesSource, /\.sidebar-actions \{[\s\S]*grid-area: actions;[\s\S]*-webkit-app-region: no-drag;/);

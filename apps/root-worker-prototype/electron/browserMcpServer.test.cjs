@@ -239,7 +239,7 @@ test("actual main adapter resolves the thread window without foreground fallback
   const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
     createBrowserMcpTools: (value) => value,
     browserPanelsByWindowId: new Map(),
-    BrowserWindow: { getAllWindows: () => windows },
+    windows,
     rendererThreadContextByWindowId: new Map([[1, "B"], [2, "A"]]),
     browserPanelForWindow: (window) => ({ window }),
     createBrowserPanelTab: async (panel, options) => { created = { panel, options }; return { id: "owned" }; },
