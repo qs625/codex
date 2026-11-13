@@ -259,6 +259,7 @@ test("actual main adapter uses owned, selected, then any existing host without U
   const selection = new Map([[1, "B"], [2, "A"]]);
   let created = null;
   const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
+    fatalPayloadExitRequested: false,
     createBrowserMcpTools: (value) => value,
     browserPanelsByWindowId: panels,
     windows,

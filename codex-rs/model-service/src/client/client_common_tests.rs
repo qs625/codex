@@ -9,7 +9,6 @@ use protocol::models::FunctionCallOutputPayload;
 use protocol::models::LocalShellAction;
 use protocol::models::LocalShellExecAction;
 use protocol::models::LocalShellStatus;
-use protocol::models::MessagePhase;
 use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentOperation;
 use tool_service_api::FreeformTool;
@@ -120,9 +119,9 @@ fn formats_inter_agent_context_without_raw_json_envelope() {
     else {
         panic!("inter-agent item should become one provider message");
     };
-    assert_eq!(role, "assistant");
-    assert_eq!(*phase, Some(MessagePhase::Commentary));
-    let [ContentItem::OutputText { text }] = content.as_slice() else {
+    assert_eq!(role, "user");
+    assert_eq!(*phase, None);
+    let [ContentItem::InputText { text }] = content.as_slice() else {
         panic!("inter-agent provider message should be text only");
     };
     assert!(text.contains("Author: /root/worker"));

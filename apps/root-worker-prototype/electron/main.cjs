@@ -14,7 +14,7 @@ const {
   app,
   BaseWindow,
   dialog,
-  ipcMain,
+  ipcMain: electronIpcMain,
   Menu,
   net,
   Notification,
@@ -26,6 +26,21 @@ const {
   webContents: electronWebContents,
   WebContentsView,
 } = require("electron");
+// Fatal shutdown may briefly await evidence/child cleanup. Do not admit new
+// renderer work during that bounded interval; use the existing fatal latch.
+const ipcMain = {
+  handle(channel, handler) {
+    electronIpcMain.handle(channel, (...args) => {
+      if (fatalPayloadExitRequested) throw new Error("Electron Main is terminating");
+      return handler(...args);
+    });
+  },
+  on(channel, handler) {
+    electronIpcMain.on(channel, (...args) => {
+      if (!fatalPayloadExitRequested) handler(...args);
+    });
+  },
+};
 const {
   adaptApplicationMenu,
   applicationWindowForEvent,
@@ -274,8 +289,18 @@ const computerUseHttpSupervisor = packagedComputerUseHelper?.executablePath
       logger: console,
     })
   : null;
-async function stopRootWorkerDirectChildren(reason) {
+let directChildrenStop = null;
+function stopRootWorkerDirectChildren(reason) {
   freezeBrowserNavigationForQuit();
+  // Fatal, quit and update exits share the current attempt. A failed normal
+  // quit may be retried after its caller restores normal operation.
+  directChildrenStop ??= stopRootWorkerDirectChildrenOnce(reason).catch(error => {
+    if (!fatalPayloadExitRequested) directChildrenStop = null;
+    throw error;
+  });
+  return directChildrenStop;
+}
+async function stopRootWorkerDirectChildrenOnce(reason) {
   const appServerStop = appServerClient.status.connected
     ? await appServerClient.stop(reason)
     : { ok: true };
@@ -327,9 +352,10 @@ const browserMcpTools = createBrowserMcpTools({
     const panel = browserPanelForTab(tab);
     if (panel) captureBrowserWindowNavigation(panel);
   },
-  entries: () => Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
+  entries: () => fatalPayloadExitRequested ? [] : Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
     panel.destroying || panel.window.isDestroyed() ? [] : panel.tabs.map((tab) => ({ panel, tab }))),
   open: async (url, threadId, signal) => {
+    if (fatalPayloadExitRequested) throw new Error("Electron Main is terminating");
     const ownedPanel = Array.from(browserPanelsByWindowId.values()).find((panel) =>
       !panel.destroying && !panel.window.isDestroyed() && panel.tabs.some((tab) => tab.state.threadId === threadId));
     const window = ownedPanel?.window ?? [...windows].find((candidate) =>
@@ -510,6 +536,12 @@ let bootstrapRuntimeRecovery = null;
 let runtimeRestartController = null;
 let quittingAfterAppServerStop = false;
 let fatalPayloadExitRequested = false;
+require("./mainEntryGuard.cjs").setMainFatalShutdown(() => {
+  fatalPayloadExitRequested = true;
+  quittingAfterAppServerStop = true;
+  bootstrapRuntimeRecovery?.dispose?.();
+  return stopRootWorkerDirectChildren("fatal Electron Main error");
+});
 const defaultWorkspace = resolveDefaultWorkspace();
 const devServerUrl =
   process.env.ROOT_WORKER_DEV_SERVER_URL ?? "http://127.0.0.1:5173";
@@ -755,13 +787,14 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
 }
 
 async function restoreBrowserStartupWindows() {
+  if (quittingAfterAppServerStop || fatalPayloadExitRequested) return null;
   if (browserStartupRestorePromise) return browserStartupRestorePromise;
   browserStartupRestorePromise = (async () => {
     const snapshots = browserNavigationPersistence.takeStartupWindows();
     if (!snapshots.length) return activateCurrentPayloadWindow();
     let first = null;
     for (const snapshot of snapshots) {
-      if (quittingAfterAppServerStop) break;
+      if (quittingAfterAppServerStop || fatalPayloadExitRequested) break;
       const window = await createWindow({ browserSnapshot: snapshot, background: Boolean(first) });
       first ??= window;
     }
@@ -829,7 +862,7 @@ async function restoreBrowserWindowTabs(window, snapshot) {
       onAllocated: () => { panel.restoringNavigation = false; sendBrowserPanelState(panel); },
       onSettled: tab => { tab.browserRestorePending = false; },
       onCreateError: () => console.warn("[browser-panel] restore_tab_creation_failed"),
-      isCancelled: tab => quittingAfterAppServerStop || panel.destroying || window.isDestroyed() ||
+      isCancelled: tab => quittingAfterAppServerStop || fatalPayloadExitRequested || panel.destroying || window.isDestroyed() ||
         Boolean(tab && (tab.browserRestoreAbort.signal.aborted || tab.view.webContents.isDestroyed())),
     });
   } finally {
@@ -894,6 +927,7 @@ function freezeBrowserNavigationForQuit() {
 
 function resumeBrowserNavigationAfterQuitFailure() {
   if (fatalPayloadExitRequested) return;
+  directChildrenStop = null;
   computerUseQuitReady = false;
   quittingAfterAppServerStop = false;
   browserNavigationPersistence.resumeAfterQuitFailure(
@@ -2195,7 +2229,8 @@ async function activateCurrentPayloadWindow() {
 }
 
 function requestPayloadWindowActivation() {
-  return payloadStartupReady.then(() => activateCurrentPayloadWindow());
+  return payloadStartupReady.then(() =>
+    fatalPayloadExitRequested ? null : activateCurrentPayloadWindow());
 }
 
 if (payloadLaunchClaim.ok) {
@@ -2264,7 +2299,6 @@ app.on("before-quit", (event) => {
       app.quit();
     })
     .catch((error) => {
-      quittingAfterAppServerStop = false;
       resumeBrowserNavigationAfterQuitFailure();
       console.error(
         "[prototype] application quit blocked by Computer Use helper shutdown",

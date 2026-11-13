@@ -174,6 +174,7 @@ app.whenReady().then(async () => {
   session.fromPartition(browserSessionPartition).protocol.handle("morpheus-file-preview", preview);
   context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, randomUUID, nodeFs: fs, process,
     browserStartupRestorePromise: null, browserRestoreThreadsPromise: null, quittingAfterAppServerStop: false,
+    directChildrenStop: null,
     fatalPayloadExitRequested: false,
     browserNavigationPersistence: store, restoreBrowserPanelTabs, buildThreadListParams,
     app, bootstrapRuntimeRecovery: null,
@@ -195,7 +196,7 @@ app.whenReady().then(async () => {
   for (const name of ["restoreBrowserStartupWindows", "validateBrowserRestoreThread", "restoreBrowserWindowTabs",
     "browserPanelNavigationSnapshot", "captureBrowserWindowNavigation", "freezeBrowserNavigationForQuit",
     "resumeBrowserNavigationAfterQuitFailure", "cancelBrowserQuitAfterBeforeUnload",
-    "stopRootWorkerDirectChildren"]) mainFunction(name);
+    "stopRootWorkerDirectChildren", "stopRootWorkerDirectChildrenOnce"]) mainFunction(name);
   const allClosedStart = source.indexOf('app.on("window-all-closed", () => {');
   const quitStart = source.indexOf("let computerUseQuitReady = false;");
   const quitEnd = source.indexOf("\nfunction browserPanelForEvent", quitStart);

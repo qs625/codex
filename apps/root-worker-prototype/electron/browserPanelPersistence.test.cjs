@@ -19,13 +19,14 @@ const tab = (target, threadId = null, mcp = false) => ({ target, threadId, mcp }
 function mainContext(values) {
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
   const context = vm.createContext({ console, AbortController, URL, path, pathToFileURL, nodeFs: fs, fatalPayloadExitRequested: false,
-    computerUseQuitReady: false, quittingAfterAppServerStop: false,
+    computerUseQuitReady: false, quittingAfterAppServerStop: false, directChildrenStop: null,
     ...require("./threadConfig.cjs"), ...values });
   for (const name of [
     "restoreBrowserStartupWindows", "validateBrowserRestoreThread", "restoreBrowserWindowTabs",
     "browserPanelNavigationSnapshot", "captureBrowserWindowNavigation", "freezeBrowserNavigationForQuit",
     "resumeBrowserNavigationAfterQuitFailure",
     "cancelBrowserQuitAfterBeforeUnload",
+    "stopRootWorkerDirectChildren", "stopRootWorkerDirectChildrenOnce",
   ]) {
     const start = source.search(new RegExp(`^(?:async )?function ${name}\\(`, "m"));
     assert.ok(start >= 0, name);
@@ -383,4 +384,152 @@ test("actual relaunch adapter failure hooks resume navigation persistence for cl
     logger: { error() {} },
   });
   assert.equal((await original.requestRelaunch()).reason, "original cleanup failure");
+});
+
+test("merged main coalesces real child stops, rearms normal recovery, and preserves fatal latch", async t => {
+  const { spawn } = require("node:child_process");
+  const { once } = require("node:events");
+  const { createAppRelaunchAdapter } = require("./appLifecycle.cjs");
+  const children = [];
+  let current, stops = 0, helperFails = true, frozen = false;
+  t.after(async () => {
+    for (const child of children) {
+      // These interval-only children never spawn descendants. Once reaped,
+      // their old numeric process-group identity must not be signalled.
+      if (child.exitCode !== null || child.signalCode !== null) continue;
+      let timer;
+      const pending = child.exitCode === null && child.signalCode === null ? once(child, "exit") : null;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+        if (pending) await Promise.race([pending, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("owned child cleanup deadline")), 1500);
+        })]);
+      } catch (error) { if (error.code !== "ESRCH") throw error; }
+      finally { clearTimeout(timer); }
+    }
+  });
+  async function newChild() {
+    const child = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { detached: true, stdio: "ignore" });
+    children.push(child);
+    await once(child, "spawn");
+    process.kill(child.pid, 0);
+    current = child;
+    return child;
+  }
+  const context = mainContext({
+    windows: new Set(), browserPanelsByWindowId: new Map(),
+    browserNavigationPersistence: {
+      freezeForQuit: () => { frozen = true; },
+      resumeAfterQuitFailure: () => { frozen = false; },
+    },
+    appServerClient: {
+      status: { connected: true },
+      stop: async () => {
+        stops++;
+        const child = current;
+        if (child.exitCode === null && child.signalCode === null) {
+          let timer;
+          const exited = once(child, "exit");
+          child.kill("SIGTERM");
+          try {
+            await Promise.race([exited, new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error("owned child exit deadline")), 1500);
+            })]);
+          } finally { clearTimeout(timer); }
+        }
+        return { ok: true };
+      },
+    },
+    computerUseHttpSupervisor: { stop: async () => ({ stopped: !helperFails }) },
+    browserMcpServer: { stop: async () => {} },
+  });
+  await newChild();
+  const first = context.stopRootWorkerDirectChildren("normal quit");
+  assert.equal(first, context.stopRootWorkerDirectChildren("concurrent normal quit"));
+  await assert.rejects(first, { code: "computer-use-helper-exit-unproven" });
+  context.resumeBrowserNavigationAfterQuitFailure();
+  assert.equal(frozen, false);
+  assert.equal(context.directChildrenStop, null);
+  helperFails = false;
+  await newChild();
+  const relaunch = createAppRelaunchAdapter({
+    app: { relaunch() { throw new Error("isolated relaunch throw"); }, exit() { assert.fail("Must remain alive"); } },
+    beforeExit: reason => context.stopRootWorkerDirectChildren(reason),
+    onFailure: () => context.resumeBrowserNavigationAfterQuitFailure(),
+  });
+  assert.equal((await relaunch.requestRelaunch()).relaunching, false);
+  assert.equal(frozen, false);
+  assert.equal(context.directChildrenStop, null);
+  const third = await newChild();
+  const finalStop = context.stopRootWorkerDirectChildren("later normal quit");
+  assert.notEqual(finalStop, first);
+  assert.equal(finalStop, context.stopRootWorkerDirectChildren("concurrent later quit"));
+  await finalStop;
+  assert.notEqual(third.signalCode, null);
+  assert.equal(stops, 3);
+  context.fatalPayloadExitRequested = true;
+  context.quittingAfterAppServerStop = true;
+  context.resumeBrowserNavigationAfterQuitFailure();
+  assert.equal(frozen, true);
+  assert.equal(context.directChildrenStop, finalStop);
+  assert.equal(context.stopRootWorkerDirectChildren("fatal duplicate"), finalStop);
+  assert.equal(stops, 3);
+});
+
+test("actual normal-quit rejection after fatal latch cannot reopen restoration or clear the stop attempt", async () => {
+  const { EventEmitter } = require("node:events");
+  const app = new EventEmitter();
+  let rejectStop, resumed = 0, frozen = false;
+  app.quit = () => assert.fail("Fatal rejection must not request normal quit");
+  const context = mainContext({
+    app, bootstrapRuntimeRecovery: null, windows: new Set(), browserPanelsByWindowId: new Map(),
+    browserStartupRestorePromise: null,
+    browserNavigationPersistence: {
+      freezeForQuit: () => { frozen = true; },
+      resumeAfterQuitFailure: () => { resumed++; },
+      takeStartupWindows: () => [{ tabs: [tab("https://never.test/")], activeIndex: 0 }],
+    },
+    createWindow: () => assert.fail("Fatal latch must not create a restored window"),
+    appServerClient: { status: { connected: true }, stop: () => new Promise((_, reject) => { rejectStop = reject; }) },
+    logger: { error() {} },
+  });
+  const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const start = source.indexOf("let computerUseQuitReady = false;");
+  const end = source.indexOf("\nfunction browserPanelForEvent", start);
+  vm.runInContext(source.slice(start, end), context);
+  app.emit("before-quit", { preventDefault() {} });
+  await Promise.resolve();
+  const attempt = context.directChildrenStop;
+  assert(attempt);
+  context.fatalPayloadExitRequested = true;
+  context.quittingAfterAppServerStop = true;
+  assert.equal(context.stopRootWorkerDirectChildren("concurrent fatal"), attempt);
+  rejectStop(new Error("isolated concurrent failure"));
+  await assert.rejects(attempt, /isolated concurrent failure/);
+  await vm.runInContext("computerUseQuitInFlight", context);
+  assert.equal(context.quittingAfterAppServerStop, true);
+  assert.equal(context.directChildrenStop, attempt);
+  assert.equal(resumed, 0);
+  assert.equal(frozen, true);
+  assert.equal(await context.restoreBrowserStartupWindows(), null);
+});
+
+test("renderer fatal latch alone cancels startup and tab restoration before shutdown evidence finishes", async () => {
+  const window = { isDestroyed: () => false };
+  const panel = { window, tabs: [], activeTabId: null };
+  const context = mainContext({
+    fatalPayloadExitRequested: true, quittingAfterAppServerStop: false, browserStartupRestorePromise: null,
+    browserNavigationPersistence: { takeStartupWindows: () => [{ tabs: [tab("https://never.test/")], activeIndex: 0 }] },
+    createWindow: () => assert.fail("Fatal must block window restore"),
+    browserPanelForWindow: () => panel, restoreBrowserPanelTabs,
+    createBrowserPanelTab: () => assert.fail("Fatal must block tab restore"),
+    sendBrowserPanelState() {},
+  });
+  assert.equal(await context.restoreBrowserStartupWindows(), null);
+  await context.restoreBrowserWindowTabs(window, { tabs: [tab("https://never.test/")], activeIndex: 0 });
+  assert.equal(panel.tabs.length, 0);
+  context.browserStartupRestorePromise = null;
+  context.browserNavigationPersistence.takeStartupWindows = () => [];
+  context.activateCurrentPayloadWindow = () => assert.fail("Fatal must block empty-profile activation");
+  assert.equal(await context.restoreBrowserStartupWindows(), null);
 });
