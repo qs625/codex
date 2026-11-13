@@ -7,7 +7,6 @@ import {
   contextCapturedBytes,
   contextInspectorTitle,
   contextSectionPreferenceId,
-  findInjectedContextItem,
   findVisibleInjectedContextItem,
   initialContextInspectorUiState,
   readInitContextPreferences,
@@ -251,7 +250,7 @@ test("context title stays current-only across initialization and compaction kind
   );
 });
 
-test("counts UTF-8 bytes and finds only the requested typed context item", () => {
+test("counts captured context text in UTF-8 bytes", () => {
   const contextItem: Extract<ThreadItem, { type: "injectedContext" }> = {
     type: "injectedContext",
     id: "context-1",
@@ -259,20 +258,7 @@ test("counts UTF-8 bytes and finds only the requested typed context item", () =>
     preview: "Restored",
     sections: [{ label: "Apps", text: "应用" }],
   };
-  const items: ThreadItem[] = [
-    {
-      type: "agentMessage",
-      id: "message-1",
-      text: "hello",
-      phase: null,
-      memoryCitation: null,
-    },
-    contextItem,
-  ];
-
   assert.equal(contextCapturedBytes(contextItem), 6);
-  assert.equal(findInjectedContextItem(items, "context-1"), contextItem);
-  assert.equal(findInjectedContextItem(items, "message-1"), null);
 });
 
 test("resolves selection only from the active visible conversation projection", () => {

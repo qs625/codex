@@ -332,18 +332,6 @@ export function contextSectionsCapturedBytes(
   );
 }
 
-export function findInjectedContextItem(
-  threadItems: Iterable<ThreadItem>,
-  itemId: string,
-): InjectedContextItem | null {
-  for (const item of threadItems) {
-    if (item.type === "injectedContext" && item.id === itemId) {
-      return item;
-    }
-  }
-  return null;
-}
-
 export function findVisibleInjectedContextItem(
   cells: Iterable<ConversationCell>,
   selection: InjectedContextSelection,
