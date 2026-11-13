@@ -25,24 +25,30 @@ export function planTerminalOutputPreviewWrite(
 }
 
 const INSPECTOR_OUTPUT_THEME = {
-  background: "#1c1917",
-  foreground: "#e7e5e4",
+  background: "#f5f5f4",
+  foreground: "#292524",
+  selectionBackground: "#c7d2fe",
+  selectionForeground: "#1c1917",
+  selectionInactiveBackground: "#e0e7ff",
+  scrollbarSliderBackground: "#78716c",
+  scrollbarSliderHoverBackground: "#57534e",
+  scrollbarSliderActiveBackground: "#44403c",
   black: "#292524",
-  red: "#f87171",
-  green: "#4ade80",
-  yellow: "#facc15",
-  blue: "#60a5fa",
-  magenta: "#c084fc",
-  cyan: "#22d3ee",
-  white: "#d6d3d1",
-  brightBlack: "#78716c",
-  brightRed: "#fca5a5",
-  brightGreen: "#86efac",
-  brightYellow: "#fde047",
-  brightBlue: "#93c5fd",
-  brightMagenta: "#d8b4fe",
-  brightCyan: "#67e8f9",
-  brightWhite: "#fafaf9",
+  red: "#b91c1c",
+  green: "#166534",
+  yellow: "#854d0e",
+  blue: "#1d4ed8",
+  magenta: "#7e22ce",
+  cyan: "#0e7490",
+  white: "#57534e",
+  brightBlack: "#6b635d",
+  brightRed: "#991b1b",
+  brightGreen: "#14532d",
+  brightYellow: "#713f12",
+  brightBlue: "#1e40af",
+  brightMagenta: "#6b21a8",
+  brightCyan: "#155e75",
+  brightWhite: "#44403c",
 };
 
 export function terminalOutputPresentation(
@@ -65,7 +71,7 @@ export function terminalOutputPresentation(
         },
       }
     : {
-        background: "#1c1917",
+        background: "#f5f5f4",
         convertEol: true,
         fontFamily:
           '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
@@ -148,6 +154,7 @@ export function TerminalOutputView({
           lineHeight: presentation.lineHeight,
           scrollback: 10_000,
           theme: presentation.theme,
+          ...(variant === "inspector" ? { minimumContrastRatio: 4.5 } : {}),
         });
         const fitAddon = new FitAddon();
         terminal.loadAddon(fitAddon);

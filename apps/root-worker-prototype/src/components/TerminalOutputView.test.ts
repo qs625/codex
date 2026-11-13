@@ -27,7 +27,7 @@ test("conversation output keeps the v3 terminal presentation contract", () => {
 
 test("inspector output can use its compact presentation independently", () => {
   const presentation = terminalOutputPresentation("inspector");
-  assert.equal(presentation.background, "#1c1917");
+  assert.equal(presentation.background, "#f5f5f4");
   assert.equal(presentation.convertEol, true);
   assert.equal(presentation.fontSize, 11);
   assert.equal(presentation.lineHeight, 1.25);
