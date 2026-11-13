@@ -5,10 +5,10 @@
 - id: continuous-code-health-goal
   owner: PM; three fixed dev owners
   status: active
-  merge: scheduleformatter b2f937830 merged;2committedreviewedhashes match aggregateb1bcfc51d259ffb7bd206ecb15ab6a5a72d2eca1cad77b93c3bf75a292dc446d,2files101+/25-. Canonicalbuild running,pendingCapsule.
-  runtime: source5b19af6b17549c1d12337575a67f9df8d3521060;Capsulea4a6a0b8db3cf2c8ddd1ef5e35f4ae245db70cd4b0229ad7512da1679e648303 installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload67170/appserver67177/originalLauncher5856. Evidence global analysis-artifacts/file-tree-single-copy/installed-integrity.json;restart lost no work.
+  merge: scheduleformatter b2f937830 merged/installed,2reviewed-measured-committedhashes match aggregateb1bcfc51d259ffb7bd206ecb15ab6a5a72d2eca1cad77b93c3bf75a292dc446d;2files101+/25-. Owner+canonical tsc/Vite PASS.
+  runtime: sourcef82d7699b7ddf1bf347515d5a64d2d6ccba1cf03;Capsulee78019310471be80330caabc8fc5e01e6a61166e8baf60c345a1bf09cf3aa0eb installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload73466/appserver73594/originalLauncher5856. Evidence global analysis-artifacts/schedule-formatter-performance/installed-integrity.json;restart lost no work.
   validation: UTC/Shanghai136each completebeforeafter comparisonsPASS+61ISO localechecks each;focused46/46,owner tscVitePASS. ABBA8cases5warmup7x3allgatesPASS:dailyUTC0.587861→0.097653ms(-83.39%),NY0.599→0.09525(-84.10%),S10chain8.700097→4.763125(-45.25%),S1-10.25%;negativeswithintolerance. Probe17→1/170→10,invalid17fail/local0/otheragenda40/96unchanged. Exactbase4d/inputhashunchanged;Nodeonly,nobrowser/productionfrequencyclaim. Guard/filenameENOENT failurespreserved;onlyShanghai rerun afterreviewedfilenamefix. Evidence global analysis-artifacts/schedule-formatter-performance/experiment-report.md and delivery/rawoutputs.
-  queue: Schedule local-success-formatter reuse accepted/merged,pending canonicalbuild+Capsule. Preserve perdatecatch/invalidretry/localzone/DST/offset/order/limit/nextFireAt/agendaothers;no crossbuildcache. Dev2taskdone/allownerspendingsync after delivery;originaluntracked retained.
+  queue: Scheduleformatter delivery complete;no repeat differential/benchmark/build needed. Synchronize3fixeddev after memorycommit,preserve alloriginaluntracked/evidence;next evidence-backed queue refresh. Earlier9303UNKNOWN/ToolInspector baselineclipboard postwait未验 limitations remain separate.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
