@@ -278,6 +278,87 @@ wire_api = "responses"
             vec![app_server_protocol::ConfigWorkspaceProviderPatchField::Name]);
     }
 
+    #[test]
+    fn workspace_provider_url_boundaries_preserve_projection_capabilities() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::{ApiKey, BaseUrl, Name};
+        for (source, safe) in [
+            ("name='Custom'", true),
+            ("name='Custom'\nbase_url='http://example.test/v1'", true),
+            ("name='Custom'\nbase_url='https://example.test/v1'", true),
+            ("name='Custom'\nbase_url=7", false),
+            ("name='Custom'\nbase_url={ nested='opaque' }", false),
+            ("name='Custom'\nbase_url='not a URL'", false),
+            ("name='Custom'\nbase_url='ftp://example.test/v1'", false),
+            ("name='Custom'\nbase_url='https://user@example.test/v1'", false),
+            ("name='Custom'\nbase_url='https://user:sentinel@example.test/v1'", false),
+            ("name='Custom'\nbase_url='https://example.test/v1?key=sentinel'", false),
+            ("name='Custom'\nbase_url='https://example.test/v1#sentinel'", false),
+        ] {
+            let value: TomlValue = toml::from_str(source).unwrap();
+            assert_eq!(ConfigManager::workspace_provider_is_basic(&value), safe);
+            assert_eq!(ConfigManager::workspace_provider_patch_fields(&value),
+                if safe { vec![Name, BaseUrl, ApiKey] } else { vec![Name] });
+        }
+        let non_provider = TomlValue::Integer(7);
+        assert!(!ConfigManager::workspace_provider_is_basic(&non_provider));
+        assert!(ConfigManager::workspace_provider_patch_fields(&non_provider).is_empty());
+    }
+
+    #[test]
+    fn workspace_provider_edit_shapes_preserve_original_id_and_error_precedence() {
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        let original: TomlValue = toml::from_str("[model_providers.custom]\nname='Custom'\nbase_url='https://example.test'\n").unwrap();
+        let request = || params(&path, ConfigLayerSource::User {
+            file: AbsolutePathBuf::from_absolute_path(&path).unwrap(), profile: None,
+        }, ConfigWorkspaceScope::User, no_thread());
+        for has_original in [false, true] {
+            for has_value in [false, true] {
+                for has_patch in [false, true] {
+                    let mut input = request();
+                    input.providers.push(ConfigWorkspaceProviderEdit {
+                        original_id: has_original.then(|| "custom".into()),
+                        value: has_value.then(|| ConfigWorkspaceProviderFields {
+                            id: if has_original { "custom" } else { "new" }.into(),
+                            name: "Custom".into(), base_url: "https://example.test".into(),
+                            wire_api: "responses".into(), env_key: None,
+                        }),
+                        patch: has_patch.then(|| BTreeMap::from([(ApiKey, None)])),
+                    });
+                    let result = workspace_edits(&input, &original);
+                    if !has_original && !has_value {
+                        let error = result.err().expect("missing provider identity must fail");
+                        assert_eq!(error.write_error_code(), Some(ConfigWriteErrorCode::ConfigValidationError));
+                        assert_eq!(error.to_string(), "A provider removal requires its original ID.");
+                    } else {
+                        assert!(result.is_ok(), "original={has_original} value={has_value} patch={has_patch}");
+                    }
+                }
+            }
+        }
+        let mut empty_patch = request();
+        empty_patch.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("custom".into()), value: None, patch: Some(BTreeMap::new()),
+        });
+        assert!(workspace_edits(&empty_patch, &original).unwrap().is_empty());
+
+        for (base_url, message) in [
+            ("not a URL", "Provider base URL is required."),
+            ("https://example.test/?key=sentinel", "Base URL must be HTTP(S) without credentials or query parameters."),
+        ] {
+            let mut input = request();
+            input.providers.push(ConfigWorkspaceProviderEdit {
+                original_id: None, patch: None,
+                value: Some(ConfigWorkspaceProviderFields {
+                    id: "new".into(), name: "Custom".into(), base_url: base_url.into(),
+                    wire_api: "responses".into(), env_key: None,
+                }),
+            });
+            assert_eq!(workspace_edits(&input, &original).err().expect("invalid URL must fail").to_string(), message);
+        }
+    }
+
     #[cfg(unix)]
     fn thread_fixture(absent: bool) -> (tempfile::TempDir, ConfigManager, ConfigWorkspaceWriteParams) {
         use std::os::unix::fs::MetadataExt;
@@ -394,10 +475,8 @@ fn edit(segments: Vec<String>, value: JsonValue) -> ConfigWriteEdit {
 fn basic_provider(value: &TomlValue) -> bool {
     value.as_table().is_some_and(|table| table.iter().all(|(key, value)| {
         PROVIDER_FIELDS.contains(&key.as_str()) && value.as_str().is_some()
-    })) && value.get("base_url").and_then(TomlValue::as_str).is_none_or(|base| {
-        url::Url::parse(base).is_ok_and(|url| matches!(url.scheme(), "https" | "http")
-            && url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none())
-    }) && value.get("env_key").and_then(TomlValue::as_str).is_none_or(valid_env_key)
+    })) && value.get("base_url").and_then(TomlValue::as_str).is_none_or(safe_provider_url)
+        && value.get("env_key").and_then(TomlValue::as_str).is_none_or(valid_env_key)
 }
 
 fn valid_env_key(key: &str) -> bool {
@@ -414,13 +493,14 @@ fn safe_provider_url(base: &str) -> bool {
 fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
     use app_server_protocol::ConfigWorkspaceProviderPatchField::{ApiKey, BaseUrl, Name};
     let Some(table) = value.as_table() else { return Vec::new(); };
+    let safe_base_url = table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url));
     let mut fields = Vec::new();
     if table.get("name").is_none_or(|value| value.as_str().is_some()) { fields.push(Name); }
-    if table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url)) { fields.push(BaseUrl); }
+    if safe_base_url { fields.push(BaseUrl); }
     if !table.contains_key("auth") && !table.contains_key("aws")
         && !table.get("requires_openai_auth").and_then(TomlValue::as_bool).unwrap_or(false)
         && !table.contains_key("http_headers") && !table.contains_key("env_http_headers")
-        && table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url))
+        && safe_base_url
     { fields.push(ApiKey); }
     fields
 }
@@ -525,7 +605,6 @@ fn workspace_edits(
         } else if provider.original_id.is_none() {
             return Err(invalid("A provider removal requires its original ID."));
         }
-        if provider.patch.is_some() && provider.value.is_none() { return Err(invalid("A field patch requires its original provider ID.")); }
     }
     if !params.models.is_empty() {
         let mut models = original.get("model_options").and_then(TomlValue::as_array).cloned().unwrap_or_default();
