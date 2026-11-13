@@ -111,10 +111,11 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
   const start = source.indexOf("let directChildrenStop = null;");
   const end = source.indexOf("async function exitPayloadAfterOwnedChildrenStopped", start);
   assert(start >= 0 && end > start);
-  let attempts = 0, helperStops = 0, browserStops = 0;
+  let attempts = 0, helperStops = 0, browserStops = 0, freezes = 0;
   let release;
   const context = vm.createContext({
     fatalPayloadExitRequested: false,
+    freezeBrowserNavigationForQuit() { freezes++; },
     appServerClient: { status: { connected: true }, stop() {
       attempts++;
       if (attempts === 1) return Promise.reject(Error("first normal stop fails"));
@@ -132,6 +133,7 @@ test("real main shutdown seam coalesces concurrent attempts and retries a failed
   release(); await fatal;
   await context.stopRootWorkerDirectChildren("already stopped update exit");
   assert.equal(attempts, 2); assert.equal(helperStops, 1); assert.equal(browserStops, 1);
+  assert.equal(freezes, 4);
 });
 
 test("real main IPC admission stops at fatal latch without changing normal requests", () => {

@@ -7,6 +7,25 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { EventEmitter } = require("node:events");
 
+test("main-only restored ownership keeps UI tabs unowned and rejects cross-thread access", async () => {
+  const contents = new EventEmitter();
+  Object.assign(contents, { isDestroyed: () => false, getURL: () => "https://fixture/",
+    getTitle: () => "fixture", isLoading: () => false });
+  const entry = { tab: { id: "fresh-uuid", state: { threadId: "A" }, view: { webContents: contents } } };
+  const tools = createBrowserMcpTools({ entries: () => [entry] });
+  const owner = threadId => ({ threadId, signal: new AbortController().signal });
+  assert.equal(tools.isOwned(entry.tab), false);
+  assert.deepEqual(await tools.callTool("browser", { action: "list" }, owner("A")), { tabs: [] });
+  assert.throws(() => tools.restoreOwnership(entry.tab, "B"), { code: "tab_closed" });
+  tools.restoreOwnership(entry.tab, "A");
+  tools.restoreOwnership(entry.tab, "A");
+  assert.equal(contents.listenerCount("destroyed"), 1);
+  assert.equal((await tools.callTool("browser", { action: "list" }, owner("A"))).tabs.length, 1);
+  await assert.rejects(tools.callTool("browser", { action: "snapshot", tabId: "fresh-uuid" }, owner("B")), { code: "tab_not_found" });
+  contents.emit("destroyed");
+  assert.equal(tools.isOwned(entry.tab), false);
+});
+
 test("UI closure before open resumes never grants ownership or installs a stale listener", async () => {
   for (const mode of ["destroyed", "removed", "missing_contents", "wrong_thread"]) {
     const contents = new EventEmitter();
@@ -240,6 +259,7 @@ test("actual main adapter uses owned, selected, then any existing host without U
   const selection = new Map([[1, "B"], [2, "A"]]);
   let created = null;
   const adapter = vm.runInNewContext(`${source.slice(start, end)} browserMcpTools`, {
+    fatalPayloadExitRequested: false,
     createBrowserMcpTools: (value) => value,
     browserPanelsByWindowId: panels,
     windows,

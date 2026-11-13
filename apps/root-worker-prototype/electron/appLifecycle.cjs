@@ -17,6 +17,7 @@ const CAPSULE_SWITCH_EXIT_CODE = 0;
 function createAppRelaunchAdapter({
   app,
   beforeExit,
+  onFailure,
   setTimeout: scheduleExit = setTimeout,
   exitDelayMs = 50,
   logger = console,
@@ -49,6 +50,7 @@ function createAppRelaunchAdapter({
         try {
           await beforeExit?.(reason);
         } catch (error) {
+          try { onFailure?.(); } catch {}
           const message = error instanceof Error ? error.message : String(error);
           logger?.error?.(
             "[prototype] app relaunch cleanup failed",
@@ -66,6 +68,7 @@ function createAppRelaunchAdapter({
         try {
           app.relaunch();
         } catch (error) {
+          try { onFailure?.(); } catch {}
           return {
             ok: false,
             relaunching: false,
