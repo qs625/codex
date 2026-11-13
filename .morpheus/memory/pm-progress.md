@@ -6,7 +6,7 @@
   owner: PM; three fixed dev owners
   status: active
   runtime: source77a23d10a;Capsulea7cd59603bb51ada4c093283465254d46b1162bcd4bc2ee5697cb6f1ea1eebb0 installed and full integrity verified. Main651f70bc6;all3dev synchronized,dev1 original untracked retained,dev2/dev3 clean.
-  queue: dev1 approved single-file conversationSearch.ts diagnostic window slice laziness: move slice into optional observer call,production observer absent so no unused slice evaluation. Preserve observer timing/value and Unicode/offset/chunk/abort/yield contracts. Fixedreview then complete search+Panels tests/tsc/Vite/commit;no newtests/bench or measured gain claim. Base651f70bc6,pending main docs sync until task ends;dev2/dev3 standby.
+  queue: Search cleanup457421e8a merged viaGit;singlefile1+/2-,optionalobserver call evaluates slice only when needed. Fixedreview PASS wholefile75e32b00423a3d05b70541f18a4d87bc6ad7dc388eb8dac91c1e94318b225754 matched;68search+Panels tests/owner tscVite/diffcheck PASS. Evidence dev1 analysis-artifacts/search-window-observer/. Canonical build running,pendingCapsule;observer and Unicode/offset/chunk/abort/yield contracts unchanged,no benchmark/gain claim. Allowners pendingfinal main sync.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
