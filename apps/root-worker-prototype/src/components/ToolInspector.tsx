@@ -242,7 +242,7 @@ function ProjectedResult({ item, value, unknown = false }: {
 }) {
   const { t } = useI18n("inspect");
   const parts = inspectorContentParts(item, value);
-  const formatted = formatInspectorValue(value);
+  const formatted = parts === null ? formatInspectorValue(value) : "";
   return (
     <>
       {unknown ? (

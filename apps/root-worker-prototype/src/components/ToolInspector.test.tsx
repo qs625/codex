@@ -204,6 +204,18 @@ test("known native images use recorded URL, paths and arbitrary objects remain g
   assert.match(render({ type: "function_call_output", call_id: "provider-call", output: [] }), /empty array/);
   assert.match(render({ type: "function_call_output", call_id: "provider-call", output: "" }), /empty string/);
   assert.match(render({ type: "function_call_output", call_id: "provider-call", output: [{ type: "input_text", text: "attachment tag only" }] }), /No typed image content was recorded/);
+  const unknownSibling = render({
+    type: "function_call_output", call_id: "provider-call",
+    output: [
+      { type: "input_image", image_url: "https://example.test/image.jpg" },
+      { type: "unknown", secret: "hidden-sibling", diagnostic: "retained diagnostic" },
+    ],
+  });
+  assert.doesNotMatch(unknownSibling, /image-zoom-trigger|hidden-sibling/);
+  assert.match(unknownSibling, /No supported typed image content/);
+  assert.match(unknownSibling, /retained diagnostic/);
+  assert.match(unknownSibling, /\[REDACTED\]/);
+  assert.match(unknownSibling, /Copy full/);
 });
 
 test("unknown status remains neutral and bounded fallback does not claim original completeness", () => {
