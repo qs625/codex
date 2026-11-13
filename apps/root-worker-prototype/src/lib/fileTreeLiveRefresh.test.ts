@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { FileTreeEntry } from "../types";
 
 import {
   beginFileTreeDirectoryLoad,
@@ -65,26 +66,29 @@ test("file changes preserve Windows path identities", () => {
   );
 });
 
-test("directory refresh removes deleted descendant caches", () => {
+test("directory refresh removes deleted descendant caches without mutating retained data", () => {
   const current = {
     "/workspace": [],
     "/workspace/src": [],
     "/workspace/src/nested": [],
     "/workspace/docs": [],
   };
+  const entries = [
+    {
+      path: "/workspace/docs",
+      name: "docs",
+      kind: "directory",
+    },
+    {
+      path: "/workspace/README.md",
+      name: "README.md",
+      kind: "file",
+    },
+  ] satisfies FileTreeEntry[];
+  const original = { ...current };
+  const next = reconcileFileTreeDirectory(current, "/workspace", entries);
   assert.deepEqual(
-    reconcileFileTreeDirectory(current, "/workspace", [
-      {
-        path: "/workspace/docs",
-        name: "docs",
-        kind: "directory",
-      },
-      {
-        path: "/workspace/README.md",
-        name: "README.md",
-        kind: "file",
-      },
-    ]),
+    next,
     {
       "/workspace": [
         {
@@ -101,6 +105,27 @@ test("directory refresh removes deleted descendant caches", () => {
       "/workspace/docs": [],
     },
   );
+  assert.notEqual(next, current);
+  assert.deepEqual(current, original);
+  assert.equal(next["/workspace"], entries);
+  assert.equal(next["/workspace/docs"], current["/workspace/docs"]);
+  assert.deepEqual(Object.keys(next), ["/workspace", "/workspace/docs"]);
+});
+
+test("directory refresh preserves own-key semantics when adding a directory", () => {
+  const symbol = Symbol("retained");
+  const retained: FileTreeEntry[] = [];
+  const current = { "/other": retained, [symbol]: retained };
+  const entries: FileTreeEntry[] = [];
+  const next = reconcileFileTreeDirectory(current, "__proto__", entries);
+
+  assert.deepEqual(Reflect.ownKeys(next), ["/other", "__proto__", symbol]);
+  assert.equal(Object.getPrototypeOf(next), Object.prototype);
+  assert.equal(Object.hasOwn(next, "__proto__"), true);
+  assert.equal(next["__proto__"], entries);
+  assert.equal(next["/other"], retained);
+  assert.equal(Reflect.get(next, symbol), retained);
+  assert.equal(Object.hasOwn(current, "__proto__"), false);
 });
 
 test("a change during an in-flight load queues one follow-up refresh", () => {
