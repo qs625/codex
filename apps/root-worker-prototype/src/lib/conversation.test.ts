@@ -6814,3 +6814,79 @@ test("reuses unchanged conversation cells when only the tail item updates", () =
   assert.equal(updatedState.cells[0], initialState.cells[0]);
   assert.notEqual(updatedState.cells.at(-1), initialState.cells.at(-1));
 });
+
+test("conversation clock construction is lazy and local to each synchronous build", () => {
+  const original = Intl.DateTimeFormat;
+  let constructions = 0;
+  Intl.DateTimeFormat = new Proxy(original, {
+    construct(target, args) {
+      constructions++;
+      return Reflect.construct(target, args);
+    },
+  });
+  try {
+    buildConversationState(null);
+    buildConversationState({ ...makeThread([]), turns: [], updatedAt: NaN });
+    assert.equal(constructions, 0, "no date path must not construct a formatter");
+    const item = { type: "agentMessage" as const, id: "clock", text: "synthetic", phase: null, memoryCitation: null };
+    const thread = { ...makeThread([item]), turns: [
+      makeTurn([item]),
+      makeTurn([{ ...item, id: "clock-2" }], { id: "turn-2", completedAt: 2 }),
+    ] };
+    const previous = buildConversationState(thread);
+    assert.equal(constructions, 1);
+    const next = buildConversationState(thread, previous);
+    assert.equal(constructions, 2, "a subsequent build must sample a fresh formatter");
+    assert.equal(next.entries[0], previous.entries[0]);
+    assert.equal(next.cells[0], previous.cells[0]);
+    assert.throws(() => buildConversationState({ ...thread, turns: [
+      makeTurn([item], { completedAt: NaN }),
+    ] }), RangeError);
+  } finally {
+    Intl.DateTimeFormat = original;
+  }
+});
+
+test("conversation clocks follow locale and default timezone changes across builds", () => {
+  const previousTimezone = process.env.TZ;
+  const previousLocale = localeStore.getSnapshot().preference;
+  let previous: ReturnType<typeof buildConversationState> | undefined;
+  try {
+    for (const timezone of ["UTC", "Asia/Shanghai", "America/New_York", "UTC"]) {
+      process.env.TZ = timezone;
+      for (const locale of ["en", "zh-CN"] as const) {
+        localeStore.setPreference(locale);
+        for (const milliseconds of [
+          -8.64e15, -1000, 0, 8.64e15,
+          Date.UTC(2026, 2, 8, 6, 59), Date.UTC(2026, 2, 8, 7, 1),
+          Date.UTC(2026, 10, 1, 5, 59), Date.UTC(2026, 10, 1, 6, 1),
+        ]) {
+          const item = { type: "agentMessage" as const, id: "clock", text: "synthetic", phase: null, memoryCitation: null,
+            startedAtMs: milliseconds + 60_000, completedAtMs: milliseconds };
+          const thread = makeThread([item]);
+          const state = buildConversationState(thread, previous);
+          const expected = new Intl.DateTimeFormat(locale, {
+            hour: "numeric", minute: "2-digit",
+          }).format(new Date(milliseconds));
+          assert.equal(state.entries[0]?.timestamp, expected, "item completed time overrides turn/start time");
+          assert.equal(formatClockTime(milliseconds / 1000), expected, "standalone helper retains its semantics");
+          previous = state;
+        }
+        for (const invalid of [NaN, Infinity, -Infinity, 8.64e12 + 1]) {
+          assert.throws(() => formatClockTime(invalid), RangeError);
+          assert.throws(() => buildConversationState({
+            ...makeThread([]), turns: [makeTurn([], { completedAt: invalid })],
+          }), RangeError);
+          assert.throws(() => buildConversationState(makeThread([{
+            type: "agentMessage", id: "invalid-item-clock", text: "synthetic",
+            phase: null, memoryCitation: null, completedAtMs: invalid * 1000,
+          }])), RangeError);
+        }
+      }
+    }
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+    localeStore.setPreference(previousLocale);
+  }
+});

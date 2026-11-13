@@ -3997,11 +3997,18 @@ function summarizeSidebarTree(
   return summary;
 }
 
-export function formatClockTime(unixSeconds: number) {
-  return new Intl.DateTimeFormat(localeStore.getSnapshot().locale, {
+export function createClockTimeFormatter(
+  locale = localeStore.getSnapshot().locale,
+) {
+  const formatter = new Intl.DateTimeFormat(locale, {
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(unixSeconds * 1000));
+  });
+  return (unixSeconds: number) => formatter.format(new Date(unixSeconds * 1000));
+}
+
+export function formatClockTime(unixSeconds: number) {
+  return createClockTimeFormatter()(unixSeconds);
 }
 
 export function formatUpdatedLabel(unixSeconds: number) {

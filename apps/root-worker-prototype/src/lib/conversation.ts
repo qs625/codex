@@ -17,7 +17,7 @@ import {
 import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
 import {
-  formatClockTime,
+  createClockTimeFormatter,
   isCommittedContextCompactionItem,
   retainCommittedCompactionHeadAndContinuation,
   trimPath,
@@ -112,6 +112,11 @@ export function buildConversationState(
     };
   }
 
+  // A build is synchronous. Sample locale/default zone on its first date,
+  // without retaining a formatter across builds or creating one for no dates.
+  let clock: ReturnType<typeof createClockTimeFormatter> | undefined;
+  const formatClockTime = (seconds: number) =>
+    (clock ??= createClockTimeFormatter(presentationLocale))(seconds);
   const author = conversationAgentPath(thread);
   const canReusePrevious =
     previous?.threadId === thread.id && previous.author === author
@@ -233,7 +238,7 @@ export function buildConversationState(
         continue;
       }
       const displayItem = liveCommandDisplayItem(item, activeCommandItemsById);
-      const timestamp = formatItemTimestamp(displayItem) ?? turnTimestamp;
+      const timestamp = formatItemTimestamp(displayItem, formatClockTime) ?? turnTimestamp;
       const orderKeyMs =
         itemOrderKeyMs(displayItem) ?? turnOrderKeyMs ?? flatItemSequence;
       const previousFlatItem = canReusePrevious
@@ -287,7 +292,7 @@ export function buildConversationState(
     thread,
     author,
     timestamp: (item) =>
-      formatItemTimestamp(item) ?? formatClockTime(thread.updatedAt),
+      formatItemTimestamp(item, formatClockTime) ?? formatClockTime(thread.updatedAt),
     orderKeyMs: (item) => {
       const itemOrderKey =
         itemOrderKeyMs(item) ??
@@ -1414,7 +1419,10 @@ function buildContextCompactionEntry(
   };
 }
 
-function formatItemTimestamp(item: ThreadItem) {
+function formatItemTimestamp(
+  item: ThreadItem,
+  formatClockTime: (seconds: number) => string,
+) {
   if (
     (item.type === "commandExecutionNotification" ||
       item.type === "commandWait" ||
