@@ -155,6 +155,7 @@ use thread_store_api::SharedLiveThread;
 use thread_store_api::ThreadMetadataPatch;
 use thread_store_api::external_live_restore_eligibility;
 use tokio::sync::mpsc;
+#[cfg(test)]
 use tokio::sync::watch;
 use tool_service_api::FunctionCallError;
 use tracing::warn;
@@ -4832,6 +4833,7 @@ impl AgentControl {
         }
     }
 
+    #[cfg(test)]
     /// Subscribe to status updates for `agent_id`, yielding the latest value and changes.
     pub(crate) async fn subscribe_status(
         &self,

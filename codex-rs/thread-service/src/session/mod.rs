@@ -651,16 +651,6 @@ impl Session {
             .await
     }
 
-    pub(crate) async fn subscribe_agent_status(
-        &self,
-        thread_id: ThreadId,
-    ) -> CodexResult<watch::Receiver<AgentStatus>> {
-        self.services
-            .agent_control
-            .subscribe_status(thread_id)
-            .await
-    }
-
     pub(crate) fn subscribe_own_agent_status(&self) -> watch::Receiver<AgentStatus> {
         self.agent_status.subscribe()
     }
