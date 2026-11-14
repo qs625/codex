@@ -11,10 +11,8 @@ export type GenerationSampleDisplay = {
 export function buildGenerationUsageDisplay(value: GenerationUsageSnapshot | undefined) {
   const t = getTranslator("usage");
   const unknown = {
-    ttft: "—", output: "—", status: t("unknown"), counts: null,
-    ttftStatus: t("unknown"), outputStatus: t("unknown"),
+    ttft: "—", output: "—",
     ttftPartial: false, outputPartial: false,
-    ttftCoverage: t("unknownSamples", { samples: "0", count: 0 }), outputCoverage: t("unknownSamples", { samples: "0", count: 0 }),
     ttftSamples: { samples: null, total: null, state: "unknown" } as GenerationSampleDisplay,
     outputSamples: { samples: null, total: null, state: "unknown" } as GenerationSampleDisplay,
     pending: false,
@@ -42,28 +40,11 @@ export function buildGenerationUsageDisplay(value: GenerationUsageSnapshot | und
     || output > (rateCompleted ?? 0n)
     || (output === 0n ? outputTokens !== 0n || outputTime !== 0n : outputTime === 0n);
   const unknownCoverage = value.incomplete || value.unknownHistory;
-  const status = (samples: bigint | null, invalid: boolean) => invalid ? t("unavailable") : samples === 0n
-    ? completed === 0n && !unknownCoverage ? t("noSamples") : t("unknown")
-    : unknownCoverage || samples !== completed ? t("partial") : t("measured");
-  const coverage = (samples: string) => unknownCoverage ? t("unknownSamples", { samples, count: Number(samples) })
-    : completed === 0n ? t("noCandidates") : t("candidates", { samples, completed: value.completedAttempts });
-  const ttftStatus = status(ttft, ttftInvalid);
-  const outputStatus = !rate ? t("unknown") : outputInvalid ? t("unavailable")
-    : output === 0n ? t("noSamples")
-    : output === rateCompleted ? t("measured") : t("partial");
   return {
     ttft: !ttftInvalid && ttft != null && ttft > 0n ? formatLatency(Number(ttftTime) / Number(ttft)) : "—",
     output: !outputInvalid && output != null && output > 0n ? t("tokensPerSecond", { value: formatNumber(Number(outputTokens) * 1_000_000 / Number(outputTime)) }) : "—",
-    status: ttftInvalid || outputInvalid ? t("unavailable")
-      : unknownCoverage || ttft !== completed || output !== rateCompleted ? t("partial") : completed === 0n ? t("noSamples") : t("measured"),
-    ttftStatus, outputStatus,
     ttftPartial: !ttftInvalid && ttft != null && ttft > 0n && (unknownCoverage || ttft !== completed),
     outputPartial: !outputInvalid && output != null && output > 0n && output !== rateCompleted,
-    ttftCoverage: ttftInvalid ? t("unavailableAggregate") : coverage(value.ttftSamples),
-    outputCoverage: !rate ? t("unknown") : outputInvalid ? t("unavailableAggregate")
-      : t("generationRateCoverage", { samples: output?.toString() ?? "0", completed: rateCompleted?.toString() ?? "0" }),
-    counts: { completed: value.completedAttempts, ttft: value.ttftSamples, output: output?.toString() ?? "0",
-      ttftMicros: value.ttftTotalMicros, outputMicros: outputTime?.toString() ?? "0", tokens: outputTokens?.toString() ?? "0" },
     ttftSamples: sampleDisplay(ttft, unknownCoverage ? null : parsedCompleted, Boolean(ttftInvalid)),
     outputSamples: !rate ? unknown.outputSamples : sampleDisplay(output, rateCompleted, Boolean(outputInvalid)),
     pending: value.pending,

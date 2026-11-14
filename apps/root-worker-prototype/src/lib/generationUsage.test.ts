@@ -14,8 +14,7 @@ test("new generation rate is duration weighted and independent of legacy Out/TTF
   const display = buildGenerationUsageDisplay(measured);
   assert.equal(display.ttft, "2.3 s");
   assert.equal(display.output, "250 tok/s");
-  assert.equal(display.outputStatus, "Measured");
-  assert.match(display.outputCoverage, /2\/2 normal completed/);
+  assert.deepEqual(display.outputSamples, { samples: "2", total: "2", state: "measured" });
   const noTiming = buildGenerationUsageDisplay({ ...measured, ttftSamples: "0", ttftTotalMicros: "0" });
   assert.equal(noTiming.ttft, "—");
   assert.equal(noTiming.output, "250 tok/s");
@@ -25,8 +24,6 @@ test("legacy telebot snapshot never relabels old Out totals and new samples star
   const { generationRate: _, ...legacy } = measured;
   const display = buildGenerationUsageDisplay({ ...legacy, outputSamples: "78", outputTokens: "99999", outputTotalMicros: "1" });
   assert.equal(display.output, "—");
-  assert.equal(display.outputStatus, "Unknown");
-  assert.equal(display.outputCoverage, "Unknown");
   assert.equal(display.ttft, "2.3 s");
   assert.deepEqual(display.outputSamples, { samples: null, total: null, state: "unknown" });
 });
@@ -61,16 +58,15 @@ test("zero output is valid while missing samples remain absent", () => {
   const missing = buildGenerationUsageDisplay({ ...measured,
     generationRate: { completedAttempts: "3", samples: "0", outputTokens: "0", totalMicros: "0", unavailable: false } });
   assert.equal(missing.output, "—");
-  assert.match(missing.outputCoverage, /0\/3/);
+  assert.deepEqual(missing.outputSamples, { samples: "0", total: "3", state: "partial" });
 });
 
 test("pending and historical coverage do not erase measured new generation facts", () => {
   const display = buildGenerationUsageDisplay({ ...measured, incomplete: true, unknownHistory: true, pending: true,
     generationRate: { ...measured.generationRate!, completedAttempts: "3" } });
-  assert.equal(display.ttftCoverage, "78 samples · Unknown coverage");
+  assert.deepEqual(display.ttftSamples, { samples: "78", total: null, state: "unknownTotal" });
   assert.equal(display.output, "250 tok/s");
-  assert.equal(display.outputStatus, "Partial");
-  assert.match(display.outputCoverage, /2\/3/);
+  assert.deepEqual(display.outputSamples, { samples: "2", total: "3", state: "partial" });
   assert.equal(display.pending, true);
 });
 
@@ -82,7 +78,7 @@ test("malformed or overflowed new aggregate cannot fall back to legacy Out", () 
     const display = buildGenerationUsageDisplay({ ...measured,
       generationRate: { ...measured.generationRate!, ...change } });
     assert.equal(display.output, "—");
-    assert.equal(display.outputStatus, "Unavailable");
+    assert.deepEqual(display.outputSamples, { samples: null, total: null, state: "unavailable" });
     assert.equal(display.ttft, "2.3 s");
   }
   assert.equal(buildGenerationUsageDisplay({ ...measured, ttftUnavailable: true }).output, "250 tok/s");
