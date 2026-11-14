@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: remaining-unused-inventory
+  owner: dev1 ConfigWorkspace/ConversationVirtualList parameters; dev2 icons module; dev3 src/lib named exports
+  status: readonly_inventory_in_progress; baseline61d50ef0c
+  scope: Dev1 distinguishes removable trailing provider-map index from required virtual-list positional placeholder. Dev2 verifies icons default React import and at most complete zero-consumer icon definitions. Dev3 static named-export inventory within frontend src/lib, narrows at most2 strongest candidates with fullrepo import/reexport/dynamic/test/script consumers. No source edits/test/build/module execution before scope acceptance; preserve UI/layout/keys/authority and prior NO-ACTION boundaries.
+
 - id: unused-context-and-imports
   owner: /self/owner_dev (contextUsage parameter implementation); /self/owner_dev_2 (production imports implementation); dev3 idle
   status: installed_complete; all3dev_ff_only_synced3069529fa,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty; baseline c751620e1
