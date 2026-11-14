@@ -5,10 +5,14 @@
 [Manifest naming delivery and bounded artifact/test-support research](pm-progress-archive/2026-11-15-manifest-naming.md): naming merged/canonical8PASS, remaining56featurediagnostics queued below; no runtime restart required.
 
 - id: cargo-bazel-test-feature-contract
-  owner: queued/unassigned
-  status: needs_generated_graph_and_action_evidence_before_design
+  owner: dev3/fixedcheckout
+  status: bounded_query_plan_review_then_generated_evidence_authorized
   scope: thread-service/config/app-server-client/command-service test-support/deterministicIDgroup only. Current56featurediagnosticsremain;CI notgreen. Preserveproductionoff/testonsemantics andsingleinstancectorstateauthority.
   evidence: test-support-bazel-contract-51266054f-dev3/REPORT.md;manifest-policy-causal-51266054f-report.md. Boundedstaticresearchcomplete/implementationNO_ACTION;nextactualgeneratedall_crate_deps normal-dev-selftarget/cfg-deps-instanceproofrequired. No toolinstall/Bazelrun/globaltransitionauthorizedyet.
+  execution_brief: PMauthorizedBazeliskofficial9.0+lockeddependencydownloads/fixedreviewpreciseplanbeforeexecution. Onlyminimumlabels/query-cquery-aquery/noRustcompile-test/fullworkspacegraph;externalisolatedoutputroot(noncheckout),disableBES/remote-cache-executor-downloader-upload,noBuildBuddytransmission. lockfile_modeerror/no source-BUILD-Cargo-defs-lock-feature-CI-registrychanges/repin. Fullstatus+MODULElockprepost/hash/log/argv/stage/spaceproof;firstrealblockerstopswithoutinputpatching. Partialactualevidencevalid/notclaimfullparity. Baselineb3daa4f04;guardian258missingandremainingevidence/stock/GCfalsepreserved.
+  first_execution_blocked: FixedplanPASS;officialBazel9SHA2c3cce548a4b6a97a2a5267712187b784b52714c4a2b0613e7386b15669d783c/versionPASS. Onlyquery//codex-rs/config:config--lockfile_modeerror exits7/37.351s/crateextensionfactsdrift. No cratesdefs/data/cfg/actionevidence/update/targetcompilation;source+MODULElockc36504f4…+Cargolocka09c1c7…unchanged/fullclean. Externaltest-support-generated-b3daa4f04-dev3/REPORT.md SHAdbf97e0abb0a544b5ce5c5bcd7cd1859f7297ec7f62fda5a0a8fad7ab20473f2;runtime590468KiB retained.
+  next_lock_candidate: PMparsedrawerrorfactstoexternalreported-extension-facts.json;cratefact1240→1234,0add0change/6obsoleteexactversionsremoved(path-absolutize3.1.1,path-dedot3.1.1,prost-build0.14.3,prost-types0.14.3,tonic-build0.14.3,tonic-prost-build0.14.3);all6absentcurrentCargo.lock. Dev3authorizedreadonlyretirement-history/exactfactssemantics+fixedreviewgenerator-refreshplan only;no updateauthorizedyet/no parityclaim.
+  lock_refresh_authorized: PMreadstale-crate-facts-refresh-plan-b3daa4f04-dev3/REPORT.md finalSHAba7f90c7d2d8ddb4bf715c8d86fd0da37bb2b4137014559b0e2ae38aa483e4d4/fixedreviewGO;84780e92c0retired6CargoexactversionswithoutMODULEupdate;rules_rsrebuildscurrentfactsnotappendcache. Owneronceoriginalquery--lockfile_modeupdate/samecontrolledofficial9/no remote;only6deletionsandallotherJSON-input-byteunchangedgate. Actualfixedreviewbeforeoncestricterrorquery/diffcheck/owncommit. Nonzero/overwidediff=>fullarchivecandidate+logstheninverseonlyownchanges+byte/statusproof/no secondgenerator/flagsfix. No fourcratecontinuation/Rustbuild/Capsule.
 
 - id: cargo-auto-gc-guardian-evidence-loss
   owner: PM
