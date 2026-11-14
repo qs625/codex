@@ -1890,10 +1890,6 @@ test("conversation text surfaces keep long urls inside measured cells", () => {
     /\.tool-status-badge \{[^}]*overflow-wrap: anywhere;/,
   );
   assert.match(styles, /\.tool-card-body pre[\s\S]*overflow-wrap: anywhere;/);
-  assert.match(
-    styles,
-    /\.tool-output-block summary[\s\S]*overflow-wrap: anywhere;/,
-  );
   assert.match(styles, /\.compact-card \{[\s\S]*flex: 1 1 auto;/);
   assert.match(
     styles,

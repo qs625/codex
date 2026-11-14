@@ -4675,66 +4675,6 @@ button.input-fact-content {
   border-top: 1px solid rgba(16, 24, 40, 0.06);
 }
 
-.tool-output-block {
-  min-width: 0;
-  max-width: 100%;
-  margin-top: 12px;
-  border: 1px solid rgba(15, 118, 110, 0.16);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.7);
-  overflow: hidden;
-}
-
-.tool-output-block summary {
-  padding: 10px 12px;
-  color: #134e4a;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  list-style-position: inside;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.tool-output-block pre {
-  margin: 0;
-  min-width: 0;
-  max-width: 100%;
-  padding: 12px;
-  border-top: 1px solid rgba(15, 118, 110, 0.12);
-  color: #292524;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.tool-terminal-output-preview {
-  height: min(420px, 58vh);
-  min-height: 180px;
-  padding: 8px 6px 6px 9px;
-  border-top: 1px solid rgba(15, 118, 110, 0.12);
-  background: #111827;
-}
-
-.tool-terminal-output-preview > .terminal-output-view {
-  height: 100%;
-}
-
-.tool-terminal-output-preview .xterm,
-.tool-terminal-output-preview .xterm-screen {
-  height: 100%;
-}
-
-.tool-terminal-output-preview .xterm-viewport {
-  scrollbar-color: #57534e #111827;
-  scrollbar-width: thin;
-}
-
-.tool-output-block-empty pre {
-  color: #78716c;
-  font-style: italic;
-}
-
 .tool-card-list {
   display: flex;
   flex-direction: column;
