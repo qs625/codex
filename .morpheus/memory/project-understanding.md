@@ -6,10 +6,10 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule：`5c5f48e686c8aa1eac04587c0d5b42dbaf7ef132abe3e7463bbe6fd51e245f38`。
-  source `f1f538e6b95b993b3ff6ec3d615c7b7155ee0275`；manifest exact、288 entries、
-  signature、control/进程链 PASS，payload PID87216、app-server PID87225（当次验收身份，非固定配置）。
-  证据：`~/.morpheus/analysis-artifacts/remaining-compiler-canonical/installed-integrity.json`。
+- Installed Capsule：`d2bb7c133125dbecfc8f326b327a94b97505f7a97adb4d21fedddada6cb30588`。
+  source `7e8b6f6e1bc08fa28d4cd0b6c8fa2b03f90079d9`；manifest exact、288 entries、
+  signature、control/进程链 PASS，payload PID98740、app-server PID98757（当次验收身份，非固定配置）。
+  证据：`~/.morpheus/analysis-artifacts/shutdown-contract-canonical/installed-integrity.json`。
   [R302–304](pm-progress-archive/round302-304-installed.md)：metadata无生命周期覆盖权；开流复用idle预算不限制成功长流；Browser URL居中/标注最右。
   [R301标注身份](pm-progress-archive/round301-installed.md)：普通框opacity1，新编号沿未发送集合max，旧身份保留。
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
@@ -33,6 +33,11 @@
   官方tag绑定exact源码，固定review PASS；报告 cargo-gc-protection/exact-release-report.md。
   PM核四checkout无覆盖/无在途构建后解除暂停，后续pinned调用显式 `--config build.gc.enabled=false`。
   非可复现构建证明或运行效果实测；正常构建替换与下载缓存GC仍独立，缺失证据未恢复。
+- 已安装 wrapper 对明确build/metadata/test在首独立`--`前注入最终GCfalse，其他命令原样未保护；
+  原7项stub测试及canonical重复PASS，安装SHA c1eea7c3…；不要宣称任意alias/external都受保护。
+- Shutdown明确ephemeral才允许None writer，Some writer仍append+flush失败关闭；真实owners成功后
+  同步收束active并保pending，通知逐项无await交给现commit owner避免取消丢后缀。无新authority；
+  owner/canonical10exactPASS，原两fixtureFAIL日志保留。证据shutdown-contract-implementation-66da37f66-dev3。
 - canonical root `target` 持有迁移后的共享 build 数据，旧 `~/.cargo/targets/source_workspace-50c3ce8f`
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。

@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [2026-11-15 shutdown repair](2026-11-15-shutdown-repair.md): explicit ephemeral/persistent shutdown, cancellation-safe notification ownership, 20 unused declarations and wrapper protection installed; limits and original failure logs retained.
+
 - [2026-11-15 compiler boundaries](2026-11-15-compiler-boundaries.md): two installed cleanup batches; exact validation limits retained. Later guardian binary loss is tracked in active progress, not undone by historical hashes.
 
 - [2026-11-14 cleanup delivery](2026-11-14-cleanup-delivery.md): snapshot lazy indexes, context labels and config render choices installed; full integrity evidence, known test boundary and no-action/deferred candidates retained.
