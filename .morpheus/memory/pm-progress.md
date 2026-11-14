@@ -4,8 +4,9 @@
 
 - id: frontend-exact-implementation-duplication
   owner: dev3;dev1+2 idle
-  status: readonly_inventory;baseline57deaa571
+  status: normalizeDate_scope_accepted_implementation;baseline57deaa571
   scope: Existing66libmodulepaths,staticfunctiondeclarations/topfunctionexpressions token/bodycomparison ignoringonlyname/whitespace/comments. Atmost2strongestcrossmoduleexactduplicates,then fullcallers/types/errors/locale/stateowner/sideeffects/cyclechecks and priorNO-ACTION. Reuseexistingownerboundary only,no newabstraction/forceddedup;fixedreadonlyreview before edits/tests/build/moduleexecution.
+  accepted: Static904functions/4full7bodygroups;fixedreadonlyreviewGO normalizeDate twoidentical81tokenfunctions in scheduleDisplay/threadAnalysis,existing3importedge/no reversecycle. Authorize2productionfiles schedulehelper namedexport+analysisimport/duplicate deletion;optionalminimalrealownercontracttest only. Bothcaller normalizeDate(options.now)??newDate() originalpositions retained,Dateidentity/invalid/string/number/undefined same. Privateexportsmall expansion accepted,no newmodule/helper/type/clockcache/algorithm. StorageNO-ACTIONdifferenttypedomain/defaultlazycatch/listeners,othermatchesrankingnotcompleteNO-GO. Actualdiffreview/fullschedule+analysisfocused/defaulttscVite required. Evidence frontend-export-inventory-61d50ef0c/duplicates-57deaa571-REPORT.md+JSON/runner/log.
 
 
 - id: continuous-code-health-goal
