@@ -31,9 +31,9 @@
 
 - id: scheduled-disk-cleanup-2026-11-15
   owner: dev3
-  status: authorized_daily0100_safety_inspection_and_cleanup_in_progress
+  status: completed_safe_download_cache_cleanup
   scope: df/largecache/liveprocess+currentrollbackrefsfirst;onlyprovablyregenerableunuseddownloadcache/orphanoldstaging. Preserve~/.sia/allsource+trackeduntracked/personal/session/allacceptanceevidence/currentrollbackCapsules. Guardianactive;prohibitall3checkouttargets/debug/deps/node_modules/sharedCargo targets/diagnosticbinariesandsymbols. Noreset/clean/restart/test/build;unknownkeep.
-  next: Externalbeforeafterspace/deletionbytes/protection/process/statusproofandformalactualfreed+available;NO_ACTIONvalid.
+  result: Only2Homebrewflyctl0.5.10downloadfiles+2cachelinksunlinked;filebytes25262262/allocated25268224(~24.10MiB). Immediateavailable214346272→214370872KiB(+24600KiB);final214443964KiB(~204.51GiB)/54%used,backgroundactivitynotallattributedtocleanup. Twofreshlsof/identitychecks/noactiveuse;installedflyctl/current86cac…/rollback88892…/controlunchanged. Allsource/evidence/~.sia/activediagnostic+buildcachespreserved/dev3trackedcleanuntracked0. PMreadglobal disk-cleanup-2026-11-15-dev3/REPORT.md+JSONrefs. No code/restart/schedulechange;dev3idle.
 
 - id: cleanup-evidence-79cca4ac6
   owner: dev1/composer-file-boundary;dev2/environment-LSP-spawn;dev3/thread-stats-module-owner
