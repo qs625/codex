@@ -52,7 +52,11 @@ enabled = false
 ```
 
 Pass `--config build.gc.enabled=false` explicitly on pinned Cargo invocations
-as well. The official release archive matches the installed binary; the release
+as well. The wrapper now adds a final override for explicitly selected `build`,
+`metadata`, and `test`, immediately before the test separator when present.
+Other commands, aliases and external subcommands are forwarded unchanged and
+still require the explicit flag; this is not protection for every Cargo route.
+The official release archive matches the installed binary; the release
 tag's exact source exits before build GC when this setting is false. Setting
 only `frequency = "never"` is insufficient because superseded-unit collection
 runs before that frequency check. Downloaded-cache GC is separate, and ordinary
