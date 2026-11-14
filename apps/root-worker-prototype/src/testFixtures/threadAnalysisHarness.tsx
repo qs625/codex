@@ -6,10 +6,15 @@ import type { ScheduleAgendaGroup } from "../lib/threadAnalysis";
 import "../styles.css";
 
 const noop = () => {};
-window.codexDesktop = {
+const desktop: Pick<Window["codexDesktop"], "readGitSnapshot" | "readGitCommitFileDiff" | "readGitFileDiff"> = {
+  readGitSnapshot: async (cwd) => ({
+    available: true, root: cwd, treeRoot: cwd, branch: null, selectedRef: null,
+    refs: [], graph: [], changes: [], error: null,
+  }),
   readGitCommitFileDiff: async () => { throw new Error("Git diff is outside this fixture."); },
   readGitFileDiff: async () => { throw new Error("Git diff is outside this fixture."); },
-} as unknown as Window["codexDesktop"];
+};
+Object.assign(window, { codexDesktop: desktop });
 const start = Math.floor(Date.now() / 1000) - 3 * 86400;
 const base: Thread = {
   id: "fixture-thread", sessionId: "fixture", forkedFromId: null, preview: "", ephemeral: false,
