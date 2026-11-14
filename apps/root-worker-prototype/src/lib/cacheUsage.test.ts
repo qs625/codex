@@ -2,12 +2,59 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildCacheUsageDisplay } from "./cacheUsage";
 import type { CacheUsageSnapshot } from "../types";
+import { localeStore } from "../i18n";
 
 const snapshot = (result: CacheUsageSnapshot["result"]): CacheUsageSnapshot => ({
   epochId: "epoch",
   reportedRequests: "3",
   endedRequests: "3",
   result,
+});
+
+test("count formatting is lazy and local to each display and locale", () => {
+  const Native = Intl.NumberFormat;
+  const previous = localeStore.getSnapshot().preference;
+  const locales: unknown[] = [];
+  try {
+    Intl.NumberFormat = new Proxy(Native, {
+      construct(target, args) {
+        // Translator internals are not count formatting work.
+        if (new Error().stack?.includes("countLabel")) locales.push(args[0]);
+        return Reflect.construct(target, args);
+      },
+    });
+    buildCacheUsageDisplay(null);
+    assert.deepEqual(locales, []);
+    for (const locale of ["en", "zh-CN", "en"] as const) {
+      localeStore.setPreference(locale);
+      const display = buildCacheUsageDisplay(snapshot({
+        status: "known", inputTokens: "18014398509481986", cachedInputTokens: "9007199254740993",
+      }));
+      assert.equal(display.counts?.cached, "9,007,199,254,740,993");
+    }
+    assert.deepEqual(locales, ["en", "zh-CN", "en"]);
+  } finally {
+    Intl.NumberFormat = Native;
+    localeStore.setPreference(previous);
+  }
+});
+
+test("a count formatter error propagates and the next display retries", () => {
+  const Native = Intl.NumberFormat;
+  const failure = new Error("number formatter failed");
+  const input = snapshot({ status: "known", inputTokens: "100", cachedInputTokens: "25" });
+  try {
+    Intl.NumberFormat = new Proxy(Native, {
+      construct(target, args) {
+        if (new Error().stack?.includes("countLabel")) throw failure;
+        return Reflect.construct(target, args);
+      },
+    });
+    assert.throws(() => buildCacheUsageDisplay(input), (error) => error === failure);
+  } finally {
+    Intl.NumberFormat = Native;
+  }
+  assert.equal(buildCacheUsageDisplay(input).label, "25.0%");
 });
 
 test("cache display uses weighted complete-input totals and exact decimal counts", () => {
