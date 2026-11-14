@@ -109,6 +109,7 @@ pub(crate) enum RuntimeEvent {
     },
 }
 
+#[cfg(test)]
 pub(crate) fn spawn_runtime(
     request: ExecuteRequest,
     event_tx: mpsc::UnboundedSender<RuntimeEvent>,
