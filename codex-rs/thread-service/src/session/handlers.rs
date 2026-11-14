@@ -586,9 +586,46 @@ async fn shutdown_session_runtime(
         .command_service_state
         .terminate_all_processes()
         .await;
-    let mut manager = sess.services.mcp_connection_manager.write().await;
-    manager.shutdown().await;
+    {
+        let mut manager = sess.services.mcp_connection_manager.write().await;
+        manager.shutdown().await;
+    }
     sess.guardian_review_session.shutdown().await;
+
+    // Preserve the shell and all pending input until every real owner has
+    // settled. Acquire every lock before moving anything: cancelling a lock
+    // waiter must not strand pending input in a caller-owned local variable.
+    let tasks = sess.code_mode_shutdown_tasks.lock().await;
+    let _scheduler = sess.scheduler.lock().await;
+    let mut active = sess.active_turn.lock().await;
+    let mut turn_state = match active.as_ref() {
+        Some(active) => Some(active.turn_state.lock().await),
+        None => None,
+    };
+    let mut idle = sess.idle_pending_input.lock().await;
+    let mut mailbox = sess.mailbox_rx.lock().await;
+    mailbox.drain_incoming_to_pending();
+    let is_notification = |item: &PendingInputItem| {
+        matches!(item, PendingInputItem::CodeModeNotification(_))
+    };
+    if !tasks.is_empty()
+        || active.as_ref().is_some_and(|active| !active.tasks.is_empty())
+        || turn_state.as_ref().is_some_and(|state| state.pending_input().iter().any(is_notification))
+        || idle.iter().any(is_notification)
+        || mailbox.pending().any(is_notification)
+    {
+        return Err(protocol::error::CodexErr::DurableCheckpointFailed(
+            "shutdown owners remain active after settlement".into(),
+        ));
+    }
+    if let Some(state) = turn_state.as_mut() {
+        let mut pending = state.take_pending_input();
+        state.clear_pending();
+        pending.append(&mut *idle);
+        *idle = pending;
+    }
+    drop(turn_state);
+    active.take();
     Ok(())
 }
 

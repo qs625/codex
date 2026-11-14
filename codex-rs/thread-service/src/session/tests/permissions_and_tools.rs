@@ -1328,6 +1328,7 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
     builder.turn_lifecycle_contributor(recorder.clone());
     builder.thread_lifecycle_contributor(recorder);
     session.services.extensions = Arc::new(builder.build());
+    let rollout_path = attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
     let _ = session.self_weak.set(Arc::downgrade(&session));
     turn_context.session = Arc::downgrade(&session);
@@ -1393,6 +1394,7 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
     let idle = session.active_turn.lock().await.is_none();
     let mut aborted = false;
     let mut started = false;
+    let mut shutdown_complete = false;
     while let Ok(event) = rx.try_recv() {
         match event.msg {
             EventMsg::TurnAborted(event) => {
@@ -1401,6 +1403,8 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
                 aborted = true;
             }
             EventMsg::TurnStarted(_) => started = true,
+            EventMsg::ShutdownComplete => shutdown_complete = true,
+            EventMsg::Error(error) => panic!("shutdown failed: {error:?}"),
             _ => {}
         }
     }
@@ -1411,6 +1415,13 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
     assert!(idle);
     assert!(aborted);
     assert!(!started, "shutdown must not start queued regular work");
+    assert_eq!(shutdown_complete, shutdown_op);
+    let raw = RolloutRecorder::load_rollout_items(&rollout_path).await.unwrap().0;
+    assert_eq!(raw.iter().filter(|item| matches!(item,
+        RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+            if event.turn_id.as_deref() == Some(turn_context.sub_id.as_str())
+                && event.reason == TurnAbortReason::Interrupted
+    )).count(), 1);
 }
 
 #[tokio::test]
