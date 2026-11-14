@@ -20,6 +20,7 @@ import {
   createClockTimeFormatter,
   isCommittedContextCompactionItem,
   retainCommittedCompactionHeadAndContinuation,
+  timestampMsFromSeconds,
   trimThreadId,
 } from "./thread";
 import { formatScheduleArgument } from "./scheduleDisplay";
@@ -1486,10 +1487,6 @@ function itemOrderKeyMs(item: ThreadItem) {
 
   const timestampMs = item.completedAtMs ?? item.startedAtMs;
   return Number.isFinite(timestampMs) ? timestampMs! : null;
-}
-
-function timestampMsFromSeconds(timestampSeconds?: number | null) {
-  return Number.isFinite(timestampSeconds) ? timestampSeconds! * 1000 : null;
 }
 
 function buildCollabAgentMessageEntry(

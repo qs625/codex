@@ -12,6 +12,7 @@ import { filterConversationCellsForDisplay } from "./conversationPresentation";
 import { buildThreadAnalysis } from "./threadAnalysis";
 import {
   acceptAuthoritativeThreadSnapshot,
+  timestampMsFromSeconds,
   appendAgentDelta,
   appendCommandExecutionDelta,
   applyInitializedThreadUpdate,
@@ -79,6 +80,18 @@ import type {
   TreeNode,
   Turn,
 } from "../types";
+
+test("timestampMsFromSeconds preserves nullish, nonfinite, signed and overflow boundaries", () => {
+  for (const value of [null, undefined, Number.NaN, Infinity, -Infinity]) {
+    assert.equal(timestampMsFromSeconds(value), null);
+  }
+  assert.equal(timestampMsFromSeconds(1.5), 1500);
+  assert.equal(timestampMsFromSeconds(-1.5), -1500);
+  assert.ok(Object.is(timestampMsFromSeconds(0), 0));
+  assert.ok(Object.is(timestampMsFromSeconds(-0), -0));
+  assert.equal(timestampMsFromSeconds(Number.MAX_VALUE), Infinity);
+  assert.equal(timestampMsFromSeconds(-Number.MAX_VALUE), -Infinity);
+});
 
 test("tree consumer status helpers project every typed branch in the current locale without changing authority", () => {
   const labels = [
