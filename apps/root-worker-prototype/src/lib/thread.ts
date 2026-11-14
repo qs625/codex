@@ -1528,7 +1528,7 @@ function shouldRejectMissingTurnItemAfterCompact(
   );
 }
 
-function timestampMsFromSeconds(timestampSeconds?: number | null) {
+export function timestampMsFromSeconds(timestampSeconds?: number | null) {
   return Number.isFinite(timestampSeconds) ? timestampSeconds! * 1000 : null;
 }
 
