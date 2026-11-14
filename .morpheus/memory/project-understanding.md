@@ -29,8 +29,10 @@
   旧哈希清单不能证明文件仍在。源码/补丁/IPS/日志保留，原 binary SHA d661551f… 当前不可用。
   共享输出不得承担长期诊断归档；后续构建须先解决自动GC控制和剩余证据保全。
 - 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`，固定实际静态复核 PASS；
-  只读快照表明此项在GC前返回，frequency=never不足。当前e611 release绑定/运行效果仍UNKNOWN，
-  构建暂停未解除；报告 pinned-cargo-gc-controls-12d34ba1f-report.md，不把配置应用写成效果验证。
+  精确e611源码表明此项在GC前返回，frequency=never不足。官方archive与installed binary哈希相同、
+  官方tag绑定exact源码，固定review PASS；报告 cargo-gc-protection/exact-release-report.md。
+  PM核四checkout无覆盖/无在途构建后解除暂停，后续pinned调用显式 `--config build.gc.enabled=false`。
+  非可复现构建证明或运行效果实测；正常构建替换与下载缓存GC仍独立，缺失证据未恢复。
 - canonical root `target` 持有迁移后的共享 build 数据，旧 `~/.cargo/targets/source_workspace-50c3ce8f`
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。

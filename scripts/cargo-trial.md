@@ -43,6 +43,24 @@ discovery skips symlinks, so it does not reclaim this entire migrated project ro
 when the project becomes idle. GC during this project's own builds still follows
 the configured cache path. Keep the mapping during the trial.
 
+After the 2026-11-15 diagnostic-artifact loss, the user configuration disables
+build-directory GC:
+
+```toml
+[build.gc]
+enabled = false
+```
+
+Pass `--config build.gc.enabled=false` explicitly on pinned Cargo invocations
+as well. The official release archive matches the installed binary; the release
+tag's exact source exits before build GC when this setting is false. Setting
+only `frequency = "never"` is insufficient because superseded-unit collection
+runs before that frequency check. Downloaded-cache GC is separate, and ordinary
+builds can still replace outputs. Keep long-lived diagnostic executables and
+symbols outside build-cache ownership; hash manifests alone do not preserve them.
+The original guardian diagnostic executable and 257 related outputs were lost
+to automatic GC and have not been restored.
+
 Rollback
 --------
 

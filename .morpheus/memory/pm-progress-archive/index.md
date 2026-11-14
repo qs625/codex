@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [2026-11-15 compiler boundaries](2026-11-15-compiler-boundaries.md): two installed cleanup batches; exact validation limits retained. Later guardian binary loss is tracked in active progress, not undone by historical hashes.
+
 - [2026-11-14 cleanup delivery](2026-11-14-cleanup-delivery.md): snapshot lazy indexes, context labels and config render choices installed; full integrity evidence, known test boundary and no-action/deferred candidates retained.
 
 - [Project understanding history — 2026-11-11](project-understanding-history-2026-11-11.md)：R297 压缩前663行原文，含历史安装/验证、逐符号 ownership 与 NO-GO；旧状态以当前 project-understanding.md 和新证据为准。
