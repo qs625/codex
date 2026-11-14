@@ -303,10 +303,6 @@ impl TurnContext {
         self.config.agent_max_depth
     }
 
-    pub(crate) fn agent_max_threads(&self) -> Option<usize> {
-        self.config.agent_max_threads
-    }
-
     pub(crate) fn default_wait_agent_timeouts(&self) -> (i64, i64) {
         (
             self.config.multi_agent_v2.default_wait_timeout_ms,
@@ -320,10 +316,6 @@ impl TurnContext {
 
     pub(crate) fn hide_spawn_agent_metadata(&self) -> bool {
         self.config.multi_agent_v2.hide_spawn_agent_metadata
-    }
-
-    pub(crate) fn turn_environment_selections(&self) -> Vec<TurnEnvironmentSelection> {
-        self.environments.to_selections()
     }
 
     pub(crate) fn spawn_agent_environment_selections(
