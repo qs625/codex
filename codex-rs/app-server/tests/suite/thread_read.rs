@@ -1768,7 +1768,7 @@ async fn thread_read_empty_subscription_state_overrides_legacy_rollout_active_sc
 }
 
 #[tokio::test]
-async fn thread_read_restores_usage_without_notifications() -> Result<()> {
+async fn thread_read_effective_usage_without_prior_resume_or_notification_oracle() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -1829,9 +1829,10 @@ async fn thread_read_restores_usage_without_notifications() -> Result<()> {
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
+    // Read directly: neither explicitly resume nor use a usage notification as the oracle.
     let read_id = mcp
         .send_thread_read_request(ThreadReadParams {
-            thread_id: conversation_id,
+            thread_id: conversation_id.clone(),
             include_turns: true,
         })
         .await?;
@@ -1842,18 +1843,66 @@ async fn thread_read_restores_usage_without_notifications() -> Result<()> {
     .await??;
     let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
 
+    assert_eq!(thread.id, conversation_id);
+    let user_messages = thread
+        .turns
+        .iter()
+        .flat_map(|turn| &turn.items)
+        .filter_map(|item| match item {
+            ThreadItem::UserMessage { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        user_messages,
+        vec![vec![UserInput::Text {
+            text: "Saved user message".into(),
+            text_elements: Vec::new(),
+        }]]
+    );
+
     let token_usage = thread.token_usage.expect("thread/read token usage");
     assert_eq!(token_usage.total.total_tokens, 150);
     assert_eq!(token_usage.last.total_tokens, 90);
     assert_eq!(token_usage.model_context_window, Some(200_000));
 
     let context_usage = thread.context_usage.expect("thread/read context usage");
-    assert_eq!(context_usage.total_bytes, 123456);
-    assert_eq!(context_usage.budget_used_percent, Some(61));
-    assert_eq!(context_usage.categories.tool_calls, 14);
-    assert_eq!(context_usage.loaded_skills.loaded_count, 1);
-    assert_eq!(context_usage.tool_breakdown.commands.input, 42);
-    assert_eq!(context_usage.tool_breakdown.commands.output, 7);
+    // The fixture's model history contains only this message. The conflicting persisted
+    // aggregate above must not replace live composition; only registered definitions survive.
+    let expected_user_bytes = serde_json::to_vec(&protocol::models::ResponseItem::Message {
+        id: None,
+        role: "user".into(),
+        phase: None,
+        content: vec![protocol::models::ContentItem::InputText {
+            text: "Saved user message".into(),
+        }],
+    })?
+    .len() as i64;
+    assert_eq!(
+        context_usage,
+        app_server_protocol::ThreadContextUsage {
+            reasoning_bytes_known: Some(false),
+            tools_metadata_source: Some("registeredTools".into()),
+            total_bytes: expected_user_bytes + 13,
+            budget_used_percent: Some(0),
+            categories: app_server_protocol::ThreadContextUsageCategoryBreakdown {
+                compact: 0,
+                skills_metadata: 0,
+                concrete_skills: 0,
+                tools_metadata: 13,
+                tool_calls: 0,
+                user_messages: expected_user_bytes,
+                llm_messages: 0,
+                reasoning: 0,
+            },
+            loaded_skills: app_server_protocol::ThreadContextUsageLoadedSkills {
+                loaded_count: 0,
+                total_count: None,
+                skills: Vec::new(),
+            },
+            tool_breakdown: app_server_protocol::ThreadContextUsageToolBreakdown::default(),
+        }
+    );
 
     Ok(())
 }
