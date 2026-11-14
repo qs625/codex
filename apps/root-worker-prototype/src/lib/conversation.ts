@@ -20,7 +20,6 @@ import {
   createClockTimeFormatter,
   isCommittedContextCompactionItem,
   retainCommittedCompactionHeadAndContinuation,
-  trimPath,
   trimThreadId,
 } from "./thread";
 import { formatScheduleArgument } from "./scheduleDisplay";

@@ -2,12 +2,10 @@ import "../i18n/catalogs/conversation";
 import { formatToolStatusLabel } from "../lib/conversationFormatting";
 import { useI18n } from "../i18n/react";
 import { getTranslator } from "../i18n";
-import React, {
+import {
   memo,
   useEffect,
   useId,
-  useMemo,
-  useRef,
   useState,
 } from "react";
 

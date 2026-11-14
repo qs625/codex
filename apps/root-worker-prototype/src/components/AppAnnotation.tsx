@@ -1,6 +1,5 @@
 import "../i18n/catalogs/composer";
 import { useI18n } from "../i18n/react";
-import { getTranslator } from "../i18n";
 import {
   useEffect,
   useLayoutEffect,

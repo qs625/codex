@@ -2,9 +2,7 @@ import { useLayoutEffect, useState } from "react";
 
 import { isChatCompatCwd } from "../lib/chatCompat";
 import type {
-  GitChange,
   GitGraphCommit,
-  GitGraphItem,
   GitSnapshot,
 } from "../lib/gitPanelView";
 
