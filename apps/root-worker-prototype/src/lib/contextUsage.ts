@@ -522,7 +522,6 @@ function buildCategorySummaries(
   return categoryOrder().filter((category) =>
     shouldIncludeCategory(
       category.id,
-      rawCategoryUnits[category.id],
       hasToolBuckets,
     ),
   ).map((category) => {
@@ -551,7 +550,6 @@ function buildCategorySummaries(
 
 function shouldIncludeCategory(
   categoryId: ContextUsageCategoryId,
-  units: number,
   hasToolBuckets: boolean,
 ) {
   if (categoryId === "toolCalls" && hasToolBuckets) {
