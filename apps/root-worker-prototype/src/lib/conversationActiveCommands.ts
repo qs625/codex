@@ -18,7 +18,6 @@ type BuildConversationItemEntries = (
   options: {
     author: string;
     timestamp: string;
-    commandLookup: Map<string, string>;
   },
 ) => ConversationEntry[];
 
@@ -28,7 +27,6 @@ export function buildActiveCommandConversationTail({
   timestamp,
   orderKeyMs,
   sequenceStart,
-  commandLookup,
   historyItemIds,
   includeItem,
   previous,
@@ -39,7 +37,6 @@ export function buildActiveCommandConversationTail({
   timestamp: (item: ThreadItem) => string;
   orderKeyMs: (item: ThreadItem) => number;
   sequenceStart: number;
-  commandLookup: Map<string, string>;
   historyItemIds: ReadonlySet<string>;
   includeItem?: (item: ThreadItem) => boolean;
   previous: { flatItems: ConversationFlatItemState[] } | null | undefined;
@@ -70,7 +67,6 @@ export function buildActiveCommandConversationTail({
         : buildItemEntries(item, {
             author,
             timestamp: itemTimestamp,
-            commandLookup,
           }).map((entry) => ({
             ...entry,
             turnId: activeTurnId,
