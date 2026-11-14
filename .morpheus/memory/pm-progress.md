@@ -4,7 +4,7 @@
 
 - id: unused-context-and-imports
   owner: /self/owner_dev (contextUsage parameter implementation); /self/owner_dev_2 (production imports implementation); dev3 idle
-  status: installed_pending_three_checkout_sync; baseline c751620e1
+  status: installed_complete; all3dev_ff_only_synced3069529fa,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty; baseline c751620e1
   installed: sourcecfb0d26a573e042319658273eee03d607076b5bb;Capsule857f2bd0f0a2542e01a0d1d1233e392558595b956cf403d5dcfc7e7e814284d9. All288entries/hash/link/executable/deepstrictsignature/control/processPASS,payload40052/appserver40061/originalLauncher5856. Evidence global analysis-artifacts/unused-imports-c751620e1/installed-integrity.json;restart lost no work.
   scope: Dev1 authorized contextUsage shouldIncludeCategory units parameter and sole caller indexed-read argument deletion; plain local records prove side-effect-free. ContextInspector findIndex section parameter is necessary positional placeholder: NO-ACTION, no cosmetic rename/algorithm rewrite. GO evidence global analysis-artifacts/context-unused-parameters-c751620e1/REPORT.md. Dev2 deletes proven unread imports in eight named production files only, preserving module side effects and all runtime logic; fixed actualdiff review then focused/defaulttsc/Vite. No tests/fixture React import sweep or shared definition deletion.
   history: Previous RightPanel/App batch closed and archived in 2026-11-14-cleanup-delivery.md; all three development checkouts synchronized delivery baseline, evidence retained.
