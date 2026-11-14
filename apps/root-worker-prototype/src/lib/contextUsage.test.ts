@@ -80,8 +80,6 @@ test("builds empty analysis when no thread is selected", () => {
   assert.equal(analysis.totalConcreteLoads, 0);
   assert.equal(analysis.reasoningSharePercent, 0);
   assert.deepEqual(analysis.loadedConcreteSkills, []);
-  assert.equal(analysis.turnTrend.turns.length, 0);
-  assert.equal(analysis.turnTrend.rows.length, 14);
   assert.equal(analysis.categories.length, 8);
   assert.equal(
     analysis.categories.find((category) => category.id === "compact")?.units,
@@ -158,7 +156,7 @@ test("composer context geometry uses unrounded history mix within last/window fi
   assert.equal(buildComposerContextUsage(thread, 500000).percent, null, "window alone cannot invent zero usage");
 });
 
-test("builds compact context usage analysis with loaded skill ratios and timeline", () => {
+test("builds compact context usage analysis with loaded skill ratios", () => {
   const thread = makeThread(
     [
       {
@@ -225,12 +223,6 @@ test("builds compact context usage analysis with loaded skill ratios and timelin
   assert.equal(analysis.totalSkills, 12);
   assert.equal(analysis.totalConcreteLoads, 3);
   assert.equal(analysis.hasBudgetData, false);
-  assert.equal(analysis.turnTrend.turns.length, 1);
-  assert.equal(analysis.turnTrend.rows.length, 8);
-  assert.ok(
-    (analysis.turnTrend.rows.find((row) => row.id === "userMessages")?.cells[0]
-      ?.units ?? 0) > 0,
-  );
   assert.equal(analysis.categories.length, 8);
   assert.equal(analysis.loadedConcreteSkills[0]?.name, "openai-docs");
   assert.equal(analysis.loadedConcreteSkills[0]?.loadCount, 2);
@@ -344,49 +336,6 @@ test("uses threadUsage snapshot before legacy token and context usage fields", (
   );
 });
 
-test("counts event command subscriptions and events in tool usage", () => {
-  const analysis = buildContextUsageAnalysis(
-    makeThread([
-      {
-        type: "eventCommandCall",
-        id: "event-command-1",
-        subscriptionId: "sub-1",
-        command: "cargo test -p app-server",
-        cwd: "/tmp/project",
-        label: "app-server tests",
-        status: "completed",
-        output: { ok: true },
-      },
-      {
-        type: "eventCommandEvent",
-        id: "event-command-event-1",
-        subscriptionId: "sub-1",
-        kind: "output",
-        label: "app-server tests",
-        command: "cargo test -p app-server",
-        cwd: "/tmp/project",
-        line: "running 1 test",
-        sequence: 1,
-        exitCode: null,
-        signal: null,
-        message: null,
-        truncated: false,
-        createdAt: 2,
-      },
-    ]),
-    0,
-  );
-
-  assert.ok(
-    (analysis.turnTrend.rows.find((row) => row.id === "toolCalls")?.cells[0]
-      ?.units ?? 0) > 0,
-  );
-  assert.equal(
-    (analysis.turnTrend.rows.find((row) => row.id === "toolsMetadata")?.cells[0]
-      ?.units ?? 0), 0,
-  );
-});
-
 test("uses last token usage for budget percent and context usage ratios for token distribution", () => {
   const thread = makeThread(
     [
@@ -471,12 +420,6 @@ test("uses last token usage for budget percent and context usage ratios for toke
   assert.equal(analysis.contextWindowTokens, 200000);
   assert.equal(analysis.loadedSkills, 0);
   assert.equal(analysis.loadedConcreteSkills.length, 0);
-  assert.equal(analysis.turnTrend.turns[0]?.label, "1");
-  assert.equal(
-    analysis.turnTrend.rows.find((row) => row.id === "llmMessages")?.cells
-      .length,
-    1,
-  );
   assert.equal(
     analysis.categories.find((row) => row.id === "llmMessages")?.sharePercent,
     1.8,
@@ -921,120 +864,7 @@ test("uses last token usage instead of cumulative token usage for budget percent
   assert.equal(analysis.contextWindowTokens, 100000);
 });
 
-test("ignores malformed non-string tool text in context usage estimation", () => {
-  const thread = makeThread([
-    {
-      type: "collabAgentMessage",
-      id: "msg-1",
-      operation: "childCompletion",
-      senderThreadId: "thread-2",
-      senderPath: "/root/worker",
-      recipientThreadId: "thread-1",
-      recipientPath: "/root",
-      otherRecipientPaths: [],
-      content: { text: "done" } as never,
-      triggerTurn: true,
-    },
-    {
-      type: "imageGeneration",
-      id: "image-1",
-      status: "completed",
-      arguments: { prompt: "draw" },
-      revisedPrompt: { prompt: "draw" } as never,
-      result: "saved",
-      savedPath: null,
-    },
-  ]);
-
-  const analysis = buildContextUsageAnalysis(thread, 0);
-
-  assert.equal(analysis.turnTrend.turns.length, 1);
-  assert.ok(
-    (analysis.turnTrend.rows.find((row) => row.id === "toolCalls")?.cells[0]
-      ?.units ?? 0) > 0,
-  );
-});
-
-test("turn trend only counts skill injected context as concrete skills", () => {
-  const thread = makeThread(
-    [
-      {
-        type: "injectedContext",
-        id: "ctx-1",
-        title: "openai-docs",
-        preview: "Skill body preview",
-        sections: [
-          {
-            label: "Skill: openai-docs",
-            text: "Longer concrete skill instructions",
-          },
-          {
-            label: "Developer instructions",
-            text: "This should not inflate skill heatmap",
-          },
-        ],
-      },
-    ],
-    [],
-  );
-
-  const analysis = buildContextUsageAnalysis(thread, 0);
-
-  assert.ok(
-    (analysis.turnTrend.rows.find((row) => row.id === "concreteSkills")
-      ?.cells[0]?.units ?? 0) > 0,
-  );
-  assert.equal(
-    analysis.turnTrend.rows.find((row) => row.id === "skillsMetadata")?.cells[0]
-      ?.units ?? 0,
-    0,
-  );
-});
-
-test("caps turn trend to the most recent turns", () => {
-  const thread = makeThread([]);
-  thread.turns = Array.from({ length: 20 }, (_, index) => ({
-    id: `turn-${index + 1}`,
-    items: [],
-    itemsView: "full",
-    status: "completed",
-    error: null,
-    startedAt: index + 1,
-    completedAt: index + 1,
-    durationMs: 0,
-  }));
-
-  const analysis = buildContextUsageAnalysis(thread, 0);
-
-  assert.equal(analysis.turnTrend.turns.length, 16);
-  assert.equal(analysis.turnTrend.turns[0]?.label, "5");
-  assert.equal(analysis.turnTrend.turns.at(-1)?.label, "20");
-});
-
-for (const count of [15, 16, 17]) {
-  test(`trend keeps global turn identities and normalized values at ${count} turns`, () => {
-    const thread = makeThread([]);
-    const template = thread.turns[0]!;
-    thread.turns = Array.from({ length: count }, (_, index) => ({
-      ...template,
-      id: `turn-${index + 1}`,
-      items: [{
-        type: "agentMessage" as const, id: `message-${index}`,
-        text: "x".repeat(index + 1), phase: null, memoryCitation: null,
-      }],
-    }));
-    const trend = buildContextUsageAnalysis(thread, 0).turnTrend;
-    const first = Math.max(1, count - 15);
-    const numbers = Array.from({ length: Math.min(count, 16) }, (_, i) => first + i);
-    assert.deepEqual(trend.turns, numbers.map(n => ({ turnId: `turn-${n}`, label: String(n) })));
-    assert.deepEqual(trend.rows.find(row => row.id === "llmMessages")?.cells,
-      numbers.map(n => ({ turnId: `turn-${n}`, label: String(n), units: n, intensity: n / count })));
-    assert.ok(trend.rows.filter(row => row.id !== "llmMessages").every(
-      row => row.cells.every(cell => cell.units === 0 && cell.intensity === 0)));
-  });
-}
-
-test("historical skill facts survive the trend window and reset at each compact", () => {
+test("historical skill facts retain early loads and reset at each compact", () => {
   const thread = makeThread([], [{ name: "seed", path: "/seed", kind: "explicit" }]);
   const template = thread.turns[0]!;
   thread.turns = Array.from({ length: 40 }, (_, index) => ({
@@ -1055,6 +885,4 @@ test("historical skill facts survive the trend window and reset at each compact"
   assert.deepEqual(analysis.loadedConcreteSkills.map(({ path, loadCount }) => [path, loadCount]),
     [["/kept", 2]]);
   assert.equal(analysis.totalConcreteLoads, 2);
-  assert.equal(analysis.turnTrend.turns[0]?.label, "25");
-  assert.equal(analysis.turnTrend.rows.find(row => row.id === "concreteSkills")?.cells.at(-1)?.units, 120);
 });
