@@ -49,21 +49,6 @@ type ContextUsageToolBreakdownId =
   | "searchMedia"
   | "otherTools";
 
-type ContextUsageTurnTrendCell = {
-  turnId: string;
-  label: string;
-  units: number;
-  intensity: number;
-};
-
-type ContextUsageTurnTrendRow = {
-  id: ContextUsageCategoryId;
-  label: string;
-  shortLabel: string;
-  color: string;
-  cells: ContextUsageTurnTrendCell[];
-};
-
 export type ContextUsageAnalysis = {
   hasBudgetData: boolean;
   budgetUsedPercent: number;
@@ -75,20 +60,12 @@ export type ContextUsageAnalysis = {
   reasoningSharePercent: number;
   categories: ContextUsageCategorySummary[];
   loadedConcreteSkills: LoadedSkillSummary[];
-  turnTrend: {
-    turns: Array<{
-      turnId: string;
-      label: string;
-    }>;
-    rows: ContextUsageTurnTrendRow[];
-  };
 };
 
 type ThreadUsageSnapshot = {
   tokenUsage: ThreadTokenUsage | null | undefined;
   contextUsage: ThreadContextUsage | null | undefined;
   skillLoads: Map<string, LoadedSkillSummary>;
-  turnTrend: ContextUsageAnalysis["turnTrend"];
 };
 
 function categoryOrder(): Array<{
@@ -203,7 +180,6 @@ const CATEGORY_COLORS: Record<ContextUsageCategoryId, string> = {
   reasoning: "#8b5cf6",
 };
 
-const MAX_TREND_TURNS = 16;
 
 function toolBreakdownOrder(): Array<{
   id: ContextUsageToolBreakdownId;
@@ -239,19 +215,6 @@ export function getContextUsageCategoryColor(
   categoryId: ContextUsageCategoryId,
 ) {
   return CATEGORY_COLORS[categoryId];
-}
-
-function buildEmptyTurnTrend(): ContextUsageAnalysis["turnTrend"] {
-  return {
-    turns: [],
-    rows: categoryOrder().map((category) => ({
-      id: category.id,
-      label: category.label,
-      shortLabel: category.shortLabel,
-      color: getContextUsageCategoryColor(category.id),
-      cells: [],
-    })),
-  };
 }
 
 export function buildContextUsageAnalysis(
@@ -302,17 +265,15 @@ function buildEmptyContextUsageAnalysis(
       false,
     ),
     loadedConcreteSkills: [],
-    turnTrend: buildEmptyTurnTrend(),
   };
 }
 
 function buildThreadUsageSnapshot(thread: Thread): ThreadUsageSnapshot {
-  const { skillLoads, turnTrend } = collectThreadUsage(thread);
+  const { skillLoads } = collectThreadUsage(thread);
   return {
     tokenUsage: thread.threadUsage?.tokenUsage ?? thread.tokenUsage,
     contextUsage: thread.threadUsage?.contextUsage ?? thread.contextUsage,
     skillLoads,
-    turnTrend,
   };
 }
 
@@ -367,7 +328,6 @@ function buildEstimatedContextUsageAnalysis(
     ).map((category) => category.id === "reasoning"
       ? { ...category, unknown: true } : category),
     loadedConcreteSkills,
-    turnTrend: snapshot.turnTrend,
   };
 }
 
@@ -500,7 +460,6 @@ function buildBackendContextUsageAnalysis(
     reasoningSharePercent,
     categories,
     loadedConcreteSkills,
-    turnTrend: snapshot.turnTrend,
   };
 }
 
@@ -694,11 +653,6 @@ function sortLoadedSkills(skillLoads: Map<string, LoadedSkillSummary>) {
 }
 
 function collectThreadUsage(thread: Thread) {
-  const turnCategoryUnits: Array<{
-    turnId: string;
-    label: string;
-    units: Record<ContextUsageCategoryId, number>;
-  }> = [];
   const skillLoads = new Map<string, LoadedSkillSummary>();
 
   if (!threadHasCompactBoundary(thread)) {
@@ -712,87 +666,19 @@ function collectThreadUsage(thread: Thread) {
     }
   }
 
-  const firstTrendTurn = Math.max(0, thread.turns.length - MAX_TREND_TURNS);
-  thread.turns.forEach((turn, index) => {
-    const perTurnUnits = index >= firstTrendTurn ? initializeCategoryUnits() : null;
-
+  thread.turns.forEach((turn) => {
     for (const item of turn.items) {
       collectItemSkillLoads(item, skillLoads);
-      if (perTurnUnits) {
-        accumulateItemUnits(item, perTurnUnits);
-      }
-    }
-
-    if (perTurnUnits) {
-      turnCategoryUnits.push({
-        turnId: turn.id,
-        label: String(index + 1),
-        units: perTurnUnits,
-      });
     }
   });
 
-  return {
-    skillLoads,
-    turnTrend: buildTurnTrendRows(turnCategoryUnits),
-  };
+  return { skillLoads };
 }
 
 function threadHasCompactBoundary(thread: Thread) {
   return thread.turns.some((turn) =>
     turn.items.some((item) => item.type === "contextCompaction"),
   );
-}
-
-function buildTurnTrendRows(
-  turns: Array<{
-    turnId: string;
-    label: string;
-    units: Record<ContextUsageCategoryId, number>;
-  }>,
-) {
-  const visibleTurns = turns.slice(-MAX_TREND_TURNS);
-  let maxCategoryUnits = 0;
-  const trendCategories = categoryOrder().filter((category) => {
-    if (!isToolBucketCategory(category.id)) {
-      for (const turn of visibleTurns) {
-        maxCategoryUnits = Math.max(maxCategoryUnits, turn.units[category.id]);
-      }
-      return true;
-    }
-
-    let hasUnits = false;
-    for (const turn of visibleTurns) {
-      const units = turn.units[category.id];
-      if (units > 0) {
-        hasUnits = true;
-      }
-      maxCategoryUnits = Math.max(maxCategoryUnits, units);
-    }
-    return hasUnits;
-  });
-
-  return {
-    turns: visibleTurns.map((turn) => ({
-      turnId: turn.turnId,
-      label: turn.label,
-    })),
-    rows: trendCategories.map((category) => ({
-      id: category.id,
-      label: category.label,
-      shortLabel: category.shortLabel,
-      color: getContextUsageCategoryColor(category.id),
-      cells: visibleTurns.map((turn) => {
-        const units = turn.units[category.id];
-        return {
-          turnId: turn.turnId,
-          label: turn.label,
-          units,
-          intensity: maxCategoryUnits > 0 ? units / maxCategoryUnits : 0,
-        };
-      }),
-    })),
-  };
 }
 
 function sumCategoryUnits(units: Record<ContextUsageCategoryId, number>) {
@@ -822,191 +708,6 @@ function collectItemSkillLoads(
         });
       }
     }
-  }
-}
-
-function accumulateItemUnits(
-  item: ThreadItem,
-  units: Record<ContextUsageCategoryId, number>,
-) {
-  if (item.type === "userMessage") {
-    for (const content of item.content) {
-      if (content.type === "text") {
-        units.userMessages += estimateTextUnits(content.text);
-        continue;
-      }
-
-      if (content.type === "skill") {
-        units.skillsMetadata += 36;
-        units.concreteSkills += 120;
-        continue;
-      }
-
-      if (content.type === "image") {
-        units.userMessages += 48;
-      }
-    }
-    return;
-  }
-
-  if (item.type === "agentMessage") {
-    units.llmMessages += estimateTextUnits(item.text);
-    return;
-  }
-
-  if (item.type === "conversationArtifact") {
-    units.llmMessages +=
-      estimateTextUnits(item.title) +
-      estimateTextUnits(item.mimeType) +
-      estimateTextUnits(item.language) +
-      estimateTextUnits(item.content);
-    return;
-  }
-
-  if (item.type === "plan") {
-    units.llmMessages += estimateTextUnits(item.text);
-    return;
-  }
-
-  if (item.type === "reasoning") {
-    units.reasoning += estimateTextUnits(item.summary.join("\n"));
-    units.reasoning += estimateTextUnits(item.content.join("\n"));
-    return;
-  }
-
-  if (item.type === "injectedContext") {
-    for (const section of item.sections) {
-      if (!section.label.startsWith("Skill: ")) {
-        continue;
-      }
-      units.concreteSkills +=
-        estimateTextUnits(section.label) + estimateTextUnits(section.text);
-    }
-    return;
-  }
-
-  if (item.type === "commandExecution") {
-    units.toolCalls += 28;
-    units.toolCalls +=
-      estimateTextUnits(item.command) + estimateTextUnits(item.cwd);
-    units.toolCalls += estimateTextUnits(item.aggregatedOutput);
-    return;
-  }
-
-  if (item.type === "dynamicToolCall") {
-    units.toolCalls += 30 + estimateTextUnits(item.namespace);
-    units.toolCalls +=
-      estimateObjectUnits(item.arguments) +
-      estimateObjectUnits(item.contentItems) +
-      24;
-    return;
-  }
-
-  if (item.type === "builtinToolCall") {
-    units.toolCalls += 24;
-    units.toolCalls +=
-      estimateObjectUnits(item.arguments) +
-      estimateObjectUnits(item.output) +
-      20;
-    return;
-  }
-
-  if (item.type === "eventCommandCall") {
-    units.toolCalls += 30;
-    units.toolCalls +=
-      estimateTextUnits(item.command) +
-      estimateTextUnits(item.cwd) +
-      estimateTextUnits(item.label) +
-      estimateObjectUnits(item.output) +
-      24;
-    return;
-  }
-
-  if (item.type === "eventCommandEvent") {
-    units.toolCalls += 18;
-    units.toolCalls +=
-      estimateTextUnits(item.command) +
-      estimateTextUnits(item.cwd) +
-      estimateTextUnits(item.label) +
-      estimateTextUnits(item.line) +
-      estimateTextUnits(item.message) +
-      estimateTextUnits(item.signal) +
-      20;
-    return;
-  }
-
-  if (item.type === "mcpToolCall") {
-    units.toolCalls += 32 + estimateTextUnits(item.server);
-    units.toolCalls +=
-      estimateObjectUnits(item.arguments) +
-      estimateObjectUnits(item.result) +
-      estimateObjectUnits(item.error);
-    return;
-  }
-
-  if (item.type === "collabAgentToolCall") {
-    units.toolCalls += 30;
-    units.toolCalls +=
-      estimateTextUnits(item.tool) +
-      estimateTextUnits(item.prompt) +
-      estimateObjectUnits(item.agentsStates);
-    return;
-  }
-
-  if (item.type === "collabAgentMessage") {
-    units.toolCalls +=
-      estimateTextUnits(item.content) + estimateTextUnits(item.operation) + 32;
-    return;
-  }
-
-  if (item.type === "collabAgentStatusUpdate") {
-    units.toolCalls += 24;
-    return;
-  }
-
-  if (item.type === "fileChange") {
-    units.toolCalls += item.changes.length * 26;
-    return;
-  }
-
-  if (item.type === "webSearch") {
-    units.toolCalls += 18;
-    units.toolCalls +=
-      estimateTextUnits(item.query) + estimateTextUnits(item.action) + 24;
-    return;
-  }
-
-  if (item.type === "imageGeneration") {
-    units.toolCalls +=
-      estimateTextUnits(item.revisedPrompt) +
-      estimateTextUnits(item.result) +
-      36;
-    return;
-  }
-
-  if (item.type === "imageView") {
-    units.toolCalls += estimateTextUnits(item.path) + 16;
-    return;
-  }
-}
-
-function estimateTextUnits(value: unknown) {
-  if (typeof value !== "string" || value.length === 0) {
-    return 0;
-  }
-
-  return value.trim().length;
-}
-
-function estimateObjectUnits(value: unknown) {
-  if (value == null) {
-    return 0;
-  }
-
-  try {
-    return JSON.stringify(value).length;
-  } catch {
-    return 0;
   }
 }
 
