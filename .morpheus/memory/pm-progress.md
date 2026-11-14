@@ -4,7 +4,7 @@
 
 - id: next-code-health-selection
   owner: dev1 component-export inventory;dev3 internal-only lib exports;dev2 idle
-  status: installed_pending_three_checkout_sync;dev3_NO-ACTION_closed;baseline817f8f4b8
+  status: installed_complete;all3dev_ff_only_synced3ad09fd05,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;dev3_NO-ACTION_closed;baseline817f8f4b8
   installed: source11721a38c122a294d01c9e1331a6d55c4670dcdb;Capsuleae18f8b4fb6e9d47236b57628390cd3d6b9ef71e9753a9f7aa00bc4e0477421e. All288entries/hash/link/executable/deepstrictsignature/control/processPASS,payload61522/appserver61529/originalLauncher5856. Evidence global analysis-artifacts/conversation-terminal-reexport-retirement/installed-integrity.json;restart lost no work.
   delivery: 808caca94 Git mergededc6073da,2files3+/5-,testassertionsbyteunchanged. Actualfixedreview/committed/merged hashesConversationedcc3475a4d7ef843f5af089f353e3204efb79cdeb27ef8eb83817788c099360/testd6e496f3fadfb39640e5343017a54dbab321bdfff929d95da585b4d258df41d4 match. Owner+canonical88tests/defaulttscVitePASS. Evidence global analysis-artifacts/conversation-terminal-reexport-retirement/{RESULTS.md,canonical-*.log,ownerrawlogs}. No bundle/performanceclaim;nextCapsule/install3devsync.
   lib_inventory: Reused387rows/refs+currentdelta gives0newinternal-onlycandidates;onlyoriginalzeroexternalrowreadImageFilealreadyretired,6changedreference-onlyrows reviewed,allothersretainunchangedexternaltextrefs. Fixedreviewer independentlyrecomputedNO-ACTION. Textnotchecker/genericcollision/old66modulecoverage limits retained,no blanketsemanticconsumerclaim. Evidence frontend-export-inventory-61d50ef0c/module-private-followup-817f8f4b8.md;noedits/tests/build.
