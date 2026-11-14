@@ -31,7 +31,6 @@ export {
   planTerminalOutputPreviewWrite,
 } from "./TerminalOutputView";
 import {
-  BranchIcon,
   CodeIcon,
   DocumentIcon,
   GearIcon,
@@ -655,12 +654,8 @@ export const ToolRow = memo(function ToolRow({
   onOpenUserLink,
 }: ToolRowProps) {
   const { t: tConversation } = useI18n("conversation");
-  const firstEntry = entries[0];
   const groupBodyId = `tool-group-${useId()}`;
   const statusSummary = summarizeToolStatuses(entries);
-  const summaryStatusClass = statusSummary.statusClass;
-  const toolCategory = firstEntry.toolCategory ?? "external";
-  const icon = getToolIcon(toolCategory);
 
   if (entries.every((entry) => entry.interAgent)) {
     return (
@@ -1711,27 +1706,4 @@ function areArtifactRowPropsEqual(
     previous.entry === next.entry &&
     previous.onOpenUserLink === next.onOpenUserLink
   );
-}
-
-function getToolIcon(category: NonNullable<ConversationEntry["toolCategory"]>) {
-  switch (category) {
-    case "command":
-    case "commandNotification":
-      return <TerminalIcon />;
-    case "eventDrivenSubscription":
-    case "eventDrivenEvent":
-      return <GearIcon />;
-    case "multiAgent":
-    case "childCompletion":
-    case "subagentNotification":
-      return <BranchIcon />;
-    case "context":
-      return <ShareIcon />;
-    case "workflow":
-      return <BranchIcon />;
-    case "system":
-    case "external":
-    default:
-      return <CodeIcon />;
-  }
 }
