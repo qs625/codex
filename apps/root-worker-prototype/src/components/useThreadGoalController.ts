@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { GoalComposerCommand } from "../lib/composerDraft";
 import { displayUiError, toErrorMessage, UiError } from "../lib/shared";

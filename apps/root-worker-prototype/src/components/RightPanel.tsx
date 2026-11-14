@@ -13,8 +13,6 @@ import { UnifiedPatchView } from "./UnifiedPatchView";
 import { parseUnifiedPatch } from "../lib/unifiedPatch";
 
 import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
   BranchIcon,
   BrowserIcon,
   ChevronDownIcon,
@@ -24,10 +22,8 @@ import {
   GearIcon,
   OpenIcon,
   PencilIcon,
-  PlusIcon,
   RefreshIcon,
   SaveIcon,
-  StopIcon,
   TerminalIcon,
   XIcon,
 } from "./icons";
@@ -77,7 +73,6 @@ import { runtimeRestartPresentation, type RuntimeRestartProgress } from "../lib/
 import type { TerminalCommandFocusRequest } from "../lib/terminalCommandFocus";
 import {
   resolveThreadAnalysisCommandFocus,
-  type ThreadAnalysisCommandFocusTarget,
 } from "../lib/threadAnalysisCommandFocus";
 import {
   buildThreadAnalysis,
@@ -197,7 +192,6 @@ import { useI18n } from "../i18n/react";
 import { workspaceText } from "../i18n/catalogs/workspace";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
-import { formatNumber } from "../i18n";
 import { displayUiError } from "../lib/shared";
 
 function formatByteSize(bytes: number) {

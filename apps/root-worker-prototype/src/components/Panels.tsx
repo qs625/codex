@@ -79,7 +79,6 @@ import {
   type ComposerSlashSuggestion,
 } from "../lib/slashMenu";
 import type {
-  ComposerImage,
   ConversationCell,
   DraftSkill,
   ApprovalDecision,
