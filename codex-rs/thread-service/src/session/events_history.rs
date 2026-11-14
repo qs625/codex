@@ -2066,6 +2066,7 @@ impl Session {
         }
     }
 
+    #[cfg(test)]
     #[expect(
         clippy::await_holding_invalid_type,
         reason = "active turn reads must stay consistent with the matching turn state"
