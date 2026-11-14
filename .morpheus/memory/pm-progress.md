@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: timestamp-seconds-helper-reuse
+  owner: dev3;dev1+2 idle
+  status: readonly_then_conditionally_authorized_implementation;baseline2ea536600
+  scope: Existingduplicate timestampMsFromSeconds conversation/thread,existingdependencyedge. Fixedreadonlyreviewmustprove identicalsignature/Number.isFinite/multiply1000/error/callerfallbacks/authority before conditionalauthorization threadnamedexport+conversationimport/duplicate deletion,optionalrealownerboundarytestonly. Acceptprivateexportsmallexpansion,no newmodule/helper/abstraction/finiteguard/algorithm. Preserve null/undefined/NaN/Infinity/negative/signedzero/overflow historical behavior;no9303/compactiongates changes. Actualdiffreview then fullconversation/relevantthreadfocused/defaulttscVite,limits retained.
+
 - id: frontend-exact-implementation-duplication
   owner: dev3;dev1+2 idle
   status: installed_complete;all3dev_ff_only_synced7459a2b1e,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;baseline57deaa571
