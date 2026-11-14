@@ -2,10 +2,16 @@
 
 ## Active
 
+- id: cleanup-evidence-8b0f53948
+  owner: dev1/App-nested-closures;dev2/Electron-main-private-bindings;dev3/other-thread-owned-values
+  status: readonly_in_progress;all3ffsynced8b0f53948
+  scope: Complementaryboundedgaps,max1completecandidateeach/fixedreadonlyreview;reusepreviousinventories/excludeclosedtranches. RealJSX/effects/dynamicconsumers/sideeffectsrequiredforprivateclosuredeletion;CloneDrop/fullcontrolflowrequiredforownedmove. No edits/moduleexecution/tests/build/Cargo/benchyet. No module-size-onlysplit/newabstraction/cache/API/stateauthority/platformbehaviorchange. dev1original23untracked/3dirspreserved.
+  next: AcceptpreciseminimalGOorNO_ACTIONbeforeimplementation.
+
 - id: reliability-readonly-08123a79b
   owner: dev1/fresh-init-timeout;dev3/rollback-turncount;dev2/docs-only-memory-maintenance
   baseline: 08123a79b3877ea154e52f54288145c9b1303f15;fixedcheckouts;dev1original23untracked/3dirspreserved
-  status: both_tests_repairs_merged_owner_canonicalPASS_pending3checkout_sync;noCapsule
+  status: closed_both_tests_repairs_merged_owner_canonicalPASS_all3synced8b0f53948;noCapsule
   fresh_failure: thread_read_include_turns_exposes_typed_initialization_tools_for_fresh_loaded_thread candidate35.70s/exactparent37.51s timeout in original wait_for_initialization_tools_completed_for_thread_read(item/completed),beforefirstthread/read/newctxassertions. Originalfreshblockunchanged;notfullsuitegreen. [Delivery and raw log index](/Users/bytedance/.morpheus/analysis-artifacts/thread-read-ownership-delivery.md).
   fresh_scope: Dev1onlystaticfixture/canonicalinitializationdisplay/notificationproducerandmigrationhistory;identifywhichproducerowesitem/completedandwhen,atmostonecontractdriftorproductdefectmodel/minimalcorrectlayerorUNKNOWN. No deletingwait/skip/timeoutincrease/fakectx/newauthority/harness;do notreopen9303/compact/snapshotalgorithms.
   rollback_failure: thread_rollback_drops_last_turns_and_persists_to_rollout candidate13.77s/exactparent14.58s both at thread_rollback.rs:133 expected2turns actual1;matchingInteger4/name/sessionIdpassed,resumenotreached. Notrootcauseproof/notrollbackPASS. [Delivery and raw log index](/Users/bytedance/.morpheus/analysis-artifacts/rollback-owned-request-delivery.md).
@@ -38,7 +44,7 @@
   merge: CSS/LF/inline-outputCSS/DTOandinitializationCSS/rollbackownershipbatchesGitmerged/installedintegrityPASS;knownfresh-timeoutandrollback-turncountfailuresremainfailures,notfullsuitegreen.
   runtime: Installedsource08b12f1bf7e56c7cb7a1dcb97ccc850fb9d2781b/Capsulee084a03139642c7e12a9ce3a53ac92c9d68a0d8359d79fb114f6345473bff5dd. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload15754→appserver15771. RetiredinitializationJSONselectorsabsent/livecompact+schemastylespresent. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/initialization-json-css-retirement/installed-integrity.json).
   validation: Freshread/list3dcccontractandrollbackidentity+coldresume3revisedcasesowner+canonicalPASS;requiredownerdebugbuildsPASS,tests-onlynoinstallneeded. Originaltimeouts/countfailures+firstincorrectcanonicalinturnsassumptionrawlogsretained;notfullsuitegreen. Preserve9303/browserfocus/clipboard/OSvisualandallotherexplicitlimitsbelow.
-  queue: Tests-onlyreliabilitybatchmerged/validated,pending3checkoutffsync;noactiveimplementation. Runtimeunchanged;continuousgoalactive.
+  queue: Tests-onlyreliabilitybatchmerged/validated/all3ffsynced8b0f53948;newboundedreadonlyroundabove. Runtimeunchanged;continuousgoalactive.
   history: [Installed batch index](pm-progress-archive/2026-11-14-cleanup-delivery.md#installed-css-lf-dto-and-rollback-batches) and [earlier closed records](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries); currentruntime/queuearestatedhere.
 
 - id: late-child-compact-contract
