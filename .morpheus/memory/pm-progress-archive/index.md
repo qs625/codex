@@ -1,5 +1,9 @@
 # PM Progress Archive Index
 
+- [2026-11-15 manifest naming](2026-11-15-manifest-naming.md): revised naming verifier merged/8PASS; 53 stale diagnostics removed,56feature diagnostics retained; artifact and immediate test-support changesNO_ACTION.
+
+- [2026-11-15 Cargo GC incident](2026-11-15-cargo-gc-evidence-loss.md): original258diagnostic outputs missing; source/logs retained; GC control proven by release binding and wrapper installed. Temporary gates are historical.
+
 - [2026-11-15 shutdown repair](2026-11-15-shutdown-repair.md): explicit ephemeral/persistent shutdown, cancellation-safe notification ownership, 20 unused declarations and wrapper protection installed; limits and original failure logs retained.
 
 - [2026-11-15 compiler boundaries](2026-11-15-compiler-boundaries.md): two installed cleanup batches; exact validation limits retained. Later guardian binary loss is tracked in active progress, not undone by historical hashes.

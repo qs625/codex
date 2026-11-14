@@ -2,16 +2,21 @@
 
 ## Active
 
+[Manifest naming delivery and bounded artifact/test-support research](pm-progress-archive/2026-11-15-manifest-naming.md): naming merged/canonical8PASS, remaining56featurediagnostics queued below; no runtime restart required.
+
+- id: cargo-bazel-test-feature-contract
+  owner: queued/unassigned
+  status: needs_generated_graph_and_action_evidence_before_design
+  scope: thread-service/config/app-server-client/command-service test-support/deterministicIDgroup only. Current56featurediagnosticsremain;CI notgreen. Preserveproductionoff/testonsemantics andsingleinstancectorstateauthority.
+  evidence: test-support-bazel-contract-51266054f-dev3/REPORT.md;manifest-policy-causal-51266054f-report.md. Boundedstaticresearchcomplete/implementationNO_ACTION;nextactualgeneratedall_crate_deps normal-dev-selftarget/cfg-deps-instanceproofrequired. No toolinstall/Bazelrun/globaltransitionauthorizedyet.
+
 - id: cargo-auto-gc-guardian-evidence-loss
-  owner: PM/impact;dev2/readonly-gc-controls
-  status: BLOCKED_original_binary_and_257_related_outputs_missing
-  evidence: PMcanonicalpending-input-assignment-26f37e707/canonical-build.log exit0/17.07s then build.gc Cleaned241staleunits/8.6GiB. ImmediatehashcheckoriginalguardianbinaryNoSuchFile. Dev1original282manifest:24externalfilesexist/hashmatch;258binary-symbol-objectpathsabsent. PrevioushashPASSishistorical/notcurrentexistenceproof.
-  impact: Original d661551f56c90926bbdd2c8ddb96e19185f98bb5cf66691fdedd561f6b5fe7d4 binary and related symbols unavailable;guardian future exact-native diagnostics further constrained. Source/patch/IPS/rawFAIL/debuggertimeout/archive20 preserved;stockisolatedoutputpreserved. No rebuilt binary may be labelled original recovery.
-  recovery_scope: Limitedexactnamechecksincargotargets+fourcheckouttargetsfoundonlyoutlock;archivecontainsnobinary;tmutilData reportsno localsnapshots;lsofdeletednomatch. No universal no-backup claim. Allownersno runningcommands;newpinnedCargo/metadata/build/Capsule/Bazelpaused. Readonlygccontrolinvestigationauthorized/no config changes.
-  next: EstablishactualGCdisable/retentionmechanismbeforefuturebuilds;recordlossandretainremainingevidence. No guardian relaunch or unverified restore.
-  protection_applied: PMreadpinned-cargo-gc-controls-12d34ba1f-report.md/SHAf6a063f4ca303ffe77404db3624b75b2646ffe7a761e2f8d65548990fcb70a95. Ownerbackeduserconfig0600/exactbytesbefore14092aa6…thenonlyadded[build.gc]enabled=false/after1ff5bfb936981256360d5fd3b422c0423b0517bfb79c65f7cd586b73a8cee017;fixedactualstaticreviewPASS. SnapshotreturnsbeforeGCwhenfalse;frequencyneverdoesnot. Installede611binding/actualeffectUNKNOWN/noCargoexecution;gate remains. Backup cargo-gc-protection/config.toml.before;no binaryrecoveryclaim.
-  next_binding_dispatched: Dev2fixedHEAD66da37f66 readonlyexacte611source+officialv0.102.0-9archiveSHA/binarycomparison/configreadingchain+fixedreview;networkdownloadexternalonly/noCargo/toolchaininstall. Goalbindinstalledbinary→release→sourceGCenabledfalseearlyreturn;no broadforkaudit/no originalbinaryrecovery.
-  gate_resolved: FixedexactreleaseGO/exact-release-report.md SHA ff8cce03ee31487d7ff5714bbc0eba96636850107669ae5c5ac23a94dab47625. OfficialarchiveSHA6a6371f2…/archivecargo=installedSHA287d943b5db3a1988211fc2a1afdd21311c16b568a2a408619b5752444e3f1ce/tag=e611/exactGCsourcefalseearlyreturn. PMreadreportandcheckedall4checkoutroot+codex-rs+ancestorconfigs/nooverride/userfalse/no relevantenv/no activecargo-rustc-rustdoc. Incidentbuildgate lifted;allpinnedinvocationsmustexplicit--config build.gc.enabled=false,stocktestsindependentoutput. Runtimeeffectnotyetmeasured/normaloutputreplacementstillpossible/downloadcacheGCseparate;originallossnotreversed.
+  owner: PM
+  status: original258outputs_missing_no_recovery;GCprotection_resolved_and_installed
+  impact: Original guardian binary SHA d661551f56c90926bbdd2c8ddb96e19185f98bb5cf66691fdedd561f6b5fe7d4 +257symbols/objects missing after pinnedbuildGC;24externalarchive/log/source/IPSfiles hash-preserved. Limitedbackup/snapshot/handlechecks found no recovery;not universalabsenceproof. Newbuildcannotmasqueradeasoriginal.
+  current_protection: User[build.gc]enabled=false/exactofficialrelease-sourcebinding+fixedreviewPASS. WrapperinstalledSHA c1eea7c3… auto-finalfalseforbuild/metadata/test;othercommandscallersmustexplicitflag. Buildgate lifted;normaloutputreplacementanddownloadcacheGCremainseparate. Nooriginallossreversal.
+  evidence: [incident/control chronology](pm-progress-archive/2026-11-15-cargo-gc-evidence-loss.md);external cargo-gc-protection/exact-release-report.md and cargo-wrapper-gc-66da37f66/installed-wrapper-proof.json.
+  next: Retainremainingevidence;originalguardianfaultremainsblockedwithoutnewprecisediagnosticproof. No furthergenericGCinvestigationqueued.
 
 Installed shutdown repair and cleanup: [delivery archive](pm-progress-archive/2026-11-15-shutdown-repair.md).
 

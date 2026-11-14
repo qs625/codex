@@ -10,6 +10,9 @@
   source `7e8b6f6e1bc08fa28d4cd0b6c8fa2b03f90079d9`；manifest exact、288 entries、
   signature、control/进程链 PASS，payload PID98740、app-server PID98757（当次验收身份，非固定配置）。
   证据：`~/.morpheus/analysis-artifacts/shutdown-contract-canonical/installed-integrity.json`。
+- Manifest命名policy允许普通顶层bare目录名或codex前缀，semantic例外单值/utils不变；
+  8边界测试PASS，53陈旧命名诊断消除；剩56feature契约诊断保留，CI非绿。不要以全开测试feature
+  求绿：config test-support会改变缺loader fallback；四crate Bazel闭包/cfg/实例证据尚缺。
   [R302–304](pm-progress-archive/round302-304-installed.md)：metadata无生命周期覆盖权；开流复用idle预算不限制成功长流；Browser URL居中/标注最右。
   [R301标注身份](pm-progress-archive/round301-installed.md)：普通框opacity1，新编号沿未发送集合max，旧身份保留。
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
