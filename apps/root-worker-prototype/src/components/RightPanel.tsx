@@ -4520,23 +4520,6 @@ function formatSkillKind(kind: ThreadSkill["kind"]) {
   }
 }
 
-function OverviewMetric({
-  label,
-  tone,
-  value,
-}: {
-  label: string;
-  tone: "open" | "doing" | "blocked";
-  value: number | string;
-}) {
-  return (
-    <div className={`overview-metric ${tone}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
 function buildTodoStats(todoItems: TodoCardItem[]) {
   let todo = 0;
   let doing = 0;

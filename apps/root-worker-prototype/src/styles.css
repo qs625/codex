@@ -6462,39 +6462,6 @@ button.input-fact-content {
   font-size: 11px;
 }
 
-.overview-metric {
-  padding: 8px 10px;
-  border: 1px solid rgba(16, 24, 40, 0.07);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.62);
-}
-
-.overview-metric span {
-  display: block;
-  color: #78716c;
-  font-size: 10px;
-}
-
-.overview-metric strong {
-  display: block;
-  margin-top: 2px;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.overview-metric.doing strong {
-  color: #b45309;
-}
-
-.overview-metric.blocked strong {
-  color: #dc2626;
-}
-
 .todo-filters {
   display: flex;
   gap: 8px;
@@ -8550,7 +8517,6 @@ button.input-fact-content {
   border-left: 0;
 }
 
-.right-panel .overview-metric,
 .right-panel .context-budget-card,
 .right-panel .context-section-card,
 .right-panel .workflow-summary-card,
