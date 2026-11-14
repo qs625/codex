@@ -4,9 +4,12 @@
 
 - id: cleanup-evidence-a6b6fc384
   owner: dev1/retired-renderer-catalogkeys;dev2/main-require-bindings;dev3/remaining-owned-value-lines
-  status: readonly_in_progress;all3ffsynceda6b6fc384
+  status: three_minimal_tranches_implementation_authorized;baselinesa6b6fc384→ae396e226
   scope: Max1boundedcandidateeach/fixedreviewchallenge;direct380ac1781retiredrendererkeylineageonly;mainrequirebindingswithsideeffectproof;existingRustownershipsearchremaininglinesonly. No edits/moduleexecution/tests/build/Cargo/benchyet,no newglobalinventory/genericframework/API/authority/platformbehaviorchange. IflineagehasnocandidateNO_ACTIONstop. dev1original23untracked/3dirspreserved.
   next: EvidenceGOorNO_ACTIONwithpreciseconsumer/history/limitsbeforeimplementation.
+  catalog_authorized: FixedresearchGO/PMkeylistchecked;onlyconversationen+zh14properties(5semanticbasesinitializationToolsplural/exactJson/toolFallback/toolNumber/jsonItemsplural)retired380ac1781/noactualdynamicconsumer. Keepcollocatedlivekeys/data/protocol/tests. dev1ffmainae396e226/actualfixedreview→i18nparity+relatedrenderers/defaulttscVite/diffcheck/commit;nootherkeys/GUI/newtests.
+  require_authorized: FixedresearchGO/PMactualrequirechecked;onlymain181listLoadedThreadIdsbindingdelete,2336b76097retiredonlycaller. KeepthreadListrequire/alias/helper/export/tests/moduleinit/packaging. dev2ffmainae396e226/actualfixedreview→nodecheckmain+threadList/bootstrapRuntimeRecoverynodetests/diffcheck/commit,nofrontendbuildneeded.
+  statusmove_authorized: FixedresearchGO/PMsupportconstructorchecked;onlysupportthread_from_stored_threadownedstatus.clone→move/NotLoadedunchanged. Preserveallcallerclones/take/overlay/cwd/errorauthority. dev3ffmainae396e226/actualfixedreview→directNonehelperlib+2coldstatusintegrations/rootdebugbuild/diffcheck/commit;callercoverstargetSomewithoverride,nodirectallvariantsclaim/newtests/API/perfclaim. Allownersmustsaveexternalreport+rawlogs/hashproof,PMCapsuleonly.
 
 - id: cleanup-evidence-8b0f53948
   owner: dev1/App-nested-closures;dev2/Electron-main-private-bindings;dev3/other-thread-owned-values
