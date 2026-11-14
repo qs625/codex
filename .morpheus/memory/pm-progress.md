@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: controller-return-dataflow-audit
+  owner: dev1 filePreview definition/base/edit;dev2 runConfig/projectResources;dev3 approval/selfCommand
+  status: readonly_inventory;baseline0b58b5a8d
+  scope: Direct controller/lifecycle return consumers and exclusive upstream computation/publication only. Check priorNO-ACTION,wholeobject/spread/dynamic/test/migration,atmost1strongcandidate perowner. Preserve asyncfences/dirty/save/config/approval/send authority and hook effects;no state machine rewrite/newhelper/productedits/tests/build before accepted scope. Fixedreadonlyreview required;test-only notautomaticdelete.
+
 - id: next-code-health-selection
   owner: dev1 component-export inventory;dev3 internal-only lib exports;dev2 idle
   status: installed_complete;all3dev_ff_only_synced3ad09fd05,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;dev3_NO-ACTION_closed;baseline817f8f4b8
