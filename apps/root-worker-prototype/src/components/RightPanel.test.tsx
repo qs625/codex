@@ -6135,11 +6135,11 @@ test("HTML Web action uses only the backend-issued local document handle", () =>
 
   assert.match(
     filePreviewControllerSource,
-    /if \(!preview\.localDocument\?\.url\) \{[\s\S]*message: "A safe browser preview is unavailable for this HTML file\."/,
+    /if \(!preview\.localDocument\?\.url\) \{\s*return \{\s*type: "unavailable",?\s*\};\s*\}/,
   );
   assert.match(
     openPreviewSource,
-    /const result = browserPreviewResult\(\);[\s\S]*result\.type === "unavailable"[\s\S]*setError\(\{ messageKey: "browserUnavailable" \}\)[\s\S]*handleOpenArtifactUrl\(result\.url\)/,
+    /const result = browserPreviewResult\(\);\s*if \(result\.type === "ignored"\) \{\s*return;\s*\}\s*if \(result\.type === "unavailable"\) \{\s*setError\(\{ messageKey: "browserUnavailable" \}\);\s*return;\s*\}\s*handleOpenArtifactUrl\(result\.url\);/,
   );
   assert.doesNotMatch(
     `${filePreviewControllerSource}\n${openPreviewSource}`,

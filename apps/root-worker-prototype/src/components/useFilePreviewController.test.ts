@@ -88,7 +88,6 @@ test("browser preview result keeps routing decisions outside the controller", ()
     resolveFilePreviewBrowserResult(preview({ localDocument: null })),
     {
       type: "unavailable",
-      message: "A safe browser preview is unavailable for this HTML file.",
     },
   );
   assert.deepEqual(resolveFilePreviewBrowserResult(preview()), {
@@ -176,8 +175,11 @@ test("App retains panel, workspace, browser, and global error composition", () =
     /async function loadFilePreview[\s\S]*if \(!options\.preserveRightPanel\)[\s\S]*setRightPanelView\("preview"\)[\s\S]*setIsRightPanelCollapsed\(false\)[\s\S]*setFilePanelView\("preview"\)[\s\S]*return loadPreview\(target\)/,
   );
   assert.match(
-    appSource,
-    /const result = browserPreviewResult\(\);[\s\S]*setError\(result\.message\)[\s\S]*handleOpenArtifactUrl\(result\.url\)/,
+    appSource.slice(
+      appSource.indexOf("function openPreviewInBrowser()"),
+      appSource.indexOf("function dismissTreeMenu("),
+    ),
+    /const result = browserPreviewResult\(\);\s*if \(result\.type === "ignored"\) \{\s*return;\s*\}\s*if \(result\.type === "unavailable"\) \{\s*setError\(\{ messageKey: "browserUnavailable" \}\);\s*return;\s*\}\s*handleOpenArtifactUrl\(result\.url\);/,
   );
   assert.doesNotMatch(
     controllerSource,
