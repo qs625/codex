@@ -5,7 +5,17 @@ import {
   buildScheduleOccurrences,
   formatScheduleArgument,
   formatScheduleRule,
+  normalizeDate,
 } from "./scheduleDisplay";
+
+test("normalizeDate preserves Date identity and normalizes explicit clock inputs", () => {
+  const date = new Date("2026-01-01T00:00:00.000Z");
+  assert.equal(normalizeDate(date), date);
+  assert.equal(normalizeDate(new Date(Number.NaN)), null);
+  assert.deepEqual(normalizeDate("2026-01-01T00:00:00.000Z"), date);
+  assert.deepEqual(normalizeDate(date.getTime()), date);
+  assert.equal(normalizeDate(undefined), null);
+});
 
 test("formatScheduleArgument preserves raw strings and object fallbacks", () => {
   assert.equal(formatScheduleArgument(" every 5m "), "every 5m");
