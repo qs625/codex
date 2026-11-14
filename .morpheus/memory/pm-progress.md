@@ -4,8 +4,8 @@
 
 - id: remaining-unused-inventory
   owner: dev1 ConfigWorkspace/ConversationVirtualList parameters; dev2 icons module; dev3 src/lib named exports
-  status: readonly_inventory_in_progress; baseline61d50ef0c
-  scope: Dev1 distinguishes removable trailing provider-map index from required virtual-list positional placeholder. Dev2 verifies icons default React import and at most complete zero-consumer icon definitions. Dev3 static named-export inventory within frontend src/lib, narrows at most2 strongest candidates with fullrepo import/reexport/dynamic/test/script consumers. No source edits/test/build/module execution before scope acceptance; preserve UI/layout/keys/authority and prior NO-ACTION boundaries.
+  status: dev1_accepted_scope_implementation;dev2+3_readonly_inventory; baseline61d50ef0c
+  scope: Dev1 authorized3files ConfigWorkspace/ConversationVirtualList/Conversation.test: remove only provider select trailing unused index; defaultToolCellOpen exported constant-false helper unused parameter/sole production argument, merge two duplicate default assertions into one no-arg assertion while preserving both real resolve cases/all override/layout coverage. Function.length1→0/internal app signature narrowing accepted,no arbitrary external compatibility claim. FixedreadonlyreviewPASS,actualdiff review required. Evidence global analysis-artifacts/map-default-unused-61d50ef0c/REPORT.md. Dev2 verifies icons default React import and zero-consumer icon definitions. Dev3 static named-export inventory within frontend src/lib, narrows at most2 strongest candidates with fullrepo import/reexport/dynamic/test/script consumers. Dev2+3 no edits/tests/build/module execution before scope acceptance; preserve UI/layout/keys/authority and prior NO-ACTION boundaries.
 
 - id: unused-context-and-imports
   owner: /self/owner_dev (contextUsage parameter implementation); /self/owner_dev_2 (production imports implementation); dev3 idle
