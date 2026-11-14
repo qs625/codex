@@ -87,7 +87,7 @@ function Harness() {
         <div className="context-skill-row"><strong>Missing count</strong><SkillLoadBadge skill={{ kind: "explicit" }} /></div>
         <ScheduleAgendaLayout groups={longGroups} collapsed={false} onToggleCollapsed={noop} locale="en-US" timeZone="Asia/Shanghai" />
       </div> : <RightPanel activeView="skills" isCollapsed={false} availableSkillCount={103} availableWorkflows={[]}
-        filePanelView="preview" fileTreeEntriesByPath={{}} fileTreeErrorsByPath={{}} fileTreeLoadingPath={null} expandedTreeDirectories={[]}
+        fileTreeEntriesByPath={{}} fileTreeErrorsByPath={{}} fileTreeLoadingPath={null} expandedTreeDirectories={[]}
         onNavigateToSymbol={noop} onOpenPreviewExternally={noop} onOpenPreviewInBrowser={noop} onOpenTreeFile={noop}
         onPreviewUpdated={noop} onSetActiveView={noop} onSetCollapsed={noop} onSetFilePanelView={noop} onToggleTreeDirectory={noop}
         onFocusCommandMonitor={(monitor) => setActions((old) => [...old, `terminal:${monitor.id}`])}
@@ -99,7 +99,7 @@ function Harness() {
         runtimeRestartProgress={scenario === "rich" ? { status: "failed", requestId: "fixture-restart", stage: "failed",
           stageLabel: "Failed", message: "Fixture restart failure", reason: "Original retry feedback remains visible.",
           activationId: null, releaseId: null, updatedAtMs: Date.now() } : null}
-        preview={null} previewError={null} previewLoading={false} previewRootId={null} skills={[]} thread={thread} todoItems={[]} />}
+        preview={null} previewError={null} previewLoading={false} previewRootId={null} thread={thread} todoItems={[]} />}
     </div>
   </>;
 }

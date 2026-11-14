@@ -1159,7 +1159,6 @@ function renderRightPanel(
       workspaceTabsEnabled={options?.workspaceTabsEnabled ?? false}
       isCollapsed={options?.isCollapsed ?? false}
       expandedTreeDirectories={options?.expandedTreeDirectories ?? []}
-      filePanelView={options?.filePanelView ?? "preview"}
       fileTreeEntriesByPath={options?.fileTreeEntriesByPath ?? {}}
       fileTreeErrorsByPath={options?.fileTreeErrorsByPath ?? {}}
       fileTreeLoadingPath={options?.fileTreeLoadingPath ?? null}
@@ -1184,7 +1183,6 @@ function renderRightPanel(
       preview={options?.preview ?? null}
       previewError={options?.previewError ?? null}
       previewLoading={options?.previewLoading ?? false}
-      skills={[]}
       thread={thread}
       modelContextWindowOverride={options?.modelContextWindowOverride}
       todoItems={options?.todoItems ?? []}
@@ -2666,11 +2664,11 @@ test("workspace Browser and Terminal tabs can be explicitly returned to the righ
   );
   assert.match(
     rightPanelSource,
-    /className="right-panel-content"[\s\S]*onDragOver=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDragOver\(event, null\)[\s\S]*onDrop=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDrop\(event, null\)/,
+    /className="right-panel-content"[\s\S]*onDragOver=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDragOver\(event\)[\s\S]*onDrop=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDrop\(event, null\)/,
   );
   assert.match(
     rightPanelSource,
-    /className=\{`panel-rail-button[\s\S]*onDragOver=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDragOver\(event, item\.view\)[\s\S]*onDrop=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDrop\(event, item\.view\)/,
+    /className=\{`panel-rail-button[\s\S]*onDragOver=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDragOver\(event\)[\s\S]*onDrop=\{\(event\) =>[\s\S]*handleWorkspaceObjectReturnDrop\(event, item\.view\)/,
   );
   assert.match(
     browserPanelSource,
@@ -3568,7 +3566,6 @@ test("renders thread goal details in thread analysis", () => {
       availableWorkflows={[FEATURE_DEV_WORKFLOW]}
       isCollapsed={false}
       expandedTreeDirectories={[]}
-      filePanelView="preview"
       fileTreeEntriesByPath={{}}
       fileTreeErrorsByPath={{}}
       fileTreeLoadingPath={null}
@@ -3601,7 +3598,6 @@ test("renders thread goal details in thread analysis", () => {
       previewError={null}
       previewLoading={false}
       previewRootId={null}
-      skills={[]}
       thread={makeThread([])}
       todoItems={[]}
     />,
@@ -3811,7 +3807,6 @@ test("Git diff publication activates opens but never steals focus on ordinary co
   const storedWorkspaceTabOrderRef = { current: [conversation.id] };
   let active = conversation.id;
   const activations: string[] = [];
-  let preview: GitDiffPreviewState | null = null;
   let snapshots: Record<string, GitDiffPreviewState> = {};
   const { handleGitDiffPreviewChange } = loadProductionBindings(appSource, [
     "gitDiffWorkspaceTabId", "workspaceTabForGitDiff", "activateWorkspaceTab",
@@ -3822,7 +3817,6 @@ test("Git diff publication activates opens but never steals focus on ordinary co
       storeWorkspaceTabOrder(tabs, null, order),
     setWorkspaceTabs: (tabs: WorkspaceObjectTab[]) => { workspaceTabsRef.current = tabs; },
     setActiveWorkspaceTabId: (id: string) => { active = id; activations.push(id); },
-    setGitDiffPreview: (state: GitDiffPreviewState) => { preview = state; },
     setGitDiffWorkspaceStateById: (update: (current: Record<string, GitDiffPreviewState>) => Record<string, GitDiffPreviewState>) => { snapshots = update(snapshots); },
   });
   const loading: GitDiffPreviewState = { loading: true, diff: null, error: null, targetId: "git-file" };
@@ -3832,7 +3826,6 @@ test("Git diff publication activates opens but never steals focus on ordinary co
   activations.length = 0;
   const complete: GitDiffPreviewState = { ...loading, loading: false, diff: { ...createInactiveGitDiff(), path: "src/file.ts", status: "M" } };
   handleGitDiffPreviewChange(complete);
-  assert.equal(preview, complete);
   assert.equal(snapshots["git-file"], complete);
   assert.equal(active, conversation.id, "a background completion must not reactivate its diff");
   assert.deepEqual(activations, []);
@@ -3853,7 +3846,7 @@ test("Git diff publication activates opens but never steals focus on ordinary co
   assert.deepEqual(activations, []);
   const beforeMissing = snapshots;
   handleGitDiffPreviewChange({ loading: false, diff: null, error: null });
-  assert.equal(snapshots, beforeMissing, "a targetless clear only updates the local preview");
+  assert.equal(snapshots, beforeMissing, "a targetless clear preserves the target-indexed map");
   assert.equal(workspaceTabsRef.current.length, 3);
 });
 
