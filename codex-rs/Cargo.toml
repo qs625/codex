@@ -219,7 +219,6 @@ compact-service-api = { path = "compact-service-api" }
 config-service = { path = "config" }
 codex-config-permissions = { path = "config-permissions" }
 codex-config-requirements = { path = "config-requirements" }
-codex-config-schema = { path = "config-schema" }
 codex-config-state = { path = "config-state" }
 codex-config-toml = { path = "config-toml" }
 codex-config-types = { path = "config-types" }
@@ -249,7 +248,6 @@ codex-feedback-api = { path = "feedback-api" }
 codex-install-context = { path = "install-context" }
 jsonrpc-types = { path = "jsonrpc-types" }
 codex-file-search = { path = "file-search" }
-codex-file-search-cli = { path = "file-search-cli" }
 codex-file-subscription = { path = "file-subscription" }
 codex-file-watcher = { path = "file-watcher" }
 codex-git-baseline = { path = "git-baseline" }
@@ -261,7 +259,6 @@ codex-linux-sandbox = { path = "linux-sandbox" }
 codex-lmstudio = { path = "lmstudio" }
 codex-login = { path = "login" }
 codex-message-history = { path = "message-history" }
-codex-memories-extension = { path = "ext/memories" }
 memory-service-api = { path = "memory-service-api" }
 memory-service = { path = "memory-service" }
 model-service = { path = "model-service" }
@@ -270,7 +267,6 @@ codex-mcp-server = { path = "mcp-server" }
 mcp-service = { path = "mcp-service" }
 mcp-service-api = { path = "mcp-service-api" }
 mcp-types = { path = "mcp-types" }
-runtime-launcher = { path = "runtime-launcher" }
 metrics-api = { path = "metrics-api" }
 codex-model-input = { path = "model-input" }
 codex-network-proxy = { path = "network-proxy" }
@@ -299,7 +295,6 @@ thread-service = { path = "thread-service" }
 session-telemetry-api = { path = "session-telemetry-api" }
 codex-skills = { path = "skills" }
 state = { path = "state" }
-state-cli = { path = "state-cli" }
 codex-stdio-to-uds = { path = "stdio-to-uds" }
 codex-terminal-detection = { path = "terminal-detection" }
 codex-test-binary-support = { path = "test-binary-support" }
@@ -336,7 +331,6 @@ codex-utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 codex-utils-stream-parser = { path = "utils/stream-parser" }
 codex-utils-string = { path = "utils/string" }
 codex-utils-template = { path = "utils/template" }
-codex-v8-poc = { path = "v8-poc" }
 codex-windows-sandbox = { path = "windows-sandbox-rs" }
 codex-workflow = { path = "workflow" }
 core_test_support = { path = "core-test-support" }
@@ -344,7 +338,6 @@ mcp_test_support = { path = "mcp-server/tests/common" }
 
 # External
 age = "0.11.1"
-allocative = "0.3.3"
 ansi-to-tui = "7.0.0"
 anyhow = "1"
 arboard = { version = "3", features = ["wayland-data-control"] }
@@ -361,7 +354,6 @@ aws-sigv4 = "1"
 aws-types = "1"
 axum = { version = "0.8", default-features = false }
 base64 = "0.22.1"
-bm25 = "2.3.2"
 bytes = "1.10.1"
 chardetng = "0.1.17"
 chrono = "0.4.43"
@@ -382,7 +374,6 @@ dotenvy = "0.15.7"
 dunce = "1.0.4"
 ed25519-dalek = { version = "2.2.0", features = ["pkcs8"] }
 encoding_rs = "0.8.35"
-env_logger = "0.11.9"
 eventsource-stream = "0.2.3"
 flate2 = "1.1.8"
 futures = { version = "0.3", default-features = false }
@@ -393,13 +384,9 @@ globset = "0.4"
 hmac = "0.12.1"
 http = "1.3.1"
 iana-time-zone = "0.1.64"
-icu_decimal = "2.1"
-icu_locale_core = "2.1"
-icu_provider = { version = "2.1", features = ["sync"] }
 ignore = "0.4.23"
 image = { version = "^0.25.9", default-features = false }
 include_dir = "0.7.4"
-indexmap = "2.12.0"
 insta = "1.46.3"
 inventory = "0.3.19"
 itertools = "0.14.0"
@@ -424,13 +411,11 @@ opentelemetry-semantic-conventions = "0.31.0"
 opentelemetry_sdk = "0.31.0"
 os_info = "3.12.0"
 owo-colors = "4.3.0"
-path-absolutize = "3.1.1"
 pathdiff = "0.2"
 portable-pty = "0.9.0"
 predicates = "3"
 pretty_assertions = "1.4.1"
 pulldown-cmark = "0.10"
-quick-xml = "0.38.4"
 rand = "0.9"
 ratatui = "0.29.0"
 ratatui-macros = "0.6.0"
@@ -452,12 +437,10 @@ rustls-pki-types = "1.14.0"
 schemars = "0.8.22"
 seccompiler = "0.5.0"
 semver = "1.0"
-sentry = "0.46.0"
 serde = "1"
 serde_ignored = "0.1.14"
 serde_json = "1"
 serde_path_to_error = "0.1.20"
-serde_with = "3.17"
 serde_yaml = "0.9"
 serial_test = "3.2.0"
 sha1 = "0.10.6"
@@ -479,8 +462,6 @@ starlark = "0.13.0"
 strum = "0.27.2"
 strum_macros = "0.28.0"
 supports-color = "3.0.2"
-syntect = "5"
-sys-locale = "0.3.2"
 tar = { version = "=0.4.45", default-features = false }
 tempfile = "3.23.0"
 test-log = "0.2.19"
@@ -490,7 +471,6 @@ time = "0.3.47"
 tiny_http = "0.12"
 tokio = "1"
 tokio-stream = "0.1.18"
-tokio-test = "0.4"
 tokio-tungstenite = { version = "0.28.0", features = [
     "proxy",
     "rustls-tls-native-roots",
