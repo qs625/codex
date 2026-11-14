@@ -4,8 +4,9 @@
 
 - id: cache-usage-number-formatter
   owner: dev2;dev1+3 idle
-  status: readonly_contract_measurement_design;baselinee3343dfaa
+  status: accepted_baseline_and_candidate_implementation;baselinee3343dfaa
   scope: cacheUsage countLabel→sharedformatNumber currentlynewIntlpercount(up to5/build). Investigate onebuild local success-only lazyreuse,no globalcache/sharedAPIchange;preserve BigInt/ratio/coverage/knownness/partial/overflow/locale/errors. Fixedreadonlyreview before baseline/implementation;actualproductioncomparison and preregisteredpositive/negativecases required,no UIlatency/frequencyclaim.
+  accepted: FixedreadonlyreviewconditionalGO;PMacceptsnormalJSON/nativeIntl/synchronousbundledtranslator,numberlocaleN→first1/eliminatedlaterconstructorfaults notarbitrarygetter/proxy/reentrantIntlcompat. AuthorizecacheUsage.ts+necessarytestonly,local formattercacheafterfirstsuccessfulformat,firsterrorspropagate/nextbuildretry,no sharedAPI/catalog/globalcache. Actualdiff+runnerfixedreviewbeforefinalbenchmark. Fullrealmodules/i18n/catalogoutput+JSON/BigInt/errors/localesequenceprobe;timingtranslatorcostincluded,probeattributionseparate. Preregister200warm/7pairedx2000ABBA,en+zh,known+partialeachmedian>=20%and5of7improve,zero<=max10%baseor1us/build;no gate relaxation,inconclusive/FAILreport. Evidence global analysis-artifacts/cache-number-format-e3343dfaa-readonly.md.
 
 - id: controller-return-dataflow-audit
   owner: dev1 filePreview definition/base/edit;dev2 runConfig/projectResources;dev3 approval/selfCommand
