@@ -4,7 +4,7 @@
 
 - id: cleanup-compiler-evidence-6c08dd37d
   owner: dev1/granted-turn-permissions;dev2/code-mode-nonjoinable-spawn;dev3/status-subscribe-wrapper-chain
-  status: three_implemented_reviewed_Gitmerged_canonical_validation_running
+  status: three_Gitmerged_canonical12PASS_installed_integrityPASS
   baseline: All3fixedownersconfirmed6c08dd37d/trackedclean;dev1original23pathSHApreserved/dev2+3zero. Existingwarningevidence global thread-stats-module-owner-canonical-build.log,productsourcesunchangedbytestrepair.
   scope: dev1events_historygranted_turn_permissionsfullmethod;dev2code-mode/runtimespawn_runtimeonly/excludeNotify+tool_call_id;dev3Session.subscribe_agent_status+AgentControl.subscribe_status2methodchain. Compilerdeadcodewarningisentryevidence/notdeletionproof.
   constraints: Checkpreviousclosedrangesfirst;completeproduction/test/trait/macro/feature/target+history/sideeffect/ownershipproof/fixedreadonlyreviewGOorNO_ACTION. Noedits/moduleexecution/Cargo/tests/build/format/bench/allowdeadcode/lintchange/testdeletion/newabstraction/globalfallback. Keeppermission/lifecycle/watch/runtimeV8/join/shutdownauthority.
@@ -17,6 +17,14 @@
   integrated: PMactualdiff+committedhashverified/Gitmergeddev2 892a092221ab6fd3e0a5991f716753dad7961a60/dev3 2e4e25634fd9971a2ad2899b0e86eb6828b05b6f/dev1 7ed90f44d4905dadf6fed262fbc58395e8ce62f2. Strict4files4cfgattrs/deadSessionforwarder10linesonly;testbodiesunchanged. Dev2owner4PASS/debug33.84s;dev3owner5PASS/debug31.42s;dev1owner3PASS2FAIL/debug29.21s/diffchecksPASS. Exactparenta0b6b5593unmergedbothguardianFAIL0pass1fail982filtered/grantWeakpanic0.52s/cancelsinglesessionref0.53s,dualparent/candidatelogspreserved. Existingfailuresnotnewcfgregression/notallgreen.
   metadata_correction: OwnerfirstguardianvalidationexecutedOnefalsewaspasslineparsermislabel;originalvalidation-recorder-original.jsonretained,correctedvalidation.json+final-validationactualcount1/pass0/fail1/exit101. Rawlogsunchanged,not0test. FixedreviewfinalconditionalauditPASS/sourceunchanged.
   canonical: Combinedruntime/service/status/resume/3permissionfocused+rootdebugserialrunning;global compiler-boundary-canonical-*.log/validation.json. Avoidrepeatingknown2FAIL;nextoneCapsuleifallnewrelevantchecksPASS. Dev2separatereadonlyguardianfixture/sessionownershipattributionauthorized(noedit/tests)beforeanyrepair;notpresumetestbug.
+  delivered: Canonicalruntime3/service1/status4/resume1/permission3=12PASS+rootdebugPASS;4targetdeadcodewarningsabsent/nounusedimport. CompleteCapsule86cacb78c7fae586ce1aa86363cf64c5fe966d714983847038b31955860f1a0d/source90bdcece2a09a7b43bb76c22235ea2b67ed9f2adinstalled. Exact288entries163dirs14links111files/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload63850→appserver63858. Global compiler-boundary-installed-integrity.json. Restarttoolreturninterruptedonly;postrestartproofcomplete/no rerunneeded. BothguardianFAILretained/separatetests-onlyrepairbelow.
+
+- id: guardian-fixture-ownership-repair
+  owner: dev2/fixedcheckout
+  status: conditional_research_GO_complete_fixture_authorized
+  evidence: Global guardian-fixture-ownership-892a09222-report.md/fixedreviewconditionalGO/PMreadfullreport+actual2tests+existingmanager/taskfixtures. GrantemptySessionWeakpanic;cancelArcgetmutfailsafterWeakpublication;config-onlyinsufficient/contextselfWeak+ownerkeyedlivetask+liveThreadServiceallrequired. Productionorigin gate retained/notproductpermissionbugestablished.
+  scope: Only2guardian_tests.rs testsetup/normalcleanup+necessaryexistingimports;reuseexistingauthconfigrxfixture+ThreadService+NeverEndingTask/spawn_task. Keepmanager/home/provider/authalive;configurebeforeArcseal;sameturnselfWeak/sessionWeak/pointer/subid/live-tokenproof;realrequestcontextactiveuntilallassertions. Preservegrantmockpayload/permissions/Turnscope/strictfalse/state;cancelactualGuardianAssessment→requesttokencancel→5sNone/nogrants/60sdelayedmock. Abortoriginonlyafterassertions/existingcleanup. No sharedhelper/productedit/fakeRunningTask/map/authoritybypass/make_mut/extraArcclonecounts/skip/timeoutweakening/newharness.
+  validation: Fixedactualdiff/hash+fullfixture/authorityreviewbeforeCargo;twoexacttests+requiredrootdebug/diffcheck,actualcount1each. Keep4oldFAILlogs+hashes. Anynewindependentsetupfailurefirstreport/noexpansion. Tests-onlynoCapsuleexpected.
 
 - id: cleanup-evidence-79cca4ac6
   owner: dev1/composer-file-boundary;dev2/environment-LSP-spawn;dev3/thread-stats-module-owner
@@ -127,7 +135,7 @@
   owner: PM; three fixed dev owners
   status: active
   merge: CSS/LF/inline-outputCSS/DTOandinitializationCSS/rollbackownershipbatchesGitmerged/installedintegrityPASS;knownfresh-timeoutandrollback-turncountfailuresremainfailures,notfullsuitegreen.
-  runtime: Installedsource596742792289076080eacecf30f7c5ba23fd7266/Capsule88892b0239a101c55070771b148912133e7d44cc9ff91075b3bc2b5fe0cf2ed2. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload52632→appserver52646. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/thread-stats-module-owner-installed-integrity.json).
+  runtime: Installedsource90bdcece2a09a7b43bb76c22235ea2b67ed9f2ad/Capsule86cacb78c7fae586ce1aa86363cf64c5fe966d714983847038b31955860f1a0d. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload63850→appserver63858. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/compiler-boundary-installed-integrity.json).
   validation: Freshread/list3dcccontractandrollbackidentity+coldresume3revisedcasesowner+canonicalPASS;requiredownerdebugbuildsPASS,tests-onlynoinstallneeded. Originaltimeouts/countfailures+firstincorrectcanonicalinturnsassumptionrawlogsretained;notfullsuitegreen. Preserve9303/browserfocus/clipboard/OSvisualandallotherexplicitlimitsbelow.
   queue: StatsownershipmigrationGitmerged/installed88892b…;contextfirstreadtestrepairGitmerged/owner+canonical4exactPASS/tests-onlynoinstall. Finaldocscheckout-syncproofglobal thread-read-effective-usage-repair/checkout-sync.json. SearchASCIIexperimentfailedoriginalgate/reverted/evidencepreserved. Continuousgoalactive;excludeclosedinventories/no repeatrelaxedgates.
   history: [Installed batch index](pm-progress-archive/2026-11-14-cleanup-delivery.md#installed-css-lf-dto-and-rollback-batches) and [earlier closed records](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries); currentruntime/queuearestatedhere.
