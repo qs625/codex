@@ -713,7 +713,7 @@ export const ConfigWorkspace = forwardRef<ConfigWorkspaceHandle, Props>(function
           <select id="config-provider-select" className="config-provider-select" aria-label={configT("provider")} value={editor ?? ""} disabled={busy || Boolean(pending) || conflict}
             onChange={(event) => navigate({ kind: "provider", key: event.target.value })}>
             <option value="" disabled>{configT("chooseProvider")}</option>
-            {snapshot.providers.map((row, index) => {
+            {snapshot.providers.map((row) => {
               const key = providerSelectionKey(snapshot, row);
               return <option key={key} value={key}>{draft.providers[key]?.value?.name || row.name || row.id}</option>;
             })}

@@ -68,7 +68,7 @@ type PendingFocusRequest = FocusedItemRequest & {
 
 const MAX_FOCUSED_ITEM_SCROLL_ATTEMPTS = 3;
 
-export function defaultToolCellOpen(cell: ConversationCell): boolean {
+export function defaultToolCellOpen(): boolean {
   return false;
 }
 
@@ -76,7 +76,7 @@ export function resolveToolCellOpen(
   cell: ConversationCell,
   overrides: ReadonlyMap<string, boolean>,
 ): boolean {
-  return overrides.get(cell.id) ?? defaultToolCellOpen(cell);
+  return overrides.get(cell.id) ?? defaultToolCellOpen();
 }
 
 export function updateToolCellOpenOverrides(
