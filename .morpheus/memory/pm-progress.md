@@ -3,9 +3,9 @@
 ## Active
 
 - id: unused-context-and-imports
-  owner: /self/owner_dev (context parameters readonly); /self/owner_dev_2 (production imports implementation); dev3 idle
+  owner: /self/owner_dev (contextUsage parameter implementation); /self/owner_dev_2 (production imports implementation); dev3 idle
   status: active; baseline c751620e1
-  scope: Reuse static inventory. Dev1 inventories contextUsage shouldIncludeCategory units and contextInspector section callback with complete argument side effects before scope acceptance. Dev2 may delete proven unread imports in eight named production files only, preserving module side effects and all runtime logic; fixed actualdiff review then focused/defaulttsc/Vite. No tests/fixture React import sweep or shared definition deletion.
+  scope: Dev1 authorized contextUsage shouldIncludeCategory units parameter and sole caller indexed-read argument deletion; plain local records prove side-effect-free. ContextInspector findIndex section parameter is necessary positional placeholder: NO-ACTION, no cosmetic rename/algorithm rewrite. GO evidence global analysis-artifacts/context-unused-parameters-c751620e1/REPORT.md. Dev2 deletes proven unread imports in eight named production files only, preserving module side effects and all runtime logic; fixed actualdiff review then focused/defaulttsc/Vite. No tests/fixture React import sweep or shared definition deletion.
   history: Previous RightPanel/App batch closed and archived in 2026-11-14-cleanup-delivery.md; all three development checkouts synchronized delivery baseline, evidence retained.
 
 - id: continuous-code-health-goal
