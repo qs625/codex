@@ -4,9 +4,10 @@
 
 - id: unused-panel-app-dataflow
   owner: /self/owner_dev (RightPanel); /self/owner_dev_2 (App); dev3 idle
-  status: RightPanel_scope_accepted_implementation_in_progress; App_state_inventory_in_progress
+  status: both_scopes_accepted_implementation_in_progress
   baseline: d94487868; three owners synchronized, original untracked/evidence retained
-  scope: Dev1 implements RightPanel.tsx/test and gitSidebar/threadAnalysis fixtures only: remove top-level unused filePanelView/skills contract and drag-over unused view argument; preserve live FilePreviewPanel and drop gates. Dev2 owns App.tsx exclusively, authorized two matching RightPanel mount prop deletions; gitDiffPreview state/setter and draftSkills/draftImages closure awaits evidence. Fixed reviewers actual diff required. Readonly GO evidence global analysis-artifacts/right-panel-unused-props-d94487868/REPORT.md.
+  scope: Dev1 implements RightPanel.tsx/test and gitSidebar/threadAnalysis fixtures only: remove top-level unused filePanelView/skills contract and drag-over unused view argument; preserve live FilePreviewPanel and drop gates. Dev2 owns App.tsx exclusively: two matching mount props, unread global gitDiffPreview useState/handler setter and draftSkills/draftImages aliases removed. Dev1 test removes only obsolete mirror variable/stub/assert and corrects targetless wording; preserves map/focus/activation assertions. Fixed reviewers actual diff required. GO evidence global analysis-artifacts/right-panel-unused-props-d94487868/REPORT.md and app-unused-preview-state-d94487868.md.
+  accepted_boundary: Removing unread global preview mirror reduces incidental parent renders/callback configure rebinding; no render-count equivalence or measured performance claim. Child controller local preview and workspace map remain authority; targetless publication already leaves map unchanged. No replacement state.
   invariants: Preserve live preview requests/errors/loading, hook side effects, lower FilePanel behavior and state authority; no new abstraction/state/UI changes. Return complete consumers, exclusive dead closure, risks and focused validation proposal.
 
 - id: continuous-code-health-goal
