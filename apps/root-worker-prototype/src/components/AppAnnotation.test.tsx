@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { getTranslator, localeStore } from "../i18n";
+import { useAppAnnotationController } from "./AppAnnotation";
 
 import { positionAnnotationEditor } from "../lib/annotationGeometry";
 import {
@@ -24,12 +27,41 @@ test("App annotation exposes one global entry with no start modal", () => {
   );
   assert.match(source, /useAppAnnotationController/);
   assert.match(source, /app-annotation-trigger/);
-  assert.match(source, /"Annotate Morpheus UI"/);
-  assert.match(source, /"Stop annotating Morpheus UI \(Esc\)"/);
+  assert.match(source, /tComposer\("annotateApp"\)/);
+  assert.match(source, /tComposer\("stopAnnotatingApp"\)/);
   assert.doesNotMatch(
     source,
     /app-annotation-mode-bar|app-annotation-comment-editor|aria-haspopup="dialog"/,
   );
+  const previous = localeStore.getSnapshot().preference;
+  let overlayActive: boolean | undefined;
+  function InitialAnnotation() {
+    const controller = useAppAnnotationController({
+      threadId: "thread-1", threadPath: "/self",
+      onAddToPrompt: () => {}, onSendNow: async () => {},
+      draftAnnotations: [], reopenRequest: null, confirmedConsumption: null,
+    });
+    overlayActive = controller.overlayActive;
+    return <>{controller.action}{controller.overlays}</>;
+  }
+  try {
+    for (const [locale, label, stopLabel] of [
+      ["en", "Annotate Morpheus UI", "Stop annotating Morpheus UI (Esc)"],
+      ["zh-CN", "标注 Morpheus 界面", "停止标注 Morpheus 界面（Esc）"],
+    ] as const) {
+      localeStore.setPreference(locale);
+      const markup = renderToStaticMarkup(<InitialAnnotation />);
+      assert.equal(markup.match(/<button\b/g)?.length, 1);
+      assert.ok(markup.includes(`aria-label="${label}"`));
+      assert.ok(markup.includes(`title="${label}"`));
+      assert.match(markup, /aria-pressed="false"/);
+      assert.doesNotMatch(markup, /role="dialog"|app-annotation-editor|app-annotation-overlays/);
+      assert.equal(overlayActive, false);
+      assert.equal(getTranslator("composer", locale)("stopAnnotatingApp"), stopLabel);
+    }
+  } finally {
+    localeStore.setPreference(previous);
+  }
 });
 
 test("App annotation uses live DOM targets and saves into the composer", () => {
@@ -62,9 +94,18 @@ test("App annotation owns monotonic ordinals and exact dual actions", () => {
   );
   assert.match(source, /nextOrdinalRef\.current = ordinal \+ 1/);
   assert.match(source, /normalizeLegacyAppDomSelectionIdentity/);
-  assert.match(source, />\s*Cancel\s*</);
-  assert.match(source, /"Add to prompt"/);
-  assert.match(source, /"Send now"/);
+  assert.match(source, /tComposer\("cancel"\)/);
+  assert.match(source, /tComposer\("addToPrompt"\)/);
+  assert.match(source, /tComposer\("sendNow"\)/);
+  for (const [locale, cancel, add, send] of [
+    ["en", "Cancel", "Add to prompt", "Send now"],
+    ["zh-CN", "取消", "添加到输入", "立即发送"],
+  ] as const) {
+    const t = getTranslator("composer", locale);
+    assert.equal(t("cancel"), cancel);
+    assert.equal(t("addToPrompt"), add);
+    assert.equal(t("sendNow"), send);
+  }
   assert.doesNotMatch(source, /capturePage|canvas|PNG|blob|hash/);
 });
 
@@ -147,7 +188,9 @@ test("App annotation treats comments as optional while requiring a selection", (
     source,
     /catch \(error\) \{[\s\S]*sendingRef\.current = false;[\s\S]*setIsAdding\(false\);[\s\S]*setSubmissionError\([\s\S]*commentRef\.current\?\.focus\(\)/,
   );
-  assert.match(source, /"Update prompt"/);
+  assert.match(source, /tComposer\("updatePrompt"\)/);
+  assert.equal(getTranslator("composer", "en")("updatePrompt"), "Update prompt");
+  assert.equal(getTranslator("composer", "zh-CN")("updatePrompt"), "更新输入");
   assert.doesNotMatch(source, /setEditingDraft\(draft\)/);
 });
 
@@ -167,7 +210,9 @@ test("App annotation draft keeps its captured destination and repeated Add is ke
     /return \{ action, overlayActive: sessionIsVisible, overlays \}/,
   );
   assert.match(source, /const overlays = sessionIsVisible \? \(/);
-  assert.match(source, /Thread: \{threadPath\}/);
+  assert.match(source, /tComposer\("threadBinding", \{ path: threadPath \?\? "" \}\)/);
+  assert.equal(getTranslator("composer", "en")("threadBinding", { path: "/self" }), "Thread: /self");
+  assert.equal(getTranslator("composer", "zh-CN")("threadBinding", { path: "/self" }), "Thread：/self");
   assert.doesNotMatch(
     source,
     /sessionThreadId !== threadId[\s\S]{0,160}close\(\)/,
@@ -284,10 +329,13 @@ test("production styles match Browser overlays and anchored editor", () => {
     styles,
     /\.app-annotation-outline\.prospective\s*\{[^}]*background:\s*rgba\(37,\s*99,\s*235,\s*0\.04\)/s,
   );
-  assert.match(
-    styles,
-    /\.app-annotation-outline\.committed\s*\{[^}]*background:\s*rgba\(37,\s*99,\s*235,\s*0\.08\)[^}]*opacity:\s*0\.45/s,
-  );
+  const committed = styles.match(/\.app-annotation-outline\.committed\s*\{([^}]*)\}/)?.[1];
+  assert.ok(committed, "committed annotation style block exists");
+  assert.match(committed, /background:\s*rgba\(37,\s*99,\s*235,\s*0\.08\)\s*;/);
+  assert.match(committed, /(?:^|;)\s*opacity:\s*1\s*;/);
+  const current = styles.match(/\.app-annotation-outline\.committed\.current\s*\{([^}]*)\}/)?.[1];
+  assert.ok(current, "current committed annotation style block exists");
+  assert.match(current, /(?:^|;)\s*opacity:\s*1\s*;/);
   assert.match(
     styles,
     /\.app-annotation-badge\s*\{[^}]*width:\s*20px[^}]*height:\s*20px[^}]*border-radius:\s*999px[^}]*background:\s*#2563eb/s,
