@@ -1,4 +1,5 @@
 use super::*;
+use app_server_protocol::ThreadStats;
 use codex_agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 #[cfg(test)]
@@ -397,6 +398,35 @@ pub(super) fn thread_store_archive_error(
     }
 }
 
+fn thread_stats_from_rollout_items_and_path(
+    items: &[RolloutItem],
+    rollout_path: Option<&Path>,
+) -> ThreadStats {
+    let history_count = items
+        .iter()
+        .filter(|item| {
+            matches!(*item, RolloutItem::Compacted(_))
+                && is_persisted_rollout_item(item, EventPersistenceMode::Limited)
+        })
+        .count() as u32;
+    let manifest_count = rollout_path
+        .and_then(rollout::segmented_compaction_count_for_rollout_path)
+        .unwrap_or(0);
+    ThreadStats {
+        compaction_count: history_count.max(manifest_count),
+    }
+}
+
+pub(in crate::request_processors) fn apply_thread_stats_from_rollout_items(
+    thread: &mut Thread,
+    items: &[RolloutItem],
+) {
+    thread.stats = Some(thread_stats_from_rollout_items_and_path(
+        items,
+        thread.path.as_deref(),
+    ));
+}
+
 pub(super) fn apply_thread_usage_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],
@@ -456,6 +486,49 @@ mod persisted_usage_projection_tests {
     use protocol::protocol::ThreadContextUsageUpdatedEvent;
     use protocol::protocol::TokenCountEvent;
     use protocol::protocol::TokenUsageInfo;
+    use tempfile::TempDir;
+
+    fn compacted_rollout_item() -> RolloutItem {
+        RolloutItem::Compacted(protocol::protocol::CompactedItem {
+            message: String::new(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        })
+    }
+
+    #[test]
+    fn stats_use_segment_manifest_for_lifetime_compaction_count() {
+        let temp = TempDir::new().expect("temp dir");
+        let initial_path = temp
+            .path()
+            .join("rollout-2026-08-26T00-00-00-00000000-0000-0000-0000-000000000000.jsonl");
+        let head_path = temp.path().join(
+            "rollout-2026-08-26T00-00-00-00000000-0000-0000-0000-000000000000.compact-000003.jsonl",
+        );
+        let manifest_path = rollout::segment_manifest_path_for_rollout(&head_path);
+        std::fs::write(
+            manifest_path,
+            serde_json::json!({
+                "version": 1,
+                "thread_id": "00000000-0000-0000-0000-000000000000",
+                "head": head_path.file_name().expect("head file name").to_string_lossy(),
+                "segments": [
+                    initial_path.file_name().expect("initial file name").to_string_lossy(),
+                    "rollout-2026-08-26T00-00-00-00000000-0000-0000-0000-000000000000.compact-000001.jsonl",
+                    "rollout-2026-08-26T00-00-00-00000000-0000-0000-0000-000000000000.compact-000002.jsonl",
+                    head_path.file_name().expect("head file name").to_string_lossy()
+                ],
+                "updated_at": "2026-08-26T00:00:00Z"
+            })
+            .to_string(),
+        )
+        .expect("write manifest");
+
+        let stats =
+            thread_stats_from_rollout_items_and_path(&[compacted_rollout_item()], Some(&head_path));
+
+        assert_eq!(stats.compaction_count, 3);
+    }
 
     #[test]
     fn combined_usage_scan_matches_independent_latest_fact_semantics() {

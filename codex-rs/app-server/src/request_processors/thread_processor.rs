@@ -30,6 +30,7 @@ pub(super) use self::ops::unsupported_external_root_active_op;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
 pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;
+pub(super) use self::support::apply_thread_stats_from_rollout_items;
 pub(crate) use self::support::build_thread_from_snapshot;
 pub(super) use self::support::cold_thread_lifecycle_status;
 pub(crate) use self::support::stored_thread_root_agent_metadata_with_persisted;
