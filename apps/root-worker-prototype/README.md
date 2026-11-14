@@ -125,17 +125,29 @@ Screen Recording and Accessibility approval are still granted by macOS to the
 installed, signed app identity in System Settings; they are not replaced by
 external computer-use permissions or by the cloned source workspace.
 
-The agent-facing installed Computer Use entrypoint is the Swift-native MCP
+The desktop Computer Use entrypoint is the Swift-native authenticated HTTP MCP
 server in `Root Worker Computer Use.app`. The helper app is the macOS
-permission subject and owns the MCP stdio server, session map, policy/audit
-projection, and native observe/action backend. The repository
-development entrypoint is the same compiled Swift executable, produced through
-the tracked `scripts/computer-use-helper.mjs` launcher. On macOS the launcher
-builds the helper when it is missing or older than its Swift source before
-starting stdio MCP. The standard `dev`, `build`, and `start` package commands
-run the same build gate up front; on Windows and Linux that gate explicitly
-skips the macOS-only helper without invoking Swift. There is no manual
-bootstrap requirement and no Node or Electron MCP implementation fallback.
+permission subject and owns the session map, policy/audit projection, and native
+observe/action backend. The desktop requires an available stable helper app or
+release-local helper resource; it starts the helper in `http-server` mode and
+passes its loopback URL and bearer token privately to app-server. If no helper
+is available, the desktop disables Computer Use.
+
+The tracked `scripts/computer-use-helper.mjs build` command is a build-only gate.
+On macOS it builds the raw helper executable when missing or older than its
+Swift source or build script. The standard `dev`, `build`, and `start` package
+commands run this gate up front; Windows and Linux skip it without invoking
+Swift. Building the raw executable does not make it the desktop's selected
+helper or start an MCP server. Neither the build script nor the Swift helper
+provides an MCP stdio entrypoint.
+
+The standard config loader ignores `mcp_servers` in repository project config,
+including trusted projects. User, system, managed, and runtime configuration
+remain separate supported MCP sources; treating this repository's `.morpheus`
+directory as `MORPHEUS_HOME` makes it a user-config location instead, outside
+that project-layer rule. This repository does not configure a standalone CLI
+Computer Use server. These entrypoint descriptions do not imply that an
+installed desktop currently has an available helper.
 
 The MCP server exposes session, observation, text lookup, action, stop, and
 permission-status tools backed by the Swift helper and native macOS backend.

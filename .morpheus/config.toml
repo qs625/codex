@@ -12,10 +12,3 @@ role = "project-understanding"
 [[memories.compact_replacement_files]]
 path = "memory/user-preferences.md"
 role = "user-preferences"
-
-[mcp_servers.computer_use]
-command = "node"
-args = ["scripts/computer-use-helper.mjs", "run"]
-startup_timeout_sec = 5
-tool_timeout_sec = 30
-default_tools_approval_mode = "prompt"
