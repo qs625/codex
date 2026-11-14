@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: annotation-restore-duplicate-projection
+  owner: dev2; dev1+3 idle
+  status: readonly_contract_and_measurement_design; baseline9727705eb
+  scope: useBrowserAnnotationController restoreEditor computes acceptedState then recomputes with draft,discarding first on draft branch. Prove consumers/input side effects and simplest lazy branch computation preserving all draft/no-draft restoration/IPC/errors/lifecycle. One hypothesis only,no ready-path merge/cache/helper/state. Fixed readonly reviewer challenge,then baseline and actualdiff review before final measurement. Measure actual extracted production closure callcounts/output equivalence with negativecontrol;no productionfrequency/userlatency claim.
+
 - id: fixture-and-test-only-export-inventory
   owner: dev1 threadAnalysis/gitSidebar fixtures; dev3 frontend export consumers; dev2 idle
   status: installed_complete;all3dev_ff_only_syncedb562a9172,tracked_clean,dev1_original23untrackedfiles_in3dirs_retained/dev2+3_fullstatus_empty; baseline01f3a0418
