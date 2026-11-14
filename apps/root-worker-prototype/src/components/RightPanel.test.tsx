@@ -2966,7 +2966,7 @@ test("browser native view hides under app overlays and restores with measured bo
     /requestAnimationFrame\(watchBounds\)/,
   );
   const modalScope = {
-    isAppPreferencesOpen: false, isSelfCommandOpen: false, isCreatingChatThread: false,
+    isSelfCommandOpen: false, isCreatingChatThread: false,
     isToolInspectorOpen: false, selectedToolInspectorItem: null,
     selectedAnnotationInspectorEntry: null, appAnnotation: { overlayActive: false },
     workspaceAddMenuOpen: true, annotationEnabled: true,
@@ -2975,7 +2975,7 @@ test("browser native view hides under app overlays and restores with measured bo
     appSource, ["browserNativeModalOverlayActive"], { ...modalScope, ...overrides },
   ).browserNativeModalOverlayActive;
   assert.equal(overlayActive({}), false, "nonmodal menu and annotation mode do not hide the native Browser");
-  for (const key of ["isAppPreferencesOpen", "isSelfCommandOpen", "isCreatingChatThread"]) {
+  for (const key of ["isSelfCommandOpen", "isCreatingChatThread"]) {
     assert.equal(overlayActive({ [key]: true }), true, key);
   }
   assert.equal(overlayActive({ selectedAnnotationInspectorEntry: {} }), true);

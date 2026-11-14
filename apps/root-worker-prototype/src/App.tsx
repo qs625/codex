@@ -458,7 +458,6 @@ function App() {
     useState(false);
   const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
-  const [isAppPreferencesOpen, setIsAppPreferencesOpen] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
   const [newProjectName, setNewProjectName] = useState("Project chat");
   const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
@@ -3900,7 +3899,6 @@ function App() {
     confirmedConsumption: appAnnotationConfirmedConsumption,
   });
   const browserNativeModalOverlayActive =
-    isAppPreferencesOpen ||
     isSelfCommandOpen ||
     isCreatingChatThread ||
     (isToolInspectorOpen && selectedToolInspectorItem != null) ||
@@ -3947,7 +3945,7 @@ function App() {
           onSelectThread={selectThread}
           onSetNewProjectName={setNewProjectName}
           onOpenSettings={openConfigWorkspace}
-          settingsAction={<AppPreferences onOpenConfig={openApplicationSettings} onOpenChange={setIsAppPreferencesOpen} />}
+          settingsAction={<AppPreferences onOpenConfig={openApplicationSettings} />}
           onSubmitNewThreadDraft={(draft) => void submitNewThreadDraft(draft)}
           onToggleProject={toggleProject}
           onToggleTreeNode={toggleTreeNode}
