@@ -12,9 +12,6 @@ export async function readImageBlob(blob: Blob, name: string): Promise<ComposerI
   };
 }
 
-export async function readImageFile(file: File): Promise<ComposerImage> {
-  return readImageBlob(file, file.name);
-}
 
 export function revokeComposerImage(image: ComposerImage) {
   URL.revokeObjectURL(image.previewUrl);
