@@ -2,6 +2,12 @@
 
 ## Active
 
+- id: cleanup-evidence-round-189f64ee6
+  owner: dev1/status-normalizer-consumers;dev2/frontend-legacy-export;dev3/electron-migration-remnants
+  status: readonly_audits_in_progress;all3ffsynced189f64ee6
+  scope: Three independent bounded audits;each owner maxone concrete deletion/reuse candidate or NO-ACTION, own fixed reviewer readonly review before PM acceptance. No product edits/tests/builds yet. Preserve behavior/authority/existing module boundaries, no new generic abstraction;exclude prior closed inventories and rejected formatter. dev1 original23untracked/3dirs preserved;dev2+3fullclean atdispatch.
+  next: Review consumer/entrypoint/history evidence and minimal regression proposals, then authorize smallest justified implementation tranche.
+
 - id: composer-file-size-formatter
   owner: dev2;dev1+3 idle
   status: closed_NO_SHIP_qualified_evidence_PASS;baseline2b3715861;dev2_idle_pending_ff_sync
@@ -25,7 +31,7 @@
   merge: Latest productbf7564185 mergedcc67fc68f,timestamp duplicate retired;reviewed/committed/merged3hashes match archived delivery.
   runtime: sourcecbab7ad46aa91e41be34d8782ef47b9a720c1c9c;Capsule9bfcfa461fe89a905871432325a9efaf86ca9e1e9bf1d23f6aee208c805c046e installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload80900/appserver80909/originalLauncher5856. Evidence global analysis-artifacts/frontend-export-inventory-61d50ef0c/timestamp-installed-integrity.json;restart lost no work.
   validation: Latest canonicalconversation130+threadselected43/defaulttscVitePASS;ownerbroaderthread113PASS/1old9303FAIL originalblockunchanged,notfullthreadgreen. No performanceclaim;cacheformatterfixedgates archived,prior browserfocus/clipboard/9303 limits retained.
-  queue: Timestamp conversion reuse installed/all3devsynced318a7edf9;no active productimplementation. Storage/body-onlyconversiongroupsfixedreviewNO-ACTION archived;statusnormalizerrankingnotconsumercomplete.
+  queue: All3devffsynced189f64ee6;composerformatterNO_SHIPclosed. Three bounded readonly audits dispatched:statusnormalizerconsumercomplete/frontendlegacyexport/electronmigrationremnant. No active productimplementation. Prior storage/body-onlyconversiongroupsfixedreviewNO-ACTION excluded.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
