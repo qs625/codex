@@ -1691,12 +1691,6 @@ function normalizeString(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function installedArtifactError(code, message) {
-  const error = new Error(message);
-  error.code = code;
-  return error;
-}
-
 function currentResourcesPath() {
   return typeof process.resourcesPath === "string"
     ? process.resourcesPath
