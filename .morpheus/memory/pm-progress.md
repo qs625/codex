@@ -4,11 +4,12 @@
 
 - id: composer-file-size-formatter
   owner: dev2;dev1+3 idle
-  status: conditionally_authorized_after_fixedreadonlyreview;baseline2b3715861
+  status: realSSRbaseline_complete_candidate_tests_runner_preparing;baseline2b3715861
   scope: ConversationPanel draftFiles.map repeatedformatNumber eachfile. Investigateonlyperrender lazyformatterreuse,no crossrendercache/ref/hook/sharedAPI/newcomponent. RealfullConversationPanel SSR0/1/multifiles output/timing/negativecontrols required,not mirroredloop. Verify nativefilemultiplelimit/renderfrequency/locale/errors/plural/accessibility/removal/preview/menu unchanged;fixedreadonlyreviewbeforebaseline/edits.
   history: Body-only3duplicategroupsfixedreviewNO-ACTION archived;date/timestampreuseinstalled. No productionfrequencyclaim ormaxfixtureassumption.
   accepted: ActualmultipleFileList→capturedthread/orderappend,nodraftcountlimit(send1/4MiBnotrendercap). ConditionalfixedreadonlyreviewGO permitsbaseline+Panels.tsx/necessaryPanelstestonly,local formattercachedafterfirstsuccessfulformat;0filezero/perrenderindependent,nohook/ref/global/newcomponent. PMacceptnormaldata/nativeIntl/synctranslator/firstlocalecapture,notgetter/proxy/reentrantIntl/laterconstructorfault equivalence. RealcompletePanels+existingrenderfixture SSRbyte/JSONsame,children/translatortimingincluded. Fixed200warm/7pairedx1000ABBA en/zh,4files>=5%5of7/8files>=10%5of7,0/1+20realcellsnegative<=max5%or10us. Actualdiff+runnerreviewbeforefinalbench;gateFAIL/inconclusive notretain/no relaxation. Evidence global analysis-artifacts/panel-file-number-format-2b3715861-readonly.md.
   prebaseline_load_correction: RealSSR viewportheight0/effectsnotrun,640pxoverscan means20inputcells not20rendered. PMaccepts20realcellsinputwithproductioninitialvirtualwindow,exactactualrenderedcount/IDs/layoutasserted+recorded;baseline/candidatewindowmustmatch. No hook/viewport stubs/browserexpansion. Allpositive/negative/timinggatesunchanged;fixedreviewerconfirmupdatedauthoritativeplanbeforebaseline. No runner/source/baseline hadexecuted atcorrection.
+  progress: Fixedrevieweracceptedactualwindowdefinition;authoritativeplanupdatedprebaselineacceptance. FullrealPanels+ASTextractedexistingrenderConversationPanel/makeThread baselineexit0,baseline.tsx/outputs/manifest saved in global analysis-artifacts/panel-file-number-format-2b3715861-run/. InitialvisibleIDs/countboundto reallayout/window markers,nostubs. CandidatePanelslocalformatterimplemented;test/runnernegativecontrols preparing,actualdiffreview/verify/timing/focused/tscVite notyetexecuted;no performanceclaim.
 
 
 
