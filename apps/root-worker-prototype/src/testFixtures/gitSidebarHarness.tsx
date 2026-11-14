@@ -80,14 +80,14 @@ function Harness() {
     </div>
     {full ? <div className="fixture-full" style={{ width: narrow ? 270 : 360 }}>
       <RightPanel activeView={active} availableSkillCount={0} availableWorkflows={[]} isCollapsed={false}
-        expandedTreeDirectories={[]} filePanelView="preview" fileTreeEntriesByPath={{}}
+        expandedTreeDirectories={[]} fileTreeEntriesByPath={{}}
         fileTreeErrorsByPath={{}} fileTreeLoadingPath={null} onNavigateToSymbol={() => {}}
         onOpenPreviewExternally={() => {}} onOpenPreviewInBrowser={() => {}} onOpenTreeFile={() => {}}
         onPreviewUpdated={() => {}} previewRootId="fixture" onSetActiveView={setActive}
         onSetCollapsed={() => {}} onSetFilePanelView={() => {}} onToggleTreeDirectory={() => {}}
         onCancelGoal={() => {}} onPauseGoal={() => {}} onResumeGoal={() => {}}
         planUpdate={null} goal={null} goalAction={null} goalActionError={null}
-        preview={null} previewError={null} previewLoading={false} skills={[]} thread={{ ...thread, cwd }} todoItems={[]}
+        preview={null} previewError={null} previewLoading={false} thread={{ ...thread, cwd }} todoItems={[]}
       />
     </div> : <div className="git-panel fixture-git" style={{ width: narrow ? 230 : 320 }}>
       <section className="git-section git-changes-section">

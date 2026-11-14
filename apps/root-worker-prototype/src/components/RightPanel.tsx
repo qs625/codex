@@ -270,7 +270,6 @@ export function RightPanel({
   onPauseGoal,
   onResumeGoal,
   runtimeRestartProgress = null,
-  filePanelView,
   fileTreeEntriesByPath,
   fileTreeErrorsByPath,
   fileTreeLoadingPath,
@@ -283,7 +282,6 @@ export function RightPanel({
   previewError,
   previewLoading,
   previewRootId,
-  skills,
   thread,
   modelContextWindowOverride,
   todoItems,
@@ -350,7 +348,6 @@ export function RightPanel({
   onPauseGoal: () => void;
   onResumeGoal: () => void;
   runtimeRestartProgress?: RuntimeRestartProgress | null;
-  filePanelView: FilePanelView;
   fileTreeEntriesByPath: Record<string, FileTreeEntry[]>;
   fileTreeErrorsByPath: Record<string, string>;
   fileTreeLoadingPath: string | null;
@@ -363,7 +360,6 @@ export function RightPanel({
   previewError: string | null;
   previewLoading: boolean;
   previewRootId: string | null;
-  skills: ThreadSkill[];
   thread: Thread | null;
   modelContextWindowOverride?: number | null;
   todoItems: TodoCardItem[];
@@ -487,7 +483,6 @@ export function RightPanel({
 
   function handleWorkspaceObjectReturnDragOver(
     event: DragEvent<HTMLElement>,
-    view: RightPanelView | null,
   ) {
     if (!hasWorkspaceObjectDragData(event.dataTransfer)) {
       return;
@@ -520,7 +515,7 @@ export function RightPanel({
           <div
             className="right-panel-content"
             onDragOver={(event) =>
-              handleWorkspaceObjectReturnDragOver(event, null)
+              handleWorkspaceObjectReturnDragOver(event)
             }
             onDrop={(event) => handleWorkspaceObjectReturnDrop(event, null)}
           >
@@ -712,7 +707,7 @@ export function RightPanel({
                 handleWorkspaceObjectDragStart(event, item.view)
               }
               onDragOver={(event) =>
-                handleWorkspaceObjectReturnDragOver(event, item.view)
+                handleWorkspaceObjectReturnDragOver(event)
               }
               onDrop={(event) =>
                 handleWorkspaceObjectReturnDrop(event, item.view)
