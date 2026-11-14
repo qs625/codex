@@ -2,6 +2,12 @@
 
 ## Active
 
+- id: stale-source-regression-contracts
+  owner: dev1 AppAnnotation.test; dev2 App.composerSubmission.test; dev3 idle
+  status: readonly_contract_inventory; baselinec7b396d45
+  scope: Investigate five AppAnnotation and two composer old source/CSS assertions reproduced on exact baselines. Map each original protection to current i18n/render/send contract; propose minimal effective tests using existing facilities, distinguish real product bugs before implementation. Fixed readonly reviewer challenge then accepted scope/actualdiff review. No product/CSS/UI changes, skipped/weakened assertions, copied implementation or large new harness.
+  evidence: global analysis-artifacts/unused-imports-c751620e1/annotation-base.log and frontend-export-inventory-61d50ef0c/removal-baseline-app.log. Prior failures remain evidence; do not rewrite raw logs.
+
 - id: remaining-unused-inventory
   owner: dev1 ConfigWorkspace/ConversationVirtualList parameters; dev2 icons module; dev3 src/lib named exports
   status: installed_complete;all3dev_ff_only_synced1f9edded9,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty; baseline61d50ef0c
