@@ -7,7 +7,6 @@ import {
   browserAnnotationCollectionRestoreState,
   browserAnnotationCollectionSelections,
   browserAnnotationSelectionSyncState,
-  browserAnnotationRestoreState,
   browserAnnotationBatchId,
   browserAnnotationDeliveryKey,
   browserAnnotationDeliveryWasReopened,
@@ -542,7 +541,12 @@ test("reentry restores only the current thread and tab draft", () => {
     "tab-1",
   );
   assert.equal(restored?.id, "a-new");
-  assert.deepEqual(browserAnnotationRestoreState(restored), {
+  assert.deepEqual(browserAnnotationCollectionRestoreState(
+    [threadAOld, threadB, otherTab, threadANew],
+    "thread-a",
+    "tab-1",
+    restored,
+  ), {
     retainedSelectionIds: ["selection-a"],
     acceptedSelectionIds: ["selection-a"],
     previewSelectionId: "selection-a",

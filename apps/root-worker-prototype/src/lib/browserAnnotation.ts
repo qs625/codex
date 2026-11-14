@@ -102,30 +102,6 @@ export function latestBrowserAnnotationDraft(
   return null;
 }
 
-export function browserAnnotationRestoreState(
-  draft: BrowserAnnotationDraft | null,
-) {
-  if (!draft) {
-    return {
-      retainedSelectionIds: [],
-      acceptedSelectionIds: [],
-      previewSelectionId: null,
-      restoredSelections: [],
-    };
-  }
-  return {
-    retainedSelectionIds: draft.selections.map((selection) => selection.id),
-    acceptedSelectionIds: draft.selections.map((selection) => selection.id),
-    previewSelectionId: draft.selections.at(-1)?.id ?? null,
-    restoredSelections: draft.selections.map((selection) => ({
-      id: selection.id,
-      selectorHint: selection.selectorHint,
-      bounds: selection.bounds,
-      comment: draft.comment,
-    })),
-  };
-}
-
 export function browserAnnotationCollectionRestoreState(
   annotations: readonly BrowserAnnotationDraft[],
   threadId: string | null,

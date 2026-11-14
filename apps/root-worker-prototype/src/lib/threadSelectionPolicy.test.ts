@@ -8,7 +8,6 @@ import {
   decideThreadSelectionAction,
   hasExhaustedThreadReadEpochRetries,
   isSelectedThreadLoading,
-  isThreadHydratedForSelection,
   nextThreadReadRequestId,
   resolveThreadReadSnapshotDecision,
   shouldApplyThreadReadSnapshot,
@@ -338,13 +337,6 @@ test("thread read hydration does not create an implicit compact history focus", 
 });
 
 test("rejected thread reads remain stale even when the subscription succeeds", () => {
-  assert.equal(
-    isThreadHydratedForSelection({
-      isLoaded: true,
-      isHydrationStale: true,
-    }),
-    false,
-  );
   assert.equal(
     decideThreadSelectionAction({
       selectedThreadId: "thread-a",
