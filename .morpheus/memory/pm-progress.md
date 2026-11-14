@@ -4,11 +4,13 @@
 
 - id: cleanup-evidence-round-189f64ee6
   owner: dev1/status-normalizer-consumers;dev2/frontend-legacy-export;dev3/electron-migration-remnants
-  status: dev1_statuspredicate_implementation_authorized;dev2+3_NO_ACTION_review_pending
+  status: predicate_merged_canonical_validationPASS_pending_capsule;dev2+3_NO_ACTION_closed
   scope: Three independent bounded audits;each owner maxone concrete deletion/reuse candidate or NO-ACTION, own fixed reviewer readonly review before PM acceptance. No product edits/tests/builds yet. Preserve behavior/authority/existing module boundaries, no new generic abstraction;exclude prior closed inventories and rejected formatter. dev1 original23untracked/3dirs preserved;dev2+3fullclean atdispatch.
   next: dev1ffmainaed100a1b_thenownimplementation/fixedactualreview/focused/defaulttscVite/commit;dev2+3finishonlycurrentreadonlyreview/report.
   accepted_tranche: PMreadactualactiveCommands.ts+thread.ts;reuseexistingdomainexportisRunningCommandExecutionStatus,onlythreadimport+delete4lineprivatebody,3callersunchanged(activeupdate/legacyorphan/exitprune). OwnerfixedresearchreviewGO,notactualdiffPASS. No activeCommands/conversation/inspector/lifecycle/compaction/APIchanges/newtestsrequired. Preserve9303knownfailure;focusedselectionexplicit,notfullthreadgreen.
   other_audits: dev2hooks14/49runtimeexportshaveproductiontextrefs(notsemanticcallproof),chatCompat/filepreviewhelperslive,no runtimecompatbarrel;reviewchallengepending. dev3BrowserWindow→BaseWindow/WebContentsView8647migration5exportsalllive;immutableID/menuplatformfallback/close+destroylistenersstillconsumed,d1factivateoldbranchalreadyremoved;review/reportpending. No productchangesinthesetwoaudits.
+  integration: Owner388b61f872875eb744c6eaff992da957f844c50b actualfixedreviewPASS;PMactualdiff/committedhash ebe812cc511d0dfeeb9e5846552a8b679fc08b7e438b699b4da1c559f4a1e5bf verified,Gitmerged. Owner+canonical activeCommands3/threadselected32/defaulttsc/VitePASS;canonicalserialcommandexit0/rawlogs global analysis-artifacts/command-status-predicate-reuse/canonical-*.log. 1file1+/5-,no test/API/authority changes;9303notselected/notfullthreadgreen. PendingcompleteCapsule/restart/integrityandsync.
+  audit_closure: dev2fixedreviewNO_ACTIONreport global analysis-artifacts/frontend-api-surface-189f64ee6/report.md SHA2f85c4f6c7902f8d3ee2f12beceee78fcac8fe9759e0eed153a08bf2496ac40e;dev3fixedreviewNO_ACTIONreport electron-window-migration-189f64ee6.md SHAabab31ac5e301b50872fc393197dc61e959d2af89138a8310f828dc253d74621. PMreadbothreports;noedit/checksjustified,ownersidleclean189f64ee6.
 
 - id: composer-file-size-formatter
   owner: dev2;dev1+3 idle
