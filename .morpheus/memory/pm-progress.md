@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: private-expression-and-compat-inventory
+  owner: dev3 Electron top-levelarrow/functionexpression;dev1 useController reexports;dev2 idle
+  status: readonly_inventory;baseline3030e7b6d
+  scope: Extend old77Electronfile inventory onlyuncoveredexpressionbindings,no repeatedfunctiondeclarations. Dev1onlycontrollerexportdeclarations/history/owner/consumers,no repeatedreturnaudit. Atmost2strongest completeclosures each;allruntime/test/fixture/dynamic/IPC/moduleexports/sideeffectchecks,fixedreadonlyreview. No targetmoduleexecution/sourceedits/tests/build before accepted scope.
+
 - id: cache-usage-number-formatter
   owner: dev2;dev1+3 idle
   status: installed_complete;all3dev_ff_only_synced17d8b0ce4,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;baselinee3343dfaa
