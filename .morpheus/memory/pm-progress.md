@@ -4,7 +4,8 @@
 
 - id: next-code-health-selection
   owner: dev1 component-export inventory;dev3 internal-only lib exports;dev2 idle
-  status: readonly_inventory;baseline817f8f4b8
+  status: dev1_compat_reexport_implementation;dev3_internalexports_readonly;baseline817f8f4b8
+  accepted: Componentinventory37topTSX(25non-test/12test),142functionconstexports. Dev1authorizedConversation.tsx remove4lineTerminalOutputView2helpercompat reexport,Conversation.test importdirecttrueowner only,allappend/noop/reset/sequence/writequeue assertions retained. Historyba8e7330f1extraction/380ac1781old454lineclusteralreadyretired;do not reopenalgorithm. PanelsNewThreadDialog/PopoverliveSidebarchainNO-ACTION. FixedreadonlyreviewGO,actualdiffreview/focused/defaulttscVite required;privatecompat narrowed/unknownexternalinitialization boundary accepted,no bundle/performanceclaim.
   next: Dev1 top-level component exported runtime declarations/compatibilityreexports,dev3 reuses387libinventory forinternal-onlyexportresponsibilityclusters;atmost2strongest each,fullentry/namespace/lazy/test/fixtureconsumers+history,fixedreadonlyreview. No productedits/moduleexecution/tests/build;do not force tinyexport-onlytranche. AnnotationrestoreEditor duplicateprojection closedNO-ACTION,accepted/failedpreview needboth;archive2026-11-14-cleanup-delivery.md/global restore-editor-9727705eb-readonly.md.
 
 - id: fixture-and-test-only-export-inventory
