@@ -2,6 +2,13 @@
 
 ## Active
 
+- id: unused-panel-app-dataflow
+  owner: /self/owner_dev (RightPanel); /self/owner_dev_2 (App); dev3 idle
+  status: readonly_inventory_in_progress
+  baseline: d94487868; three owners synchronized, original untracked/evidence retained
+  scope: Reuse static unused inventory. Dev1 traces top-level RightPanel filePanelView/skills/unused view and callers, distinguishing live FilePanel inputs. Dev2 traces App gitDiffPreview state/setter producers plus draftSkills/draftImages. No source edits before bounded deletion scope is accepted.
+  invariants: Preserve live preview requests/errors/loading, hook side effects, lower FilePanel behavior and state authority; no new abstraction/state/UI changes. Return complete consumers, exclusive dead closure, risks and focused validation proposal.
+
 - id: continuous-code-health-goal
   owner: PM; three fixed dev owners
   status: active
