@@ -1434,8 +1434,7 @@ test("ordinary and inter-agent tool rows default collapsed", () => {
     ],
   } satisfies ConversationCell;
 
-  assert.equal(defaultToolCellOpen(ordinaryCell), false);
-  assert.equal(defaultToolCellOpen(interAgentCell), false);
+  assert.equal(defaultToolCellOpen(), false);
   assert.equal(resolveToolCellOpen(ordinaryCell, new Map()), false);
   assert.equal(resolveToolCellOpen(interAgentCell, new Map()), false);
 });
