@@ -755,11 +755,6 @@ impl Session {
         self.abort_tasks(reason, /*resume_pending_work*/ true).await;
     }
 
-    pub(crate) async fn abort_all_tasks_for_shutdown(self: &Arc<Self>, reason: TurnAbortReason) {
-        self.abort_tasks(reason, /*resume_pending_work*/ false)
-            .await;
-    }
-
     /// Shutdown waits for real task exit, including any durable output commit.
     /// Handles remain session-owned if the caller's bounded wait is cancelled.
     pub(crate) async fn settle_all_tasks_for_code_mode_shutdown(
