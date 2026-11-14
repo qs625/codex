@@ -4,9 +4,11 @@
 
 - id: cleanup-evidence-round-189f64ee6
   owner: dev1/status-normalizer-consumers;dev2/frontend-legacy-export;dev3/electron-migration-remnants
-  status: readonly_audits_in_progress;all3ffsynced189f64ee6
+  status: dev1_statuspredicate_implementation_authorized;dev2+3_NO_ACTION_review_pending
   scope: Three independent bounded audits;each owner maxone concrete deletion/reuse candidate or NO-ACTION, own fixed reviewer readonly review before PM acceptance. No product edits/tests/builds yet. Preserve behavior/authority/existing module boundaries, no new generic abstraction;exclude prior closed inventories and rejected formatter. dev1 original23untracked/3dirs preserved;dev2+3fullclean atdispatch.
-  next: Review consumer/entrypoint/history evidence and minimal regression proposals, then authorize smallest justified implementation tranche.
+  next: dev1ffmainaed100a1b_thenownimplementation/fixedactualreview/focused/defaulttscVite/commit;dev2+3finishonlycurrentreadonlyreview/report.
+  accepted_tranche: PMreadactualactiveCommands.ts+thread.ts;reuseexistingdomainexportisRunningCommandExecutionStatus,onlythreadimport+delete4lineprivatebody,3callersunchanged(activeupdate/legacyorphan/exitprune). OwnerfixedresearchreviewGO,notactualdiffPASS. No activeCommands/conversation/inspector/lifecycle/compaction/APIchanges/newtestsrequired. Preserve9303knownfailure;focusedselectionexplicit,notfullthreadgreen.
+  other_audits: dev2hooks14/49runtimeexportshaveproductiontextrefs(notsemanticcallproof),chatCompat/filepreviewhelperslive,no runtimecompatbarrel;reviewchallengepending. dev3BrowserWindow→BaseWindow/WebContentsView8647migration5exportsalllive;immutableID/menuplatformfallback/close+destroylistenersstillconsumed,d1factivateoldbranchalreadyremoved;review/reportpending. No productchangesinthesetwoaudits.
 
 - id: composer-file-size-formatter
   owner: dev2;dev1+3 idle
