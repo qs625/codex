@@ -771,7 +771,7 @@ function createCreateTargetLifecycleCoordinator({
       return;
     }
     if (!lifecycle?.targetId) {
-      const filtered = filterBrowserBackendMessage(frame.payload);
+      const filtered = filterParsedBrowserBackendMessage(frame.payload, message);
       if (filtered) {
         writePayload(filtered, frame.opcode);
       }
@@ -785,7 +785,7 @@ function createCreateTargetLifecycleCoordinator({
     const observation = ensureObservation(targetId);
     const associated = associatedByTargetId.get(targetId);
     const existingCandidate = candidates.get(targetId);
-    const filtered = filterBrowserBackendMessage(frame.payload);
+    const filtered = filterParsedBrowserBackendMessage(frame.payload, message);
     if (
       associated ||
       existingCandidate ||
@@ -914,6 +914,10 @@ function filterBrowserBackendMessage(payload) {
     return payload;
   }
 
+  return filterParsedBrowserBackendMessage(payload, message);
+}
+
+function filterParsedBrowserBackendMessage(payload, message) {
   if (isTargetInfoEventForEmptyPage(message)) {
     return null;
   }
