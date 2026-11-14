@@ -4,7 +4,7 @@
 
 - id: cache-usage-number-formatter
   owner: dev2;dev1+3 idle
-  status: installed_pending_three_checkout_sync;baselinee3343dfaa
+  status: installed_complete;all3dev_ff_only_synced17d8b0ce4,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;baselinee3343dfaa
   installed: sourcec0769967cfca19991de71897bfa3ed0ba3898133;Capsuleb028ac76de1062b216df0fd622a386f049bbfa710cab78e22132b49d09faaf18. All288entries/hash/link/executable/deepstrictsignature/control/processPASS,payload71031/appserver71038/originalLauncher5856. Evidence global analysis-artifacts/cache-number-format-e3343dfaa-run/installed-integrity.json;restart lost no work.
   delivery: 8a63ea907 Git merged5de02272f,2files59+/5-. Fixedactualdiff+runnerreviewPASS(P2failureMemo negativecontroladded/reviewclosed). Reviewed/measured/committed/mergedsourceb7546c16f5d6ba62262b0571a0b71fa323ae5dd27bc55ab667cc775947771a93/testd8a4a6c387c1602732d085d7b48df44dda1d0328a8a7d949f17d95f3d6adacd8/runner7f55743f0b870ef1e61603ff047ada068b457a4c3509c4e07bbddf674d152f8e. Realmodule34fixturesen/zh/en deepJSON/BigInt/inputunchanged/probes0..5/locale/erroridentity/retry/5mutantsPASS. TimingallfixedgatesPASS,enknown64.59→41.19us(-36.23%)/partial65.37→41.21(-36.96%),zh77.03→44.64(-42.05%)/76.39→44.54(-41.70%),all7/7;zero+62.81ns/+37.94nswithinfixedmax10%or1us. Completebuild+JSONNodeonly/notUIlatency/frequencyclaim. Owner+canonical55tests/defaulttscVitePASS. InitialrunnerCJSfailurelogretained,ESMbaseline retryPASS;earlierbaselineoutputrunnerhashdistinctfromfinalverify/timingmetadata. Evidence global analysis-artifacts/cache-number-format-e3343dfaa-run/{delivery.md,artifact-sha256.txt,baseline*,verify.log,probes.json,timing.json,canonical-*.log}. NextCapsule/install3devsync.
   scope: cacheUsage countLabel→sharedformatNumber currentlynewIntlpercount(up to5/build). Investigate onebuild local success-only lazyreuse,no globalcache/sharedAPIchange;preserve BigInt/ratio/coverage/knownness/partial/overflow/locale/errors. Fixedreadonlyreview before baseline/implementation;actualproductioncomparison and preregisteredpositive/negativecases required,no UIlatency/frequencyclaim.
@@ -15,7 +15,7 @@
   merge: Latest product8a63ea907 merged5de02272f,cacheformatterlocalreuse;reviewed/measured/committed/merged hashes match above. Completed tranche details archived.
   runtime: sourcec0769967cfca19991de71897bfa3ed0ba3898133;Capsuleb028ac76de1062b216df0fd622a386f049bbfa710cab78e22132b49d09faaf18 installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload71031/appserver71038/originalLauncher5856. Evidence global analysis-artifacts/cache-number-format-e3343dfaa-run/installed-integrity.json;restart lost no work.
   validation: Latest delivered batch allfixedbenchmark/correctnessgates+owner/canonical55tests/defaulttscVitePASS;Nodeonly36–42%known/partialnotUIclaim. Prior browserfocus/clipboard/9303 limits retained in archive,not all-suite green.
-  queue: cache-usage-number-formatter installed,threecheckoutsync next;no active product implementation. Fixed gates and accepted semantic boundary above.
+  queue: cache-usage-number-formatter installed,all3checkout deliverybaseline synced17d8b0ce4;no active product implementation. Next evidence-based scope selection;fixed gates and accepted semantic boundary above.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
