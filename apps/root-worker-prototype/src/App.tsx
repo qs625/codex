@@ -540,9 +540,6 @@ function App() {
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
     useState(0);
-  const [gitDiffPreview, setGitDiffPreview] = useState<GitDiffPreviewState>(
-    EMPTY_GIT_DIFF_PREVIEW,
-  );
   const [gitDiffWorkspaceStateById, setGitDiffWorkspaceStateById] = useState<
     Record<string, GitDiffPreviewState>
   >({});
@@ -687,8 +684,6 @@ function App() {
     ? conversationWorkspaceTabId(selectedThread.id)
     : null;
   const draft = selectedComposerDraft.text;
-  const draftSkills = selectedComposerDraft.skills;
-  const draftImages = selectedComposerDraft.images;
 
   useEffect(() => {
     if (!selectedThread) {
@@ -3268,7 +3263,6 @@ function App() {
   }
 
   function handleGitDiffPreviewChange(state: GitDiffPreviewState) {
-    setGitDiffPreview(state);
     if (!state.targetId) {
       return;
     }
@@ -4383,7 +4377,6 @@ function App() {
             availableWorkflows={availableWorkflows}
             isCollapsed={isRightPanelCollapsed}
             expandedTreeDirectories={expandedTreeDirectories}
-            filePanelView={filePanelView}
             fileTreeEntriesByPath={fileTreeEntriesByPath}
             fileTreeErrorsByPath={fileTreeErrorsByPath}
             fileTreeLoadingPath={fileTreeLoadingPath}
@@ -4433,7 +4426,6 @@ function App() {
             onPauseGoal={pauseCurrentThreadGoal}
             onResumeGoal={resumeCurrentThreadGoal}
             runtimeRestartProgress={runtimeRestartProgress}
-            skills={selectedThread?.skills ?? []}
             thread={selectedThread}
             modelContextWindowOverride={selectedModelContextWindow}
             todoItems={todoItems}
