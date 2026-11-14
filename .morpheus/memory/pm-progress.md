@@ -4,7 +4,8 @@
 
 - id: frontend-exact-implementation-duplication
   owner: dev3;dev1+2 idle
-  status: normalizeDate_scope_accepted_implementation;baseline57deaa571
+  status: merged_pending_capsule_delivery;baseline57deaa571
+  delivery: d6f37140a Git merged1c1546263,3files12+/12-,duplicate11linedefinitionretired/realownercontracttestadded. All3reviewed/committed/merged hashesmatch reports. Owner+canonical48tests/defaulttscVitePASS,0fail/skip. Twofallbackcallersbyteunchanged,Dateidentity/invalid/string/number/undefined protected,no recurrence/timezone/Intl/sort change/performanceclaim. Evidence global analysis-artifacts/frontend-export-inventory-61d50ef0c/{normalize-date-delivery.md,normalize-date-*.log,canonical-normalize-date-*.log};nextCapsule/install3devsync.
   scope: Existing66libmodulepaths,staticfunctiondeclarations/topfunctionexpressions token/bodycomparison ignoringonlyname/whitespace/comments. Atmost2strongestcrossmoduleexactduplicates,then fullcallers/types/errors/locale/stateowner/sideeffects/cyclechecks and priorNO-ACTION. Reuseexistingownerboundary only,no newabstraction/forceddedup;fixedreadonlyreview before edits/tests/build/moduleexecution.
   accepted: Static904functions/4full7bodygroups;fixedreadonlyreviewGO normalizeDate twoidentical81tokenfunctions in scheduleDisplay/threadAnalysis,existing3importedge/no reversecycle. Authorize2productionfiles schedulehelper namedexport+analysisimport/duplicate deletion;optionalminimalrealownercontracttest only. Bothcaller normalizeDate(options.now)??newDate() originalpositions retained,Dateidentity/invalid/string/number/undefined same. Privateexportsmall expansion accepted,no newmodule/helper/type/clockcache/algorithm. StorageNO-ACTIONdifferenttypedomain/defaultlazycatch/listeners,othermatchesrankingnotcompleteNO-GO. Actualdiffreview/fullschedule+analysisfocused/defaulttscVite required. Evidence frontend-export-inventory-61d50ef0c/duplicates-57deaa571-REPORT.md+JSON/runner/log.
 
