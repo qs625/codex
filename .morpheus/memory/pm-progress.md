@@ -2,9 +2,15 @@
 
 ## Active
 
+- id: cleanup-gap-audits-f2dd4989c
+  owner: dev1/component-nested-closures;dev2/electron-duplicate-implementations;dev3/build-script-migration
+  status: readonly_in_progress;all3cleantrackedffsyncedf2dd4989c
+  scope: Bounded complementary gaps,notrerunclosedinventories;max1candidateeach,actualconsumers/sideeffects/entrypoint/dynamicusageandfixedreviewchallenge required. No product edits/moduleexecution/tests/build yet;no new abstraction/stateauthority/platformsupportretirement. dev1original23untracked/3dirspreserved.
+  next: Acceptprecisedeletion/reusecontractorevidenceNO_ACTION,thenownerimplementation+actualreview+focusedverification+Gitmerge/appropriateCapsule.
+
 - id: cleanup-evidence-round-189f64ee6
   owner: dev1/status-normalizer-consumers;dev2/frontend-legacy-export;dev3/electron-migration-remnants
-  status: predicate_installed_integrityPASS_pending_3checkout_sync;dev2+3_NO_ACTION_closed
+  status: closed_predicate_installed_integrityPASS_all3ffsyncedf2dd4989c;dev2+3_NO_ACTION_closed
   scope: Three independent bounded audits;each owner maxone concrete deletion/reuse candidate or NO-ACTION, own fixed reviewer readonly review before PM acceptance. No product edits/tests/builds yet. Preserve behavior/authority/existing module boundaries, no new generic abstraction;exclude prior closed inventories and rejected formatter. dev1 original23untracked/3dirs preserved;dev2+3fullclean atdispatch.
   next: dev1ffmainaed100a1b_thenownimplementation/fixedactualreview/focused/defaulttscVite/commit;dev2+3finishonlycurrentreadonlyreview/report.
   accepted_tranche: PMreadactualactiveCommands.ts+thread.ts;reuseexistingdomainexportisRunningCommandExecutionStatus,onlythreadimport+delete4lineprivatebody,3callersunchanged(activeupdate/legacyorphan/exitprune). OwnerfixedresearchreviewGO,notactualdiffPASS. No activeCommands/conversation/inspector/lifecycle/compaction/APIchanges/newtestsrequired. Preserve9303knownfailure;focusedselectionexplicit,notfullthreadgreen.
