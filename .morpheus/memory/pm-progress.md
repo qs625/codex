@@ -4,7 +4,7 @@
 
 - id: cleanup-evidence-8b0f53948
   owner: dev1/App-nested-closures;dev2/Electron-main-private-bindings;dev3/other-thread-owned-values
-  status: dev1+2_NO_ACTION_closed;setnameOwnedMove_merged_canonicalPASS_pendingCapsule
+  status: dev1+2_NO_ACTION_closed;setnameOwnedMove_installed_integrityPASS_pending3checkout_sync
   scope: Complementaryboundedgaps,max1completecandidateeach/fixedreadonlyreview;reusepreviousinventories/excludeclosedtranches. RealJSX/effects/dynamicconsumers/sideeffectsrequiredforprivateclosuredeletion;CloneDrop/fullcontrolflowrequiredforownedmove. No edits/moduleexecution/tests/build/Cargo/benchyet. No module-size-onlysplit/newabstraction/cache/API/stateauthority/platformbehaviorchange. dev1original23untracked/3dirspreserved.
   next: AcceptpreciseminimalGOorNO_ACTIONbeforeimplementation.
   Appclosed: FixedreviewNO_ACTION129definitions126named+3arrow/static86rootsallreachable(nozero/selfonly/hookdepsonly);reviewerindependentlyrealconsumerchainsnotrerunchecker. Global frontend-export-inventory-61d50ef0c/app-nested-8b0f53948-REPORT.md;noedit/checks/fullsemanticclaim.
@@ -14,6 +14,7 @@
   setname_authorized: FixedresearchGO/reportglobal thread-name-owned-patch-readonly.md;PMauthorizeddev3ffmainca21240da/onlyops1811Stringmove/nootherdiff. Actualfixedreviewthen3existingname-readlistresume/loadedbroadcast/coldbroadcastfocused+rootrequireddebugbuild/diffcheck/owncommit;preservecallerclones/authority/routing/awaitlock/errors/notificationorder. No newtests/harness/API/bench/performanceclaim.
   integration: 1ef6e5c36bec0c9ae1e58a07da32b5e489b1e9b5fixedactualPASS/PMdiff+fileSHA2dfc0f83aa3ffd0b8e48bdf72e004cb992c868e07210be45c49639f54bacead2verified/Gitmerged. Owner3realname-readlistresume/loadedbroadcast/coldbroadcastfocusedPASS12.04s/11.73s/11.26s+rootdebugbuildexit0(25.43s)/diffcheckPASS. Global thread-name-owned-patch-delivery.md/rawlogs. Canonicalsame3+debugserialrunning;noerror/canceldropruntimecoverage/no performanceclaim. PendingCapsule/sync.
   canonical_result: Same3focused+rootappserverdebugbuildserialcommandexit0/rawglobal thread-name-owned-patch-canonical-{read,loaded,cold,debug-build}.log. No furtheredits/reviewneeded;preCapsulerelevantbuildscomplete. PendingonecompleteCapsule/restart/integrity/3checkoutffsync.
+  installed: source18664527169c833b40034b5acc9e824f9d1416c6/Capsule69ede08eefaffd5db3aeb3cba90ba7bc92be1bbde5b3b8e66e9ebe671207b92d. 288entries163dirs14links111files/hash-link-executable/deepstrictsignature/selected=current=directChildPASS. OriginalLauncher5856→payload28219→appserver28229samecapsule. Evidence global thread-name-owned-patch-installed-integrity.json. Restartreplyabortedbutactualcompleted,logspersisted/noretests.
 
 - id: reliability-readonly-08123a79b
   owner: dev1/fresh-init-timeout;dev3/rollback-turncount;dev2/docs-only-memory-maintenance
@@ -49,7 +50,7 @@
   owner: PM; three fixed dev owners
   status: active
   merge: CSS/LF/inline-outputCSS/DTOandinitializationCSS/rollbackownershipbatchesGitmerged/installedintegrityPASS;knownfresh-timeoutandrollback-turncountfailuresremainfailures,notfullsuitegreen.
-  runtime: Installedsource08b12f1bf7e56c7cb7a1dcb97ccc850fb9d2781b/Capsulee084a03139642c7e12a9ce3a53ac92c9d68a0d8359d79fb114f6345473bff5dd. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload15754→appserver15771. RetiredinitializationJSONselectorsabsent/livecompact+schemastylespresent. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/initialization-json-css-retirement/installed-integrity.json).
+  runtime: Installedsource18664527169c833b40034b5acc9e824f9d1416c6/Capsule69ede08eefaffd5db3aeb3cba90ba7bc92be1bbde5b3b8e66e9ebe671207b92d. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload28219→appserver28229. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/thread-name-owned-patch-installed-integrity.json).
   validation: Freshread/list3dcccontractandrollbackidentity+coldresume3revisedcasesowner+canonicalPASS;requiredownerdebugbuildsPASS,tests-onlynoinstallneeded. Originaltimeouts/countfailures+firstincorrectcanonicalinturnsassumptionrawlogsretained;notfullsuitegreen. Preserve9303/browserfocus/clipboard/OSvisualandallotherexplicitlimitsbelow.
   queue: Tests-onlyreliabilitybatchmerged/validated/all3ffsynced8b0f53948;newboundedreadonlyroundabove. Runtimeunchanged;continuousgoalactive.
   history: [Installed batch index](pm-progress-archive/2026-11-14-cleanup-delivery.md#installed-css-lf-dto-and-rollback-batches) and [earlier closed records](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries); currentruntime/queuearestatedhere.
