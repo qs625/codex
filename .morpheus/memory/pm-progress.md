@@ -2,14 +2,11 @@
 
 ## Active
 
-- id: unused-panel-app-dataflow
-  owner: /self/owner_dev (RightPanel); /self/owner_dev_2 (App); dev3 idle
-  status: installed_complete; all3dev_ff_only_synced63fe41f4f,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty
-  baseline: d94487868; three owners synchronized, original untracked/evidence retained
-  scope: Dev1 implements RightPanel.tsx/test and gitSidebar/threadAnalysis fixtures only: remove top-level unused filePanelView/skills contract and drag-over unused view argument; preserve live FilePreviewPanel and drop gates. Dev2 owns App.tsx exclusively: two matching mount props, unread global gitDiffPreview useState/handler setter and draftSkills/draftImages aliases removed. Dev1 test removes only obsolete mirror variable/stub/assert and corrects targetless wording; preserves map/focus/activation assertions. Fixed reviewers actual diff required. GO evidence global analysis-artifacts/right-panel-unused-props-d94487868/REPORT.md and app-unused-preview-state-d94487868.md.
-  accepted_boundary: Removing unread global preview mirror reduces incidental parent renders/callback configure rebinding; no render-count equivalence or measured performance claim. Child controller local preview and workspace map remain authority; targetless publication already leaves map unchanged. No replacement state.
-  delivery: e13ce2d0c+93e6c4a65 Git merged917230ba5,5files9+/29-. All5reviewed/committed/merged hashes equal. Canonical220tests/0fail/0skip,defaulttsc/VitePASS; owner cross-commit failures resolved after jointmerge. Fixture smoke failed threadAnalysis missing readGitSnapshot mock;git fixture not reached,no baseline reproduction/no browser-green claim. Capsule7e9ab945bcd8272636fb80d7ad9c642907f4496fbfb7d804898b6013c42a1dd4 source917230ba5 installed;288entries/hash/link/deepstrictsignature/control/processPASS,payload35483/appserver35491/originalLauncher5856. Evidence global analysis-artifacts/{app-dead-preview-retirement,right-panel-props-retirement}/reports+rawlogs and former/installed-integrity.json. Initial readonly verification script hit Python hashlib.file_digest unavailable; streaming hash rerun completed all entries. Next three fixed dev ff-only sync.
-  invariants: Preserve live preview requests/errors/loading, hook side effects, lower FilePanel behavior and state authority; no new abstraction/state/UI changes. Return complete consumers, exclusive dead closure, risks and focused validation proposal.
+- id: unused-context-and-imports
+  owner: /self/owner_dev (context parameters readonly); /self/owner_dev_2 (production imports implementation); dev3 idle
+  status: active; baseline c751620e1
+  scope: Reuse static inventory. Dev1 inventories contextUsage shouldIncludeCategory units and contextInspector section callback with complete argument side effects before scope acceptance. Dev2 may delete proven unread imports in eight named production files only, preserving module side effects and all runtime logic; fixed actualdiff review then focused/defaulttsc/Vite. No tests/fixture React import sweep or shared definition deletion.
+  history: Previous RightPanel/App batch closed and archived in 2026-11-14-cleanup-delivery.md; all three development checkouts synchronized delivery baseline, evidence retained.
 
 - id: continuous-code-health-goal
   owner: PM; three fixed dev owners
