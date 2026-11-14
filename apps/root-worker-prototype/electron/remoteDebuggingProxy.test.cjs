@@ -108,6 +108,69 @@ test("remote debugging proxy filters empty Electron page targets", () => {
   });
 });
 
+test("backend filtering preserves unchanged payload identity, including malformed and primitive JSON", () => {
+  for (const text of ["{malformed", "null", "false", "0", '""', "[]", ' { "id": 2, "result": {} } ']) {
+    const payload = Buffer.from(text);
+    assert.equal(filterBrowserBackendMessage(payload), payload);
+  }
+});
+
+test("coordinator preserves raw bytes and filters browser responses and target events", () => {
+  const writes = [];
+  const coordinator = createCreateTargetLifecycleCoordinator({
+    clientSocket: {
+      destroyed: false,
+      write(buffer) {
+        const parsed = parseWebSocketFrame(buffer);
+        assert.ok(parsed);
+        writes.push(parsed.frame.payload.toString("utf8"));
+        return true;
+      },
+    },
+    logger: quietLogger(),
+  });
+  try {
+    const unchanged = ["{malformed", "null", "false", "0", '""', "[]", ' { "id": 2, "result": {} } '];
+    for (const text of unchanged) {
+      coordinator.handleBackendFrame({ opcode: 0x1, payload: Buffer.from(text) });
+    }
+    assert.deepEqual(writes, unchanged);
+
+    const visible = {
+      targetId: "visible",
+      type: "page",
+      title: "Visible",
+      url: "about:blank",
+    };
+    const hidden = { ...visible, targetId: "hidden", title: "", url: "" };
+    const response = {
+      id: 3,
+      result: { targetInfos: [hidden, visible], other: "retained" },
+    };
+    coordinator.handleBackendFrame({
+      opcode: 0x1,
+      payload: Buffer.from(JSON.stringify(response)),
+    });
+    assert.equal(writes.at(-1), JSON.stringify({
+      ...response, result: { ...response.result, targetInfos: [visible] },
+    }));
+
+    for (const method of ["Target.targetCreated", "Target.targetInfoChanged", "Target.attachedToTarget"]) {
+      const count = writes.length;
+      coordinator.handleBackendFrame({
+        opcode: 0x1,
+        payload: Buffer.from(JSON.stringify({ method, params: { targetInfo: hidden } })),
+      });
+      assert.equal(writes.length, count);
+      const text = JSON.stringify({ method, params: { targetInfo: visible } }, null, 2);
+      coordinator.handleBackendFrame({ opcode: 0x1, payload: Buffer.from(text) });
+      assert.equal(writes.at(-1), text);
+    }
+  } finally {
+    coordinator.dispose();
+  }
+});
+
 test("remote debugging proxy does not pause filtered auto-attached targets", () => {
   assert.deepEqual(
     normalizeTargetAutoAttachMessage({
