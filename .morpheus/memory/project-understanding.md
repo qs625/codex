@@ -25,6 +25,9 @@
 - 此 fork 忽略 build/target 目录覆盖，保护旧诊断输出时不得假定隔离有效。
   本轮仅测试验证用相同 rustc1.97.1 的 stock Cargo1.97.1，metadata 先证明独立 CARGO_TARGET_DIR；
   Capsule 仍用正常 pinned 链。证据见 shutdown-wrapper-implementation-2026-11-15-dev3。
+- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary 与相关257输出；
+  旧哈希清单不能证明文件仍在。源码/补丁/IPS/日志保留，原 binary SHA d661551f… 当前不可用。
+  共享输出不得承担长期诊断归档；后续构建须先解决自动GC控制和剩余证据保全。
 - canonical root `target` 持有迁移后的共享 build 数据，旧 `~/.cargo/targets/source_workspace-50c3ce8f`
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。
