@@ -13,9 +13,11 @@ import {
   MessageRow,
   ThinkingIndicator,
   ToolRow,
+} from "./Conversation";
+import {
   TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE,
   planTerminalOutputPreviewWrite,
-} from "./Conversation";
+} from "./TerminalOutputView";
 import { AnnotationInputInspector } from "./AnnotationInputInspector";
 import {
   ConversationVirtualList,
