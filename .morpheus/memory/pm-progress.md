@@ -4,7 +4,7 @@
 
 - id: unused-panel-app-dataflow
   owner: /self/owner_dev (RightPanel); /self/owner_dev_2 (App); dev3 idle
-  status: merged_installed_pending_checkout_sync
+  status: installed_complete; all3dev_ff_only_synced63fe41f4f,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty
   baseline: d94487868; three owners synchronized, original untracked/evidence retained
   scope: Dev1 implements RightPanel.tsx/test and gitSidebar/threadAnalysis fixtures only: remove top-level unused filePanelView/skills contract and drag-over unused view argument; preserve live FilePreviewPanel and drop gates. Dev2 owns App.tsx exclusively: two matching mount props, unread global gitDiffPreview useState/handler setter and draftSkills/draftImages aliases removed. Dev1 test removes only obsolete mirror variable/stub/assert and corrects targetless wording; preserves map/focus/activation assertions. Fixed reviewers actual diff required. GO evidence global analysis-artifacts/right-panel-unused-props-d94487868/REPORT.md and app-unused-preview-state-d94487868.md.
   accepted_boundary: Removing unread global preview mirror reduces incidental parent renders/callback configure rebinding; no render-count equivalence or measured performance claim. Child controller local preview and workspace map remain authority; targetless publication already leaves map unchanged. No replacement state.
