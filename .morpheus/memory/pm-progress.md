@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: cache-usage-number-formatter
+  owner: dev2;dev1+3 idle
+  status: readonly_contract_measurement_design;baselinee3343dfaa
+  scope: cacheUsage countLabel→sharedformatNumber currentlynewIntlpercount(up to5/build). Investigate onebuild local success-only lazyreuse,no globalcache/sharedAPIchange;preserve BigInt/ratio/coverage/knownness/partial/overflow/locale/errors. Fixedreadonlyreview before baseline/implementation;actualproductioncomparison and preregisteredpositive/negativecases required,no UIlatency/frequencyclaim.
+
 - id: controller-return-dataflow-audit
   owner: dev1 filePreview definition/base/edit;dev2 runConfig/projectResources;dev3 approval/selfCommand
   status: installed_complete;all3dev_ff_only_syncedb19114f68,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;all3mainauditNO-ACTION;baseline0b58b5a8d
