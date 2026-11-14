@@ -28,6 +28,9 @@
 - 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary 与相关257输出；
   旧哈希清单不能证明文件仍在。源码/补丁/IPS/日志保留，原 binary SHA d661551f… 当前不可用。
   共享输出不得承担长期诊断归档；后续构建须先解决自动GC控制和剩余证据保全。
+- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`，固定实际静态复核 PASS；
+  只读快照表明此项在GC前返回，frequency=never不足。当前e611 release绑定/运行效果仍UNKNOWN，
+  构建暂停未解除；报告 pinned-cargo-gc-controls-12d34ba1f-report.md，不把配置应用写成效果验证。
 - canonical root `target` 持有迁移后的共享 build 数据，旧 `~/.cargo/targets/source_workspace-50c3ce8f`
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。

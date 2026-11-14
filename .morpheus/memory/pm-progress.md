@@ -9,6 +9,7 @@
   impact: Original d661551f56c90926bbdd2c8ddb96e19185f98bb5cf66691fdedd561f6b5fe7d4 binary and related symbols unavailable;guardian future exact-native diagnostics further constrained. Source/patch/IPS/rawFAIL/debuggertimeout/archive20 preserved;stockisolatedoutputpreserved. No rebuilt binary may be labelled original recovery.
   recovery_scope: Limitedexactnamechecksincargotargets+fourcheckouttargetsfoundonlyoutlock;archivecontainsnobinary;tmutilData reportsno localsnapshots;lsofdeletednomatch. No universal no-backup claim. Allownersno runningcommands;newpinnedCargo/metadata/build/Capsule/Bazelpaused. Readonlygccontrolinvestigationauthorized/no config changes.
   next: EstablishactualGCdisable/retentionmechanismbeforefuturebuilds;recordlossandretainremainingevidence. No guardian relaunch or unverified restore.
+  protection_applied: PMreadpinned-cargo-gc-controls-12d34ba1f-report.md/SHAf6a063f4ca303ffe77404db3624b75b2646ffe7a761e2f8d65548990fcb70a95. Ownerbackeduserconfig0600/exactbytesbefore14092aa6…thenonlyadded[build.gc]enabled=false/after1ff5bfb936981256360d5fd3b422c0423b0517bfb79c65f7cd586b73a8cee017;fixedactualstaticreviewPASS. SnapshotreturnsbeforeGCwhenfalse;frequencyneverdoesnot. Installede611binding/actualeffectUNKNOWN/noCargoexecution;gate remains. Backup cargo-gc-protection/config.toml.before;no binaryrecoveryclaim.
 
 - id: cleanup-followup-26f37e707
   owner: dev1/pending-input-assignment;dev2/workspace-unused-declarations;dev3/shutdown-fixture-attribution
