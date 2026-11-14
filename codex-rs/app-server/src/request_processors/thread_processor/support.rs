@@ -694,7 +694,6 @@ pub(crate) fn thread_from_stored_thread(
         updated_at: thread.updated_at.timestamp(),
         lifecycle_status: thread
             .thread_status
-            .clone()
             .unwrap_or(ThreadLifecycleStatus::NotLoaded),
         path,
         cwd,
