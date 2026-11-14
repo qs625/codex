@@ -1,5 +1,5 @@
 import type { CacheUsageSnapshot } from "../types";
-import { formatNumber, getTranslator } from "../i18n";
+import { getTranslator, localeStore } from "../i18n";
 import "../i18n/catalogs/usage";
 
 export type CacheUsageDisplay = {
@@ -14,11 +14,18 @@ export type CacheUsageDisplay = {
 
 const integer = (value: string) =>
   /^(0|[1-9][0-9]*)$/.test(value) ? BigInt(value) : null;
-const countLabel = (value: bigint) => formatNumber(value);
 
 export function buildCacheUsageDisplay(
   snapshot: CacheUsageSnapshot | null | undefined,
 ): CacheUsageDisplay {
+  let formatter: Intl.NumberFormat | undefined;
+  const countLabel = (value: bigint) => {
+    if (formatter) return formatter.format(value);
+    const next = new Intl.NumberFormat(localeStore.getSnapshot().locale);
+    const label = next.format(value);
+    formatter = next;
+    return label;
+  };
   const t = getTranslator("usage");
   const reported = snapshot ? integer(snapshot.reportedRequests) : null;
   const ended = snapshot?.endedRequests != null
@@ -47,7 +54,7 @@ export function buildCacheUsageDisplay(
     && !(result.status === "unavailable" && result.reason === "overflow")
     ? snapshot.reportedUsage : null;
   if (partial) {
-    const display = ratioDisplay(partial.inputTokens, partial.cachedInputTokens, coverage, true);
+    const display = ratioDisplay(partial.inputTokens, partial.cachedInputTokens, coverage, true, countLabel);
     if (display) return display;
   }
   switch (result.status) {
@@ -95,13 +102,13 @@ export function buildCacheUsageDisplay(
         scopeKind: "compact",
       };
     case "known": {
-      return ratioDisplay(result.inputTokens, result.cachedInputTokens, coverage, false)
+      return ratioDisplay(result.inputTokens, result.cachedInputTokens, coverage, false, countLabel)
         ?? { ...unknown, label: t("unknown"), title: t("invalidCache") };
     }
   }
 }
 
-function ratioDisplay(inputTokens: string, cachedInputTokens: string, coverage: string, partial: boolean): CacheUsageDisplay | null {
+function ratioDisplay(inputTokens: string, cachedInputTokens: string, coverage: string, partial: boolean, countLabel: (value: bigint) => string): CacheUsageDisplay | null {
   const t = getTranslator("usage");
   const input = integer(inputTokens);
   const cached = integer(cachedInputTokens);
