@@ -178,17 +178,6 @@ function estimateCompactCellHeight() {
   return DEFAULT_COMPACT_ROW_HEIGHT;
 }
 
-function estimateNestedCellsHeight(cells: ConversationCell[]) {
-  if (cells.length === 0) {
-    return 0;
-  }
-
-  return cells.reduce((total, cell, index) => {
-    const gap = index === 0 ? 0 : CONVERSATION_ROW_GAP;
-    return total + gap + estimateConversationCellHeight(cell);
-  }, 0);
-}
-
 function estimateWrappedTextHeight(
   text: string,
   charsPerLine: number,
