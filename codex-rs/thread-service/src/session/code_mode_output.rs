@@ -232,51 +232,69 @@ impl Session {
     /// Other pending input remains in its original queue.
     pub(crate) async fn drain_code_mode_notifications_for_shutdown(&self) -> CodexResult<()> {
         self.join_code_mode_output_wake().await?;
-        self.join_code_mode_output_commit().await?;
-        let pending = {
+        let mut state = self.code_mode_output_commit.lock().await;
+        loop {
+            self.settle_code_mode_commit_locked(&mut state).await?;
+            if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
+                return Err(CodexErr::DurableCheckpointFailed(error.clone()));
+            }
+            // Keep commit -> scheduler order (also used by failed commits).
+            // Nothing leaves its Session-owned queue until all lock waits have
+            // completed and the existing commit owner can take it synchronously.
             let _scheduler = self.scheduler.lock().await;
-            let mut pending = Vec::new();
+            let active = self.active_turn.lock().await;
+            let mut turn_state = match active.as_ref() {
+                Some(active) => Some(active.turn_state.lock().await),
+                None => None,
+            };
+            let mut idle = self.idle_pending_input.lock().await;
+            let mut mailbox = self.mailbox_rx.lock().await;
+            mailbox.drain_incoming_to_pending();
+            let is_notification = |item: &PendingInputItem| {
+                matches!(item, PendingInputItem::CodeModeNotification(_))
+            };
+            if !turn_state.as_ref().is_some_and(|state| state.pending_input().iter().any(is_notification))
+                && !idle.iter().any(is_notification)
+                && !mailbox.pending().any(is_notification)
             {
-                let active = self.active_turn.lock().await;
-                if let Some(active) = active.as_ref() {
-                    pending.extend(active.turn_state.lock().await.extract_pending_input_matching(
-                        |item| matches!(item, PendingInputItem::CodeModeNotification(_)),
-                    ));
-                }
+                return Ok(());
             }
+            let session = self.self_weak.get().and_then(Weak::upgrade)
+                .ok_or_else(|| CodexErr::DurableCheckpointFailed("exec Session is unavailable".into()))?;
+            let mut selected = false;
+            let mut first_notification = |item: &PendingInputItem| {
+                if !selected && matches!(item, PendingInputItem::CodeModeNotification(_)) {
+                    selected = true;
+                    true
+                } else {
+                    false
+                }
+            };
+            let mut item = turn_state.as_mut().and_then(|state| {
+                state.extract_pending_input_matching(&mut first_notification).into_iter().next()
+            });
+            if item.is_none()
+                && let Some(index) = idle.iter().position(&mut first_notification)
             {
-                let mut idle = self.idle_pending_input.lock().await;
-                let mut kept = Vec::with_capacity(idle.len());
-                for item in idle.drain(..) {
-                    if matches!(item, PendingInputItem::CodeModeNotification(_)) {
-                        pending.push(item);
-                    } else {
-                        kept.push(item);
-                    }
-                }
-                *idle = kept;
+                item = Some(idle.remove(index));
             }
-            {
-                let mut mailbox = self.mailbox_rx.lock().await;
-                mailbox.drain_incoming_to_pending();
-                pending.extend(mailbox.extract_matching(
-                    |item| matches!(item, PendingInputItem::CodeModeNotification(_)),
-                ));
+            if item.is_none() {
+                item = mailbox.extract_matching(&mut first_notification).into_iter().next();
             }
-            pending
-        };
-        let mut pending = pending.into_iter();
-        while let Some(item) = pending.next() {
-            if let PendingInputItem::CodeModeNotification(notification) = item {
-                if let Err(error) = self.commit_code_mode_notification(notification).await {
-                    self.requeue_code_mode_uninspected_input(pending.collect()).await;
-                    return Err(error);
-                }
-            }
+            let Some(PendingInputItem::CodeModeNotification(notification)) = item else {
+                return Ok(());
+            };
+            state.notification = Some(Arc::clone(&notification));
+            state.task = Some(tokio::spawn(async move {
+                session.commit_code_mode_notification_owned(notification).await
+            }));
+            drop(mailbox);
+            drop(idle);
+            drop(turn_state);
+            drop(active);
+            drop(_scheduler);
+            // The next await is at the top of the loop. Cancellation now leaves
+            // this operation in state, and every unselected item in its queue.
         }
-        if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
-            return Err(CodexErr::DurableCheckpointFailed(error.clone()));
-        }
-        Ok(())
     }
 }

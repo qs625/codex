@@ -829,15 +829,18 @@ impl Session {
             turn_id: Some(turn.sub_id.clone()), reason, completed_at, duration_ms,
         });
         let items = [RolloutItem::EventMsg(event.clone())];
-        let writer = self.live_thread().ok_or_else(|| protocol::error::CodexErr::DurableCheckpointFailed(
-            "shutdown turn abort requires thread persistence".into(),
-        ))?;
-        writer.append_items(&items).await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
-            format!("failed to append shutdown turn abort: {error}"),
-        ))?;
-        writer.flush().await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
-            format!("failed to flush shutdown turn abort: {error}"),
-        ))?;
+        if let Some(writer) = self.live_thread() {
+            writer.append_items(&items).await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
+                format!("failed to append shutdown turn abort: {error}"),
+            ))?;
+            writer.flush().await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
+                format!("failed to flush shutdown turn abort: {error}"),
+            ))?;
+        } else if !turn.config.ephemeral {
+            return Err(protocol::error::CodexErr::DurableCheckpointFailed(
+                "shutdown turn abort requires thread persistence".into(),
+            ));
+        }
         self.append_display_rollout_items(&items).await;
         self.services.rollout_thread_trace.record_protocol_event(&event);
         self.deliver_event_raw(protocol::protocol::Event { id: turn.sub_id.clone(), msg: event }).await;

@@ -4,6 +4,288 @@ use codex_code_mode_api::FunctionCallOutputContentItem as CellContent;
 use codex_code_mode_api::RuntimeResponse;
 use protocol::models::CodeModeCellStatus;
 
+#[tokio::test]
+async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
+    for shutdown_op in [false, true] {
+        let (_, config_turn) = make_session_and_context().await;
+        let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+            CodexAuth::from_api_key("dummy"),
+            config_turn.config.model_provider.clone(),
+            crate::test_support::model_provider_factory_for_tests(),
+            config_turn.config.codex_home.to_path_buf(),
+            Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        );
+        // This existing helper constructs Session::new with config.ephemeral,
+        // rather than detaching a persistent session's writer.
+        let (session, events) = make_session_with_history_source_and_agent_control_and_rx(
+            InitialHistory::New, SessionSource::Exec, manager.agent_control(),
+        ).await.unwrap();
+        assert!(session.get_config().await.ephemeral);
+        assert!(session.live_thread().is_none());
+        let origin = session.new_default_turn().await;
+        session.spawn_task(origin.clone(), Vec::new(), NeverEndingTask {
+            kind: TaskKind::Regular, listen_to_cancellation_token: true,
+        }).await;
+        let active_input = PendingInputItem::from(user_message("active pending"));
+        let idle_input = PendingInputItem::from(user_message("idle pending"));
+        session.active_turn.lock().await.as_ref().unwrap()
+            .turn_state.lock().await.push_pending_input(active_input.clone());
+        session.idle_pending_input.lock().await.push(idle_input.clone());
+        let (sender, receiver) = async_channel::bounded(1);
+        if shutdown_op {
+            sender.send(Submission { id: "ephemeral-shutdown".into(), op: Op::Shutdown, trace: None })
+                .await.unwrap();
+        }
+        drop(sender);
+        submission_loop(session.clone(), origin.config.clone(), receiver).await;
+        assert!(session.active_turn.lock().await.is_none());
+        assert!(session.code_mode_shutdown_tasks.lock().await.is_empty());
+        assert_eq!(*session.idle_pending_input.lock().await, vec![active_input, idle_input]);
+        let mut aborted = 0;
+        let mut completed = 0;
+        while let Ok(event) = events.try_recv() {
+            match event.msg {
+                EventMsg::TurnAborted(event) => {
+                    assert_eq!(event.turn_id.as_deref(), Some(origin.sub_id.as_str()));
+                    assert_eq!(event.reason, TurnAbortReason::Interrupted);
+                    aborted += 1;
+                }
+                EventMsg::ShutdownComplete => completed += 1,
+                EventMsg::TurnStarted(_) => panic!("shutdown restarted pending work"),
+                EventMsg::Error(error) => panic!("ephemeral shutdown failed: {error:?}"),
+                _ => {}
+            }
+        }
+        assert_eq!(aborted, 1);
+        assert_eq!(completed, usize::from(shutdown_op));
+    }
+}
+
+#[tokio::test]
+async fn persistent_shutdown_without_writer_retains_failed_settlement() {
+    let (mut session, mut origin) = make_session_and_context().await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("dummy"), origin.config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        origin.config.codex_home.to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
+    let (sender, events) = async_channel::unbounded();
+    session.tx_event = sender;
+    assert!(!origin.config.ephemeral);
+    assert!(session.live_thread().is_none());
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+    origin.session = Arc::downgrade(&session);
+    let origin = Arc::new(origin);
+    session.spawn_task(origin.clone(), Vec::new(), NeverEndingTask {
+        kind: TaskKind::Regular, listen_to_cancellation_token: true,
+    }).await;
+    let pending = PendingInputItem::from(user_message("keep on failed shutdown"));
+    session.active_turn.lock().await.as_ref().unwrap()
+        .turn_state.lock().await.push_pending_input(pending.clone());
+    for _ in 0..2 {
+        assert!(!crate::session::handlers::shutdown(&session, "missing-writer".into()).await);
+        {
+            let active = session.active_turn.lock().await;
+            assert_eq!(active.as_ref().unwrap().turn_state.lock().await.pending_input(), &[pending.clone()]);
+        }
+        assert_eq!(session.code_mode_shutdown_tasks.lock().await.len(), 1);
+    }
+    while let Ok(event) = events.try_recv() {
+        assert!(!matches!(event.msg, EventMsg::TurnAborted(_) | EventMsg::ShutdownComplete));
+    }
+}
+
+#[tokio::test]
+async fn shutdown_finalizer_cancel_at_last_lock_preserves_pending_until_retry() {
+    let (session, origin, events, _manager) = cell_execution_fixture().await;
+    let rollout = session.current_rollout_path().await.unwrap().unwrap();
+    session.spawn_task(origin.clone(), Vec::new(), NeverEndingTask {
+        kind: TaskKind::Regular, listen_to_cancellation_token: true,
+    }).await;
+    let active_input = PendingInputItem::from(user_message("active before shutdown"));
+    let idle_input = PendingInputItem::from(user_message("idle before shutdown"));
+    let mail_input = PendingInputItem::from(user_message("mail before shutdown"));
+    session.active_turn.lock().await.as_ref().unwrap()
+        .turn_state.lock().await.push_pending_input(active_input.clone());
+    session.idle_pending_input.lock().await.push(idle_input.clone());
+    session.mailbox.send(mail_input.clone());
+
+    // A queued writer blocks subsequent readers. This proves shutdown has
+    // finished the notification drain and reached the real MCP teardown.
+    let mcp = session.services.mcp_connection_manager.read().await;
+    let worker = session.clone();
+    let waiter = tokio::spawn(async move {
+        crate::session::handlers::shutdown(&worker, "finalizer-cancel".into()).await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if session.services.mcp_connection_manager.try_read().is_err() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("shutdown is queued for the MCP write lock after owner settlement");
+    let mut mailbox = session.mailbox_rx.lock().await;
+    drop(mcp);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if session.idle_pending_input.try_lock().is_err() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("finalizer owns idle input and is waiting for the last mailbox lock");
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+    {
+        let active = session.active_turn.lock().await;
+        assert!(active.as_ref().unwrap().tasks.is_empty());
+        assert_eq!(active.as_ref().unwrap().turn_state.lock().await.pending_input(), &[active_input.clone()]);
+    }
+    assert_eq!(*session.idle_pending_input.lock().await, vec![idle_input.clone()]);
+    assert_eq!(mailbox.pending().cloned().collect::<Vec<_>>(), vec![mail_input.clone()]);
+    drop(mailbox);
+    assert!(crate::session::handlers::shutdown(&session, "finalizer-retry".into()).await);
+    assert!(session.active_turn.lock().await.is_none());
+    assert_eq!(*session.idle_pending_input.lock().await, vec![active_input, idle_input]);
+    assert_eq!(session.mailbox_rx.lock().await.pending().cloned().collect::<Vec<_>>(), vec![mail_input]);
+    let raw = RolloutRecorder::load_rollout_items(&rollout).await.unwrap().0;
+    assert_eq!(raw.iter().filter(|item| matches!(item,
+        RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+            if event.turn_id.as_deref() == Some(origin.sub_id.as_str())
+    )).count(), 1);
+    let mut completions = 0;
+    let mut aborts = 0;
+    while let Ok(event) = events.try_recv() {
+        match event.msg {
+            EventMsg::TurnAborted(event) => {
+                assert_eq!(event.turn_id.as_deref(), Some(origin.sub_id.as_str()));
+                assert_eq!(event.reason, TurnAbortReason::Interrupted);
+                aborts += 1;
+            }
+            EventMsg::ShutdownComplete => completions += 1,
+            EventMsg::Error(error) => panic!("shutdown failed: {error:?}"),
+            EventMsg::TurnStarted(_) => panic!("shutdown restarted queued input"),
+            _ => {}
+        }
+    }
+    assert_eq!(aborts, 1);
+    assert_eq!(completions, 1);
+}
+
+#[tokio::test]
+async fn shutdown_notification_drain_cancel_preserves_current_tail_and_order() {
+    for outcome in [0, 1, 2] {
+        let (mut session, mut origin) = make_session_and_context().await;
+        let rollout = attach_thread_persistence(&mut session).await;
+        let persistence = session.services.live_thread.clone().unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let resume = Arc::new(tokio::sync::Notify::new());
+        let failure = match outcome {
+            0 => CompactCheckpointFailure::CellAppendPause { entered: entered.clone(), resume: resume.clone() },
+            1 => CompactCheckpointFailure::CellFlushPause { entered: entered.clone(), resume: resume.clone() },
+            _ => CompactCheckpointFailure::CellFlushSuccessPause { entered: entered.clone(), resume: resume.clone() },
+        };
+        session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+            inner: persistence.clone(), failure, cache_control: None,
+        }));
+        let session = Arc::new(session);
+        let _ = session.self_weak.set(Arc::downgrade(&session));
+        origin.session = Arc::downgrade(&session);
+        let origin = Arc::new(origin);
+        let mut notifications = Vec::new();
+        for sequence in 0..3 {
+            let item = ResponseItem::CodeModeCellNotification {
+                id: Some(format!("shutdown-drain-{sequence}")),
+                origin_turn_id: origin.sub_id.clone(), origin_call_id: "drain-call".into(),
+                cell_id: "drain-cell".into(), status: CodeModeCellStatus::Completed,
+                content: vec![ContentItem::InputText { text: sequence.to_string() }],
+            };
+            let permit = Arc::new(session.code_mode_output_budget.clone().try_acquire_owned().unwrap());
+            notifications.push(Arc::new(thread_service_api::CodeModePendingNotification::new(
+                item, origin.clone(), permit,
+            )));
+        }
+        let user = PendingInputItem::from(user_message("keep user"));
+        session.idle_pending_input.lock().await.extend([
+            PendingInputItem::CodeModeNotification(notifications[0].clone()),
+            user.clone(),
+            PendingInputItem::CodeModeNotification(notifications[1].clone()),
+        ]);
+        session.mailbox.send(PendingInputItem::CodeModeNotification(notifications[2].clone()));
+        // Cancellation while waiting for a queue lock must not dequeue anything.
+        let idle = session.idle_pending_input.lock().await;
+        let worker = session.clone();
+        let waiter = tokio::spawn(async move { worker.drain_code_mode_notifications_for_shutdown().await });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if session.code_mode_output_commit.try_lock().is_err() {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("drain holds commit ownership while waiting for the held queue lock");
+        waiter.abort();
+        assert!(waiter.await.unwrap_err().is_cancelled());
+        assert_eq!(idle.len(), 3);
+        drop(idle);
+        assert!(session.retained_code_mode_notification_for_test().await.is_none());
+
+        let worker = session.clone();
+        let waiter = tokio::spawn(async move { worker.drain_code_mode_notifications_for_shutdown().await });
+        tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.unwrap();
+        waiter.abort();
+        assert!(waiter.await.unwrap_err().is_cancelled());
+        assert!(Arc::ptr_eq(
+            &session.retained_code_mode_notification_for_test().await.unwrap(), &notifications[0],
+        ));
+        assert_eq!(session.idle_pending_input.lock().await.len(), 2);
+        resume.notify_one();
+        if outcome == 2 {
+            // Each later notification reaches the same real flush boundary.
+            let worker = session.clone();
+            let retry = tokio::spawn(async move { worker.drain_code_mode_notifications_for_shutdown().await });
+            for _ in 0..2 {
+                tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.unwrap();
+                resume.notify_one();
+            }
+            assert!(retry.await.unwrap().is_ok());
+            assert_eq!(*session.idle_pending_input.lock().await, vec![user]);
+            assert!(session.mailbox_rx.lock().await.pending().next().is_none());
+        } else {
+            assert!(session.drain_code_mode_notifications_for_shutdown().await.is_err());
+            assert!(Arc::ptr_eq(
+                &session.retained_code_mode_notification_for_test().await.unwrap(), &notifications[0],
+            ));
+            let idle = session.idle_pending_input.lock().await;
+            assert_eq!(idle.len(), 2);
+            assert_eq!(idle[0], user);
+            assert!(matches!(&idle[1], PendingInputItem::CodeModeNotification(item)
+                if Arc::ptr_eq(item, &notifications[1])));
+            drop(idle);
+            assert!(session.mailbox_rx.lock().await.pending().any(|item| matches!(item,
+                PendingInputItem::CodeModeNotification(item) if Arc::ptr_eq(item, &notifications[2])
+            )));
+        }
+        persistence.flush().await.unwrap();
+        let raw = RolloutRecorder::load_rollout_items(&rollout).await.unwrap().0;
+        let ids = raw.iter().filter_map(|item| match item {
+            RolloutItem::ResponseItem(ResponseItem::CodeModeCellNotification { id, .. }) => id.clone(),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(ids, if outcome == 2 {
+            vec!["shutdown-drain-0", "shutdown-drain-1", "shutdown-drain-2"]
+        } else { vec!["shutdown-drain-0"] });
+        let before = tokio::fs::read(&rollout).await.unwrap();
+        assert_eq!(session.drain_code_mode_notifications_for_shutdown().await.is_ok(), outcome == 2);
+        persistence.flush().await.unwrap();
+        assert_eq!(tokio::fs::read(&rollout).await.unwrap(), before);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() -> anyhow::Result<()> {
     let server = start_mock_server().await;
@@ -86,13 +368,22 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() -> an
 async fn cell_execution_fixture() -> (
     Arc<Session>, Arc<TurnContext>, async_channel::Receiver<Event>, crate::ThreadService,
 ) {
-    cell_execution_fixture_with_failure(None).await
+    cell_execution_fixture_with_failure(None, false).await
 }
 
-async fn cell_execution_fixture_with_failure(failure: Option<CompactCheckpointFailure>) -> (
+async fn cell_execution_fixture_with_failure(
+    failure: Option<CompactCheckpointFailure>,
+    ephemeral_with_writer: bool,
+) -> (
     Arc<Session>, Arc<TurnContext>, async_channel::Receiver<Event>, crate::ThreadService,
 ) {
     let (mut session, mut origin) = make_session_and_context().await;
+    if ephemeral_with_writer {
+        let mut config = (*origin.config).clone();
+        config.ephemeral = true;
+        origin.config = Arc::new(config);
+        session.state.get_mut().session_configuration.original_config_do_not_use = origin.config.clone();
+    }
     // AgentControl retains a weak manager reference. Keep the real manager alive
     // in the caller so idle continuation admission uses the normal restart gate.
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
@@ -287,12 +578,12 @@ async fn mcp_elicitation_rechecks_owner_after_manager_wait_and_turn_replacement(
 
 #[tokio::test]
 async fn shutdown_cannot_settle_issued_dynamic_effect_without_its_real_response() {
-    for fail in [false, true] {
+    for (ephemeral_with_writer, fail) in [(false, false), (false, true), (true, true)] {
     let entered = Arc::new(tokio::sync::Notify::new());
     let resume = Arc::new(tokio::sync::Notify::new());
     let (session, origin, events, _manager) = cell_execution_fixture_with_failure(Some(
         CompactCheckpointFailure::ShutdownAbortPause { entered: entered.clone(), resume: resume.clone(), fail },
-    )).await;
+    ), ephemeral_with_writer).await;
     let rollout_path = session.current_rollout_path().await.unwrap().unwrap();
     let known = protocol::protocol::CacheUsageSnapshot {
         epoch_id: "shared-epoch".into(), reported_requests: "1".into(), ended_requests: Some("1".into()),
