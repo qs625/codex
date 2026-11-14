@@ -618,16 +618,13 @@ impl ThreadRequestProcessor {
                     }
                     Err(err) => return Err(err),
                 };
+                let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
+                    (build_thread_from_live_snapshot(thread_id, live_snapshot), None)
+                });
                 ThreadReadView {
-                    thread: runtime_view
-                        .as_ref()
-                        .map(|(thread, _)| thread.clone())
-                        .unwrap_or_else(|| {
-                            build_thread_from_live_snapshot(thread_id, live_snapshot)
-                        }),
+                    thread,
                     persisted_items: None,
-                    effective_init_context: runtime_view
-                        .and_then(|(_, effective_init_context)| effective_init_context),
+                    effective_init_context,
                 }
             } else if let Some(view) = self
                 .load_persisted_thread_for_read(thread_id, include_turns)
@@ -645,14 +642,13 @@ impl ThreadRequestProcessor {
             let runtime_view = self
                 .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns)
                 .await?;
+            let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
+                (build_thread_from_live_snapshot(thread_id, live_snapshot), None)
+            });
             ThreadReadView {
-                thread: runtime_view
-                    .as_ref()
-                    .map(|(thread, _)| thread.clone())
-                    .unwrap_or_else(|| build_thread_from_live_snapshot(thread_id, live_snapshot)),
+                thread,
                 persisted_items: None,
-                effective_init_context: runtime_view
-                    .and_then(|(_, effective_init_context)| effective_init_context),
+                effective_init_context,
             }
         } else if let Some(view) = self
             .load_persisted_thread_for_read(thread_id, include_turns)

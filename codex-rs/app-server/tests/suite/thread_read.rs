@@ -746,7 +746,12 @@ async fn thread_read_returns_summary_without_turns() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse {
+        thread,
+        effective_init_context,
+        ..
+    } = to_response::<ThreadReadResponse>(read_resp)?;
+    assert_eq!(effective_init_context, None);
 
     assert_eq!(thread.id, conversation_id);
     assert_eq!(thread.preview, preview);
@@ -1537,7 +1542,12 @@ async fn thread_read_can_include_turns() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse {
+        thread,
+        effective_init_context,
+        ..
+    } = to_response::<ThreadReadResponse>(read_resp)?;
+    assert_eq!(effective_init_context, None);
 
     assert_eq!(thread.turns.len(), 1);
     let turn = &thread.turns[0];
@@ -4212,7 +4222,11 @@ async fn thread_read_without_turns_reports_active_loaded_turn() -> Result<()> {
         mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
     )
     .await??;
-    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
+    let ThreadReadResponse {
+        thread,
+        effective_init_context,
+        ..
+    } = to_response::<ThreadReadResponse>(read_resp)?;
 
     assert_eq!(
         thread.lifecycle_status,
@@ -4221,6 +4235,27 @@ async fn thread_read_without_turns_reports_active_loaded_turn() -> Result<()> {
         }
     );
     assert_eq!(thread.turns, Vec::new());
+    let effective_init_context =
+        effective_init_context.expect("running turn should expose its effective init context");
+    assert!(!effective_init_context.id.is_empty());
+    assert!(!effective_init_context.effective_from_turn_id.is_empty());
+
+    let read_id = mcp
+        .send_thread_read_request(ThreadReadParams {
+            thread_id: thread.id.clone(),
+            include_turns: true,
+        })
+        .await?;
+    let read_resp = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    )
+    .await??;
+    let with_turns = to_response::<ThreadReadResponse>(read_resp)?;
+    assert_eq!(with_turns.thread.id, thread.id);
+    assert!(!with_turns.thread.turns.is_empty());
+    assert_eq!(with_turns.thread.lifecycle_status, thread.lifecycle_status);
+    assert_eq!(with_turns.effective_init_context, Some(effective_init_context));
 
     let _ = complete_turn_tx.send(());
     timeout(DEFAULT_READ_TIMEOUT, response_completed).await??;
