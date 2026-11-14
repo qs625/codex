@@ -2,6 +2,14 @@
 
 ## Active
 
+- id: cleanup-evidence-3be3d8689
+  owner: dev1/conversation-search-work;dev2/electron-snapshot-boundary;dev3/history-cost-measurement-feasibility
+  status: bounded_readonly_research_dispatched
+  baseline: Allthreeownersformallyconfirmed3be3d8689/trackedclean;dev1original23untrackedpath+hashpreserved/dev2+3zero.
+  scope: dev1conversationSearch+directcaller repeatednormalization/traversal/allocation onecandidate,no globalcache/index;dev2threadSnapshots+directconsumers repeatedprojection/deadcompat onecandidate,keepidentity/notification/error/authority;dev3existingrealhistoryfixture/runner/profilingevidence measurementcontractonly,separatetraversalfrommanifestIO,nopresumedreducer.
+  constraints: Firststaticproof+fixedreadonlyreviewGOorNO_ACTION;noedits/moduleexecution/tests/build/Cargo/bench. Preservepreviousclosedboundaries. Performancehypothesis≠measuredbenefit;baselineexecutionrequiresconcretecontract. No newstate/API/ledger/abstractionwithoutnetbenefitevidence.
+  next: PMacceptreportsandmeasurementfeasibilitybeforeauthorizingbaselineorimplementation.
+
 - id: cleanup-evidence-bac801608
   owner: dev1/retired-renderer-CSS;dev2/external-open-boundary;dev3/stored-projection-work
   status: three_fixedreview_NO_ACTION_PMaccepted;no_productdiff
