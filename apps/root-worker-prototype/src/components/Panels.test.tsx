@@ -498,6 +498,35 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(markup, /aria-label="More thread actions"/);
 });
 
+test("ConversationPanel renders accessible Add and selected files in English and Chinese", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  try {
+    for (const [locale, add, remove, bytes] of [
+      ["en", "Add", "Remove report.txt", "1,234 bytes"],
+      ["zh-CN", "添加", "移除 report.txt", "1,234 字节"],
+    ] as const) {
+      localeStore.setPreference(locale);
+      const markup = renderConversationPanel({
+        composerDraft: {
+          text: "", images: [], skills: [], annotations: [],
+          files: [{
+            id: "selected-report",
+            name: "report.txt",
+            byteSize: 1234,
+            file: new File(["report"], "report.txt"),
+          }],
+        },
+      });
+      assert.ok(markup.includes(`aria-label="${add}" title="${add}" aria-haspopup="menu"`));
+      assert.match(markup, /class="composer-selected-file-name" title="report\.txt">report\.txt</);
+      assert.ok(markup.includes(`class="composer-selected-file-size">${bytes}</span>`));
+      assert.ok(markup.includes(`aria-label="${remove}"`));
+    }
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
 test("ConversationPanel renders browser annotations above the composer", () => {
   const options: Partial<React.ComponentProps<typeof ConversationPanel>> = {
     composerDraft: {
