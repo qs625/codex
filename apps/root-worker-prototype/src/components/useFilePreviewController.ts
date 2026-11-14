@@ -17,7 +17,7 @@ import type { FileLocation, FilePreview } from "../types";
 
 type FilePreviewBrowserResult =
   | { type: "ignored" }
-  | { type: "unavailable"; message: string }
+  | { type: "unavailable" }
   | { type: "url"; url: string };
 
 export function formatFilePreviewTarget(location: FileLocation) {
@@ -55,7 +55,6 @@ export function resolveFilePreviewBrowserResult(
   if (!preview.localDocument?.url) {
     return {
       type: "unavailable",
-      message: "A safe browser preview is unavailable for this HTML file.",
     };
   }
   return { type: "url", url: preview.localDocument.url };
