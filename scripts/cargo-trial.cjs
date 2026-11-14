@@ -16,6 +16,7 @@ function cargoTrialPlan(args, env = process.env, home = os.homedir(), run = spaw
   let command;
   for (let i = 0; i < forwarded.length; i++) {
     const arg = forwarded[i];
+    if (arg === "--") break;
     if (["--config", "--color", "--explain", "-Z", "-C"].includes(arg)) { i++; continue; }
     if (arg.startsWith("-")) continue;
     command = arg;
@@ -23,6 +24,10 @@ function cargoTrialPlan(args, env = process.env, home = os.homedir(), run = spaw
   }
   if (command === "clean") {
     throw new Error("Fork Cargo clean removes shared worktree caches without build locks. Use ~/.cargo/bin/cargo clean only for an idle checkout's local output; never point it at the shared root.");
+  }
+  if (["build", "metadata", "test"].includes(command)) {
+    const separator = forwarded.indexOf("--");
+    forwarded.splice(separator === -1 ? forwarded.length : separator, 0, "--config", "build.gc.enabled=false");
   }
   const rustup = path.join(home, ".cargo/bin/rustup");
   for (const [key, tool] of [["RUSTC", "rustc"], ["RUSTDOC", "rustdoc"]]) {
