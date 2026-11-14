@@ -1808,7 +1808,7 @@ impl ThreadRequestProcessor {
             .update_persisted_thread_metadata(
                 thread_id,
                 StoreThreadMetadataPatch {
-                    name: Some(Some(name.clone())),
+                    name: Some(Some(name)),
                     ..Default::default()
                 },
                 /*include_archived*/ false,
