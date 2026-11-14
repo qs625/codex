@@ -178,7 +178,6 @@ const {
   buildThreadListParams,
 } = require("./threadConfig.cjs");
 const {
-  listLoadedThreadIds,
   listThreads: listAllThreads,
 } = require("./threadList.cjs");
 const {
