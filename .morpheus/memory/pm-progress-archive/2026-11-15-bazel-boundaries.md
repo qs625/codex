@@ -12,6 +12,8 @@
 
 These last three packages are integrated at `6a2c6292640f4dde5299039de973ee8bd397d3e6`. Canonical client depth-one query exit0/3.674s. Config configured query exit1/3.119s at the next missing tool-types package referenced by model-service-api. MODULE lock unchanged; evidence `three-package-canonical/results.json` and raw logs. No cfg/extern evidence was obtained.
 
+tool-types declaration: `1b15b954ad49b532332ff0893947b695e5bbc605`, merged `60dce006117426a4b8b4a2e8493ce84c8cb413f9`. Fixed actual review and five exact queries PASS; PM verified committed SHA `6cee4c4560761738cc79019797baa59e73fab6ade9b3646447a4e05e03cbffde`. Fourteen sources, four normal dependencies and pretty_assertions dev wiring confirmed. Current `tool_types` identity retained instead of restoring historical obsolete crate name. Evidence `tool-types-build-6a2c62926/REPORT.md`.
+
 Every repair received fixed actual review; PM verified committed hashes and integrated with Git merge. No Rust compilation, test execution, action/output verification or Runtime Capsule delivery occurred for these declaration changes.
 
 ## Evidence roots
