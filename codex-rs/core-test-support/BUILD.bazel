@@ -8,3 +8,9 @@ codex_rust_crate(
         "@crates//:similar",
     ],
 )
+
+alias(
+    name = "core-test-support",
+    actual = ":common",
+    visibility = ["//visibility:public"],
+)
