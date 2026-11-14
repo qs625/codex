@@ -2,10 +2,11 @@
 
 ## Active
 
-- id: next-code-health-scope
-  owner: PM;threefixeddevownersidle
-  status: selecting_evidence_based_scope
-  next: Body-only3duplicategroups nowfixedreviewedNO-ACTION andarchived2026-11-14-cleanup-delivery.md;no productchanges. Do not repeat approveddate/timestampreuse orclosedstorage/conversiongroups. Currentinstalledtimestampdeliverybelow;goalactive.
+- id: composer-file-size-formatter
+  owner: dev2;dev1+3 idle
+  status: readonly_semantic_and_measurement_design;baseline2b3715861
+  scope: ConversationPanel draftFiles.map repeatedformatNumber eachfile. Investigateonlyperrender lazyformatterreuse,no crossrendercache/ref/hook/sharedAPI/newcomponent. RealfullConversationPanel SSR0/1/multifiles output/timing/negativecontrols required,not mirroredloop. Verify nativefilemultiplelimit/renderfrequency/locale/errors/plural/accessibility/removal/preview/menu unchanged;fixedreadonlyreviewbeforebaseline/edits.
+  history: Body-only3duplicategroupsfixedreviewNO-ACTION archived;date/timestampreuseinstalled. No productionfrequencyclaim ormaxfixtureassumption.
 
 
 
