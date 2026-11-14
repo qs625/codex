@@ -4,7 +4,8 @@
 
 - id: frontend-exact-implementation-duplication
   owner: dev3;dev1+2 idle
-  status: merged_pending_capsule_delivery;baseline57deaa571
+  status: installed_pending_three_checkout_sync;baseline57deaa571
+  installed: sourced4461e4c8dab52550eeb2924f8b9419ed7f3a6c5;Capsuleb034ffdee08f8de82c08568ee523f36e5d53e9aef00d16541c82c715b5605371. All288entries/hash/link/executable/deepstrictsignature/control/processPASS,payload77309/appserver77316/originalLauncher5856. Evidence global analysis-artifacts/frontend-export-inventory-61d50ef0c/normalize-date-installed-integrity.json;restart lost no work.
   delivery: d6f37140a Git merged1c1546263,3files12+/12-,duplicate11linedefinitionretired/realownercontracttestadded. All3reviewed/committed/merged hashesmatch reports. Owner+canonical48tests/defaulttscVitePASS,0fail/skip. Twofallbackcallersbyteunchanged,Dateidentity/invalid/string/number/undefined protected,no recurrence/timezone/Intl/sort change/performanceclaim. Evidence global analysis-artifacts/frontend-export-inventory-61d50ef0c/{normalize-date-delivery.md,normalize-date-*.log,canonical-normalize-date-*.log};nextCapsule/install3devsync.
   scope: Existing66libmodulepaths,staticfunctiondeclarations/topfunctionexpressions token/bodycomparison ignoringonlyname/whitespace/comments. Atmost2strongestcrossmoduleexactduplicates,then fullcallers/types/errors/locale/stateowner/sideeffects/cyclechecks and priorNO-ACTION. Reuseexistingownerboundary only,no newabstraction/forceddedup;fixedreadonlyreview before edits/tests/build/moduleexecution.
   accepted: Static904functions/4full7bodygroups;fixedreadonlyreviewGO normalizeDate twoidentical81tokenfunctions in scheduleDisplay/threadAnalysis,existing3importedge/no reversecycle. Authorize2productionfiles schedulehelper namedexport+analysisimport/duplicate deletion;optionalminimalrealownercontracttest only. Bothcaller normalizeDate(options.now)??newDate() originalpositions retained,Dateidentity/invalid/string/number/undefined same. Privateexportsmall expansion accepted,no newmodule/helper/type/clockcache/algorithm. StorageNO-ACTIONdifferenttypedomain/defaultlazycatch/listeners,othermatchesrankingnotcompleteNO-GO. Actualdiffreview/fullschedule+analysisfocused/defaulttscVite required. Evidence frontend-export-inventory-61d50ef0c/duplicates-57deaa571-REPORT.md+JSON/runner/log.
@@ -13,10 +14,10 @@
 - id: continuous-code-health-goal
   owner: PM; three fixed dev owners
   status: active
-  merge: Latest product8a63ea907 merged5de02272f,cacheformatterlocalreuse;reviewed/measured/committed/merged hashes match archived delivery.
-  runtime: sourcec0769967cfca19991de71897bfa3ed0ba3898133;Capsuleb028ac76de1062b216df0fd622a386f049bbfa710cab78e22132b49d09faaf18 installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload71031/appserver71038/originalLauncher5856. Evidence global analysis-artifacts/cache-number-format-e3343dfaa-run/installed-integrity.json;restart lost no work.
-  validation: Latest delivered batch allfixedbenchmark/correctnessgates+owner/canonical55tests/defaulttscVitePASS;Nodeonly36–42%known/partialnotUIclaim. Prior browserfocus/clipboard/9303 limits retained in archive,not all-suite green.
-  queue: Cacheformatter installed/synced17d8b0ce4,acceptedsemanticboundary/fixedgates archived. Dev3 bounded exactimplementationduplicate inventory active;no productimplementation yet. Electron expression/controllercompat補盲NO-ACTION archived.
+  merge: Latest productd6f37140a merged1c1546263,normalizeDate duplicate retired;reviewed/committed/merged3hashes match above.
+  runtime: sourced4461e4c8dab52550eeb2924f8b9419ed7f3a6c5;Capsuleb034ffdee08f8de82c08568ee523f36e5d53e9aef00d16541c82c715b5605371 installed. Postrestart288entries/hash/link/deepstrictsignature/control/process PASS,payload77309/appserver77316/originalLauncher5856. Evidence global analysis-artifacts/frontend-export-inventory-61d50ef0c/normalize-date-installed-integrity.json;restart lost no work.
+  validation: Latest owner/canonical48tests/defaulttscVitePASS;no performanceclaim. Earlier cacheformatterfixedgates/node36–42%knownpartial archived;prior browserfocus/clipboard/9303 limits retained,not all-suite green.
+  queue: Date normalization reuse installed,3devsync next;no active productimplementation. StorageduplicateNO-ACTION;otherduplicategroups onlyranked,notconsumercomplete.
   history: See [2026-11-14 cleanup delivery](pm-progress-archive/2026-11-14-cleanup-delivery.md) for installed snapshot/context/config tranches,known failure boundary and deferred/no-action findings.
 
 - id: late-child-compact-contract
