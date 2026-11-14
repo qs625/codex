@@ -2,9 +2,15 @@
 
 ## Active
 
+- id: cleanup-evidence-fed4fa842
+  owner: dev1/remaining-retired-rendererCSS;dev2/next-existingElectronduplicate;dev3/other-thread-ownership
+  status: readonly_in_progress;all3ffsyncedfed4fa842
+  scope: Oneboundedcandidateeachwithfixedreviewchallenge;reuseexistinghistory/inventories,norepeatclosedgroups. CSSonlyremaining380ac1781directclassfamilies;CJSonlynextcoherentexistingownerduplicate;Rustonlyotherthreadrequestownedclone-then-dropwithsimplermove. No edits/moduleexecution/tests/build/Cargo/benchyet. Preservevisual/stateauthority/error/fallback/await/platform/packaging;nonewgenericframework/API/performanceclaim. dev1original23untracked/3dirspreserved.
+  next: AcceptconcreteminimalGOorNO_ACTIONbasedonactualconsumerandhistoricalevidencebeforeimplementation.
+
 - id: cleanup-evidence-14f751326
   owner: dev1/obsoleteCSSclosure;dev2/otherElectronhistoricaltestcopy;dev3/snapshottransportduplicatework
-  status: all_product_tranches_installed_integrityPASS_pending3checkout_sync
+  status: closed_all_product_tranches_installed_integrityPASS_all3syncedfed4fa842
   scope: Max1lineageeach,fixedreviewchallengebeforeimplementation;reuseexistinginventories/excludepreviouslyclosedcandidates. RealDOM/dynamicconsumersforCSS;realowner/history/packagingfortestcopy;singleimmutablevalue/callchainforRustduplicatework. No edits/moduleexecution/tests/build/Cargo/benchmarkyet. Preservevisualbehavior/authority/schema/platforms;nonewcache/framework/publicownershipAPI. dev1original23untracked/3dirspreserved.
   next: Sourceevidence+reviewGOorNO_ACTION,thenminimalimplementationorpreRegisteredperformancebaselineasappropriate.
   acceptedCSS: FixedresearchreviewGO/PMactual4blocks+380ac1781retirementchecked. Authorizeonlystyles.cssfourpoll-event-progressrules33lines/22declarations,oldrenderer569a6ba3ec→380ac1781removed;no currentDOMconsumer/dynamicclass/library/sharedselectorfound. Preservelivepollprojection/timer/Elapsed/neighbors/virtualwindow. dev1ffmainc383b165e/ownedit→actualfixedreview→fullConversationrenderer+pollmetadatafocused/defaulttscVite/diffcheck/commit;nonewtests/bench/browserneeded. Evidence global frontend-export-inventory-61d50ef0c/poll-progress-css-14f751326-REPORT.md.
@@ -33,7 +39,7 @@
   merge: Current14f751326batchCSS/LF/inline-outputCSS/DTOownershipallGitmerged/canonicalvalidated/installedintegrityPASS.
   runtime: Installedsource38da616ce82f4844ebc34b6bf819dd5bf5cdd082/Capsule98a482a2b84608bbcaea005a3f5a8f5f01e19116d291ddf25548dd3aa4a28f84. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload10417→appserver10433. OldLFmodule+testandpreloadcopyabsent;retiredCSSselectorsabsent. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/thread-read-ownership-installed-integrity.json).
   validation: CurrentCSS/LF/inlineCSScanonicalfocused/defaulttscVitePASS;DTO3changedreadcases/debugbuildPASS,owner8focusedPASS;freshoriginaltimeoutreproducedexactparentbeforefirstread. Preserveold9303notfullthreadgreen/browserfocus/clipboard/OSvisualandallotherexplicitacceptancelimitsbelow. No performanceclaimforownershipcleanup.
-  queue: Currentbatchinstalled;pending3checkoutffsyncandarchive. No activeproductimplementation;allownersawaitsync. Continuousgoalactive.
+  queue: Priorbatchinstalled/all3ffsyncedfed4fa842;newboundedreadonlyrounddispatchedabove. No activeproductimplementationyet;continuousgoalactive.
   history: [2026-11-14 closed delivery index](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries); currentruntime/queuearestatedhere.
 
 - id: late-child-compact-contract
