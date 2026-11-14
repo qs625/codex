@@ -2,6 +2,14 @@
 
 ## Active
 
+- id: cleanup-compiler-evidence-6c08dd37d
+  owner: dev1/granted-turn-permissions;dev2/code-mode-nonjoinable-spawn;dev3/status-subscribe-wrapper-chain
+  status: bounded_readonly_research_dispatched
+  baseline: All3fixedownersconfirmed6c08dd37d/trackedclean;dev1original23pathSHApreserved/dev2+3zero. Existingwarningevidence global thread-stats-module-owner-canonical-build.log,productsourcesunchangedbytestrepair.
+  scope: dev1events_historygranted_turn_permissionsfullmethod;dev2code-mode/runtimespawn_runtimeonly/excludeNotify+tool_call_id;dev3Session.subscribe_agent_status+AgentControl.subscribe_status2methodchain. Compilerdeadcodewarningisentryevidence/notdeletionproof.
+  constraints: Checkpreviousclosedrangesfirst;completeproduction/test/trait/macro/feature/target+history/sideeffect/ownershipproof/fixedreadonlyreviewGOorNO_ACTION. Noedits/moduleexecution/Cargo/tests/build/format/bench/allowdeadcode/lintchange/testdeletion/newabstraction/globalfallback. Keeppermission/lifecycle/watch/runtimeV8/join/shutdownauthority.
+  next: AcceptspecificsmallcandidateorNO_ACTIONbeforeimplementation;threefixedcheckouts/reviewersreused.
+
 - id: cleanup-evidence-79cca4ac6
   owner: dev1/composer-file-boundary;dev2/environment-LSP-spawn;dev3/thread-stats-module-owner
   status: stats_migration_installed_integrityPASS;two_NO_ACTION;pending_docs_sync
