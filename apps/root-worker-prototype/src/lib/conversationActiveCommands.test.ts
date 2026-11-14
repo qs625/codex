@@ -58,7 +58,6 @@ test("active command reuse compares exact fields without serializing the output"
     timestamp: () => "09:41",
     orderKeyMs: () => 1,
     sequenceStart: 0,
-    commandLookup: new Map(),
     historyItemIds: new Set(),
     previous: {
       flatItems: [
@@ -94,7 +93,6 @@ test("active command output growth rebuilds the derived entry", () => {
     timestamp: () => "09:41",
     orderKeyMs: () => 1,
     sequenceStart: 0,
-    commandLookup: new Map(),
     historyItemIds: new Set(),
     previous: {
       flatItems: [

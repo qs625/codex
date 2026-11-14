@@ -82,7 +82,6 @@ type ConversationCompactionBoundary = {
 };
 
 type ConversationProjectionFacts = {
-  commandLookup: Map<string, string>;
   eventCommandLookup: Map<string, string>;
   historyItemIds: Set<string>;
   canonicalToolsItemId: string | undefined;
@@ -124,7 +123,6 @@ export function buildConversationState(
   const flatItems: ConversationFlatItemState[] = [];
   const {
     canonicalToolsItemId,
-    commandLookup,
     eventCommandLookup,
     historyItemIds,
     latestCompactBoundary,
@@ -258,7 +256,6 @@ export function buildConversationState(
           : buildConversationItemEntries(displayItem, {
               author,
               timestamp,
-              commandLookup,
               eventCommandLookup,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
@@ -303,7 +300,6 @@ export function buildConversationState(
         : Math.max(itemOrderKey, latestCompactOrderKeyMs);
     },
     sequenceStart: flatItemSequence,
-    commandLookup,
     historyItemIds,
     includeItem: (item) =>
       !isActiveCommandBeforeCompactBoundary(item, latestCompactOrderKeyMs),
@@ -519,7 +515,6 @@ function isActiveCommandBeforeCompactBoundary(
 function collectConversationProjectionFacts(
   thread: Thread,
 ): ConversationProjectionFacts {
-  const commandLookup = new Map<string, string>();
   const eventCommandLookup = new Map<string, string>();
   const historyItemIds = new Set<string>();
   let canonicalToolsItemId: string | undefined;
@@ -537,9 +532,6 @@ function collectConversationProjectionFacts(
     for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
       const item = turn.items[itemIndex]!;
       historyItemIds.add(item.id);
-      if (item.type === "commandExecution") {
-        commandLookup.set(item.id, item.command);
-      }
       if (item.type === "eventCommandCall") {
         eventCommandLookup.set(item.subscriptionId, item.id);
       }
@@ -588,7 +580,6 @@ function collectConversationProjectionFacts(
   }
 
   return {
-    commandLookup,
     eventCommandLookup,
     historyItemIds,
     canonicalToolsItemId,
@@ -662,13 +653,11 @@ function buildConversationItemEntries(
   {
     author,
     timestamp,
-    commandLookup,
     eventCommandLookup = new Map(),
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
-    commandLookup: Map<string, string>;
     eventCommandLookup?: Map<string, string>;
     suppressLegacyChildCompletion?: boolean;
   },
