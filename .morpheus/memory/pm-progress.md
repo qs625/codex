@@ -3,9 +3,9 @@
 ## Active
 
 - id: next-code-health-selection
-  owner: PM; fixed3dev idle
-  status: selecting_next_evidence_based_scope
-  next: AnnotationrestoreEditor duplicateprojection candidate closedNO-ACTION withfixedreviewPASS;accepted/failedpreview semantics requireboth. Archived2026-11-14-cleanup-delivery.md;global analysis-artifacts/restore-editor-9727705eb-readonly.md. No productchanges/bench/restart,goalactive;reuse priorinventories and exclusions before nextscope.
+  owner: dev1 component-export inventory;dev3 internal-only lib exports;dev2 idle
+  status: readonly_inventory;baseline817f8f4b8
+  next: Dev1 top-level component exported runtime declarations/compatibilityreexports,dev3 reuses387libinventory forinternal-onlyexportresponsibilityclusters;atmost2strongest each,fullentry/namespace/lazy/test/fixtureconsumers+history,fixedreadonlyreview. No productedits/moduleexecution/tests/build;do not force tinyexport-onlytranche. AnnotationrestoreEditor duplicateprojection closedNO-ACTION,accepted/failedpreview needboth;archive2026-11-14-cleanup-delivery.md/global restore-editor-9727705eb-readonly.md.
 
 - id: fixture-and-test-only-export-inventory
   owner: dev1 threadAnalysis/gitSidebar fixtures; dev3 frontend export consumers; dev2 idle
