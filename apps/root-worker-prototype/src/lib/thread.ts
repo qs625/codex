@@ -12,6 +12,7 @@ import type {
   Turn,
 } from "../types";
 import { isChatCompatCwd } from "./chatCompat";
+import { isRunningCommandExecutionStatus } from "./activeCommands";
 import { threadText } from "../i18n/catalogs/thread";
 import { localeStore } from "../i18n";
 
@@ -1639,11 +1640,6 @@ function appendActiveCommandExecutionDelta(
     index === existingIndex ? nextItem : item,
   );
   return { ...thread, activeCommandItems: nextActiveCommandItems };
-}
-
-function isRunningCommandExecutionStatus(status: string) {
-  const normalized = status.trim().toLowerCase().replace(/[_-]/g, "");
-  return normalized === "running" || normalized === "inprogress";
 }
 
 function isLegacyOrphanCommandOutputPlaceholder(item: ThreadItem) {
