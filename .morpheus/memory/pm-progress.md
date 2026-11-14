@@ -4,7 +4,7 @@
 
 - id: cleanup-remaining-compiler-boundaries-661213356
   owner: dev1/turn-context-getters;dev2/skill-roots-wrapper;dev3/shutdown-wrapper
-  status: three_Gitmerged_canonical_validation_inprogress
+  status: three_Gitmerged_installed_integrityPASS
   baseline: All3fixedcheckouts66121335656be1e67373613eedd8a0da0b708f81/trackedclean/no unmergedwork confirmed before dispatch;dev1original23pathSHA preserved/dev2+3zero.
   scope: turn_context.rs agent_max_threads+turn_environment_selections;skill-service loader.rs skill_roots only;tasks/mod.rs abort_all_tasks_for_shutdown only. Existing canonical compiler-boundary-canonical-build.log warnings are leads, not deletion proof.
   constraints: Owners personally inventory production/test/trait/macro/features/targets/history and prior exclusions;fixed reviewers independently GO/NO_ACTION. Readonly/no edits/moduleexecution/Cargo/tests/build/fmt/bench/globalfallback. Preserve real scope implementation, shutdown/durable-output/permission ownership, all tests. Exclude Notify/tool_call_id and guardian blocked diagnosis;preserve all guardian archives/binary/symbols.
@@ -18,6 +18,7 @@
   dev3_fixture_failure: Stockisolateddefault79s/test-support40.24schecksPASS;firstexactshutdownfixtureactual1FAIL/permissions_and_tools1409 actual[start] expected[start,abort,stop]/exit101. No causeclaim/commit/repair. Independentoutput12762552KiB retained;guardian258hashesunchanged. PMauthorizedoneexactparentcomparisonviaownpatchinverseandbyteverifiedrestore/samestockisolatedenv,thenremaining2fixtures+rootdebugonce/noexpansion. Report stock-shutdown-test.log and stock-validation-result.json preserved;awaitattribution.
   dev3_attributed_accepted: Candidate shutdown1FAIL/channelclose1FAIL each exactparent1sameFAIL1409[start]vs[start,abort,stop];bothbaselinefailuresproven/no rootcauseclaim. Interrupt1PASS/default+testsupportchecksPASS/rootdebugPASS/warningabsent. RestoredactualreviewSHA+patchbyteequal/guardian258hashesunchanged/untracked0. PMreadfinal-proof.json and accepted deletion;authorizedowncommitonly/no repeatvalidation. Isolatedoutput20890076KiB retained.
   final_integration: PMcommitteddiff+SHAverified/Gitmergeddev3 11ba8aabde686358fbb6d454fc9ca62cd6a7a684;canonicalacb2cd8302c646b6fa2e372d9c7c154bfb4459db. Total3files1add13delete;allsourcehashesmatchreviewed/tested. CanonicalstockisolatedexactinterruptPASS(exit0),combinedrootdebugrunning;skillsexact1PASSalready. No repeatoftwoattributedFAILtests. PendingonecompleteCapsuleandinstalledintegrity.
+  installed_final: Canonicalskills1PASS/interrupt1PASS/rootdebug28.85sPASS/diffcheck;4targetwarningsabsent. CompleteCapsule5c5f48e686c8aa1eac04587c0d5b42dbaf7ef132abe3e7463bbe6fd51e245f38/sourcef1f538e6b95b993b3ff6ec3d615c7b7155ee0275installed. All288entries(163dirs14links111files)/hash-link-executable/signature/controlPASS;Launcher5856→payload87216→appserver87225. RestarttoolreturnabortedbutuserconfirmedrestartandactualproofPASS/no testrepetitionneeded. External remaining-compiler-canonical/installed-integrity.json. Guardianoriginalbinaryhashunchanged;bothshutdownbaselineFAILretained. Finaldocssync3ownersnext.
 
 - id: shutdown-channel-fixture-failures
   owner: queued/unassigned

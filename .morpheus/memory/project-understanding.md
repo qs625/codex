@@ -6,9 +6,10 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule：`6b138394a00838d724f0912ec029f13796912715c37b8abdf5705c73066cdb04`。
-  source `55687a92bd167ac0681585adc0ff7d798317658a`；manifest exact、288 entries、
-  signature、control/进程链 PASS，payload PID52151、app-server PID52163（当次验收身份，非固定配置）。
+- Installed Capsule：`5c5f48e686c8aa1eac04587c0d5b42dbaf7ef132abe3e7463bbe6fd51e245f38`。
+  source `f1f538e6b95b993b3ff6ec3d615c7b7155ee0275`；manifest exact、288 entries、
+  signature、control/进程链 PASS，payload PID87216、app-server PID87225（当次验收身份，非固定配置）。
+  证据：`~/.morpheus/analysis-artifacts/remaining-compiler-canonical/installed-integrity.json`。
   [R302–304](pm-progress-archive/round302-304-installed.md)：metadata无生命周期覆盖权；开流复用idle预算不限制成功长流；Browser URL居中/标注最右。
   [R301标注身份](pm-progress-archive/round301-installed.md)：普通框opacity1，新编号沿未发送集合max，旧身份保留。
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
@@ -21,6 +22,9 @@
   连续 Add/all-box 行为是 isolated fixture 证明，未向真实用户草稿 Add 或重放，未作真实配置写入。
 - Cargo 持久 wrapper 为 `~/.local/share/morpheus/cargo/bin/cargo`，固定 fork `v0.102.0-9`；
   local 与 Capsule 构建复用同一 resolver/commandEnv，旧“Capsule 用 stock”结论已失效。
+- 此 fork 忽略 build/target 目录覆盖，保护旧诊断输出时不得假定隔离有效。
+  本轮仅测试验证用相同 rustc1.97.1 的 stock Cargo1.97.1，metadata 先证明独立 CARGO_TARGET_DIR；
+  Capsule 仍用正常 pinned 链。证据见 shutdown-wrapper-implementation-2026-11-15-dev3。
 - canonical root `target` 持有迁移后的共享 build 数据，旧 `~/.cargo/targets/source_workspace-50c3ce8f`
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。
