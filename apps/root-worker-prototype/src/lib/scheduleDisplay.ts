@@ -545,7 +545,7 @@ function parseDate(value: unknown) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function normalizeDate(value: Date | string | number | undefined) {
+export function normalizeDate(value: Date | string | number | undefined) {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
   }

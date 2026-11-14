@@ -13,6 +13,7 @@ import {
   buildScheduleOccurrences,
   formatScheduleArgument,
   formatScheduleRule,
+  normalizeDate,
 } from "./scheduleDisplay";
 
 type MonitorKind = "command" | "schedule";
@@ -750,17 +751,6 @@ function stringOrNull(value: unknown) {
 
 function subscriptionIdFromOutput(output: unknown) {
   return stringOrNull(objectRecord(output).subscription_id);
-}
-
-function normalizeDate(value: Date | string | number | undefined) {
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value;
-  }
-  if (typeof value === "string" || typeof value === "number") {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date;
-  }
-  return null;
 }
 
 function displayUnknown(value: unknown) {
