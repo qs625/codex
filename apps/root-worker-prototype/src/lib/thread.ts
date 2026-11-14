@@ -3928,19 +3928,6 @@ function compareTreeThreadIds(
   return left.localeCompare(right);
 }
 
-function buildSidebarThreadNode(thread: Thread): TreeNode {
-  return {
-    key: thread.id,
-    label: getThreadLabel(thread),
-    path: thread.preview || getThreadPresenceLabel(thread),
-    thread,
-    threadId: thread.id,
-    isPlaceholder: false,
-    descendantCount: 0,
-    children: [],
-  };
-}
-
 function descendantCountFromChildren(children: readonly TreeNode[]) {
   return children.reduce(
     (count, child) => count + 1 + child.descendantCount,
