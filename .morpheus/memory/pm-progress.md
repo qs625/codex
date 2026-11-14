@@ -2,6 +2,12 @@
 
 ## Active
 
+- id: fixture-and-test-only-export-inventory
+  owner: dev1 threadAnalysis/gitSidebar fixtures; dev3 frontend export consumers; dev2 idle
+  status: readonly_inventory; baseline01f3a0418
+  scope: Dev1 investigates concrete readGitSnapshot mount failure and exact desktop mock/event contract in two existing fixtures; propose minimal explicit mocks, no generic proxy/framework/swallowed errors/product edits. Dev3 reuses387-export inventory to narrow at most2 test-only runtime helpers and distinguish old private paths from core contracts, including alias/dynamic/reexport/history evidence. Fixed readonly reviewers; no source/test changes before scope acceptance.
+  evidence: global analysis-artifacts/right-panel-props-retirement/fixture-smoke-attached.log and frontend-export-inventory-61d50ef0c/ persisted inventory. Existing failures/rawlogs retained.
+
 - id: stale-source-regression-contracts
   owner: dev1 AppAnnotation.test; dev2 App.composerSubmission.test; dev3 idle
   status: complete;all3dev_ff_only_synced7a455a23a,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty; baselinec7b396d45
