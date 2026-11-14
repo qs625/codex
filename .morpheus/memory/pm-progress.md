@@ -4,7 +4,7 @@
 
 - id: stale-source-regression-contracts
   owner: dev1 AppAnnotation.test; dev2 App.composerSubmission.test; dev3 idle
-  status: merged_validated_pending_checkout_sync; baselinec7b396d45
+  status: complete;all3dev_ff_only_synced7a455a23a,tracked_clean,dev1_original3untracked_retained/dev2+3_fullstatus_empty; baselinec7b396d45
   scope: Investigate five AppAnnotation and two composer old source/CSS assertions reproduced on exact baselines. Map each original protection to current i18n/render/send contract; propose minimal effective tests using existing facilities, distinguish real product bugs before implementation. Fixed readonly reviewer challenge then accepted scope/actualdiff review. No product/CSS/UI changes, skipped/weakened assertions, copied implementation or large new harness.
   evidence: global analysis-artifacts/unused-imports-c751620e1/annotation-base.log and frontend-export-inventory-61d50ef0c/removal-baseline-app.log. Prior failures remain evidence; do not rewrite raw logs.
   accepted: Dev1 onlyAppAnnotation.test: initial production-hook SSR en/zh fixedexpected/locale-finally; retain active/editor sourcewiring with fixed translation/interpolation checks; precise committed opacity1/background/current protection basedf63603c23+2dcac4aaa migration. Dev2 App.composerSubmission.test+Panels.test only after fixedreadonlyreviewPASS: SSR en/zhAddlabel/title/file size/removal name; keep menu/keyboard/sourcewiring,replace English error anchor with realtargetguard preserving accepted/completion/matchingsequence,run existing dynamicsend/draft contracts. Actualdiffreview+focused/defaulttsc;test-only noVite/Capsule. No product/CSS changes or SSR interaction claim.
