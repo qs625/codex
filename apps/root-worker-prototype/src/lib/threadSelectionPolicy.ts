@@ -180,16 +180,6 @@ export function shouldStartScheduledThreadReadRetry({
   );
 }
 
-export function isThreadHydratedForSelection({
-  isLoaded,
-  isHydrationStale,
-}: {
-  isLoaded: boolean;
-  isHydrationStale: boolean;
-}) {
-  return isLoaded && !isHydrationStale;
-}
-
 export function isSelectedThreadLoading(
   selectedThreadId: string | null,
   loadingThreadIds: ReadonlySet<string>,
