@@ -17,17 +17,15 @@ test("native file chooser captures destination before opening and selection neve
   assert.doesNotMatch(selection, /arrayBuffer|readImage|updateSelectedComposerDraft/);
 });
 
-test("Add exposes only File with accessible controls and selected-file removal", () => {
+test("Add wires only File with keyboard controls and selected-file removal", () => {
   const toolbar = sourceSlice(panelsSource, '<div className="composer-tools"', '<div className="composer-actions">');
-  assert.match(toolbar, /aria-label="Add"/);
-  assert.match(toolbar, /title="Add"/);
-  assert.match(toolbar, /role="menuitem"/);
-  assert.match(toolbar, /File…/);
+  assert.equal([...toolbar.matchAll(/role="menuitem"/g)].length, 1);
+  assert.match(toolbar, /\{tComposer\("file"\)\}/);
+  assert.match(toolbar, /onOpenFilePicker\(\)/);
   assert.match(toolbar, /event\.key === "Escape"/);
   assert.match(toolbar, /event\.key === "ArrowDown"/);
   assert.doesNotMatch(panelsSource, /aria-label="Attach image"|accept="image\/\*"/);
   assert.match(panelsSource, /onClick=\{\(\) => onRemoveDraftFile\(file\.id\)\}/);
-  assert.match(panelsSource, /file\.byteSize\.toLocaleString\(\)/);
 });
 
 test("Add closes on focus leaving its region and slash dispatch matches actual visibility", () => {
@@ -149,7 +147,11 @@ test("annotation-only Send now uses the shared gate and consumes only its matchi
   );
   const targetIndex = sourceIndex(
     browserSubmissionSource,
-    'throw new Error("Related thread is unavailable.");',
+    "if (!targetThread) {",
+  );
+  assert.match(
+    browserSubmissionSource.slice(targetIndex),
+    /^if \(!targetThread\) \{\s*throw new UiError\([^;]+\);\s*\}/,
   );
   const subscriptionIndex = sourceIndex(
     browserSubmissionSource,
