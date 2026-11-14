@@ -4,7 +4,6 @@ import "./AppPreferences.css";
 
 export function AppPreferences({ onOpenConfig }: {
   onOpenConfig: () => void;
-  onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n("common");
   return <div className="app-preferences">

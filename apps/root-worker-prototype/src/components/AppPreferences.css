@@ -1,22 +1,5 @@
 .app-preferences { position: relative; flex-shrink: 0; margin-top: auto; }
 .app-preferences > .sidebar-footer { width: 100%; }
-.app-preferences-popover {
-  position: absolute; z-index: 100; bottom: calc(100% + 8px); left: 12px;
-  box-sizing: border-box; width: min(300px, calc(100vw - 24px));
-  max-height: calc(100dvh - 80px); overflow-y: auto;
-  display: flex; flex-direction: column; gap: 10px; padding: 14px;
-  color: var(--text-primary, #292524); background: var(--panel-bg, #fff);
-  border: 1px solid var(--border-color, #e5e5e5); border-radius: 10px;
-  box-shadow: 0 8px 24px #0002; overflow-wrap: anywhere;
-}
-.app-preferences-popover > button { display: flex; justify-content: space-between; gap: 12px; }
-.app-preferences-popover button, .app-preferences-popover select {
-  font: inherit; color: inherit; min-width: 0; white-space: normal;
-}
-.app-preferences-popover select { width: 100%; padding: 6px; }
-.app-preferences-current { font-size: 12px; color: var(--text-secondary, #6b7280); }
-.app-preferences-unsaved { display: flex; align-items: start; gap: 8px; font-size: 12px; }
-.app-preferences-unsaved span { flex: 1; }
 .locale-announcement {
   position: fixed; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; pointer-events: none;
