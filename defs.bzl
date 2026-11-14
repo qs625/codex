@@ -210,7 +210,8 @@ def codex_rust_crate(
         test_shard_counts = {},
         test_tags = [],
         unit_test_timeout = None,
-        extra_binaries = []):
+        extra_binaries = [],
+        binary_target_names = {}):
     """Defines a Rust crate with library, binaries, and tests wired for Bazel + Cargo parity.
 
     The macro mirrors Cargo conventions: it builds a library when `src/` exists,
@@ -255,6 +256,8 @@ def codex_rust_crate(
             generated from `src/**/*.rs`.
         extra_binaries: Additional binary labels to surface as test data and
             `CARGO_BIN_EXE_*` environment variables. These are only needed for binaries from a different crate.
+        binary_target_names: Optional Cargo binary name to Bazel target name
+            mapping, preserving the Cargo executable basename.
     """
     test_env = {
         # The launcher resolves an absolute workspace root at runtime so
@@ -371,13 +374,16 @@ def codex_rust_crate(
     cargo_env = {}
     cargo_env_runfiles = {}
     for binary, main in binaries.items():
-        #binary = binary.replace("-", "_")
-        sanitized_binaries.append(binary)
-        cargo_env_runfiles[":" + binary] = "CARGO_BIN_EXE_" + binary
-        cargo_env["CARGO_BIN_EXE_" + binary] = "$(rlocationpath :%s)" % binary
+        binary_target = binary_target_names.get(binary, binary)
+        binary_kwargs = {}
+        if binary_target != binary:
+            binary_kwargs["binary_name"] = binary_target + "/" + binary
+        sanitized_binaries.append(binary_target)
+        cargo_env_runfiles[":" + binary_target] = "CARGO_BIN_EXE_" + binary
+        cargo_env["CARGO_BIN_EXE_" + binary] = "$(rlocationpath :%s)" % binary_target
 
         rust_binary(
-            name = binary,
+            name = binary_target,
             crate_name = binary.replace("-", "_"),
             crate_root = main,
             deps = all_crate_deps() + maybe_deps + deps_extra,
@@ -385,6 +391,7 @@ def codex_rust_crate(
             rustc_flags = rustc_flags_extra + WINDOWS_RUSTC_LINK_FLAGS,
             srcs = native.glob(["src/**/*.rs"]),
             visibility = ["//visibility:public"],
+            **binary_kwargs
         )
 
     for binary_label in extra_binaries:
