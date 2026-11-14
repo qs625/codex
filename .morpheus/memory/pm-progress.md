@@ -4,7 +4,8 @@
 
 - id: private-expression-and-compat-inventory
   owner: dev3 Electron top-levelarrow/functionexpression;dev1 useController reexports;dev2 idle
-  status: readonly_inventory;baseline3030e7b6d
+  status: dev1_NO-ACTION_closed;dev3_expression_inventory;baseline3030e7b6d
+  frontend_result: FixedreadonlyreviewNO-ACTION;14useController modulesonlyoneexportdeclaration,useGitSnapshotController type-only4types ownergitPanelView,e781a82ca extraction. RightPaneluses3types,remainingGitSnapshotnotstandalonecleanup. No runtimecompatcluster/loadbenefit,testmigrationneed,newnamespace/dynamicconsumer. No source/moduleexecution/tests/build;retainexclusions819boundary,no repeats.
   scope: Extend old77Electronfile inventory onlyuncoveredexpressionbindings,no repeatedfunctiondeclarations. Dev1onlycontrollerexportdeclarations/history/owner/consumers,no repeatedreturnaudit. Atmost2strongest completeclosures each;allruntime/test/fixture/dynamic/IPC/moduleexports/sideeffectchecks,fixedreadonlyreview. No targetmoduleexecution/sourceedits/tests/build before accepted scope.
 
 - id: cache-usage-number-formatter
