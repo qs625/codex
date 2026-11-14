@@ -5,40 +5,98 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const vm = require("node:vm");
 
-const { subscribeIpcState } = require("./preloadSubscriptions.cjs");
-
 test("subscribeIpcState ignores invalid listeners", () => {
-  const ipcRenderer = new EventEmitter();
-
-  const unsubscribe = subscribeIpcState(
-    ipcRenderer,
-    "codex:browser:state",
-    undefined,
-  );
-
-  assert.equal(typeof unsubscribe, "function");
-  assert.doesNotThrow(() => {
-    ipcRenderer.emit("codex:browser:state", {}, { loading: false });
-  });
-  assert.doesNotThrow(() => unsubscribe());
-  assert.equal(ipcRenderer.listenerCount("codex:browser:state"), 0);
+  const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+  for (const [method, channel] of [
+    ["subscribeBrowserState", "codex:browser:state"],
+    ["subscribeBrowserAnnotation", "codex:browser:annotation"],
+    ["subscribeReviewImagePreview", "codex:browser:review-image"],
+    ["subscribeTerminalState", "codex:terminal:state"],
+    ["subscribeLocalDirectoryChanges", "codex:fileTree:change"],
+  ]) {
+    const ipcRenderer = new EventEmitter();
+    ipcRenderer.invoke = async () => ({ ok: true });
+    let exposedApi = null;
+    vm.runInNewContext(preloadSource, {
+      require(specifier) {
+        assert.equal(specifier, "electron");
+        return {
+          contextBridge: {
+            exposeInMainWorld(name, api) {
+              assert.equal(name, "codexDesktop");
+              exposedApi = api;
+            },
+          },
+          ipcRenderer,
+        };
+      },
+    });
+    for (const listener of [undefined, null, 1, "invalid"]) {
+      const unsubscribe = exposedApi[method](listener);
+      assert.equal(typeof unsubscribe, "function");
+      assert.doesNotThrow(() => ipcRenderer.emit(channel, {}, { loading: false }));
+      assert.doesNotThrow(() => unsubscribe());
+      assert.equal(ipcRenderer.listenerCount(channel), 0);
+    }
+  }
 });
 
 test("subscribeIpcState delivers valid state and unsubscribes cleanly", () => {
-  const ipcRenderer = new EventEmitter();
-  const received = [];
-  const unsubscribe = subscribeIpcState(
-    ipcRenderer,
-    "codex:browser:state",
-    (state) => received.push(state),
-  );
-
-  ipcRenderer.emit("codex:browser:state", {}, { url: "https://example.com/" });
-  unsubscribe();
-  ipcRenderer.emit("codex:browser:state", {}, { url: "https://ignored.test/" });
-
-  assert.deepEqual(received, [{ url: "https://example.com/" }]);
-  assert.equal(ipcRenderer.listenerCount("codex:browser:state"), 0);
+  const preloadSource = readFileSync(join(__dirname, "preload.cjs"), "utf8");
+  for (const [method, channel] of [
+    ["subscribeBrowserState", "codex:browser:state"],
+    ["subscribeBrowserAnnotation", "codex:browser:annotation"],
+    ["subscribeReviewImagePreview", "codex:browser:review-image"],
+    ["subscribeTerminalState", "codex:terminal:state"],
+    ["subscribeLocalDirectoryChanges", "codex:fileTree:change"],
+  ]) {
+    const ipcRenderer = new EventEmitter();
+    ipcRenderer.invoke = async () => ({ ok: true });
+    let exposedApi = null;
+    vm.runInNewContext(preloadSource, {
+      require(specifier) {
+        assert.equal(specifier, "electron");
+        return {
+          contextBridge: {
+            exposeInMainWorld(name, api) {
+              assert.equal(name, "codexDesktop");
+              exposedApi = api;
+            },
+          },
+          ipcRenderer,
+        };
+      },
+    });
+    const received = [];
+    const otherReceived = [];
+    const otherChannelReceived = [];
+    const otherChannel = `${channel}:unrelated`;
+    ipcRenderer.on(otherChannel, (state) => otherChannelReceived.push(state));
+    const unsubscribe = exposedApi[method](function (state) {
+      assert.equal(arguments.length, 1);
+      received.push(state);
+    });
+    const registeredListener = ipcRenderer.listeners(channel)[0];
+    const unsubscribeOther = exposedApi[method]((state) => otherReceived.push(state));
+    const first = { url: "https://example.com/" };
+    const second = { loading: false };
+    const afterCleanup = { url: "https://ignored.test/" };
+    ipcRenderer.emit(channel, { electronEvent: true }, first);
+    ipcRenderer.emit(channel, { electronEvent: true }, second);
+    assert.equal(received[0], first);
+    assert.equal(received[1], second);
+    unsubscribe();
+    assert.equal(ipcRenderer.listeners(channel).includes(registeredListener), false);
+    assert.equal(ipcRenderer.listenerCount(channel), 1);
+    ipcRenderer.emit(channel, {}, afterCleanup);
+    ipcRenderer.emit(otherChannel, first);
+    assert.deepEqual(received, [first, second]);
+    assert.deepEqual(otherReceived, [first, second, afterCleanup]);
+    assert.deepEqual(otherChannelReceived, [first]);
+    unsubscribeOther();
+    assert.equal(ipcRenderer.listenerCount(channel), 0);
+    assert.equal(ipcRenderer.listenerCount(otherChannel), 1);
+  }
 });
 
 test("preload entry keeps subscription helper self-contained for sandbox", () => {
