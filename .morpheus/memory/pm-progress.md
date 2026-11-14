@@ -4,7 +4,8 @@
 
 - id: timestamp-seconds-helper-reuse
   owner: dev3;dev1+2 idle
-  status: readonly_then_conditionally_authorized_implementation;baseline2ea536600
+  status: merged_pending_capsule_delivery;baseline2ea536600
+  delivery: bf7564185 Git mergedcc67fc68f,3files15+/5-,all3reviewed/committed/merged hashesmatchreports. Ownerconversation130PASS/threadtimestampcompact114=113PASS1old9303FAIL/0skip,originalblockbase/currenthashfecaa69f9d799e5e32e88834a814a5c80207103dac6aa8a467775f277e088d1f;historicalsamefailure evidence notfreshbaseline. Canonicalconversation130+explicitthreadselected43PASS/defaulttscVitePASS,selected(command|upsertThreadcompact|mergeThreadSnapshotcompact|normalizeThreadSnapshotcompact|timestampMsFromSeconds) excludes9303,notfullthreadgreen. Sevenfallbackcallers unchanged,ownerboundarytestcoverssignedzero/overflow/nonfinite. Evidence global analysis-artifacts/frontend-export-inventory-61d50ef0c/{timestamp-delivery.md,timestamp-*.log,timestamp-legacy-block.json,canonical-timestamp-*.log}. NextCapsule/install3devsync,no performanceclaim.
   scope: Existingduplicate timestampMsFromSeconds conversation/thread,existingdependencyedge. Fixedreadonlyreviewmustprove identicalsignature/Number.isFinite/multiply1000/error/callerfallbacks/authority before conditionalauthorization threadnamedexport+conversationimport/duplicate deletion,optionalrealownerboundarytestonly. Acceptprivateexportsmallexpansion,no newmodule/helper/abstraction/finiteguard/algorithm. Preserve null/undefined/NaN/Infinity/negative/signedzero/overflow historical behavior;no9303/compactiongates changes. Actualdiffreview then fullconversation/relevantthreadfocused/defaulttscVite,limits retained.
 
 - id: frontend-exact-implementation-duplication
