@@ -1244,26 +1244,11 @@ function findLatestCompletedCompaction(thread: Thread) {
   return null;
 }
 
-function collectContextCompactionItemIds(thread: Thread) {
-  return thread.turns.flatMap((turn) =>
-    turn.items.flatMap((item) =>
-      item.type === "contextCompaction" ? [item.id] : [],
-    ),
-  );
-}
-
 function canMergeTurnSnapshotItems(_thread: Thread, nextTurn: Turn) {
   if (nextTurn.items.length === 0) {
     return false;
   }
   return true;
-}
-
-function hasMatchingThreadItem(items: ThreadItem[], nextItem: ThreadItem) {
-  return items.some(
-    (item) =>
-      item.id === nextItem.id || isEquivalentInitContextItem(item, nextItem),
-  );
 }
 
 function appendOrMergeThreadItem(items: ThreadItem[], nextItem: ThreadItem) {
