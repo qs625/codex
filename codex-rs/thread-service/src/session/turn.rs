@@ -723,7 +723,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 current_turn_input_exceeds_context_window = true;
                             }
                             record_pending_input(sess.as_ref(), turn_context.as_ref(), accepted).await;
-                            recorded_accepted_pending_input = true;
                         }
                         if let Err(error) = sess.commit_code_mode_notification(notification).await {
                             let remaining = pending_input_iter.collect::<Vec<_>>();
