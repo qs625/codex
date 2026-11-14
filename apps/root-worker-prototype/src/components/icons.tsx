@@ -1,5 +1,3 @@
-import React from "react";
-
 export function CopyIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
     <rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" />
@@ -170,16 +168,6 @@ export function TerminalIcon() {
       <rect x="4" y="5" width="16" height="14" rx="2.5" />
       <path d="m8 10 3 2.5L8 15" />
       <path d="M13 15h3.5" />
-    </svg>
-  );
-}
-
-export function ImageIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="4" y="5" width="16" height="14" rx="2.5" />
-      <circle cx="9" cy="10" r="1.4" />
-      <path d="m7 16 3.2-3.2a1.5 1.5 0 0 1 2.1 0L14 14.5l1.4-1.4a1.5 1.5 0 0 1 2.1 0L19 14.6" />
     </svg>
   );
 }
