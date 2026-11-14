@@ -2,6 +2,14 @@
 
 ## Active
 
+- id: cleanup-evidence-79cca4ac6
+  owner: dev1/composer-file-boundary;dev2/environment-LSP-spawn;dev3/thread-stats-module-owner
+  status: bounded_readonly_research_dispatched
+  baseline: All3fixedownersconfirmed79cca4ac6/trackedclean/dev1original23hashpreserved/dev2+3zero.
+  scope: dev1TScomposerFiles+ElectroncomposerFilesactualattachment/path/deduprules,no newTS-CJSsharedlayer;dev2environment.cjs+LSPclientexistingownerreuse,keepenvpriority/spawn/platform/auth/errors;dev3request_processorsstatsnaturalclusteronlyifexistingthreadmoduleownerfits,keepmanifestIO/error/order/no newmodule/helper/API.
+  constraints: Staticresearch+fixedreviewGOorNO_ACTIONonly;no product/test/docs edits,moduleexecution/tests/build/Cargo/bench. Excludeallclosed/deferredrangesincludingsearchASCIIexperiment,historyreducer,cost/clone/statusauthority,commandSpecscalar/pathURL/LSPDTO/maininventory. No candidate→stop/no globalfallback.
+  next: Completecallers/dependencies/owner/contract/value/minimaldiff/validationmatrixandexternalreportbeforeimplementationauthorization.
+
 - id: cleanup-evidence-3be3d8689
   owner: dev1/conversation-search-work;dev2/electron-snapshot-boundary;dev3/history-cost-measurement-feasibility
   status: closed_search_experiment_FAIL_reverted;two_other_NO_ACTION;all3synceda8f5a3b59
