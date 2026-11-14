@@ -1574,12 +1574,6 @@ function buildCollabAgentStatusEntry(
   };
 }
 
-function arrayOfStrings(value: unknown) {
-  return Array.isArray(value)
-    ? value.map((item) => stringOrFallback(item, "unknown"))
-    : [];
-}
-
 function summarizeToolCall(
   item: Extract<
     ThreadItem,
