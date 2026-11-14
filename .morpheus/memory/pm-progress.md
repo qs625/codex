@@ -2,9 +2,15 @@
 
 ## Active
 
+- id: cleanup-evidence-a6b6fc384
+  owner: dev1/retired-renderer-catalogkeys;dev2/main-require-bindings;dev3/remaining-owned-value-lines
+  status: readonly_in_progress;all3ffsynceda6b6fc384
+  scope: Max1boundedcandidateeach/fixedreviewchallenge;direct380ac1781retiredrendererkeylineageonly;mainrequirebindingswithsideeffectproof;existingRustownershipsearchremaininglinesonly. No edits/moduleexecution/tests/build/Cargo/benchyet,no newglobalinventory/genericframework/API/authority/platformbehaviorchange. IflineagehasnocandidateNO_ACTIONstop. dev1original23untracked/3dirspreserved.
+  next: EvidenceGOorNO_ACTIONwithpreciseconsumer/history/limitsbeforeimplementation.
+
 - id: cleanup-evidence-8b0f53948
   owner: dev1/App-nested-closures;dev2/Electron-main-private-bindings;dev3/other-thread-owned-values
-  status: dev1+2_NO_ACTION_closed;setnameOwnedMove_installed_integrityPASS_pending3checkout_sync
+  status: closed_dev1+2_NO_ACTION_setnameOwnedMove_installed_integrityPASS_all3synceda6b6fc384
   scope: Complementaryboundedgaps,max1completecandidateeach/fixedreadonlyreview;reusepreviousinventories/excludeclosedtranches. RealJSX/effects/dynamicconsumers/sideeffectsrequiredforprivateclosuredeletion;CloneDrop/fullcontrolflowrequiredforownedmove. No edits/moduleexecution/tests/build/Cargo/benchyet. No module-size-onlysplit/newabstraction/cache/API/stateauthority/platformbehaviorchange. dev1original23untracked/3dirspreserved.
   next: AcceptpreciseminimalGOorNO_ACTIONbeforeimplementation.
   Appclosed: FixedreviewNO_ACTION129definitions126named+3arrow/static86rootsallreachable(nozero/selfonly/hookdepsonly);reviewerindependentlyrealconsumerchainsnotrerunchecker. Global frontend-export-inventory-61d50ef0c/app-nested-8b0f53948-REPORT.md;noedit/checks/fullsemanticclaim.
