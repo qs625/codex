@@ -4456,7 +4456,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /UI polish: right panel content keeps structure without extra 1px separator lines\./,
     /\.right-panel \.panel-rail,[\s\S]*\.right-panel \.terminal-viewport-shell \{[\s\S]*border-top: 0;[\s\S]*border-bottom: 0;/,
     /\.right-panel \.panel-rail \{[\s\S]*border-left: 0;/,
-    /\.right-panel \.overview-metric,[\s\S]*\.right-panel \.workflow-status-pill \{[\s\S]*border: 0;/,
+    /\.right-panel \.context-budget-card,[\s\S]*\.right-panel \.workflow-status-pill \{[\s\S]*border: 0;/,
     /\.panel-rail-button\.active \{[\s\S]*background: rgba\(28, 25, 23, 0\.05\);/,
     /\.panel-rail-button\.active::after \{[\s\S]*background: #d97706;/,
     /\.workspace-tab-panel > \.conversation-panel,\s*\.conversation-panel,\s*\.conversation-scroll \{[\s\S]*border-top: 0;[\s\S]*box-shadow: none;/,
