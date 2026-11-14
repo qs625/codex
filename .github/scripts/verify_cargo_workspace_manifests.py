@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CARGO_RS_ROOT = ROOT / "codex-rs"
 WORKSPACE_PACKAGE_FIELDS = ("version", "edition", "license")
 TOP_LEVEL_NAME_EXCEPTIONS = {
+    "client-identity": "transport-client-identity",
+    "client-types": "transport-client-types",
+    "config": "config-service",
+    "core-test-support": "core_test_support",
     "windows-sandbox-rs": "codex-windows-sandbox",
 }
 UTILITY_NAME_EXCEPTIONS = {
@@ -124,12 +128,13 @@ def manifest_errors(
         if not (isinstance(lints, dict) and lints.get("workspace") is True):
             errors.append("add `[lints]` with `workspace = true`")
 
-        expected_name = expected_package_name(path)
-        if expected_name is not None:
+        expected_names = expected_package_names(path)
+        if expected_names is not None:
             actual_name = package.get("name")
-            if actual_name != expected_name:
+            if actual_name not in expected_names:
+                allowed = " or ".join(f"`{name}`" for name in expected_names)
                 errors.append(
-                    f"set `[package].name` to `{expected_name}` (found `{actual_name}`)"
+                    f"set `[package].name` to {allowed} (found `{actual_name}`)"
                 )
 
     path_key = manifest_key(path)
@@ -206,17 +211,18 @@ def manifest_errors(
     return errors
 
 
-def expected_package_name(path: Path) -> str | None:
+def expected_package_names(path: Path) -> tuple[str, ...] | None:
     parts = path.relative_to(CARGO_RS_ROOT).parts
     if len(parts) == 2 and parts[1] == "Cargo.toml":
         directory = parts[0]
-        return TOP_LEVEL_NAME_EXCEPTIONS.get(
-            directory,
-            directory if directory.startswith("codex-") else f"codex-{directory}",
-        )
+        if directory in TOP_LEVEL_NAME_EXCEPTIONS:
+            return (TOP_LEVEL_NAME_EXCEPTIONS[directory],)
+        if directory.startswith("codex-"):
+            return (directory,)
+        return tuple(sorted((directory, f"codex-{directory}")))
     if len(parts) == 3 and parts[0] == "utils" and parts[2] == "Cargo.toml":
         directory = parts[1]
-        return UTILITY_NAME_EXCEPTIONS.get(directory, f"codex-utils-{directory}")
+        return (UTILITY_NAME_EXCEPTIONS.get(directory, f"codex-utils-{directory}"),)
     return None
 
 
