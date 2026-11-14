@@ -2,9 +2,15 @@
 
 ## Active
 
+- id: cleanup-evidence-14f751326
+  owner: dev1/obsoleteCSSclosure;dev2/otherElectronhistoricaltestcopy;dev3/snapshottransportduplicatework
+  status: readonly_in_progress;all3ffsynced14f751326
+  scope: Max1lineageeach,fixedreviewchallengebeforeimplementation;reuseexistinginventories/excludepreviouslyclosedcandidates. RealDOM/dynamicconsumersforCSS;realowner/history/packagingfortestcopy;singleimmutablevalue/callchainforRustduplicatework. No edits/moduleexecution/tests/build/Cargo/benchmarkyet. Preservevisualbehavior/authority/schema/platforms;nonewcache/framework/publicownershipAPI. dev1original23untracked/3dirspreserved.
+  next: Sourceevidence+reviewGOorNO_ACTION,thenminimalimplementationorpreRegisteredperformancebaselineasappropriate.
+
 - id: cleanup-gap-audits-f2dd4989c
   owner: dev1/component-nested-closures;dev2/electron-duplicate-implementations;dev3/build-script-migration
-  status: preloadcopy_and_configdocs_installed_verified_pending3checkout_sync
+  status: closed_preloadcopy_and_configdocs_installed_verified_all3synced14f751326
   scope: Bounded complementary gaps,notrerunclosedinventories;max1candidateeach,actualconsumers/sideeffects/entrypoint/dynamicusageandfixedreviewchallenge required. No product edits/moduleexecution/tests/build yet;no new abstraction/stateauthority/platformsupportretirement. dev1original23untracked/3dirspreserved.
   next: Acceptprecisedeletion/reusecontractorevidenceNO_ACTION,thenownerimplementation+actualreview+focusedverification+Gitmerge/appropriateCapsule.
   findings: dev1fixedreviewNO_ACTIONnestedcomponents,allcallbacks/cleanup/scheduler/heightlive;global frontend-export-inventory-61d50ef0c/nested-components-f2dd4989c-REPORT.md. dev2unique19linepreloadSubscriptions.cjsoldcopyonlytestconsumerafter0cb00b94adproductioninline;proposaldeleteoldmodule+migrate2teststorealVMexposedAPI,productionpreloadunchanged,packagingreferenceschecked,readonlyfixedreviewpending;global electron-preload-subscriptions-f2dd4989c/report.md.
