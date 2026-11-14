@@ -2,6 +2,14 @@
 
 ## Active
 
+- id: cleanup-evidence-bac801608
+  owner: dev1/retired-renderer-CSS;dev2/external-open-boundary;dev3/stored-projection-work
+  status: three_bounded_readonly_research_tranches_dispatched
+  base_commit: bac801608e3e71830f649d3738a41192ca541f01;all3ownersconfirmedff/trackedclean;dev1original23untrackedhashpreserved/dev2+3zero.
+  scope: dev1 only380ac1781retiredrendererexclusiveCSSremainingnaturalcluster/excludealreadydeliveredCSS;dev2 externalpathURLopenhelperduplicatepurevalidation/normalization,max2modules,existingowneronly/excludecurrentResourcesPath+mainclosedinventories;dev3 support+listingStoredThreadprojectionredundantwork/excludeallpreviousclonecandidates.
+  constraints: Noedits/moduleexecution/tests/build/Cargo/bench/newutils/helper/API/schema/authority/platformbehaviorchange. Ownerspersonallyresearch/fixedreviewerreadonlychallenge. NO_ACTIONvalid;nofallbackglobalscan.
+  next: Preciseconsumer/dynamicpath/sideeffect/history/testcoverage/limits+fixedresearchGOorNO_ACTIONwithglobalexternalreportbeforeimplementationauthorization.
+
 - id: cleanup-evidence-a6b6fc384
   owner: dev1/retired-renderer-catalogkeys;dev2/main-require-bindings;dev3/remaining-owned-value-lines
   status: all_three_Gitmerged_canonicalPASS_installed_integrityPASS_threeowners_synced20f40aae9
