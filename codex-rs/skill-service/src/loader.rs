@@ -224,6 +224,7 @@ where
     outcome
 }
 
+#[cfg(test)]
 pub(crate) async fn skill_roots(
     fs: Option<Arc<dyn ExecutorFileSystem>>,
     config_layer_stack: &SkillConfigLayerStack,
