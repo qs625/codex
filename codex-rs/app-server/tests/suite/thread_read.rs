@@ -3689,7 +3689,7 @@ async fn thread_name_set_is_reflected_in_read_list_and_resume() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_read_include_turns_exposes_typed_initialization_tools_for_fresh_loaded_thread()
+async fn thread_read_preserves_effective_initialization_identity_and_filters_display_items()
 -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
@@ -3715,22 +3715,59 @@ async fn thread_read_include_turns_exposes_typed_initialization_tools_for_fresh_
         thread_path.exists(),
         "fresh thread rollout should be materialized at thread start"
     );
-    wait_for_initialization_tools_completed_for_thread_read(&mut mcp).await?;
-
-    let read_id = mcp
-        .send_thread_read_request(ThreadReadParams {
-            thread_id: thread.id.clone(),
-            include_turns: true,
-        })
-        .await?;
-    let read_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    let fresh = wait_for_initialization_completed_for_thread_read(
+        &mut mcp,
+        &thread.id,
+        None,
+        false,
     )
-    .await??;
-    let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
-
-    assert_single_initialization_tools_item(&thread.turns);
+    .await?;
+    let mut fresh_effective_context = None;
+    for tools_ready in [false, true] {
+        let completed_turn_id = if tools_ready {
+            Some(send_turn_and_wait_for_thread_read(&mut mcp, &thread.id, "Hello").await?)
+        } else {
+            None
+        };
+        let expected = if tools_ready {
+            wait_for_initialization_completed_for_thread_read(
+                &mut mcp,
+                &thread.id,
+                Some(fresh.id()),
+                true,
+            )
+            .await?
+        } else {
+            fresh.clone()
+        };
+        assert_initialization_notification(&fresh, &expected, tools_ready);
+        let read_id = mcp
+            .send_thread_read_request(ThreadReadParams {
+                thread_id: thread.id.clone(),
+                include_turns: true,
+            })
+            .await?;
+        let read_resp: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+        )
+        .await??;
+        let ThreadReadResponse {
+            thread: read_thread,
+            effective_init_context,
+            ..
+        } = to_response::<ThreadReadResponse>(read_resp)?;
+        assert_eq!(read_thread.id, thread.id);
+        let effective = effective_init_context.expect("durable effective initialization identity");
+        assert_eq!(effective.id, fresh.id());
+        assert!(!effective.effective_from_turn_id.is_empty());
+        if tools_ready {
+            assert_eq!(Some(&effective), fresh_effective_context.as_ref());
+        } else {
+            fresh_effective_context = Some(effective);
+        }
+        assert_initialization_display_turns(&read_thread.turns, completed_turn_id.as_deref());
+    }
 
     Ok(())
 }
@@ -4003,7 +4040,7 @@ instruction_files = [
 }
 
 #[tokio::test]
-async fn thread_turns_list_exposes_typed_initialization_tools_for_fresh_loaded_thread() -> Result<()>
+async fn thread_turns_list_filters_initialization_but_preserves_completed_user_turn() -> Result<()>
 {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
@@ -4029,25 +4066,49 @@ async fn thread_turns_list_exposes_typed_initialization_tools_for_fresh_loaded_t
         thread_path.exists(),
         "fresh thread rollout should be materialized at thread start"
     );
-    wait_for_initialization_tools_completed_for_thread_read(&mut mcp).await?;
-
-    let read_id = mcp
-        .send_thread_turns_list_request(ThreadTurnsListParams {
-            thread_id: thread.id,
-            cursor: None,
-            limit: None,
-            sort_direction: None,
-            items_view: Some(TurnItemsView::Full),
-        })
-        .await?;
-    let read_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+    let fresh = wait_for_initialization_completed_for_thread_read(
+        &mut mcp,
+        &thread.id,
+        None,
+        false,
     )
-    .await??;
-    let ThreadTurnsListResponse { data, .. } = to_response::<ThreadTurnsListResponse>(read_resp)?;
+    .await?;
+    for tools_ready in [false, true] {
+        let completed_turn_id = if tools_ready {
+            Some(send_turn_and_wait_for_thread_read(&mut mcp, &thread.id, "Hello").await?)
+        } else {
+            None
+        };
+        let expected = if tools_ready {
+            wait_for_initialization_completed_for_thread_read(
+                &mut mcp,
+                &thread.id,
+                Some(fresh.id()),
+                true,
+            )
+            .await?
+        } else {
+            fresh.clone()
+        };
+        assert_initialization_notification(&fresh, &expected, tools_ready);
+        let read_id = mcp
+            .send_thread_turns_list_request(ThreadTurnsListParams {
+                thread_id: thread.id.clone(),
+                cursor: None,
+                limit: None,
+                sort_direction: None,
+                items_view: Some(TurnItemsView::Full),
+            })
+            .await?;
+        let read_resp: JSONRPCResponse = timeout(
+            DEFAULT_READ_TIMEOUT,
+            mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
+        )
+        .await??;
+        let ThreadTurnsListResponse { data, .. } = to_response::<ThreadTurnsListResponse>(read_resp)?;
 
-    assert_single_initialization_tools_item(&data);
+        assert_initialization_display_turns(&data, completed_turn_id.as_deref());
+    }
 
     Ok(())
 }
@@ -4789,12 +4850,13 @@ async fn send_turn_and_wait_for_thread_read(
     )
     .await??;
     let TurnStartResponse { turn } = to_response::<TurnStartResponse>(turn_resp)?;
-    wait_for_turn_completed_for_thread_read(mcp, &turn.id).await?;
+    wait_for_turn_completed_for_thread_read(mcp, thread_id, &turn.id).await?;
     Ok(turn.id)
 }
 
 async fn wait_for_turn_completed_for_thread_read(
     mcp: &mut McpProcess,
+    thread_id: &str,
     turn_id: &str,
 ) -> Result<()> {
     loop {
@@ -4808,7 +4870,7 @@ async fn wait_for_turn_completed_for_thread_read(
                 .params
                 .ok_or_else(|| anyhow::anyhow!("turn/completed params missing"))?,
         )?;
-        if completed.turn.id == turn_id {
+        if completed.thread_id == thread_id && completed.turn.id == turn_id {
             return Ok(());
         }
     }
@@ -4854,9 +4916,12 @@ async fn wait_for_context_compaction_completed_for_thread_read(
     }
 }
 
-async fn wait_for_initialization_tools_completed_for_thread_read(
+async fn wait_for_initialization_completed_for_thread_read(
     mcp: &mut McpProcess,
-) -> Result<()> {
+    thread_id: &str,
+    item_id: Option<&str>,
+    tools_ready: bool,
+) -> Result<ThreadItem> {
     loop {
         let notification: JSONRPCNotification = timeout(
             DEFAULT_READ_TIMEOUT,
@@ -4868,52 +4933,96 @@ async fn wait_for_initialization_tools_completed_for_thread_read(
                 .params
                 .ok_or_else(|| anyhow::anyhow!("item/completed params missing"))?,
         )?;
-        if matches!(
-            completed.item,
+        if completed.thread_id == thread_id && matches!(
+            &completed.item,
             ThreadItem::InjectedContext {
-                kind: Some(protocol::items::InjectedContextKind::InitializationTools),
+                id,
+                kind: Some(protocol::items::InjectedContextKind::Initialization),
+                sections,
                 ..
-            }
+            } if item_id.is_none_or(|expected| id == expected)
+                && sections.iter().any(|section| section.kind == "tools") == tools_ready
         ) {
-            return Ok(());
+            return Ok(completed.item);
         }
     }
 }
 
-fn assert_single_initialization_tools_item(turns: &[Turn]) {
-    let initialization_tools = turns
-        .iter()
-        .flat_map(|turn| turn.items.iter())
-        .filter_map(|item| match item {
-            ThreadItem::InjectedContext {
-                kind: Some(protocol::items::InjectedContextKind::InitializationTools),
-                title,
-                preview,
-                sections,
-                ..
-            } => Some((title, preview, sections)),
-            _ => None,
-        })
+fn assert_initialization_notification(
+    fresh: &ThreadItem,
+    expected: &ThreadItem,
+    tools_ready: bool,
+) {
+    let ThreadItem::InjectedContext {
+        id, kind, injection_reason, title, sections, ..
+    } = expected else { panic!("typed canonical initialization notification required") };
+    assert!(!id.is_empty());
+    assert_eq!(id, fresh.id());
+    assert_eq!(*kind, Some(protocol::items::InjectedContextKind::Initialization));
+    assert_eq!(injection_reason.as_deref(), Some("initialization"));
+    assert_eq!(title, "Initialization Context");
+    let ThreadItem::InjectedContext { sections: fresh_sections, .. } = fresh else {
+        unreachable!()
+    };
+    assert!(!fresh_sections.is_empty());
+    assert!(sections.starts_with(fresh_sections), "Tools must preserve original context sections");
+    let tools_sections = sections.iter().filter(|section| section.kind == "tools")
         .collect::<Vec<_>>();
+    assert_eq!(tools_sections.len(), usize::from(tools_ready));
+    if tools_ready {
+        let section = tools_sections[0];
+        assert_eq!(section.label, "Tools");
+        assert_eq!(section.channel.as_deref(), Some("developer"));
+        assert_eq!(section.placement.as_deref(), Some("initialContext"));
+        assert_eq!(section.order, Some(fresh_sections.len() as u32));
+        assert_eq!(section.id.as_deref(),
+            Some(format!("{id}:{}", fresh_sections.len()).as_str()));
+        let tools: Value = serde_json::from_str(&section.text).expect("complete Tools JSON");
+        let tools = tools.as_array().expect("Tools JSON array");
+        assert!(!tools.is_empty());
+        let Some(protocol::protocol::InitContextStructured::Tools { tools: facts }) =
+            section.structured.as_ref() else { panic!("typed structured Tools required") };
+        let expected_audits = tools.iter().flat_map(|tool| {
+            if tool.get("type").and_then(Value::as_str) == Some("namespace") {
+                tool["tools"].as_array().expect("namespace tools array").iter().collect::<Vec<_>>()
+            } else { vec![tool] }
+        }).collect::<Vec<_>>();
+        assert_eq!(facts.iter().map(|fact| &fact.audit_json).collect::<Vec<_>>(), expected_audits);
+    }
+}
 
-    assert_eq!(
-        initialization_tools.len(),
-        1,
-        "expected exactly one typed InitializationTools item"
-    );
-    let (title, preview, sections) = initialization_tools[0];
-    assert_eq!(title, "Initialization Tools");
-    assert!(!preview.is_empty());
-    assert!(preview.contains("tool specifications captured at initialization"));
-    assert_eq!(sections.len(), 1);
-    assert_eq!(sections[0].label, "Tools");
-
-    let tools: Value =
-        serde_json::from_str(&sections[0].text).expect("Tools section should contain valid JSON");
-    let tools = tools
-        .as_array()
-        .expect("Tools section JSON should be an array");
-    assert!(!tools.is_empty(), "Tools section array should not be empty");
+fn assert_initialization_display_turns(turns: &[Turn], completed_turn_id: Option<&str>) {
+    assert!(!turns.iter().flat_map(|turn| &turn.items).any(|item| matches!(
+        item,
+        ThreadItem::InjectedContext {
+            kind: Some(protocol::items::InjectedContextKind::Initialization
+                | protocol::items::InjectedContextKind::InitializationTools),
+            ..
+        }
+    )), "ordinary initialization must not leak into the display projection");
+    let Some(completed_turn_id) = completed_turn_id else {
+        assert!(turns.is_empty(), "fresh initialization is not a conversation turn");
+        return;
+    };
+    let completed = turns.iter().filter(|turn| turn.id == completed_turn_id).collect::<Vec<_>>();
+    assert_eq!(completed.len(), 1, "the actual user turn must be returned exactly once");
+    let turn = completed[0];
+    assert_eq!(turn.status, TurnStatus::Completed);
+    let user_messages = turn.items.iter().filter_map(|item| match item {
+        ThreadItem::UserMessage { content, .. } => Some(content),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(user_messages.len(), 1);
+    assert_eq!(serde_json::to_value(user_messages[0]).unwrap(),
+        serde_json::to_value(vec![UserInput::Text {
+            text: "Hello".to_string(),
+            text_elements: Vec::new(),
+        }]).unwrap());
+    let assistant_messages = turn.items.iter().filter_map(|item| match item {
+        ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(assistant_messages, vec!["Done"]);
 }
 
 fn thread_visible_texts(thread: &app_server_protocol::Thread) -> Vec<String> {
