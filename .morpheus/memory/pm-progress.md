@@ -2,6 +2,11 @@
 
 ## Active
 
+- id: remaining-body-duplicate-boundaries
+  owner: dev1;dev2+3 idle
+  status: readonly_contract_boundary_review;baseline99162d085
+  scope: Reuseexisting3body-onlygroups approvalobject/number vs conversationFormatting and threadAnalysisstring vs conversationFormatting. Verify types/unknown/null/array/Date/errors/callers/dependencies/initialization;atmost1existing-ownerreuse. Do not forceapproval→presentation coupling or movegenerichelpersintonew/sharederrorabstraction. Fixedreadonlyreview,no edits/modules/tests/build;pergroupNO-ACTIONreasonifnocoherentboundary.
+
 - id: timestamp-seconds-helper-reuse
   owner: dev3;dev1+2 idle
   status: installed_complete;all3dev_ff_only_synced318a7edf9,tracked_clean,dev1_original23untrackedfiles_retained/dev2+3_fullstatus_empty;baseline2ea536600
