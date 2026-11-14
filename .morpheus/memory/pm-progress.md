@@ -18,10 +18,13 @@
 
 - id: thread-read-effective-context-test-repair
   owner: dev1/fixedcheckout
-  status: readonly_research_GO_implementation_authorized
+  status: tests_only_Gitmerged_owner_and_canonical_fourexactPASS
   evidence: Global thread-read-usage-attribution-2262e54ff/REPORT.md/fixedreviewGO/PMreadfullreport. Historical3998a8266updatedadjacentafter-resumereadexpectationsandRegisteredToolstagbutleftfirstreadaggregateassertions;nativeautoload+livehistorycontextdiffersfrompersistedresume/replayobservations. Noproductbugestablishedbyfixture;notjustcopy107.
   scope: Only existingfirstreadtest in app-server/tests/suite/thread_read.rs;independentfixtureResponseItemJSONbytes+registered13/fullcontext+threadidentity/message/tokenfacts. Keepconflictingpersistedevent123456/61/42;no productionedits/harness/helpers/explicitresume/notificationoracle/skip/weakening/hardcoded94or107. Fixedactualreviewthenfirstread+adjacentresume-read+resume-notification+missing-snapshotfocused/rootdebug/diffcheck/commit. No includeTurnsfalse scope expansion.
   next: Dev1fffinalinstalleddocs/main beforeimplementation;preserveoriginal23untracked. PMGitmerge/testsonlynoCapsuleifnoproductchanges.
+  validation_progress: FixedactualreviewPASSthread_read.rsSHA8db2f2ac3a6696463747848cbe8489399c47f14aa19c98bf036b1b6347259330;PMreadfull1testdiff57+/8-. Firstreadexact1PASS/630filtered/10.81s,3adjacentresume-read/notification/missingsnapshotexact+rootdebug/diffcheckownerexit0invalidation.json. Global thread-read-effective-usage-repair/REPORT.md+rawlogs;awaitformalcommittedhash/preservationdeliverybeforemerge. OriginaldualFAILretained/notretroactivegreen.
+  integrated: 96b69b9a23869e1ab375db56d745ae68e6c92a4c/fixedreviewPASS/PMcommittedSHAverified/Gitmerged. Onlytest57+/8-;owner4exacteach1PASS/630filtered10.81/10.18/10.57/10.29s+rootdebug24.64s/diffcheckPASS;trackedclean/original23pathSHA+dualFAILlogSHAunchanged. Canonicalsame4exactserialrunning/global thread-read-effective-usage-repair/canonical-*.log. No productionchange/Capsuleneeded.
+  canonical_final: Same4exacteach1PASS/0FAIL/630filtered11.33/11.00/10.50/10.72s,serialcommandexit0/diffcheckPASS. Preserveoldparent+candidate107vs123456FAILand3998a8266attribution,noretroactiveallgreen. Currentrevisedfirstread+adjacentresumecontractsverified,notfullsuite. InstalledCapsule88892…unchanged. Finaldocsffsync3owners/proofrecordglobal thread-read-effective-usage-repair/checkout-sync.json;dev1original23SHA/dev2+3zero mustpersist.
 
 - id: cleanup-evidence-3be3d8689
   owner: dev1/conversation-search-work;dev2/electron-snapshot-boundary;dev3/history-cost-measurement-feasibility
@@ -110,7 +113,7 @@
   merge: CSS/LF/inline-outputCSS/DTOandinitializationCSS/rollbackownershipbatchesGitmerged/installedintegrityPASS;knownfresh-timeoutandrollback-turncountfailuresremainfailures,notfullsuitegreen.
   runtime: Installedsource596742792289076080eacecf30f7c5ba23fd7266/Capsule88892b0239a101c55070771b148912133e7d44cc9ff91075b3bc2b5fe0cf2ed2. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload52632→appserver52646. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/thread-stats-module-owner-installed-integrity.json).
   validation: Freshread/list3dcccontractandrollbackidentity+coldresume3revisedcasesowner+canonicalPASS;requiredownerdebugbuildsPASS,tests-onlynoinstallneeded. Originaltimeouts/countfailures+firstincorrectcanonicalinturnsassumptionrawlogsretained;notfullsuitegreen. Preserve9303/browserfocus/clipboard/OSvisualandallotherexplicitlimitsbelow.
-  queue: Catalog14properties/mainunusedbinding/ownedstatusclone allGitmerged/canonicalPASS/installed;allthreecheckoutffsync20f40aae9confirmed. Continuousgoalactive;nextboundedresearchmustexcludeclosedinventories.
+  queue: StatsownershipmigrationGitmerged/installed88892b…;contextfirstreadtestrepairGitmerged/owner+canonical4exactPASS/tests-onlynoinstall. Finaldocscheckout-syncproofglobal thread-read-effective-usage-repair/checkout-sync.json. SearchASCIIexperimentfailedoriginalgate/reverted/evidencepreserved. Continuousgoalactive;excludeclosedinventories/no repeatrelaxedgates.
   history: [Installed batch index](pm-progress-archive/2026-11-14-cleanup-delivery.md#installed-css-lf-dto-and-rollback-batches) and [earlier closed records](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries); currentruntime/queuearestatedhere.
 
 - id: late-child-compact-contract
