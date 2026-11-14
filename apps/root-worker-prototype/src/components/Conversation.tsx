@@ -24,10 +24,6 @@ import type {
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { ZoomableImage } from "./ZoomableImage";
-export {
-  TERMINAL_OUTPUT_PREVIEW_RESET_SEQUENCE,
-  planTerminalOutputPreviewWrite,
-} from "./TerminalOutputView";
 import {
   CodeIcon,
   DocumentIcon,
