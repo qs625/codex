@@ -3020,18 +3020,19 @@ async fn compact_without_injected_context_updates_session_baseline_without_persi
         .await
         .expect("in-memory compact install");
 
-    let state = session.state.lock().await;
-    assert_eq!(state.history.raw_items(), compacted_history);
-    assert!(state.reference_context_item().is_none());
-    assert_eq!(
-        state
-            .session_configuration
-            .user_instructions
-            .combined()
-            .as_deref(),
-        Some("fresh compact instruction")
-    );
-    drop(state);
+    {
+        let state = session.state.lock().await;
+        assert_eq!(state.history.raw_items(), compacted_history);
+        assert!(state.reference_context_item().is_none());
+        assert_eq!(
+            state
+                .session_configuration
+                .user_instructions
+                .combined()
+                .as_deref(),
+            Some("fresh compact instruction")
+        );
+    }
 
     let initial_context = session.build_initial_context(&turn_context).await;
     let initial_context_text = initial_context
@@ -3965,7 +3966,8 @@ async fn compact_task_continues_pending_input_with_regularized_metadata() {
             if let Some(tx) = self.started_tx.lock().await.take() {
                 let _ = tx.send(());
             }
-            if let Some(rx) = self.continue_rx.lock().await.take() {
+            let continue_rx = { self.continue_rx.lock().await.take() };
+            if let Some(rx) = continue_rx {
                 let _ = rx.await;
             }
 
@@ -3979,16 +3981,18 @@ async fn compact_task_continues_pending_input_with_regularized_metadata() {
                     let observed_regular_phase = Arc::clone(&observed_regular_phase);
                     let drained_inputs = Arc::clone(&drained_inputs);
                     async move {
-                        let active = sess.active_turn.lock().await;
-                        let active_turn = active
-                            .as_ref()
-                            .expect("active turn should exist during compact continuation");
-                        let (sub_id, task) =
-                            active_turn.tasks.first().expect("active task should exist");
-                        *observed_regular_phase.lock().await = *sub_id == ctx.sub_id
-                            && task.kind == TaskKind::Regular
-                            && task.records_turn_token_usage_on_span;
-                        drop(active);
+                        let regular_phase = {
+                            let active = sess.active_turn.lock().await;
+                            let active_turn = active
+                                .as_ref()
+                                .expect("active turn should exist during compact continuation");
+                            let (sub_id, task) =
+                                active_turn.tasks.first().expect("active task should exist");
+                            *sub_id == ctx.sub_id
+                                && task.kind == TaskKind::Regular
+                                && task.records_turn_token_usage_on_span
+                        };
+                        *observed_regular_phase.lock().await = regular_phase;
                         *drained_inputs.lock().await = sess.get_pending_input().await;
                         Some("continued".to_string())
                     }
