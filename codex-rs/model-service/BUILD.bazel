@@ -1,0 +1,13 @@
+load("//:defs.bzl", "codex_rust_crate")
+
+codex_rust_crate(
+    name = "model-service",
+    crate_name = "model_service",
+    compile_data = [
+        "models.json",
+        "prompt.md",
+        "src/review_prompt.md",
+        "src/templates/review/exit_interrupted.xml",
+        "src/templates/review/exit_success.xml",
+    ],
+)
