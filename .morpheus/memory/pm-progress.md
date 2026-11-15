@@ -135,6 +135,12 @@ Installed shutdown repair and cleanup: [delivery archive](pm-progress-archive/20
   diagnostic_final: Onlyauthorizedattempt/scriptsstaticPASS/capture107c356…/watchafac92…/binaryd661551…/source95f33…hashgatespassed. LLDBsyncLaunchdidnotreturnwithinhost120.3626s;only2resolved+launchattempt/noPIDstopcallback/exitorfault/stdoutstderr0/no running1/no newmatchedips. Cannotproveinferiorteststarted/norpermissiondebugservercause. Watchtimeouttrue/LLDB-15/remaining[]errors[];independentfinalps3trackedPIDabsent. Global guardian-fixture-ownership-debugger/{launch-manifest.json,capture.jsonl,debugger.log,watchdog.json,postrun-proof.json};reportguardian-fixture-ownership-delivery/report.mdSHA738c0d…88dd2. RootcauseremainsUNKNOWN/no furtherlaunchauthorized.
   disposition: PMauthorizedownerexternalfullcandidate+patch+hash/archiveall4oldFAIL/newSIGABRT/ips/binaryrefs/debuggertimeout;inverseonlyownpatchrestoreguardian_tests.rs==HEAD,reviewerrestoreproof/untracked0. No commit/testrepairclaim/NO_ACTIONbenefitconclusion. Preserveexecutableandsymbols/allrawdata;future reopenrequiresvalidnativehandshake/inferioridentity/safeframeSPevidenceorothernewpreciseboundaryproof. Finaldocsffsyncafterarchive.
 
+- id: scheduled-disk-cleanup-2026-11-16
+  owner: dev3;PM/acceptance
+  status: readonly_inventory_and_preservation_proof_in_progress_no_deletions
+  scope: Daily01AsiaShanghaiuserschedule;df/largedirs/liveprocess/currentrollbackrefsfirst. Onlyprovablyunusedregenerabledownloadcache/orphanstaging;~/.sia/allsource-untracked-personal-session-acceptanceevidence/currentrollbackCapsules/allanalysis-artifacts+runtimes/buildcaches/nativebases/debugdeps/node_modules/diagnosticbinarysymbolsexcluded. No build/test/kill/reset/clean/restart/sync. Full4checkoutGitstatusbeforeafter;dev1original23preserved/dev2activeContextdiffnotouched.
+  progress: PMdf~140GiBfree/canonicalactual3de4b8bbf4770ab59d299b1ab0b584bf20307385trackedclean/dev3fouractualpathsreadonlyinventory. Homebrewdownloads0regularfiles,unknownappcachesprotected/likely0eligibledeletion. Twoidentitychecks/controlrefs+fullGitproof/REPORT/fixedfinalpending. Dev2newwarmmockfirstcommandcompileSyntaxError(nestedwith>20),29notrun;testonlyExitStackfixreviewpending/run-collect-bindingunchanged/noinstallation-download/realruntimeactivityyet.
+
 - id: scheduled-disk-cleanup-2026-11-15
   owner: dev3
   status: completed_safe_download_cache_cleanup
