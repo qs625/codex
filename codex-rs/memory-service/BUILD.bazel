@@ -7,3 +7,9 @@ codex_rust_crate(
         "templates/**",
     ]),
 )
+
+alias(
+    name = "memory-service",
+    actual = ":service",
+    visibility = ["//visibility:public"],
+)
