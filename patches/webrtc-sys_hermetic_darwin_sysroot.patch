@@ -6,6 +6,18 @@ index 3b4a24a..6aa06ff 100644
 -use std::path::Path;
 +use std::fs;
 +use std::path::Path;
+@@ -63,1 +64,10 @@
+-    let mut builder = cxx_build::bridges(rust_files);
++    if env::var_os("WEBRTC_SYS_LINK_OUT_DIR").is_some() {
++        let out_dir = PathBuf::from(
++            env::var_os("OUT_DIR").expect("hermetic WebRTC build requires OUT_DIR"),
++        );
++        assert!(out_dir.is_absolute(), "hermetic WebRTC OUT_DIR must be absolute");
++        // cxx-build's shared debug outputs belong to this action, too.
++        env::set_var("CARGO_TARGET_DIR", out_dir.join("cxx-target"));
++    }
++
++    let mut builder = cxx_build::bridges(rust_files);
 @@ -118,1 +119,9 @@
 -    println!("cargo:rustc-link-search=native={}", webrtc_lib.to_str().unwrap());
 +    let webrtc_link_lib = if env::var_os("WEBRTC_SYS_LINK_OUT_DIR").is_some() {
