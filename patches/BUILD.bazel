@@ -1,4 +1,5 @@
 exports_files([
+    "rules_rust_fixture_lint_roots.patch",
     "abseil_windows_gnullvm_thread_identity.patch",
     "aws-lc-sys_memcmp_check.patch",
     "aws-lc-sys_windows_msvc_prebuilt_nasm.patch",

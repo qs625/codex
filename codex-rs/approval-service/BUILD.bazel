@@ -1,6 +1,7 @@
 load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
+    fixture_test_support = True,
     name = "approval-service",
     crate_name = "approval_service",
 )

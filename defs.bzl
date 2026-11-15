@@ -3,6 +3,7 @@ load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_platform//platform_data:defs.bzl", "platform_data")
 load("@rules_rust//cargo/private:cargo_build_script_wrapper.bzl", "cargo_build_script")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_proc_macro", "rust_test")
+load("//:fixture_test_config.bzl", "fixture_lint_anchor", "fixture_transition")
 
 PLATFORMS = [
     "linux_arm64_musl",
@@ -71,7 +72,8 @@ def multiplatform_binaries(name, platforms = PLATFORMS):
 def _workspace_root_test_impl(ctx):
     is_windows = ctx.target_platform_has_constraint(ctx.attr._windows_constraint[platform_common.ConstraintValueInfo])
     launcher = ctx.actions.declare_file(ctx.label.name + ".bat" if is_windows else ctx.label.name)
-    test_bin = ctx.executable.test_bin
+    test_target = ctx.attr.test_bin[0]
+    test_bin = test_target[DefaultInfo].files_to_run.executable
     workspace_root_marker = ctx.file.workspace_root_marker
     launcher_template = ctx.file._windows_launcher_template if is_windows else ctx.file._bash_launcher_template
     runfile_env_exports = _windows_runfile_env_exports(ctx) if is_windows else _bash_runfile_env_exports(ctx)
@@ -85,10 +87,13 @@ def _workspace_root_test_impl(ctx):
             "__TEST_BIN__": test_bin.short_path,
             "__WORKSPACE_ROOT_SETUP__": workspace_root_setup,
             "__WORKSPACE_ROOT_MARKER__": workspace_root_marker.short_path,
+            "__PASSTHROUGH__": (
+                '"%test_bin%" %*\nexit /b !ERRORLEVEL!\n\n' if is_windows else 'exec_test_bin "$@"\n\n'
+            ) if ctx.attr.passthrough else "",
         },
     )
 
-    runfiles = ctx.runfiles(files = [test_bin, workspace_root_marker]).merge(ctx.attr.test_bin[DefaultInfo].default_runfiles)
+    runfiles = ctx.runfiles(files = [test_bin, workspace_root_marker]).merge(test_target[DefaultInfo].default_runfiles)
     for data_dep in ctx.attr.data:
         runfiles = runfiles.merge(ctx.runfiles(files = data_dep[DefaultInfo].files.to_list()))
         runfiles = runfiles.merge(data_dep[DefaultInfo].default_runfiles)
@@ -101,13 +106,18 @@ def _workspace_root_test_impl(ctx):
 
     location_targets = (
         ctx.attr.data +
-        [ctx.attr.test_bin, ctx.attr.workspace_root_marker] +
+        [test_target, ctx.attr.workspace_root_marker] +
         ctx.attr.runfile_env.keys()
     )
     env = {
         key: ctx.expand_location(value, targets = location_targets)
         for key, value in ctx.attr.env.items()
     }
+    inherited_env = []
+    if ctx.attr.passthrough and RunEnvironmentInfo in test_target:
+        child_env = test_target[RunEnvironmentInfo]
+        env = dict(child_env.environment) | env
+        inherited_env = child_env.inherited_environment
 
     return [
         DefaultInfo(
@@ -117,6 +127,7 @@ def _workspace_root_test_impl(ctx):
         ),
         RunEnvironmentInfo(
             environment = env,
+            inherited_environment = inherited_env,
         ),
     ]
 
@@ -158,6 +169,7 @@ workspace_root_test = rule(
         "chdir_workspace_root": attr.bool(
             default = True,
         ),
+        "passthrough": attr.bool(default = False),
         "data": attr.label_list(
             allow_files = True,
         ),
@@ -166,9 +178,13 @@ workspace_root_test = rule(
             cfg = "target",
         ),
         "test_bin": attr.label(
-            cfg = "target",
+            cfg = fixture_transition,
             executable = True,
             mandatory = True,
+        ),
+        "fixture_test_support": attr.bool(default = False),
+        "_allowlist_function_transition": attr.label(
+            default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
         ),
         "workspace_root_marker": attr.label(
             allow_single_file = True,
@@ -195,6 +211,8 @@ def codex_rust_crate(
         crate_features = [],
         crate_srcs = None,
         crate_edition = None,
+        fixture_test_support = False,
+        fixture_library = False,
         proc_macro = False,
         build_script_enabled = True,
         build_script_data = [],
@@ -231,6 +249,8 @@ def codex_rust_crate(
         crate_srcs: Optional explicit srcs; defaults to `src/**/*.rs`.
         crate_edition: Rust edition override, if not default.
             You probably don't want this, it's only here for a single caller.
+        fixture_test_support: Enter the fixture configuration through generated test wrappers.
+        fixture_library: Mark a fixture-only library manual/testonly and expose its lint anchor.
         proc_macro: Whether this crate builds a proc-macro library.
         build_script_data: Data files exposed to the build script at runtime.
         compile_data: Non-Rust compile-time data for the library target.
@@ -322,7 +342,17 @@ def codex_rust_crate(
             rustc_flags = rustc_flags_extra,
             rustc_env = rustc_env,
             visibility = ["//visibility:public"],
+            tags = ["manual"] if fixture_library else [],
+            testonly = fixture_library,
         )
+
+        if fixture_library:
+            fixture_lint_anchor(
+                name = name + "-fixture-lint",
+                actual = ":" + name,
+                tags = ["manual"],
+                testonly = True,
+            )
 
         unit_test_name = name + "-unit-tests"
         unit_test_binary = name + "-unit-tests-bin"
@@ -361,6 +391,7 @@ def codex_rust_crate(
 
         workspace_root_test(
             name = unit_test_name,
+            fixture_test_support = fixture_test_support,
             env = test_env,
             test_bin = ":" + unit_test_binary,
             workspace_root_marker = "//codex-rs/utils/cargo-bin:repo_root.marker",
@@ -439,7 +470,7 @@ def codex_rust_crate(
         # 3. Windows cross tests always use the workspace_root_test wrapper so
         #    runfile env vars become Windows-native absolute paths before the
         #    Rust process starts.
-        if test_shard_count:
+        if test_shard_count or fixture_test_support:
             # This target is intentionally a binary-like helper, not the public
             # test target. The wrapper below owns cwd setup, runfile env
             # materialization, sharding, and flaky retry behavior.
@@ -459,18 +490,22 @@ def codex_rust_crate(
                     "--remap-path-prefix=codex-rs=",
                 ],
                 rustc_env = rustc_env,
+                env = {} if test_shard_count else cargo_env,
                 target_compatible_with = WINDOWS_GNULLVM_INCOMPATIBLE,
                 tags = test_tags + ["manual"],
             )
 
             workspace_root_test(
                 name = test_name,
-                env = test_env,
+                fixture_test_support = fixture_test_support,
+                chdir_workspace_root = bool(test_shard_count),
+                passthrough = not bool(test_shard_count),
+                env = test_env if test_shard_count else {},
                 # CARGO_BIN_EXE_* values are rlocation paths at analysis time.
                 # The launcher rewrites them to absolute paths at execution
                 # time so tests keep working after chdir_workspace_root and on
                 # manifest-only platforms.
-                runfile_env = cargo_env_runfiles,
+                runfile_env = cargo_env_runfiles if test_shard_count else {},
                 test_bin = ":" + integration_test_binary,
                 workspace_root_marker = "//codex-rs/utils/cargo-bin:repo_root.marker",
                 target_compatible_with = WINDOWS_GNULLVM_INCOMPATIBLE,
@@ -530,6 +565,7 @@ def codex_rust_crate(
 
         workspace_root_test(
             name = test_name + "-windows-cross",
+            fixture_test_support = fixture_test_support,
             chdir_workspace_root = False,
             env = cargo_env,
             runfile_env = cargo_env_runfiles,

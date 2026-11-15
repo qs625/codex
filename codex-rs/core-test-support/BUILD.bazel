@@ -1,6 +1,8 @@
 load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
+    fixture_test_support = True,
+    fixture_library = True,
     name = "common",
     crate_name = "core_test_support",
     crate_srcs = glob(["*.rs"]),
@@ -12,5 +14,6 @@ codex_rust_crate(
 alias(
     name = "core-test-support",
     actual = ":common",
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )

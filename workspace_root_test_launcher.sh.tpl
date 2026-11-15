@@ -67,7 +67,7 @@ exec_test_bin() {
   fi
 }
 
-libtest_args=("$@")
+__PASSTHROUGH__libtest_args=("$@")
 if [[ ${#libtest_args[@]} -eq 0 && -n "${TESTBRIDGE_TEST_ONLY:-}" ]]; then
   libtest_args+=("${TESTBRIDGE_TEST_ONLY}")
 fi

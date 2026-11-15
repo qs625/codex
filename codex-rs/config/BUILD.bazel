@@ -1,6 +1,10 @@
 load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
+    crate_features = select({
+        "//:fixture_test_support_enabled": ["test-support"],
+        "//conditions:default": [],
+    }),
     name = "config",
     crate_name = "config_service",
     test_data_extra = [

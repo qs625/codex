@@ -55,8 +55,6 @@ printf '%s\n' \
   "//codex-rs/..." \
   "-//codex-rs/v8-poc:all"
 
-# `--config=clippy` on the `workspace_root_test` wrappers does not lint the
-# underlying `rust_test` binaries. Add the internal manual `*-unit-tests-bin`
-# targets explicitly so inline `#[cfg(test)]` code is linted like
-# `cargo clippy --tests`.
-printf '%s\n' "${manual_rust_test_targets}"
+# Retain discovery/filtering as the coverage inventory. Fixture wrappers forward
+# the child's lint output group in the same configuration as its dependencies.
+printf '%s\n' "${manual_rust_test_targets}" | python3 scripts/fixture_lint_targets.py

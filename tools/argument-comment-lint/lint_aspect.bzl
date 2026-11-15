@@ -69,6 +69,13 @@ def _get_argument_comment_lint_ready_crate_info(target, aspect_ctx):
     return None
 
 def _rust_argument_comment_lint_aspect_impl(target, ctx):
+    if ctx.rule.kind in ["workspace_root_test", "fixture_lint_anchor"]:
+        child = ctx.rule.attr.test_bin[0] if ctx.rule.kind == "workspace_root_test" else ctx.rule.attr.actual[0]
+        checks = depset([])
+        if OutputGroupInfo in child:
+            checks = getattr(child[OutputGroupInfo], "argument_comment_lint_checks", checks)
+        return [OutputGroupInfo(argument_comment_lint_checks = checks)]
+
     if OutputGroupInfo in target and hasattr(target[OutputGroupInfo], "argument_comment_lint_checks"):
         return []
 
@@ -159,6 +166,7 @@ def _rust_argument_comment_lint_aspect_impl(target, ctx):
     return [OutputGroupInfo(argument_comment_lint_checks = depset([success_marker]))]
 
 rust_argument_comment_lint_aspect = aspect(
+    attr_aspects = ["test_bin", "actual"],
     implementation = _rust_argument_comment_lint_aspect_impl,
     fragments = ["cpp"],
     attrs = {
@@ -171,10 +179,6 @@ rust_argument_comment_lint_aspect = aspect(
     toolchains = [
         str(Label("@rules_rust//rust:toolchain_type")),
         config_common.toolchain_type("@bazel_tools//tools/cpp:toolchain_type", mandatory = False),
-    ],
-    required_providers = [
-        [rust_common.crate_info],
-        [rust_common.test_crate_info],
     ],
     doc = """\
 Runs argument-comment-lint on Rust targets using Bazel's Rust dependency graph.
