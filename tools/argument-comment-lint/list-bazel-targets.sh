@@ -19,4 +19,4 @@ if [[ "${RUNNER_OS:-}" != "Windows" ]]; then
 fi
 
 printf '%s\n' "//codex-rs/..."
-printf '%s\n' "${manual_rust_test_targets}"
+printf '%s\n' "${manual_rust_test_targets}" | python3 scripts/fixture_lint_targets.py

@@ -1,0 +1,42 @@
+diff --git a/rust/private/clippy.bzl b/rust/private/clippy.bzl
+--- a/rust/private/clippy.bzl
++++ b/rust/private/clippy.bzl
+@@ -238,6 +238,19 @@
+ def _clippy_aspect_impl(target, ctx):
++    if ctx.rule.kind in ["workspace_root_test", "fixture_lint_anchor"]:
++        child = ctx.rule.attr.test_bin[0] if ctx.rule.kind == "workspace_root_test" else ctx.rule.attr.actual[0]
++        groups = {"clippy_checks": depset([])}
++        if OutputGroupInfo in child:
++            child_groups = child[OutputGroupInfo]
++            groups["clippy_checks"] = getattr(child_groups, "clippy_checks", depset([]))
++            if hasattr(child_groups, "clippy_output"):
++                groups["clippy_output"] = child_groups.clippy_output
++        return [
++            OutputGroupInfo(**groups),
++            child[ClippyInfo] if ClippyInfo in child else ClippyInfo(output = depset([])),
++        ]
++
+     # Exit early if a target already has a clippy output group. This
+     # can be useful for rules which always want to inhibit clippy.
+     if OutputGroupInfo in target:
+         if hasattr(target[OutputGroupInfo], "clippy_checks"):
+             return []
+@@ -306,6 +319,7 @@
+ rust_clippy_aspect = aspect(
++    attr_aspects = ["test_bin", "actual"],
+     fragments = ["cpp"],
+     attrs = {
+         "_capture_output": attr.label(
+             doc = "Value of the `capture_clippy_output` build setting",
+             default = Label("//rust/settings:capture_clippy_output"),
+@@ -356,10 +370,6 @@
+     },
+     provides = [ClippyInfo],
+-    required_providers = [
+-        [rust_common.crate_info],
+-        [rust_common.test_crate_info],
+-    ],
+     toolchains = [
+         str(Label("//rust:toolchain_type")),
+         config_common.toolchain_type("@bazel_tools//tools/cpp:toolchain_type", mandatory = False),
+     ],

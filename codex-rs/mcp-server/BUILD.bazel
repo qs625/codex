@@ -1,6 +1,7 @@
 load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
+    fixture_test_support = True,
     name = "mcp-server",
     crate_name = "codex_mcp_server",
 )
