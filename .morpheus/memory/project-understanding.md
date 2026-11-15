@@ -14,8 +14,9 @@
   53命名诊断消除、56feature诊断保留/CI非绿；config test-support改变缺loader fallback，四crate cfg/实例仍未证。
 - Bazel生成的依赖/feature元数据不等于实际Rust cfg；本地宏只传显式crate_features，不能据query加载宣称编译或实例一致。
   [构建边界证据](pm-progress-archive/2026-11-15-bazel-boundaries.md)保留缺包修复、严格查询与配置阻塞。
-- 工具包版本不等SDK版本：官方CLTools26.6候选的实际目录及SDKSettings均为MacOSX26.5.sdk/macOS26.5。
-  本候选catalog Digest实测等于压缩TOC的SHA1，非全pkg SHA1；[认证链与范围](pm-progress-archive/2026-11-15-sdk-acquisition.md)。
+- 已合并SDK pin：官方CLTools26.6含SDK26.5；catalog Digest对应压缩TOC SHA1，非全pkg SHA1；[认证链](pm-progress-archive/2026-11-15-sdk-acquisition.md)。
+  scratch嵌入自身编译OUT_DIR，不是后续sandbox写权限；WebRTC两独立消费者在既有hermetic模式改用本action OUT_DIR，普通Cargo不变。
+  CoreAudio/WebRTC此aarch64配置真实库构建及独立bridge字节归因PASS；最终应用链接/运行/其他架构/预编译bundle认证未证：[交付](pm-progress-archive/2026-11-15-sdk-native-delivery.md)。
   [R302–304](pm-progress-archive/round302-304-installed.md)：metadata无生命周期覆盖权；开流复用idle预算不限制成功长流；Browser URL居中/标注最右。
   [R301标注身份](pm-progress-archive/round301-installed.md)：普通框opacity1，新编号沿未发送集合max，旧身份保留。
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
