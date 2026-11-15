@@ -2,5 +2,6 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "app-server-test-client",
-    crate_name = "codex_app_server_test_client",
+    crate_name = "app_server_test_client",
+    binary_target_names = {"app-server-test-client": "app-server-test-client-bin"},
 )
