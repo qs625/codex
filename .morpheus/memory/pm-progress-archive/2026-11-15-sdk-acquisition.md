@@ -57,3 +57,18 @@ That chain subsequently completed: `apple-sdk-auth-binding-140-17812-dev3/REPORT
 - Total31.224s, guards/cleanup PASS; PM read original results and independently rehashed leaf and TOC.
 
 PM acceptance of archive SHA256 `debe353b27a13cd678b26ab216a040acf07b62c0639d8ac522df4ca07d121eb2` is now effective only for SDK layout validation, without claiming native compatibility or permission to merge a pin change. Historical `accepted=false` result files were not rewritten.
+
+## Actual SDK layout
+
+First native payload listing succeeded but its assumed26.6-directory gate failed before expansion. Listing49735lines/6168968bytes, SHA256 `1b297c6a6713aa44cd9958e59d82a5169e0f4cb434a312daa52d67f934e35929`, actually contains MacOSX26.5.sdk. Delayed post guards subsequently matched before; that is explicitly a delayed observation, not an original finally guarantee.
+
+Separately authorized previously unexecuted expand-full succeeded once in50.474s, with complete before/after artifact/source/GC guards, no signals or cleanup residue. `apple-sdk-layout-expand-140-17812-dev3/` retains results and inventory:
+
+- Real strip prefix `Payload/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`.
+- SDKSettings Version26.5/CanonicalName macosx26.5; CLTools package/distribution version remains26.6.
+- MacOSX26.sdk is a symlink to MacOSX26.5.sdk.
+- Expanded49738entries/logical771451635bytes/allocated846266368bytes, within2GiB.
+- Of36 requested frameworks,33 have top-level directories/Headers/same-name TBD. FontServices lacks that top-level form; CoreAudioTypes/Kernel have headers but lack same-name top-level TBD. This structural predicate is not automatically a materialization or native compatibility requirement; existing rule semantics must be checked.
+- macosx SupportedTargets list x86_64/x86_64h/arm64/arm64e; SDK min10.13/default26.5/max26.5.99. These SDK metadata values do not authorize changing the build's deployment minimum.
+
+No pin has been applied or native code compiled at this stage.

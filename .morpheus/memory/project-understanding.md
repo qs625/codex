@@ -10,9 +10,12 @@
   source `7e8b6f6e1bc08fa28d4cd0b6c8fa2b03f90079d9`；manifest exact、288 entries、
   signature、control/进程链 PASS，payload PID98740、app-server PID98757（当次验收身份，非固定配置）。
   证据：`~/.morpheus/analysis-artifacts/shutdown-contract-canonical/installed-integrity.json`。
-- Manifest命名policy允许普通顶层bare目录名或codex前缀，semantic例外单值/utils不变；
-  8边界测试PASS，53陈旧命名诊断消除；剩56feature契约诊断保留，CI非绿。不要以全开测试feature
-  求绿：config test-support会改变缺loader fallback；四crate Bazel闭包/cfg/实例证据尚缺。
+- Manifest命名policy允许普通顶层bare目录名或codex前缀，semantic例外单值/utils不变；8边界测试PASS。
+  53命名诊断消除、56feature诊断保留/CI非绿；config test-support改变缺loader fallback，四crate cfg/实例仍未证。
+- Bazel生成的依赖/feature元数据不等于实际Rust cfg；本地宏只传显式crate_features，不能据query加载宣称编译或实例一致。
+  [构建边界证据](pm-progress-archive/2026-11-15-bazel-boundaries.md)保留缺包修复、严格查询与配置阻塞。
+- 工具包版本不等SDK版本：官方CLTools26.6候选的实际目录及SDKSettings均为MacOSX26.5.sdk/macOS26.5。
+  本候选catalog Digest实测等于压缩TOC的SHA1，非全pkg SHA1；[认证链与范围](pm-progress-archive/2026-11-15-sdk-acquisition.md)。
   [R302–304](pm-progress-archive/round302-304-installed.md)：metadata无生命周期覆盖权；开流复用idle预算不限制成功长流；Browser URL居中/标注最右。
   [R301标注身份](pm-progress-archive/round301-installed.md)：普通框opacity1，新编号沿未发送集合max，旧身份保留。
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
