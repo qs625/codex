@@ -8,8 +8,9 @@
 [SDK/native delivery](pm-progress-archive/2026-11-15-sdk-native-delivery.md): pin and sandbox-output fix merged, two native libraries qualified; final consumer and four-crate semantics remain unproven.
 
 - id: cargo-bazel-test-feature-contract
-  owner: dev3/configured-continuation;PM/integration;dev1+2idle
-  status: fixture_configuration_full_design_PASS_dev1_implementation_active
+  owner: dev3/real-outer-build;PM/integration;dev1/production-proof-preparation;dev2/lint-proof-preparation
+  status: fixture_merged_real_build_preparation_and_parallel_readonly_acceptance_plans
+  current_handoff: Fixture merge1e57a656b9;dev1safefftrackedclean/original23preserved(externaldev1-idle-sync-1e57a656b9/after3a93b1d2…63a7),dev2fullcleanffconfirmed. Dev3actualrunner/binding preparation active. Dev1assignedreadonlyexistingproductionmissing-loader/setter/ctor testpaths+finiteproofmatrix;dev2assignedreadonlytwo-targetedlintbuild/rootgroups/ClippyInfo/markerproof commands+budgets. Bothsamefixedreviewrequired,noBazel/Cargo/tests/productedits/nativebaseaccess;executionlaterbrief. Maintain-project-memory used for this queue transition; no runtime change/restart.
   goal: Prove four-crate cfg/extern/configured identity, setter-reader AtomicBool ownership and production ctor reachability before feature changes. Preserve production-off/test-on/config missing-loader fallback. Remaining56featurediagnostics unresolved; CI not green.
   integrated: SDK d685fdf87 + scratch a594730c7 Gitmerged b0e51a8a; command-service and eight missing direct local BUILD packages also merged. Fixed reviews PASS, exact package queries PASS, observed aarch64 CoreAudio/WebRTC libraries built. Independent nm/ar bridge attribution accepted with original runnerfalse retained. [Native delivery](pm-progress-archive/2026-11-15-sdk-native-delivery.md) preserves reports/failures/limits; [boundary archive](pm-progress-archive/2026-11-15-bazel-boundaries.md) preserves earlier repairs.
   current_source: Native/attempt2 evidence bound b0e51a8a/MODULE7c07f143…161e/6193tracked. New integrated canonical24c2370d2634fdc1de8eaae6513469cc181f7a0b includes thread-history+memoryalias; dev3 must explicitly rebind full new manifest before continuation.
