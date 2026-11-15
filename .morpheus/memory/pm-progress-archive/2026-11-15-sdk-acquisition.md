@@ -1,6 +1,6 @@
 # SDK acquisition investigation
 
-Current artifact is not accepted and no SDK pin has changed. This archive records completed evidence, not permission for further execution.
+The retained artifact is now accepted only as input for SDK layout validation; no SDK pin has changed. This archive records evidence and the explicit PM decision, not permission for unlisted execution.
 
 All paths below are under `/Users/bytedance/.morpheus/analysis-artifacts/`.
 
@@ -34,3 +34,26 @@ All paths below are under `/Users/bytedance/.morpheus/analysis-artifacts/`.
 SDK version differs from deployment minimum; preserve current compiler, architecture, minimum OS, frameworks and native patches. Fetch/analysis cannot prove native compatibility. Genuine qualification needs actual coreaudio bindgen/generated Rust, WebRTC bridge compilation and a smallest real native-symbol consumer link, combining overlap rather than defaulting to a full App build. Other architectures and older-OS runtime remain separate unknowns.
 
 No source/runtime changes, SDK installation, Runtime Capsule or restart have occurred in these investigations. All original evidence and GC protection remain retained.
+
+## XAR source and actual TOC
+
+`apple-xar-source/REPORT.md`, fixed mechanism review GO, SHA `ddd2f3747653f429da9e5bac5c75e2e0ba17c74f53702537842c2d8ac10d7dac`: six official raw source snapshots/129658 bytes support compressed-TOC digest as the signature callback input. Snapshots do not bind installed pkgutil implementation; opening or copying signed data alone does not establish trust.
+
+Actual single TOC diagnostic in `apple-sdk-toc-diagnostic-140-17812-dev3/` exited0/30.713s with input guards:
+
+- XAR header28 bytes; compressed TOC file range `[28,3805)` inflates3777→6885 bytes; heap starts3805.
+- Stored SHA1 at absolute3805/20 bytes equals SHA1 of that exact compressed TOC and catalog Digest: `3994b1aa793317dac60a9170063edf737204e3fc`.
+- Signature: RSA heap20/absolute3825/256 bytes, not yet cryptographically verified by this diagnostic.
+- Payload `[4081,56074585)`, Bom `[56074585,61622059)` and PackageInfo `[61622059,61622348)` each match their explicitly declared archived SHA1.
+- No member decoding, PackageInfo identity or SDK layout was inspected. Last20 file bytes were not assigned semantics.
+
+PM explicitly defined acceptance for this artifact: existing trusted native Apple chain plus independent RSA signature binding to the same compressed TOC/leaf certificate fingerprint, catalog/stored/computed TOC equality, all three member archived checksums, and authenticated PackageInfo product identity. Generic catalog schema remains unknown; an unproven whole-package SHA1 assumption is not a normative publisher contract. Original failed hypothesis test remains preserved.
+
+That chain subsequently completed: `apple-sdk-auth-binding-140-17812-dev3/REPORT.md`, fixed final evidence review PASS, SHA `366f685109a856504a5b5b3c8b6075adb1cd62930cbf21eb2622f2cc1c0c457c`.
+
+- `/usr/bin/openssl dgst -sha1 ... -sigopt rsa_padding_mode:pkcs1 toc.zlib` returned0/`Verified OK`.
+- Embedded leaf DER SHA256 `e074d204ac2498e9dc904a7bc7ced8464119b79d05668028920583b1e896ebb4` matches the trusted native Software Update leaf.
+- Authenticated PackageInfo identifier `com.apple.pkg.CLTools_SDK_macOS_NMOS` and version `26.6.0.0.1781586415` match the official distribution. Neither metadata supplies install-location; no invented expected location was required.
+- Total31.224s, guards/cleanup PASS; PM read original results and independently rehashed leaf and TOC.
+
+PM acceptance of archive SHA256 `debe353b27a13cd678b26ab216a040acf07b62c0639d8ac522df4ca07d121eb2` is now effective only for SDK layout validation, without claiming native compatibility or permission to merge a pin change. Historical `accepted=false` result files were not rewritten.
