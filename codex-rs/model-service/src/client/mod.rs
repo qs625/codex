@@ -24,6 +24,7 @@
 //! fails, normal stream retry/fallback logic handles recovery on the same turn.
 
 pub mod attestation;
+mod ark_cache;
 mod chat_completions;
 mod identity;
 mod model_client;
@@ -229,6 +230,7 @@ struct ModelClientState {
     attestation_provider: Option<Arc<dyn AttestationProvider>>,
     provider_transport_states: Arc<ModelTransportStateRegistry>,
     cached_websocket_session: StdMutex<WebsocketSession>,
+    cached_ark_response: StdMutex<Option<ark_cache::ArkResponseHint>>,
 }
 
 impl std::fmt::Debug for ModelClientState {
@@ -368,6 +370,7 @@ pub struct ModelClient {
 /// contract and can cause routing bugs.
 pub struct ModelClientSession {
     client: ModelClient,
+    ark_response: Option<ark_cache::ArkResponseHint>,
     websocket_session: WebsocketSession,
     websocket_transport_state: Option<Arc<ResponsesTransportState>>,
     request_transport_phase: RequestTransportPhase,

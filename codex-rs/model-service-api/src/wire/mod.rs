@@ -859,6 +859,13 @@ pub struct FinalizedResponsesApiRequest {
     request: ResponsesApiRequest,
     replay_reasoning_content: bool,
     requires_full_history: bool,
+    ark_session_cache: Option<ArkSessionCachePlan>,
+}
+
+#[derive(Debug, Clone)]
+struct ArkSessionCachePlan {
+    previous_response_id: Option<String>,
+    expire_at: u64,
 }
 
 pub struct FinalizedResponsesInputSuffix {
@@ -894,6 +901,7 @@ impl FinalizedResponsesApiRequest {
             request,
             replay_reasoning_content,
             requires_full_history: false,
+            ark_session_cache: None,
         }
     }
 
@@ -910,7 +918,43 @@ impl FinalizedResponsesApiRequest {
             request,
             replay_reasoning_content: capabilities.replay_reasoning_content,
             requires_full_history: capabilities.requires_full_history,
+            ark_session_cache: None,
         }
+    }
+
+    /// Explicit Ark HTTP adaptation. The caller retains the canonical full
+    /// request for prefix checks; this value describes only the actual send.
+    pub fn with_ark_session_cache(
+        mut self,
+        previous_response_id: Option<String>,
+        input_start: usize,
+        expire_at: u64,
+    ) -> Option<Self> {
+        if self.requires_full_history
+            || self.request.text.as_ref().is_some_and(|text| text.format.is_some())
+            || previous_response_id.as_ref().is_some_and(String::is_empty)
+            || (previous_response_id.is_none() && input_start != 0)
+        {
+            return None;
+        }
+        let suffix = self.input_suffix(input_start)?;
+        self.request.input = suffix.input;
+        self.request.input_sources = suffix.input_sources;
+        if previous_response_id.is_none() && !self.request.instructions.is_empty() {
+            self.request.input.insert(0, ResponseItem::Message {
+                id: None,
+                role: "system".to_string(),
+                content: vec![protocol::models::ContentItem::InputText {
+                    text: self.request.instructions.clone(),
+                }],
+                phase: None,
+            });
+            self.request.input_sources.insert(0, None);
+        }
+        self.request.instructions.clear();
+        self.request.store = true;
+        self.ark_session_cache = Some(ArkSessionCachePlan { previous_response_id, expire_at });
+        Some(self)
     }
 
     pub fn as_request(&self) -> &ResponsesApiRequest {
@@ -1021,6 +1065,16 @@ impl Serialize for FinalizedResponsesApiRequest {
         let mut value =
             serde_json::to_value(&self.request).map_err(serde::ser::Error::custom)?;
         shape_reasoning_content_for_provider(&mut value, self.replay_reasoning_content);
+        if let Some(plan) = &self.ark_session_cache {
+            value["caching"] = serde_json::json!({ "type": "enabled" });
+            value["expire_at"] = serde_json::Value::from(plan.expire_at);
+            if let Some(previous_response_id) = &plan.previous_response_id {
+                value["previous_response_id"] = serde_json::Value::String(previous_response_id.clone());
+                if let Some(object) = value.as_object_mut() {
+                    object.remove("tools");
+                }
+            }
+        }
         value.serialize(serializer)
     }
 }

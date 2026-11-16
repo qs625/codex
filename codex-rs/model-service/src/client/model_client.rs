@@ -97,6 +97,7 @@ impl ModelClient {
                 attestation_provider,
                 provider_transport_states,
                 cached_websocket_session: StdMutex::new(WebsocketSession::default()),
+                cached_ark_response: StdMutex::new(None),
             }),
         }
     }
@@ -108,6 +109,8 @@ impl ModelClient {
     pub fn new_session(&self) -> ModelClientSession {
         ModelClientSession {
             client: self.clone(),
+            ark_response: self.state.cached_ark_response.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner).take(),
             websocket_session: self.take_cached_websocket_session(),
             websocket_transport_state: None,
             request_transport_phase: RequestTransportPhase::Uninitialized,
@@ -209,6 +212,7 @@ impl ModelClient {
                 attestation_provider: self.state.attestation_provider.clone(),
                 provider_transport_states: Arc::clone(&self.state.provider_transport_states),
                 cached_websocket_session: StdMutex::new(WebsocketSession::default()),
+                cached_ark_response: StdMutex::new(None),
             }),
         }
     }
@@ -226,11 +230,15 @@ impl ModelClient {
             .window_generation
             .store(window_generation, Ordering::Relaxed);
         self.store_cached_websocket_session(WebsocketSession::default());
+        self.state.cached_ark_response.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner).take();
     }
 
     pub fn advance_window_generation(&self) {
         self.state.window_generation.fetch_add(1, Ordering::Relaxed);
         self.store_cached_websocket_session(WebsocketSession::default());
+        self.state.cached_ark_response.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner).take();
     }
 
     pub(super) fn current_window_id(&self) -> String {

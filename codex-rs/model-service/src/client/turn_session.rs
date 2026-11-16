@@ -106,6 +106,10 @@ fn provider_capabilities_cover(
 
 impl Drop for ModelClientSession {
     fn drop(&mut self) {
+        if let Some(hint) = self.ark_response.take() {
+            self.client.state.cached_ark_response.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(hint);
+        }
         let mut websocket_session = std::mem::take(&mut self.websocket_session);
         websocket_session.last_request = None;
         websocket_session.last_response_rx = None;
@@ -207,6 +211,7 @@ impl ModelClientSession {
                 self.request_client_setup = Some(client_setup);
             }
             Err(error) => {
+                self.ark_response = None;
                 self.reset_websocket_session_local();
                 self.websocket_transport_state = None;
                 self.turn_state_identity = None;
@@ -552,6 +557,8 @@ impl ModelClientSession {
                 request,
                 self.client.capabilities_for_client_setup(&client_setup),
             );
+            let ark_request = self.prepare_ark_http_request(&request, &client_setup.api_provider).await;
+            let request = ark_request.as_ref().map_or(request, |ark| ark.request.clone());
             let visible_images = model_visible_image_index(request.input());
             let input_sources = request.input_sources().to_vec();
             let inference_trace_attempt = inference_trace.start_attempt();
@@ -572,7 +579,7 @@ impl ModelClientSession {
 
             match stream_result {
                 Ok(stream) => {
-                    let (stream, _) = map_response_stream(
+                    let (mut stream, completed) = map_response_stream(
                         stream,
                         session_telemetry.clone(),
                         inference_trace_attempt,
@@ -581,6 +588,12 @@ impl ModelClientSession {
                         false,
                         http_telemetry.latest_http_usage_attempt(),
                     );
+                    if let Some(ark) = ark_request {
+                        stream.ark_cache_completion = Some(
+                            super::ark_cache::ArkCompletionReceipt::new(completed, ark.accepted),
+                        );
+                        self.ark_response = Some(ark.hint);
+                    }
                     let attempt_context = Arc::new(AttemptInvocationContext {
                         backend: AttemptInvocationBackend::Bound {
                             api_runtime_factory: Arc::clone(&self.client.state.api_runtime_factory),
@@ -663,6 +676,7 @@ impl ModelClientSession {
         client_setup: CurrentClientSetup,
         usage_invocation: Option<&Arc<dyn model_service_api::ModelUsageInvocation>>,
     ) -> Result<WebsocketStreamOutcome> {
+        self.ark_response = None;
         let auth_manager = self.client.state.provider.auth_manager();
         let mut probe_attempt = ProbeAttemptGuard::new(self.active_probe_lease());
 
@@ -1112,6 +1126,7 @@ impl ModelClientSession {
                 .await
             }
             WireApi::ChatCompletions => {
+                self.ark_response = None;
                 let stream = self
                     .stream_chat_completions_api(
                         prompt,
@@ -1136,6 +1151,7 @@ impl ModelClientSession {
                 ))
             }
             WireApi::AzureChatCompletions => {
+                self.ark_response = None;
                 let stream = self
                     .stream_chat_completions_api(
                         prompt,
