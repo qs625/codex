@@ -20,6 +20,8 @@ enum Reply {
     Completed(&'static str, Vec<ResponseItem>),
     Rejected(http::StatusCode),
     Partial(Vec<ResponseItem>),
+    RejectedBody(http::StatusCode, Value),
+    StreamError(Vec<ResponseItem>, Value),
 }
 
 #[derive(Clone)]
@@ -38,9 +40,13 @@ impl HttpTransport for RecordingTransport {
         };
         self.0.requests.lock().unwrap().push(body);
         let reply = self.0.replies.lock().unwrap().pop_front().expect("scripted reply");
-        let (items, completed) = match reply {
-            Reply::Completed(id, items) => (items, Some(id)),
-            Reply::Partial(items) => (items, None),
+        let (items, completed, stream_error) = match reply {
+            Reply::Completed(id, items) => (items, Some(id), None),
+            Reply::Partial(items) => (items, None, None),
+            Reply::StreamError(items, error) => (items, None, Some(error)),
+            Reply::RejectedBody(status, body) => return Err(TransportError::Http {
+                status, url: None, headers: None, body: Some(body.to_string()),
+            }),
             Reply::Rejected(status) => return Err(TransportError::Http {
                 status,
                 url: None,
@@ -53,6 +59,9 @@ impl HttpTransport for RecordingTransport {
         ).collect();
         if let Some(id) = completed {
             events.push(json!({"type":"response.completed","response":{"id":id}}));
+        }
+        if let Some(error) = stream_error {
+            events.push(json!({"type":"error","error":error}));
         }
         let body = events.into_iter().map(|event|
             format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())
@@ -484,4 +493,167 @@ async fn ark_cache_provider_switch_retains_non_ark_real_http_wire() {
         serde_json::to_vec(&state.requests.lock().unwrap()[1]).unwrap(),
         serde_json::to_vec(&expected).unwrap(),
     );
+}
+
+fn missing_predecessor(id: &str) -> Value {
+    json!({"error":{
+        "code":"InvalidParameter", "type":"BadRequest", "param":"",
+        "message":json!({"error":{
+            "code":"not_found", "type":"not_found", "param":null,
+            "message":format!("previous_response_id '{id}' not found")
+        }}).to_string()
+    }})
+}
+
+#[tokio::test]
+async fn ark_cache_missing_predecessor_rebuilds_canonical_once_and_chains_new_turn() {
+    let state = Arc::new(Recording::default());
+    state.replies.lock().unwrap().extend([
+        Reply::Completed("before", output()),
+        Reply::RejectedBody(http::StatusCode::BAD_REQUEST, missing_predecessor("before")),
+        Reply::Completed("rebuilt", vec![message("assistant", "recovered")]),
+        Reply::Completed("next", vec![]),
+    ]);
+    let client = client(&state);
+    let mut session = client.new_session();
+    let mut prompt = prompt();
+    prompt.input.extend(consume(&mut session, &prompt).await.unwrap());
+    prompt.input.push(tool_output());
+    let recovered = consume(&mut session, &prompt).await.unwrap();
+    assert_eq!(recovered, vec![message("assistant", "recovered")]);
+    drop(session);
+    prompt.input.extend(recovered);
+    prompt.input.push(message("user", "next turn"));
+    consume(&mut client.new_session(), &prompt).await.unwrap();
+    let requests = state.requests.lock().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[1]["previous_response_id"], "before");
+    assert_eq!(requests[1]["input"], json!([tool_output()]));
+    let rebuilt = &requests[2];
+    assert!(rebuilt.get("previous_response_id").is_none());
+    assert_eq!(rebuilt["input"][0]["content"][0]["text"], "highest priority");
+    let mut expected = prompt.input[..prompt.input.len() - 2].to_vec();
+    expected.insert(0, message("system", "highest priority"));
+    assert_eq!(rebuilt["input"], json!(expected));
+    assert_eq!(rebuilt["tools"], requests[0]["tools"]);
+    assert_eq!(rebuilt["reasoning"], requests[0]["reasoning"]);
+    assert_eq!(rebuilt["reasoning"]["effort"], "medium");
+    assert!(rebuilt.get("thinking").is_none());
+    assert_eq!(rebuilt["caching"], json!({"type":"enabled"}));
+    assert_eq!(rebuilt["store"], true);
+    assert_eq!(requests[3]["previous_response_id"], "rebuilt");
+    assert_eq!(requests[3]["input"], json!([message("user", "next turn")]));
+}
+
+#[tokio::test]
+async fn ark_cache_missing_predecessor_rejects_unproven_envelopes_and_statuses() {
+    let valid = missing_predecessor("before");
+    let mut cases = vec![
+        (http::StatusCode::BAD_REQUEST, missing_predecessor("different")),
+        (http::StatusCode::NOT_FOUND, valid.clone()),
+        (http::StatusCode::TOO_MANY_REQUESTS, valid.clone()),
+        (http::StatusCode::UNAUTHORIZED, valid.clone()),
+        (http::StatusCode::FORBIDDEN, valid.clone()),
+    ];
+    for (field, value) in [
+        ("code", json!("QuotaExceeded")), ("type", json!("Other")),
+        ("param", json!(null)), ("message", json!("not valid JSON")),
+        ("message", json!(json!({"error":{"code":"not_found","type":"not_found",
+            "param":null,"message":"model not found"}}).to_string())),
+        ("message", json!(json!({"error":{"code":"other","type":"not_found",
+            "param":null,"message":"previous_response_id 'before' not found"}}).to_string())),
+        ("message", json!(json!({"error":{"code":"not_found","type":"other",
+            "param":null,"message":"previous_response_id 'before' not found"}}).to_string())),
+        ("message", json!(json!({"error":{"code":"not_found","type":"not_found",
+            "message":"previous_response_id 'before' not found"}}).to_string())),
+        ("message", json!(json!({"error":{"code":"not_found","type":"not_found",
+            "param":null,"message":"previous_response_id 'before' not found extra"}}).to_string())),
+    ] {
+        let mut body = valid.clone();
+        body["error"][field] = value;
+        cases.push((http::StatusCode::BAD_REQUEST, body));
+    }
+    for (status, body) in cases {
+        let state = Arc::new(Recording::default());
+        state.replies.lock().unwrap().extend([
+            Reply::Completed("before", output()), Reply::RejectedBody(status, body),
+        ]);
+        let client = client(&state);
+        let mut session = client.new_session();
+        let mut prompt = prompt();
+        prompt.input.extend(consume(&mut session, &prompt).await.unwrap());
+        prompt.input.push(tool_output());
+        assert!(consume(&mut session, &prompt).await.is_err());
+        assert!(session.ark_response.is_none());
+        assert_eq!(state.requests.lock().unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn ark_cache_missing_predecessor_without_previous_or_after_output_never_replays() {
+    for case in ["no_previous", "sse_before_output", "sse_after_output", "partial"] {
+        let streamed = case != "no_previous";
+        let expected_items = if case == "sse_before_output" { vec![] } else { output() };
+        let state = Arc::new(Recording::default());
+        state.replies.lock().unwrap().extend(if streamed {
+            vec![Reply::Completed("before", output()),
+                if case == "partial" {
+                    Reply::Partial(expected_items.clone())
+                } else {
+                    Reply::StreamError(expected_items.clone(), missing_predecessor("before")["error"].clone())
+                }]
+        } else {
+            vec![Reply::RejectedBody(http::StatusCode::BAD_REQUEST, missing_predecessor("before"))]
+        });
+        let client = client(&state);
+        let mut session = client.new_session();
+        let mut prompt = prompt();
+        if streamed {
+            prompt.input.extend(consume(&mut session, &prompt).await.unwrap());
+            prompt.input.push(tool_output());
+            let mut stream = open(&mut session, &prompt).await.unwrap();
+            let mut items = vec![];
+            let mut failed = false;
+            while let Some(event) = stream.next().await {
+                match event {
+                    Ok(ResponseEvent::OutputItemDone(item)) => items.push(item),
+                    Err(_) => { failed = true; break; }
+                    _ => {}
+                }
+            }
+            assert_eq!(items, expected_items);
+            assert!(failed);
+        } else {
+            assert!(consume(&mut session, &prompt).await.is_err());
+        }
+        assert_eq!(state.requests.lock().unwrap().len(), if streamed { 2 } else { 1 });
+    }
+}
+
+#[tokio::test]
+async fn ark_cache_missing_predecessor_second_failure_is_returned_without_replay() {
+    for status in [http::StatusCode::BAD_REQUEST, http::StatusCode::UNAUTHORIZED,
+        http::StatusCode::TOO_MANY_REQUESTS] {
+        let state = Arc::new(Recording::default());
+        state.replies.lock().unwrap().extend([
+            Reply::Completed("before", output()),
+            Reply::RejectedBody(http::StatusCode::BAD_REQUEST, missing_predecessor("before")),
+            Reply::RejectedBody(status, missing_predecessor("before")),
+        ]);
+        let client = client(&state);
+        let mut session = client.new_session();
+        let mut prompt = prompt();
+        prompt.input.extend(consume(&mut session, &prompt).await.unwrap());
+        prompt.input.push(tool_output());
+        let error = consume(&mut session, &prompt).await.unwrap_err();
+        let expected = map_api_error(ApiError::Transport(TransportError::Http {
+            status, url: None, headers: None,
+            body: Some(missing_predecessor("before").to_string()),
+        }));
+        assert_eq!(error.to_string(), expected.to_string());
+        assert!(session.ark_response.is_none());
+        let requests = state.requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2].get("previous_response_id").is_none());
+    }
 }
