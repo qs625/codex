@@ -2,6 +2,13 @@
 
 ## Active
 
+- id: ark-longer-retry-budget
+  owner: owner_dev_3/fixed-dev3;PM/delivery
+  status: implementation_in_progress
+  contract: User says retry time too short, explicitly“改长一点”. TrustedArk only when request_max_retries=None defaults7 instead4; explicit0/4/100 and hardcap100 preserved;nonArk/ModelHub default4 unchanged. Shared provider budget also raises Ark5xx/network retry counts, existing200ms base/classification unchanged; user-facing impact disclosed. No retryexecutor production/schema/config/newloop/paidcall.
+  validation: Planned2files provider_config plus existingpaused retrytests. Default7 yields8sends, missing/invalidRetryAfter429 fallback173.4–188.2s(totalwaitonly),each≤60s; validRetryAfter0 mayfinishsooner,networktimeextra. Cancellation/quota/lastHTTP semantics preserved. Reviewer/focused/nonreleaseappserverbuild then owncommit.
+  next: Dev3clean9090d8d6f implementing accepted minimaladapter plan;PM integrate/Capsule/restart after finalhash+tests.
+
 - id: ark-missing-previous-response-recovery
   owner: owner_dev/fixed-dev1;PM/integration
   status: installed_integrity_verified
