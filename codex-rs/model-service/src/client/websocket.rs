@@ -235,7 +235,7 @@ impl ModelClientSession {
     }
 }
 
-fn responses_requests_match_for_incremental(
+pub(super) fn responses_requests_match_for_incremental(
     previous: &ResponsesApiRequest,
     current: &ResponsesApiRequest,
 ) -> bool {
@@ -324,7 +324,7 @@ impl fmt::Debug for ResponsesRequestWithoutInput<'_> {
     }
 }
 
-fn incremental_input_start(
+pub(super) fn incremental_input_start(
     request: &ResponsesApiRequest,
     previous_input: &[ResponseItem],
     response_items: &[ResponseItem],

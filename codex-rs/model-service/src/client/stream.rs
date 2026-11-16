@@ -265,6 +265,7 @@ where
         ResponseStream {
             rx_event,
             consumer_dropped: consumer_dropped_for_stream,
+            ark_cache_completion: None,
         },
         rx_last_response,
     )

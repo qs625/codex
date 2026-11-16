@@ -337,13 +337,22 @@ pub struct ResponseStream {
     /// Signals the mapper task that the consumer stopped polling before the
     /// provider stream reached its own terminal event.
     pub(crate) consumer_dropped: CancellationToken,
+    pub(super) ark_cache_completion: Option<super::ark_cache::ArkCompletionReceipt>,
 }
 
 impl Stream for ResponseStream {
     type Item = Result<ResponseEvent>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.rx_event.poll_recv(cx)
+        let event = self.rx_event.poll_recv(cx);
+        if matches!(&event, Poll::Ready(Some(Ok(ResponseEvent::Completed { .. })))) {
+            if let Some(receipt) = self.ark_cache_completion.take() {
+                receipt.delivered();
+            }
+        } else if matches!(&event, Poll::Ready(None | Some(Err(_)))) {
+            self.ark_cache_completion.take();
+        }
+        event
     }
 }
 
