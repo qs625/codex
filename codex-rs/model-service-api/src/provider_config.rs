@@ -33,7 +33,7 @@ pub fn model_provider_info_to_api_provider(
     let retry = RetryConfig {
         max_attempts: provider.request_max_retries(),
         base_delay: Duration::from_millis(200),
-        retry_429: is_modelhub_endpoint(&base_url),
+        retry_429: is_modelhub_endpoint(&base_url) || is_ark_endpoint(&base_url),
         retry_5xx: true,
         retry_transport: true,
     };
@@ -46,6 +46,22 @@ pub fn model_provider_info_to_api_provider(
         retry,
         stream_idle_timeout: provider.stream_idle_timeout(),
     }
+}
+
+fn is_ark_endpoint(base_url: &str) -> bool {
+    let Ok(uri) = base_url.parse::<http::Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("https")
+        && uri.authority().is_some_and(|authority| {
+            authority
+                .as_str()
+                .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net")
+                || authority
+                    .as_str()
+                    .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net:443")
+        })
+        && uri.path().trim_end_matches('/') == "/api/v3"
 }
 
 fn build_header_map(provider: &ModelProviderInfo) -> HeaderMap {
@@ -205,6 +221,57 @@ mod tests {
                 }
             }
             assert!(!api.headers.contains_key("ordinary"));
+        }
+    }
+
+    #[test]
+    fn only_trusted_ark_endpoint_enables_rate_limit_retries() {
+        for (url, enabled) in [
+            ("https://ark-cn-beijing.bytedance.net/api/v3", true),
+            (
+                "https://ARK-CN-BEIJING.BYTEDANCE.NET:443/api/v3/?ignored=value",
+                true,
+            ),
+            ("http://ark-cn-beijing.bytedance.net/api/v3", false),
+            ("https://ark-cn-beijing.bytedance.net:8443/api/v3", false),
+            ("https://ark-cn-beijing.bytedance.net:65536/api/v3", false),
+            ("https://ark-cn-beijing.bytedance.net:invalid/api/v3", false),
+            ("https://ark-cn-beijing.bytedance.net:/api/v3", false),
+            ("https://user@ark-cn-beijing.bytedance.net/api/v3", false),
+            (
+                "https://ark-cn-beijing.bytedance.net.other.test/api/v3",
+                false,
+            ),
+            (
+                "https://other.test/api/v3?next=ark-cn-beijing.bytedance.net",
+                false,
+            ),
+            ("https://ark-cn-beijing.bytedance.net/api/v3-extra", false),
+            (
+                "https://ark-cn-beijing.bytedance.net/other?next=/api/v3",
+                false,
+            ),
+            (
+                "https://ark-cn-beijing.bytedance.net/api/v3/responses",
+                false,
+            ),
+            ("https://ark-cn-shanghai.bytedance.net/api/v3", false),
+            ("https://api.openai.com/v1", false),
+            ("not a url", false),
+        ] {
+            let provider = ModelProviderInfo {
+                name: "Ark".into(),
+                base_url: Some(url.into()),
+                request_max_retries: Some(4),
+                ..Default::default()
+            };
+            let api = model_provider_info_to_api_provider(&provider, None);
+            assert_eq!(api.retry.retry_429, enabled, "{url}");
+            assert_eq!(api.retry.max_attempts, 4);
+            assert_eq!(api.retry.base_delay, Duration::from_millis(200));
+            assert!(api.retry.retry_5xx);
+            assert!(api.retry.retry_transport);
+            assert!(!api.is_modelhub_endpoint());
         }
     }
 
