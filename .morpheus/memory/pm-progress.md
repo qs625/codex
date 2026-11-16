@@ -2,6 +2,14 @@
 
 ## Active
 
+- id: ark-explicit-context-cache
+  owner: owner_dev/fixed-dev1;PM/integration
+  status: implementation_design_in_progress
+  contract: User explicitly requests implementation and thinking-enabled testing. Preserve configured model/endpoint/reasoning; never force example thinking=disabled. Trusted Ark HTTP Responses only; store+caching and completed previous-response chain with delta input, canonical history fallback, no new durable authority. Confirm final DTO/serialization first; reuse existing prefix/completion semantics. Reset/compact/provider changes/failure/cancellation/expiry must not create incorrect history or duplicate effects.
+  evidence: Official migration and context-cache pages saved under ~/.morpheus/analysis-artifacts/ark-context-cache-contract/. Explicit cache requires caching enabled each round and actual store true; implicit cache is separate. Model support remains unknown. Prior six-resource readonly report fixed-review PASS at analysis-artifacts/dev1-ark-cache-readonly-10f121fe/REPORT.md; final wire was UNKNOWN, not a completed implementation.
+  validation: User authorized minimal real thinking-enabled Ark tests using existing config without credential output or config changes; at most one two-round chain per configured model, stop on explicit incompatibility. No long prompts solely to induce hits. Offline serialized HTTP multi-round/tool/reasoning/reset/failure/fallback/nonArk regression plus fixed review and nonrelease app-server build required.
+  next: Owner safeff canonical6f650867; completing minimal design/file scope then implementation. PM merged Ark429 d55549dca after both reviewed hashes matched,13focused+nonrelease build PASS; batch Capsule delivery with cache tranche. Ark429 not yet installed.
+
 - id: modelhub-429-and-transcript-overlap
   owner: dev3/ModelHub429;dev1/transcriptlayout;PM/integration-delivery
   status: installed_integrity_verified_behavior_isolated_live_ui_unavailable_cache_rootcause_unknown
