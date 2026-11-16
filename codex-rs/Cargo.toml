@@ -337,6 +337,7 @@ core_test_support = { path = "core-test-support" }
 mcp_test_support = { path = "mcp-server/tests/common" }
 
 # External
+httpdate = "1.0.3"
 age = "0.11.1"
 ansi-to-tui = "7.0.0"
 anyhow = "1"

@@ -11,6 +11,7 @@ transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true, features = ["body-compression"] }
 futures = { workspace = true }
 http = { workspace = true }
+httpdate = { workspace = true }
 opentelemetry = { workspace = true }
 rand = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls-tls-native-roots", "stream"] }
@@ -35,7 +36,7 @@ pretty_assertions = { workspace = true }
 rcgen = { workspace = true }
 tempfile = { workspace = true }
 tracing-subscriber = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 wiremock = { workspace = true }
 
 [lib]

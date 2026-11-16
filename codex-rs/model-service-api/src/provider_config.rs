@@ -32,7 +32,7 @@ pub fn model_provider_info_to_api_provider(
     let retry = RetryConfig {
         max_attempts: provider.request_max_retries(),
         base_delay: Duration::from_millis(200),
-        retry_429: false,
+        retry_429: is_modelhub_endpoint(&base_url),
         retry_5xx: true,
         retry_transport: true,
     };
@@ -45,6 +45,24 @@ pub fn model_provider_info_to_api_provider(
         retry,
         stream_idle_timeout: provider.stream_idle_timeout(),
     }
+}
+
+fn is_modelhub_endpoint(base_url: &str) -> bool {
+    let Ok(uri) = base_url.parse::<http::Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("https")
+        && uri.authority().is_some_and(|authority| {
+            // Check the complete authority: port_u16() also returns None for
+            // malformed explicit ports, which must not opt into this policy.
+            authority
+                .as_str()
+                .eq_ignore_ascii_case("aidp.bytedance.net")
+                || authority
+                    .as_str()
+                    .eq_ignore_ascii_case("aidp.bytedance.net:443")
+        })
+        && uri.path().trim_end_matches('/') == "/api/modelhub/online/v2/crawl"
 }
 
 fn build_header_map(provider: &ModelProviderInfo) -> HeaderMap {
@@ -72,4 +90,74 @@ fn build_header_map(provider: &ModelProviderInfo) -> HeaderMap {
     }
 
     headers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_trusted_modelhub_endpoint_enables_rate_limit_retries() {
+        for (url, enabled) in [
+            (
+                "https://aidp.bytedance.net/api/modelhub/online/v2/crawl",
+                true,
+            ),
+            (
+                "https://AIDP.BYTEDANCE.NET:443/api/modelhub/online/v2/crawl/?ignored=value",
+                true,
+            ),
+            ("https://other.test/api/modelhub/online/v2/crawl", false),
+            (
+                "https://aidp.bytedance.net.other.test/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "https://aidp.bytedance.net/api/modelhub/online/v2/crawl-extra",
+                false,
+            ),
+            (
+                "https://aidp.bytedance.net/other?next=/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "https://aidp.bytedance.net:8443/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "https://aidp.bytedance.net:65536/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "https://aidp.bytedance.net:invalid/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "https://aidp.bytedance.net:/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "https://user@aidp.bytedance.net/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            (
+                "http://aidp.bytedance.net/api/modelhub/online/v2/crawl",
+                false,
+            ),
+            ("not a url", false),
+            ("https://api.openai.com/v1", false),
+        ] {
+            let provider = ModelProviderInfo {
+                name: "modelhub".into(),
+                base_url: Some(url.into()),
+                request_max_retries: Some(2),
+                ..Default::default()
+            };
+            let api = model_provider_info_to_api_provider(&provider, None);
+            assert_eq!(api.retry.retry_429, enabled, "{url}");
+            assert_eq!(api.retry.max_attempts, 2);
+            assert!(api.retry.retry_5xx);
+            assert!(api.retry.retry_transport);
+        }
+    }
 }
