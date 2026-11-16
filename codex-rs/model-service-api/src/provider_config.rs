@@ -11,6 +11,8 @@ use http::HeaderMap;
 use http::header::HeaderName;
 use http::header::HeaderValue;
 
+const ARK_DEFAULT_REQUEST_MAX_RETRIES: u64 = 7;
+
 /// Adapts serializable provider metadata into API-client provider configuration.
 pub fn model_provider_info_to_api_provider(
     provider: &ModelProviderInfo,
@@ -30,10 +32,17 @@ pub fn model_provider_info_to_api_provider(
         .unwrap_or_else(|| default_base_url.to_string());
 
     let headers = build_header_map(provider);
+    let ark = is_ark_endpoint(&base_url);
     let retry = RetryConfig {
-        max_attempts: provider.request_max_retries(),
+        // This is the shared HTTP request budget, including 5xx/transport.
+        // Explicit overrides still use the existing effective-value hard cap.
+        max_attempts: if ark && provider.request_max_retries.is_none() {
+            ARK_DEFAULT_REQUEST_MAX_RETRIES
+        } else {
+            provider.request_max_retries()
+        },
         base_delay: Duration::from_millis(200),
-        retry_429: is_modelhub_endpoint(&base_url) || is_ark_endpoint(&base_url),
+        retry_429: is_modelhub_endpoint(&base_url) || ark,
         retry_5xx: true,
         retry_transport: true,
     };
@@ -221,6 +230,37 @@ mod tests {
                 }
             }
             assert!(!api.headers.contains_key("ordinary"));
+        }
+    }
+
+    #[test]
+    fn ark_default_budget_preserves_explicit_overrides_and_other_provider_defaults() {
+        for (url, default_budget) in [
+            ("https://ark-cn-beijing.bytedance.net/api/v3", 7),
+            ("https://aidp.bytedance.net/api/modelhub/online/v2/crawl", 4),
+            ("https://api.openai.com/v1", 4),
+            ("https://proxy.test/api/v3", 4),
+        ] {
+            for (configured, expected) in [
+                (None, default_budget),
+                (Some(0), 0),
+                (Some(4), 4),
+                (Some(100), 100),
+                (Some(101), 100),
+                (Some(u64::MAX), 100),
+            ] {
+                let provider = ModelProviderInfo {
+                    name: "custom display name".into(),
+                    base_url: Some(url.into()),
+                    request_max_retries: configured,
+                    ..Default::default()
+                };
+                let api = model_provider_info_to_api_provider(&provider, None);
+                assert_eq!(api.retry.max_attempts, expected, "{url}/{configured:?}");
+                assert_eq!(api.retry.base_delay, Duration::from_millis(200));
+                assert!(api.retry.retry_5xx);
+                assert!(api.retry.retry_transport);
+            }
         }
     }
 

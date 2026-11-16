@@ -304,20 +304,32 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn repeated_fallback_waits_never_exceed_sixty_seconds() {
+    async fn seven_retry_budget_exhausts_with_bounded_fallback_waits() {
         let sends = std::cell::RefCell::new(Vec::new());
-        let result: Result<(), _> = run_with_retry(policy(true, 8), request, |_, _| {
+        let result: Result<(), _> = run_with_retry(policy(true, 7), request, |_, _| {
             sends.borrow_mut().push(tokio::time::Instant::now());
             async { Err(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
         })
         .await;
-        assert!(result.is_err());
+        assert!(matches!(
+            result,
+            Err(TransportError::Http {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                ..
+            })
+        ));
         let sends = sends.into_inner();
-        assert_eq!(sends.len(), 9);
+        assert_eq!(sends.len(), 8);
         for pair in sends.windows(2) {
             assert!(pair[1] - pair[0] <= MAX_RATE_LIMIT_DELAY);
         }
-        assert_eq!(sends[8] - sends[7], MAX_RATE_LIMIT_DELAY);
+        assert_eq!(sends[7] - sends[6], MAX_RATE_LIMIT_DELAY);
+        // First five waits total 62s +/-10%; sixth is 57.6..60s;
+        // seventh is capped at 60s. Allow <=1ms timer rounding per wait.
+        assert!(
+            (Duration::from_millis(173_400)..=Duration::from_millis(188_210))
+                .contains(&(sends[7] - sends[0]))
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -390,7 +402,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = Arc::clone(&calls);
         let task = tokio::spawn(async move {
-            run_with_retry(policy(true, 2), request, |_, _| {
+            run_with_retry(policy(true, 7), request, |_, _| {
                 observed.fetch_add(1, Ordering::SeqCst);
                 async { Err::<(), _>(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
             })
