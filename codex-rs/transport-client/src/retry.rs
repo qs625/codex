@@ -8,6 +8,13 @@ use transport_client_types::RetryPolicy;
 use transport_client_types::TransportError;
 
 const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(60);
+const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(2);
+
+fn rate_limit_backoff(attempt: u64) -> Duration {
+    // At exponent 6 even the minimum jitter exceeds the cap. Bound the
+    // exponent before calculating it, including for very large retry budgets.
+    backoff(RATE_LIMIT_BASE_DELAY, attempt.min(7)).min(MAX_RATE_LIMIT_DELAY)
+}
 
 fn permanent_quota_error(err: &TransportError) -> bool {
     let TransportError::Http {
@@ -99,12 +106,14 @@ where
                     .should_retry(&err, attempt, policy.max_attempts)
                     && !(policy.retry_on.retry_429 && permanent_quota_error(&err)) =>
             {
-                let delay = policy
-                    .retry_on
-                    .retry_429
-                    .then(|| rate_limit_delay(&err, SystemTime::now()))
-                    .flatten()
-                    .unwrap_or_else(|| backoff(policy.base_delay, attempt + 1));
+                let delay = if policy.retry_on.retry_429
+                    && matches!(&err, TransportError::Http { status, .. } if *status == http::StatusCode::TOO_MANY_REQUESTS)
+                {
+                    rate_limit_delay(&err, SystemTime::now())
+                        .unwrap_or_else(|| rate_limit_backoff(attempt + 1))
+                } else {
+                    backoff(policy.base_delay, attempt + 1)
+                };
                 sleep(delay).await;
             }
             Err(err) => return Err(err),
@@ -260,24 +269,55 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn invalid_retry_after_uses_existing_jittered_backoff() {
-        let started = tokio::time::Instant::now();
-        let result = run_with_retry(policy(true, 1), request, |_, attempt| async move {
-            if attempt == 0 {
-                Err(error(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    Some("invalid"),
-                    "temporary",
-                ))
-            } else {
-                Ok(())
+    async fn absent_or_invalid_retry_after_uses_longer_bounded_jittered_backoff() {
+        for header in [None, Some("invalid")] {
+            let calls = AtomicUsize::new(0);
+            let started = tokio::time::Instant::now();
+            let result: Result<(), _> = run_with_retry(policy(true, 4), request, |_, _| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async move { Err(error(StatusCode::TOO_MANY_REQUESTS, header, "temporary")) }
+            })
+            .await;
+            assert!(matches!(
+                result,
+                Err(TransportError::Http {
+                    status: StatusCode::TOO_MANY_REQUESTS,
+                    ..
+                })
+            ));
+            assert_eq!(calls.load(Ordering::SeqCst), 5);
+            assert!(
+                (Duration::from_secs(27)..=Duration::from_secs(33)).contains(&started.elapsed())
+            );
+        }
+    }
+
+    #[test]
+    fn fallback_caps_each_wait_even_for_extreme_attempt_numbers() {
+        for attempt in [6, 7, 100, u32::MAX as u64 + 1, u64::MAX] {
+            let delay = rate_limit_backoff(attempt);
+            assert!(delay <= MAX_RATE_LIMIT_DELAY);
+            if attempt >= 7 {
+                assert_eq!(delay, MAX_RATE_LIMIT_DELAY);
             }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repeated_fallback_waits_never_exceed_sixty_seconds() {
+        let sends = std::cell::RefCell::new(Vec::new());
+        let result: Result<(), _> = run_with_retry(policy(true, 8), request, |_, _| {
+            sends.borrow_mut().push(tokio::time::Instant::now());
+            async { Err(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
         })
         .await;
-        assert!(result.is_ok());
-        assert!(
-            (Duration::from_millis(180)..=Duration::from_millis(221)).contains(&started.elapsed())
-        );
+        assert!(result.is_err());
+        let sends = sends.into_inner();
+        assert_eq!(sends.len(), 9);
+        for pair in sends.windows(2) {
+            assert!(pair[1] - pair[0] <= MAX_RATE_LIMIT_DELAY);
+        }
+        assert_eq!(sends[8] - sends[7], MAX_RATE_LIMIT_DELAY);
     }
 
     #[tokio::test(start_paused = true)]
@@ -352,13 +392,7 @@ mod tests {
         let task = tokio::spawn(async move {
             run_with_retry(policy(true, 2), request, |_, _| {
                 observed.fetch_add(1, Ordering::SeqCst);
-                async {
-                    Err::<(), _>(error(
-                        StatusCode::TOO_MANY_REQUESTS,
-                        Some("60"),
-                        "temporary",
-                    ))
-                }
+                async { Err::<(), _>(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
             })
             .await
         });
