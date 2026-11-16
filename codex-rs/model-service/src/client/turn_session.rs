@@ -517,6 +517,7 @@ impl ModelClientSession {
             .and_then(|auth_manager| auth_manager.unauthorized_recovery());
         let mut pending_retry = PendingUnauthorizedRetry::default();
         let mut client_setup = client_setup;
+        let mut ark_predecessor_rebuilt = false;
         loop {
             let request_auth_context = AuthRequestTelemetryContext::new(
                 client_setup
@@ -603,6 +604,21 @@ impl ModelClientSession {
                         visible_images,
                     });
                     return Ok((stream, attempt_context));
+                }
+                Err(ref err) if !ark_predecessor_rebuilt
+                    && ark_request.as_ref().is_some_and(|ark| ark.rejects_missing_predecessor(err)) =>
+                {
+                    // Opening failed before any stream/model output was
+                    // delivered. The next iteration rebuilds from canonical
+                    // history, including already executed tool outputs.
+                    self.ark_response = None;
+                    ark_predecessor_rebuilt = true;
+                    inference_trace_attempt.record_failed(
+                        "Ark cached predecessor unavailable",
+                        None,
+                        &[],
+                    );
+                    continue;
                 }
                 Err(ApiError::Transport(
                     unauthorized_transport @ TransportError::Http { status, .. },

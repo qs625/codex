@@ -957,6 +957,10 @@ impl FinalizedResponsesApiRequest {
         Some(self)
     }
 
+    pub fn ark_previous_response_id(&self) -> Option<&str> {
+        self.ark_session_cache.as_ref()?.previous_response_id.as_deref()
+    }
+
     pub fn as_request(&self) -> &ResponsesApiRequest {
         &self.request
     }

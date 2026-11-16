@@ -30,6 +30,46 @@ pub(super) struct PreparedArkRequest {
     pub(super) accepted: oneshot::Sender<(LastResponse, tokio::time::Instant)>,
 }
 
+impl PreparedArkRequest {
+    /// Only the observed Ark HTTP opening rejection is recoverable. Stream
+    /// errors after opening never enter this path.
+    pub(super) fn rejects_missing_predecessor(&self, error: &ApiError) -> bool {
+        let Some(id) = self.request.ark_previous_response_id() else {
+            return false;
+        };
+        let ApiError::Transport(TransportError::Http {
+            status, body: Some(body), ..
+        }) = error else {
+            return false;
+        };
+        if *status != HttpStatusCode::BAD_REQUEST {
+            return false;
+        }
+        let Ok(outer) = serde_json::from_str::<serde_json::Value>(body) else {
+            return false;
+        };
+        let outer = &outer["error"];
+        if outer["code"] != "InvalidParameter"
+            || outer["type"] != "BadRequest"
+            || outer["param"] != ""
+        {
+            return false;
+        }
+        let Some(message) = outer["message"].as_str() else {
+            return false;
+        };
+        let Ok(inner) = serde_json::from_str::<serde_json::Value>(message) else {
+            return false;
+        };
+        let inner = &inner["error"];
+        inner["code"] == "not_found"
+            && inner["type"] == "not_found"
+            && inner.get("param") == Some(&serde_json::Value::Null)
+            && inner["message"].as_str()
+                == Some(format!("previous_response_id '{id}' not found").as_str())
+    }
+}
+
 /// Only the existing caller stream polling Completed may accept this hint.
 /// Dropping an unconsumed stream drops this sender, even if the mapper finished.
 pub(super) struct ArkCompletionReceipt {
