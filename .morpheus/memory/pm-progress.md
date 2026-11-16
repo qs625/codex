@@ -2,6 +2,18 @@
 
 ## Active
 
+- id: ark-missing-previous-response-recovery
+  owner: owner_dev/fixed-dev1;PM/integration
+  status: implementation_in_progress
+  contract: User actual Ark HTTP400 outer InvalidParameter/BadRequest contains JSON-string inner not_found for exact previous_response_id. Only trusted Ark actual chained request, before stream/model output, may clear hint and retry canonical full history once. Exact nested classification/current-ID binding; no broad message match, no auth/quota/429/unknown/SSE fallback, second error remains visible. Keep thinking/tools and existing retry owner; no new paid calls/config/schema/ledger.
+  next: Dev1 accepted minimal3file ark_cache/turn_session/tests brief on ea01e49bd; implementation/fixedreview/focusedrecording/nonreleasebuild then owncommit. PM Capsule delivery after merge.
+
+- id: terminal-remove-running-command-strip
+  owner: ui_design/design;owner_dev_3/readonly-diagnosis
+  status: design_in_progress
+  contract: User reiterates Terminal should not display runningcommand. Current manager strip852–873 derives thread.activeCommandItems independently of list_commands; prior inline-notification hide did not edit TerminalPanel, exact older contract unknown. Remove extra strip only, retain realterminal tabs/input/output/create/focus/drag and backend command facts. Do not clear durable state to hide UI.
+  next: Dev3 bounded8resource readonly diagnosis complete/noedits; fixeddesigner assigned minimal authoritative .morpheus/design/terminal-remove-running-command/review.html + fixedreview, then user design approval before product implementation. CU noMorpheus window, installation visual unverified.
+
 - id: ark-explicit-context-cache
   owner: owner_dev/fixed-dev1;PM/integration
   status: installed_integrity_verified_real_cache_hit_unknown
