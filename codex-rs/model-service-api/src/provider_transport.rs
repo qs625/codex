@@ -161,6 +161,28 @@ impl Provider {
     pub fn is_azure_responses_endpoint(&self) -> bool {
         is_azure_responses_provider(&self.name, Some(&self.base_url))
     }
+
+    pub fn is_modelhub_endpoint(&self) -> bool {
+        is_modelhub_endpoint(&self.base_url)
+    }
+}
+
+pub(crate) fn is_modelhub_endpoint(base_url: &str) -> bool {
+    let Ok(uri) = base_url.parse::<http::Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("https")
+        && uri.authority().is_some_and(|authority| {
+            // Check the complete authority: port_u16() also returns None for
+            // malformed explicit ports, which must not opt into this policy.
+            authority
+                .as_str()
+                .eq_ignore_ascii_case("aidp.bytedance.net")
+                || authority
+                    .as_str()
+                    .eq_ignore_ascii_case("aidp.bytedance.net:443")
+        })
+        && uri.path().trim_end_matches('/') == "/api/modelhub/online/v2/crawl"
 }
 
 pub fn is_azure_responses_provider(name: &str, base_url: Option<&str>) -> bool {
