@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, type Browser } from "playwright";
+import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -152,3 +152,170 @@ test(
     }
   },
 );
+
+async function settleConversationLayout(page: Page) {
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    ));
+  }));
+}
+
+async function assertConversationRowsDoNotOverlap(page: Page) {
+  const rows = await page.locator(".conversation-virtual-row").evaluateAll(
+    (elements) => elements.map((element) => {
+      const row = element.getBoundingClientRect();
+      const content = element.firstElementChild!.getBoundingClientRect();
+      return { top: row.top, bottom: Math.max(row.bottom, content.bottom) };
+    }),
+  );
+  assert.ok(rows.length >= 4, "exercise multiple real virtual rows");
+  for (let index = 1; index < rows.length; index++) {
+    assert.ok(rows[index].top >= rows[index - 1].bottom,
+      `rows ${index - 1}/${index} overlap: ${JSON.stringify(rows)}`);
+  }
+}
+
+test("virtual transcript retains visible heights across hidden tabs and incremental layout changes",
+  { timeout: 90_000 }, async () => {
+    let server: ViteDevServer | null = null;
+    let browser: Browser | null = null;
+    try {
+      server = await createServer({
+        root: appRoot, logLevel: "silent",
+        server: { host: "127.0.0.1", port: 0 },
+      });
+      await server.listen();
+      const address = server.httpServer?.address();
+      assert.ok(address && typeof address !== "string");
+      browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+      const page = await browser.newPage({ viewport: { width: 1500, height: 850 } });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/conversationLayoutHarness.html`);
+      await page.locator('[data-conversation-entry-ids="tool-4"]').waitFor();
+      await settleConversationLayout(page);
+      const scroller = page.locator(".conversation-scroll");
+      const tool = (id: string) => page.locator(`[data-conversation-entry-ids="${id}"] .tool-v3-header`);
+      await assertConversationRowsDoNotOverlap(page);
+      assert.equal(await page.locator(".tool-v3-header[aria-expanded=false]").count(), 4);
+      assert.equal(await page.locator('[data-conversation-entry-ids="failure"]').count(), 1);
+
+      // Hide long enough for ResizeObserver and its measurement batch to run.
+      await page.getByTestId("transcript-panel").evaluate((element) => { element.style.display = "none"; });
+      await settleConversationLayout(page);
+      await page.getByRole("button", { name: "Append tool", exact: true }).click();
+      await settleConversationLayout(page);
+      // Observe the very first visible layout, before ResizeObserver can repair it.
+      const restored = await page.getByTestId("transcript-panel").evaluate((element) => {
+        element.style.display = "flex";
+        return [...element.querySelectorAll(".conversation-virtual-row")].map((row) => {
+          const rect = row.getBoundingClientRect();
+          return {
+            top: rect.top,
+            bottom: Math.max(rect.bottom, row.firstElementChild!.getBoundingClientRect().bottom),
+            id: row.firstElementChild!.getAttribute("data-conversation-entry-ids"),
+          };
+        });
+      });
+      assert.ok(restored.length >= 4);
+      for (const id of ["tool-2", "tool-3", "tool-4", "failure"]) {
+        assert.ok(restored.some((row) => row.id === id), `missing first-visible ${id}`);
+      }
+      for (let index = 1; index < restored.length; index++) {
+        assert.ok(restored[index].top >= restored[index - 1].bottom,
+          `first visible layout overlaps: ${JSON.stringify(restored)}`);
+      }
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      assert.ok(await scroller.evaluate((element) =>
+        element.scrollHeight - element.clientHeight - element.scrollTop) < 2,
+      "bottom follower resumes after hidden append");
+
+      await tool("tool-2").click();
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      await page.getByRole("button", { name: "Deliver result", exact: true }).click();
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      assert.equal(await page.locator('[data-tool-transaction-id="async-result"]').count(), 1);
+      await page.locator('[data-tool-group-entry-ids="tool-2 async-result"]').click();
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      await page.getByRole("button", { name: "Append tool", exact: true }).click();
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      const bottomDistance = () => scroller.evaluate((element) =>
+        element.scrollHeight - element.clientHeight - element.scrollTop);
+      assert.ok(await bottomDistance() < 2, "append preserves bottom follow");
+      await page.setViewportSize({ width: 680, height: 850 });
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      assert.ok(await bottomDistance() < 2, "resize preserves bottom follow");
+
+      // Read older history, then resize a mounted row above the viewport.
+      for (let index = 0; index < 8; index++) {
+        await page.getByRole("button", { name: "Append tool", exact: true }).click();
+      }
+      await settleConversationLayout(page);
+      const bottomTop = await scroller.evaluate((element) => element.scrollTop);
+      await scroller.hover();
+      await page.mouse.wheel(0, -250);
+      await page.waitForFunction((previousTop) => {
+        const element = document.querySelector(".conversation-scroll")!;
+        return element.scrollTop <= previousTop - 249;
+      }, bottomTop);
+      await settleConversationLayout(page);
+      const anchor = page.locator('[data-conversation-entry-ids="tool-4"]');
+      const before = await anchor.evaluate((element) => element.getBoundingClientRect().top);
+      await tool("tool-1").evaluate((element: HTMLElement) => element.click());
+      await settleConversationLayout(page);
+      const after = await anchor.evaluate((element) => element.getBoundingClientRect().top);
+      assert.ok(Math.abs(after - before) <= 2, `scroll anchor moved ${after - before}px`);
+      await assertConversationRowsDoNotOverlap(page);
+      const historyTop = await scroller.evaluate((element) => element.scrollTop);
+      await page.getByTestId("transcript-panel").evaluate((element) => { element.style.display = "none"; });
+      await settleConversationLayout(page);
+      await page.getByRole("button", { name: "Append tool", exact: true }).click();
+      await settleConversationLayout(page);
+      await page.getByTestId("transcript-panel").evaluate((element) => { element.style.display = "flex"; });
+      await settleConversationLayout(page);
+      assert.ok(Math.abs(await scroller.evaluate((element) => element.scrollTop) - historyTop) <= 2,
+        "hidden history reader retains scroll position");
+      assert.ok(Math.abs(await anchor.evaluate((element) => element.getBoundingClientRect().top) - after) <= 2,
+        "hidden history reader retains the visible anchor");
+      await page.getByRole("button", { name: "Append tool", exact: true }).click();
+      await settleConversationLayout(page);
+      assert.ok(await bottomDistance() > 24, "history reader is not pulled to bottom");
+
+      await page.getByRole("button", { name: "Switch thread", exact: true }).click();
+      await settleConversationLayout(page);
+      await assertConversationRowsDoNotOverlap(page);
+      assert.equal(await page.locator(".conversation-virtual-list").getAttribute("data-conversation-key"), "b");
+      assert.equal(await tool("tool-1").getAttribute("aria-expanded"), "false");
+      assert.equal(await page.locator('[data-tool-transaction-id="async-result"]').count(), 0);
+      const zeroRow = page.locator('[data-conversation-entry-ids="tool-2"]');
+      await zeroRow.evaluate((element: HTMLElement) => {
+        element.style.display = "none";
+      });
+      await settleConversationLayout(page);
+      const zeroBounds = await zeroRow.evaluate((element) => {
+        const row = element.parentElement!;
+        return { boxes: row.getClientRects().length, height: row.getBoundingClientRect().height };
+      });
+      assert.equal(zeroBounds.boxes, 1, "legitimate zero-height wrapper still has a layout box");
+      assert.equal(zeroBounds.height, 0);
+      const zeroGap = await page.evaluate(() => {
+        const previous = document.querySelector('[data-conversation-entry-ids="tool-2"]')!.parentElement!;
+        const next = document.querySelector('[data-conversation-entry-ids="tool-3"]')!.parentElement!;
+        return next.getBoundingClientRect().top - previous.getBoundingClientRect().top;
+      });
+      assert.equal(zeroGap, 18, "legitimate zero height replaces the previous cached height");
+      assert.deepEqual(errors, []);
+    } finally {
+      await Promise.allSettled([
+        ...(browser ? [browser.close()] : []),
+        ...(server ? [server.close()] : []),
+      ]);
+    }
+  });
