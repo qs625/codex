@@ -16,6 +16,69 @@ use serde_json::Value;
 
 use crate::transport_telemetry::run_with_request_telemetry;
 
+/// ModelHub accepts opaque diagnostic IDs; these are not ByteLogID V1/V2.
+/// Called after auth for each actual HTTP attempt, outside the model-visible body.
+fn add_modelhub_headers(request: &mut Request) -> Result<(), TransportError> {
+    for name in ["x-tt-logid", "extra"] {
+        if request.headers.get_all(name).iter().count() > 1 {
+            return Err(TransportError::Build(format!(
+                "duplicate ModelHub {name} header"
+            )));
+        }
+    }
+    if let Some(value) = request.headers.get("x-tt-logid") {
+        if value
+            .to_str()
+            .ok()
+            .is_none_or(|value| value.trim().is_empty())
+        {
+            return Err(TransportError::Build(
+                "invalid ModelHub x-tt-logid header".into(),
+            ));
+        }
+    }
+    let mut extra = match request.headers.get("extra") {
+        Some(value) => {
+            let value = value
+                .to_str()
+                .map_err(|_| TransportError::Build("invalid ModelHub extra header".into()))?;
+            serde_json::from_str::<serde_json::Map<String, Value>>(value).map_err(|_| {
+                TransportError::Build("ModelHub extra header must be a JSON object".into())
+            })?
+        }
+        None => serde_json::Map::new(),
+    };
+    if let Some(session_id) = extra.get("session_id") {
+        if session_id
+            .as_str()
+            .is_none_or(|value| value.trim().is_empty())
+        {
+            return Err(TransportError::Build(
+                "invalid ModelHub extra.session_id".into(),
+            ));
+        }
+    } else if let Some(thread_id) = request
+        .headers
+        .get("thread-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.trim().is_empty())
+    {
+        extra.insert("session_id".into(), Value::String(thread_id.into()));
+        let extra = http::HeaderValue::from_str(&Value::Object(extra).to_string())
+            .map_err(|_| TransportError::Build("invalid ModelHub extra header".into()))?;
+        request.headers.insert("extra", extra);
+    }
+    if !request.headers.contains_key("x-tt-logid") {
+        request.headers.insert(
+            "x-tt-logid",
+            http::HeaderValue::from_str(&uuid::Uuid::new_v4().to_string()).map_err(|_| {
+                TransportError::Build("failed to encode ModelHub diagnostic ID".into())
+            })?,
+        );
+    }
+    Ok(())
+}
+
 pub(crate) struct EndpointSession<T: HttpTransport> {
     transport: T,
     provider: Provider,
@@ -87,6 +150,7 @@ impl<T: HttpTransport> EndpointSession<T> {
             configure(&mut request);
             request
         };
+        let modelhub = self.provider.is_modelhub_endpoint();
 
         run_with_request_telemetry(
             self.provider.retry.to_policy(),
@@ -100,7 +164,10 @@ impl<T: HttpTransport> EndpointSession<T> {
                     let phase = crate::ProviderPhase::start("http_apply_auth");
                     let result = auth.apply_auth(request).await;
                     phase.finish(if result.is_ok() { "end" } else { "failed" });
-                    let request = result.map_err(TransportError::from)?;
+                    let mut request = result.map_err(TransportError::from)?;
+                    if modelhub {
+                        add_modelhub_headers(&mut request)?;
+                    }
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt);
                     }
@@ -124,6 +191,7 @@ impl<T: HttpTransport> EndpointSession<T> {
         C: Fn(&mut Request),
     {
         let stream_idle_timeout = self.provider.stream_idle_timeout;
+        let modelhub = self.provider.is_modelhub_endpoint();
         let make_request = || {
             let mut request = self.make_request(&method, path, &extra_headers, body.as_ref());
             configure(&mut request);
@@ -142,7 +210,10 @@ impl<T: HttpTransport> EndpointSession<T> {
                     let phase = crate::ProviderPhase::start("http_apply_auth");
                     let result = auth.apply_auth(request).await;
                     phase.finish(if result.is_ok() { "end" } else { "failed" });
-                    let request = result.map_err(TransportError::from)?;
+                    let mut request = result.map_err(TransportError::from)?;
+                    if modelhub {
+                        add_modelhub_headers(&mut request)?;
+                    }
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt);
                     }
@@ -150,11 +221,12 @@ impl<T: HttpTransport> EndpointSession<T> {
                     // existing idle budget to each opening attempt, not the response body
                     // or the total generation duration. The ordinary retry policy owns recovery.
                     let phase = crate::ProviderPhase::start("http_transport_open");
-                    match tokio::time::timeout(stream_idle_timeout, transport.stream(request)).await {
+                    match tokio::time::timeout(stream_idle_timeout, transport.stream(request)).await
+                    {
                         Ok(result) => {
                             phase.finish(if result.is_ok() { "opened" } else { "failed" });
                             result
-                        },
+                        }
                         Err(_) => {
                             phase.finish("timedOut");
                             tracing::warn!(
@@ -189,6 +261,335 @@ pub(crate) mod tests {
     struct NoAuth;
     impl AuthProvider for NoAuth {
         fn add_auth_headers(&self, _: &mut HeaderMap) {}
+    }
+
+    struct RecordingTransport {
+        requests: std::sync::Mutex<Vec<Request>>,
+        fail_first: bool,
+    }
+
+    #[async_trait]
+    impl HttpTransport for RecordingTransport {
+        async fn execute(&self, request: Request) -> Result<Response, TransportError> {
+            let mut requests = self.requests.lock().unwrap();
+            requests.push(request);
+            if self.fail_first && requests.len() == 1 {
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    http::header::RETRY_AFTER,
+                    http::HeaderValue::from_static("0"),
+                );
+                return Err(TransportError::Http {
+                    status: http::StatusCode::TOO_MANY_REQUESTS,
+                    url: None,
+                    headers: Some(headers),
+                    body: Some("temporary".into()),
+                });
+            }
+            Ok(Response {
+                status: http::StatusCode::OK,
+                headers: HeaderMap::new(),
+                body: Bytes::from_static(b"ok"),
+                final_url: None,
+            })
+        }
+
+        async fn stream(&self, request: Request) -> Result<StreamResponse, TransportError> {
+            let response = self.execute(request).await?;
+            Ok(StreamResponse {
+                status: response.status,
+                headers: response.headers,
+                bytes: Box::pin(futures::stream::once(async move { Ok(response.body) })),
+            })
+        }
+    }
+
+    fn recording_session(modelhub: bool, fail_first: bool) -> EndpointSession<RecordingTransport> {
+        let mut provider = session(1, Duration::from_secs(10)).provider;
+        if modelhub {
+            provider.base_url = "https://aidp.bytedance.net/api/modelhub/online/v2/crawl".into();
+            provider.retry.retry_429 = true;
+        }
+        EndpointSession::new(
+            RecordingTransport {
+                requests: std::sync::Mutex::new(Vec::new()),
+                fail_first,
+            },
+            provider,
+            Arc::new(NoAuth),
+        )
+    }
+
+    fn thread_headers(thread: &str) -> HeaderMap {
+        crate::request_headers::build_session_headers(
+            Some("process-session-must-not-be-used".into()),
+            Some(thread.into()),
+        )
+    }
+
+    #[tokio::test]
+    async fn modelhub_final_outbound_headers_keep_thread_across_turns_and_retries() {
+        for stream in [false, true] {
+            let session = recording_session(true, true);
+            let body = serde_json::json!({
+                "messages": [{"role": "user", "content": "fixture"}],
+                "tools": [{"type": "function", "function": {"name": "fixture"}}]
+            });
+            for thread in ["thread-a", "thread-a", "thread-b"] {
+                if stream {
+                    session
+                        .stream_with(
+                            Method::POST,
+                            "",
+                            thread_headers(thread),
+                            Some(body.clone()),
+                            |_| {},
+                        )
+                        .await
+                        .unwrap();
+                } else {
+                    session
+                        .execute(Method::POST, "", thread_headers(thread), Some(body.clone()))
+                        .await
+                        .unwrap();
+                }
+            }
+            let requests = session.transport.requests.lock().unwrap();
+            assert_eq!(requests.len(), 4);
+            let mut ids = std::collections::HashSet::new();
+            for (request, thread) in requests
+                .iter()
+                .zip(["thread-a", "thread-a", "thread-a", "thread-b"])
+            {
+                let extra: Value =
+                    serde_json::from_str(request.headers["extra"].to_str().unwrap()).unwrap();
+                assert_eq!(extra["session_id"], thread);
+                let id = request.headers["x-tt-logid"].to_str().unwrap();
+                assert!(
+                    uuid::Uuid::parse_str(id).is_ok(),
+                    "opaque UUID, not ByteLogID V1/V2"
+                );
+                assert!(ids.insert(id.to_string()));
+                assert!(!request.headers.contains_key("prompt-cache"));
+                assert!(
+                    matches!(&request.body, Some(RequestBody::Json(actual)) if actual == &body)
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn modelhub_preserves_explicit_headers_and_merges_extra_fields() {
+        let mut session = recording_session(true, false);
+        session.provider.headers.insert(
+            "x-tt-logid",
+            http::HeaderValue::from_static("explicit-opaque-diagnostic-id"),
+        );
+        session.provider.headers.insert(
+            "extra",
+            http::HeaderValue::from_static(r#"{"other":{"keep":true}}"#),
+        );
+        let mut headers = thread_headers("thread-a");
+        session
+            .execute(Method::POST, "", headers.clone(), None)
+            .await
+            .unwrap();
+        headers.insert(
+            "extra",
+            http::HeaderValue::from_static(r#"{"session_id":"explicit-session","other":42}"#),
+        );
+        session
+            .execute(Method::POST, "", headers, None)
+            .await
+            .unwrap();
+        let requests = session.transport.requests.lock().unwrap();
+        assert_eq!(
+            requests[0].headers["x-tt-logid"],
+            "explicit-opaque-diagnostic-id"
+        );
+        assert_eq!(
+            requests[1].headers["x-tt-logid"],
+            "explicit-opaque-diagnostic-id"
+        );
+        let first: Value =
+            serde_json::from_str(requests[0].headers["extra"].to_str().unwrap()).unwrap();
+        assert_eq!(
+            first,
+            serde_json::json!({"session_id":"thread-a","other":{"keep":true}})
+        );
+        let second: Value =
+            serde_json::from_str(requests[1].headers["extra"].to_str().unwrap()).unwrap();
+        assert_eq!(
+            second,
+            serde_json::json!({"session_id":"explicit-session","other":42})
+        );
+    }
+
+    #[tokio::test]
+    async fn modelhub_rejects_invalid_or_duplicate_explicit_headers_before_send() {
+        let session = recording_session(true, false);
+        for (name, value, duplicate) in [
+            ("x-tt-logid", "", false),
+            ("x-tt-logid", " ", false),
+            ("x-tt-logid", "valid", true),
+            ("extra", "", false),
+            ("extra", "invalid", false),
+            ("extra", "[]", false),
+            ("extra", "null", false),
+            ("extra", r#"{"session_id":null}"#, false),
+            ("extra", r#"{"session_id":5}"#, false),
+            ("extra", r#"{"session_id":" "}"#, false),
+            ("extra", "{}", true),
+        ] {
+            let mut headers = thread_headers("thread-a");
+            headers.insert(name, http::HeaderValue::from_str(value).unwrap());
+            if duplicate {
+                headers.append(name, http::HeaderValue::from_str(value).unwrap());
+            }
+            for stream in [false, true] {
+                let result = if stream {
+                    session
+                        .stream_with(Method::POST, "", headers.clone(), None, |_| {})
+                        .await
+                        .map(|_| ())
+                } else {
+                    session
+                        .execute(Method::POST, "", headers.clone(), None)
+                        .await
+                        .map(|_| ())
+                };
+                assert!(matches!(
+                    result,
+                    Err(ApiError::Transport(TransportError::Build(_)))
+                ));
+            }
+        }
+        for name in ["x-tt-logid", "extra"] {
+            let mut headers = thread_headers("thread-a");
+            headers.insert(name, http::HeaderValue::from_bytes(b"\xff").unwrap());
+            let result = session.execute(Method::POST, "", headers, None).await;
+            assert!(matches!(
+                result,
+                Err(ApiError::Transport(TransportError::Build(_)))
+            ));
+        }
+        assert!(session.transport.requests.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn modelhub_without_thread_does_not_invent_catalog_session() {
+        let session = recording_session(true, false);
+        session
+            .execute(Method::GET, "", HeaderMap::new(), None)
+            .await
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "extra",
+            http::HeaderValue::from_static(r#"{ "other": true }"#),
+        );
+        session
+            .execute(Method::GET, "", headers, None)
+            .await
+            .unwrap();
+        let requests = session.transport.requests.lock().unwrap();
+        assert!(!requests[0].headers.contains_key("extra"));
+        assert_eq!(requests[1].headers["extra"], r#"{ "other": true }"#);
+        assert!(
+            requests
+                .iter()
+                .all(|request| request.headers.contains_key("x-tt-logid"))
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_raw_modelhub_header_configuration_fails_before_transport() {
+        for name in ["x-tt-logid", "extra"] {
+            let mut session = recording_session(true, false);
+            session.provider = model_service_api::model_provider_info_to_api_provider(
+                &model_service_api::ModelProviderInfo {
+                    base_url: Some(
+                        "https://aidp.bytedance.net/api/modelhub/online/v2/crawl".into(),
+                    ),
+                    http_headers: Some(std::collections::HashMap::from([(
+                        name.into(),
+                        "invalid\nvalue".into(),
+                    )])),
+                    ..Default::default()
+                },
+                None,
+            );
+            let result = session
+                .execute(Method::POST, "", thread_headers("thread-a"), None)
+                .await;
+            assert!(matches!(
+                result,
+                Err(ApiError::Transport(TransportError::Build(_)))
+            ));
+            assert!(session.transport.requests.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn case_variant_duplicate_configuration_fails_before_transport() {
+        for (name, alias, valid) in [
+            ("x-tt-logid", "X-TT-LOGID", "explicit-id"),
+            ("extra", "Extra", "{}"),
+        ] {
+            for other in [valid, "invalid\nvalue"] {
+                let mut session = recording_session(true, false);
+                session.provider = model_service_api::model_provider_info_to_api_provider(
+                    &model_service_api::ModelProviderInfo {
+                        base_url: Some(
+                            "https://aidp.bytedance.net/api/modelhub/online/v2/crawl".into(),
+                        ),
+                        http_headers: Some(std::collections::HashMap::from([
+                            (name.into(), valid.into()),
+                            (alias.into(), other.into()),
+                        ])),
+                        ..Default::default()
+                    },
+                    None,
+                );
+                for stream in [false, true] {
+                    let result = if stream {
+                        session
+                            .stream_with(Method::POST, "", thread_headers("thread-a"), None, |_| {})
+                            .await
+                            .map(|_| ())
+                    } else {
+                        session
+                            .execute(Method::POST, "", thread_headers("thread-a"), None)
+                            .await
+                            .map(|_| ())
+                    };
+                    assert!(matches!(
+                        result,
+                        Err(ApiError::Transport(TransportError::Build(_)))
+                    ));
+                }
+                assert!(session.transport.requests.lock().unwrap().is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn non_modelhub_outbound_headers_and_body_remain_unchanged() {
+        let session = recording_session(false, false);
+        let mut headers = thread_headers("thread-a");
+        headers.insert(
+            "extra",
+            http::HeaderValue::from_static("invalid-but-not-modelhub"),
+        );
+        let body = serde_json::json!({"messages":[],"tools":[]});
+        session
+            .execute(Method::POST, "", headers.clone(), Some(body.clone()))
+            .await
+            .unwrap();
+        let requests = session.transport.requests.lock().unwrap();
+        assert_eq!(requests[0].headers, headers);
+        assert!(!requests[0].headers.contains_key("x-tt-logid"));
+        assert!(matches!(&requests[0].body, Some(RequestBody::Json(actual)) if actual == &body));
     }
 
     struct PendingGuard(Arc<AtomicUsize>);
