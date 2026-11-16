@@ -4,12 +4,13 @@
 
 - id: ark-longer-retry-budget
   owner: owner_dev_3/fixed-dev3;PM/delivery
-  status: candidate_verified_restart_next
+  status: installed_integrity_verified
   contract: User says retry time too short, explicitly“改长一点”. TrustedArk only when request_max_retries=None defaults7 instead4; explicit0/4/100 and hardcap100 preserved;nonArk/ModelHub default4 unchanged. Shared provider budget also raises Ark5xx/network retry counts, existing200ms base/classification unchanged; user-facing impact disclosed. No retryexecutor production/schema/config/newloop/paidcall.
   validation: Planned2files provider_config plus existingpaused retrytests. Default7 yields8sends, missing/invalidRetryAfter429 fallback173.4–188.2s(totalwaitonly),each≤60s; validRetryAfter0 mayfinishsooner,networktimeextra. Cancellation/quota/lastHTTP semantics preserved. Reviewer/focused/nonreleaseappserverbuild then owncommit.
   validation_final: Owner0c60fafa979bdfd7352ecb57790233a9231c0cba fixedreviewPASS;PM2committed hashes/exactpathset matched. Adapter3/retry10/nonreleaseappserverbuild71823exit0 PASS. Retryexecutor production unchanged, original4retry27–33s tests retained.
   build_recovery: FirstCapsule41586exit1 rustcLLVM NoSpace,originalcapsule-build-attempt1-no-space.log retained. Removedonly41unreferencedincomingpayloads aftercurrent+rollback/control/processguards;allmanifests/metadata/evidence/source retained. Released19943653376B (~18.57GiB),free~65GiB;cleanup-plan/result.json in sameevidence dir. Runtime70ae unchanged. No source/cache/diagnostic deletion.
-  next: Gitmerge6a4f9491c0b4897f27b32e9a478305d1ec9a7d5c;fullCapsule90188exit0,candidate90f009cb806cdd3d0d46824d4b50937f719ea6e829b5dcf379015d08a170ba14/source6a4f9491c,288entries/recomputedrelease/deepstrictsignaturePASS. Evidence analysis-artifacts/ark-longer-retry-delivery/{capsule-build.log,candidate-integrity.json}. One restart+installedchecks next;default7notinstalledyet. UserprioritizesArk;threadslowdiagnosticpaused(dev1idle,nomeasurement/rootcauseyet).
+  delivery: Gitmerge6a4f9491c;fullCapsule90188exit0 and one restart completed. Installed90f009cb806cdd3d0d46824d4b50937f719ea6e829b5dcf379015d08a170ba14,288entries/recomputedrelease/deepstrictsignature/controlPASS,payload52786 underLauncher5856/appserver52814;rollback70ae7a4d retained. Installedsource8d1e17263 differs built6a4f9491c onlyPMprogressdocs(gitverified). Evidence analysis-artifacts/ark-longer-retry-delivery/{capsule-build.log,candidate-integrity.json,installed-integrity.json}. No livepaid429attemptclaim.
+  next: LongerArkbudgetdeliverycomplete. Threadslowdiagnosticpaused byuserpriority (dev1idle;onlyreadentryknown,no measuredrootcause);Terminalstilldesignapprovalpending. Idledev latestsync next.
 
 - id: ark-missing-previous-response-recovery
   owner: owner_dev/fixed-dev1;PM/integration
