@@ -305,7 +305,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     measurementBatcher = createConversationCellMeasurementBatcher({
       cancelFrame: (frameId) => window.cancelAnimationFrame(frameId),
       measure: (element) =>
-        element.isConnected
+        // Mounted rows in a hidden tab have no layout box. Their zero bounds
+        // must not replace the last visible height before the tab is shown.
+        element.isConnected && element.getClientRects().length > 0
           ? element.getBoundingClientRect().height
           : Number.NaN,
       onMeasurements: (measurements) =>
@@ -413,6 +415,10 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     });
 
     const syncViewport = () => {
+      // A hidden tab's zero metrics are not a user scroll or a new viewport.
+      if (container.getClientRects().length === 0) {
+        return;
+      }
       const pendingInternalScrollTop = pendingInternalScrollTopRef.current;
       const reachedPendingInternalScrollTop =
         pendingInternalScrollTop !== null &&
@@ -494,7 +500,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container) {
+    if (!container || container.getClientRects().length === 0) {
       return;
     }
     const nextScrollTop = clampConversationScrollTopForLayout(
@@ -533,7 +539,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container) {
+    if (!container || container.getClientRects().length === 0) {
       return;
     }
 
@@ -546,6 +552,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     const stickToBottom = () => {
+      if (container.getClientRects().length === 0) {
+        return;
+      }
       const bottom = Math.max(
         0,
         container.scrollHeight - container.clientHeight,
@@ -745,6 +754,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       pendingMeasurementBottomStickFrameRef.current =
         window.requestAnimationFrame(() => {
           pendingMeasurementBottomStickFrameRef.current = 0;
+          if (container.getClientRects().length === 0) {
+            return;
+          }
           const bottom = Math.max(
             0,
             container.scrollHeight - container.clientHeight,
