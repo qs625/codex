@@ -328,6 +328,70 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn ark_retries_429_without_modelhub_headers_or_body_changes() {
+        for (stream, custom_headers) in [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let mut session = recording_session(false, true);
+            session.provider = model_service_api::model_provider_info_to_api_provider(
+                &model_service_api::ModelProviderInfo {
+                    name: "custom display name".into(),
+                    base_url: Some("https://ark-cn-beijing.bytedance.net/api/v3".into()),
+                    request_max_retries: Some(1),
+                    ..Default::default()
+                },
+                None,
+            );
+            let mut headers = thread_headers("ark-thread");
+            if custom_headers {
+                headers.insert("extra", http::HeaderValue::from_static("user-custom-extra"));
+                headers.insert(
+                    "x-tt-logid",
+                    http::HeaderValue::from_static("user-custom-logid"),
+                );
+            }
+            let body = serde_json::json!({"model":"fixture","input":"fixture","tools":[]});
+            if stream {
+                session
+                    .stream_with(
+                        Method::POST,
+                        "responses",
+                        headers.clone(),
+                        Some(body.clone()),
+                        |_| {},
+                    )
+                    .await
+                    .unwrap();
+            } else {
+                session
+                    .execute(
+                        Method::POST,
+                        "responses",
+                        headers.clone(),
+                        Some(body.clone()),
+                    )
+                    .await
+                    .unwrap();
+            }
+            let requests = session.transport.requests.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            for request in requests.iter() {
+                assert_eq!(
+                    request.url,
+                    "https://ark-cn-beijing.bytedance.net/api/v3/responses"
+                );
+                assert_eq!(request.headers, headers);
+                if !custom_headers {
+                    assert!(!request.headers.contains_key("extra"));
+                    assert!(!request.headers.contains_key("x-tt-logid"));
+                }
+                assert!(
+                    matches!(&request.body, Some(RequestBody::Json(actual)) if actual == &body)
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn modelhub_final_outbound_headers_keep_thread_across_turns_and_retries() {
         for stream in [false, true] {
             let session = recording_session(true, true);
