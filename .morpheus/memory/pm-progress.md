@@ -4,15 +4,16 @@
 
 - id: ark-missing-previous-response-recovery
   owner: owner_dev/fixed-dev1;PM/integration
-  status: implementation_in_progress
+  status: candidate_verified_restart_next
   contract: User actual Ark HTTP400 outer InvalidParameter/BadRequest contains JSON-string inner not_found for exact previous_response_id. Only trusted Ark actual chained request, before stream/model output, may clear hint and retry canonical full history once. Exact nested classification/current-ID binding; no broad message match, no auth/quota/429/unknown/SSE fallback, second error remains visible. Keep thinking/tools and existing retry owner; no new paid calls/config/schema/ledger.
-  next: Dev1 accepted minimal3file ark_cache/turn_session/tests brief on ea01e49bd; implementation/fixedreview/focusedrecording/nonreleasebuild then owncommit. PM Capsule delivery after merge.
+  validation: Owner07994260bfca2064511e5af9b2a290eb02dcb639 fixedreviewPASS;4files include read-only private-plan previousID getter (serialization unchanged). PM exact4committed hash/pathset matched final-files.json. Ark12/wire15/nonreleaseappserverbuild PASS. Auth401 guard unchanged; cachefallback bool only bounds one history rebuild. Exactnegative/currentID/SSEbefore+after+partial/secondfailure tested. No extra livecalls.
+  next: Gitmerged35260fd68; canonicaldd29efaa8 then adds onlyTerminal design artifacts. PM fullCapsule62552exit0/candidate70ae7a4d5fd9a8f14c83682cc23c945bf38890dbe229aab24f9d879e9bd2350b/source dd29efaa8,288entries/recomputedrelease/deepstrictsignaturePASS. Evidence analysis-artifacts/ark-cache-recovery-delivery/{capsule-build.log,candidate-integrity.json}. User prioritizes Ark delivery; one restart+installedchecks next,not yetinstalled. Dev1safeffdd29efaa8/trackedclean/original23hash preserved.
 
 - id: terminal-remove-running-command-strip
   owner: ui_design/design;owner_dev_3/readonly-diagnosis
-  status: design_in_progress
+  status: design_complete_awaiting_user_approval
   contract: User reiterates Terminal should not display runningcommand. Current manager strip852–873 derives thread.activeCommandItems independently of list_commands; prior inline-notification hide did not edit TerminalPanel, exact older contract unknown. Remove extra strip only, retain realterminal tabs/input/output/create/focus/drag and backend command facts. Do not clear durable state to hide UI.
-  next: Dev3 bounded8resource readonly diagnosis complete/noedits; fixeddesigner assigned minimal authoritative .morpheus/design/terminal-remove-running-command/review.html + fixedreview, then user design approval before product implementation. CU noMorpheus window, installation visual unverified.
+  next: Designerdd29efaa8 unique .morpheus/design/terminal-remove-running-command/review.html +2PNG/fixedreviewPASS. Baseline realcomponent syntheticfixture;after explicitlypixelprojection,notinstalledruntimeproof. Onlymanagerstrip removal, retain focusCommandRequest/realterminal functions. Awaituserdesignapproval before implementation; user prioritizes Ark now. CU noMorpheus window, installation visual unverified.
 
 - id: ark-explicit-context-cache
   owner: owner_dev/fixed-dev1;PM/integration
