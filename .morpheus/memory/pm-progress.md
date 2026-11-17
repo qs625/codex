@@ -2,6 +2,15 @@
 
 ## Active
 
+- id: psm-child-inherit-stall-and-tool-time
+  owner: PM/runtime-evidence;owner_dev/time-readonly;owner_dev_3/spawn-readonly
+  status: implementation_in_progress_user_authorized
+  contract: User asks why /psm_analysis/perf_owner_tiktok_user_base_info active without output since Nov16~21h and supplies allpoll rows21:14 screenshot. PM initially misunderstood asUTC; corrected explicitUIbug.
+  timestamp: Dev1exact6source confirms thread-history/tool_events.rs handle_projected_event_item ignores projected started/completed lifecycle timestamps; tool DTO lacks thosefields; frontend conversation.ts formatItemTimestamp null→same turnTimestamp explains all21:14. Persisted polls actually spanovernight every30min. Livepath/actualDTO itemshape notyetfullyaudited; no use-now fix/noimplementation.
+  child_stall: Four hotspot-analyst children taskstartedNov16 21:20–21:22, no modelresponse/tools/complete since;state.model literalinherit,parentepdhzxm. Role file /Users/bytedance/Projects/psm-analysis/.morpheus/agents/hotspot-analyst.agent.md explicitlymodelinherit;rawspawnomitsmodel. PMboundedlatest2500logs finds9threadless warningsNov17~11:37–11:38 Ark404 modelorendpointinheritnotexist,retries1966–1975. Strongrootcausedirection roleliteralnotresolved+unboundedretry;threadlesslogs cannot individuallytie4children. Parentcontinuespoll_event30minwaiting,notworkinghotspotanalysis.
+  source: Dev3spawn firstinheritsparent→validatesexplicitmodel→appliesrole;PMrole_config.rs preservefieldonlyifrolemodelabsent, andmodel_client.rs serializesmodel_info.slug. Rolefrontmatter→layer parserstillnotfullyaudited. HTTPopeninghastimeout;authwaitoutsideit;upperturnretryableStreamrebuildhasnototalcap. Donotlabelall404permanentglobally/rewritehistory/stopexternalagentswithoutrecoveryplan.
+  next: User explicitly“为啥不修复这些问题”;PMdispatcheddev3inheritrolefix+safeexistingchildrecoveryplan,dev1historical/liveitemtimefix. Bothownerimplement/fixedreview/focusedtests/nonreleasebuild/owncommit→PMmergeCapsuleinstalledchecks. No useragentfile workaround/historyrewrite/newauthority;legacyunknowntime notturnfallback. Recoverexisting4children via existingruntimeowner after reviewedplan,avoidduplicateanalysts/globalstop/all404terminalclassification. Prior diagnostic noedits retained asbaseline.
+
 - id: ark-longer-retry-budget
   owner: owner_dev_3/fixed-dev3;PM/delivery
   status: installed_integrity_verified
