@@ -377,6 +377,12 @@ pub enum ThreadItem {
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     BuiltinToolCall {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        started_at_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        completed_at_ms: Option<i64>,
         tool: String,
         #[cfg_attr(feature = "schema-export", ts(type = "unknown"))]
         arguments: JsonValue,
@@ -402,6 +408,12 @@ pub enum ThreadItem {
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     EventDrivenToolCall {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        started_at_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        completed_at_ms: Option<i64>,
         tool: String,
         #[cfg_attr(feature = "schema-export", ts(type = "unknown"))]
         arguments: JsonValue,

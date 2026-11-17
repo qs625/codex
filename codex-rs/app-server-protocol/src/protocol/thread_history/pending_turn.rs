@@ -4,7 +4,7 @@ use crate::protocol::TurnError;
 use crate::protocol::TurnItemsView;
 use crate::protocol::TurnStatus;
 
-pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, item: ThreadItem) {
+pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, mut item: ThreadItem) {
     if let Some(existing_item) = items
         .iter_mut()
         .find(|existing_item| existing_item.id() == item.id())
@@ -23,6 +23,15 @@ pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, item: ThreadItem) {
             ) if is_terminal_image_generation_status(status) && next_status == "inProgress"
         ) {
             return;
+        }
+        match (&*existing_item, &mut item) {
+            (ThreadItem::BuiltinToolCall { started_at_ms: old, .. },
+             ThreadItem::BuiltinToolCall { started_at_ms: next, .. })
+            | (ThreadItem::EventDrivenToolCall { started_at_ms: old, .. },
+               ThreadItem::EventDrivenToolCall { started_at_ms: next, .. }) => {
+                *next = old.or(*next);
+            }
+            _ => {}
         }
         *existing_item = item;
         return;

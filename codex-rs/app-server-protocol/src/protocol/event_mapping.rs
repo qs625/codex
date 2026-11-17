@@ -1153,6 +1153,8 @@ mod tests {
                 turn_id: "turn-4".to_string(),
                 completed_at_ms: event.lifecycle_at_ms,
                 item: ThreadItem::BuiltinToolCall {
+                    started_at_ms: None,
+                    completed_at_ms: None,
                     id: "builtin-1".to_string(),
                     tool: "poll_event".to_string(),
                     arguments: serde_json::json!({}),
@@ -1203,6 +1205,8 @@ mod tests {
                 turn_id: "turn-4".to_string(),
                 completed_at_ms: event.lifecycle_at_ms,
                 item: ThreadItem::BuiltinToolCall {
+                    started_at_ms: None,
+                    completed_at_ms: None,
                     id: "read-agent-1".to_string(),
                     tool: "read_agent".to_string(),
                     arguments: serde_json::json!({

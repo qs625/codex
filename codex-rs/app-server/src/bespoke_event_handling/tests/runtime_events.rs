@@ -458,6 +458,8 @@ use super::*;
                 assert_eq!(
                     payload.item,
                     ThreadItem::BuiltinToolCall {
+                        started_at_ms: None,
+                        completed_at_ms: None,
                         id: "builtin-poll-1".to_string(),
                         tool: "poll_event".to_string(),
                         arguments: json!({}),
@@ -514,6 +516,8 @@ use super::*;
                 assert_eq!(
                     payload.item,
                     ThreadItem::BuiltinToolCall {
+                        started_at_ms: None,
+                        completed_at_ms: None,
                         id: "builtin-poll-1".to_string(),
                         tool: "poll_event".to_string(),
                         arguments: json!({}),
@@ -591,6 +595,8 @@ use super::*;
                 assert_eq!(
                     payload.item,
                     ThreadItem::BuiltinToolCall {
+                        started_at_ms: None,
+                        completed_at_ms: None,
                         id: "builtin-poll-failed".to_string(),
                         tool: "poll_event".to_string(),
                         arguments: json!({}),
@@ -669,6 +675,8 @@ use super::*;
                 assert_eq!(
                     payload.item,
                     ThreadItem::EventDrivenToolCall {
+                        started_at_ms: None,
+                        completed_at_ms: None,
                         id: "external-tool-1".to_string(),
                         tool: "list_external_agents".to_string(),
                         arguments: arguments.clone(),
@@ -721,6 +729,8 @@ use super::*;
                 assert_eq!(
                     payload.item,
                     ThreadItem::EventDrivenToolCall {
+                        started_at_ms: None,
+                        completed_at_ms: None,
                         id: "external-tool-1".to_string(),
                         tool: "list_external_agents".to_string(),
                         arguments,
@@ -801,6 +811,8 @@ use super::*;
                 assert_eq!(
                     payload.item,
                     ThreadItem::EventDrivenToolCall {
+                        started_at_ms: None,
+                        completed_at_ms: None,
                         id: "external-tool-failed".to_string(),
                         tool: "followup_external_task".to_string(),
                         arguments,

@@ -1216,6 +1216,8 @@ fn thread_history_rebuilds_read_agent_builtin_tool_item() {
     assert_eq!(
         turns[0].items,
         vec![ThreadItem::BuiltinToolCall {
+            started_at_ms: Some(100),
+            completed_at_ms: Some(123),
             id: "read-agent-1".into(),
             tool: "read_agent".into(),
             arguments: json!({
@@ -1300,6 +1302,8 @@ fn thread_history_projects_active_schedule_subscription_event_after_compact() {
     assert_eq!(
         active_subscriptions.items,
         vec![ThreadItem::BuiltinToolCall {
+            started_at_ms: None,
+            completed_at_ms: Some(123),
             id: "call-schedule".into(),
             tool: "schedule_subscribe".into(),
             arguments: json!({

@@ -6014,6 +6014,8 @@ session_picker_view = "dense"
                 id: String::from("turn-1"),
                 items_view: app_server_protocol::TurnItemsView::Full,
                 items: vec![ThreadItem::EventDrivenToolCall {
+                    started_at_ms: None,
+                    completed_at_ms: None,
                     id: String::from("builtin-1"),
                     tool: String::from("fs_subscribe"),
                     arguments: serde_json::json!({

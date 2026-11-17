@@ -10,7 +10,6 @@ use crate::protocol::McpToolCallResult;
 use crate::protocol::McpToolCallStatus;
 use crate::protocol::ThreadItem;
 use crate::protocol::WebSearchAction;
-use crate::protocol::event_item_projection::ProjectedEventItem;
 use crate::protocol::event_item_projection::project_event_msg_item;
 use crate::protocol::item_builders::build_command_execution_begin_item;
 use crate::protocol::item_builders::build_command_execution_end_item;
@@ -41,12 +40,8 @@ impl ThreadHistoryBuilder {
         let Some(projected) = project_event_msg_item(event) else {
             return;
         };
-        match projected {
-            ProjectedEventItem::Started { turn_id, item, .. }
-            | ProjectedEventItem::Completed { turn_id, item, .. } => {
-                self.upsert_item_in_turn_id_or_create(&turn_id, item);
-            }
-        }
+        let (turn_id, item) = projected.into_history_item();
+        self.upsert_item_in_turn_id_or_create(&turn_id, item);
     }
 
     pub(super) fn handle_web_search_begin(&mut self, payload: &WebSearchBeginEvent) {

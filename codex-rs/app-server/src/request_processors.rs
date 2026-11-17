@@ -2231,6 +2231,8 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: Some(123),
                 id: "builtin-1".into(),
                 tool: "poll_event".into(),
                 arguments: serde_json::json!({}),
@@ -2268,6 +2270,8 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(
             turns[1].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: Some(123),
                 id: "builtin-subscribe".into(),
                 tool: "schedule_subscribe".into(),
                 arguments: serde_json::json!({
@@ -2313,6 +2317,8 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(
             turns[1].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: Some(123),
                 id: "builtin-subscribe".into(),
                 tool: "schedule_subscribe".into(),
                 arguments: serde_json::json!({
@@ -2515,6 +2521,8 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: None,
                 id: "builtin-1".into(),
                 tool: "poll_event".into(),
                 arguments: serde_json::json!({}),

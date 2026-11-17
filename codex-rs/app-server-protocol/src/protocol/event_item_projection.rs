@@ -43,6 +43,28 @@ pub enum ProjectedEventItem {
     },
 }
 
+impl ProjectedEventItem {
+    /// Preserve the same lifecycle facts carried by live item notifications
+    /// when reducing an event into a historical tool item.
+    pub fn into_history_item(self) -> (String, ThreadItem) {
+        let (turn_id, mut item, started, completed) = match self {
+            Self::Started { turn_id, item, started_at_ms } =>
+                (turn_id, item, Some(started_at_ms), None),
+            Self::Completed { turn_id, item, completed_at_ms } =>
+                (turn_id, item, None, Some(completed_at_ms)),
+        };
+        match &mut item {
+            ThreadItem::BuiltinToolCall { started_at_ms, completed_at_ms, .. }
+            | ThreadItem::EventDrivenToolCall { started_at_ms, completed_at_ms, .. } => {
+                *started_at_ms = started;
+                *completed_at_ms = completed;
+            }
+            _ => {}
+        }
+        (turn_id, item)
+    }
+}
+
 pub fn thread_item_from_legacy_user_message(
     event: &UserMessageEvent,
     id: impl FnOnce() -> String,
@@ -501,6 +523,8 @@ fn builtin_tool_call_thread_item(
 ) -> ThreadItem {
     ThreadItem::BuiltinToolCall {
         id: event.id.clone(),
+        started_at_ms: None,
+        completed_at_ms: None,
         tool: event.tool.clone(),
         arguments: event.arguments.clone(),
         status: match event.status {
@@ -521,6 +545,8 @@ fn external_tool_call_thread_item(
 ) -> ThreadItem {
     ThreadItem::EventDrivenToolCall {
         id: event.id.clone(),
+        started_at_ms: None,
+        completed_at_ms: None,
         tool: event.tool.clone(),
         arguments: event.arguments.clone(),
         status: match event.status {

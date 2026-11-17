@@ -1,6 +1,43 @@
 use super::*;
 
 #[test]
+fn tool_lifecycle_clocks_survive_replay_without_completion_order_sorting() {
+    use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus};
+    let first = 1_794_883_727_619;
+    let end = 1_794_885_527_858;
+    let later = 1_794_885_531_498;
+    let thread_id = ThreadId::new();
+    let event = |id: &str, stamp, status| BuiltinToolCallDisplayEvent {
+        thread_id, turn_id: "overnight".into(), id: id.into(),
+        tool: "poll_event".into(), arguments: serde_json::json!({}),
+        status, output: None, lifecycle_at_ms: stamp,
+    };
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "overnight".into(), started_at: Some(1_794_834_840),
+            model_context_window: None, collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::BuiltinToolCallStarted(event("first", first, BuiltinToolCallStatus::InProgress)),
+        EventMsg::BuiltinToolCallStarted(event("second", later, BuiltinToolCallStatus::InProgress)),
+        EventMsg::BuiltinToolCallCompleted(event("second", later + 500, BuiltinToolCallStatus::Completed)),
+        EventMsg::BuiltinToolCallCompleted(event("first", end, BuiltinToolCallStatus::Completed)),
+    ];
+    let mut live = ThreadHistoryBuilder::new();
+    for event in &events { live.handle_event(event); }
+    let snapshot = live.active_turn_snapshot().unwrap();
+    let rollout = events.into_iter().map(RolloutItem::EventMsg).collect::<Vec<_>>();
+    let restored = build_turns_from_rollout_items(&rollout);
+    assert_eq!(snapshot.items, restored[0].items);
+    assert_eq!(snapshot.items.iter().map(ThreadItem::id).collect::<Vec<_>>(), vec!["first", "second"]);
+    let json = serde_json::to_value(&restored[0]).unwrap();
+    assert_eq!(json["items"][0]["startedAtMs"], first);
+    assert_eq!(json["items"][0]["completedAtMs"], end);
+    assert_eq!(json["items"][1]["startedAtMs"], later);
+    assert_eq!(json["items"][1]["completedAtMs"], later + 500);
+    assert!(build_turns_from_rollout_items(&[]).is_empty());
+}
+
+#[test]
 fn builtin_abort_replay_preserves_terminals_and_accepts_real_late_results() {
     use protocol::protocol::{BuiltinToolCallDisplayEvent, BuiltinToolCallStatus, TurnAbortedEvent, TurnAbortReason};
     let event = BuiltinToolCallDisplayEvent {
@@ -124,6 +161,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: Some(123),
                 id: "builtin-1".into(),
                 tool: "poll_event".into(),
                 arguments: serde_json::json!({}),
@@ -200,6 +239,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
             turns[0].items,
             vec![
                 ThreadItem::BuiltinToolCall {
+                    started_at_ms: None,
+                    completed_at_ms: Some(123),
                     id: "list-commands-1".into(),
                     tool: "list_commands".into(),
                     arguments: serde_json::json!({}),
@@ -207,6 +248,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
                     output: Some(commands_output),
                 },
                 ThreadItem::BuiltinToolCall {
+                    started_at_ms: None,
+                    completed_at_ms: Some(124),
                     id: "list-subscriptions-1".into(),
                     tool: "list_subscriptions".into(),
                     arguments: serde_json::json!({}),
@@ -276,6 +319,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: Some(123),
                 id: "read-agent-1".into(),
                 tool: "read_agent".into(),
                 arguments: serde_json::json!({
@@ -321,6 +366,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: None,
                 id: "builtin-1".into(),
                 tool: "poll_event".into(),
                 arguments: serde_json::json!({}),
@@ -373,6 +420,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::EventDrivenToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: Some(123),
                 id: "external-1".into(),
                 tool: "list_external_agents".into(),
                 arguments,
@@ -963,6 +1012,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: Some(123),
                 id: "builtin-1".into(),
                 tool: "schedule_subscribe".into(),
                 arguments: serde_json::json!({
@@ -1024,6 +1075,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[1].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: Some(123),
                 id: "builtin-subscribe".into(),
                 tool: "schedule_subscribe".into(),
                 arguments: serde_json::json!({
@@ -1101,6 +1154,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: Some(123),
                 id: "builtin-subscribe".into(),
                 tool: "schedule_subscribe".into(),
                 arguments: serde_json::json!({}),
@@ -1149,6 +1204,8 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: Some(123),
                 id: "builtin-subscribe".into(),
                 tool: "schedule_subscribe".into(),
                 arguments: serde_json::json!({}),
