@@ -444,6 +444,12 @@ impl CodexThread {
         self.codex.session.presentation_name().await
     }
 
+    pub async fn presentation_identity(
+        &self,
+    ) -> thread_service_api::LiveThreadPresentationIdentity {
+        self.codex.session.presentation_identity().await
+    }
+
     /// Append a prebuilt message to the thread history without treating it as a user turn.
     ///
     /// If the thread already has an active turn, the message is queued as pending input for that
