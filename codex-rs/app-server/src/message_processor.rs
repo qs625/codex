@@ -1055,6 +1055,20 @@ impl MessageProcessor {
         );
 
         let serialization_scope = codex_request.serialization_scope();
+        let measured_method = match &codex_request {
+            ClientRequest::ThreadRead { .. } => Some("thread/read"),
+            ClientRequest::AgentDelete { .. } => Some("agent/delete"),
+            ClientRequest::ThreadArchive { .. } => Some("thread/archive"),
+            ClientRequest::ThreadList { .. } => Some("thread/list"),
+            _ => None,
+        };
+        let measured_thread_id = match &codex_request {
+            ClientRequest::ThreadRead { params, .. } => Some(params.thread_id.as_str()),
+            ClientRequest::AgentDelete { params, .. } => Some(params.thread_id.as_str()),
+            ClientRequest::ThreadArchive { params, .. } => Some(params.thread_id.as_str()),
+            _ => None,
+        }.and_then(|id| protocol::ThreadId::from_string(id).ok()).map(|id| id.to_string());
+        let queued_at = measured_method.map(|_| std::time::Instant::now());
         let app_server_client_name = session.app_server_client_name().map(str::to_string);
         let client_version = session.client_version().map(str::to_string);
         let error_request_id = connection_request_id.clone();
@@ -1064,6 +1078,10 @@ impl MessageProcessor {
         let request = QueuedInitializedRequest::new(
             rpc_gate,
             async move {
+                let handler_started = measured_method
+                    .filter(|method| *method != "thread/read")
+                    .map(|_| std::time::Instant::now());
+                let queue_wait = queued_at.map(|start| start.elapsed()).unwrap_or_default();
                 let processor_for_request = Arc::clone(&processor);
                 let result = processor_for_request
                     .handle_initialized_client_request(
@@ -1072,10 +1090,37 @@ impl MessageProcessor {
                         request_context,
                         app_server_client_name,
                         client_version,
+                        queue_wait,
                     )
                     .await;
+                let failed = result.as_ref().copied().unwrap_or(true);
                 if let Err(error) = result {
                     processor.outgoing.send_error(error_request_id, error).await;
+                }
+                // Read emits its own single summary with the internal phases.
+                // Completion here is handler/response enqueue, never UI commit.
+                if let (Some(method), Some(started)) = (measured_method, handler_started) {
+                    let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
+                    let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
+                    if handler_ms + queue_wait_ms >= 200.0 {
+                        tracing::warn!(
+                            target: "app_server.performance",
+                            event = "thread_request_completed", rpc_method = method,
+                            thread_id = measured_thread_id.as_deref(),
+                            queue_wait_ms, handler_ms, failed,
+                            total_to_response_enqueue_ms = handler_ms + queue_wait_ms,
+                            "slow thread request handler and response enqueue"
+                        );
+                    } else {
+                        tracing::info!(
+                            target: "app_server.performance",
+                            event = "thread_request_completed", rpc_method = method,
+                            thread_id = measured_thread_id.as_deref(),
+                            queue_wait_ms, handler_ms, failed,
+                            total_to_response_enqueue_ms = handler_ms + queue_wait_ms,
+                            "thread request handler and response enqueue"
+                        );
+                    }
                 }
             }
             .instrument(span),
@@ -1101,7 +1146,8 @@ impl MessageProcessor {
         request_context: RequestContext,
         app_server_client_name: Option<String>,
         client_version: Option<String>,
-    ) -> Result<(), JSONRPCErrorError> {
+        queue_wait: Duration,
+    ) -> Result<bool, JSONRPCErrorError> {
         let connection_id = connection_request_id.connection_id;
         let request_id = ConnectionRequestId {
             connection_id,
@@ -1449,7 +1495,7 @@ impl MessageProcessor {
             }
             ClientRequest::ThreadRead { params, .. } => {
                 self.thread_processor
-                    .thread_read(params, connection_id)
+                    .thread_read(params, connection_id, queue_wait)
                     .await
             }
             ClientRequest::ThreadRunConfigSet { params, .. } => {
@@ -1735,6 +1781,7 @@ impl MessageProcessor {
             }
         };
 
+        let failed = result.is_err();
         match result {
             Ok(Some(response)) => {
                 self.outgoing
@@ -1746,7 +1793,9 @@ impl MessageProcessor {
                 self.outgoing.send_error(request_id.clone(), error).await;
             }
         }
-        Ok(())
+        // The business error has already been sent above. Return only its
+        // outcome to the diagnostic caller, without sending it a second time.
+        Ok(failed)
     }
 }
 

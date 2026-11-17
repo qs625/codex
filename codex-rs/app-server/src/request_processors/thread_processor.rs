@@ -48,6 +48,16 @@ use self::thread_turns_projection::*;
 
 const THREAD_LIST_DEFAULT_LIMIT: usize = 25;
 const THREAD_LIST_MAX_LIMIT: usize = 100;
+
+/// Request-local measurements only; all history and restore decisions remain
+/// with the existing read owner.
+#[derive(Default)]
+struct ThreadReadTimings {
+    auto_resume: Option<std::time::Duration>,
+    listener: Option<std::time::Duration>,
+    view: Option<std::time::Duration>,
+    persisted_history: Option<std::time::Duration>,
+}
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
     "persistExtendedHistory is deprecated and ignored";
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_DETAILS: &str =
@@ -1092,10 +1102,38 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadReadParams,
         connection_id: ConnectionId,
+        queue_wait: std::time::Duration,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_read_response_inner(params, connection_id)
-            .await
-            .map(|response| Some(response.into()))
+        let started = std::time::Instant::now();
+        let thread_id = protocol::ThreadId::from_string(&params.thread_id)
+            .ok().map(|id| id.to_string());
+        let include_turns = params.include_turns;
+        let mut phases = ThreadReadTimings::default();
+        let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;
+        let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
+        macro_rules! summary {
+            ($level:expr) => {
+                tracing::event!(
+                    target: "app_server.performance", $level,
+                    event = "thread_read_completed", rpc_method = "thread/read",
+                    thread_id = thread_id.as_deref(), include_turns, queue_wait_ms, handler_ms,
+                    total_to_handler_complete_ms = handler_ms + queue_wait_ms,
+                    auto_resume_ms = phases.auto_resume.map(|d| d.as_secs_f64() * 1000.0),
+                    listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
+                    view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),
+                    persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),
+                    failed = result.is_err(),
+                    "thread read handler complete before response enqueue"
+                );
+            };
+        }
+        if handler_ms + queue_wait_ms >= 200.0 {
+            summary!(tracing::Level::WARN);
+        } else {
+            summary!(tracing::Level::INFO);
+        }
+        result.map(|response| Some(response.into()))
     }
 
     pub(crate) async fn thread_run_config_set(
