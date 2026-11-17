@@ -13,6 +13,26 @@ use protocol::protocol::InjectedContextEnvelope;
 
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PREPARED_RECOVERY_READS: std::cell::Cell<(u64, u64)>;
+}
+
+async fn load_prepared_recovery_segment(
+    path: &std::path::Path,
+) -> std::io::Result<Vec<RolloutItem>> {
+    #[cfg(test)]
+    if PREPARED_RECOVERY_READS.try_with(|_| ()).is_ok() {
+        let bytes = tokio::fs::metadata(path).await?.len();
+        let _ = PREPARED_RECOVERY_READS.try_with(|stats| {
+            let (reads, total) = stats.get();
+            stats.set((reads + 1, total + bytes));
+        });
+    }
+    let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(path).await?;
+    Ok(items)
+}
+
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
     cancellation_token: &CancellationToken,
     mut operation: F,
@@ -557,8 +577,8 @@ fn push_init_context_section(
     });
 }
 
-struct DisplayFact {
-    item: RolloutItem,
+pub(super) struct DisplayFact {
+    pub(super) item: RolloutItem,
 }
 
 fn prepared_display_fact(items: &[RolloutItem], expected_id: &str) -> Option<RolloutItem> {
@@ -2727,8 +2747,8 @@ impl Session {
         })?;
         let mut durable_candidate = None;
         for segment_path in segment_paths {
-            let (items, _, _) =
-                rollout::RolloutRecorder::load_rollout_items(&segment_path)
+            let items =
+                load_prepared_recovery_segment(&segment_path)
                     .await
                     .map_err(|err| {
                         CodexErr::DurableCheckpointFailed(format!(
@@ -2746,16 +2766,25 @@ impl Session {
             .map(|item| DisplayFact { item }))
     }
 
-    async fn sibling_compaction_display_fact(
+    /// Recover both pre-append facts in one complete lineage pass. Retain only
+    /// selected facts, never all parsed segments. This result belongs to this
+    /// read phase only; callers must read again after appending durable items.
+    pub(super) async fn prepared_dispatch_display_facts(
         &self,
         initialization_id: &str,
-    ) -> CodexResult<Option<DisplayFact>> {
-        let live_candidate = sibling_compaction_display_fact(
-            self.display_rollout_items.lock().await.as_slice(),
-            initialization_id,
-        );
+    ) -> CodexResult<(Option<DisplayFact>, Option<DisplayFact>)> {
+        let (live_prepared, live_sibling) = {
+            let items = self.display_rollout_items.lock().await;
+            (
+                prepared_display_fact(&items, initialization_id),
+                sibling_compaction_display_fact(&items, initialization_id),
+            )
+        };
         let Some(live_thread) = self.live_thread() else {
-            return Ok(live_candidate.map(|item| DisplayFact { item }));
+            return Ok((
+                live_prepared.map(|item| DisplayFact { item }),
+                live_sibling.map(|item| DisplayFact { item }),
+            ));
         };
         let Some(rollout_path) = live_thread.local_rollout_path().await.map_err(|err| {
             CodexErr::DurableCheckpointFailed(format!(
@@ -2763,16 +2792,20 @@ impl Session {
             ))
         })?
         else {
-            return Ok(live_candidate.map(|item| DisplayFact { item }));
+            return Ok((
+                live_prepared.map(|item| DisplayFact { item }),
+                live_sibling.map(|item| DisplayFact { item }),
+            ));
         };
         let segment_paths = rollout::segment_paths_for_rollout(&rollout_path).map_err(|err| {
             CodexErr::DurableCheckpointFailed(format!(
                 "failed to enumerate rollout lineage for compact boundary recovery: {err}"
             ))
         })?;
-        let mut segment_items = Vec::with_capacity(segment_paths.len());
+        let mut durable_prepared = None;
+        let mut durable_sibling = None;
         for segment_path in segment_paths {
-            let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(&segment_path)
+            let items = load_prepared_recovery_segment(&segment_path)
                 .await
                 .map_err(|err| {
                     CodexErr::DurableCheckpointFailed(format!(
@@ -2780,14 +2813,21 @@ impl Session {
                         segment_path.display()
                     ))
                 })?;
-            segment_items.push(items);
-        }
-        for items in segment_items.into_iter().rev() {
+            if let Some(item) = prepared_display_fact(&items, initialization_id) {
+                durable_prepared = select_prepared_display_fact(
+                    durable_prepared, item, initialization_id,
+                );
+            }
+            // Later segments with a match win, exactly as reverse traversal did.
+            // Keep the segment-local boundary rules; never join segment contents.
             if let Some(item) = sibling_compaction_display_fact(&items, initialization_id) {
-                return Ok(Some(DisplayFact { item }));
+                durable_sibling = Some(item);
             }
         }
-        Ok(live_candidate.map(|item| DisplayFact { item }))
+        Ok((
+            durable_prepared.or(live_prepared).map(|item| DisplayFact { item }),
+            durable_sibling.or(live_sibling).map(|item| DisplayFact { item }),
+        ))
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {
@@ -3984,13 +4024,12 @@ impl Session {
             .and_then(|item| item.init_context_snapshot.as_ref())
             .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
             .map(|context| context.id.clone());
-        let sibling_compaction_boundary_fact = if let Some(initialization_id) = prepared_display_id
-        {
-            self.sibling_compaction_display_fact(&initialization_id)
-                .await?
-        } else {
-            None
-        };
+        let (preloaded_prepared_fact, sibling_compaction_boundary_fact) =
+            if let Some(initialization_id) = prepared_display_id.as_deref() {
+                self.prepared_dispatch_display_facts(initialization_id).await?
+            } else {
+                (None, None)
+            };
         let sibling_compaction_boundary =
             sibling_compaction_boundary_fact
                 .as_ref()
@@ -4158,7 +4197,14 @@ impl Session {
             _ => unreachable!("prepared-context audit is always injected context"),
         };
         let mut preserved_display_turn_id = None;
-        if let Some(display_fact) = self.prepared_display_fact(&item_id).await? {
+        // Legacy snapshots acquire an identity only during normalization above,
+        // so they still need their first read here. Never reuse for another ID.
+        let prepared_fact = if prepared_display_id.as_deref() == Some(item_id.as_str()) {
+            preloaded_prepared_fact
+        } else {
+            self.prepared_display_fact(&item_id).await?
+        };
+        if let Some(display_fact) = prepared_fact {
             let persisted_context = match &display_fact.item {
                 RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
                     item: TurnItem::InjectedContext(context),

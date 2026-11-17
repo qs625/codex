@@ -21,6 +21,127 @@ const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the mode
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
 
+/// Run alone in a fresh test process; /usr/bin/time -l supplies peak RSS.
+/// Synthetic archives only: no user rollout is read by this fixture.
+#[tokio::test]
+#[ignore = "bounded prepared recovery allocation measurement"]
+async fn prepared_dispatch_lineage_read_measurement() {
+    use tokio::io::AsyncWriteExt;
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session.record_initial_context_and_set_reference_context_item(&turn_context).await;
+    session.flush_rollout().await.expect("flush fixture");
+    let line = serde_json::json!({
+        "timestamp": "2026-11-17T00:00:00Z",
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": "x".repeat(64 * 1024)}]}
+    }).to_string() + "\n";
+    let mut names = Vec::new();
+    for index in 0..3 {
+        let name = format!("prepared-measure-{index}.jsonl");
+        let path = rollout_path.parent().unwrap().join(&name);
+        let mut file = tokio::fs::File::create(&path).await.expect("create archive");
+        for _ in 0..128 {
+            file.write_all(line.as_bytes()).await.expect("write archive");
+        }
+        file.flush().await.expect("flush archive");
+        names.push(name);
+    }
+    drop(line);
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    names.push(head.clone());
+    tokio::fs::write(
+        rollout::segment_manifest_path_for_rollout(&rollout_path),
+        serde_json::json!({"version":1,"thread_id":session.conversation_id,
+            "head":head,"segments":names,"updated_at":"2026-11-17T00:00:00Z"}).to_string(),
+    ).await.expect("write fixture manifest");
+    let tools = vec![serde_json::json!({"type":"function","name":"measure",
+        "parameters":{"type":"object"}})];
+    for operation in 0..3 {
+        super::events_history::PREPARED_RECOVERY_READS.scope(Cell::new((0, 0)), async {
+            let started = std::time::Instant::now();
+            session.persist_initial_tools_before_dispatch(
+                &turn_context, &tools, &tokio_util::sync::CancellationToken::new(),
+            ).await.expect("persist measured dispatch");
+            let (reads, bytes) = super::events_history::PREPARED_RECOVERY_READS.with(Cell::get);
+            println!("prepared_measure operation={operation} reads={reads} bytes={bytes} elapsed_us={}",
+                started.elapsed().as_micros());
+        }).await;
+    }
+}
+
+#[tokio::test]
+async fn prepared_dispatch_combined_recovery_preserves_selection_and_complete_reads() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session.record_initial_context_and_set_reference_context_item(&turn_context).await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session.reference_context_item().await.unwrap()
+        .init_context_snapshot.unwrap().prepared_display_item.unwrap();
+    let mut names = Vec::new();
+    let mut expected_boundary = None;
+    for index in 0..2 {
+        let mut boundary = legacy_boundary_from_initialization(&initialization);
+        // Legacy same-ID boundary upgrades are higher-ranked prepared facts and
+        // also siblings of the preceding initialization in this segment.
+        boundary.id = initialization.id.clone();
+        for (order, section) in boundary.sections.iter_mut().enumerate() {
+            section.id = Some(format!("{}:{order}", boundary.id));
+        }
+        boundary.title = format!("durable boundary {index}");
+        let items = [
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: turn_context.sub_id.clone(),
+                item: TurnItem::InjectedContext(initialization.clone()),
+                completed_at_ms: 1,
+            })),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: turn_context.sub_id.clone(),
+                item: TurnItem::InjectedContext(boundary),
+                completed_at_ms: 2,
+            })),
+        ];
+        expected_boundary = Some(serde_json::to_value(&items[1]).unwrap());
+        let mut text = String::new();
+        for item in &items {
+            let mut line = serde_json::to_value(item).unwrap();
+            line.as_object_mut().unwrap().insert("timestamp".into(),
+                serde_json::json!("2026-11-17T00:00:00Z"));
+            text.push_str(&serde_json::to_string(&line).unwrap());
+            text.push('\n');
+        }
+        let name = format!("selection-{index}.jsonl");
+        tokio::fs::write(rollout_path.parent().unwrap().join(&name), text).await.unwrap();
+        names.push(name);
+    }
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    names.push(head.clone());
+    let manifest = rollout::segment_manifest_path_for_rollout(&rollout_path);
+    let write_manifest = |segments: Vec<String>| {
+        serde_json::json!({"version":1,"thread_id":session.conversation_id,
+            "head":head,"segments":segments,"updated_at":"2026-11-17T00:00:00Z"}).to_string()
+    };
+    tokio::fs::write(&manifest, write_manifest(names.clone())).await.unwrap();
+    let (prepared, sibling) = session
+        .prepared_dispatch_display_facts(&initialization.id).await.unwrap();
+    assert_eq!(serde_json::to_value(prepared.unwrap().item).unwrap(),
+        expected_boundary.clone().unwrap());
+    assert_eq!(serde_json::to_value(sibling.unwrap().item).unwrap(),
+        expected_boundary.unwrap());
+    // Even after both facts were found, an unreadable later segment must fail.
+    names.insert(names.len() - 1, "missing-later.jsonl".into());
+    tokio::fs::write(&manifest, write_manifest(names)).await.unwrap();
+    assert!(matches!(session.prepared_dispatch_display_facts(&initialization.id).await,
+        Err(CodexErr::DurableCheckpointFailed(message))
+            if message.contains("complete rollout lineage segment")
+                && message.contains("missing-later.jsonl")));
+}
+
 #[tokio::test]
 async fn new_tool_images_are_admitted_before_durable_write_and_reload() {
     use protocol::models::FunctionCallOutputContentItem as Part;
