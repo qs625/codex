@@ -69,6 +69,12 @@ pub enum RunOutcome {
     Exited(i32),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SuperviseCycleOutcome {
+    Continue,
+    Stopped,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -89,7 +95,6 @@ struct ExecutorLease {
 
 enum LaunchAttemptOutcome {
     FailedBeforeRunning(LauncherError),
-    SelectionChanged,
     RanThenExited(ExitStatus),
     RanThenWaitFailed(LauncherError),
 }
@@ -210,7 +215,8 @@ pub fn run(
     retry_delay = RETRY_INITIAL_DELAY;
     loop {
         match supervise_cycle(paths, &target, launcher_path) {
-            Ok(()) => retry_delay = RETRY_INITIAL_DELAY,
+            Ok(SuperviseCycleOutcome::Continue) => retry_delay = RETRY_INITIAL_DELAY,
+            Ok(SuperviseCycleOutcome::Stopped) => return Ok(RunOutcome::Exited(0)),
             Err(error) => {
                 best_effort_diagnostic(paths, "unknown", "supervisor_retry", &error.to_string());
                 std::thread::sleep(retry_delay);
@@ -224,7 +230,7 @@ fn supervise_cycle(
     paths: &LauncherPaths,
     target: &CapsuleTarget,
     launcher_path: &Path,
-) -> Result<()> {
+) -> Result<SuperviseCycleOutcome> {
     stop_persisted_direct_child(paths)?;
     let state = ControlState::load(&paths.control)?
         .ok_or_else(|| LauncherError::Conflict("control state disappeared".to_string()))?;
@@ -248,14 +254,19 @@ fn supervise_cycle(
         }
         match outcome {
             LaunchAttemptOutcome::FailedBeforeRunning(_) => unreachable!(),
-            LaunchAttemptOutcome::SelectionChanged => return Ok(()),
             LaunchAttemptOutcome::RanThenExited(status) => {
                 best_effort_clear_direct_child(paths, None);
+                // The owned leader has been reaped and its full group is gone.
+                // A clean exit stops supervision even if selection changed;
+                // the selected Capsule remains available for the next launch.
+                if status.success() {
+                    return Ok(SuperviseCycleOutcome::Stopped);
+                }
                 let latest = ControlState::load(&paths.control)?.ok_or_else(|| {
                     LauncherError::Conflict("control state disappeared".to_string())
                 })?;
                 if selection_changed_since_candidate(&latest, &candidate) {
-                    return Ok(());
+                    return Ok(SuperviseCycleOutcome::Continue);
                 }
                 best_effort_diagnostic(
                     paths,
@@ -386,12 +397,15 @@ fn launch_and_wait(
     match persist_running_selection_and_child(paths, origin_release_id, capsule, identity) {
         Ok(true) => {}
         Ok(false) => {
-            let _ = wait_owned_child(paths, capsule, identity, &mut child);
-            return LaunchAttemptOutcome::SelectionChanged;
+            let status = wait_owned_child(paths, capsule, identity, &mut child);
+            return LaunchAttemptOutcome::RanThenExited(status);
         }
         Err(error) => {
-            let _ = wait_owned_child(paths, capsule, identity, &mut child);
+            let status = wait_owned_child(paths, capsule, identity, &mut child);
             best_effort_clear_direct_child(paths, Some(identity));
+            if status.success() {
+                return LaunchAttemptOutcome::RanThenExited(status);
+            }
             return LaunchAttemptOutcome::FailedBeforeRunning(error);
         }
     }
@@ -692,9 +706,7 @@ fn validate_arm_candidate(request: &ArmCandidateRequest) -> Result<()> {
 }
 
 fn exit_diagnostic_code(status: &ExitStatus) -> &'static str {
-    if status.success() {
-        "payload_unexpected_successful_exit"
-    } else if status.signal().is_some() {
+    if status.signal().is_some() {
         "payload_exit_signal"
     } else {
         "payload_exit_code"
@@ -808,23 +820,117 @@ mod tests {
             assert!(group_is_gone(pid).expect("old group gone before cycle returns"));
             assert_eq!(unsafe { libc::kill(unsafe { libc::getpid() }, 0) }, 0, "runner survived");
             if changes_selection {
-                result.expect("selection change");
+                assert_eq!(result.expect("selection change"), SuperviseCycleOutcome::Continue);
                 assert_eq!(ControlState::load(&paths.control).expect("state").expect("control").selected.capsule(), &replacement);
-                supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("replacement ran and exited under existing retry policy");
+                assert_eq!(
+                    supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect("replacement clean exit"),
+                    SuperviseCycleOutcome::Stopped
+                );
+            } else if ending == "exit 0" {
+                assert_eq!(result.expect("normal exit stops"), SuperviseCycleOutcome::Stopped);
+                let state = ControlState::load(&paths.control).expect("state").expect("control");
+                assert!(state.direct_child.is_none());
+                assert!(state.last_diagnostic.is_none());
+                assert_eq!(std::fs::read_to_string(&marker).expect("single start").lines().count(), 1);
+                // A later manual invocation starts normally: there is no sticky quit state.
+                std::fs::remove_file(&grandchild).expect("reset readiness for manual launch");
+                assert_eq!(
+                    supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect("manual launch"),
+                    SuperviseCycleOutcome::Stopped
+                );
+                assert_eq!(std::fs::read_to_string(&marker).expect("manual start").lines().count(), 2);
             } else {
-                result.expect_err("ordinary and fatal exits retain retry policy");
+                result.expect_err("nonzero and signal exits retain retry policy");
                 std::fs::remove_file(&grandchild).expect("reset readiness for second cycle");
                 supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher")).expect_err("retry runs after old cleanup");
                 assert_eq!(std::fs::read_to_string(&marker).expect("two starts").lines().count(), 2);
             }
             preserve_test_evidence(
-                if changes_selection { "selection-hang" } else if ending == "exit 0" { "normal-retry" }
+                if changes_selection { "selection-hang" } else if ending == "exit 0" { "normal-stop" }
                 else if ending == "exit 1" { "fatal-retry" } else { "killed-retry" },
                 temp.path()
             );
         }
     }
 
+    #[test]
+    fn completed_exit_status_survives_pre_registration_selection_or_persistence_failure() {
+        for persistence_failure in [false, true] {
+            for exit_code in [0, 1] {
+                let temp = tempfile::tempdir().expect("isolated registration race");
+                let paths = LauncherPaths::new(temp.path().join("state"));
+                let marker = temp.path().join("started");
+                let script = format!(
+                    "#!/bin/sh\n/bin/sleep 30 &\necho $$ > '{}'\nexit {exit_code}\n",
+                    marker.display(),
+                );
+                let (candidate, target) = isolated_capsule(&temp.path().join("old"), &script);
+                let (replacement, _) =
+                    isolated_capsule(&temp.path().join("new"), "#!/bin/sh\nexit 0\n");
+                initialize_isolated(&paths, &candidate);
+                let control = paths.control.clone();
+                let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+                let observer = std::thread::spawn(move || {
+                    let _lock = StateLock::acquire(&control).expect("hold registration lock");
+                    let mut pid = None;
+                    let update = update_locked(&control, |state| {
+                        // Hold the real registration lock until the owned leader
+                        // has exited, without reaping it or inventing a runtime hook.
+                        locked_tx.send(()).expect("registration blocked");
+                        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                        let observed = loop {
+                            assert!(std::time::Instant::now() < deadline, "spawn deadline");
+                            if let Ok(contents) = std::fs::read_to_string(&marker)
+                                && let Ok(value) = contents.trim().parse::<i32>()
+                            {
+                                break value;
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        };
+                        pid = Some(observed);
+                        wait_without_reaping(observed).expect("observe owned leader exit");
+                        if persistence_failure {
+                            std::fs::write(&control.control, b"{}")
+                                .expect("inject invalid fixture state");
+                            return Err(LauncherError::Conflict(
+                                "injected registration failure".into(),
+                            ));
+                        }
+                        apply_selected_candidate(state, &replacement);
+                        Ok(())
+                    });
+                    assert_eq!(update.is_err(), persistence_failure);
+                    pid.expect("observed child")
+                });
+                locked_rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("lock admission");
+                let outcome = launch_and_wait(
+                    &paths,
+                    &candidate.release_id,
+                    &candidate,
+                    &target,
+                    Path::new("/isolated/test-launcher"),
+                );
+                let pid = observer.join().expect("registration observer");
+                assert!(group_is_gone(pid).expect("cleanup completes before outcome"));
+                match outcome {
+                    LaunchAttemptOutcome::RanThenExited(status) => {
+                        assert_eq!(status.code(), Some(exit_code))
+                    }
+                    LaunchAttemptOutcome::FailedBeforeRunning(_)
+                        if persistence_failure && exit_code != 0 => {}
+                    _ => panic!("completed status was lost"),
+                }
+                if !persistence_failure {
+                    let state = ControlState::load(&paths.control)
+                        .expect("state")
+                        .expect("control");
+                    assert_ne!(state.selected.capsule().release_id, candidate.release_id);
+                }
+            }
+        }
+    }
     #[test]
     fn production_launcher_retries_real_electron_fatal_with_durable_original_stack() {
         let (Ok(electron), Ok(fixture)) = (
@@ -972,7 +1078,6 @@ mod tests {
             LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch("failed".into()))
                 .allows_candidate_fallback()
         );
-        assert!(!LaunchAttemptOutcome::SelectionChanged.allows_candidate_fallback());
         assert!(
             !LaunchAttemptOutcome::RanThenWaitFailed(LauncherError::Launch("failed".into()))
                 .allows_candidate_fallback()
