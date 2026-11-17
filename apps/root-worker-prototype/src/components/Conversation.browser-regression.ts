@@ -192,6 +192,11 @@ test("virtual transcript retains visible heights across hidden tabs and incremen
       const page = await browser.newPage({ viewport: { width: 1500, height: 850 } });
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
+      page.on("console", (message) => {
+        if (/ResizeObserver loop|flushSync was called/.test(message.text())) {
+          errors.push(message.text());
+        }
+      });
       await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/conversationLayoutHarness.html`);
       await page.locator('[data-conversation-entry-ids="tool-4"]').waitFor();
       await settleConversationLayout(page);
@@ -358,6 +363,70 @@ test("virtual transcript retains visible heights across hidden tabs and incremen
       });
       await settleConversationLayout(page);
       assert.ok(await bottomDistance() < 2, "height resize preserves bottom follow");
+      // First measure expanded rows, then change their state while hidden.
+      // Exercise both reused and distinct ids across thread switches.
+      for (const mode of ["hidden collapse", "reused ids", "new ids"]) {
+        const panel = page.getByTestId("transcript-panel");
+        await page.getByRole("button", { name: "Load pair reused ids", exact: true }).click();
+        await settleConversationLayout(page);
+        const headers = page.locator(".tool-v3-header");
+        await headers.first().evaluate((element: HTMLElement) => element.click());
+        await settleConversationLayout(page);
+        assert.ok(await scroller.evaluate((element) => element.scrollHeight) > 1200,
+          "first record large expanded measurements");
+        assert.ok(await page.locator(".conversation-virtual-list").evaluate((element) =>
+          element.getBoundingClientRect().height) > 1200,
+        "expanded height is recorded in the virtual layout, not only DOM overflow");
+        await panel.evaluate((element) => { element.style.display = "none"; });
+        await settleConversationLayout(page);
+        if (mode === "hidden collapse") {
+          await headers.first().evaluate((element: HTMLElement) => element.click());
+        } else {
+          await page.getByRole("button", {
+            name: mode === "reused ids" ? "Load pair reused ids" : "Load pair new ids", exact: true,
+          }).click();
+        }
+        await settleConversationLayout(page);
+        const firstVisible = await panel.evaluate(async (element) => {
+          element.style.display = "flex";
+          const samples = [];
+          for (let index = 0; index < 3; index++) {
+            if (index > 0) {
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            }
+            samples.push({
+              timestamp: Date.now(),
+              rows: [...element.querySelectorAll(".conversation-virtual-row")].map((row) => {
+                const rect = row.getBoundingClientRect();
+                return { top: rect.top, bottom: rect.bottom };
+              }),
+            });
+          }
+          return samples;
+        });
+        await settleConversationLayout(page);
+        if (mode === "hidden collapse") {
+          const restoredRows = firstVisible[2].rows;
+          assert.ok(Math.abs(restoredRows[1].top - restoredRows[0].bottom - 18) <= 1,
+            `restored offsets remain stale across frames: ${JSON.stringify(firstVisible)}`);
+        }
+        const result = await scroller.evaluate((element) => {
+          const rows = [...element.querySelectorAll(".conversation-virtual-row")];
+          return {
+            expanded: element.querySelectorAll('.tool-v3-header[aria-expanded="true"]').length,
+            height: element.querySelector(".conversation-virtual-list")!.getBoundingClientRect().height,
+            rows: rows.map((row) => {
+              const rect = row.getBoundingClientRect();
+              return { top: rect.top, height: rect.height, bottom: rect.bottom };
+            }),
+          };
+        });
+        assert.equal(result.expanded, 0, mode);
+        assert.equal(result.rows.length, 2, mode);
+        assert.ok(result.height < 250, `${mode}: ${JSON.stringify(result)}`);
+        assert.ok(Math.abs(result.rows[1].top - result.rows[0].bottom - 18) <= 1,
+          `${mode}: stale expanded offset ${JSON.stringify(result)}`);
+      }
       assert.deepEqual(errors, []);
     } finally {
       await Promise.allSettled([
