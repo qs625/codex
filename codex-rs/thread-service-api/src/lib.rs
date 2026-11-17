@@ -212,6 +212,13 @@ pub struct LiveThreadPresentationSnapshot {
     pub skills: Vec<ThreadSkill>,
 }
 
+/// Identity facts read atomically from the current live presentation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LiveThreadPresentationIdentity {
+    pub name: Option<String>,
+    pub forked_from_id: Option<ThreadId>,
+}
+
 /// Runtime facts needed to decide whether a live thread is still active.
 ///
 /// This is intentionally data-only so agent orchestration can consume thread
@@ -354,6 +361,12 @@ pub trait LiveThreadHistoryRuntime: Send + Sync {
 
 /// Copied presentation facts owned by loaded live threads.
 pub trait LiveThreadPresentationRuntime: Send + Sync {
+    /// Return identity without copying display history or consulting cold storage.
+    fn live_thread_presentation_identity<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadPresentationIdentity>>;
+
     /// Return the current user-facing name without loading persisted thread history.
     fn live_thread_name<'a>(
         &'a self,

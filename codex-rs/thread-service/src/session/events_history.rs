@@ -479,6 +479,16 @@ mod init_context_tool_fact_tests {
             println!("ownership rounds={rounds} owner=actual_display_snapshot vec_backing={}",
                 snapshot.items.capacity() * std::mem::size_of::<RolloutItem>());
             assert_eq!(measured_rollout_bytes(&snapshot.items, false), steady_lengths);
+            let started = std::time::Instant::now();
+            let identity = session.presentation_identity().await;
+            let identity_elapsed = started.elapsed().as_micros();
+            assert_eq!(identity.name, snapshot.presentation.name);
+            assert_eq!(identity.forked_from_id, snapshot.presentation.forked_from_id);
+            let selected_payload_cap: usize = identity.name.iter()
+                .filter(|name| name.starts_with("ownership-fixture:"))
+                .map(String::capacity).sum();
+            assert_eq!(selected_payload_cap, 0);
+            println!("ownership rounds={rounds} owner=actual_identity_api selected_payload_cap={selected_payload_cap} elapsed_us={identity_elapsed}");
             // Construction-only upper bound; not an actual PendingResume request.
             let second = snapshot.items.clone();
             assert_eq!(measured_rollout_bytes(&second, false), steady_lengths);
@@ -3975,6 +3985,16 @@ impl Session {
 
     pub(crate) async fn presentation_name(&self) -> Option<String> {
         self.display_presentation.lock().await.name.clone()
+    }
+
+    pub(crate) async fn presentation_identity(
+        &self,
+    ) -> thread_service_api::LiveThreadPresentationIdentity {
+        let presentation = self.display_presentation.lock().await;
+        thread_service_api::LiveThreadPresentationIdentity {
+            name: presentation.name.clone(),
+            forked_from_id: presentation.forked_from_id,
+        }
     }
 
     pub(crate) async fn replace_live_thread_presentation(

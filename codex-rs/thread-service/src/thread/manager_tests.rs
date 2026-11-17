@@ -833,6 +833,72 @@ async fn feedback_rollout_path_reads_native_and_external_live_threads() -> anyho
 }
 
 #[tokio::test]
+async fn presentation_identity_matches_native_external_and_missing_display() -> anyhow::Result<()> {
+    use thread_service_api::LiveThreadPresentationRuntime;
+    use thread_service_api::LiveThreadHistoryRuntime;
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth = AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config, auth, thread_store_from_config(&config, state_db.clone()),
+        state_db, TEST_INSTALLATION_ID.into(),
+    );
+    let native = manager.start_thread(config.clone()).await?;
+    let session = &native.thread.codex.session;
+    let forked_from_id = Some(ThreadId::new());
+    {
+        let mut presentation = session.display_presentation.lock().await;
+        presentation.name = Some("/self".into());
+        presentation.forked_from_id = forked_from_id;
+    }
+    session.append_display_rollout_items(&[RolloutItem::ResponseItem(
+        ResponseItem::FunctionCallOutput {
+            call_id: "identity-fixture".into(),
+            output: protocol::models::FunctionCallOutputPayload::from_text("x".repeat(1024 * 1024)),
+        },
+    )]).await;
+    // Identity must not wait for, inspect or copy the display item owner.
+    let display_guard = session.display_rollout_items.lock().await;
+    let identity = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        manager.live_thread_presentation_identity(native.thread_id),
+    ).await??;
+    drop(display_guard);
+    let display = manager.live_thread_display_snapshot(native.thread_id).await?;
+    assert_eq!(identity.name, display.presentation.name);
+    assert_eq!(identity.forked_from_id, display.presentation.forked_from_id);
+    assert_eq!(identity.name.as_deref(), Some("/self"));
+    assert_eq!(identity.forked_from_id, forked_from_id);
+
+    let external_id = ThreadId::new();
+    manager.state.register_external_live_thread_snapshot_with_features(
+        external_id, live_thread_snapshot_for_config(&config, external_id),
+        Vec::new(), None, codex_features::Features::with_defaults(),
+        AgentStatus::Running, Vec::new(),
+    ).await;
+    {
+        let mut records = manager.state.external_live_threads.write().await;
+        let record = records.get_mut(&external_id).unwrap();
+        record.presentation.name = Some("external name".into());
+        record.presentation.forked_from_id = forked_from_id;
+    }
+    let external = manager.live_thread_presentation_identity(external_id).await?;
+    let display = manager.live_thread_display_snapshot(external_id).await?;
+    assert_eq!(external.name, display.presentation.name);
+    assert_eq!(external.forked_from_id, display.presentation.forked_from_id);
+    assert_eq!(external.name.as_deref(), Some("external name"));
+    let missing = ThreadId::new();
+    assert!(matches!(manager.live_thread_presentation_identity(missing).await,
+        Err(CodexErr::ThreadNotFound(id)) if id == missing));
+    native.thread.shutdown_and_wait().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn external_live_thread_feature_enabled_reads_registered_features() -> anyhow::Result<()> {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;

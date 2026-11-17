@@ -1372,6 +1372,16 @@ mod tests {
     }
 
     impl thread_service_api::LiveThreadPresentationRuntime for FakeListenerRuntime {
+        fn live_thread_presentation_identity(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            CodexResult<thread_service_api::LiveThreadPresentationIdentity>,
+        > {
+            Box::pin(async { Ok(Default::default()) })
+        }
+
         fn live_thread_name(
             &self,
             _thread_id: ThreadId,

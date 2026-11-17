@@ -1290,13 +1290,13 @@ impl TurnRequestProcessor {
             .live_thread_snapshot(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        let display_snapshot = self
-            .live_thread_history
-            .live_thread_display_snapshot(thread_id)
+        let presentation_identity = self
+            .live_thread_presentation
+            .live_thread_presentation_identity(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect recovery thread: {err}")))?;
-        if display_snapshot.presentation.name.as_deref() != Some("/self")
-            || display_snapshot.presentation.forked_from_id.is_some()
+        if presentation_identity.name.as_deref() != Some("/self")
+            || presentation_identity.forked_from_id.is_some()
             || !matches!(
                 live_snapshot.config_snapshot.session_source,
                 protocol::protocol::SessionSource::VSCode
