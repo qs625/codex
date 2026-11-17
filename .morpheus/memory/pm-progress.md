@@ -2,6 +2,24 @@
 
 ## Active
 
+- id: continuous-core-path-performance
+  owner: PM;dev1/config-refresh;dev2/core-path-evidence;dev3/provider-wire-facts
+  status: active_goal
+  contract: User explicitly requested persistent goal then expanded to all core-path performance:CPU/memory/token output/thread reads/client rendering-scroll-switch-interaction plus send/context/tools/persistence/recovery. Preserve capabilities/authority/recovery;measure/review/focusedvalidation/install/realacceptance. No claiming diagnosis or synthetic benefit equals goalcompletion.
+  current: Installede8385a89 payload43471/appserver43488 verified aftercombinedCapsule86790;MSLoff. Wirefacts42077573c sevenhash and callerflagsf1965a9c6 tenhash matched/merged/installed. Config lifecycle/localmock+focused/buildPASS,defaultteststack overflow requires16MiB;notclaimed speedfix. Dev1implementingrecorder typed-first/fallback+oracle (policy fixtureNone approved thirdfile);dev3implementingrendererboundarytimings/offonoverheadchecks. Dev2passive20s after141.83%CPU/RSS+396MiB,unmatchednaturalstartup load;no threadreads inwindow.
+  tier_evidence: ExactPID43488 logical35to39/send1 allactual missingservice_tier→returneddefault;37isself01a1b155/turn01a1e954-711c. CurrentDBselfrunconfigtiernull/models_cache supportspriority. Historicalpriorityoriginal analysis-artifacts/dev1-self-compact-20261117/thread-state-safe.json confirmedPM. Actualnullwriteactor/timeunproven;latestdurableeventnull explicitly overrideshome underexistingrepair. Dev2boundedtail/UIcontract,dev1staticbackend;nochanges/payloadlogs/newmodels.
+  disk: Machine cleanup completed .sia+Go module downloadcache+pnpmstore+sia-perf-cache;free81741463552B (~76.1GiB),siaabsent. Earlier cleanup oldtarget/incremental/downloads also retained records. All other userfiles/source/evidence/currentrollback/symbol preserved. Daily scheduleupdated01a1e947-e029-7231-bd2f-ba958156c111 removesoldsiaprotection.
+
+- id: resource-streaming-blank-current
+  owner: dev1/resource-read;dev2/codex-comparison;dev3/blank-reopen;PM/integration
+  status: active_not_resolved
+  resource: SameUUID symbolized CPU points persist_initial_tools_before_dispatch/prepared_display_fact/load_rollout_items/serde_json,not chieflyMCP. Heap11454:12950828 live blocks/2213951488B;640bucket2228772 blocks~1.426GB,footprint19GB;type/retainer unresolved. 4a23933f3 borrowselection installed;2da271e1e singlepass lineage merged,Capsule build47307 ongoing. Synthetic reads8to4/byteshalf,maxRSSminus18%,not production19GB fix.
+  profiling: MSL appserverflag aecfb5b1e installed7374b47f;malloc_history40s timedout error stackidentifierUINT64_MAX,no valid stacks;children inherited and UI slow. Flag removed,normalrestart confirmedpayload26866/appserver26873 noMSL. Heavy profiling paused;future must bound full lifecycle,not just analysis command. No claim memory solved.
+  streaming: 61dab90 span/gap installed. Natural11454 5text spans0.768to2.570s/132to198UTF8Bps,reader gaps238to352ms,channelawait24us/20us;local measuredpipeline not major amplifier. Controlled sameprompt/model low priority:Codex592tokens/18.0486stextspan=32.80proxy;Morpheus585/31.0868=18.82proxy (~1.74x difference),input/cache differs,onevalidsampleeach;not exactdecode/UI causalproof. InterruptedInjectedContext misclassification sample retained;no unlimited probes.
+  read: pid26873 three selfreads5.663/1.912/1.993s;firstqueue3.631s,otherqueue~0;auto_resume1.33to1.42s/history0.43to0.47s;fixedreviewPASS. Next investigate auto_resume internals.
+  blank: 30734e3c2/df5cb05c4 installed but user stillblank onthreadswitch. Dev3 actualpostrestorepaint retains oldexpanded gap1218;recovery-only syncmeasurement flush afterpaint comparison+19testsPASS,finalcommit pending. Not wholebugclosed;noAppCDP.
+  delivery: Outer cleanexit installed ccf0224f underLauncher92541,exit0stop/nonzero recover/handoff1. User wholeAppupdate workflow:PM install,explicit consent completequit,user manuallystarts. Current regularCapsule7374b47f;no further MSLenable.
+
 - id: thread-read-delete-token-latency
   owner: dev1/read-request-diagnostics;dev3/delete-owner-diagnostics;PM/live-evidence
   status: diagnostic_capsule_installed_waiting_natural_request_evidence
