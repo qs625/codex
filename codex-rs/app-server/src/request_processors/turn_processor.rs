@@ -4,6 +4,7 @@ use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
 use crate::request_processors::thread_processor::external_thread_startup_config;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role;
+use crate::request_processors::thread_processor::load_resume_config_for_agent_role_with_live_layers;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
@@ -1054,7 +1055,13 @@ impl TurnRequestProcessor {
             }
         }
 
-        let config = load_resume_config_for_agent_role(
+        let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
+            Some(self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id)
+                .await.map_err(|err| internal_error(format!("failed to read live config for thread {thread_id}: {err}")))?)
+        } else {
+            None
+        };
+        let config = load_resume_config_for_agent_role_with_live_layers(
             &self.config_manager,
             request_overrides,
             typesafe_overrides,
@@ -1063,6 +1070,7 @@ impl TurnRequestProcessor {
             Some(stored_thread.cwd.clone()),
             resume_agent_role,
             /*prefer_persisted_cwd*/ true,
+            live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;
         if self

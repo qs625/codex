@@ -20,6 +20,7 @@ pub struct ConfigLayerEntry {
     pub version: String,
     pub disabled_reason: Option<String>,
     hooks_config_folder_override: Option<AbsolutePathBuf>,
+    role_derived: bool,
 }
 
 impl ConfigLayerEntry {
@@ -32,6 +33,7 @@ impl ConfigLayerEntry {
             version,
             disabled_reason: None,
             hooks_config_folder_override: None,
+            role_derived: false,
         }
     }
 
@@ -44,6 +46,7 @@ impl ConfigLayerEntry {
             version,
             disabled_reason: None,
             hooks_config_folder_override: None,
+            role_derived: false,
         }
     }
 
@@ -60,11 +63,47 @@ impl ConfigLayerEntry {
             version,
             disabled_reason: Some(disabled_reason.into()),
             hooks_config_folder_override: None,
+            role_derived: false,
         }
     }
 
     pub fn is_disabled(&self) -> bool {
         self.disabled_reason.is_some()
+    }
+
+    pub fn with_role_derived_origin(mut self) -> Self {
+        self.role_derived = true;
+        self
+    }
+
+    pub fn is_role_derived(&self) -> bool {
+        self.role_derived
+    }
+
+    /// Retain explicit top-level caller capability flags, without retaining
+    /// profile selection or any model configuration from the live session.
+    pub fn caller_capability_flags(&self) -> std::io::Result<Option<Self>> {
+        if self.role_derived || !matches!(self.name, ConfigLayerSource::SessionFlags) {
+            return Ok(None);
+        }
+        let Some(table) = self.config.as_table() else {
+            return Ok(None);
+        };
+        let projected = ["skills", "features"]
+            .into_iter()
+            .filter_map(|key| table.get(key).map(|value| (key.to_owned(), value.clone())))
+            .collect::<toml::map::Map<_, _>>();
+        if projected.is_empty() {
+            return Ok(None);
+        }
+        let mut layer = self.clone();
+        layer.config = TomlValue::Table(projected);
+        layer.version = version_for_toml(&layer.config);
+        layer.raw_toml = self.raw_toml.as_ref()
+            .map(|_| toml::to_string(&layer.config))
+            .transpose()
+            .map_err(std::io::Error::other)?;
+        Ok(Some(layer))
     }
 
     pub fn raw_toml(&self) -> Option<&str> {

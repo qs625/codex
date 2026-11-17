@@ -392,6 +392,145 @@ mod thread_processor_behavior_tests {
         assert_eq!(typesafe_overrides.service_tier, Some(None));
     }
 
+    #[tokio::test]
+    async fn live_capability_rebuild_preserves_projected_layer_facts() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let fresh = manager.load_for_cwd(None, ConfigOverrides::default(),
+            Some(home.path().to_path_buf())).await?;
+        let requirements = fresh.config_layer_stack.requirements().clone();
+        let requirements_toml = fresh.config_layer_stack.requirements_toml().clone();
+        let raw = "model = 'discarded'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n";
+        let hooks = AbsolutePathBuf::from_absolute_path(home.path())?;
+        let caller = config_service::ConfigLayerEntry::new_with_raw_toml(
+            codex_config_types::ConfigLayerSource::SessionFlags,
+            toml::from_str(raw)?, raw.into(),
+        ).with_hooks_config_folder_override(Some(hooks));
+        let mut disabled = caller.clone();
+        disabled.disabled_reason = Some("disabled test flags".into());
+        disabled.config["skills"]["include_instructions"] = toml::Value::Boolean(true);
+        let expected = vec![
+            caller.caller_capability_flags()?.unwrap(),
+            disabled.caller_capability_flags()?.unwrap(),
+        ];
+        let rebuilt = manager.retain_live_caller_capability_flags(
+            fresh, &[caller, disabled], ConfigOverrides::default(),
+        ).await?;
+        assert!(!rebuilt.include_skill_instructions, "disabled higher layer must not apply");
+        let actual = rebuilt.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
+        ).into_iter().filter(|layer| layer.config.get("skills").is_some())
+            .cloned().collect::<Vec<_>>();
+        assert_eq!(actual, expected, "source, disabled, raw, hooks and order survive rebuild");
+        assert_eq!(rebuilt.config_layer_stack.requirements(), &requirements);
+        assert_eq!(rebuilt.config_layer_stack.requirements_toml(), &requirements_toml);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn live_resume_retains_caller_flags_without_pinning_home_or_role() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let config_path = home.path().join("config.toml");
+        let role_path = home.path().join("live-role.toml");
+        tokio::fs::write(&config_path,
+            "include_environment_context = true\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
+        tokio::fs::write(&role_path, "developer_instructions = \"old role\"\n").await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let mut initial = manager.load_for_cwd(Some(HashMap::from([
+            ("skills.include_instructions".into(), serde_json::json!(false)),
+            ("features.plugins".into(), serde_json::json!(false)),
+            ("model".into(), serde_json::json!("stale-caller-model")),
+            ("model_reasoning_effort".into(), serde_json::json!("high")),
+            ("service_tier".into(), serde_json::json!("flex")),
+        ])), ConfigOverrides::default(), Some(home.path().to_path_buf())).await?;
+        codex_agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
+            .map_err(anyhow::Error::msg)?;
+        let layers = initial.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
+        ).into_iter().filter(|layer| matches!(layer.name,
+            codex_config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+        tokio::fs::write(&config_path,
+            "include_environment_context = false\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
+        tokio::fs::write(&role_path, "developer_instructions = \"fresh role\"\n").await?;
+        let run_config = ThreadRunConfig {
+            model: "durable-model".into(), model_provider: "openai".into(),
+            reasoning_effort: Some(ReasoningEffort::Low), service_tier: Some("priority".into()),
+        };
+        let mut metadata = metadata_with_run_config(ThreadId::new(), run_config);
+        let mut request = None;
+        let mut typed = ConfigOverrides::default();
+        merge_persisted_resume_metadata_from_history(
+            &mut request, &mut typed, &mut metadata, &InitialHistory::New,
+        );
+        let refreshed = load_resume_config_for_agent_role_with_live_layers(
+            &manager, request, typed, &InitialHistory::New, Some(&metadata),
+            Some(home.path().to_path_buf()), Some("live_role"), true, Some(&layers),
+        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert!(!refreshed.include_skill_instructions);
+        assert!(!refreshed.features.enabled(codex_features::Feature::Plugins));
+        assert!(!refreshed.include_environment_context, "fresh unoverridden home field");
+        assert_eq!(refreshed.developer_instructions.as_deref(), Some("fresh role"));
+        assert_eq!(refreshed.model.as_deref(), Some("durable-model"));
+        assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::Low));
+        assert_eq!(refreshed.service_tier.as_deref(), Some("priority"));
+        let default = load_resume_config_for_agent_role_with_live_layers(
+            &manager, None, ConfigOverrides::default(), &InitialHistory::New, None,
+            Some(home.path().to_path_buf()), None, true, None,
+        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert!(default.include_skill_instructions);
+        assert!(default.features.enabled(codex_features::Feature::Plugins));
+        tokio::fs::write(&role_path,
+            "[skills]\ninclude_instructions = true\n[features]\nplugins = true\n").await?;
+        let role_enabled = load_resume_config_for_agent_role_with_live_layers(
+            &manager, None, ConfigOverrides::default(), &InitialHistory::New, None,
+            Some(home.path().to_path_buf()), Some("live_role"), true, Some(&layers),
+        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert!(role_enabled.include_skill_instructions);
+        assert!(role_enabled.features.enabled(codex_features::Feature::Plugins));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn live_resume_keeps_fresh_role_profile_model_precedence() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let config_path = home.path().join("config.toml");
+        let home_config = |model: &str| format!(
+            "[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n\
+             [profiles.role_profile]\nmodel = \"{model}\"\nmodel_reasoning_effort = \"high\"\n"
+        );
+        tokio::fs::write(&config_path, home_config("old-profile-model")).await?;
+        tokio::fs::write(home.path().join("live-role.toml"), "profile = \"role_profile\"\n").await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let mut initial = manager.load_for_cwd(Some(HashMap::from([
+            ("skills.include_instructions".into(), serde_json::json!(false)),
+            ("profile".into(), serde_json::json!("caller_profile")),
+            ("profiles.caller_profile.model".into(), serde_json::json!("caller-profile-model")),
+        ])), ConfigOverrides::default(), Some(home.path().to_path_buf())).await?;
+        codex_agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
+            .map_err(anyhow::Error::msg)?;
+        let layers = initial.config_layer_stack.get_layers(
+            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
+        ).into_iter().filter(|layer| matches!(layer.name,
+            codex_config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+        tokio::fs::write(&config_path, home_config("fresh-profile-model")).await?;
+        let refreshed = load_resume_config_for_agent_role_with_live_layers(
+            &manager, None, ConfigOverrides { model: Some("durable-model".into()), ..Default::default() },
+            &InitialHistory::New, None, Some(home.path().to_path_buf()), Some("live_role"),
+            true, Some(&layers),
+        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(refreshed.model.as_deref(), Some("fresh-profile-model"),
+            "retain existing durable-then-role order; not a durable-last policy change");
+        assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::High));
+        assert!(!refreshed.include_skill_instructions);
+        Ok(())
+    }
+
     #[test]
     fn merge_persisted_resume_metadata_from_forked_history_uses_latest_run_config() {
         let thread_id = ThreadId::new();

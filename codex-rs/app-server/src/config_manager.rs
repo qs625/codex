@@ -160,6 +160,40 @@ impl ConfigManager {
         let refreshed_config = self
             .load_latest_config(Some(snapshot.cwd.to_path_buf()))
             .await?;
+        self.rebuild_with_session_layers(
+            refreshed_config,
+            snapshot.cwd.to_path_buf(),
+            &snapshot.session_layers,
+            true,
+            ConfigOverrides::default(),
+        ).await
+    }
+
+    pub(crate) async fn retain_live_caller_capability_flags(
+        &self,
+        config: Config,
+        live_layers: &[config_service::ConfigLayerEntry],
+        overrides: ConfigOverrides,
+    ) -> std::io::Result<Config> {
+        let flags = live_layers.iter()
+            .map(|layer| layer.caller_capability_flags())
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter().flatten().collect::<Vec<_>>();
+        if flags.is_empty() {
+            return Ok(config);
+        }
+        let cwd = config.cwd.to_path_buf();
+        self.rebuild_with_session_layers(config, cwd, &flags, false, overrides).await
+    }
+
+    async fn rebuild_with_session_layers(
+        &self,
+        refreshed_config: Config,
+        cwd: PathBuf,
+        session_layers: &[config_service::ConfigLayerEntry],
+        replace_session_layers: bool,
+        overrides: ConfigOverrides,
+    ) -> std::io::Result<Config> {
         let mut layers = refreshed_config
             .config_layer_stack
             .get_layers(
@@ -167,10 +201,10 @@ impl ConfigManager {
                 /*include_disabled*/ true,
             )
             .into_iter()
-            .filter(|layer| !matches!(layer.name, ConfigLayerSource::SessionFlags))
+            .filter(|layer| !replace_session_layers || !matches!(layer.name, ConfigLayerSource::SessionFlags))
             .cloned()
             .collect::<Vec<_>>();
-        layers.extend(snapshot.session_layers.clone());
+        layers.extend_from_slice(session_layers);
         layers.sort_by_key(|layer| layer.name.precedence());
 
         let config_layer_stack = ConfigLayerStack::new(
@@ -195,8 +229,8 @@ impl ConfigManager {
             LOCAL_FS.as_ref(),
             cfg,
             ConfigOverrides {
-                cwd: Some(snapshot.cwd.to_path_buf()),
-                ..Default::default()
+                cwd: Some(cwd),
+                ..overrides
             },
             refreshed_config.codex_home.clone(),
             config_layer_stack,

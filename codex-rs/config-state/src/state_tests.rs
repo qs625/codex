@@ -2,9 +2,57 @@ use super::*;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 
+#[test]
+fn role_derived_origin_is_internal_and_defaults_to_caller() {
+    let value: TomlValue = toml::from_str("[skills]\ninclude_instructions = false").unwrap();
+    let plain = ConfigLayerEntry::new(ConfigLayerSource::SessionFlags, value.clone());
+    let raw = ConfigLayerEntry::new_with_raw_toml(
+        ConfigLayerSource::SessionFlags, value.clone(), "source".into(),
+    );
+    let disabled = ConfigLayerEntry::new_disabled(
+        ConfigLayerSource::SessionFlags, value, "test disabled",
+    );
+    for layer in [&plain, &raw, &disabled] {
+        assert!(!layer.is_role_derived());
+        let marked = layer.clone().with_role_derived_origin();
+        assert!(marked.is_role_derived());
+        assert!(marked.clone().is_role_derived());
+        assert_ne!(*layer, marked, "internal provenance participates in equality");
+        assert_eq!(layer.version, marked.version);
+        assert_eq!(layer.metadata(), marked.metadata());
+        assert_eq!(layer.as_layer(), marked.as_layer());
+        assert_eq!(layer.raw_toml(), marked.raw_toml());
+        assert_eq!(layer.is_disabled(), marked.is_disabled());
+    }
+}
+
 fn test_user_config_path(temp_dir: &TempDir, file_name: &str) -> AbsolutePathBuf {
     AbsolutePathBuf::from_absolute_path(temp_dir.path().join(file_name))
         .expect("test user config path should be absolute")
+}
+
+#[test]
+fn caller_capability_projection_retains_entry_facts_and_only_top_level_flags() {
+    let raw = "profile = 'caller'\nmodel = 'old'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n[profiles.caller]\nmodel = 'profile-model'\n";
+    let folder = TempDir::new().unwrap();
+    let hooks = AbsolutePathBuf::from_absolute_path(folder.path()).unwrap();
+    let layer = ConfigLayerEntry::new_with_raw_toml(
+        ConfigLayerSource::SessionFlags, toml::from_str(raw).unwrap(), raw.into(),
+    ).with_hooks_config_folder_override(Some(hooks));
+    let mut disabled = layer.clone();
+    disabled.disabled_reason = Some("disabled fixture".into());
+    for original in [layer, disabled] {
+        let projected = original.caller_capability_flags().unwrap().unwrap();
+        assert_eq!(projected.name, original.name);
+        assert_eq!(projected.disabled_reason, original.disabled_reason);
+        assert_eq!(projected.hooks_config_folder(), original.hooks_config_folder());
+        assert_eq!(projected.config.as_table().unwrap().len(), 2);
+        assert_eq!(projected.config["skills"]["include_instructions"].as_bool(), Some(false));
+        assert_eq!(projected.config["features"]["plugins"].as_bool(), Some(false));
+        assert_eq!(toml::from_str::<TomlValue>(projected.raw_toml().unwrap()).unwrap(), projected.config);
+        assert_eq!(projected.version, version_for_toml(&projected.config));
+        assert!(original.with_role_derived_origin().caller_capability_flags().unwrap().is_none());
+    }
 }
 
 #[test]
