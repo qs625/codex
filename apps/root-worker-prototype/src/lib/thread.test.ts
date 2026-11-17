@@ -337,6 +337,83 @@ function makeAgentMessage(id: string, text: string): ThreadItem {
   };
 }
 
+function freezeSnapshotMergeInput(thread: Thread): Thread {
+  for (const turn of thread.turns) {
+    for (const item of turn.items) Object.freeze(item);
+    Object.freeze(turn.items);
+    Object.freeze(turn);
+  }
+  Object.freeze(thread.turns);
+  return Object.freeze(thread);
+}
+
+for (const entry of ["merge", "accept"] as const) {
+  const merge = (existing: Thread, next: Thread) => entry === "merge"
+    ? mergeThreadSnapshot(existing, next)
+    : acceptAuthoritativeThreadSnapshot(existing, next, new Map());
+
+  test(`${entry} matching completed snapshot borrows frozen inputs but owns output array`, () => {
+    const stable: ThreadItem = { type: "builtinToolCall", id: "stable", tool: "lookup",
+      arguments: {}, status: "completed", output: null };
+    const existing = freezeSnapshotMergeInput({
+      ...makeThread(), turns: [makeTurn("same", [
+        stable, makeAgentMessage("message", "complete answer"), makeAgentMessage("absent", "old"),
+      ])],
+    });
+    const next = freezeSnapshotMergeInput({
+      ...makeThread(), turns: [makeTurn("same", [
+        makeAgentMessage("message", "complete"),
+        { ...stable, status: "inProgress" },
+      ])],
+    });
+    const before = structuredClone([existing, next]);
+    const result = merge(existing, next);
+    const items = result.turns[0]!.items;
+    assert.deepEqual(items.map(item => item.id), ["message", "stable"]);
+    assert.equal((items[0] as Extract<ThreadItem, { type: "agentMessage" }>).text, "complete answer");
+    assert.equal(items[1], stable, "terminal tool retains existing item object alias");
+    assert.notEqual(items, existing.turns[0]!.items);
+    assert.notEqual(items, next.turns[0]!.items);
+    items.push(makeAgentMessage("output-only", "new"));
+    assert.deepEqual([existing, next], before);
+  });
+
+  test(`${entry} matching inflight snapshot inserts missing frozen items by timestamp`, () => {
+    const retained = { ...makeAgentMessage("retained", "retained"), startedAtMs: 20 };
+    const existing = freezeSnapshotMergeInput({
+      ...makeThread(), turns: [{ ...makeTurn("same", [
+        { ...makeAgentMessage("late", "late"), startedAtMs: 30 }, retained,
+      ]), status: "running", completedAt: null }],
+    });
+    const next = freezeSnapshotMergeInput({
+      ...makeThread(), turns: [{ ...makeTurn("same", [
+        { ...makeAgentMessage("early", "early"), startedAtMs: 10 },
+      ]), status: "running", completedAt: null }],
+    });
+    const before = structuredClone([existing, next]);
+    const result = merge(existing, next);
+    assert.deepEqual(result.turns[0]!.items.map(item => item.id), ["early", "retained", "late"]);
+    assert.equal(result.turns[0]!.items[1], retained);
+    assert.notEqual(result.turns[0]!.items, existing.turns[0]!.items);
+    assert.notEqual(result.turns[0]!.items, next.turns[0]!.items);
+    assert.deepEqual([existing, next], before);
+  });
+
+  test(`${entry} matching snapshot with shared input arrays still creates independent output`, () => {
+    const item = makeAgentMessage("shared", "answer");
+    const input = freezeSnapshotMergeInput({
+      ...makeThread(), turns: [makeTurn("same", [item])],
+    });
+    const before = structuredClone(input);
+    const result = merge(input, input);
+    assert.notEqual(result.turns[0]!.items, input.turns[0]!.items);
+    assert.deepEqual(result.turns[0]!.items, input.turns[0]!.items);
+    result.turns[0]!.items.push(makeAgentMessage("new", "new"));
+    assert.deepEqual(input, before);
+    assert.equal(input.turns[0]!.items[0], item);
+  });
+}
+
 function makeCompactItem(id: string, summary?: string): ThreadItem {
   return {
     type: "contextCompaction",
