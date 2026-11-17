@@ -3199,6 +3199,7 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
     ) -> CodexResult<AgentSubtreeDeleteResult> {
+        let delete_started = std::time::Instant::now();
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Err(CodexErr::UnsupportedOperation(
@@ -3303,6 +3304,8 @@ impl AgentControl {
                 ));
             }
         }
+        let claim_ms = delete_started.elapsed().as_secs_f64() * 1000.0;
+        let stabilize_started = std::time::Instant::now();
         let thread_ids = self.list_agent_subtree_thread_ids(agent_id).await?;
         match state_db_ctx
             .extend_agent_subtree_deletion(&initially_claimed_thread_ids, &thread_ids)
@@ -3359,12 +3362,24 @@ impl AgentControl {
             }
         }
 
+        let stabilize_ms = stabilize_started.elapsed().as_secs_f64() * 1000.0;
+        let mut shutdown_ms = 0.0;
+        let mut archive_ms = 0.0;
+        let mut finalize_ms = 0.0;
+        let mut pending_cleanup_ms = 0.0;
         let mut newly_archived_thread_ids = Vec::new();
         let mut previous_subscription_counts = HashMap::new();
         let mut archive_step_failed = false;
         let delete_result = async {
             for thread_id in thread_ids.iter().rev().copied() {
-                match self.shutdown_live_agent_record_for_delete(thread_id).await {
+                let phase_started = std::time::Instant::now();
+                let shutdown = self.shutdown_live_agent_record_for_delete(thread_id).await;
+                let elapsed_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
+                shutdown_ms += elapsed_ms;
+                if elapsed_ms >= 200.0 {
+                    warn!(%agent_id, %thread_id, phase = "shutdown", elapsed_ms, "slow agent deletion child phase");
+                }
+                match shutdown {
                     Ok(_) => {}
                     Err(err) if should_ignore_descendant_shutdown_error(&err) => {}
                     Err(err) => return Err(err),
@@ -3378,7 +3393,14 @@ impl AgentControl {
                     .set_active_count(thread_id, 0);
             }
             for thread_id in thread_ids.iter().rev().copied() {
-                match state.archive_thread_for_agent_delete(thread_id).await {
+                let phase_started = std::time::Instant::now();
+                let archive = state.archive_thread_for_agent_delete(thread_id).await;
+                let elapsed_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
+                archive_ms += elapsed_ms;
+                if elapsed_ms >= 200.0 {
+                    warn!(%agent_id, %thread_id, phase = "archive", elapsed_ms, "slow agent deletion child phase");
+                }
+                match archive {
                     Ok(true) => newly_archived_thread_ids.push(thread_id),
                     Ok(false) => {}
                     Err(err) => {
@@ -3387,14 +3409,18 @@ impl AgentControl {
                     }
                 }
             }
-            state_db_ctx
+            let phase_started = std::time::Instant::now();
+            let finalized = state_db_ctx
                 .delete_thread_subtree(&thread_ids)
-                .await
+                .await;
+            finalize_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
+            finalized
                 .map_err(|err| {
                     CodexErr::Fatal(format!(
                         "failed to delete persisted agent subtree {agent_id}: {err}"
                     ))
                 })?;
+            let phase_started = std::time::Instant::now();
             if let Ok(parent_thread) = state.get_thread(parent_thread_id).await {
                 parent_thread
                     .codex
@@ -3403,6 +3429,7 @@ impl AgentControl {
                     .await;
             }
             self.state.finish_agent_subtree_deletion(&thread_ids);
+            pending_cleanup_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
             Ok(AgentSubtreeDeleteResult {
                 outcome: AgentSubtreeDeleteOutcome::Deleted,
                 thread_ids: thread_ids.clone(),
@@ -3410,6 +3437,7 @@ impl AgentControl {
         }
         .await;
 
+        let rollback_started = std::time::Instant::now();
         if delete_result.is_err() {
             let mut rollback_failed = archive_step_failed;
             for thread_id in newly_archived_thread_ids.iter().rev().copied() {
@@ -3447,6 +3475,25 @@ impl AgentControl {
                     ),
                 }
             }
+        }
+        let total_ms = delete_started.elapsed().as_secs_f64() * 1000.0;
+        // Tests expose short isolated baselines; installed runtimes emit only
+        // slow summaries. No user history or request payload is logged.
+        if cfg!(test) || total_ms >= 200.0 {
+            warn!(
+                %agent_id,
+                target_count = thread_ids.len(),
+                success = delete_result.is_ok(),
+                total_ms,
+                claim_ms,
+                stabilize_ms,
+                shutdown_ms,
+                archive_ms,
+                finalize_ms,
+                pending_cleanup_ms,
+                rollback_ms = rollback_started.elapsed().as_secs_f64() * 1000.0,
+                "agent deletion timing"
+            );
         }
         delete_result
     }

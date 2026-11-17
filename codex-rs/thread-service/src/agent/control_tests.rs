@@ -12550,8 +12550,106 @@ async fn exact_thread_directory_metadata_prefers_fresh_external_metadata() {
     assert_eq!(harness.control.exact_directory_metadata_reads(), 0);
 }
 
-#[tokio::test]
-async fn delete_agent_subtree_removes_live_and_persisted_directory_facts() {
+#[test]
+#[ignore = "isolated delete timing baseline; run explicitly with --ignored --nocapture"]
+fn delete_agent_subtree_isolated_timing_baseline() {
+    run_large_resume_test(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_test_writer()
+            .finish();
+        tracing::instrument::WithSubscriber::with_subscriber(
+            async {
+                for (target_count, history_bytes, loaded) in [
+                    (1, 4096, true),
+                    (5, 4096, true),
+                    (5, 1_048_576, true),
+                    (5, 1_048_576, false),
+                ] {
+                    for sample in 0..3 {
+                        let harness = AgentControlHarness::new().await;
+                        let (root_id, root) = harness.start_thread().await;
+                        persist_thread_for_tree_resume(&root, "fixture root").await;
+                        let mut parent_id = root_id;
+                        let mut targets = Vec::new();
+                        for depth in 1..=target_count {
+                            let child = harness
+                                .manager
+                                .start_thread_with_options(crate::thread::StartThreadOptions {
+                                    config: harness.config.clone(),
+                                    initial_history: InitialHistory::New,
+                                    session_source: Some(SessionSource::SubAgent(
+                                        SubAgentSource::ThreadSpawn {
+                                            parent_thread_id: parent_id,
+                                            depth,
+                                            agent_path: None,
+                                            agent_nickname: None,
+                                            agent_role: None,
+                                        },
+                                    )),
+                                    agent_metadata: None,
+                                    thread_source: Some(ThreadSource::Subagent),
+                                    dynamic_tools: Vec::new(),
+                                    persist_extended_history: false,
+                                    metrics_service_name: None,
+                                    parent_trace: None,
+                                    environments: Vec::new(),
+                                })
+                                .await
+                                .unwrap();
+                            persist_thread_for_tree_resume(
+                                &child.thread,
+                                &"x".repeat(history_bytes),
+                            )
+                            .await;
+                            if !loaded {
+                                harness
+                                    .manager
+                                    .shutdown_live_thread(child.thread_id)
+                                    .await
+                                    .unwrap();
+                                harness.manager.remove_live_thread(child.thread_id).await;
+                            }
+                            parent_id = child.thread_id;
+                            targets.push(parent_id);
+                        }
+                        eprintln!(
+                            "delete_fixture sample={sample} targets={target_count} history_bytes_per_thread={history_bytes} loaded={loaded} agent_id={}",
+                            targets[0]
+                        );
+                        let result = timeout(
+                            Duration::from_secs(30),
+                            harness.control.delete_agent_subtree(targets[0]),
+                        )
+                        .await
+                        .expect("isolated fixture delete deadline")
+                        .unwrap();
+                        assert_eq!(result.thread_ids.len(), target_count as usize);
+                        let db = harness.state_db.as_ref().unwrap();
+                        for target in targets {
+                            assert!(db.get_thread(target).await.unwrap().is_none());
+                            assert_eq!(
+                                db.get_agent_deletion_state(target).await.unwrap(),
+                                Some(AgentDeletionState::Deleted)
+                            );
+                        }
+                        assert!(db.get_thread(root_id).await.unwrap().is_some());
+                    }
+                }
+            },
+            subscriber,
+        )
+    });
+}
+
+#[test]
+fn delete_agent_subtree_removes_live_and_persisted_directory_facts() {
+    run_large_resume_test(|| async {
+        delete_agent_subtree_removes_live_and_persisted_directory_facts_inner().await
+    });
+}
+
+async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner() {
     let mut harness = AgentControlHarness::new().await;
     harness.config.agent_max_threads = Some(4);
     let (root_thread_id, root_thread) = harness.start_thread().await;
@@ -12773,8 +12871,14 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts() {
     );
 }
 
-#[tokio::test]
-async fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancestor() {
+#[test]
+fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancestor() {
+    run_large_resume_test(|| async {
+        delete_agent_subtree_rejects_blocked_descendant_without_removing_ancestor_inner().await
+    });
+}
+
+async fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancestor_inner() {
     let mut harness = AgentControlHarness::new().await;
     harness.config.agent_max_threads = Some(4);
     let (root_thread_id, _root_thread) = harness.start_thread().await;
