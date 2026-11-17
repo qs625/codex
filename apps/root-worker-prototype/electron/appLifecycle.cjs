@@ -10,9 +10,9 @@ const {
   materializeStableComputerUseHelperApp,
 } = require("./installedArtifactUpdate.cjs");
 
-// The supervising launcher observes normal payload exit and starts whichever
-// Runtime Capsule is currently selected.
-const CAPSULE_SWITCH_EXIT_CODE = 0;
+// Zero stops the Launcher. Explicit handoff/relaunch uses a nonzero status so
+// supervision resumes whichever Runtime Capsule is currently selected.
+const CAPSULE_SWITCH_EXIT_CODE = 1;
 
 function createAppRelaunchAdapter({
   app,
@@ -77,7 +77,7 @@ function createAppRelaunchAdapter({
           };
         }
         requested = true;
-        scheduleExit(() => app.exit(0), exitDelayMs);
+        scheduleExit(() => app.exit(CAPSULE_SWITCH_EXIT_CODE), exitDelayMs);
         return {
           ok: true,
           relaunching: true,

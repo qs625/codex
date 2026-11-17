@@ -337,6 +337,61 @@ test("actual beforeunload cancellation resets existing normal quit readiness but
   assert.equal(resumed, 1);
 });
 
+test("actual normal quit keeps exit zero after child cleanup, cancellation and retry", async () => {
+  const { EventEmitter } = require("node:events");
+  for (const mode of ["normal", "cancel", "stop-failure", "development"]) {
+    const app = new EventEmitter();
+    app.isPackaged = mode !== "development";
+    let stops = 0, helperStops = 0, closes = 0;
+    let failStop = mode === "stop-failure", cancelClose = mode === "cancel";
+    const exits = [];
+    const context = mainContext({
+      app, bootstrapRuntimeRecovery: null,
+      windows: new Set(), browserPanelsByWindowId: new Map(),
+      browserNavigationPersistence: { freezeForQuit() {}, resumeAfterQuitFailure() {} },
+      appServerClient: { status: { connected: true }, stop: async () => {
+        stops++;
+        return { ok: !failStop, reason: "fixture stop failure" };
+      } },
+      computerUseHttpSupervisor: { stop: async () => { helperStops++; return { stopped: true }; } },
+      browserMcpServer: { stop: async () => {} },
+      console: { error() {} },
+    });
+    const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+    const start = source.indexOf("let computerUseQuitReady = false;");
+    const end = source.indexOf("\nfunction browserPanelForEvent", start);
+    vm.runInContext(source.slice(start, end), context);
+    app.quit = () => {
+      let prevented = false;
+      app.emit("before-quit", { preventDefault() { prevented = true; } });
+      if (prevented) return;
+      closes++;
+      if (cancelClose) {
+        context.cancelBrowserQuitAfterBeforeUnload();
+        return;
+      }
+      app.emit("will-quit", { preventDefault() { prevented = true; } });
+      if (!prevented) exits.push(0);
+    };
+    app.quit();
+    app.quit();
+    await vm.runInContext("computerUseQuitInFlight", context);
+    assert.equal(stops, 1, "duplicate quit shares the owned child cleanup");
+    if (mode === "cancel" || mode === "stop-failure") {
+      assert.deepEqual(exits, []);
+      assert.equal(vm.runInContext("computerUseQuitReady", context), false);
+      failStop = false;
+      cancelClose = false;
+      app.quit();
+      await vm.runInContext("computerUseQuitInFlight", context);
+      assert.equal(stops, 2);
+    }
+    assert.deepEqual(exits, [0]);
+    assert.equal(helperStops, mode === "cancel" ? 2 : 1);
+    assert.equal(closes, mode === "cancel" ? 2 : 1);
+  }
+});
+
 test("a failed quit resumes snapshot updates and explicit close before the next quit", t => {
   const filePath = fixture(t);
   const store = createBrowserPanelPersistence({ filePath });

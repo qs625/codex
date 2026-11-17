@@ -15,8 +15,8 @@ const {
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 
-// Selection is immediate; the supervised payload exits normally.
-const EXPECTED_CAPSULE_SWITCH_EXIT_CODE = 0;
+// Zero is reserved for normal quit; explicit updates ask supervision to restart.
+const EXPECTED_CAPSULE_SWITCH_EXIT_CODE = 1;
 
 test("full app relaunch cleans up owned children before relaunch and exit", async () => {
   const events = [];
@@ -44,7 +44,7 @@ test("full app relaunch cleans up owned children before relaunch and exit", asyn
   assert.deepEqual(events, ["cleanup", "relaunch"]);
   assert.equal(timers.length, 1);
   timers[0].callback();
-  assert.deepEqual(events, ["cleanup", "relaunch", "exit:0"]);
+  assert.deepEqual(events, ["cleanup", "relaunch", "exit:1"]);
 });
 
 test("full app relaunch stays blocked when owned child cleanup fails", async () => {
