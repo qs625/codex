@@ -764,6 +764,7 @@ async fn codex_cli_display_items_are_visible_and_recoverable() -> Result<()> {
             arguments,
             status,
             output,
+            ..
         } => {
             assert_eq!(id, "fake-tool");
             assert_eq!(tool, "read_file");
