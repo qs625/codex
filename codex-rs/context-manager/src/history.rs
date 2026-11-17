@@ -65,6 +65,69 @@ pub struct TotalTokenUsageBreakdown {
     pub estimated_bytes_of_items_added_since_last_successful_api_response: i64,
 }
 
+/// Transient scalars from the existing compact-budget calculation.
+/// Not serialized or retained as session state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TokenUsageEstimate {
+    pub total_tokens: i64,
+    pub last_api_usage: Option<TokenUsage>,
+    pub added_history_tokens: i64,
+    pub added_reasoning_tokens: i64,
+    pub server_reasoning_included: bool,
+}
+
+#[cfg(test)]
+mod compact_usage_tests {
+    use super::*;
+
+    #[test]
+    fn compact_usage_estimate_preserves_unknown_reasoning_and_saturation() {
+        let mut history = ContextManager::new();
+        assert_eq!(history.token_usage_estimate(false).last_api_usage, None);
+        assert_eq!(history.token_usage_estimate(false).total_tokens, 0);
+
+        let reasoning = |size| ResponseItem::Reasoning {
+            id: "reasoning".to_string(),
+            summary: Vec::new(),
+            content: None,
+            encrypted_content: Some("x".repeat(size)),
+        };
+        let user = ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText { text: "new history".to_string() }],
+            phase: None,
+        };
+        history.record_items(
+            [&reasoning(900), &user],
+            TruncationPolicy::Tokens(10_000),
+        );
+        history.update_token_info(&TokenUsage {
+            input_tokens: 93, output_tokens: 7, total_tokens: 100,
+            ..Default::default()
+        }, None);
+        history.record_items([&user], TruncationPolicy::Tokens(10_000));
+        let added = estimate_item_token_count(&user);
+        let usage = history.token_usage_estimate(false);
+        assert_eq!(usage.last_api_usage.as_ref().unwrap().input_tokens, 93);
+        assert_eq!(usage.added_history_tokens, added);
+        assert_eq!(usage.added_reasoning_tokens, 7);
+        assert_eq!(usage.total_tokens, 100 + 7 + added);
+        let included = history.token_usage_estimate(true);
+        assert_eq!(included.added_reasoning_tokens, 0);
+        assert_eq!(included.total_tokens, 100 + added);
+        assert_eq!(history.get_total_token_usage(false), usage.total_tokens);
+
+        history.set_token_info(None);
+        history.update_token_info(&TokenUsage {
+            total_tokens: i64::MAX, ..Default::default()
+        }, None);
+        history.record_items([&user], TruncationPolicy::Tokens(10_000));
+        assert_eq!(history.token_usage_estimate(false).total_tokens, i64::MAX);
+        assert_eq!(history.token_usage_estimate(true).total_tokens, i64::MAX);
+    }
+}
+
 impl ContextManager {
     pub fn new() -> Self {
         Self {
@@ -470,11 +533,15 @@ impl ContextManager {
     /// When true, the server already accounted for past reasoning tokens and
     /// the client should not re-estimate them.
     pub fn get_total_token_usage(&self, server_reasoning_included: bool) -> i64 {
-        let last_tokens = self
+        self.token_usage_estimate(server_reasoning_included).total_tokens
+    }
+
+    pub fn token_usage_estimate(&self, server_reasoning_included: bool) -> TokenUsageEstimate {
+        let last_api_usage = self
             .token_info
             .as_ref()
-            .map(|info| info.last_token_usage.total_tokens)
-            .unwrap_or(0);
+            .map(|info| info.last_token_usage.clone());
+        let last_tokens = last_api_usage.as_ref().map_or(0, |usage| usage.total_tokens);
         let start = self.token_usage_history_boundary();
         let items_after_last_model_generated_tokens = self
             .projected_model_input_items()
@@ -482,12 +549,24 @@ impl ContextManager {
             .filter(|(index, _)| *index >= start)
             .map(|(_, item)| estimate_item_token_count(item.as_ref()))
             .fold(0i64, i64::saturating_add);
-        if server_reasoning_included {
+        let added_reasoning_tokens = if server_reasoning_included {
+            0
+        } else {
+            self.get_non_last_reasoning_items_tokens()
+        };
+        let total_tokens = if server_reasoning_included {
             last_tokens.saturating_add(items_after_last_model_generated_tokens)
         } else {
             last_tokens
-                .saturating_add(self.get_non_last_reasoning_items_tokens())
+                .saturating_add(added_reasoning_tokens)
                 .saturating_add(items_after_last_model_generated_tokens)
+        };
+        TokenUsageEstimate {
+            total_tokens,
+            last_api_usage,
+            added_history_tokens: items_after_last_model_generated_tokens,
+            added_reasoning_tokens,
+            server_reasoning_included,
         }
     }
 
