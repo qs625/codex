@@ -411,7 +411,7 @@ pub async fn make_session_and_context() -> (Arc<ThreadSession>, Arc<ThreadTurnCo
 
 #[cfg(any(test, feature = "test-support"))]
 pub async fn display_events_for_test(session: &ThreadSession) -> Vec<protocol::protocol::RolloutItem> {
-    session.display_rollout_items.lock().await.clone()
+    session.display_rollout_items.lock().await.to_vec()
 }
 
 #[cfg(any(test, feature = "test-support"))]

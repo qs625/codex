@@ -774,7 +774,7 @@ impl Session {
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
             loop {
                 let _ = status.borrow_and_update();
-                if self.display_rollout_items.lock().await.iter().any(|item| {
+                if self.display_rollout_items.lock().await.stored_items().any(|item| {
                     matches!(
                         item,
                         protocol::protocol::RolloutItem::EventMsg(EventMsg::TurnStarted(event))

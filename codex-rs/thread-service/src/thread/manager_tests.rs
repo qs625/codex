@@ -192,7 +192,7 @@ async fn runtime_restart_serializes_finalization_and_normal_goal_continuation() 
     );
     let items = session.display_rollout_items.lock().await;
     let interrupted_turn = items
-        .iter()
+        .stored_items()
         .find_map(|item| match item {
             RolloutItem::EventMsg(EventMsg::TurnAborted(event))
                 if event.reason == TurnAbortReason::RuntimeRestartInterrupted =>
@@ -203,14 +203,14 @@ async fn runtime_restart_serializes_finalization_and_normal_goal_continuation() 
         })
         .expect("real goal continuation interrupted");
     assert_ne!(interrupted_turn, "before-goal");
-    assert!(items.iter().any(|item| matches!(
+    assert!(items.stored_items().any(|item| matches!(
         item, RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == interrupted_turn
     )));
-    let started_index = items.iter().position(|item| matches!(
+    let started_index = items.stored_items().position(|item| matches!(
         item, RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == interrupted_turn
     )).expect("started");
     let aborted_index = items
-        .iter()
+        .stored_items()
         .position(|item| {
             matches!(
                 item, RolloutItem::EventMsg(EventMsg::TurnAborted(event))
@@ -311,12 +311,12 @@ async fn runtime_restart_fast_task_completion_wait_is_cancelled_by_real_abort() 
         thread_service_api::RuntimeRestartPrepareStatus::Prepared
     );
     let items = session.display_rollout_items.lock().await;
-    assert!(items.iter().any(|item| matches!(
+    assert!(items.stored_items().any(|item| matches!(
         item, RolloutItem::EventMsg(EventMsg::TurnAborted(event))
             if event.turn_id.as_deref() == Some("fast-task")
                 && event.reason == TurnAbortReason::RuntimeRestartInterrupted
     )));
-    assert!(!items.iter().any(|item| matches!(
+    assert!(!items.stored_items().any(|item| matches!(
         item, RolloutItem::EventMsg(EventMsg::TurnComplete(event)) if event.turn_id == "fast-task"
     )));
     Ok(())
@@ -447,7 +447,7 @@ async fn runtime_restart_failed_goal_settle_releases_waiting_completion() -> any
                 .display_rollout_items
                 .lock()
                 .await
-                .iter()
+                .stored_items()
                 .any(|item| {
                     matches!(
                         item, RolloutItem::EventMsg(EventMsg::TurnComplete(event))
@@ -3672,7 +3672,7 @@ async fn runtime_restart_prepare_retries_status_persistence_without_resubmitting
             .display_rollout_items
             .lock()
             .await
-            .iter()
+            .stored_items()
             .filter(|item| {
                 matches!(
                     item,

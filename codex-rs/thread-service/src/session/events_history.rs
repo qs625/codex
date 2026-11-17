@@ -251,6 +251,44 @@ mod init_context_tool_fact_tests {
         }))
     }
 
+    #[tokio::test]
+    async fn grouped_checkpoint_canonicalization_preserves_first_envelope_and_expanded_position() {
+        let (session, _) = crate::session::tests::make_session_and_context().await;
+        let response = ResponseItem::Message {
+            id: None, role: "assistant".into(),
+            content: vec![protocol::models::ContentItem::OutputText { text: "payload".into() }],
+            phase: None,
+        };
+        let original = completed_context("canonical", InjectedContextKind::Initialization, "old");
+        let checkpoint = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".into(),
+                replacement_history: Some(vec![response.clone()]),
+                visible_replacement_history_len: Some(1),
+            }),
+            RolloutItem::ResponseItem(response),
+            original.clone(),
+        ];
+        session.append_compact_checkpoint_display_items(&checkpoint).await;
+        session.append_display_rollout_items(&[
+            completed_context("canonical", InjectedContextKind::Initialization, "variant"),
+        ]).await;
+        let replacement = completed_context("canonical", InjectedContextKind::Initialization, "new");
+        assert!(session.install_canonical_prepared_display_fact("canonical", &replacement).await);
+        assert!(session.prepared_display_fact("canonical").await.unwrap().is_some());
+        let display = session.display_rollout_items.lock().await;
+        assert_eq!(display.materializations(), (0, 0));
+        assert_eq!(display.len(), 3);
+        let mut expected = original;
+        let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut expected else { unreachable!() };
+        let RolloutItem::EventMsg(EventMsg::ItemCompleted(replacement)) = replacement else { unreachable!() };
+        event.item = replacement.item;
+        assert_eq!(serde_json::to_value(display.stored_at(2)).unwrap(), serde_json::to_value(Some(&expected)).unwrap());
+        let expanded = display.to_vec();
+        assert_eq!(serde_json::to_value(&expanded[..2]).unwrap(), serde_json::to_value(&checkpoint[..2]).unwrap());
+        assert_eq!(serde_json::to_value(&expanded[2]).unwrap(), serde_json::to_value(&expected).unwrap());
+    }
+
     #[test]
     #[ignore = "isolated prepared-fact scan measurement; no user rollout input"]
     fn measure_prepared_display_fact_scan() {
@@ -374,7 +412,7 @@ mod init_context_tool_fact_tests {
         }
     }
 
-    fn measured_rollout_bytes(items: &[RolloutItem], capacity: bool) -> (usize, usize, usize) {
+    fn measured_rollout_bytes<'a>(items: impl IntoIterator<Item = &'a RolloutItem>, capacity: bool) -> (usize, usize, usize) {
         let mut flat = 0;
         let mut nested = 0;
         let mut completions = 0;
@@ -443,12 +481,15 @@ mod init_context_tool_fact_tests {
             }
             let (steady, steady_lengths) = {
                 let display = session.display_rollout_items.lock().await;
-                let counts = measured_rollout_bytes(&display, true);
-                let lengths = measured_rollout_bytes(&display, false);
+                let counts = measured_rollout_bytes(display.retained_items(), true);
+                let lengths = measured_rollout_bytes(display.retained_items(), false);
+                assert_eq!(display.materializations(), (0, 0));
+                assert_eq!(lengths.0, lengths.1, "one original and one nested payload");
+                assert_eq!(lengths.1, lengths.2, "one completion payload");
                 println!("ownership rounds={rounds} owner=display flat_cap={} nested_cap={} completion_cap={} vec_backing={}",
                     counts.0, counts.1, counts.2,
-                    display.capacity() * std::mem::size_of::<RolloutItem>());
-                let nested_vec_backing: usize = display.iter().filter_map(|item| match item {
+                    display.container_capacity_bytes());
+                let nested_vec_backing: usize = display.retained_items().filter_map(|item| match item {
                     RolloutItem::Compacted(item) => item.replacement_history.as_ref(),
                     _ => None,
                 }).map(|items| items.capacity() * std::mem::size_of::<ResponseItem>()).sum();
@@ -474,11 +515,16 @@ mod init_context_tool_fact_tests {
             let snapshot = session.live_display_snapshot().await;
             let elapsed = started.elapsed().as_micros();
             let counts = measured_rollout_bytes(&snapshot.items, true);
+            let materializations = session.display_rollout_items.lock().await.materializations();
+            println!("ownership rounds={rounds} operation=full_snapshot selected_cloned_cap={} full_materializations={} local_materializations={}",
+                counts.0 + counts.1 + counts.2,
+                materializations.0, materializations.1);
             println!("ownership rounds={rounds} owner=actual_display_snapshot flat_cap={} nested_cap={} completion_cap={} elapsed_us={elapsed}",
                 counts.0, counts.1, counts.2);
             println!("ownership rounds={rounds} owner=actual_display_snapshot vec_backing={}",
                 snapshot.items.capacity() * std::mem::size_of::<RolloutItem>());
-            assert_eq!(measured_rollout_bytes(&snapshot.items, false), steady_lengths);
+            let expanded_lengths = measured_rollout_bytes(&snapshot.items, false);
+            assert_eq!(expanded_lengths, (steady_lengths.0 + steady_lengths.1, steady_lengths.1, steady_lengths.2));
             let started = std::time::Instant::now();
             let identity = session.presentation_identity().await;
             let identity_elapsed = started.elapsed().as_micros();
@@ -491,14 +537,14 @@ mod init_context_tool_fact_tests {
             println!("ownership rounds={rounds} owner=actual_identity_api selected_payload_cap={selected_payload_cap} elapsed_us={identity_elapsed}");
             // Construction-only upper bound; not an actual PendingResume request.
             let second = snapshot.items.clone();
-            assert_eq!(measured_rollout_bytes(&second, false), steady_lengths);
+            assert_eq!(measured_rollout_bytes(&second, false), expanded_lengths);
             let second_caps = measured_rollout_bytes(&second, true);
             println!("ownership rounds={rounds} owner=hypothetical_pending_clone payload_cap={}",
                 second_caps.0 + second_caps.1 + second_caps.2);
             drop(second);
             drop(snapshot);
             drop(recovery);
-            assert_eq!(measured_rollout_bytes(&session.display_rollout_items.lock().await, true), steady);
+            assert_eq!(measured_rollout_bytes(session.display_rollout_items.lock().await.retained_items(), true), steady);
             println!("ownership rounds={rounds} phase=temporary_owners_dropped counted_temporary_owners=0");
             let started = std::time::Instant::now();
             let name = session.presentation_name().await;
@@ -732,7 +778,10 @@ pub(super) struct DisplayFact {
     pub(super) item: RolloutItem,
 }
 
-fn prepared_display_fact(items: &[RolloutItem], expected_id: &str) -> Option<RolloutItem> {
+fn prepared_display_fact<'a>(
+    items: impl IntoIterator<Item = &'a RolloutItem>,
+    expected_id: &str,
+) -> Option<RolloutItem> {
     let mut selected = None;
     let mut selected_rank = 0;
     for item in items {
@@ -818,34 +867,27 @@ fn compaction_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
     })
 }
 
-fn sibling_compaction_display_fact(
-    items: &[RolloutItem],
+fn sibling_compaction_display_fact<'a>(
+    items: impl IntoIterator<Item = &'a RolloutItem>,
     initialization_id: &str,
 ) -> Option<RolloutItem> {
-    let (initialization_index, turn_id) =
-        items
-            .iter()
-            .enumerate()
-            .find_map(|(index, item)| match item {
-                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                    if matches!(
-                        &event.item,
-                        TurnItem::InjectedContext(InjectedContextItem {
-                            id,
-                            kind: Some(InjectedContextKind::Initialization),
-                            ..
-                        }) if id == initialization_id
-                    ) =>
-                {
-                    Some((index, event.turn_id.as_str()))
-                }
-                _ => None,
-            })?;
-    items
-        .iter()
-        .skip(initialization_index + 1)
-        .find_map(|item| match item {
-            RolloutItem::Compacted(_) => Some(None),
+    let mut initialization_turn = None;
+    for item in items {
+        if initialization_turn.is_none() {
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
+                && matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(InjectedContextItem {
+                        id, kind: Some(InjectedContextKind::Initialization), ..
+                    }) if id == initialization_id
+                )
+            {
+                initialization_turn = Some(event.turn_id.as_str());
+            }
+            continue;
+        }
+        match item {
+            RolloutItem::Compacted(_) => return None,
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                 if matches!(
                     &event.item,
@@ -855,10 +897,10 @@ fn sibling_compaction_display_fact(
                     })
                 ) =>
             {
-                Some(None)
+                return None;
             }
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                if event.turn_id == turn_id
+                if Some(event.turn_id.as_str()) == initialization_turn
                     && matches!(
                         &event.item,
                         TurnItem::InjectedContext(InjectedContextItem {
@@ -867,11 +909,12 @@ fn sibling_compaction_display_fact(
                         })
                     ) =>
             {
-                Some(Some(item.clone()))
+                return Some(item.clone());
             }
-            _ => None,
-        })
-        .flatten()
+            _ => {}
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -2791,7 +2834,7 @@ impl Session {
     #[cfg(test)]
     async fn compaction_display_fact(&self) -> Option<DisplayFact> {
         if let Some(item) =
-            compaction_display_fact(self.display_rollout_items.lock().await.as_slice())
+            compaction_display_fact(&self.display_rollout_items.lock().await.to_vec())
         {
             return Some(DisplayFact { item });
         }
@@ -2833,7 +2876,7 @@ impl Session {
     #[cfg(test)]
     async fn canonical_tools_display_fact(&self) -> Option<DisplayFact> {
         if let Some(item) =
-            canonical_tools_display_fact(self.display_rollout_items.lock().await.as_slice())
+            canonical_tools_display_fact(&self.display_rollout_items.lock().await.to_vec())
         {
             return Some(DisplayFact { item });
         }
@@ -2875,7 +2918,7 @@ impl Session {
     async fn prepared_display_fact(&self, expected_id: &str) -> CodexResult<Option<DisplayFact>> {
         let live_candidate = {
             let live_items = self.display_rollout_items.lock().await;
-            prepared_display_fact(live_items.as_slice(), expected_id)
+            prepared_display_fact(live_items.stored_items(), expected_id)
         };
         let Some(live_thread) = self.live_thread() else {
             return Ok(live_candidate.map(|item| DisplayFact { item }));
@@ -2927,8 +2970,8 @@ impl Session {
         let (live_prepared, live_sibling) = {
             let items = self.display_rollout_items.lock().await;
             (
-                prepared_display_fact(&items, initialization_id),
-                sibling_compaction_display_fact(&items, initialization_id),
+                prepared_display_fact(items.stored_items(), initialization_id),
+                sibling_compaction_display_fact(items.stored_items(), initialization_id),
             )
         };
         let Some(live_thread) = self.live_thread() else {
@@ -3839,7 +3882,7 @@ impl Session {
         let mut display_items = self.display_rollout_items.lock().await;
         for item in items {
             if let RolloutItem::EventMsg(EventMsg::ItemRetracted(retraction)) = item {
-                display_items.retain(|existing| {
+                display_items.retain_events(|existing| {
                     !rollout_item_contains_retracted_preview(existing, retraction)
                 });
             }
@@ -3860,7 +3903,7 @@ impl Session {
         });
         let mut display_items = self.display_rollout_items.lock().await;
         if let Some(boundary_id) = boundary_id {
-            display_items.retain(|existing| {
+            display_items.retain_events(|existing| {
                 !matches!(
                     existing,
                     RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
@@ -3868,7 +3911,7 @@ impl Session {
                 )
             });
         }
-        display_items.extend_from_slice(items);
+        display_items.append_checkpoint(items);
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
             &mut presentation,
@@ -3887,9 +3930,11 @@ impl Session {
         let mut display_items = self.display_rollout_items.lock().await;
         let first_index = display_items
             .iter()
-            .position(|existing| completed_injected_context_id(existing) == Some(expected_id));
+            .position(|existing| matches!(existing,
+                super::display_history::DisplayItemRef::Stored(item)
+                    if completed_injected_context_id(item) == Some(expected_id)));
         let canonical_item = first_index
-            .and_then(|index| display_items.get(index))
+            .and_then(|index| display_items.stored_at(index))
             .and_then(|existing| {
                 let mut preserved = existing.clone();
                 let (
@@ -3904,17 +3949,17 @@ impl Session {
             })
             .unwrap_or_else(|| item.clone());
         display_items
-            .retain(|existing| completed_injected_context_id(existing) != Some(expected_id));
+            .retain_events(|existing| completed_injected_context_id(existing) != Some(expected_id));
         if let Some(index) = first_index {
             let insert_index = index.min(display_items.len());
             display_items.insert(insert_index, canonical_item);
         } else {
-            display_items.push(canonical_item);
+            display_items.extend(vec![canonical_item]);
         }
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
             &mut presentation,
-            display_items.as_slice(),
+            display_items.stored_items(),
         );
         presentation.updated_at = Utc::now().timestamp();
         first_index.is_some()
@@ -3924,7 +3969,7 @@ impl Session {
         let mut display_items = self.display_rollout_items.lock().await;
         for item in &items {
             if let RolloutItem::EventMsg(EventMsg::ItemRetracted(retraction)) = item {
-                display_items.retain(|existing| {
+                display_items.retain_events(|existing| {
                     !rollout_item_contains_retracted_preview(existing, retraction)
                 });
             }
@@ -3941,11 +3986,11 @@ impl Session {
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
-        *display_items = items;
+        *display_items = items.into();
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
             &mut presentation,
-            display_items.as_slice(),
+            display_items.stored_items(),
         );
         presentation.updated_at = Utc::now().timestamp();
         state.set_thread_skills(presentation.skills.clone());
@@ -3957,7 +4002,7 @@ impl Session {
         let (items, presentation) = {
             let display_items = self.display_rollout_items.lock().await;
             let presentation = self.display_presentation.lock().await;
-            (display_items.clone(), presentation.clone())
+            (display_items.to_vec(), presentation.clone())
         };
         let active_subscription_events_start = items
             .iter()
@@ -5123,7 +5168,15 @@ mod retraction_tests {
         let first = preview("provider-id-attempt-first", "keep first");
         let second = preview("provider-id-attempt-second", "discard second");
         session
-            .append_display_rollout_items(&[first.clone(), second])
+            .append_compact_checkpoint_display_items(&[
+                RolloutItem::Compacted(CompactedItem {
+                    message: "checkpoint".into(),
+                    replacement_history: Some(vec![]),
+                    visible_replacement_history_len: Some(0),
+                }),
+                first.clone(),
+                second,
+            ])
             .await;
         session
             .append_display_rollout_items(&[RolloutItem::EventMsg(EventMsg::ItemRetracted(
@@ -5135,6 +5188,7 @@ mod retraction_tests {
             ))])
             .await;
 
+        assert_eq!(session.display_rollout_items.lock().await.materializations(), (0, 0));
         let snapshot = session.live_display_snapshot().await;
         assert!(snapshot.items.iter().any(|item| {
             matches!(
@@ -5161,7 +5215,7 @@ mod retraction_tests {
 
         let display_items = session.display_rollout_items.lock().await;
         let RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { output, .. }) =
-            display_items.last().expect("display item")
+            display_items.stored_items().last().expect("display item")
         else {
             panic!("expected function call output");
         };
@@ -5221,8 +5275,8 @@ mod retraction_tests {
         let borrowed_items = borrowed_session.display_rollout_items.lock().await;
         let owned_items = owned_session.display_rollout_items.lock().await;
         assert_eq!(
-            serde_json::to_value(&*borrowed_items).expect("serialize borrowed display items"),
-            serde_json::to_value(&*owned_items).expect("serialize owned display items")
+            serde_json::to_value(borrowed_items.to_vec()).expect("serialize borrowed display items"),
+            serde_json::to_value(owned_items.to_vec()).expect("serialize owned display items")
         );
         drop(borrowed_items);
         drop(owned_items);
@@ -5282,12 +5336,12 @@ mod retraction_tests {
         let display_items = session.display_rollout_items.lock().await;
         assert_eq!(display_items.len(), 3);
         assert!(matches!(
-            &display_items[0],
+            display_items.stored_at(0).expect("first item"),
             RolloutItem::EventMsg(EventMsg::UserMessage(event))
                 if event.message == "replacement preview"
         ));
         let RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { output, .. }) =
-            &display_items[1]
+            display_items.stored_at(1).expect("second item")
         else {
             panic!("expected function call output");
         };
@@ -5297,7 +5351,7 @@ mod retraction_tests {
         assert_eq!(output.as_ptr(), output_ptr);
         assert_eq!(output.len(), 1024 * 1024);
         assert!(matches!(
-            &display_items[2],
+            display_items.stored_at(2).expect("third item"),
             RolloutItem::EventMsg(EventMsg::ThreadSkillsUpdated(event))
                 if event.skills == skills
         ));

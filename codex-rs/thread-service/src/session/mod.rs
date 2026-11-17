@@ -233,6 +233,7 @@ mod codex_runtime;
 mod config_lock;
 mod cache_usage;
 mod events_history;
+mod display_history;
 pub(crate) use events_history::response_item_id;
 pub(crate) use events_history::tool_facts;
 mod handlers;

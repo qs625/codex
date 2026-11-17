@@ -109,9 +109,9 @@ pub(crate) fn apply_live_rollout_items_to_presentation(
     }
 }
 
-pub(crate) fn replace_live_fields_from_rollout_items(
+pub(crate) fn replace_live_fields_from_rollout_items<'a>(
     presentation: &mut LiveThreadPresentationSnapshot,
-    items: &[RolloutItem],
+    items: impl IntoIterator<Item = &'a RolloutItem>,
 ) {
     struct TurnPresentation {
         id: String,

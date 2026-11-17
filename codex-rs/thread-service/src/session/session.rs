@@ -99,7 +99,7 @@ pub struct Session {
     pub(crate) code_mode_output_wake: Mutex<Option<tokio::task::JoinHandle<()>>>,
     pub(crate) code_mode_output_wake_cancellation: tokio_util::sync::CancellationToken,
     pub(crate) code_mode_output_commit: Mutex<super::code_mode_output::CodeModeCommitState>,
-    pub(crate) display_rollout_items: Mutex<Vec<RolloutItem>>,
+    pub(crate) display_rollout_items: Mutex<super::display_history::DisplayRolloutItems>,
     pub(crate) display_presentation: Mutex<thread_service_api::LiveThreadPresentationSnapshot>,
     pub(crate) scheduler: Mutex<()>,
     pub(crate) code_mode_continuations: Mutex<crate::code_mode_continuation::CodeModeContinuationQueue>,
