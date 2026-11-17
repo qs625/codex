@@ -99,6 +99,10 @@ where
     tokio::spawn(async move {
         let usage_guard = StreamUsageGuard(usage_attempt);
         let mut terminal = StreamTerminalGuard::new(attempt_timing.map(|timing| timing.context));
+        let mut delivery = crate::phase_trace::ResponseDeliveryTrace::new(
+            "model_consumer", attempt_timing.map(|timing| timing.context),
+        );
+        if let Some(timing) = attempt_timing { delivery.send_started(timing.send_started); }
         let mut first_nonmetadata_seen = first_event_already_timed;
         let mut tx_last_response = Some(tx_last_response);
         let mut items_added: Vec<ResponseItem> = Vec::new();
@@ -126,6 +130,7 @@ where
             let Some(event) = event else {
                 break;
             };
+            if let Ok(event) = &event { delivery.observe(event); }
             if let Ok(event) = &event
                 && !first_nonmetadata_seen
                 && !response_event_is_metadata(event)
@@ -138,8 +143,8 @@ where
             match event {
                 Ok(ResponseEvent::OutputItemDone(item)) => {
                     items_added.push(item.clone());
-                    if tx_event
-                        .send(Ok(ResponseEvent::OutputItemDone(item)))
+                    if delivery.send(tx_event
+                        .send(Ok(ResponseEvent::OutputItemDone(item))))
                         .await
                         .is_err()
                     {
@@ -193,13 +198,13 @@ where
                             items_added: std::mem::take(&mut items_added),
                         });
                     }
-                    if tx_event
+                    if delivery.send(tx_event
                         .send(Ok(ResponseEvent::Completed {
                             response_id,
                             token_usage,
                             source_usage,
                             end_turn,
-                        }))
+                        })))
                         .await
                         .is_err()
                     {
@@ -210,7 +215,7 @@ where
                     return;
                 }
                 Ok(event) => {
-                    if tx_event.send(Ok(event)).await.is_err() {
+                    if delivery.send(tx_event.send(Ok(event))).await.is_err() {
                         if let Some(probe_lease) = probe_lease.as_ref() {
                             probe_lease.mark_unhealthy();
                         }
@@ -241,7 +246,7 @@ where
                         &items_added,
                     );
                     session_telemetry.see_event_completed_failed(&mapped);
-                    if tx_event.send(Err(mapped)).await.is_err() {
+                    if delivery.send(tx_event.send(Err(mapped))).await.is_err() {
                         terminal.outcome("caller_cancelled");
                         return;
                     }

@@ -119,6 +119,8 @@ pub trait ModelUsageInvocation: Send + Sync {
 /// A single attempt cannot create other attempts. WS queued work and its pump
 /// keep this same capability, independently of connection-cached telemetry.
 pub trait ModelUsageAttempt: Send + Sync {
+    /// Existing send identity for optional, payload-free delivery diagnostics.
+    fn provider_attempt_context(&self) -> Option<ProviderAttemptContext> { None }
     fn possible_send(&self);
     fn no_send(&self);
     fn source_completed(&self, usage: &SourceTokenUsage);

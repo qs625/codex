@@ -397,15 +397,16 @@ impl ResponsesWebsocketConnection {
         let current_span = crate::ProviderPhase::task_span();
         tokio::spawn(
             async move {
+                let mut delivery = crate::phase_trace::ResponseDeliveryTrace::new("ws_reader", Some(context));
                 if let Some(model) = server_model {
-                    let _ = tx_event.send(Ok(ResponseEvent::ServerModel(model))).await;
+                    let _ = delivery.send(tx_event.send(Ok(ResponseEvent::ServerModel(model)))).await;
                 }
                 if let Some(etag) = models_etag {
-                    let _ = tx_event.send(Ok(ResponseEvent::ModelsEtag(etag))).await;
+                    let _ = delivery.send(tx_event.send(Ok(ResponseEvent::ModelsEtag(etag)))).await;
                 }
                 if server_reasoning_included {
-                    let _ = tx_event
-                        .send(Ok(ResponseEvent::ServerReasoningIncluded(true)))
+                    let _ = delivery.send(tx_event
+                        .send(Ok(ResponseEvent::ServerReasoningIncluded(true))))
                         .await;
                 }
                 let phase = crate::ProviderPhase::start_attempt("ws_reader", context, connection_reused);
@@ -420,6 +421,7 @@ impl ResponsesWebsocketConnection {
                                 input_sources,
                                 usage_attempt,
                                 context,
+                                delivery,
                             )
                             .await
                         }
@@ -840,6 +842,7 @@ async fn read_websocket_response_stream(
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
     usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     context: ProviderAttemptContext,
+    mut delivery: crate::phase_trace::ResponseDeliveryTrace,
 ) -> Result<(), ApiError> {
     let mut generation = crate::responses_generation::ResponsesGeneration::default();
     let mut last_server_model: Option<String> = None;
@@ -898,7 +901,9 @@ async fn read_websocket_response_stream(
                 let response_model = event.response_model();
                 let rate_limits = event.kind == "codex.rate_limits";
                 let (has_output, complete_stream) = event.observe_generation(&mut generation);
+                delivery.text_item(event.output_text_item_id());
                 let processed = process_responses_event(event);
+                if let Ok(Some(event)) = &processed { delivery.observe(event); }
                 if let Some(attempt) = usage_attempt.as_ref() {
                     if processed.is_err() { attempt.responses_invalid(); }
                     if has_output && processed.is_ok() { attempt.responses_output_observed(); }
@@ -908,10 +913,10 @@ async fn read_websocket_response_stream(
                 }
                 if rate_limits {
                     if let Some(snapshot) = parse_rate_limit_event(&text) {
-                        timeout_at(
+                        delivery.send(timeout_at(
                             response_deadline,
                             tx_event.send(Ok(ResponseEvent::RateLimits(snapshot))),
-                        )
+                        ))
                         .await
                         .map_err(|_| reader_idle_error(context))?
                         .map_err(|_| reader_consumer_error(context))?;
@@ -921,20 +926,20 @@ async fn read_websocket_response_stream(
                 if let Some(model) = response_model
                     && last_server_model.as_deref() != Some(model.as_str())
                 {
-                    timeout_at(
+                    delivery.send(timeout_at(
                         response_deadline,
                         tx_event.send(Ok(ResponseEvent::ServerModel(model.clone()))),
-                    )
+                    ))
                     .await
                     .map_err(|_| reader_idle_error(context))?
                     .map_err(|_| reader_consumer_error(context))?;
                     last_server_model = Some(model);
                 }
                 if let Some(verifications) = model_verifications {
-                    timeout_at(
+                    delivery.send(timeout_at(
                         response_deadline,
                         tx_event.send(Ok(ResponseEvent::ModelVerifications(verifications))),
-                    )
+                    ))
                     .await
                     .map_err(|_| reader_idle_error(context))?
                     .map_err(|_| reader_consumer_error(context))?;
@@ -943,7 +948,7 @@ async fn read_websocket_response_stream(
                     Ok(Some(event)) => {
                         let is_completed = matches!(event, ResponseEvent::Completed { .. });
                         let next_deadline = Instant::now() + idle_timeout;
-                        timeout_at(next_deadline, tx_event.send(Ok(event)))
+                        delivery.send(timeout_at(next_deadline, tx_event.send(Ok(event))))
                             .await
                             .map_err(|_| reader_idle_error(context))?
                             .map_err(|_| reader_consumer_error(context))?;
@@ -1232,6 +1237,7 @@ mod tests {
                 assert!(read_websocket_response_stream(
                     &mut stream, tx_event, Duration::from_millis(5),
                     None, Vec::new(), None, context,
+                    crate::phase_trace::ResponseDeliveryTrace::new("ws_reader", Some(context)),
                 ).await.is_err());
                 drop(tx_message);
             }

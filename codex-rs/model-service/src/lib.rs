@@ -35,6 +35,8 @@ mod phase_trace;
 pub use phase_trace::ProviderPhase;
 #[doc(hidden)]
 pub use phase_trace::initialize_provider_phase_trace;
+pub use phase_trace::trace_first_visible_text;
+pub use phase_trace::trace_first_visible_item;
 
 pub use api_runtime_factory::DefaultApiRuntimeFactory;
 pub use chat_completions_client::ChatCompletionsClient;

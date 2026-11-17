@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+static DELIVERY_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 /// Closed diagnostic vocabulary. Never derived from error text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +61,7 @@ impl PhaseFailure {
 #[doc(hidden)]
 pub fn initialize_provider_phase_trace(home: &Path) -> bool {
     let enabled = marker_enabled(home);
+    if enabled { DELIVERY_ORIGIN.get_or_init(Instant::now); }
     ENABLED.store(enabled, Ordering::Relaxed);
     enabled
 }
@@ -246,5 +248,355 @@ mod tests {
 impl Drop for ProviderPhase {
     fn drop(&mut self) {
         self.emit(self.outcome);
+    }
+}
+
+// A process-local monotonic clock shared by reader, mapper and turn markers.
+fn delivery_clock_us() -> u64 {
+    DELIVERY_ORIGIN.get_or_init(Instant::now).elapsed().as_micros().min(u64::MAX as u128) as u64
+}
+
+/// One stack-owned observation per existing response-pump attempt, not a ledger.
+pub(crate) struct ResponseDeliveryTrace {
+    enabled: bool,
+    layer: &'static str,
+    context: Option<model_service_api::ProviderAttemptContext>,
+    span: tracing::Span,
+    started_us: Option<u64>,
+    send_started_us: Option<u64>,
+    first_text_us: Option<u64>,
+    first_text_item_id: Option<String>,
+    terminal_us: Option<u64>,
+    output_tokens: Option<i64>,
+    input_tokens: Option<i64>,
+    cached_input_tokens: Option<i64>,
+    reasoning_output_tokens: Option<i64>,
+    text_bytes: u64,
+    text_deltas: u64,
+    send_count: u64,
+    send_wait_us: u64,
+    send_max_us: u64,
+    send_in_flight: Option<Instant>,
+}
+
+impl ResponseDeliveryTrace {
+    pub(crate) fn new(layer: &'static str, context: Option<model_service_api::ProviderAttemptContext>) -> Self {
+        let enabled = ENABLED.load(Ordering::Relaxed);
+        Self {
+            enabled, layer, context, span: if enabled { tracing::Span::current() } else { tracing::Span::none() },
+            started_us: enabled.then(delivery_clock_us),
+            send_started_us: None,
+            first_text_us: None, first_text_item_id: None, terminal_us: None,
+            output_tokens: None, input_tokens: None, cached_input_tokens: None,
+            reasoning_output_tokens: None, text_bytes: 0, text_deltas: 0,
+            send_count: 0, send_wait_us: 0, send_max_us: 0,
+            send_in_flight: None,
+        }
+    }
+
+    pub(crate) fn send_started(&mut self, instant: Instant) {
+        if self.enabled {
+            self.send_started_us = instant.checked_duration_since(*DELIVERY_ORIGIN.get_or_init(Instant::now))
+                .map(|d| d.as_micros().min(u64::MAX as u128) as u64);
+        }
+    }
+
+    pub(crate) fn observe(&mut self, event: &model_service_api::ResponseEvent) {
+        if !self.enabled { return; }
+        match event {
+            model_service_api::ResponseEvent::OutputTextDelta(text) if !text.is_empty() => {
+                self.first_text_us.get_or_insert_with(delivery_clock_us);
+                self.text_bytes = self.text_bytes.saturating_add(text.len() as u64);
+                self.text_deltas = self.text_deltas.saturating_add(1);
+            }
+            model_service_api::ResponseEvent::Completed { source_usage, .. } => {
+                self.terminal_us = Some(delivery_clock_us());
+                let integer = |count: &protocol::protocol::SourceTokenCount| match count {
+                    protocol::protocol::SourceTokenCount::Integer { value } if *value >= 0 => Some(*value),
+                    _ => None,
+                };
+                self.output_tokens = integer(&source_usage.output_tokens);
+                self.input_tokens = integer(&source_usage.input_tokens);
+                self.cached_input_tokens = integer(&source_usage.cached_input_tokens);
+                self.reasoning_output_tokens = integer(&source_usage.reasoning_output_tokens);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn text_item(&mut self, item: Option<&str>) {
+        if self.enabled && self.first_text_us.is_none() {
+            // Identity only, never text content. Do not retain arbitrary oversized IDs.
+            self.first_text_item_id = item.filter(|id| id.len() <= 512).map(str::to_owned);
+        }
+    }
+
+    // Wrap the existing timeout+send as a whole: failed/timed-out awaits count too.
+    pub(crate) async fn send<T>(&mut self, future: impl std::future::Future<Output = T>) -> T {
+        self.send_in_flight = self.enabled.then(Instant::now);
+        if self.enabled { self.send_count = self.send_count.saturating_add(1); }
+        let result = future.await;
+        self.finish_send();
+        result
+    }
+
+    fn finish_send(&mut self) {
+        if let Some(started) = self.send_in_flight.take() {
+            let elapsed = started.elapsed().as_micros().min(u64::MAX as u128) as u64;
+            self.send_wait_us = self.send_wait_us.saturating_add(elapsed);
+            self.send_max_us = self.send_max_us.max(elapsed);
+        }
+    }
+}
+
+impl Drop for ResponseDeliveryTrace {
+    fn drop(&mut self) {
+        if !self.enabled { return; }
+        self.finish_send();
+        self.span.in_scope(|| tracing::warn!(
+            target: "codex_otel.trace_safe.phase",
+            event = "response_delivery_summary", layer = self.layer,
+            logical_request_id = self.context.map(|c| c.logical_request_id),
+            send_ordinal = self.context.map(|c| c.send_ordinal),
+            started_monotonic_us = self.started_us,
+            send_started_monotonic_us = self.send_started_us,
+            first_text_monotonic_us = self.first_text_us,
+            first_text_item_id = self.first_text_item_id.as_deref(),
+            terminal_monotonic_us = self.terminal_us,
+            response_completed_observed = self.terminal_us.is_some(), output_tokens = self.output_tokens,
+            input_tokens = self.input_tokens, cached_input_tokens = self.cached_input_tokens,
+            reasoning_output_tokens = self.reasoning_output_tokens,
+            text_bytes = self.text_bytes, text_deltas = self.text_deltas,
+            channel_send_count = self.send_count,
+            channel_send_await_total_us = self.send_wait_us,
+            channel_send_await_max_us = self.send_max_us,
+            "response delivery observation; send await includes scheduling"
+        ));
+    }
+}
+
+/// One marker at the first actual visible text enqueue in a sampling attempt.
+pub fn trace_first_visible_text(thread_id: &impl std::fmt::Display, turn_id: &str, item_id: &str, first: &mut bool) {
+    if !*first || !ENABLED.load(Ordering::Relaxed) { return; }
+    emit_visible_text_marker(thread_id, turn_id, item_id, first);
+}
+
+fn emit_visible_text_marker(thread_id: &impl std::fmt::Display, turn_id: &str, item_id: &str, first: &mut bool) {
+    if !*first { return; }
+    *first = false;
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "response_first_visible_text_emit", thread_id = %thread_id, turn_id, item_id,
+        monotonic_us = delivery_clock_us(),
+        "first visible text submitted to session event delivery; not IPC or UI commit"
+    );
+}
+
+pub fn trace_first_visible_item(
+    thread_id: &impl std::fmt::Display, turn_id: &str,
+    item: &protocol::items::TurnItem, first: &mut bool,
+) {
+    if !*first || !ENABLED.load(Ordering::Relaxed) { return; }
+    if let Some(id) = visible_text_item_id(item) {
+        trace_first_visible_text(thread_id, turn_id, id, first);
+    }
+}
+
+fn visible_text_item_id(item: &protocol::items::TurnItem) -> Option<&str> {
+    match item {
+        protocol::items::TurnItem::AgentMessage(item) if item.content.iter().any(|content| matches!(
+            content, protocol::items::AgentMessageContent::Text { text } if !text.is_empty()
+        )) => Some(&item.id),
+        protocol::items::TurnItem::Plan(item) if !item.text.is_empty() => Some(&item.id),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+    use model_service_api::ResponseEvent;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[derive(Clone)]
+    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<std::collections::BTreeMap<String, String>>>>);
+    struct Fields(std::collections::BTreeMap<String, String>);
+    impl tracing::field::Visit for Fields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.insert(field.name().to_string(), format!("{value:?}"));
+        }
+    }
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+            let mut fields = Fields(Default::default());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+    }
+
+    fn enabled_trace() -> ResponseDeliveryTrace {
+        let mut trace = ResponseDeliveryTrace::new("fixture", Some(model_service_api::ProviderAttemptContext {
+            logical_request_id: 17, send_ordinal: 2,
+        }));
+        // Do not toggle the process-wide installed diagnostic flag in parallel tests.
+        trace.enabled = true;
+        trace.started_us = Some(delivery_clock_us());
+        trace
+    }
+
+    #[test]
+    fn delivery_diagnostics_only_nonempty_text_counts_not_created() {
+        let mut trace = enabled_trace();
+        trace.observe(&ResponseEvent::Created {});
+        trace.observe(&ResponseEvent::OutputTextDelta(String::new()));
+        assert!(trace.first_text_us.is_none());
+        trace.text_item(Some("item-17"));
+        trace.observe(&ResponseEvent::OutputTextDelta("你".into()));
+        let first = trace.first_text_us;
+        trace.observe(&ResponseEvent::OutputTextDelta("hello".into()));
+        assert_eq!(trace.first_text_us, first);
+        assert_eq!((trace.text_bytes, trace.text_deltas), (8, 2));
+        assert_eq!(trace.first_text_item_id.as_deref(), Some("item-17"));
+        assert!(trace.terminal_us.is_none());
+        assert!(trace.output_tokens.is_none());
+        assert_eq!(trace.context.unwrap().send_ordinal, 2);
+    }
+
+    #[test]
+    fn delivery_diagnostics_terminal_uses_source_output_not_estimated_bytes() {
+        let mut trace = enabled_trace();
+        trace.observe(&ResponseEvent::Completed {
+            response_id: "r".into(), token_usage: None,
+            source_usage: protocol::protocol::SourceTokenUsage::default(),
+            end_turn: None,
+        });
+        assert!(trace.terminal_us.is_some());
+        assert!(trace.first_text_us.is_none());
+        assert!(trace.output_tokens.is_none());
+        trace.observe(&ResponseEvent::Completed {
+            response_id: "r".into(), token_usage: None,
+            source_usage: protocol::protocol::SourceTokenUsage {
+                output_tokens: protocol::protocol::SourceTokenCount::Integer { value: 41 },
+                ..Default::default()
+            },
+            end_turn: None,
+        });
+        assert_eq!(trace.output_tokens, Some(41));
+        trace.observe(&ResponseEvent::Completed {
+            response_id: "r".into(), token_usage: None,
+            source_usage: protocol::protocol::SourceTokenUsage {
+                input_tokens: protocol::protocol::SourceTokenCount::Integer { value: -1 },
+                cached_input_tokens: protocol::protocol::SourceTokenCount::Invalid,
+                reasoning_output_tokens: protocol::protocol::SourceTokenCount::Integer { value: -2 },
+                ..Default::default()
+            },
+            end_turn: None,
+        });
+        assert!(trace.input_tokens.is_none());
+        assert!(trace.cached_input_tokens.is_none());
+        assert!(trace.reasoning_output_tokens.is_none());
+    }
+
+    #[tokio::test]
+    async fn delivery_diagnostics_full_channel_wait_and_timeout_preserve_result() {
+        let mut trace = enabled_trace();
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        tx.send(1).await.unwrap();
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            assert_eq!(rx.recv().await, Some(1));
+            assert_eq!(rx.recv().await, Some(2));
+        });
+        trace.send(tx.send(2)).await.unwrap();
+        release.await.unwrap();
+        assert_eq!(trace.send_count, 1);
+        assert!(trace.send_max_us >= 20_000);
+        assert_eq!(trace.send_max_us, trace.send_wait_us);
+        let result = trace.send(tokio::time::timeout(
+            std::time::Duration::from_millis(5), std::future::pending::<()>(),
+        )).await;
+        assert!(result.is_err());
+        assert_eq!(trace.send_count, 2);
+        assert!(trace.send_wait_us >= trace.send_max_us);
+        assert!(trace.terminal_us.is_none());
+    }
+
+    #[tokio::test]
+    async fn delivery_diagnostics_disabled_does_not_collect_or_change_send() {
+        let mut trace = enabled_trace();
+        trace.enabled = false;
+        trace.first_text_us = None;
+        trace.observe(&ResponseEvent::OutputTextDelta("not logged".into()));
+        assert_eq!(trace.send(std::future::ready(23)).await, 23);
+        assert_eq!(trace.text_bytes, 0);
+        assert_eq!(trace.send_count, 0);
+        assert!(trace.first_text_us.is_none());
+    }
+
+    #[test]
+    fn delivery_diagnostics_drop_emits_once_with_missing_not_zero_and_retry_identity() {
+        let capture = Capture(Default::default());
+        let subscriber = tracing_subscriber::registry().with(capture.clone());
+        tracing::subscriber::with_default(subscriber, || {
+            let trace = enabled_trace();
+            drop(trace);
+        });
+        let events = capture.0.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        let fields = &events[0];
+        assert_eq!(fields["send_ordinal"], "2");
+        assert_eq!(fields["logical_request_id"], "17");
+        assert!(!fields.contains_key("first_text_monotonic_us"));
+        assert!(!fields.contains_key("terminal_monotonic_us"));
+        assert!(!fields.contains_key("output_tokens"));
+        assert_eq!(fields["response_completed_observed"], "false");
+    }
+
+    #[test]
+    fn delivery_diagnostics_cancel_entire_pump_counts_inflight_and_summarizes_once() {
+        use std::future::Future;
+        let capture = Capture(Default::default());
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(capture.clone()), || {
+            let mut future = Box::pin(async {
+                let mut trace = enabled_trace();
+                trace.send(std::future::pending::<()>()).await;
+            });
+            let waker = futures::task::noop_waker();
+            let mut context = std::task::Context::from_waker(&waker);
+            assert!(future.as_mut().poll(&mut context).is_pending());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            drop(future);
+        });
+        let events = capture.0.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["channel_send_count"], "1");
+        assert!(events[0]["channel_send_await_total_us"].parse::<u64>().unwrap() >= 4000);
+        assert_eq!(events[0]["channel_send_await_total_us"], events[0]["channel_send_await_max_us"]);
+        assert!(!events[0].contains_key("terminal_monotonic_us"));
+    }
+
+    #[test]
+    fn delivery_diagnostics_seeded_and_completed_only_items_need_no_delta_and_mark_once() {
+        use protocol::items::{AgentMessageContent, AgentMessageItem, TurnItem};
+        let item = TurnItem::AgentMessage(AgentMessageItem {
+            id: "display-item".into(),
+            content: vec![AgentMessageContent::Text { text: "seeded or final-only".into() }],
+            phase: None, memory_citation: None,
+        });
+        let capture = Capture(Default::default());
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(capture.clone()), || {
+            let mut first = true;
+            let id = visible_text_item_id(&item).unwrap();
+            emit_visible_text_marker(&"thread", "turn", id, &mut first);
+            // A completed item after a seeded started item cannot mark a second time.
+            emit_visible_text_marker(&"thread", "turn", id, &mut first);
+            assert!(!first);
+            let mut final_only = true;
+            emit_visible_text_marker(&"thread", "another-turn", id, &mut final_only);
+            assert!(!final_only);
+        });
+        let events = capture.0.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| !format!("{event:?}").contains("seeded or final-only")));
     }
 }
