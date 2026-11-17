@@ -1197,6 +1197,8 @@ fn active_subscription_item_from_snapshot(
     Some((
         subscription_id.clone(),
         ThreadItem::BuiltinToolCall {
+            started_at_ms: None,
+            completed_at_ms: None,
             id: format!("active-subscription:{subscription_id}"),
             tool: "schedule_subscribe".to_string(),
             arguments,
@@ -2505,6 +2507,8 @@ mod restore_persisted_injected_context_turns_tests {
 
     fn schedule_subscribe_item(id: &str, subscription_id: &str, label: &str) -> ThreadItem {
         ThreadItem::BuiltinToolCall {
+            started_at_ms: None,
+            completed_at_ms: None,
             id: id.to_string(),
             tool: "schedule_subscribe".to_string(),
             arguments: serde_json::json!({
@@ -2523,6 +2527,8 @@ mod restore_persisted_injected_context_turns_tests {
 
     fn schedule_unsubscribe_item(id: &str, subscription_id: &str) -> ThreadItem {
         ThreadItem::BuiltinToolCall {
+            started_at_ms: None,
+            completed_at_ms: None,
             id: id.to_string(),
             tool: "schedule_unsubscribe".to_string(),
             arguments: serde_json::json!({
@@ -3558,6 +3564,8 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(
             items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: None,
+                completed_at_ms: None,
                 id: "active-subscription:sub-schedule".to_string(),
                 tool: "schedule_subscribe".to_string(),
                 arguments: serde_json::json!({

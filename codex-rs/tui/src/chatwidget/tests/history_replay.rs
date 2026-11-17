@@ -833,6 +833,8 @@ async fn replayed_event_driven_tool_call_does_not_emit_history_cells() {
 
     chat.replay_thread_item(
         AppServerThreadItem::EventDrivenToolCall {
+            started_at_ms: None,
+            completed_at_ms: None,
             id: "builtin-1".to_string(),
             tool: "fs_subscribe".to_string(),
             arguments: serde_json::json!({

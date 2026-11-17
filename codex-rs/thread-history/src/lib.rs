@@ -1,4 +1,3 @@
-use app_server_protocol::ProjectedEventItem;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::Turn;
 use app_server_protocol::project_event_msg_item;
@@ -448,11 +447,7 @@ fn subscription_id_from_json(output: &serde_json::Value) -> Option<String> {
 }
 
 fn projected_thread_item(event: &EventMsg) -> Option<ThreadItem> {
-    match project_event_msg_item(event)? {
-        ProjectedEventItem::Started { item, .. } | ProjectedEventItem::Completed { item, .. } => {
-            Some(item)
-        }
-    }
+    Some(project_event_msg_item(event)?.into_history_item().1)
 }
 
 fn is_recoverable_command_source(source: ExecCommandSource) -> bool {

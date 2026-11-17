@@ -19,6 +19,7 @@ import {
   mergeThreadSnapshot,
   normalizeThreadSnapshot,
   pruneThreadToLatestCommittedCompaction,
+  updateThreadItem,
 } from "./thread";
 import type { ConversationAnnotationUserInput } from "./conversationUserInput";
 import type {
@@ -26,6 +27,59 @@ import type {
   Thread,
   ThreadLifecycleStatus,
 } from "../types";
+
+test("tool clocks survive live to restored snapshots across midnight without reordering", () => {
+  const start = Date.parse("2026-11-16T13:14:00Z");
+  const first = Date.parse("2026-11-17T02:48:47.619Z");
+  const end = Date.parse("2026-11-17T03:18:47.858Z");
+  const later = Date.parse("2026-11-17T03:18:51.498Z");
+  const poll = (id: string) => ({
+    type: "builtinToolCall" as const, id, tool: "poll_event", arguments: {},
+    status: "inProgress" as const, output: null,
+  });
+  let live = makeThread([]);
+  live.turns[0]!.startedAt = start / 1000;
+  live.turns[0]!.completedAt = null;
+  live = updateThreadItem(live, "turn-1", poll("first"), { startedAtMs: first });
+  live = updateThreadItem(live, "turn-1", poll("second"), { startedAtMs: later });
+  // Completion order is intentionally different from insertion order.
+  live = updateThreadItem(live, "turn-1", { ...poll("second"), status: "completed" },
+    { completedAtMs: later + 500 });
+  live = updateThreadItem(live, "turn-1", { ...poll("first"), status: "completed" },
+    { completedAtMs: end });
+  const replay = makeThread([
+    { ...poll("first"), status: "completed", startedAtMs: first, completedAtMs: end },
+    { ...poll("second"), status: "completed", startedAtMs: later, completedAtMs: later + 500 },
+  ]);
+  const clocks = (thread: Thread) => buildConversationEntries(thread).map(
+    (entry) => [entry.id, entry.timestamp],
+  );
+  assert.deepEqual(clocks(live), [
+    ["first", formatClockTime(end / 1000)],
+    ["second", formatClockTime((later + 500) / 1000)],
+  ]);
+  assert.deepEqual(clocks(normalizeThreadSnapshot(replay)), clocks(live));
+  assert.equal(live.turns[0]!.items[0]!.startedAtMs, first);
+  assert.equal(live.turns[0]!.items[0]!.completedAtMs, end);
+  assert.deepEqual(clocks(makeThread([{ ...poll("first"), startedAtMs: first }])),
+    [["first", formatClockTime(first / 1000)]]);
+});
+
+test("legacy tools do not borrow the turn clock or change adjacent item order", () => {
+  const thread = makeThread([
+    { type: "agentMessage", id: "before", text: "before" },
+    { type: "builtinToolCall", id: "legacy", tool: "poll_event",
+      arguments: {}, status: "completed", output: null },
+    { type: "agentMessage", id: "after", text: "after" },
+  ]);
+  assert.deepEqual(buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]), [
+    ["before", formatClockTime(1)], ["legacy", ""], ["after", formatClockTime(1)],
+  ]);
+  const other = makeThread([{ type: "builtinToolCall", id: "legacy", tool: "poll_event",
+    arguments: {}, status: "completed", output: null, completedAtMs: 120000 }]);
+  assert.equal(buildConversationEntries(other)[0]!.timestamp, formatClockTime(120));
+  assert.equal(buildConversationEntries(thread)[1]!.timestamp, "");
+});
 
 function makeTurn(
   items: Thread["turns"][number]["items"],

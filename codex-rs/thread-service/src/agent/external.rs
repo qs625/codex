@@ -2033,6 +2033,7 @@ fn codex_provider_display_event_from_thread_item(
             arguments,
             status,
             output,
+            ..
         }
         | app_server_protocol::ThreadItem::BuiltinToolCall {
             id,
@@ -2040,6 +2041,7 @@ fn codex_provider_display_event_from_thread_item(
             arguments,
             status,
             output,
+            ..
         } => Some(ExternalProviderDisplayEvent::ToolCall(
             ExternalProviderToolDisplayEvent {
                 id,

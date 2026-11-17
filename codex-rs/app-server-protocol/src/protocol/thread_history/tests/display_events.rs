@@ -98,6 +98,8 @@ use super::*;
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::BuiltinToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: Some(123),
                 id: "builtin-1".into(),
                 tool: "poll_event".into(),
                 arguments: serde_json::json!({}),
@@ -150,6 +152,8 @@ use super::*;
         assert_eq!(
             turns[0].items,
             vec![ThreadItem::EventDrivenToolCall {
+                started_at_ms: Some(100),
+                completed_at_ms: Some(123),
                 id: "external-1".into(),
                 tool: "list_external_agents".into(),
                 arguments,

@@ -236,7 +236,11 @@ export function buildConversationState(
         continue;
       }
       const displayItem = liveCommandDisplayItem(item, activeCommandItemsById);
-      const timestamp = formatItemTimestamp(displayItem, formatClockTime) ?? turnTimestamp;
+      const itemTimestamp = formatItemTimestamp(displayItem, formatClockTime);
+      const timestamp = itemTimestamp ?? (
+        ["builtinToolCall", "dynamicToolCall", "mcpToolCall", "eventDrivenToolCall"]
+          .includes(displayItem.type) ? "" : turnTimestamp
+      );
       const orderKeyMs =
         itemOrderKeyMs(displayItem) ?? turnOrderKeyMs ?? flatItemSequence;
       const previousFlatItem = canReusePrevious

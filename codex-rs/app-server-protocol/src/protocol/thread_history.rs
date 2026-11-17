@@ -1,6 +1,5 @@
 use crate::protocol::ThreadItem;
 use crate::protocol::Turn;
-use crate::protocol::event_item_projection::ProjectedEventItem;
 use crate::protocol::event_item_projection::project_event_msg_item;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecCommandSource;
@@ -374,11 +373,7 @@ fn subscription_id_from_json(output: &serde_json::Value) -> Option<String> {
 }
 
 fn projected_thread_item(event: &EventMsg) -> Option<ThreadItem> {
-    match project_event_msg_item(event)? {
-        ProjectedEventItem::Started { item, .. } | ProjectedEventItem::Completed { item, .. } => {
-            Some(item)
-        }
-    }
+    Some(project_event_msg_item(event)?.into_history_item().1)
 }
 
 fn is_recoverable_command_source(source: ExecCommandSource) -> bool {

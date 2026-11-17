@@ -14,7 +14,6 @@ use app_server_protocol::DynamicToolCallStatus;
 use app_server_protocol::McpToolCallError;
 use app_server_protocol::McpToolCallResult;
 use app_server_protocol::McpToolCallStatus;
-use app_server_protocol::ProjectedEventItem;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::WebSearchAction;
 use app_server_protocol::project_event_msg_item;
@@ -41,12 +40,8 @@ impl ThreadHistoryBuilder {
         let Some(projected) = project_event_msg_item(event) else {
             return;
         };
-        match projected {
-            ProjectedEventItem::Started { turn_id, item, .. }
-            | ProjectedEventItem::Completed { turn_id, item, .. } => {
-                self.upsert_item_in_turn_id_or_create(&turn_id, item);
-            }
-        }
+        let (turn_id, item) = projected.into_history_item();
+        self.upsert_item_in_turn_id_or_create(&turn_id, item);
     }
 
     pub(super) fn handle_web_search_begin(&mut self, payload: &WebSearchBeginEvent) {
