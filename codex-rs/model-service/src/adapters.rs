@@ -7,6 +7,11 @@ use model_service_api::ModelServiceError;
 use model_service_api::PreparedModelProviderRequest;
 use model_service_api::TurnModelRequest;
 
+// Display uses the UI/config name ("fast"); provider requests require "priority".
+fn request_service_tier(tier: Option<protocol::config_types::ServiceTier>) -> Option<String> {
+    tier.map(|tier| tier.request_value().to_string())
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct LegacyModelClientAdapter {
     pub(crate) descriptor: ModelClientDescriptor,
@@ -171,7 +176,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
                     &session_telemetry,
                     request.reasoning_effort,
                     request.reasoning_summary,
-                    request.service_tier.map(|tier| tier.to_string()),
+                    request_service_tier(request.service_tier),
                     request.turn_metadata_header.as_deref(),
                     &InferenceTraceContext::disabled(),
                 )
@@ -276,7 +281,7 @@ impl ModelClientApi for LegacyModelClientAdapter {
                     CompactConversationRequestSettings {
                         effort: request.reasoning_effort,
                         summary: request.reasoning_summary,
-                        service_tier: request.service_tier.map(|tier| tier.to_string()),
+                        service_tier: request_service_tier(request.service_tier),
                     },
                     &session_telemetry,
                     &CompactionTraceContext::disabled(),
@@ -412,10 +417,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                     &request.session_telemetry,
                     request.request.reasoning_effort,
                     request.request.reasoning_summary,
-                    request
-                        .request
-                        .service_tier
-                        .map(|service_tier| service_tier.to_string()),
+                    request_service_tier(request.request.service_tier),
                     request.turn_metadata_header.as_deref(),
                 )
                 .await
@@ -455,10 +457,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                     &request.session_telemetry,
                     request.request.reasoning_effort,
                     request.request.reasoning_summary,
-                    request
-                        .request
-                        .service_tier
-                        .map(|service_tier| service_tier.to_string()),
+                    request_service_tier(request.request.service_tier),
                     request.turn_metadata_header.as_deref(),
                     &request.inference_trace,
                     usage_invocation,
@@ -546,6 +545,24 @@ fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
 #[cfg(test)]
 mod source_usage_tests {
     use super::*;
+
+    #[test]
+    fn adapter_service_tier_uses_provider_request_values() {
+        use protocol::config_types::ServiceTier;
+
+        // Both API spellings resolve to Fast; Display must not cross the wire boundary.
+        for input in ["priority", "fast"] {
+            assert_eq!(
+                request_service_tier(ServiceTier::from_request_value(input)),
+                Some("priority".to_string())
+            );
+        }
+        assert_eq!(
+            request_service_tier(Some(ServiceTier::Flex)),
+            Some("flex".to_string())
+        );
+        assert_eq!(request_service_tier(None), None);
+    }
 
     #[test]
     fn source_usage_survives_legacy_adapter_terminal_mapping() {

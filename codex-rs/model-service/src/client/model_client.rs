@@ -1,6 +1,61 @@
 use super::*;
 use tracing::warn;
 
+#[cfg(test)]
+mod service_tier_tests {
+    use super::*;
+
+    #[test]
+    fn responses_request_preserves_supported_tier_and_filters_unsupported_tier() {
+        let provider_info = ModelProviderInfo::create_openai_provider(None);
+        let provider = crate::model_provider_info_to_api_provider(&provider_info, None).unwrap();
+        let client = ModelClient::new(
+            None,
+            SessionId::new(),
+            ThreadId::new(),
+            "tier-test".to_string(),
+            Arc::new(crate::DefaultApiRuntimeFactory),
+            Arc::new(crate::DefaultModelProviderFactory),
+            provider_info,
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            false,
+            false,
+            None,
+            None,
+        );
+        let mut model = crate::bundled_models_response()
+            .unwrap()
+            .models
+            .into_iter()
+            .find(|model| model.slug == "gpt-6.1-sol")
+            .unwrap();
+        let prompt = Prompt::default();
+        let build = |model: &ModelInfo, tier: Option<&str>| {
+            client
+                .build_responses_request(
+                    &provider,
+                    &prompt,
+                    None,
+                    model,
+                    None,
+                    ReasoningSummaryConfig::Auto,
+                    tier.map(str::to_string),
+                )
+                .unwrap()
+                .service_tier
+        };
+        assert!(model.supports_service_tier("priority"));
+        assert_eq!(build(&model, Some("priority")), Some("priority".to_string()));
+        assert_eq!(build(&model, None), None);
+        // Display's "fast" is not a provider capability ID.
+        assert_eq!(build(&model, Some("fast")), None);
+        model.service_tiers.clear();
+        assert_eq!(build(&model, Some("priority")), None);
+    }
+}
+
 impl ModelClient {
     #[allow(clippy::too_many_arguments)]
     /// Creates a new session-scoped `ModelClient`.
