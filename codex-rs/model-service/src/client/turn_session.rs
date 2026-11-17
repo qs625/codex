@@ -1379,6 +1379,43 @@ mod probe_lease_tests {
 
     use super::*;
 
+    #[test]
+    #[ignore = "isolated synthetic last-request owning-capacity measurement"]
+    fn websocket_last_request_ownership_measurement() {
+        let client = ModelClient::new_with_transport_registry(
+            None, SessionId::new(), ThreadId::new(), "ownership-fixture".into(),
+            Arc::new(model_service_api::DisabledApiRuntimeFactory),
+            Arc::new(crate::DefaultModelProviderFactory),
+            ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".into())),
+            SessionSource::Exec, None, HashMap::new(), false, false, None, None,
+            Arc::new(ModelTransportStateRegistry::default()),
+            model_service_api::OPENAI_PROVIDER_ID.into(),
+        );
+        let request = |bytes| ResponsesApiRequest {
+            model: "synthetic".into(), instructions: "x".repeat(bytes),
+            input: Vec::new(), input_sources: Vec::new(), tools: Vec::new(),
+            tool_choice: "auto".into(), parallel_tool_calls: false, reasoning: None,
+            store: false, stream: true, include: Vec::new(), service_tier: None,
+            prompt_cache_key: None, text: None, client_metadata: None,
+            chat_completions_max_tokens: None,
+        };
+        let mut session = client.new_session();
+        assert!(session.websocket_session.last_request.is_none());
+        // Same owned slot assignment as the send path; no transport is opened.
+        session.websocket_session.last_request = Some(FinalizedResponsesApiRequest::finalize(request(1024 * 1024)));
+        let first = session.websocket_session.last_request.as_ref().unwrap().as_request();
+        println!("ownership owner=ws_last_request phase=first len={} cap={}",
+            first.instructions.len(), first.instructions.capacity());
+        session.websocket_session.last_request = Some(FinalizedResponsesApiRequest::finalize(request(256 * 1024)));
+        let second = session.websocket_session.last_request.as_ref().unwrap().as_request();
+        assert_eq!(second.instructions.len(), 256 * 1024);
+        println!("ownership owner=ws_last_request phase=replaced len={} cap={}",
+            second.instructions.len(), second.instructions.capacity());
+        drop(session);
+        assert!(client.state.cached_websocket_session.lock().unwrap().last_request.is_none());
+        println!("ownership owner=ws_last_request phase=actual_turn_drop counted_payload_cap=0");
+    }
+
     fn bearer_auth(mode: AuthMode) -> codex_auth_types::RequestAuthSnapshot {
         codex_auth_types::RequestAuthSnapshot::Bearer(codex_auth_types::BearerRequestAuthSnapshot {
             auth_mode: mode,

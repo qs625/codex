@@ -356,6 +356,147 @@ mod init_context_tool_fact_tests {
         ));
     }
 
+    // Counts only the marked synthetic text allocations, not the entire heap.
+    fn measured_response_bytes(item: &ResponseItem, capacity: bool) -> usize {
+        use protocol::models::{FunctionCallOutputBody, ContentItem};
+        let bytes = |text: &String| if capacity { text.capacity() } else { text.len() };
+        match item {
+            ResponseItem::FunctionCallOutput { output, .. } => match &output.body {
+                FunctionCallOutputBody::Text(text) if text.starts_with("ownership-fixture:") => bytes(text),
+                _ => 0,
+            },
+            ResponseItem::Message { content, .. } => content.iter().map(|part| match part {
+                ContentItem::OutputText { text } | ContentItem::InputText { text }
+                    if text.starts_with("ownership-fixture:") => bytes(text),
+                _ => 0,
+            }).sum(),
+            _ => 0,
+        }
+    }
+
+    fn measured_rollout_bytes(items: &[RolloutItem], capacity: bool) -> (usize, usize, usize) {
+        let mut flat = 0;
+        let mut nested = 0;
+        let mut completions = 0;
+        for item in items {
+            match item {
+                RolloutItem::ResponseItem(item) => flat += measured_response_bytes(item, capacity),
+                RolloutItem::Compacted(item) => {
+                    nested += item.replacement_history.as_ref().map(|items|
+                        items.iter().map(|item| measured_response_bytes(item, capacity)).sum::<usize>()
+                    ).unwrap_or_default();
+                }
+                RolloutItem::EventMsg(EventMsg::ResponseItemCompleted(event)) => {
+                    completions += measured_response_bytes(&event.item, capacity);
+                }
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+                    if let TurnItem::AgentMessage(message) = &event.item {
+                        for part in &message.content {
+                            let protocol::items::AgentMessageContent::Text { text } = part;
+                            if text.starts_with("ownership-fixture:") {
+                                completions += if capacity { text.capacity() } else { text.len() };
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        (flat, nested, completions)
+    }
+
+    #[tokio::test]
+    #[ignore = "isolated synthetic owning-payload capacity measurement"]
+    async fn display_checkpoint_ownership_measurement() {
+        use protocol::models::FunctionCallOutputPayload;
+        for rounds in [1, 2, 4] {
+            let (session, context) = crate::session::tests::make_session_and_context().await;
+            assert!(session.live_thread().is_none(), "no durable or user history");
+            for round in 0..rounds {
+                let text = format!("ownership-fixture:{round}:{}", "x".repeat(1024 * 1024));
+                let response = ResponseItem::FunctionCallOutput {
+                    call_id: format!("call-{round}"),
+                    output: FunctionCallOutputPayload::from_text(text),
+                };
+                session.persist_rollout_response_items(std::slice::from_ref(&response)).await;
+                session.emit_completed_model_item_display_event(&context, &response).await;
+                let message = ResponseItem::Message {
+                    id: Some(format!("message-{round}")), role: "assistant".into(),
+                    content: vec![protocol::models::ContentItem::OutputText {
+                        text: format!("ownership-fixture:typed:{round}:{}", "y".repeat(256 * 1024)),
+                    }], phase: None,
+                };
+                session.persist_rollout_response_items(std::slice::from_ref(&message)).await;
+                session.emit_completed_model_item_display_event(&context, &message).await;
+                let post = vec![response, message];
+                let compacted = CompactedItem {
+                    message: format!("summary-{round}"),
+                    replacement_history: Some(post.clone()),
+                    visible_replacement_history_len: Some(post.len()),
+                };
+                session.replace_compacted_history_with_context_fact(
+                    post.clone(), post, None, compacted,
+                    completed_context(&format!("boundary-{round}"),
+                        InjectedContextKind::CompactionBoundary, "fixture boundary"),
+                    None,
+                ).await.unwrap();
+            }
+            let (steady, steady_lengths) = {
+                let display = session.display_rollout_items.lock().await;
+                let counts = measured_rollout_bytes(&display, true);
+                let lengths = measured_rollout_bytes(&display, false);
+                println!("ownership rounds={rounds} owner=display flat_cap={} nested_cap={} completion_cap={} vec_backing={}",
+                    counts.0, counts.1, counts.2,
+                    display.capacity() * std::mem::size_of::<RolloutItem>());
+                let nested_vec_backing: usize = display.iter().filter_map(|item| match item {
+                    RolloutItem::Compacted(item) => item.replacement_history.as_ref(),
+                    _ => None,
+                }).map(|items| items.capacity() * std::mem::size_of::<ResponseItem>()).sum();
+                println!("ownership rounds={rounds} owner=display flat_len={} nested_len={} completion_len={} nested_vec_backing={nested_vec_backing}",
+                    lengths.0, lengths.1, lengths.2);
+                (counts, lengths)
+            };
+            {
+                let state = session.state.lock().await;
+                println!("ownership rounds={rounds} owner=history payload_cap={} items={} vec_capacity=unavailable",
+                    state.history.raw_items().iter().map(|item| measured_response_bytes(item, true)).sum::<usize>(),
+                    state.history.raw_items().len());
+                println!("ownership rounds={rounds} owner=history payload_len={}",
+                    state.history.raw_items().iter().map(|item| measured_response_bytes(item, false)).sum::<usize>());
+            }
+            let recovery = session.clone_in_memory_history_snapshot().await;
+            println!("ownership rounds={rounds} owner=held_recovery payload_cap={} vec_backing={}",
+                recovery.items.iter().map(|item| measured_response_bytes(item, true)).sum::<usize>(),
+                recovery.items.capacity() * std::mem::size_of::<ResponseItem>());
+            println!("ownership rounds={rounds} owner=held_recovery payload_len={}",
+                recovery.items.iter().map(|item| measured_response_bytes(item, false)).sum::<usize>());
+            let started = std::time::Instant::now();
+            let snapshot = session.live_display_snapshot().await;
+            let elapsed = started.elapsed().as_micros();
+            let counts = measured_rollout_bytes(&snapshot.items, true);
+            println!("ownership rounds={rounds} owner=actual_display_snapshot flat_cap={} nested_cap={} completion_cap={} elapsed_us={elapsed}",
+                counts.0, counts.1, counts.2);
+            println!("ownership rounds={rounds} owner=actual_display_snapshot vec_backing={}",
+                snapshot.items.capacity() * std::mem::size_of::<RolloutItem>());
+            assert_eq!(measured_rollout_bytes(&snapshot.items, false), steady_lengths);
+            // Construction-only upper bound; not an actual PendingResume request.
+            let second = snapshot.items.clone();
+            assert_eq!(measured_rollout_bytes(&second, false), steady_lengths);
+            let second_caps = measured_rollout_bytes(&second, true);
+            println!("ownership rounds={rounds} owner=hypothetical_pending_clone payload_cap={}",
+                second_caps.0 + second_caps.1 + second_caps.2);
+            drop(second);
+            drop(snapshot);
+            drop(recovery);
+            assert_eq!(measured_rollout_bytes(&session.display_rollout_items.lock().await, true), steady);
+            println!("ownership rounds={rounds} phase=temporary_owners_dropped counted_temporary_owners=0");
+            let started = std::time::Instant::now();
+            let name = session.presentation_name().await;
+            println!("ownership rounds={rounds} owner=actual_name_api name_len={} elapsed_us={}",
+                name.as_ref().map_or(0, String::len), started.elapsed().as_micros());
+        }
+    }
+
     #[test]
     fn prepared_display_fact_returns_none_without_an_exact_match() {
         let unrelated = completed_context(
