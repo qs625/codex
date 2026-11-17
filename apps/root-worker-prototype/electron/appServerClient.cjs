@@ -372,10 +372,10 @@ class AppServerClient extends EventEmitter {
   }
 
   async start() {
-    const env = {
+    const env = withAllocationStackTraceFlag({
       ...buildAppServerEnvironment(process.env, this.environmentOptions),
       ...this.privateEnvironment,
-    };
+    });
     const morpheusHome = env.MORPHEUS_HOME;
     ensureMorpheusHomeDefaults(morpheusHome, { warn: console.warn });
     const appServerCwd = prepareAppServerWorkspace(env, {
@@ -553,6 +553,7 @@ function isMissingLegacyRuntimeRestartSourceGeneration(error) {
 module.exports = {
   AppServerClient,
   buildAppServerEnvironment,
+  withAllocationStackTraceFlag,
   buildDefaultAppServerCommand,
   buildMobileConnectionLaunch,
   findPackagedComputerUseHelper,
@@ -589,6 +590,22 @@ function isAppServerChildRunning(child) {
       child.exitCode == null &&
       (child.signalCode == null || child.signalCode === undefined),
   );
+}
+
+function withAllocationStackTraceFlag(env, readFileSync = fs.readFileSync) {
+  try {
+    // Same exact-byte convention as provider-phase-trace.flag; no truthy values
+    // or newline trimming. Only the spawned app-server environment is changed.
+    const flag = readFileSync(
+      path.join(env.MORPHEUS_HOME, "diagnostics", "allocation-stack-trace.flag"),
+    );
+    if (flag.equals(Buffer.from("1"))) {
+      return { ...env, MallocStackLogging: "lite" };
+    }
+  } catch {
+    // Missing/unreadable diagnostics opt out without logging environment data.
+  }
+  return env;
 }
 
 function buildAppServerEnvironment(baseEnv = process.env, environmentOptions = {}) {

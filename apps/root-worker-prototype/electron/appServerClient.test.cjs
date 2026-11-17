@@ -9,6 +9,7 @@ const {
   AppServerClient,
   buildDefaultAppServerCommand,
   buildAppServerEnvironment,
+  withAllocationStackTraceFlag,
   buildMobileConnectionLaunch,
   findPackagedComputerUseHelper,
   prepareAppServerWorkspace,
@@ -111,6 +112,42 @@ function networkInterfaces(address) {
     ],
   };
 }
+
+test("app-server allocation stack flag requires exact bytes and overrides only child env", () => {
+  const base = { MORPHEUS_HOME: "/tmp/test-home", MallocStackLogging: "full" };
+  const parentValue = process.env.MallocStackLogging;
+  let readPath;
+  const enabled = withAllocationStackTraceFlag(base, (candidate) => {
+    readPath = candidate;
+    return Buffer.from("1");
+  });
+  assert.equal(readPath, "/tmp/test-home/diagnostics/allocation-stack-trace.flag");
+  assert.equal(enabled.MallocStackLogging, "lite");
+  assert.equal(base.MallocStackLogging, "full");
+  assert.equal(process.env.MallocStackLogging, parentValue);
+  for (const value of ["", "0", "true", "1\n", " 1", "11"]) {
+    assert.equal(withAllocationStackTraceFlag(base, () => Buffer.from(value)), base);
+  }
+  assert.equal(withAllocationStackTraceFlag(base, () => { throw new Error("denied"); }), base);
+  const unset = { MORPHEUS_HOME: "/tmp/test-home" };
+  assert.equal(withAllocationStackTraceFlag(unset, () => { throw new Error("missing"); })
+    .MallocStackLogging, undefined);
+});
+
+test("app-server allocation stack flag removal disables injection on next launch", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "allocation-stack-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { MORPHEUS_HOME: home };
+  const flag = path.join(home, "diagnostics", "allocation-stack-trace.flag");
+  assert.equal(withAllocationStackTraceFlag(env).MallocStackLogging, undefined);
+  fs.mkdirSync(path.dirname(flag));
+  fs.writeFileSync(flag, "1");
+  assert.equal(withAllocationStackTraceFlag(env).MallocStackLogging, "lite");
+  fs.unlinkSync(flag);
+  assert.equal(withAllocationStackTraceFlag(env).MallocStackLogging, undefined);
+  fs.mkdirSync(flag);
+  assert.equal(withAllocationStackTraceFlag(env).MallocStackLogging, undefined);
+});
 
 test("app-server environment includes enhanced PATH and MORPHEUS_HOME", () => {
   const env = buildAppServerEnvironment(
