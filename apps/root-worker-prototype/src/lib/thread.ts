@@ -1663,8 +1663,8 @@ function dropLegacyOrphanCommandOutputPlaceholders(items: ThreadItem[]) {
 }
 
 function mergeTurn(existing: Turn, next: Turn): Turn {
-  const existingItems = existing.items.map(normalizeThreadItemSnapshot);
-  const nextItems = next.items.map(normalizeThreadItemSnapshot);
+  const existingItems = existing.items;
+  const nextItems = next.items;
   const mergedItems = mergeTurnItemsFromSnapshot(
     existing,
     next,
