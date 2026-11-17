@@ -604,6 +604,7 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             let _ = finish_tx.send(());
         });
         for (index, include_turns) in [true, true, false].into_iter().enumerate() {
+            let input_bytes_before = std::fs::metadata(&path)?.len();
             let trace_id = format!("{:032x}", 30_001 + index);
             let parent_id = format!("{:016x}", 40_001 + index);
             let remote = RemoteTrace::new(&trace_id, &parent_id);
@@ -643,14 +644,79 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             }
             assert!(fields["total_to_handler_complete_ms"].parse::<f64>()?
                 >= fields["handler_ms"].parse::<f64>()?);
+            // The existing recorder event is emitted once at entry to the
+            // actual snapshot loader. Count only this RPC trace and fixture
+            // path, not background reads or an inferred store-call count.
+            let path_text = path.to_string_lossy();
+            let snapshot_reads = spans.iter()
+                .filter(|span| span.span_context.trace_id() == remote.trace_id)
+                .flat_map(|span| span.events.iter())
+                .filter(|event| {
+                    // tracing-opentelemetry promotes tracing's message field
+                    // to the OTEL event name, rather than retaining an attr.
+                    event.name.contains("Resuming rollout from")
+                        && event.name.contains(path_text.as_ref())
+                })
+                .count();
+            assert!(snapshot_reads > 0, "measurement must observe actual fixture snapshot reads");
+            assert_eq!(snapshot_reads, [4, 2, 1][index],
+                "provider classification must not re-read the persisted source");
+            let current_bytes = std::fs::metadata(&path)?.len();
             eprintln!("thread_read_phase_baseline {}", serde_json::json!({
                 "iteration": index, "include_turns": include_turns,
                 "rollout_bytes": bytes, "fields": fields,
+                "snapshot_loader_reads": snapshot_reads,
+                // This synthetic fixture only appends. Cold resume may append
+                // during the request; don't invent exact per-read byte counts.
+                "snapshot_logical_bytes_lower": snapshot_reads as u64 * input_bytes_before,
+                "snapshot_logical_bytes_upper": snapshot_reads as u64 * current_bytes,
+                "input_bytes_before": input_bytes_before,
+                "input_bytes_after": current_bytes,
             }));
         }
         release.await?;
         assert!(harness._server.received_requests().await.unwrap().is_empty(),
             "read measurement must not make model requests");
+        harness.shutdown().await;
+        Ok(())
+    })
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_missing_persisted_source_fails_closed() -> Result<()> {
+    run_current_thread_test_with_stack("thread_read_missing_persisted_source_fails_closed", async {
+        let mut harness = TracingHarness::new().await?;
+        let remote = RemoteTrace::new("00000000000000000000000000030003", "0000000000040003");
+        let mut request = request_from_client_request(ClientRequest::ThreadRead {
+            request_id: RequestId::Integer(31_003),
+            params: ThreadReadParams {
+                thread_id: uuid::Uuid::new_v4().to_string(), include_turns: true,
+            },
+        });
+        request.trace = Some(remote.context);
+        harness.processor.process_request(TEST_CONNECTION_ID, request, &AppServerTransport::Stdio,
+            Arc::clone(&harness.session)).await;
+        loop {
+            let envelope = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, harness.outgoing_rx.recv())
+                .await?.ok_or_else(|| anyhow::anyhow!("outgoing closed"))?;
+            if matches!(envelope, crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                message: crate::outgoing_message::OutgoingMessage::Error(_), ..
+            }) { break; }
+        }
+        let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
+            |span| span_attr(span, "rpc.method") == Some("thread/read")
+                && span.span_context.trace_id() == remote.trace_id,
+        )).await;
+        let fields = thread_request_summary(find_rpc_span_with_trace(
+            &spans, SpanKind::Server, "thread/read", remote.trace_id,
+        ), "thread_read_completed");
+        assert_eq!(fields.get("failed").map(String::as_str), Some("true"));
+        assert!(fields["auto_resume_ms"].parse::<f64>()? >= 0.0);
+        for phase in ["listener_ms", "view_ms", "persisted_history_ms"] {
+            assert!(!fields.contains_key(phase), "failed source read cannot continue into {phase}");
+        }
+        assert!(harness._server.received_requests().await.unwrap().is_empty());
         harness.shutdown().await;
         Ok(())
     })

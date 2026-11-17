@@ -1476,11 +1476,11 @@ impl ThreadRequestProcessor {
                 "failed to normalize persisted cwd for thread {thread_id}: {err}"
             ))
         })?;
-        if self
-            .persisted_external_root_thread_facts_for_source(&stored_thread, /*path*/ None)
-            .await?
-            .is_some()
-        {
+        // This operation already obtained the authoritative persisted source.
+        // The old provider-facts request re-read that same history merely to
+        // classify it; its restore eligibility was not consumed on this path.
+        // Keep later native metadata/config repair and response reads intact.
+        if thread_store::persisted_external_provider_id(&stored_thread).is_some() {
             return Ok(run_config);
         }
         if let Err(error) = reject_unsupported_external_root_thread_provider(
