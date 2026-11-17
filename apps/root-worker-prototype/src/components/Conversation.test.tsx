@@ -2693,6 +2693,35 @@ test("conversation cell measurement cancellation prevents unmounted publication"
   assert.equal(frames.size, 0);
 });
 
+test("restored conversation measurements flush before the queued frame only once", () => {
+  const frames = new Map<number, () => void>();
+  const publications: number[][] = [];
+  let nextFrameId = 1;
+  const element = { height: 36 } as unknown as HTMLElement;
+  const batcher = createConversationCellMeasurementBatcher({
+    cancelFrame: (id) => { frames.delete(id); },
+    measure: (target) => (target as unknown as { height: number }).height,
+    onMeasurements: (measurements) => {
+      publications.push(measurements.map(({ height }) => height));
+    },
+    requestFrame: (callback) => {
+      const id = nextFrameId++;
+      frames.set(id, callback);
+      return id;
+    },
+  });
+  batcher.request({ cellId: "restored", element });
+  batcher.flush();
+  batcher.flush();
+  assert.equal(frames.size, 0);
+  assert.deepEqual(publications, [[36]]);
+  (element as unknown as { height: number }).height = 1200;
+  batcher.request({ cellId: "restored", element });
+  assert.equal(frames.size, 1, "normal subsequent resizes remain frame-batched");
+  frames.get(2)?.();
+  assert.deepEqual(publications, [[36], [1200]]);
+});
+
 test("compact rows render only the structural marker", () => {
   const markup = renderToStaticMarkup(
     <CompactRow

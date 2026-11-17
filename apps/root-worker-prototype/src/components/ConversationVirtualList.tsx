@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import {
   ArtifactRow,
@@ -210,6 +211,12 @@ export function createConversationCellMeasurementBatcher({
   };
 
   return {
+    flush() {
+      if (frameId !== null) {
+        cancelFrame(frameId);
+      }
+      flush();
+    },
     request({ cellId, element }: ConversationCellMeasurementTarget) {
       pending.set(cellId, element);
       if (frameId === null) {
@@ -955,8 +962,21 @@ function MeasuredConversationCell({
     };
 
     requestMeasurement();
+    let wasHidden = element.getClientRects().length === 0;
     const resizeObserver = new ResizeObserver(() => {
-      requestMeasurement();
+      const hidden = element.getClientRects().length === 0;
+      const restored = wasHidden && !hidden;
+      wasHidden = hidden;
+      if (restored) {
+        // ResizeObserver runs before paint. Waiting for another animation frame
+        // here paints collapsed rows at their cached expanded offsets.
+        flushSync(() => {
+          requestMeasurement();
+          measurementBatcher.flush();
+        });
+      } else {
+        requestMeasurement();
+      }
     });
     resizeObserver.observe(element);
 

@@ -37,7 +37,18 @@ function Harness() {
   useLayoutEffect(() => setReady(true), []);
   const [thread, setThread] = useState("a");
   const [cells, setCells] = useState(() => cellsForThread("a"));
+  const loadPair = (reuseIds: boolean) => {
+    const next = thread === "pair-a" ? "pair-b" : "pair-a";
+    setThread(next);
+    setCells([0, 1].map((index) => {
+      const id = `${reuseIds ? "pair" : next}-${index}`;
+      return { id, kind: "tool", entries: [entry(id)] };
+    }));
+  };
   return <>
+    <style>{`.measurement-pair .tool-v3-list:not([hidden]) { min-height: 1200px; }`}</style>
+    <button onClick={() => loadPair(true)}>Load pair reused ids</button>
+    <button onClick={() => loadPair(false)}>Load pair new ids</button>
     <button onClick={() => {
       setThread("collapsed-history");
       setCells(Array.from({ length: 20 }, (_, index) => ({
@@ -62,10 +73,11 @@ function Harness() {
       setThread(next);
       setCells(cellsForThread(next));
     }}>Switch thread</button>
-    <div data-testid="transcript-panel" className="conversation-panel"
+    <div data-testid="transcript-panel" className={`conversation-panel ${thread.startsWith("pair-") ? "measurement-pair" : ""}`}
       style={{ height: 440, width: "100%" }}>
       <div ref={containerRef} className="conversation-scroll">
         {ready && <ConversationVirtualList
+          key={thread}
           cells={cells} conversationKey={thread} containerRef={containerRef}
           focusedItem={null} onOpenLocalFile={() => {}}
           onOpenArtifactUrl={() => {}}
