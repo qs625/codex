@@ -259,6 +259,22 @@ pub(super) fn resume_agent_role_cwd(
 
 pub(super) async fn load_resume_config_for_agent_role(
     config_manager: &ConfigManager,
+    request_overrides: Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: ConfigOverrides,
+    thread_history: &InitialHistory,
+    persisted_metadata: Option<&ThreadMetadata>,
+    stored_thread_cwd: Option<PathBuf>,
+    resume_agent_role: Option<&str>,
+    prefer_persisted_cwd: bool,
+) -> Result<Config, JSONRPCErrorError> {
+    load_resume_config_for_agent_role_with_live_layers(
+        config_manager, request_overrides, typesafe_overrides, thread_history,
+        persisted_metadata, stored_thread_cwd, resume_agent_role, prefer_persisted_cwd, None,
+    ).await
+}
+
+pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
+    config_manager: &ConfigManager,
     mut request_overrides: Option<HashMap<String, serde_json::Value>>,
     typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
@@ -266,6 +282,7 @@ pub(super) async fn load_resume_config_for_agent_role(
     stored_thread_cwd: Option<PathBuf>,
     resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
+    live_layers: Option<&[config_service::ConfigLayerEntry]>,
 ) -> Result<Config, JSONRPCErrorError> {
     let clear_reasoning_effort = request_overrides
         .as_mut()
@@ -302,6 +319,10 @@ pub(super) async fn load_resume_config_for_agent_role(
         )
         .await
         .map_err(|err| config_load_error(&err))?;
+    if let Some(layers) = live_layers {
+        config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
+            .await.map_err(|err| config_load_error(&err))?;
+    }
     if clear_reasoning_effort {
         config.model_reasoning_effort = None;
     }
@@ -322,6 +343,10 @@ pub(super) async fn load_resume_config_for_agent_role(
                     )
                     .await
                     .map_err(|err| config_load_error(&err))?;
+                if let Some(layers) = live_layers {
+                    config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
+                        .await.map_err(|err| config_load_error(&err))?;
+                }
                 if clear_reasoning_effort {
                     config.model_reasoning_effort = None;
                 }

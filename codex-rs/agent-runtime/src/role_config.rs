@@ -352,7 +352,7 @@ mod reload {
         Ok(Some(ConfigLayerEntry::new(
             ConfigLayerSource::SessionFlags,
             TomlValue::try_from(resolved_profile)?,
-        )))
+        ).with_role_derived_origin()))
     }
 
     fn session_runtime_layer(
@@ -408,6 +408,7 @@ mod reload {
 
         Ok((!table.is_empty()).then(|| {
             ConfigLayerEntry::new(ConfigLayerSource::SessionFlags, TomlValue::Table(table))
+                .with_role_derived_origin()
         }))
     }
 
@@ -461,6 +462,7 @@ mod reload {
 
     fn role_layer(role_layer_toml: TomlValue) -> ConfigLayerEntry {
         ConfigLayerEntry::new(ConfigLayerSource::SessionFlags, role_layer_toml)
+            .with_role_derived_origin()
     }
 
     fn reload_overrides(config: &Config, preserve_current_provider: bool) -> ConfigOverrides {

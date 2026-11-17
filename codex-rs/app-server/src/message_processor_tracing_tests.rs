@@ -214,6 +214,78 @@ impl TracingHarness {
     }
 }
 
+#[test]
+#[serial(app_server_tracing)]
+fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "live_caller_flags_survive_read_and_turn_repairs",
+        async move {
+            let mut harness = TracingHarness::new().await?;
+            let skill_dir = harness._codex_home.path().join("skills/live-repair-fixture");
+            std::fs::create_dir_all(&skill_dir)?;
+            std::fs::write(skill_dir.join("SKILL.md"),
+                "---\nname: live-repair-fixture\ndescription: Unique live repair catalog sentinel.\n---\nFixture instructions.\n")?;
+            for (index, enabled) in [false, true].into_iter().enumerate() {
+                let base = 40_000 + index as i64 * 10;
+                let config = (!enabled).then(|| std::collections::HashMap::from([
+                    ("skills.include_instructions".to_string(), serde_json::json!(false)),
+                    ("features.plugins".to_string(), serde_json::json!(false)),
+                ]));
+                let started: ThreadStartResponse = harness.request(
+                    ClientRequest::ThreadStart {
+                        request_id: RequestId::Integer(base),
+                        params: ThreadStartParams {
+                            config, ephemeral: Some(false),
+                            agent_path: Some(format!("/live_flags_{index}")),
+                            ..Default::default()
+                        },
+                    }, None,
+                ).await;
+                read_thread_started_notification(&mut harness.outgoing_rx).await;
+                let _: ThreadReadResponse = harness.request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(base + 1),
+                        params: ThreadReadParams {
+                            thread_id: started.thread.id.clone(), include_turns: false,
+                        },
+                    }, None,
+                ).await;
+                let _: TurnStartResponse = harness.request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(base + 2),
+                        params: TurnStartParams {
+                            thread_id: started.thread.id,
+                            model: Some("live-flags-turn-model".to_string()),
+                            input: vec![UserInput::Text {
+                                text: "hello".to_string(), text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    }, None,
+                ).await;
+                let request = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+                    loop {
+                        let requests = harness._server.received_requests().await.unwrap_or_default();
+                        let responses = requests.into_iter()
+                            .filter(|request| request.url.path().ends_with("/responses"))
+                            .collect::<Vec<_>>();
+                        if responses.len() > index {
+                            break serde_json::from_slice::<serde_json::Value>(&responses[index].body)
+                                .expect("mock request JSON");
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                }).await.expect("local model request should arrive");
+                assert_eq!(request["model"], "live-flags-turn-model");
+                assert_eq!(request["input"].to_string().contains("live-repair-fixture"), enabled,
+                    "caller false survives both repairs; home default still assembles catalog");
+            }
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
 async fn build_test_config(codex_home: &Path, server_uri: &str) -> Result<Config> {
     write_mock_responses_config_toml(
         codex_home,

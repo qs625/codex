@@ -53,6 +53,39 @@ fn session_flags_layer_count(config: &Config) -> usize {
 }
 
 #[tokio::test]
+async fn role_derived_layers_do_not_relabel_explicit_caller_origin() {
+    let (home, mut config) = test_config_with_cli_overrides(vec![
+        ("skills.include_instructions".into(), TomlValue::Boolean(false)),
+        ("features.plugins".into(), TomlValue::Boolean(false)),
+    ]).await;
+    let path = write_role_config(&home, "origin-role.toml",
+        "developer_instructions = \"role origin fixture\"").await;
+    config.agent_roles.insert("origin-role".into(), AgentRoleConfig {
+        config_file: Some(path),
+        ..Default::default()
+    });
+    let callers = config.config_layer_stack.get_layers(
+        ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
+    ).into_iter().filter(|layer| layer.name == ConfigLayerSource::SessionFlags)
+        .cloned().collect::<Vec<_>>();
+    assert!(!callers.is_empty());
+    assert!(callers.iter().all(|layer| !layer.is_role_derived()));
+    apply_role_to_config(&mut config, Some("origin-role")).await.unwrap();
+    let layers = config.config_layer_stack.get_layers(
+        ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
+    );
+    let retained = layers.iter().copied()
+        .filter(|layer| layer.name == ConfigLayerSource::SessionFlags && !layer.is_role_derived())
+        .cloned().collect::<Vec<_>>();
+    assert_eq!(retained, callers);
+    assert!(layers.iter().any(|layer| layer.is_role_derived()));
+    assert!(!config.include_skill_instructions);
+    assert_eq!(config.config_layer_stack.effective_config()
+        .get("features").and_then(|features| features.get("plugins"))
+        .and_then(TomlValue::as_bool), Some(false));
+}
+
+#[tokio::test]
 async fn apply_role_defaults_to_default_and_leaves_config_unchanged() {
     let (_home, mut config) = test_config_with_cli_overrides(Vec::new()).await;
     let before = config.clone();
