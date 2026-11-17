@@ -386,6 +386,37 @@ mod tests {
     use model_service_api::ModelProviderInfo;
     use pretty_assertions::assert_eq;
 
+    #[test]
+    fn explicit_spawn_model_still_requires_catalog_match() {
+        let available = vec![protocol::openai_models::ModelPreset {
+            id: "ep-valid".into(),
+            model: "ep-valid".into(),
+            display_name: "Test endpoint".into(),
+            description: String::new(),
+            default_reasoning_effort: protocol::openai_models::ReasoningEffort::Medium,
+            supported_reasoning_efforts: Vec::new(),
+            supports_personality: false,
+            additional_speed_tiers: Vec::new(),
+            service_tiers: Vec::new(),
+            is_default: false,
+            upgrade: None,
+            show_in_picker: true,
+            availability_nux: None,
+            supported_in_api: true,
+            input_modalities: Vec::new(),
+            context_window: None,
+            max_context_window: None,
+            auto_compact_token_limit: None,
+        }];
+        assert_eq!(
+            super::find_spawn_agent_model_name(&available, "ep-valid").unwrap(),
+            "ep-valid"
+        );
+        for unknown in ["inherit", "unknown-model"] {
+            assert!(super::find_spawn_agent_model_name(&available, unknown).is_err());
+        }
+    }
+
     #[tokio::test]
     async fn reload_spawn_cwd_config_replaces_parent_project_layer_and_keeps_session_flags() {
         let temp = tempfile::tempdir().expect("tempdir");
