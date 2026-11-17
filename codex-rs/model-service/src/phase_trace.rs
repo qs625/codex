@@ -82,6 +82,11 @@ pub struct ProviderPhase {
 }
 
 impl ProviderPhase {
+    /// Shares the existing exact-marker gate with payload-free compact diagnostics.
+    pub fn enabled() -> bool {
+        ENABLED.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn failure(
         phase: &'static str,
         context: model_service_api::ProviderAttemptContext,

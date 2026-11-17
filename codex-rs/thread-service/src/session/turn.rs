@@ -883,7 +883,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 can_drain_pending_input = true;
                 let has_pending_input = sess.has_pending_input().await;
                 let needs_follow_up = model_needs_follow_up || has_pending_input;
-                let total_usage_tokens = sess.get_total_token_usage().await;
+                let compact_usage = sess.compact_token_usage_estimate().await;
+                let total_usage_tokens = compact_usage.total_tokens;
                 let auto_compact_trigger_reached = auto_compact_trigger
                     .is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens));
 
@@ -904,6 +905,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 
                 // as long as compaction works well in getting us way below the token limit, we shouldn't worry about being in an infinite loop.
                 if auto_compact_trigger_reached && needs_follow_up {
+                    trace_auto_compact_trigger(
+                        &sess, &turn_context, CompactTriggerBoundary::PostSampling,
+                        &compact_usage, auto_compact_trigger,
+                        Some((model_needs_follow_up, has_pending_input)), None, None,
+                    );
                     loop {
                         match run_auto_compact(
                             &sess,
@@ -1424,19 +1430,24 @@ async fn run_pre_sampling_compact(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<()> {
-    let total_usage_tokens_before_compaction = sess.get_total_token_usage().await;
+    let usage_before_compaction = sess.compact_token_usage_estimate().await;
     let _ = maybe_run_previous_model_inline_compact(
         sess,
         turn_context,
         client_session,
-        total_usage_tokens_before_compaction,
+        &usage_before_compaction,
         auto_compact_trigger,
         effective_tool_specs,
         cancellation_token,
     )
     .await?;
-    let total_usage_tokens = sess.get_total_token_usage().await;
+    let compact_usage = sess.compact_token_usage_estimate().await;
+    let total_usage_tokens = compact_usage.total_tokens;
     if auto_compact_trigger.is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens)) {
+        trace_auto_compact_trigger(
+            sess, turn_context, CompactTriggerBoundary::PreTurn,
+            &compact_usage, auto_compact_trigger, None, None, None,
+        );
         let _ = run_auto_compact(
             sess,
             turn_context,
@@ -1536,7 +1547,7 @@ async fn maybe_run_previous_model_inline_compact(
     sess: &Arc<Session>,
     turn_context: &Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    total_usage_tokens: i64,
+    compact_usage: &codex_context_manager::TokenUsageEstimate,
     auto_compact_trigger: Option<AutoCompactTrigger>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
@@ -1557,10 +1568,14 @@ async fn maybe_run_previous_model_inline_compact(
         return Ok(false);
     };
     let should_run = auto_compact_trigger
-        .is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens))
+        .is_some_and(|trigger| trigger.is_reached_by(compact_usage.total_tokens))
         && previous_model_turn_context.model_info.slug != turn_context.model_info.slug
         && old_context_window > new_context_window;
     if should_run {
+        trace_auto_compact_trigger(
+            sess, turn_context, CompactTriggerBoundary::ModelDownshift,
+            compact_usage, auto_compact_trigger, None, Some(old_context_window), None,
+        );
         let _ = run_auto_compact(
             sess,
             &previous_model_turn_context,
@@ -1575,6 +1590,198 @@ async fn maybe_run_previous_model_inline_compact(
         return Ok(true);
     }
     Ok(false)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CompactTriggerBoundary {
+    PreTurn,
+    PostSampling,
+    ContextWindowError,
+    ModelDownshift,
+}
+
+impl CompactTriggerBoundary {
+    fn label(self) -> &'static str {
+        match self {
+            Self::PreTurn => "pre_turn_threshold",
+            Self::PostSampling => "post_sampling_threshold",
+            Self::ContextWindowError => "context_window_error",
+            Self::ModelDownshift => "model_downshift",
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trace_auto_compact_trigger(
+    sess: &Session,
+    turn_context: &TurnContext,
+    boundary: CompactTriggerBoundary,
+    usage: &codex_context_manager::TokenUsageEstimate,
+    trigger: Option<AutoCompactTrigger>,
+    follow_up: Option<(bool, bool)>,
+    previous_effective_window: Option<i64>,
+    recovery_trim_items: Option<usize>,
+) {
+    if !model_service::ProviderPhase::enabled() {
+        return;
+    }
+    let model = &turn_context.model_info;
+    let last = usage.last_api_usage.as_ref();
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "auto_compact_trigger",
+        thread_id = %sess.thread_id(),
+        turn_id = %turn_context.sub_id,
+        reason = boundary.label(),
+        raw_context_window = model.context_window,
+        max_context_window = model.max_context_window,
+        resolved_context_window = model.resolved_context_window(),
+        effective_context_window_percent = model.effective_context_window_percent,
+        effective_context_window = turn_context.model_context_window(),
+        previous_effective_context_window = previous_effective_window,
+        auto_compact_ratio = turn_context.config.model_auto_compact_ratio,
+        explicit_auto_compact_token_limit = model.auto_compact_token_limit(),
+        threshold = trigger.map(AutoCompactTrigger::token_count),
+        threshold_reached = trigger.map(|trigger| trigger.is_reached_by(usage.total_tokens)),
+        total_usage_tokens = usage.total_tokens,
+        last_usage_total_tokens = last.map(|usage| usage.total_tokens),
+        last_usage_input_tokens = last.map(|usage| usage.input_tokens),
+        last_usage_output_tokens = last.map(|usage| usage.output_tokens),
+        last_usage_reasoning_tokens = last.map(|usage| usage.reasoning_output_tokens),
+        added_history_estimated_tokens = usage.added_history_tokens,
+        added_reasoning_tokens = usage.added_reasoning_tokens,
+        server_reasoning_included = usage.server_reasoning_included,
+        model_needs_follow_up = follow_up.map(|(model, _)| model),
+        has_pending_input = follow_up.map(|(_, pending)| pending),
+        needs_follow_up = follow_up.map(|(model, pending)| model || pending),
+        recovery_trim_items,
+        ui_picker_denominator = "unknown",
+    );
+}
+
+async fn trace_context_window_recovery(
+    sess: &Session,
+    turn_context: &TurnContext,
+    trim_suffix_items: usize,
+) {
+    // This estimate is diagnostic-only; gate off must not acquire the state
+    // lock or walk history for error recovery.
+    if !model_service::ProviderPhase::enabled() {
+        return;
+    }
+    let usage = sess.compact_token_usage_estimate().await;
+    let trigger = AutoCompactPolicy::resolve(Some(turn_context.config.model_auto_compact_ratio))
+        .expect("auto compact ratio is validated during config load")
+        .trigger(
+            turn_context.model_info.auto_compact_token_limit(),
+            turn_context.model_info.resolved_context_window(),
+        );
+    trace_auto_compact_trigger(
+        sess, turn_context, CompactTriggerBoundary::ContextWindowError,
+        &usage, trigger, None, None, Some(trim_suffix_items),
+    );
+}
+
+#[cfg(test)]
+mod compact_trigger_trace_tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::Mutex;
+
+    #[derive(Clone)]
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(compact_trigger_trace)]
+    async fn compact_trigger_trace_gate_and_four_reasons() {
+        let home = tempfile::tempdir().unwrap();
+        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+        struct Reset(std::path::PathBuf);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
+                model_service::initialize_provider_phase_trace(&self.0);
+            }
+        }
+        let _reset = Reset(home.path().to_path_buf());
+        model_service::initialize_provider_phase_trace(home.path());
+        let (sess, tc) = crate::session::tests::make_session_and_context().await;
+        let sess = Arc::new(sess);
+        let tc = Arc::new(tc);
+        // A diagnostic-off recovery must not even wait for the usage lock.
+        let held = sess.state.lock().await;
+        tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            trace_context_window_recovery(&sess, &tc, 0),
+        ).await.expect("disabled diagnostic must not read history");
+        drop(held);
+
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let writer = Capture(Arc::clone(&bytes));
+        let subscriber = tracing_subscriber::fmt()
+            .without_time().with_ansi(false)
+            .with_writer(move || writer.clone()).finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let usage = codex_context_manager::TokenUsageEstimate {
+            total_tokens: 450_000,
+            last_api_usage: Some(protocol::protocol::TokenUsage {
+                input_tokens: 240_000, output_tokens: 10_000, total_tokens: 250_000,
+                ..Default::default()
+            }),
+            added_history_tokens: 190_000,
+            added_reasoning_tokens: 10_000,
+            server_reasoning_included: false,
+        };
+        trace_auto_compact_trigger(
+            &sess, &tc, CompactTriggerBoundary::PreTurn, &usage, None, None, None, None,
+        );
+        assert!(bytes.lock().unwrap().is_empty());
+        std::fs::write(&flag, b"1").unwrap();
+        model_service::initialize_provider_phase_trace(home.path());
+        // No threshold means a real pre-sampling decision does not compact/log.
+        let mut client = sess.services.model_client_api.create_turn_client().await.unwrap();
+        run_pre_sampling_compact(
+            &sess, &tc, &mut *client, None, None, &CancellationToken::new(),
+        ).await.unwrap();
+        assert!(bytes.lock().unwrap().is_empty());
+        let trigger = AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(500_000));
+        run_pre_sampling_compact(
+            &sess, &tc, &mut *client, trigger, None, &CancellationToken::new(),
+        ).await.unwrap();
+        assert!(bytes.lock().unwrap().is_empty());
+        for boundary in [
+            CompactTriggerBoundary::PreTurn,
+            CompactTriggerBoundary::PostSampling,
+            CompactTriggerBoundary::ModelDownshift,
+        ] {
+            trace_auto_compact_trigger(
+                &sess, &tc, boundary, &usage, trigger,
+                Some((false, true)), Some(800_000), None,
+            );
+        }
+        trace_context_window_recovery(&sess, &tc, 2).await;
+        let text = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.matches("event=\"auto_compact_trigger\"").count(), 4);
+        for reason in ["pre_turn_threshold", "post_sampling_threshold",
+                       "model_downshift", "context_window_error"] {
+            assert!(text.contains(reason));
+        }
+        for fact in ["threshold=450000", "last_usage_total_tokens=250000",
+                     "added_history_estimated_tokens=190000", "added_reasoning_tokens=10000",
+                     "previous_effective_context_window=800000",
+                     "ui_picker_denominator=\"unknown\"", "recovery_trim_items=2"] {
+            assert!(text.contains(fact), "missing {fact}: {text}");
+        }
+    }
 }
 
 async fn run_auto_compact(
@@ -1751,6 +1958,8 @@ async fn run_suffix_trimmed_context_limit_compact(
     let Some(plan) = suffix_trim_plan(total_items, protected_range, trim_suffix_items) else {
         return Err(CodexErr::ContextWindowExceeded);
     };
+
+    trace_context_window_recovery(sess, turn_context, trim_suffix_items).await;
 
     let mut prefix = original_history.items[..plan.prefix_len].to_vec();
     let mut suffix = original_history.items[plan.prefix_len..plan.suffix_end].to_vec();

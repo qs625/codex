@@ -1999,6 +1999,104 @@ async fn oversized_current_input_emits_controlled_error_without_compacting() {
 }
 
 #[tokio::test]
+#[serial_test::serial(compact_trigger_trace, auto_compact_test_hook)]
+async fn compact_trigger_trace_real_context_window_recovery_with_persistence() {
+    #[derive(Clone)]
+    struct Capture(Arc<StdMutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+    }
+    struct ResetGate(PathBuf);
+    impl Drop for ResetGate {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
+            model_service::initialize_provider_phase_trace(&self.0);
+        }
+    }
+    let gate_home = tempfile::tempdir().unwrap();
+    let flag = gate_home.path().join("diagnostics/provider-phase-trace.flag");
+    std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+    let _reset = ResetGate(gate_home.path().to_path_buf());
+    std::fs::write(&flag, b"1").unwrap();
+    model_service::initialize_provider_phase_trace(gate_home.path());
+    let (mut session, turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let reference = session.reference_context_item_for_turn(&turn_context).await;
+    session.replace_history_for_test(
+        vec![test_user_message("diagnostic prefix"), test_user_message("diagnostic tail")],
+        Some(reference),
+    ).await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let compact_count = Arc::new(AtomicUsize::new(0));
+    let hook_count = Arc::clone(&compact_count);
+    let session_key = auto_compact_hook_session_key(&session);
+    let turn_id = turn_context.sub_id.clone();
+    let _hook = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(session, turn_context, session_key, &turn_id) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::MidTurn)
+            {
+                hook_count.fetch_add(1, AtomicOrdering::SeqCst);
+                // Keep the persisted stable context identity: this hook models
+                // a same-settings compact, not a context-baseline deletion.
+                session.state.try_lock().unwrap().replace_in_memory_history_for_compact_prefix(
+                    vec![test_user_message("compacted diagnostic prefix")],
+                );
+                Some(Ok(true))
+            } else {
+                None
+            }
+        },
+    ));
+    let captured = Arc::new(StdMutex::new(Vec::new()));
+    let writer = Capture(Arc::clone(&captured));
+    let subscriber = tracing_subscriber::fmt()
+        .without_time().with_ansi(false)
+        .with_writer(move || writer.clone()).finish();
+    let _subscriber = tracing::subscriber::set_default(subscriber);
+    let turn = Box::pin(crate::session::turn::run_turn(
+        Arc::clone(&session), Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "diagnostic current request".to_string(), text_elements: Vec::new(),
+        }],
+        false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([
+                ScriptedTurnResponse::ContextWindowExceeded, ScriptedTurnResponse::Completed,
+            ]),
+            request_count: Arc::clone(&request_count), request_inputs: None,
+            request_base_instructions: None, response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    ));
+    eprintln!("boxed_run_turn_future_bytes={}", std::mem::size_of_val(turn.as_ref().get_ref()));
+    turn.await;
+    let text = String::from_utf8(captured.lock().unwrap().clone()).unwrap();
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2, "{text}");
+    assert_eq!(compact_count.load(AtomicOrdering::SeqCst), 1, "{text}");
+    let events = text.lines().filter(|line| line.contains("event=\"auto_compact_trigger\""))
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 1, "{text}");
+    let event = events[0];
+    assert!(event.contains("reason=\"context_window_error\""));
+    assert!(event.contains("recovery_trim_items=0"));
+    assert!(event.contains("ui_picker_denominator=\"unknown\""));
+    assert!(event.contains("total_usage_tokens="));
+    assert!(!event.contains("diagnostic current request"));
+}
+
+#[tokio::test]
 #[serial(auto_compact_test_hook)]
 async fn provider_context_window_compacts_prefix_with_one_item_suffix_then_retries() {
     let (session, turn_context, _rx) = make_session_and_context_with_rx().await;

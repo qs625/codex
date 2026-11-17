@@ -1388,6 +1388,11 @@ impl Session {
         state.get_total_token_usage(state.server_reasoning_included())
     }
 
+    pub(crate) async fn compact_token_usage_estimate(&self) -> codex_context_manager::TokenUsageEstimate {
+        let state = self.state.lock().await;
+        state.history.token_usage_estimate(state.server_reasoning_included())
+    }
+
     pub(crate) async fn total_token_usage(&self) -> Option<TokenUsage> {
         let state = self.state.lock().await;
         state.token_info().map(|info| info.total_token_usage)
