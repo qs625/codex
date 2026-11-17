@@ -67,6 +67,24 @@ test("expands message estimates when attachments are present", () => {
   );
 });
 
+test("ordinary collapsed tool estimates do not scale with hidden details", () => {
+  const cell: ConversationCell = {
+    id: "collapsed", kind: "tool",
+    entries: [{
+      id: "command", kind: "tool", author: "Agent", role: "agent",
+      text: "Command", timestamp: "09:41", attachments: [],
+      toolName: "exec_command", toolStatus: "completed", toolDetails: "short",
+    }],
+  };
+  const large: ConversationCell = {
+    ...cell,
+    entries: [{ ...cell.entries[0], toolDetails: "hidden details\n".repeat(200) }],
+  };
+  assert.equal(estimateConversationCellHeight(large), estimateConversationCellHeight(cell));
+  const measured = buildConversationVirtualLayout([large], new Map([["collapsed", 4500]]));
+  assert.equal(measured.totalHeight, 4500, "expanded DOM measurements remain authoritative");
+});
+
 test("reserves bounded height for inter-agent image content", () => {
   const plainCell: ConversationCell = {
     id: "plain-tool",

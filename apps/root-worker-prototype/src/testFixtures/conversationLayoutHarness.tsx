@@ -38,6 +38,16 @@ function Harness() {
   const [thread, setThread] = useState("a");
   const [cells, setCells] = useState(() => cellsForThread("a"));
   return <>
+    <button onClick={() => {
+      setThread("collapsed-history");
+      setCells(Array.from({ length: 20 }, (_, index) => ({
+        id: `long-tool-${index}`, kind: "tool",
+        entries: [0, 1].map((part) => ({
+          ...entry(`long-tool-${index}-${part}`),
+          toolDetails: "Synthetic command detail\n".repeat(200),
+        })),
+      })));
+    }}>Load collapsed history</button>
     <button onClick={() => setCells((current) => [...current, {
       id: `appended-${current.length}`, kind: "tool",
       entries: [entry(`appended-${current.length}`)],
