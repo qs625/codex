@@ -238,6 +238,124 @@ Follow the externally configured worker instructions.
 }
 
 #[tokio::test]
+async fn markdown_inherit_preserves_effective_parent_model_provider_and_profile() {
+    for (provider_id, endpoint, effective_model) in [
+        (
+            "ark",
+            "https://ark-cn-beijing.bytedance.net/api/v3",
+            "ep-parent",
+        ),
+        (
+            "custom",
+            "https://example.invalid/v1",
+            "explicit-spawn-model",
+        ),
+    ] {
+        let home = TempDir::new().expect("create temp dir");
+        tokio::fs::write(home.path().join(CONFIG_TOML_FILE), format!(
+            "[model_providers.{provider_id}]\nname = \"Test Provider\"\nbase_url = \"{endpoint}\"\nwire_api = \"responses\"\n\n[profiles.parent]\nmodel_provider = \"{provider_id}\"\nmodel = \"disk-profile-model\"\n"
+        )).await.expect("write test configuration");
+        let mut config = ConfigBuilder::default()
+            .codex_home(home.path().to_path_buf())
+            .cli_overrides(vec![(
+                "model".into(),
+                TomlValue::String("cli-model".into()),
+            )])
+            .harness_overrides(ConfigOverrides {
+                config_profile: Some("parent".into()),
+                ..Default::default()
+            })
+            .fallback_cwd(Some(home.path().to_path_buf()))
+            .build()
+            .await
+            .expect("load parent configuration");
+        // Spawn applies the parent's live selection (or validated spawn
+        // override) after loading the disk/profile/CLI configuration.
+        config.model = Some(effective_model.into());
+        let path = write_role_config(&home, "worker.md",
+            "---\nname: worker\ndescription: Worker.\nmodel: inherit\n---\nContinue the assignment.\n"
+        ).await;
+        config.agent_roles.insert(
+            "worker".into(),
+            AgentRoleConfig {
+                source_path: Some(path),
+                ..Default::default()
+            },
+        );
+        let layer = load_agent_role_layer(&config, "worker")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            layer.developer_instructions(),
+            Some("Continue the assignment.")
+        );
+        apply_role_to_config(&mut config, Some("worker"))
+            .await
+            .unwrap();
+        assert_eq!(config.model.as_deref(), Some(effective_model));
+        assert_eq!(config.model_provider_id, provider_id);
+        assert_eq!(config.active_profile.as_deref(), Some("parent"));
+        // The stack records loaded profile values; the runtime selection above
+        // is preserved separately in Config.model.
+        assert_eq!(
+            config.config_layer_stack.effective_config()["model"].as_str(),
+            Some("disk-profile-model")
+        );
+        assert_eq!(
+            config.developer_instructions.as_deref(),
+            Some("Continue the assignment.")
+        );
+    }
+}
+
+#[tokio::test]
+async fn reloading_inherit_role_keeps_corrected_runtime_model_over_old_role_layer() {
+    let (home, mut config) = test_config_with_cli_overrides(Vec::new()).await;
+    let path = write_role_config(&home, "worker.md",
+        "---\nname: worker\ndescription: Worker.\nmodel: inherit\n---\nContinue the original assignment.\n"
+    ).await;
+    config.agent_roles.insert(
+        "worker".into(),
+        AgentRoleConfig {
+            source_path: Some(path),
+            ..Default::default()
+        },
+    );
+    // Model the old persisted role layer, then the effective selection supplied
+    // by the existing run-config update/resume owner before the next turn.
+    let mut layers: Vec<_> = config
+        .config_layer_stack
+        .get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, true)
+        .into_iter()
+        .cloned()
+        .collect();
+    layers.push(config_service::ConfigLayerEntry::new(
+        ConfigLayerSource::SessionFlags,
+        toml::toml! { model = "inherit" }.into(),
+    ));
+    config.config_layer_stack = config_service::ConfigLayerStack::new(
+        layers,
+        config.config_layer_stack.requirements().clone(),
+        config.config_layer_stack.requirements_toml().clone(),
+    )
+    .unwrap();
+    config.model = Some("ep-corrected".into());
+    apply_role_to_config(&mut config, Some("worker"))
+        .await
+        .unwrap();
+    assert_eq!(config.model.as_deref(), Some("ep-corrected"));
+    assert_eq!(
+        config.config_layer_stack.effective_config()["model"].as_str(),
+        Some("ep-corrected")
+    );
+    assert_eq!(
+        config.developer_instructions.as_deref(),
+        Some("Continue the original assignment.")
+    );
+}
+
+#[tokio::test]
 async fn apply_external_empty_explorer_role_preserves_current_model_and_reasoning_effort() {
     let (_home, mut config) = test_config_with_cli_overrides(Vec::new()).await;
     let before_layers = session_flags_layer_count(&config);

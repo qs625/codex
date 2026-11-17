@@ -584,10 +584,13 @@ fn parse_markdown_agent_role_file_contents(
         ));
     }
     let role_name = markdown_agent_role_name(parsed.name.as_deref(), role_file_label)?;
+    // Markdown agents use `inherit` to retain the caller's effective model.
+    // Omit it from both metadata and the role layer, never send it as a model ID.
+    let model = parsed.model.filter(|model| model != "inherit");
     let model_reasoning_effort = parsed.model_reasoning_effort.or(parsed.effort);
     let config = markdown_agent_config_toml(
         body.trim(),
-        parsed.model.as_deref(),
+        model.as_deref(),
         model_reasoning_effort.as_deref(),
     );
 
@@ -604,7 +607,7 @@ fn parse_markdown_agent_role_file_contents(
             parsed.skills,
             &format!("agent role file {}.skills", role_file_label.display()),
         )?,
-        model: parsed.model,
+        model,
         model_reasoning_effort,
     })
 }
@@ -1678,6 +1681,32 @@ mod tests {
                 .and_then(|role| role.description.as_deref()),
             Some("External default.")
         );
+    }
+
+    #[test]
+    fn markdown_inherit_model_is_absent_from_metadata_and_role_layer() {
+        for declaration in ["inherit", "'inherit'", "\"inherit\""] {
+            let parsed = parse_agent_role_file_contents(
+                &format!("---\nname: worker\ndescription: Worker.\nmodel: {declaration}\n---\nContinue the assignment.\n"),
+                Path::new("worker.md"),
+                Path::new("/tmp"),
+                None,
+            ).expect("parse inherited Markdown model");
+            assert_eq!(parsed.model, None);
+            assert!(parsed.config.get("model").is_none());
+            assert_eq!(
+                parsed.config["developer_instructions"].as_str(),
+                Some("Continue the assignment.")
+            );
+        }
+        let parsed = parse_agent_role_file_contents(
+            "---\nname: worker\ndescription: Worker.\nmodel: unknown-model\n---\nContinue the assignment.\n",
+            Path::new("worker.md"),
+            Path::new("/tmp"),
+            None,
+        ).expect("preserve explicit model declarations");
+        assert_eq!(parsed.model.as_deref(), Some("unknown-model"));
+        assert_eq!(parsed.config["model"].as_str(), Some("unknown-model"));
     }
 
     #[test]
