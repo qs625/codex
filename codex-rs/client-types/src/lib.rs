@@ -44,7 +44,7 @@ pub trait RequestTelemetry: Send + Sync {
 
     /// Observes invocation after authentication; this does not prove a network
     /// write, request completion, or billing.
-    fn on_request_transport_invoked(&self, _attempt: u64) {}
+    fn on_request_transport_invoked(&self, _attempt: u64, _request: &Request) {}
 
     fn on_request(
         &self,

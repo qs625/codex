@@ -479,6 +479,9 @@ pub struct ResponsesWebsocketProbe {
 pub trait SseTelemetry: Send + Sync {
     fn on_sse_poll(&self, event: Option<&SseEventTelemetry>, duration: Duration);
     fn usage_attempt(&self) -> Option<std::sync::Arc<dyn crate::ModelUsageAttempt>> { None }
+    /// Snapshot of the concrete HTTP attempt that produced this response stream.
+    /// Independent of optional usage observation; never allocates an identity.
+    fn provider_attempt_context(&self) -> Option<ProviderAttemptContext> { None }
 }
 
 /// Telemetry for Responses WebSocket transport.

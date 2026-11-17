@@ -58,7 +58,7 @@ use url::Url;
 
 use crate::responses_requests::validate_responses_input_items;
 use crate::responses_sse::ResponsesStreamEvent;
-use crate::responses_sse::process_responses_event;
+use crate::responses_sse::process_responses_event_observed;
 use crate::responses_sse::response_event_channel;
 use crate::responses_sse::response_stream_from_receiver;
 use crate::transport_telemetry::summarize_websocket_poll;
@@ -211,6 +211,7 @@ const WEBSOCKET_CONNECTION_LIMIT_REACHED_CODE: &str = "websocket_connection_limi
 const WEBSOCKET_CONNECTION_LIMIT_REACHED_MESSAGE: &str = "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.";
 
 pub struct ResponsesWebsocketConnection {
+    wire_route: Option<crate::phase_trace::WireRoute>,
     stream: Arc<Mutex<Option<WsStream>>>,
     idle_timeout: Duration,
     server_reasoning_included: bool,
@@ -235,6 +236,7 @@ impl std::fmt::Debug for ResponsesWebsocketConnection {
 impl ResponsesWebsocketConnection {
     fn new(
         stream: WsStream,
+        wire_route: Option<crate::phase_trace::WireRoute>,
         idle_timeout: Duration,
         server_reasoning_included: bool,
         models_etag: Option<String>,
@@ -242,6 +244,7 @@ impl ResponsesWebsocketConnection {
         telemetry: Option<Arc<dyn WebsocketTelemetry>>,
     ) -> Self {
         Self {
+            wire_route,
             stream: Arc::new(Mutex::new(Some(stream))),
             idle_timeout,
             server_reasoning_included,
@@ -376,6 +379,7 @@ impl ResponsesWebsocketConnection {
             return Err(error);
         };
         let phase = crate::ProviderPhase::start_attempt("ws_send", context, connection_reused);
+        crate::phase_trace::wire_facts(self.wire_route.as_ref(), Some(&request_body), context, "websocket");
         let send_result = send_websocket_request(
             ws_stream,
             request_body,
@@ -515,10 +519,11 @@ impl ResponsesWebsocketClient {
         );
         self.auth.add_auth_headers(&mut headers);
 
-        let (stream, _status, server_reasoning_included, models_etag, server_model) =
+        let (stream, _status, server_reasoning_included, models_etag, server_model, wire_route) =
             connect_websocket(ws_url, headers, turn_state.clone()).await?;
         Ok(ResponsesWebsocketConnection::new(
             stream,
+            wire_route,
             self.provider.stream_idle_timeout,
             server_reasoning_included,
             models_etag,
@@ -543,7 +548,7 @@ impl ResponsesWebsocketClient {
         );
         self.auth.add_auth_headers(&mut headers);
 
-        let (mut stream, status, reasoning_included, models_etag, server_model) =
+        let (mut stream, status, reasoning_included, models_etag, server_model, _wire_route) =
             connect_websocket(ws_url.clone(), headers, /*turn_state*/ None).await?;
         let immediate_close = tokio::time::timeout(immediate_close_timeout, stream.next())
             .await
@@ -624,7 +629,7 @@ async fn connect_websocket(
     url: Url,
     headers: HeaderMap,
     turn_state: Option<Arc<OnceLock<String>>>,
-) -> Result<(WsStream, StatusCode, bool, Option<String>, Option<String>), ApiError> {
+) -> Result<(WsStream, StatusCode, bool, Option<String>, Option<String>, Option<crate::phase_trace::WireRoute>), ApiError> {
     ensure_rustls_crypto_provider();
     info!("connecting to websocket: {url}");
 
@@ -633,6 +638,11 @@ async fn connect_websocket(
         .into_client_request()
         .map_err(|err| ApiError::Stream(format!("failed to build websocket request: {err}")))?;
     request.headers_mut().extend(headers);
+    let wire_route = if crate::phase_trace::wire_diagnostics_enabled() {
+        crate::phase_trace::wire_route(&request.uri().to_string(), request.headers())
+    } else {
+        None
+    };
 
     let connector = maybe_build_rustls_client_config_with_custom_ca()
         .map_err(|err| ApiError::Stream(format!("failed to configure websocket TLS: {err}")))?
@@ -680,6 +690,7 @@ async fn connect_websocket(
         reasoning_included,
         models_etag,
         server_model,
+        wire_route,
     ))
 }
 
@@ -902,7 +913,7 @@ async fn read_websocket_response_stream(
                 let rate_limits = event.kind == "codex.rate_limits";
                 let (has_output, complete_stream) = event.observe_generation(&mut generation);
                 delivery.text_item(event.output_text_item_id());
-                let processed = process_responses_event(event);
+                let processed = process_responses_event_observed(event, Some(context));
                 if let Ok(Some(event)) = &processed { delivery.observe(event); }
                 if let Some(attempt) = usage_attempt.as_ref() {
                     if processed.is_err() { attempt.responses_invalid(); }
@@ -1141,6 +1152,92 @@ mod tests {
     use pretty_assertions::assert_eq;
     use serde_json::json;
 
+    async fn exercise_wire_diagnostics() {
+        struct HttpTelemetry(std::sync::atomic::AtomicU64);
+        impl model_service_api::SseTelemetry for HttpTelemetry {
+            fn on_sse_poll(&self, _: Option<&model_service_api::SseEventTelemetry>, _: Duration) {}
+            fn provider_attempt_context(&self) -> Option<ProviderAttemptContext> {
+                Some(ProviderAttemptContext { logical_request_id: 812, send_ordinal: self.0.load(std::sync::atomic::Ordering::Relaxed) })
+            }
+        }
+        let telemetry = Arc::new(HttpTelemetry(std::sync::atomic::AtomicU64::new(2)));
+        assert!(model_service_api::SseTelemetry::usage_attempt(telemetry.as_ref()).is_none());
+        let response = transport_client::StreamResponse {
+            status: StatusCode::OK, headers: HeaderMap::new(),
+            bytes: Box::pin(futures::stream::iter([Ok(bytes::Bytes::from_static(
+                b"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"service_tier\":\"priority\"}}\n\n"
+            ))])),
+        };
+        let mut stream = crate::responses_sse::spawn_response_stream(response, Duration::from_secs(2),
+            Some(telemetry.clone()), None, vec![]);
+        // A later attempt must not change the already-created pump's identity.
+        telemetry.0.store(99, std::sync::atomic::Ordering::Relaxed);
+        while let Some(event) = stream.next().await { event.unwrap(); }
+        let response = transport_client::StreamResponse {
+            status: StatusCode::OK, headers: HeaderMap::new(),
+            bytes: Box::pin(futures::stream::iter([Ok(bytes::Bytes::from_static(
+                b"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"service_tier\":\"flex\"}}\n\n"
+            ))])),
+        };
+        let mut stream = crate::responses_sse::spawn_response_stream(response, Duration::from_secs(2), None, None, vec![]);
+        let mut completed = false;
+        while let Some(event) = stream.next().await {
+            if matches!(event.unwrap(), ResponseEvent::Completed { .. }) { completed = true; }
+        }
+        assert!(completed);
+
+        struct NoAuth;
+        impl model_service_api::AuthProvider for NoAuth {
+            fn add_auth_headers(&self, headers: &mut HeaderMap) {
+                headers.insert("version", "0.159.1".parse().unwrap());
+                headers.insert("authorization", "fixture-private-value".parse().unwrap());
+            }
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_hdr_async_with_config(socket,
+                |request: &tungstenite::handshake::server::Request, response| {
+                    assert_eq!(request.uri().path(), "/v1/responses");
+                    assert_eq!(request.headers()["version"], "0.159.1");
+                    Ok(response)
+                }, Some(websocket_config())).await.unwrap();
+            for _ in 0..2 {
+                let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
+                assert_eq!(serde_json::from_str::<Value>(&message).unwrap()["type"], "response.create");
+                socket.send(Message::Text(json!({"type":"response.completed",
+                    "response":{"id":"r","service_tier":"default"}}).to_string().into())).await.unwrap();
+            }
+            let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&message).unwrap()["type"], "response.processed");
+        });
+        let provider = model_service_api::Provider {
+            name: "fixture".into(), base_url: format!("http://{address}/v1"), query_params: None,
+            headers: HeaderMap::new(), retry: model_service_api::RetryConfig {
+                max_attempts: 0, base_delay: Duration::from_millis(1),
+                retry_429: false, retry_5xx: false, retry_transport: false,
+            }, stream_idle_timeout: Duration::from_secs(2),
+        };
+        let connection = ResponsesWebsocketClient::new(provider, Arc::new(NoAuth))
+            .connect(HeaderMap::new(), HeaderMap::new(), None, None).await.unwrap();
+        for ordinal in 1..=2 {
+            let request = model_service_api::ResponseCreateWsRequest {
+                model: "wire-fixture".into(), instructions: String::new(), previous_response_id: None,
+                input: vec![], input_sources: vec![], tools: vec![], tool_choice: "auto".into(),
+                parallel_tool_calls: true, reasoning: None, store: false, stream: true,
+                include: vec![], service_tier: Some("priority".into()), prompt_cache_key: None,
+                text: None, generate: None, client_metadata: None,
+            };
+            let mut stream = connection.stream_finalized_request(FinalizedResponsesWsRequest::finalize(
+                model_service_api::ResponsesWsRequest::ResponseCreate(request)),
+                ordinal > 1, ProviderAttemptContext { logical_request_id: 813, send_ordinal: ordinal }, None).await.unwrap();
+            while let Some(event) = stream.next().await { event.unwrap(); }
+        }
+        connection.send_response_processed("fixture-private-value".into()).await.unwrap();
+        server.await.unwrap();
+    }
+
     #[tokio::test]
     async fn phase_trace_records_pending_websocket_locks_and_dropped_waiters() {
         use std::io::Write;
@@ -1176,7 +1273,9 @@ mod tests {
                 .with_writer(move || writer.clone())
                 .with_filter(tracing_subscriber::filter::LevelFilter::WARN));
         let _subscriber = tracing::subscriber::set_default(subscriber);
+        exercise_wire_diagnostics().await;
         let connection = ResponsesWebsocketConnection {
+            wire_route: None,
             stream: Arc::new(Mutex::new(None)),
             idle_timeout: Duration::from_millis(5),
             server_reasoning_included: false,
@@ -1258,6 +1357,20 @@ mod tests {
                 crate::phase_trace::PhaseFailure::Api, Some(StatusCode::from_u16(999).unwrap()));
         }.instrument(task_span)).await.unwrap();
         let output = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+        let http_tier = output.lines().find(|line| line.contains("provider_completed_tier") && line.contains("logical_request_id=812")).unwrap();
+        assert!(http_tier.contains("send_ordinal=2"));
+        assert!(http_tier.contains("returned_tier=\"priority\""));
+        assert!(output.lines().any(|line| line.contains("provider_completed_tier")
+            && line.contains("returned_tier=\"flex\"") && line.contains("context_missing=true")
+            && !line.contains("logical_request_id=")));
+        let ws_facts: Vec<_> = output.lines().filter(|line| line.contains("provider_wire_facts") && line.contains("logical_request_id=813")).collect();
+        assert_eq!(ws_facts.len(), 2);
+        for (index, line) in ws_facts.iter().enumerate() {
+            for expected in ["host=\"local\"", "path=\"/v1/responses\"", "version=\"0.159.1\"", "model=\"wire-fixture\""] {
+                assert!(line.contains(expected), "{line}");
+            }
+            assert!(line.contains(&format!("send_ordinal={}", index + 1)));
+        }
         for phase in ["ws_existing_lock", "ws_request_lock"] {
             assert!(output.lines().any(|line| line.contains(phase) && line.contains("boundary=\"start\"")));
             assert!(output.lines().any(|line| line.contains(phase) && line.contains("boundary=\"dropped\"")));
@@ -1291,6 +1404,9 @@ mod tests {
         crate::initialize_provider_phase_trace(std::path::Path::new("/nonexistent-r305-diagnostic-home"));
         let before = bytes.lock().unwrap().len();
         crate::ProviderPhase::failure("off_fixture", context, crate::phase_trace::PhaseFailure::Api, Some(StatusCode::BAD_GATEWAY));
+        assert!(crate::phase_trace::wire_route("https://private.invalid/secret", &HeaderMap::new()).is_none());
+        crate::phase_trace::wire_facts(None, Some(&json!({"model":"fixture-private-value"})), context, "http");
+        crate::phase_trace::completed_tier("priority", Some(context));
         assert_eq!(bytes.lock().unwrap().len(), before);
     }
 

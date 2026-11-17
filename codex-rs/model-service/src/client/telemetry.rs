@@ -331,11 +331,12 @@ impl RequestTelemetry for ApiTelemetry {
         }
     }
 
-    fn on_request_transport_invoked(&self, attempt: u64) {
+    fn on_request_transport_invoked(&self, attempt: u64, request: &transport_client_types::Request) {
         if let Some(context) = self.http_attempts.lock().ok()
             .and_then(|attempts| attempts.get(&attempt).map(|(context, _, _)| *context))
         {
             crate::ProviderPhase::attempt_event("http_transport", "invoked", context);
+            crate::phase_trace::http_wire_facts(request, context);
         }
         let usage = self.http_attempts.lock().ok()
             .and_then(|attempts| attempts.get(&attempt).and_then(|(_, _, usage)| usage.clone()));
@@ -463,6 +464,9 @@ impl RequestTelemetry for ApiTelemetry {
 }
 
 impl SseTelemetry for ApiTelemetry {
+    fn provider_attempt_context(&self) -> Option<model_service_api::ProviderAttemptContext> {
+        self.latest_http_attempt_context().map(|timing| timing.context)
+    }
     fn usage_attempt(&self) -> Option<Arc<dyn model_service_api::ModelUsageAttempt>> {
         self.latest_http_usage_attempt()
     }
