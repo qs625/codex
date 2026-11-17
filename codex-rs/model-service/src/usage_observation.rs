@@ -211,6 +211,9 @@ impl Attempt {
 }
 
 impl ModelUsageAttempt for Attempt {
+    fn provider_attempt_context(&self) -> Option<ProviderAttemptContext> {
+        Some(self._context)
+    }
     fn responses_invalid(&self) {
         if let Ok(mut state) = self.state.lock() && !state.finished { state.invalid_timing = true; }
     }

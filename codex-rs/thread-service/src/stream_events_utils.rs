@@ -352,10 +352,21 @@ pub(crate) async fn finalize_non_tool_response_items(
 }
 
 #[instrument(level = "trace", skip_all)]
+#[cfg(test)]
 pub(crate) async fn handle_output_item_done(
     ctx: &mut HandleOutputCtx,
     item: ResponseItem,
     previously_active_item: Option<TurnItem>,
+) -> Result<OutputItemResult> {
+    handle_output_item_done_observed(ctx, item, previously_active_item, &mut true).await
+}
+
+#[instrument(level = "trace", skip_all)]
+pub(crate) async fn handle_output_item_done_observed(
+    ctx: &mut HandleOutputCtx,
+    item: ResponseItem,
+    previously_active_item: Option<TurnItem>,
+    first_visible_text: &mut bool,
 ) -> Result<OutputItemResult> {
     let mut output = OutputItemResult::default();
     let plan_mode = ctx.turn_context.collaboration_mode.mode == ModeKind::Plan;
@@ -477,11 +488,19 @@ pub(crate) async fn handle_output_item_done(
                             item.result.clear();
                             item.saved_path = None;
                         }
+                        model_service::trace_first_visible_item(
+                            &ctx.sess.conversation_id, &ctx.turn_context.sub_id,
+                            &started_item, first_visible_text,
+                        );
                         ctx.sess
                             .emit_turn_item_started(&ctx.turn_context, &started_item)
                             .await;
                     }
 
+                    model_service::trace_first_visible_item(
+                        &ctx.sess.conversation_id, &ctx.turn_context.sub_id,
+                        &turn_item, first_visible_text,
+                    );
                     ctx.sess
                         .emit_turn_item_completed(&ctx.turn_context, turn_item)
                         .await;

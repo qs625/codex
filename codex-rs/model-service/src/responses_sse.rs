@@ -23,6 +23,7 @@ use tokio::sync::mpsc::OwnedPermit;
 use tokio::time::Instant;
 use tokio::time::timeout_at;
 use tracing::debug;
+use tracing::Instrument;
 use tracing::trace;
 use tracing::warn;
 use transport_client::ByteStream;
@@ -108,19 +109,23 @@ pub(crate) fn spawn_response_stream(
     }
 
     let (tx_event, rx_event, terminal_error) = response_event_channel();
+    let delivery_span = crate::ProviderPhase::task_span();
     tokio::spawn(async move {
+        let mut delivery = crate::phase_trace::ResponseDeliveryTrace::new(
+            "sse_reader", usage_attempt.as_ref().and_then(|a| a.provider_attempt_context()),
+        );
         if let Some(model) = server_model {
-            let _ = tx_event.send(Ok(ResponseEvent::ServerModel(model))).await;
+            let _ = delivery.send(tx_event.send(Ok(ResponseEvent::ServerModel(model)))).await;
         }
         for snapshot in rate_limit_snapshots {
-            let _ = tx_event.send(Ok(ResponseEvent::RateLimits(snapshot))).await;
+            let _ = delivery.send(tx_event.send(Ok(ResponseEvent::RateLimits(snapshot)))).await;
         }
         if let Some(etag) = models_etag {
-            let _ = tx_event.send(Ok(ResponseEvent::ModelsEtag(etag))).await;
+            let _ = delivery.send(tx_event.send(Ok(ResponseEvent::ModelsEtag(etag)))).await;
         }
         if reasoning_included {
-            let _ = tx_event
-                .send(Ok(ResponseEvent::ServerReasoningIncluded(true)))
+            let _ = delivery.send(tx_event
+                .send(Ok(ResponseEvent::ServerReasoningIncluded(true))))
                 .await;
         }
         process_sse(
@@ -133,9 +138,10 @@ pub(crate) fn spawn_response_stream(
             stream_request_id,
             http_status,
             usage_attempt,
+            delivery,
         )
         .await;
-    });
+    }.instrument(delivery_span));
 
     response_stream_from_receiver(rx_event, upstream_request_id)
 }
@@ -217,6 +223,9 @@ pub(crate) struct ResponsesStreamEvent {
 }
 
 impl ResponsesStreamEvent {
+    pub(crate) fn output_text_item_id(&self) -> Option<&str> {
+        (self.kind == "response.output_text.delta").then_some(self.item_id.as_deref()).flatten()
+    }
     pub(crate) fn observe_generation(
         &self,
         capture: &mut crate::responses_generation::ResponsesGeneration,
@@ -530,6 +539,7 @@ async fn process_sse(
     upstream_request_id: Option<String>,
     http_status: u16,
     usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
+    mut delivery: crate::phase_trace::ResponseDeliveryTrace,
 ) {
     let mut generation = crate::responses_generation::ResponsesGeneration::default();
     let mut stream = stream.eventsource();
@@ -607,7 +617,9 @@ async fn process_sse(
         let model_verifications = event.model_verifications();
         let response_model = event.response_model();
         let (has_output, complete_stream) = event.observe_generation(&mut generation);
+        delivery.text_item(event.output_text_item_id());
         let processed = process_responses_event(event);
+        if let Ok(Some(event)) = &processed { delivery.observe(event); }
         if let Some(attempt) = usage_attempt.as_ref() {
             if processed.is_err() { attempt.responses_invalid(); }
             if has_output && processed.is_ok() { attempt.responses_output_observed(); }
@@ -619,10 +631,10 @@ async fn process_sse(
         if let Some(model) = response_model
             && last_server_model.as_deref() != Some(model.as_str())
         {
-            match timeout_at(
+            match delivery.send(timeout_at(
                 response_deadline,
                 tx_event.send(Ok(ResponseEvent::ServerModel(model.clone()))),
-            )
+            ))
             .await
             {
                 Ok(Ok(())) => {}
@@ -636,10 +648,10 @@ async fn process_sse(
             last_server_model = Some(model);
         }
         if let Some(verifications) = model_verifications {
-            match timeout_at(
+            match delivery.send(timeout_at(
                 response_deadline,
                 tx_event.send(Ok(ResponseEvent::ModelVerifications(verifications))),
-            )
+            ))
             .await
             {
                 Ok(Ok(())) => {}
@@ -656,7 +668,7 @@ async fn process_sse(
             Ok(Some(event)) => {
                 let is_completed = matches!(event, ResponseEvent::Completed { .. });
                 let next_deadline = Instant::now() + idle_timeout;
-                match timeout_at(next_deadline, tx_event.send(Ok(event))).await {
+                match delivery.send(timeout_at(next_deadline, tx_event.send(Ok(event)))).await {
                     Ok(Ok(())) => {}
                     Ok(Err(_)) => return,
                     Err(_) => {

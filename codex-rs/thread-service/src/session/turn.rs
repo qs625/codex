@@ -47,7 +47,7 @@ use crate::stream_events_utils::InFlightFuture;
 use crate::stream_events_utils::TurnItemContributorPolicy;
 use crate::stream_events_utils::finalize_non_tool_response_items;
 use crate::stream_events_utils::handle_non_tool_response_item;
-use crate::stream_events_utils::handle_output_item_done;
+use crate::stream_events_utils::handle_output_item_done_observed;
 use crate::stream_events_utils::mark_thread_memory_mode_polluted_if_external_context;
 use crate::stream_events_utils::project_assistant_message_display_id;
 use crate::stream_events_utils::project_model_stream_item_display_id;
@@ -2677,17 +2677,23 @@ async fn emit_plan_mode_stream_actions(
     turn_context: &TurnContext,
     actions: Vec<PlanModeStreamAction>,
     provisional_item_ids: &mut HashSet<String>,
+    first_visible_text: &mut bool,
 ) {
     for action in actions {
         match action {
             PlanModeStreamAction::TurnItemStarted(item) => {
+                model_service::trace_first_visible_item(&sess.conversation_id, &turn_context.sub_id, &item, first_visible_text);
                 provisional_item_ids.insert(item.id());
                 sess.emit_turn_item_started(turn_context, &item).await;
             }
             PlanModeStreamAction::TurnItemCompleted(item) => {
+                model_service::trace_first_visible_item(&sess.conversation_id, &turn_context.sub_id, &item, first_visible_text);
                 sess.emit_turn_item_completed(turn_context, item).await;
             }
             PlanModeStreamAction::AgentMessageDelta { item_id, delta } => {
+                if !delta.is_empty() {
+                    model_service::trace_first_visible_text(&sess.conversation_id, &turn_context.sub_id, &item_id, first_visible_text);
+                }
                 provisional_item_ids.insert(item_id.clone());
                 let event = AgentMessageContentDeltaEvent {
                     thread_id: sess.conversation_id.to_string(),
@@ -2699,6 +2705,9 @@ async fn emit_plan_mode_stream_actions(
                     .await;
             }
             PlanModeStreamAction::PlanDelta { item_id, delta } => {
+                if !delta.is_empty() {
+                    model_service::trace_first_visible_text(&sess.conversation_id, &turn_context.sub_id, &item_id, first_visible_text);
+                }
                 provisional_item_ids.insert(item_id.clone());
                 let event = PlanDeltaEvent {
                     thread_id: sess.conversation_id.to_string(),
@@ -2720,6 +2729,7 @@ async fn emit_streamed_assistant_text_delta(
     item_id: &str,
     parsed: ParsedAssistantTextDelta,
     provisional_item_ids: &mut HashSet<String>,
+    first_visible_text: &mut bool,
 ) {
     if parsed.is_empty() {
         return;
@@ -2732,7 +2742,7 @@ async fn emit_streamed_assistant_text_delta(
     if let Some(state) = plan_mode_state {
         if !parsed.plan_segments.is_empty() {
             let actions = state.handle_segments(item_id, parsed.plan_segments);
-            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids).await;
+            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids, first_visible_text).await;
         }
         return;
     }
@@ -2740,6 +2750,7 @@ async fn emit_streamed_assistant_text_delta(
         return;
     }
     provisional_item_ids.insert(item_id.to_string());
+    model_service::trace_first_visible_text(&sess.conversation_id, &turn_context.sub_id, item_id, first_visible_text);
     let event = AgentMessageContentDeltaEvent {
         thread_id: sess.conversation_id.to_string(),
         turn_id: turn_context.sub_id.clone(),
@@ -2758,6 +2769,7 @@ async fn flush_assistant_text_segments_for_item(
     parsers: &mut AssistantMessageStreamParsers,
     item_id: &str,
     provisional_item_ids: &mut HashSet<String>,
+    first_visible_text: &mut bool,
 ) {
     let parsed = parsers.finish_item(item_id);
     emit_streamed_assistant_text_delta(
@@ -2767,6 +2779,7 @@ async fn flush_assistant_text_segments_for_item(
         item_id,
         parsed,
         provisional_item_ids,
+        first_visible_text,
     )
     .await;
 }
@@ -2784,6 +2797,7 @@ async fn handle_assistant_item_done_in_plan_mode(
     assistant_message_display_id: Option<&str>,
     suppress_assistant_message_display: bool,
     provisional_item_ids: &mut HashSet<String>,
+    first_visible_text: &mut bool,
 ) -> CodexResult<bool> {
     if let ResponseItem::Message { role, .. } = item
         && role == "assistant"
@@ -2813,7 +2827,7 @@ async fn handle_assistant_item_done_in_plan_mode(
 
         if !suppress_assistant_message_display {
             let actions = state.complete_plan_from_message(item);
-            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids).await;
+            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids, first_visible_text).await;
         }
 
         for (index, mut turn_item) in finalized_turn_items.into_iter().enumerate() {
@@ -2833,7 +2847,7 @@ async fn handle_assistant_item_done_in_plan_mode(
                 None
             };
             let actions = state.complete_turn_item(turn_item, previous);
-            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids).await;
+            emit_plan_mode_stream_actions(sess, turn_context, actions, provisional_item_ids, first_visible_text).await;
         }
         let final_last_agent_message = finalized_facts
             .as_ref()
@@ -3128,6 +3142,7 @@ async fn try_run_sampling_request_observed(
     let mut has_non_durable_completed_item = false;
     let mut provider_output_items_in_progress = 0usize;
     let mut provisional_item_ids = HashSet::new();
+    let mut first_visible_text = true;
     let mut provisional_items_retracted = false;
     let outcome: Result<SamplingRequestResult, SamplingAttemptError> = loop {
         let handle_responses = trace_span!(
@@ -3279,6 +3294,7 @@ async fn try_run_sampling_request_observed(
                         &mut assistant_message_stream_parsers,
                         &item_id,
                         &mut provisional_item_ids,
+                        &mut first_visible_text,
                     )
                     .await;
                 }
@@ -3295,6 +3311,7 @@ async fn try_run_sampling_request_observed(
                         projected_display_id.as_deref(),
                         suppress_assistant_message_display,
                         &mut provisional_item_ids,
+                        &mut first_visible_text,
                     )
                     .await
                     {
@@ -3361,7 +3378,7 @@ async fn try_run_sampling_request_observed(
                 };
 
                 let output_result =
-                    match handle_output_item_done(&mut ctx, item, previously_streamed_item)
+                    match handle_output_item_done_observed(&mut ctx, item, previously_streamed_item, &mut first_visible_text)
                         .instrument(handle_responses)
                         .await
                     {
@@ -3516,6 +3533,7 @@ async fn try_run_sampling_request_observed(
                             state.stage_agent_message_item(item_id, turn_item.clone());
                         } else {
                             provisional_item_ids.insert(turn_item.id());
+                            model_service::trace_first_visible_item(&sess.conversation_id, &turn_context.sub_id, &turn_item, &mut first_visible_text);
                             sess.emit_turn_item_started(&turn_context, &turn_item).await;
                         }
                         if let (Some(state), Some(item_id), Some(parsed)) = (
@@ -3530,6 +3548,7 @@ async fn try_run_sampling_request_observed(
                                 item_id,
                                 parsed,
                                 &mut provisional_item_ids,
+                                &mut first_visible_text,
                             )
                             .await;
                         }
@@ -3650,6 +3669,7 @@ async fn try_run_sampling_request_observed(
                             &item_id,
                             parsed,
                             &mut provisional_item_ids,
+                            &mut first_visible_text,
                         )
                         .await;
                     } else if matches!(
@@ -3658,6 +3678,9 @@ async fn try_run_sampling_request_observed(
                     ) {
                         continue;
                     } else {
+                        if !delta.is_empty() {
+                            model_service::trace_first_visible_text(&sess.conversation_id, &turn_context.sub_id, &item_id, &mut first_visible_text);
+                        }
                         let event = AgentMessageContentDeltaEvent {
                             thread_id: sess.conversation_id.to_string(),
                             turn_id: turn_context.sub_id.clone(),
