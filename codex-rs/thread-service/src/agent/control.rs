@@ -2892,13 +2892,17 @@ impl AgentControl {
     }
 
     async fn cleanup_rejected_native_resume(&self, thread_id: ThreadId, registered: bool) {
-        if !registered {
-            self.cleanup_rejected_spawn(thread_id).await;
-        } else if let Ok(state) = self.upgrade() {
-            // Keep the existing directory owner on ordinary resume failure. A typed
-            // close remains authoritative; never restore metadata it has removed.
+        if let Ok(state) = self.upgrade() {
+            // A resume owns only the live materialization, never the existing
+            // persisted thread. The materialization reservation excludes another
+            // resume until this cleanup finishes.
             let _ = state.shutdown_live_thread(thread_id).await;
             let _ = state.remove_live_thread(thread_id).await;
+            if !registered {
+                // Release only the directory registration made by this attempt.
+                // Retained owners (including typed close state) stay authoritative.
+                self.state.release_spawned_thread(thread_id);
+            }
         }
     }
 

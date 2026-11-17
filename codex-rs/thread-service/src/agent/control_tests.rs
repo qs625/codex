@@ -8425,6 +8425,8 @@ async fn retained_native_resume_close_race_preserves_existing_owner_without_revi
             persist_thread_for_tree_resume(&worker, "child persisted").await;
             emit_turn_complete(&worker, "done").await;
             worker.codex.session.flush_rollout().await.unwrap();
+            let rollout = worker.rollout_path().unwrap();
+            let original_history = tokio::fs::read(&rollout).await.unwrap();
             let mut original = harness.control.get_agent_metadata(id).unwrap();
             harness.manager.shutdown_live_thread(id).await.unwrap();
             assert_matches!(worker.codex.session.live_thread().unwrap().flush().await,
@@ -8480,6 +8482,15 @@ async fn retained_native_resume_close_race_preserves_existing_owner_without_revi
             .expect("controlled close race");
             assert_matches!(result, Err(CodexErr::ThreadNotFound(_)));
             assert!(harness.manager.get_thread(id).await.is_err());
+            let db = harness.state_db.as_ref().unwrap();
+            assert!(db.get_thread(id).await.unwrap().is_some());
+            assert_eq!(db.get_agent_deletion_state(id).await.unwrap(), None);
+            assert!(
+                tokio::fs::read(&rollout)
+                    .await
+                    .unwrap()
+                    .starts_with(&original_history)
+            );
             if close_target {
                 assert!(harness.control.get_agent_metadata(id).is_none());
                 assert!(harness.control.state.agent_is_unavailable(id));
@@ -10133,8 +10144,14 @@ async fn explicit_root_resume_cannot_take_an_active_path_reservation() {
     );
 }
 
-#[tokio::test]
-async fn resume_deleted_before_registration_cleans_live_thread_without_resume_notification() {
+#[test]
+fn resume_deleted_before_registration_cleans_live_thread_without_resume_notification() {
+    run_large_resume_test(|| async {
+        resume_deleted_before_registration_cleans_live_thread_without_resume_notification_inner().await
+    });
+}
+
+async fn resume_deleted_before_registration_cleans_live_thread_without_resume_notification_inner() {
     let harness = AgentControlHarness::new().await;
     let owner_path = AgentPath::try_from("/self/deletion_race").expect("owner path");
     let root = harness
@@ -10157,6 +10174,8 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
         .await
         .expect("root should start");
     persist_thread_for_tree_resume(&root.thread, "root persisted").await;
+    let rollout = root.thread.rollout_path().expect("persisted rollout");
+    let original_history = tokio::fs::read(&rollout).await.unwrap();
 
     let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
     let (materialized_tx, materialized_rx) = tokio::sync::oneshot::channel();
@@ -10203,6 +10222,21 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
         restarted_manager.list_thread_ids().await.is_empty(),
         "rejected resume must remove the materialized live thread"
     );
+    let state_db = harness.state_db.as_ref().unwrap();
+    assert!(state_db.get_thread(root.thread_id).await.unwrap().is_some());
+    assert_eq!(
+        state_db
+            .get_agent_deletion_state(root.thread_id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(
+        tokio::fs::read(&rollout)
+            .await
+            .unwrap()
+            .starts_with(&original_history)
+    );
     while let Ok(event) = thread_created_rx.try_recv() {
         assert!(
             !matches!(
@@ -10223,8 +10257,14 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
         .expect("rejected resume must release its path reservation");
 }
 
-#[tokio::test]
-async fn subagent_resume_rejected_when_parent_starts_closing_before_registration() {
+#[test]
+fn subagent_resume_rejected_when_parent_starts_closing_before_registration() {
+    run_large_resume_test(|| async {
+        subagent_resume_rejected_when_parent_starts_closing_before_registration_inner().await
+    });
+}
+
+async fn subagent_resume_rejected_when_parent_starts_closing_before_registration_inner() {
     let harness = AgentControlHarness::new().await;
     let (parent_thread_id, parent_thread) = harness.start_thread().await;
     persist_thread_for_tree_resume(&parent_thread, "parent persisted").await;
@@ -10259,6 +10299,8 @@ async fn subagent_resume_rejected_when_parent_starts_closing_before_registration
         .await
         .expect("child should start without using the spawn edge path");
     persist_thread_for_tree_resume(&child.thread, "child persisted").await;
+    let rollout = child.thread.rollout_path().expect("persisted rollout");
+    let original_history = tokio::fs::read(&rollout).await.unwrap();
     let state_db = harness
         .state_db
         .as_ref()
@@ -10328,6 +10370,26 @@ async fn subagent_resume_rejected_when_parent_starts_closing_before_registration
         restarted_manager.list_thread_ids().await.is_empty(),
         "rejected subagent resume must remove the materialized live thread"
     );
+    assert!(
+        state_db
+            .get_thread(child.thread_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        state_db
+            .get_agent_deletion_state(child.thread_id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(
+        tokio::fs::read(&rollout)
+            .await
+            .unwrap()
+            .starts_with(&original_history)
+    );
     assert_eq!(
         restarted_control
             .thread_spawn_edge_persist_attempts
@@ -10364,6 +10426,161 @@ async fn subagent_resume_rejected_when_parent_starts_closing_before_registration
     replacement
         .reserve_agent_path(&child_path)
         .expect("rejected subagent resume must release its path reservation");
+}
+
+#[test]
+fn native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean_winner() {
+    run_large_resume_test(|| async {
+        native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean_winner_inner().await
+    });
+}
+
+async fn native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean_winner_inner() {
+    for fail_edge in [false, true] {
+        let harness = AgentControlHarness::new().await;
+        let (parent_id, parent) = harness.start_thread().await;
+        persist_thread_for_tree_resume(&parent, "parent persisted").await;
+        let path = AgentPath::root().join("resume_edge").unwrap();
+        let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: parent_id,
+            depth: 1,
+            agent_path: Some(path.clone()),
+            agent_nickname: None,
+            agent_role: None,
+        });
+        let child = harness
+            .manager
+            .start_thread_with_options(crate::thread::StartThreadOptions {
+                config: harness.config.clone(),
+                initial_history: InitialHistory::New,
+                session_source: Some(source.clone()),
+                agent_metadata: Some(AgentMetadata {
+                    agent_path: Some(path.clone()),
+                    ..Default::default()
+                }),
+                thread_source: Some(ThreadSource::Subagent),
+                dynamic_tools: Vec::new(),
+                persist_extended_history: false,
+                metrics_service_name: None,
+                parent_trace: None,
+                environments: Vec::new(),
+            })
+            .await
+            .unwrap();
+        persist_thread_for_tree_resume(&child.thread, "existing child history").await;
+        let id = child.thread_id;
+        let rollout = child.thread.rollout_path().unwrap();
+        let original_history = tokio::fs::read(&rollout).await.unwrap();
+        let db = harness.state_db.as_ref().unwrap();
+        let (manager, control) = harness.restarted_manager_and_control();
+        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+        let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
+        *control.resume_before_registration_hook.lock().unwrap() =
+            Some(Arc::new(ResumeBeforeRegistrationHook {
+                materialized_tx: StdMutex::new(Some(ready_tx)),
+                continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
+            }));
+        let resume =
+            control.resume_single_agent_from_rollout(harness.config.clone(), id, source.clone());
+        let compete = async {
+            ready_rx.await.unwrap();
+            let materialized = manager.get_thread(id).await.unwrap();
+            let live = materialized.codex.session.live_thread().unwrap();
+            assert!(
+                control
+                    .resume_single_agent_from_rollout(harness.config.clone(), id, source)
+                    .await
+                    .is_err()
+            );
+            assert!(Arc::ptr_eq(
+                &materialized,
+                &manager.get_thread(id).await.unwrap()
+            ));
+            live.flush()
+                .await
+                .expect("duplicate must not shut down the winner");
+            if fail_edge {
+                // Fail at the real persisted edge admission boundary after the
+                // resumed session exists, without closing the in-memory parent.
+                db.set_agent_subtree_deletion_state(&[parent_id], AgentDeletionState::Blocked)
+                    .await
+                    .unwrap();
+            }
+            continue_tx.send(()).unwrap();
+            materialized
+        };
+        let (result, materialized) = timeout(Duration::from_secs(5), async {
+            tokio::join!(resume, compete)
+        })
+        .await
+        .unwrap();
+        let live = materialized.codex.session.live_thread().unwrap();
+        if fail_edge {
+            assert_matches!(result, Err(CodexErr::ThreadNotFound(target)) if target == parent_id);
+            assert!(manager.get_thread(id).await.is_err());
+            assert_matches!(live.flush().await,
+                Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
+            assert!(control.get_agent_metadata(id).is_none());
+            let mut slot = control.state.reserve_spawn_slot(Some(1)).unwrap();
+            slot.reserve_agent_path(&path)
+                .expect("failed resume releases its path");
+        } else {
+            assert_eq!(result.unwrap(), id);
+            live.flush().await.expect("winning resume stays live");
+            assert_eq!(control.state.agent_id_for_path(&path), Some(id));
+            manager.shutdown_live_thread(id).await.unwrap();
+        }
+        assert!(db.get_thread(id).await.unwrap().is_some());
+        // Edge admission durably blocks a child of an unavailable parent.
+        // Resume cleanup must preserve that fact rather than delete or clear it.
+        assert_eq!(
+            db.get_agent_deletion_state(id).await.unwrap(),
+            if fail_edge {
+                Some(AgentDeletionState::Blocked)
+            } else {
+                None
+            }
+        );
+        assert_eq!(
+            db.find_thread_spawn_parent(id).await.unwrap(),
+            Some(parent_id)
+        );
+        assert!(
+            db.list_thread_spawn_descendants_with_status(
+                parent_id,
+                DirectionalThreadSpawnEdgeStatus::Open
+            )
+            .await
+            .unwrap()
+            .contains(&id)
+        );
+        assert!(
+            tokio::fs::read(&rollout)
+                .await
+                .unwrap()
+                .starts_with(&original_history)
+        );
+    }
+}
+
+#[tokio::test]
+async fn rejected_fresh_spawn_cleanup_still_removes_its_new_persistence() {
+    let harness = AgentControlHarness::new().await;
+    let (id, thread) = harness.start_thread().await;
+    persist_thread_for_tree_resume(&thread, "new rejected spawn").await;
+    let rollout = thread.rollout_path().unwrap();
+    let live = thread.codex.session.live_thread().unwrap();
+    harness.control.cleanup_rejected_spawn(id).await;
+    assert!(harness.manager.get_thread(id).await.is_err());
+    assert_matches!(live.flush().await,
+        Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
+    let db = harness.state_db.as_ref().unwrap();
+    assert!(db.get_thread(id).await.unwrap().is_none());
+    assert_eq!(
+        db.get_agent_deletion_state(id).await.unwrap(),
+        Some(AgentDeletionState::Deleted)
+    );
+    assert!(!rollout.exists());
 }
 
 #[tokio::test]
