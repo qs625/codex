@@ -6,6 +6,166 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static DELIVERY_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
+/// Only bounded, deliberately selected wire metadata may cross this boundary.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WireRoute {
+    scheme: &'static str,
+    host: &'static str,
+    path: &'static str,
+    version: String,
+}
+
+pub(crate) fn wire_route(url: &str, headers: &http::HeaderMap) -> Option<WireRoute> {
+    if !ENABLED.load(Ordering::Relaxed) { return None; }
+    sanitize_wire_route(url, headers)
+}
+
+pub(crate) fn wire_diagnostics_enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+fn sanitize_wire_route(url: &str, headers: &http::HeaderMap) -> Option<WireRoute> {
+    let url = url::Url::parse(url).ok()?;
+    let scheme = match url.scheme() {
+        "https" => "https", "http" => "http", "wss" => "wss", "ws" => "ws", _ => "other",
+    };
+    let host = match url.host_str() {
+        Some("chatgpt.com") => "chatgpt.com",
+        Some("api.openai.com") => "api.openai.com",
+        Some("localhost" | "127.0.0.1" | "[::1]") => "local",
+        _ => "other",
+    };
+    let path = match url.path() {
+        "/backend-api/codex/responses" => "/backend-api/codex/responses",
+        "/v1/responses" => "/v1/responses",
+        "/responses" => "/responses",
+        _ => "other",
+    };
+    let version = headers.get("version").and_then(|v| v.to_str().ok())
+        .filter(|v| {
+            v.len() <= 32 && v.split('.').count() == 3
+                && v.split('.').all(|part| !part.is_empty() && part.len() <= 10
+                    && part.bytes().all(|b| b.is_ascii_digit())
+                    && (part.len() == 1 || !part.starts_with('0')))
+        }).unwrap_or("other").to_owned();
+    Some(WireRoute { scheme, host, path, version })
+}
+
+fn closed_value<'a>(value: Option<&'a serde_json::Value>, allowed: &[&str]) -> &'a str {
+    match value {
+        None => "missing",
+        Some(serde_json::Value::String(s)) if allowed.contains(&s.as_str()) => s,
+        _ => "other",
+    }
+}
+
+pub(crate) fn wire_facts(
+    route: Option<&WireRoute>,
+    body: Option<&serde_json::Value>,
+    context: model_service_api::ProviderAttemptContext,
+    transport: &'static str,
+) {
+    if !ENABLED.load(Ordering::Relaxed) { return; }
+    let model = body.and_then(|b| b.get("model")).and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty() && s.len() <= 96
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)))
+        .unwrap_or("other");
+    let effort = closed_value(body.and_then(|b| b.get("reasoning")).and_then(|b| b.get("effort")),
+        &["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
+    let tier = closed_value(body.and_then(|b| b.get("service_tier")),
+        &["auto", "default", "flex", "priority", "scale"]);
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "provider_wire_facts", transport,
+        logical_request_id = context.logical_request_id, send_ordinal = context.send_ordinal,
+        scheme = route.map(|r| r.scheme).unwrap_or("unknown"),
+        host = route.map(|r| r.host).unwrap_or("unknown"),
+        path = route.map(|r| r.path).unwrap_or("unknown"),
+        version = route.map(|r| r.version.as_str()).unwrap_or("unknown"),
+        model, effort, requested_tier = tier,
+    );
+}
+
+pub(crate) fn http_wire_facts(
+    request: &transport_client_types::Request,
+    context: model_service_api::ProviderAttemptContext,
+) {
+    if !ENABLED.load(Ordering::Relaxed) { return; }
+    let route = wire_route(&request.url, &request.headers);
+    wire_facts(route.as_ref(), request.body.as_ref().and_then(|b| b.json()), context, "http");
+}
+
+pub(crate) fn completed_tier(
+    tier: &'static str,
+    context: Option<model_service_api::ProviderAttemptContext>,
+) {
+    if !ENABLED.load(Ordering::Relaxed) { return; }
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "provider_completed_tier", returned_tier = tier,
+        context_missing = context.is_none(),
+        logical_request_id = context.map(|c| c.logical_request_id),
+        send_ordinal = context.map(|c| c.send_ordinal),
+    );
+}
+
+pub(crate) fn completed_tier_projection(response: Option<&serde_json::Value>) -> &'static str {
+    if !ENABLED.load(Ordering::Relaxed) { return "missing"; }
+    sanitize_completed_tier(response)
+}
+
+fn sanitize_completed_tier(response: Option<&serde_json::Value>) -> &'static str {
+    match response.and_then(|r| r.get("service_tier")).and_then(|v| v.as_str()) {
+        Some("auto") => "auto", Some("default") => "default", Some("flex") => "flex",
+        Some("priority") => "priority", Some("scale") => "scale",
+        _ if response.and_then(|r| r.get("service_tier")).is_none() => "missing",
+        _ => "other",
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+
+    #[test]
+    fn route_never_retains_credentials_or_custom_components() {
+        let mut headers = http::HeaderMap::new();
+        headers.insert("authorization", "secret-sentinel".parse().unwrap());
+        headers.insert("version", "secret-sentinel".parse().unwrap());
+        let route = sanitize_wire_route(
+            "https://secret-sentinel:password@private.example/secret-sentinel?q=secret-sentinel#secret-sentinel",
+            &headers,
+        ).unwrap();
+        assert_eq!(route.scheme, "https");
+        assert_eq!(route.host, "other");
+        assert_eq!(route.path, "other");
+        assert_eq!(route.version, "other");
+        assert!(!format!("{route:?}").contains("secret-sentinel"));
+        headers.insert("version", "0.159.1".parse().unwrap());
+        let route = sanitize_wire_route("wss://chatgpt.com/backend-api/codex/responses?q=secret", &headers).unwrap();
+        assert_eq!(route.host, "chatgpt.com");
+        assert_eq!(route.version, "0.159.1");
+        for version in ["01.2.3", "1.2", "1.2.3-secret", "1.2.3.4"] {
+            headers.insert("version", version.parse().unwrap());
+            assert_eq!(sanitize_wire_route("https://api.openai.com/v1/responses", &headers).unwrap().version, "other");
+        }
+    }
+
+    #[test]
+    fn completed_tier_is_a_closed_projection() {
+        for (value, expected) in [
+            (serde_json::json!({}), "missing"),
+            (serde_json::json!({"service_tier": null}), "other"),
+            (serde_json::json!({"service_tier": 123}), "other"),
+            (serde_json::json!({"service_tier": "secret-sentinel"}), "other"),
+            (serde_json::json!({"service_tier": "priority"}), "priority"),
+            (serde_json::json!({"service_tier": "default"}), "default"),
+        ] {
+            assert_eq!(sanitize_completed_tier(Some(&value)), expected);
+        }
+    }
+}
+
 /// Closed diagnostic vocabulary. Never derived from error text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PhaseFailure {

@@ -169,7 +169,7 @@ impl<T: HttpTransport> EndpointSession<T> {
                         add_modelhub_headers(&mut request)?;
                     }
                     if let Some(telemetry) = telemetry {
-                        telemetry.on_request_transport_invoked(attempt);
+                        telemetry.on_request_transport_invoked(attempt, &request);
                     }
                     transport.execute(request).await
                 }
@@ -215,7 +215,7 @@ impl<T: HttpTransport> EndpointSession<T> {
                         add_modelhub_headers(&mut request)?;
                     }
                     if let Some(telemetry) = telemetry {
-                        telemetry.on_request_transport_invoked(attempt);
+                        telemetry.on_request_transport_invoked(attempt, &request);
                     }
                     // No stream activity is possible until headers arrive. Apply the
                     // existing idle budget to each opening attempt, not the response body
@@ -261,6 +261,55 @@ pub(crate) mod tests {
     struct NoAuth;
     impl AuthProvider for NoAuth {
         fn add_auth_headers(&self, _: &mut HeaderMap) {}
+    }
+
+    #[tokio::test]
+    async fn transport_callback_observes_postauth_request_on_each_retry() {
+        struct FinalAuth;
+        impl AuthProvider for FinalAuth {
+            fn add_auth_headers(&self, _: &mut HeaderMap) {}
+            fn apply_auth(&self, mut request: Request) -> model_service_api::AuthProviderFuture<'_, Result<Request, model_service_api::AuthError>> {
+                Box::pin(async move {
+                    request.url = "https://api.openai.com/v1/responses?private=sentinel".into();
+                    request.headers.insert("version", "0.159.1".parse().unwrap());
+                    request.body = Some(RequestBody::Json(serde_json::json!({"model": "actual-model", "service_tier": "priority"})));
+                    Ok(request)
+                })
+            }
+        }
+        #[derive(Default)]
+        struct Observer(std::sync::Mutex<Vec<(u64, String, String, serde_json::Value)>>);
+        impl RequestTelemetry for Observer {
+            fn on_request(&self, _: u64, _: Option<http::StatusCode>, _: Option<&TransportError>, _: Duration) {}
+            fn on_request_transport_invoked(&self, attempt: u64, request: &Request) {
+                self.0.lock().unwrap().push((attempt, request.url.clone(),
+                    request.headers["version"].to_str().unwrap().to_owned(),
+                    request.body.as_ref().unwrap().json().unwrap().clone()));
+            }
+        }
+        for stream in [false, true] {
+            let observer = Arc::new(Observer::default());
+            let mut fixture = recording_session(false, true);
+            fixture.provider.retry.retry_429 = true;
+            fixture.auth = Arc::new(FinalAuth);
+            fixture.request_telemetry = Some(observer.clone());
+            if stream {
+                fixture.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}).await.unwrap();
+            } else {
+                fixture.execute(Method::POST, "responses", HeaderMap::new(), None).await.unwrap();
+            }
+            let observed = observer.0.lock().unwrap();
+            let sent = fixture.transport.requests.lock().unwrap();
+            assert_eq!(observed.len(), 2);
+            assert_eq!(sent.len(), 2);
+            assert_ne!(observed[0].0, observed[1].0);
+            for ((_, url, version, body), request) in observed.iter().zip(sent.iter()) {
+                assert_eq!(url, &request.url);
+                assert_eq!(version, "0.159.1");
+                assert_eq!(body, request.body.as_ref().unwrap().json().unwrap());
+                assert_eq!(body["model"], "actual-model");
+            }
+        }
     }
 
     struct RecordingTransport {

@@ -76,6 +76,7 @@ pub(crate) fn spawn_response_stream(
     turn_state: Option<Arc<OnceLock<String>>>,
     input_sources: Vec<Option<protocol::error::ModelInputItemReference>>,
 ) -> ResponseStream {
+    let attempt_context = telemetry.as_ref().and_then(|telemetry| telemetry.provider_attempt_context());
     let usage_attempt = telemetry.as_ref().and_then(|telemetry| telemetry.usage_attempt());
     let http_status = stream_response.status.as_u16();
     let rate_limit_snapshots = parse_all_rate_limits(&stream_response.headers);
@@ -138,6 +139,7 @@ pub(crate) fn spawn_response_stream(
             stream_request_id,
             http_status,
             usage_attempt,
+            attempt_context,
             delivery,
         )
         .await;
@@ -333,6 +335,52 @@ impl ResponsesEventError {
             Self::Api(error) => error,
         }
     }
+}
+
+#[cfg(test)]
+mod tier_compatibility_tests {
+    use super::*;
+
+    #[test]
+    fn observed_completion_preserves_unknown_and_mistyped_tiers() {
+        for tier in [
+            serde_json::Value::Null,
+            serde_json::json!("priority"),
+            serde_json::json!("default"),
+            serde_json::json!("secret-sentinel"),
+            serde_json::json!(123),
+            serde_json::json!({"secret-sentinel": true}),
+        ] {
+            let value = serde_json::json!({
+                "type": "response.completed",
+                "response": {"id": "response-test", "service_tier": tier, "end_turn": true}
+            });
+            let original = process_responses_event(serde_json::from_value(value.clone()).unwrap())
+                .unwrap_or_else(|_| panic!("original completion failed"));
+            let observed = process_responses_event_observed(serde_json::from_value(value).unwrap(), None)
+                .unwrap_or_else(|_| panic!("observed completion failed"));
+            match (original, observed) {
+                (Some(ResponseEvent::Completed { response_id: a, end_turn: x, .. }),
+                 Some(ResponseEvent::Completed { response_id: b, end_turn: y, .. })) => {
+                    assert_eq!(a, b);
+                    assert_eq!(x, y);
+                }
+                _ => panic!("completion behavior changed"),
+            }
+        }
+    }
+}
+
+pub(crate) fn process_responses_event_observed(
+    event: ResponsesStreamEvent,
+    context: Option<model_service_api::ProviderAttemptContext>,
+) -> Result<Option<ResponseEvent>, ResponsesEventError> {
+    let tier = crate::phase_trace::completed_tier_projection(event.response.as_ref());
+    let result = process_responses_event(event);
+    if matches!(&result, Ok(Some(ResponseEvent::Completed { .. }))) {
+        crate::phase_trace::completed_tier(tier, context);
+    }
+    result
 }
 
 pub(crate) fn process_responses_event(
@@ -539,6 +587,7 @@ async fn process_sse(
     upstream_request_id: Option<String>,
     http_status: u16,
     usage_attempt: Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
+    attempt_context: Option<model_service_api::ProviderAttemptContext>,
     mut delivery: crate::phase_trace::ResponseDeliveryTrace,
 ) {
     let mut generation = crate::responses_generation::ResponsesGeneration::default();
@@ -618,7 +667,7 @@ async fn process_sse(
         let response_model = event.response_model();
         let (has_output, complete_stream) = event.observe_generation(&mut generation);
         delivery.text_item(event.output_text_item_id());
-        let processed = process_responses_event(event);
+        let processed = process_responses_event_observed(event, attempt_context);
         if let Ok(Some(event)) = &processed { delivery.observe(event); }
         if let Some(attempt) = usage_attempt.as_ref() {
             if processed.is_err() { attempt.responses_invalid(); }
