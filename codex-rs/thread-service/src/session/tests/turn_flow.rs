@@ -6871,7 +6871,7 @@ async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() 
 
     let display_items = session.display_rollout_items.lock().await;
     let completed_contexts = display_items
-        .iter()
+        .stored_items()
         .filter_map(|item| match item {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
                 TurnItem::InjectedContext(context)

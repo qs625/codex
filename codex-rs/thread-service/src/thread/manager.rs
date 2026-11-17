@@ -2118,7 +2118,7 @@ impl ThreadServiceState {
                 .display_rollout_items
                 .lock()
                 .await
-                .iter()
+                .stored_items()
                 .any(|item| {
                     matches!(
                         item,
