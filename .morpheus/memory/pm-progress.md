@@ -2,6 +2,16 @@
 
 ## Active
 
+- id: thread-read-delete-token-latency
+  owner: dev1/read-request-diagnostics;dev3/delete-owner-diagnostics;PM/live-evidence
+  status: measured_delete_slow_diagnostic_implementation_in_progress
+  contract: User“删除thread和读取thread非常慢”+token速率慢→“把这些问题都排查下”. Measure-first via performance skill;no realuserdelete/probing47MiBself/fullTRACE/newcacheauthority/schema/ledger. Preserve fullread/ownership/recovery contracts.
+  baseline: Webarch01a1e47f-30b9-7cb2-911a-90b5559285b1 deleting1794893452493→deleted1794893939378=486.885s backenddelete,threadrecordgone;notUIonly/no repeatdelete. Sameconnection/samethread ThreadRead+AgentDelete serializationScopeThread;ThreadListNone/crossthreadindependent. thread_list_state permit notglobalreadgate;rpcgate Mutexreleasedbeforefutureawait.
+  resource: Installedda869369/appserver63694 sustainedCPU~1–2cores/RSS~10GiB;sample13:34:42physicalfootprint19.2GiB,stripsymbols??? cannotfunctionattribute. /selfrollout~47.29MiB onlystat(noactivefullread). Last1000logs13:43:40–13:45:43 mcpinvalidschema468/discovery452/plugin56,noinherit404;warningrepetitionnotprovedCPUrootcause. APIslowvsserverdeliveryneedsTTFT/SSE/localdeliverysame-requestevidence.
+  read_source: coldreadinclude_historytrueevenmetadataforusagerestore;liveincludeTurnsprojectssnapshotbutstillreadspersistedhistoryforrunconfig/restartfacts. Costexistsnotmeasuredhotspot;do notremoveauthorityblindly.
+  implementation: Dev1minimal3filesmessage_processor/thread_processorwrapper/listing captureenqueueInstant→queuewait+auto_resume/listener/readview/persistedhistory+handlercomplete/responseenqueue;singleWARNsummaryif≥200ms,otherwiseINFO,existingrequestspan/ID,no rawpayload/noUIcommitclaim. Dev3afterguardcommit control+tests isolatedrealdeletebaseline + minimalphasecounts/timingsclaim/stabilize/eachshutdown/archive/finalize/pendingcleanup,originalorder. Fixedreviewbeforetests/build/baselines;diagnosticCapsulethenpassiveactualuseractiontimingbeforeoptimization.
+  next: Guard02ba8ea1b final2hashPMmatched/Gitmerge59203552c,6focused/nonreleasebuildPASS;pendingCapsulewithminimumdiagnostics. No originalPSMrestore/recreationpendingintent. AlllatentdiagnosesretainUNKNOWNuntilphaseevidence.
+
 - id: psm-child-inherit-stall-and-tool-time
   owner: PM/runtime-evidence;owner_dev/time-readonly;owner_dev_3/spawn-readonly
   status: installed_integrity_verified_original_subtree_deleted_source_under_readonly_review
