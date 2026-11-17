@@ -232,6 +232,39 @@ mod init_context_tool_fact_tests {
     }
 
     #[test]
+    #[ignore = "isolated prepared-fact scan measurement; no user rollout input"]
+    fn measure_prepared_display_fact_scan() {
+        let rounds = 100;
+        let payload = "synthetic unrelated history ".repeat(1024);
+        let mut items: Vec<_> = (0..1000)
+            .map(|index| completed_context(
+                &format!("unrelated-{index}"),
+                InjectedContextKind::Initialization,
+                &payload,
+            ))
+            .collect();
+        items.push(completed_context(
+            "measured-context",
+            InjectedContextKind::Initialization,
+            "selected",
+        ));
+        let input_bytes = serde_json::to_vec(&items).unwrap().len();
+        let start = std::time::Instant::now();
+        for _ in 0..rounds {
+            let selected = std::hint::black_box(prepared_display_fact(
+                std::hint::black_box(&items),
+                "measured-context",
+            ));
+            assert!(matches!(selected, Some(RolloutItem::EventMsg(_))));
+        }
+        eprintln!(
+            "prepared_scan items={} input_bytes={input_bytes} rounds={rounds} elapsed_ns={}",
+            items.len(),
+            start.elapsed().as_nanos(),
+        );
+    }
+
+    #[test]
     fn prepared_display_fact_prefers_boundary_and_latest_same_rank_for_exact_id() {
         let first_boundary = completed_context(
             "context-1",
@@ -301,6 +334,17 @@ mod init_context_tool_fact_tests {
                 ..
             }))) if context.title == "with tools"
         ));
+    }
+
+    #[test]
+    fn prepared_display_fact_returns_none_without_an_exact_match() {
+        let unrelated = completed_context(
+            "other-context",
+            InjectedContextKind::CompactionBoundary,
+            "unrelated",
+        );
+        assert!(prepared_display_fact(&[], "expected").is_none());
+        assert!(prepared_display_fact(&[unrelated], "expected").is_none());
     }
 
     #[test]
@@ -518,9 +562,18 @@ struct DisplayFact {
 }
 
 fn prepared_display_fact(items: &[RolloutItem], expected_id: &str) -> Option<RolloutItem> {
-    items.iter().fold(None, |selected, item| {
-        select_prepared_display_fact(selected, item.clone(), expected_id)
-    })
+    let mut selected = None;
+    let mut selected_rank = 0;
+    for item in items {
+        let Some(rank) = prepared_display_fact_rank(item, expected_id) else {
+            continue;
+        };
+        if rank >= selected_rank {
+            selected = Some(item);
+            selected_rank = rank;
+        }
+    }
+    selected.cloned()
 }
 
 fn select_prepared_display_fact(
@@ -2649,8 +2702,10 @@ impl Session {
     }
 
     async fn prepared_display_fact(&self, expected_id: &str) -> CodexResult<Option<DisplayFact>> {
-        let live_items = self.display_rollout_items.lock().await.clone();
-        let live_candidate = prepared_display_fact(live_items.as_slice(), expected_id);
+        let live_candidate = {
+            let live_items = self.display_rollout_items.lock().await;
+            prepared_display_fact(live_items.as_slice(), expected_id)
+        };
         let Some(live_thread) = self.live_thread() else {
             return Ok(live_candidate.map(|item| DisplayFact { item }));
         };
