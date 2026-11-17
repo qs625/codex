@@ -1,5 +1,7 @@
 # User Preferences
 
+- 完整 App 整包更新由 PM 负责构建、核验与安装；安装准备好后，只有用户明确同意才完整退出当前版本，由用户自行启动新版本。不得自动退出或自动启动替代用户接管；区分磁盘安装完成与实际运行生效。此整包流程优先于一般自动 restart 约定。
+
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences

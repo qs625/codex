@@ -71,10 +71,11 @@ Runtime Capsule 更新模型（中文说明）：
   `select-candidate`。Launcher 在 state lock 内导入、验证并原子更新
   `external_previous <- external_current` 与
   `external_current/selected <- candidate`。
-- 选择成功后旧 Runtime 以普通退出码 `0` 退出；不再存在 ready marker、
+- 选择成功后旧 Runtime 以显式重启退出码 `1` 退出；不再存在 ready marker、
   token、ack、payload self-registration、prepare/cancel/rollback 等多阶段
-  握手。Launcher 直接监督 payload child，并在其退出后按最新 `selected`
-  循环启动。
+  握手。Launcher 直接监督 payload child，完成子进程组清理后，退出码
+  `0` 表示正常退出并停止 Launcher；非零或信号退出按恢复策略及最新
+  `selected` 重新启动。显式 relaunch 同样使用退出码 `1`。
 - 已选择的 external Capsule 无法加载或 spawn 时，Launcher 在本地回退到
   `external_previous`；没有 previous 时回退只读 Seed，并持久化 failure
   evidence。Capsule schema v2 是唯一支持的 Capsule 格式，旧 v1
