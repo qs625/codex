@@ -9,6 +9,10 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
+import {
+  CLIENT_PERFORMANCE_ENABLED, beginClientOperation, finishClientOperation,
+  type ClientPerformanceOperation,
+} from "../lib/clientPerformance";
 
 import {
   ArtifactRow,
@@ -408,6 +412,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     [cells],
   );
   layoutRef.current = layout;
+  const diagnosticConversationKeyRef = useRef(conversationKey);
+  diagnosticConversationKeyRef.current = conversationKey;
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -416,7 +422,17 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     let frameId = 0;
+    let wasHidden = CLIENT_PERFORMANCE_ENABLED && container.getClientRects().length === 0;
+    let restoreOperation: ClientPerformanceOperation | null = null;
     const resizeObserver = new ResizeObserver(() => {
+      if (CLIENT_PERFORMANCE_ENABLED) {
+        const hidden = container.getClientRects().length === 0;
+        if (wasHidden && !hidden && !restoreOperation) {
+          restoreOperation = beginClientOperation("hidden_restore", diagnosticConversationKeyRef.current ?? null);
+          if (restoreOperation) restoreOperation.cellCount = layoutRef.current?.heights.length ?? null;
+        }
+        wasHidden = hidden;
+      }
       cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(() => syncViewport());
     });
@@ -424,6 +440,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     const syncViewport = () => {
       // A hidden tab's zero metrics are not a user scroll or a new viewport.
       if (container.getClientRects().length === 0) {
+        finishClientOperation(restoreOperation, "skipped");
+        restoreOperation = null;
         return;
       }
       const pendingInternalScrollTop = pendingInternalScrollTopRef.current;
@@ -459,6 +477,8 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
           ? current
           : next;
       });
+      finishClientOperation(restoreOperation, "next_frame_callback");
+      restoreOperation = null;
     };
 
     const handleScroll = () => {
@@ -492,6 +512,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     });
 
     return () => {
+      finishClientOperation(restoreOperation, "unmounted");
       cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
       container.removeEventListener("scroll", handleScroll);
