@@ -147,6 +147,14 @@ function estimateArtifactCellHeight(entry: ConversationEntry | undefined) {
 }
 
 function estimateToolCellHeight(entries: ConversationEntry[]) {
+  // Ordinary tool groups mount collapsed: their details are hidden, regardless
+  // of payload size. Inflating unmounted rows with those details pushes later
+  // rows far away and forces serial measurement passes to repair the offsets.
+  // Open groups keep their actual ResizeObserver measurement via the map above.
+  // Inter-agent cards have a separate visible preview and retain its estimate.
+  if (!entries.every((entry) => entry.interAgent)) {
+    return DEFAULT_TOOL_ROW_HEIGHT;
+  }
   let height = DEFAULT_TOOL_ROW_HEIGHT;
   for (const entry of entries) {
     height += estimateWrappedTextHeight(entry.text, TOOL_CHARS_PER_LINE, 1);

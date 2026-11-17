@@ -588,7 +588,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         pendingBottomStickFrameRef.current = 0;
       }
     };
-  }, [cells, containerRef, hasPriorityScrollRequest, heightVersion]);
+  }, [cells, containerRef, hasPriorityScrollRequest, heightVersion, viewport.viewportHeight]);
 
   useEffect(() => {
     const nextFocusedItem =

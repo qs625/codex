@@ -287,6 +287,18 @@ test("virtual transcript retains visible heights across hidden tabs and incremen
       await page.getByRole("button", { name: "Append tool", exact: true }).click();
       await settleConversationLayout(page);
       assert.ok(await bottomDistance() > 24, "history reader is not pulled to bottom");
+      const readerTop = await scroller.evaluate((element) => element.scrollTop);
+      const readerAnchor = await anchor.evaluate((element) => element.getBoundingClientRect().top);
+      for (const height of ["300px", "440px"]) {
+        await page.getByTestId("transcript-panel").evaluate((element, value) => {
+          element.style.height = value;
+        }, height);
+        await settleConversationLayout(page);
+        assert.ok(Math.abs(await scroller.evaluate((element) => element.scrollTop) - readerTop) <= 2,
+          "height resize does not pull a history reader to bottom");
+        assert.ok(Math.abs(await anchor.evaluate((element) => element.getBoundingClientRect().top) - readerAnchor) <= 2,
+          "height resize preserves the history reading anchor");
+      }
 
       await page.getByRole("button", { name: "Switch thread", exact: true }).click();
       await settleConversationLayout(page);
@@ -311,6 +323,41 @@ test("virtual transcript retains visible heights across hidden tabs and incremen
         return next.getBoundingClientRect().top - previous.getBoundingClientRect().top;
       });
       assert.equal(zeroGap, 18, "legitimate zero height replaces the previous cached height");
+      await page.getByRole("button", { name: "Load collapsed history", exact: true }).click();
+      await settleConversationLayout(page);
+      const collapsedHistory = await scroller.evaluate((element) => {
+        const rows = [...element.querySelectorAll(".conversation-virtual-row")];
+        const viewport = element.getBoundingClientRect();
+        return {
+          scrollHeight: element.scrollHeight,
+          expanded: element.querySelectorAll('.tool-v3-header[aria-expanded="true"]').length,
+          visibleRows: rows.filter((row) => {
+            const rect = row.getBoundingClientRect();
+            return rect.bottom > viewport.top && rect.top < viewport.bottom;
+          }).length,
+        };
+      });
+      assert.equal(collapsedHistory.expanded, 0);
+      assert.ok(collapsedHistory.scrollHeight < 20 * 200,
+        `collapsed details must not create enormous unmeasured placeholders: ${JSON.stringify(collapsedHistory)}`);
+      assert.ok(collapsedHistory.visibleRows >= 2,
+        `collapsed history fills its viewport: ${JSON.stringify(collapsedHistory)}`);
+      const tailGroup = page.locator('[data-tool-group-entry-ids="long-tool-19-0 long-tool-19-1"]');
+      const collapsedHeight = await scroller.evaluate((element) => element.scrollHeight);
+      await tailGroup.click();
+      await settleConversationLayout(page);
+      assert.ok(await scroller.evaluate((element) => element.scrollHeight) > collapsedHeight,
+        "opening a measured tool group still grows the scroll range");
+      await tailGroup.click();
+      await settleConversationLayout(page);
+      assert.ok(Math.abs(await scroller.evaluate((element) => element.scrollHeight) - collapsedHeight) <= 2,
+        "collapsing the measured tail restores its scroll range");
+      assert.ok(await bottomDistance() < 2, "tail collapse preserves bottom follow");
+      await page.getByTestId("transcript-panel").evaluate((element) => {
+        element.style.height = "300px";
+      });
+      await settleConversationLayout(page);
+      assert.ok(await bottomDistance() < 2, "height resize preserves bottom follow");
       assert.deepEqual(errors, []);
     } finally {
       await Promise.allSettled([
