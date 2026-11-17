@@ -660,6 +660,7 @@ mod tests {
             completed_at_ms: 1_000,
             item: TurnItem::UserMessage(UserMessageItem {
                 id: "user-message-1".to_string(),
+                model_input_provenance: None,
                 content: vec![UserInput::Text {
                     text: "continue after restart".to_string(),
                     text_elements: Vec::new(),
