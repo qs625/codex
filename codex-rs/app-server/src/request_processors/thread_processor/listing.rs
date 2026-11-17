@@ -252,6 +252,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadReadParams,
         connection_id: ConnectionId,
+        timings: &mut ThreadReadTimings,
     ) -> Result<ThreadReadResponse, JSONRPCErrorError> {
         let ThreadReadParams {
             thread_id,
@@ -262,10 +263,12 @@ impl ThreadRequestProcessor {
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
 
         let mut auto_resume_skipped_for_unknown_agent_role = false;
-        let persisted_run_config = match self
+        let phase_started = std::time::Instant::now();
+        let resume_result = self
             .ensure_persisted_native_thread_loaded(thread_uuid, /*parent_trace*/ None)
-            .await
-        {
+            .await;
+        timings.auto_resume = Some(phase_started.elapsed());
+        let persisted_run_config = match resume_result {
             Ok(run_config) => run_config,
             Err(err) if is_unknown_agent_type_resume_error(&err) => {
                 auto_resume_skipped_for_unknown_agent_role = true;
@@ -278,38 +281,46 @@ impl ThreadRequestProcessor {
             }
             Err(err) => return Err(err),
         };
-        if self
-            .live_thread_inspection
-            .is_live_thread_loaded(thread_uuid)
-            .await
-        {
-            self.ensure_conversation_listener(thread_uuid, connection_id)
-                .await?;
-        }
+        let phase_started = std::time::Instant::now();
+        let listener_result = async {
+            if self
+                .live_thread_inspection
+                .is_live_thread_loaded(thread_uuid)
+                .await
+            {
+                self.ensure_conversation_listener(thread_uuid, connection_id)
+                    .await?;
+            }
+            Ok::<(), JSONRPCErrorError>(())
+        }.await;
+        timings.listener = Some(phase_started.elapsed());
+        listener_result?;
 
+        let phase_started = std::time::Instant::now();
+        let view_result = self.read_thread_view(thread_uuid, include_turns).await;
+        timings.view = Some(phase_started.elapsed());
         let ThreadReadView {
             mut thread,
             persisted_items,
             effective_init_context,
-        } = self
-            .read_thread_view(thread_uuid, include_turns)
-            .await
-            .map_err(thread_read_view_error)?;
+        } = view_result.map_err(thread_read_view_error)?;
         if auto_resume_skipped_for_unknown_agent_role && thread.active_command_items.is_none() {
             thread.active_command_items = Some(Vec::new());
         }
         let persisted_items = if auto_resume_skipped_for_unknown_agent_role || include_turns {
             match persisted_items {
                 Some(items) => Some(items),
-                None => Some(
-                    read_thread_history_items(self.thread_store.as_ref(), thread_uuid)
-                        .await
+                None => {
+                    let phase_started = std::time::Instant::now();
+                    let history_result = read_thread_history_items(self.thread_store.as_ref(), thread_uuid).await;
+                    timings.persisted_history = Some(phase_started.elapsed());
+                    Some(history_result
                         .map_err(|err| {
                             internal_error(format!(
                                 "failed to read persisted history for thread {thread_uuid}: {err}"
                             ))
-                        })?,
-                ),
+                        })?)
+                }
             }
         } else {
             None

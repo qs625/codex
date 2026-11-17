@@ -16,10 +16,12 @@ use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
+use app_server_protocol::{ThreadReadParams, ThreadReadResponse};
 use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
 use app_server_protocol::UserInput;
 use app_test_support::create_mock_responses_server_repeating_assistant;
+use app_test_support::create_fake_rollout_with_text_elements;
 use app_test_support::write_mock_responses_config_toml;
 use codex_analytics::AppServerRpcTransport;
 use codex_arg0::Arg0DispatchPaths;
@@ -153,6 +155,7 @@ impl TracingHarness {
             )
             .await;
         assert!(harness.session.initialized());
+        harness.processor.connection_initialized(TEST_CONNECTION_ID, false, false).await;
 
         Ok(harness)
     }
@@ -198,7 +201,8 @@ impl TracingHarness {
                 ClientRequest::ThreadStart {
                     request_id: RequestId::Integer(request_id),
                     params: ThreadStartParams {
-                        ephemeral: Some(true),
+                        ephemeral: Some(false),
+                        agent_path: Some(format!("/tracing_{request_id}")),
                         ..ThreadStartParams::default()
                     },
                 },
@@ -276,7 +280,7 @@ fn run_current_thread_test_with_stack<F>(name: &str, future: F) -> Result<()>
 where
     F: Future<Output = Result<()>> + Send + 'static,
 {
-    const TEST_STACK_SIZE_BYTES: usize = 4 * 1024 * 1024;
+    const TEST_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
 
     let handle = std::thread::Builder::new()
         .name(name.to_string())
@@ -444,6 +448,11 @@ async fn read_response<T: serde::de::DeserializeOwned>(
         if connection_id != TEST_CONNECTION_ID {
             continue;
         }
+        if let crate::outgoing_message::OutgoingMessage::Error(error) = &message {
+            if error.id == RequestId::Integer(request_id) {
+                panic!("request {request_id} failed: {:?}", error.error);
+            }
+        }
         let crate::outgoing_message::OutgoingMessage::Response(response) = message else {
             continue;
         };
@@ -539,6 +548,189 @@ where
     })
     .await;
     spans.into_iter().skip(baseline_len).collect()
+}
+
+fn thread_request_summary(span: &SpanData, kind: &str) -> BTreeMap<String, String> {
+    let summaries: Vec<_> = span.events.iter().filter(|event| {
+        event.attributes.iter().any(|field|
+            field.key.as_str() == "event" && field.value.to_string() == kind)
+    }).collect();
+    assert_eq!(summaries.len(), 1, "one summary per read, not per phase");
+    summaries[0].attributes.iter()
+        .map(|field| (field.key.to_string(), field.value.to_string())).collect()
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
+    run_current_thread_test_with_stack("thread_read_phase_measurement_real_handler_baseline", async {
+        let mut harness = TracingHarness::new().await?;
+        let text = "isolated phase measurement ".repeat(8192);
+        let stamp = "2026-01-05T12-00-00";
+        let thread_id = create_fake_rollout_with_text_elements(
+            harness._codex_home.path(), stamp, "2026-01-05T12:00:00Z",
+            &text, Vec::new(), Some("mock_provider"), None,
+        )?;
+        let path = app_test_support::rollout_path(harness._codex_home.path(), stamp, &thread_id);
+        let bytes = std::fs::metadata(&path)?.len();
+        assert!(bytes < 8 * 1024 * 1024);
+        use sha2::Digest as _;
+        eprintln!("thread_read_phase_inputs {}", serde_json::json!({
+            "rollout_bytes": bytes,
+            "rollout_sha256": format!("{:x}", sha2::Sha256::digest(std::fs::read(&path)?)),
+            "config_sha256": format!("{:x}", sha2::Sha256::digest(
+                std::fs::read(harness._codex_home.path().join("config.toml"))?)),
+        }));
+
+        // Hold the actual same-thread request queue, then release it. This
+        // validates the enqueue-side clock, independently of handler work.
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+        let (finish_tx, finish_rx) = tokio::sync::oneshot::channel();
+        harness.processor.request_serialization_queues.enqueue(
+            crate::request_serialization::RequestSerializationQueueKey::Thread {
+                thread_id: thread_id.clone(),
+            },
+            crate::request_serialization::RequestSerializationAccess::Exclusive,
+            crate::request_serialization::QueuedInitializedRequest::new(
+                Arc::clone(&harness.session.rpc_gate), async move {
+                    let _ = entered_tx.send(());
+                    let _ = finish_rx.await;
+                },
+            ),
+        ).await;
+        entered_rx.await?;
+        let release = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(225)).await;
+            let _ = finish_tx.send(());
+        });
+        for (index, include_turns) in [true, true, false].into_iter().enumerate() {
+            let trace_id = format!("{:032x}", 30_001 + index);
+            let parent_id = format!("{:016x}", 40_001 + index);
+            let remote = RemoteTrace::new(&trace_id, &parent_id);
+            let response: ThreadReadResponse = harness.request(
+                ClientRequest::ThreadRead {
+                    request_id: RequestId::Integer(30_001 + index as i64),
+                    params: ThreadReadParams { thread_id: thread_id.clone(), include_turns },
+                }, Some(remote.context),
+            ).await;
+            assert_eq!(response.thread.id, thread_id);
+            if include_turns {
+                assert!(response.thread.turns.iter().flat_map(|turn| &turn.items).any(|item| {
+                    matches!(item, app_server_protocol::ThreadItem::UserMessage { content, .. }
+                        if content.iter().any(|input| matches!(input,
+                            UserInput::Text { text: value, .. } if value == &text)))
+                }), "measurement must preserve the complete response text");
+            } else {
+                assert!(response.thread.turns.is_empty());
+            }
+            let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
+                |span| span_attr(span, "rpc.method") == Some("thread/read")
+                    && span.span_context.trace_id() == remote.trace_id,
+            )).await;
+            let span = find_rpc_span_with_trace(&spans, SpanKind::Server, "thread/read", remote.trace_id);
+            let fields = thread_request_summary(span, "thread_read_completed");
+            assert_eq!(fields.get("failed").map(String::as_str), Some("false"));
+            for phase in ["auto_resume_ms", "listener_ms", "view_ms"] {
+                assert!(fields[phase].parse::<f64>()? >= 0.0);
+            }
+            if include_turns {
+                assert!(fields["persisted_history_ms"].parse::<f64>()? >= 0.0);
+            } else {
+                assert!(!fields.contains_key("persisted_history_ms"));
+            }
+            if index == 0 {
+                assert!(fields["queue_wait_ms"].parse::<f64>()? >= 200.0);
+            }
+            assert!(fields["total_to_handler_complete_ms"].parse::<f64>()?
+                >= fields["handler_ms"].parse::<f64>()?);
+            eprintln!("thread_read_phase_baseline {}", serde_json::json!({
+                "iteration": index, "include_turns": include_turns,
+                "rollout_bytes": bytes, "fields": fields,
+            }));
+        }
+        release.await?;
+        assert!(harness._server.received_requests().await.unwrap().is_empty(),
+            "read measurement must not make model requests");
+        harness.shutdown().await;
+        Ok(())
+    })
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_phase_measurement_error_omits_unexecuted_phases() -> Result<()> {
+    run_current_thread_test_with_stack("thread_read_phase_measurement_error_omits_unexecuted_phases", async {
+        let mut harness = TracingHarness::new().await?;
+        let remote = RemoteTrace::new("00000000000000000000000000030002", "0000000000040002");
+        let request = request_from_client_request(ClientRequest::ThreadRead {
+            request_id: RequestId::Integer(31_002),
+            params: ThreadReadParams { thread_id: "not-a-thread-id".into(), include_turns: true },
+        });
+        let mut request = request;
+        request.trace = Some(remote.context);
+        harness.processor.process_request(TEST_CONNECTION_ID, request, &AppServerTransport::Stdio,
+            Arc::clone(&harness.session)).await;
+        loop {
+            let envelope = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, harness.outgoing_rx.recv())
+                .await?.ok_or_else(|| anyhow::anyhow!("outgoing closed"))?;
+            if matches!(envelope, crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                message: crate::outgoing_message::OutgoingMessage::Error(_), ..
+            }) { break; }
+        }
+        let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
+            |span| span_attr(span, "rpc.method") == Some("thread/read")
+                && span.span_context.trace_id() == remote.trace_id,
+        )).await;
+        let fields = thread_request_summary(find_rpc_span_with_trace(
+            &spans, SpanKind::Server, "thread/read", remote.trace_id,
+        ), "thread_read_completed");
+        assert_eq!(fields.get("failed").map(String::as_str), Some("true"));
+        for phase in ["auto_resume_ms", "listener_ms", "view_ms", "persisted_history_ms"] {
+            assert!(!fields.contains_key(phase), "unexecuted phase must not be reported as zero");
+        }
+        harness.shutdown().await;
+        Ok(())
+    })
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_request_phase_measurement_business_error_is_reported_once() -> Result<()> {
+    run_current_thread_test_with_stack("thread_request_phase_measurement_business_error_is_reported_once", async {
+        let mut harness = TracingHarness::new().await?;
+        let remote = RemoteTrace::new("00000000000000000000000000030003", "0000000000040003");
+        let mut request = request_from_client_request(ClientRequest::ThreadArchive {
+            request_id: RequestId::Integer(31_003),
+            params: app_server_protocol::ThreadArchiveParams { thread_id: "invalid-id".into() },
+        });
+        request.trace = Some(remote.context);
+        harness.processor.process_request(TEST_CONNECTION_ID, request, &AppServerTransport::Stdio,
+            Arc::clone(&harness.session)).await;
+        loop {
+            let envelope = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, harness.outgoing_rx.recv())
+                .await?.ok_or_else(|| anyhow::anyhow!("outgoing closed"))?;
+            if matches!(envelope, crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                message: crate::outgoing_message::OutgoingMessage::Error(_), ..
+            }) { break; }
+        }
+        let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
+            |span| span_attr(span, "rpc.method") == Some("thread/archive")
+                && span.span_context.trace_id() == remote.trace_id,
+        )).await;
+        let fields = thread_request_summary(find_rpc_span_with_trace(
+            &spans, SpanKind::Server, "thread/archive", remote.trace_id,
+        ), "thread_request_completed");
+        assert_eq!(fields.get("failed").map(String::as_str), Some("true"));
+        assert!(!fields.contains_key("thread_id"), "do not log arbitrary invalid input");
+        while let Ok(envelope) = harness.outgoing_rx.try_recv() {
+            assert!(!matches!(envelope, crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                message: crate::outgoing_message::OutgoingMessage::Error(_), ..
+            }), "business failure must send exactly one error response");
+        }
+        assert!(harness._server.received_requests().await.unwrap().is_empty());
+        harness.shutdown().await;
+        Ok(())
+    })
 }
 
 #[test]
