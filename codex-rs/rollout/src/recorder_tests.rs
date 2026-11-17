@@ -43,6 +43,134 @@ fn test_config(codex_home: &Path) -> RolloutConfig {
     }
 }
 
+/// Reference algorithm from before the parser optimization. Keep the DOM clone,
+/// summary-before-filter ordering and unconditional compacted reparse here.
+fn original_dom_snapshot(text: &str, path: &Path) -> RolloutSnapshot {
+    let mut items = Vec::new();
+    let mut thread_id = None;
+    let mut parse_errors = 0;
+    let mut summary = HeadSummaryAccumulator::default();
+    let mut leading_significant_seen = false;
+    let mut session_meta_line = None;
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        let mut value: Value = match serde_json::from_str(line) {
+            Ok(value) => value,
+            Err(_) => {
+                summary.observe_nonempty_line(None);
+                parse_errors += 1;
+                continue;
+            }
+        };
+        let compacted = value.get("type").and_then(Value::as_str) == Some("compacted");
+        let parsed = serde_json::from_value::<RolloutLine>(value.clone());
+        summary.observe_nonempty_line(parsed.as_ref().ok());
+        if !leading_significant_seen {
+            match parsed.as_ref().ok().map(|line| &line.item) {
+                Some(RolloutItem::SessionMeta(meta)) => {
+                    leading_significant_seen = true;
+                    session_meta_line = Some(meta.clone());
+                }
+                Some(RolloutItem::ResponseItem(_)) => leading_significant_seen = true,
+                _ => {}
+            }
+        }
+        if strip_legacy_ghost_snapshot_rollout_line(&mut value) {
+            continue;
+        }
+        let parsed = if compacted {
+            serde_json::from_value::<RolloutLine>(value)
+        } else {
+            parsed
+        };
+        match parsed {
+            Ok(line) => {
+                if let RolloutItem::SessionMeta(meta) = &line.item
+                    && thread_id.is_none()
+                {
+                    thread_id = Some(meta.meta.id);
+                }
+                items.push(line.item);
+            }
+            Err(_) => parse_errors += 1,
+        }
+    }
+    RolloutSnapshot {
+        items, thread_id, parse_errors, session_meta_line,
+        thread_item: summary.into_thread_item(path.to_path_buf(), None),
+    }
+}
+
+#[tokio::test]
+async fn rollout_parser_matches_original_dom_corpus() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("corpus.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": ".", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    }).to_string();
+    let wrap = |kind: &str, payload: &str| format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"{kind}\",\"payload\":{payload}}}"
+    );
+    let message = r#"{"type":"message","role":"user","content":[{"type":"input_text","text":"fixture"}]}"#;
+    let ghost = r#"{"type":"ghost_snapshot","ghost_commit":{"id":"legacy"}}"#;
+    let unknown = r#"{"type":"future_response_variant","future":{"nested":[1,2]}}"#;
+    let compacted = |history: &str| wrap("compacted",
+        &format!("{{\"message\":\"summary\",\"replacement_history\":[{history}]}}"));
+    let mut numeric_meta: Value = serde_json::from_str(&meta)?;
+    numeric_meta["payload"]["dynamic_tools"] = serde_json::json!([{
+        "name": "numbers", "description": "numeric schema fixture",
+        "inputSchema": {"enum": [0]}
+    }]);
+    let numeric_meta = numeric_meta.to_string().replace("\"enum\":[0]",
+        "\"enum\":[-0.0,1e0,1.2345678901234567,18446744073709551615,-9223372036854775808,1e308,1e-308]");
+    let duplicate_timestamp = meta.replacen("\"timestamp\":",
+        "\"timestamp\":\"duplicate\",\"timestamp\":", 1);
+    let duplicate_role = wrap("response_item", &message.replace(
+        "\"role\":\"user\"", "\"role\":\"assistant\",\"role\":\"user\""));
+    let duplicate_type = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"unknown\",\"type\":\"response_item\",\"payload\":{message}}}"
+    );
+    let cases = vec![
+        vec![meta.clone(), wrap("response_item", message), compacted(message)],
+        vec![wrap("response_item", ghost), meta.clone()],
+        vec![meta.clone(), wrap("response_item", ghost), wrap("response_item", unknown)],
+        vec![meta.clone(), compacted(&format!("{message},{ghost},{unknown}"))],
+        vec![duplicate_timestamp, duplicate_role, duplicate_type],
+        vec![numeric_meta],
+        vec!["{broken".into(), "null".into(), wrap("future_rollout_variant", "{}"),
+            wrap("response_item", r#"{"type":"message","content":false}"#), meta.clone()],
+        vec![wrap("response_item", message), meta.clone(), meta.clone()],
+        vec![format!(" \t{meta}\t "), "".into(), "  ".into(),
+            wrap("event_msg", r#"{"type":"user_message","message":"preview","images":[]}"#)],
+    ];
+    for (index, lines) in cases.into_iter().enumerate() {
+        let text = lines.join("\n") + "\n";
+        fs::write(&path, &text)?;
+        let expected = original_dom_snapshot(&text, &path);
+        if index == 5 {
+            assert_eq!(expected.parse_errors, 0, "numeric corpus must deserialize");
+            let RolloutItem::SessionMeta(meta) = &expected.items[0] else {
+                panic!("numeric corpus must retain session metadata");
+            };
+            assert_eq!(meta.meta.dynamic_tools.as_ref().unwrap()[0]
+                .input_schema["enum"].as_array().unwrap().len(), 7,
+                "numeric values must survive in a typed JSON schema");
+        }
+        let actual = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        assert_eq!(serde_json::to_value(&actual.items)?, serde_json::to_value(&expected.items)?,
+            "items corpus case {index}");
+        assert_eq!(actual.thread_id, expected.thread_id, "thread id case {index}");
+        assert_eq!(actual.parse_errors, expected.parse_errors, "parse errors case {index}");
+        assert_eq!(serde_json::to_value(&actual.session_meta_line)?,
+            serde_json::to_value(&expected.session_meta_line)?, "leading meta case {index}");
+        assert_eq!(actual.thread_item, expected.thread_item, "summary case {index}");
+    }
+    Ok(())
+}
+
 fn compact_turn_context_item(turn_id: &str) -> TurnContextItem {
     TurnContextItem {
         turn_id: Some(turn_id.to_string()),

@@ -888,17 +888,26 @@ impl RolloutRecorder {
             if trimmed.is_empty() {
                 continue;
             }
-            let mut v: Value = match serde_json::from_str(trimmed) {
-                Ok(v) => v,
-                Err(e) => {
-                    summary.observe_nonempty_line(None);
-                    warn!("failed to parse line as JSON: {line:?}, error: {e}");
-                    parse_errors = parse_errors.saturating_add(1);
-                    continue;
+            // Unknown response variants include legacy ghost snapshots. Keep
+            // their raw representation for the existing compatibility filter.
+            let mut legacy_value = None;
+            let rollout_line = match serde_json::from_str::<RolloutLine>(trimmed) {
+                Ok(line) if !rollout_line_needs_legacy_filter(&line) => Ok(line),
+                _ => {
+                    let v: Value = match serde_json::from_str(trimmed) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            summary.observe_nonempty_line(None);
+                            warn!("failed to parse line as JSON: {line:?}, error: {e}");
+                            parse_errors = parse_errors.saturating_add(1);
+                            continue;
+                        }
+                    };
+                    let parsed = serde_json::from_value::<RolloutLine>(v.clone());
+                    legacy_value = Some(v);
+                    parsed
                 }
             };
-            let is_compacted = v.get("type").and_then(Value::as_str) == Some("compacted");
-            let rollout_line = serde_json::from_value::<RolloutLine>(v.clone());
             summary.observe_nonempty_line(rollout_line.as_ref().ok());
             if !leading_significant_seen {
                 match rollout_line.as_ref().ok().map(|line| &line.item) {
@@ -917,16 +926,20 @@ impl RolloutRecorder {
                     | None => {}
                 }
             }
-            if strip_legacy_ghost_snapshot_rollout_line(&mut v) {
-                trace!("skipping legacy ghost_snapshot rollout line");
-                continue;
-            }
-
-            // Parse the rollout line structure
-            let rollout_line = if is_compacted {
-                serde_json::from_value::<RolloutLine>(v)
-            } else {
-                rollout_line
+            let rollout_line = match legacy_value {
+                Some(mut v) => {
+                    let is_compacted = v.get("type").and_then(Value::as_str) == Some("compacted");
+                    if strip_legacy_ghost_snapshot_rollout_line(&mut v) {
+                        trace!("skipping legacy ghost_snapshot rollout line");
+                        continue;
+                    }
+                    if is_compacted {
+                        serde_json::from_value::<RolloutLine>(v)
+                    } else {
+                        rollout_line
+                    }
+                }
+                None => rollout_line,
             };
             match rollout_line {
                 Ok(rollout_line) => match rollout_line.item {
@@ -1016,6 +1029,16 @@ impl RolloutRecorder {
             }
         };
         Ok(())
+    }
+}
+
+fn rollout_line_needs_legacy_filter(line: &RolloutLine) -> bool {
+    match &line.item {
+        RolloutItem::ResponseItem(protocol::models::ResponseItem::Other) => true,
+        RolloutItem::Compacted(item) => item.replacement_history.as_ref().is_some_and(|history| {
+            history.iter().any(|item| matches!(item, protocol::models::ResponseItem::Other))
+        }),
+        _ => false,
     }
 }
 
