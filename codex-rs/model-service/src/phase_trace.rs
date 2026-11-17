@@ -265,6 +265,8 @@ pub(crate) struct ResponseDeliveryTrace {
     started_us: Option<u64>,
     send_started_us: Option<u64>,
     first_text_us: Option<u64>,
+    last_text_us: Option<u64>,
+    max_intertext_gap_us: Option<u64>,
     first_text_item_id: Option<String>,
     terminal_us: Option<u64>,
     output_tokens: Option<i64>,
@@ -286,7 +288,8 @@ impl ResponseDeliveryTrace {
             enabled, layer, context, span: if enabled { tracing::Span::current() } else { tracing::Span::none() },
             started_us: enabled.then(delivery_clock_us),
             send_started_us: None,
-            first_text_us: None, first_text_item_id: None, terminal_us: None,
+            first_text_us: None, last_text_us: None, max_intertext_gap_us: None,
+            first_text_item_id: None, terminal_us: None,
             output_tokens: None, input_tokens: None, cached_input_tokens: None,
             reasoning_output_tokens: None, text_bytes: 0, text_deltas: 0,
             send_count: 0, send_wait_us: 0, send_max_us: 0,
@@ -305,9 +308,7 @@ impl ResponseDeliveryTrace {
         if !self.enabled { return; }
         match event {
             model_service_api::ResponseEvent::OutputTextDelta(text) if !text.is_empty() => {
-                self.first_text_us.get_or_insert_with(delivery_clock_us);
-                self.text_bytes = self.text_bytes.saturating_add(text.len() as u64);
-                self.text_deltas = self.text_deltas.saturating_add(1);
+                self.observe_text_at(delivery_clock_us(), text.len() as u64);
             }
             model_service_api::ResponseEvent::Completed { source_usage, .. } => {
                 self.terminal_us = Some(delivery_clock_us());
@@ -322,6 +323,24 @@ impl ResponseDeliveryTrace {
             }
             _ => {}
         }
+    }
+
+    fn observe_text_at(&mut self, now_us: u64, bytes: u64) {
+        self.first_text_us.get_or_insert(now_us);
+        if let Some(previous) = self.last_text_us {
+            let gap = now_us.saturating_sub(previous);
+            self.max_intertext_gap_us = Some(self.max_intertext_gap_us.unwrap_or(0).max(gap));
+        }
+        self.last_text_us = Some(now_us);
+        self.text_bytes = self.text_bytes.saturating_add(bytes);
+        self.text_deltas = self.text_deltas.saturating_add(1);
+    }
+
+    // No span for zero/one delta. A zero span for multiple observations is valid
+    // clock-resolution evidence, but cannot be used as a rate denominator.
+    fn text_span_us(&self) -> Option<u64> {
+        if self.text_deltas < 2 { return None; }
+        self.last_text_us.zip(self.first_text_us).map(|(last, first)| last.saturating_sub(first))
     }
 
     pub(crate) fn text_item(&mut self, item: Option<&str>) {
@@ -361,6 +380,9 @@ impl Drop for ResponseDeliveryTrace {
             started_monotonic_us = self.started_us,
             send_started_monotonic_us = self.send_started_us,
             first_text_monotonic_us = self.first_text_us,
+            last_text_monotonic_us = self.last_text_us,
+            max_intertext_gap_us = self.max_intertext_gap_us,
+            text_span_us = self.text_span_us(),
             first_text_item_id = self.first_text_item_id.as_deref(),
             terminal_monotonic_us = self.terminal_us,
             response_completed_observed = self.terminal_us.is_some(), output_tokens = self.output_tokens,
@@ -442,6 +464,26 @@ mod delivery_tests {
         trace.enabled = true;
         trace.started_us = Some(delivery_clock_us());
         trace
+    }
+
+    #[test]
+    fn delivery_diagnostics_text_span_and_gaps_are_request_local() {
+        let mut trace = enabled_trace();
+        assert_eq!(trace.text_span_us(), None);
+        assert_eq!(trace.max_intertext_gap_us, None);
+        trace.observe_text_at(100, 3);
+        assert_eq!(trace.text_span_us(), None);
+        assert_eq!(trace.max_intertext_gap_us, None);
+        trace.observe(&ResponseEvent::OutputTextDelta(String::new()));
+        assert_eq!(trace.last_text_us, Some(100));
+        trace.observe_text_at(450, 5);
+        trace.observe_text_at(500, 1);
+        assert_eq!(trace.text_span_us(), Some(400));
+        assert_eq!(trace.max_intertext_gap_us, Some(350));
+        assert_eq!((trace.text_bytes, trace.text_deltas), (9, 3));
+        let other = enabled_trace();
+        assert_eq!(other.last_text_us, None);
+        assert_eq!(other.text_span_us(), None);
     }
 
     #[test]
