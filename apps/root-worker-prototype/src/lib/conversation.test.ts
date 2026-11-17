@@ -67,10 +67,10 @@ test("tool clocks survive live to restored snapshots across midnight without reo
 
 test("legacy tools do not borrow the turn clock or change adjacent item order", () => {
   const thread = makeThread([
-    { type: "agentMessage", id: "before", text: "before" },
+    { type: "agentMessage", id: "before", text: "before", phase: null, memoryCitation: null },
     { type: "builtinToolCall", id: "legacy", tool: "poll_event",
       arguments: {}, status: "completed", output: null },
-    { type: "agentMessage", id: "after", text: "after" },
+    { type: "agentMessage", id: "after", text: "after", phase: null, memoryCitation: null },
   ]);
   assert.deepEqual(buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]), [
     ["before", formatClockTime(1)], ["legacy", ""], ["after", formatClockTime(1)],

@@ -13,6 +13,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  beginClientOperation, clientPhaseStart, endClientPhase, finishClientOperation,
+  isCurrentClientRead, isClientOperationCommit,
+  type ClientPerformanceOperation,
+} from "./lib/clientPerformance";
 
 import {
   buildBlankChatThreadDraft,
@@ -432,6 +437,8 @@ function isAppDomAnnotationDraft(
 }
 
 function App() {
+  const clientOperationRef = useRef<ClientPerformanceOperation | null>(null);
+  const clientProjectedThreadRef = useRef<Thread | null>(null);
   const { t, locale } = useI18n("app");
   const [workspace, setWorkspace] = useState("");
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -1050,13 +1057,33 @@ function App() {
   });
 
   const conversationCells = useMemo(() => {
+    const operation = clientOperationRef.current;
+    const measurement = operation?.threadId === selectedThread?.id ? operation : null;
+    const started = clientPhaseStart(measurement);
     const nextConversationState = buildConversationState(
       selectedThread,
       conversationStateRef.current,
+      measurement,
     );
     conversationStateRef.current = nextConversationState;
-    return filterConversationCellsForDisplay(nextConversationState.cells);
+    const cells = filterConversationCellsForDisplay(nextConversationState.cells);
+    endClientPhase(measurement, "projectionMs", started);
+    if (measurement) {
+      measurement.cellCount = cells.length;
+      clientProjectedThreadRef.current = selectedThread;
+    }
+    return cells;
   }, [selectedThread, locale]);
+  useLayoutEffect(() => {
+    if (isClientOperationCommit(clientOperationRef.current, clientProjectedThreadRef.current, selectedThread)) {
+      finishClientOperation(clientOperationRef.current, "react_layout_commit");
+      clientOperationRef.current = null;
+      clientProjectedThreadRef.current = null;
+    }
+  });
+  useEffect(() => () => {
+    finishClientOperation(clientOperationRef.current, "unmounted");
+  }, []);
   useEffect(() => {
     setToolInspectorSelection(null);
     setIsToolInspectorOpen(false);
@@ -1508,7 +1535,8 @@ function App() {
     );
   }
 
-  function replaceThreadWithPending(current: Thread[], thread: Thread) {
+  function replaceThreadWithPending(current: Thread[], thread: Thread, measurement: ClientPerformanceOperation | null = null) {
+    const started = clientPhaseStart(measurement);
     const existing =
       current.find((candidate) => candidate.id === thread.id) ?? null;
     const nextThread = acceptAuthoritativeThreadSnapshot(
@@ -1516,6 +1544,7 @@ function App() {
       thread,
       pendingThreadUpdatesRef.current,
     );
+    endClientPhase(measurement, "mergeNormalizeMs", started);
     return existing
       ? current.map((candidate) =>
           candidate.id === thread.id ? nextThread : candidate,
@@ -1824,11 +1853,13 @@ function App() {
     syncSelectedThreadLoading();
     setError(null);
     let scheduledEpochRetryState: ThreadReadEpochRetryState | null = null;
+    let measurement: ClientPerformanceOperation | null = null;
     try {
       const payload = (await window.codexDesktop.readThread(threadId)) as {
         thread: Thread;
         effectiveInitContext?: Thread["effectiveInitContext"];
       };
+      measurement = beginClientOperation("snapshot", threadId, requestId);
       payload.thread.effectiveInitContext =
         payload.effectiveInitContext ?? null;
       markThreadSubscribed(threadId);
@@ -1845,6 +1876,7 @@ function App() {
         currentSelectionGeneration: selectedThreadGenerationRef.current,
       });
       if (snapshotDecision !== "apply") {
+        finishClientOperation(measurement, "skipped");
         const retryState =
           threadReadEpochRetryStateByThreadIdRef.current.get(threadId);
         const retryCount =
@@ -1873,12 +1905,25 @@ function App() {
       }
       markThreadLoaded(threadId);
       threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
+      if (measurement) {
+        finishClientOperation(clientOperationRef.current, "superseded");
+        clientOperationRef.current = measurement;
+        clientProjectedThreadRef.current = null;
+      }
       setThreads((current) =>
-        replaceThreadWithPending(current, payload.thread),
+        replaceThreadWithPending(current, payload.thread, measurement),
       );
     } catch (loadError) {
+      finishClientOperation(measurement, "error");
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;
+      if (isCurrentClientRead(threadId, requestId, selectionGeneration,
+          selectedThreadIdRef.current, latestRequestId, selectedThreadGenerationRef.current) &&
+          clientOperationRef.current?.kind === "switch" &&
+          clientOperationRef.current.threadId === threadId) {
+        finishClientOperation(clientOperationRef.current, "error");
+        clientOperationRef.current = null;
+      }
       if (
         selectedThreadIdRef.current !== threadId ||
         latestRequestId !== requestId
@@ -2529,6 +2574,11 @@ function App() {
   }
 
   function selectThread(threadId: string) {
+    if (threadId !== selectedThreadIdRef.current) {
+      finishClientOperation(clientOperationRef.current, "superseded");
+      clientOperationRef.current = beginClientOperation("switch", threadId);
+      clientProjectedThreadRef.current = null;
+    }
     openConversationWorkspaceTab(threadId);
     prepareThreadSelectionHydration(threadId);
     setSelectedThreadId(threadId);

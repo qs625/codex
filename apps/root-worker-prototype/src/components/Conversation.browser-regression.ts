@@ -71,7 +71,8 @@ test(
         executablePath: browserExecutable,
         headless: true,
       });
-      const page = await browser.newPage();
+      const page = await browser.newPage({ locale: "en-US" });
+      await page.addInitScript(() => localStorage.setItem("morpheus.ui.locale", "en"));
       await page.goto(
         `http://127.0.0.1:${address.port}/src/testFixtures/interAgentCardHarness.html`,
       );
@@ -176,7 +177,7 @@ async function assertConversationRowsDoNotOverlap(page: Page) {
   }
 }
 
-test("virtual transcript retains visible heights across hidden tabs and incremental layout changes",
+for (const diagnostics of [false, true]) test(`virtual transcript retains visible heights across hidden tabs and incremental layout changes (diagnostics ${diagnostics})`,
   { timeout: 90_000 }, async () => {
     let server: ViteDevServer | null = null;
     let browser: Browser | null = null;
@@ -190,6 +191,16 @@ test("virtual transcript retains visible heights across hidden tabs and incremen
       assert.ok(address && typeof address !== "string");
       browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
       const page = await browser.newPage({ viewport: { width: 1500, height: 850 } });
+      await page.addInitScript((enabled) => {
+        localStorage.setItem("morpheus:client-performance", enabled ? "1" : "0");
+        const summaries: unknown[] = [];
+        Object.assign(window, { clientPerformanceSummaries: summaries });
+        const original = console.info;
+        console.info = (...args) => {
+          if (args[0] === "[morpheus] client-performance") summaries.push(args[1]);
+          original(...args);
+        };
+      }, diagnostics);
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
@@ -426,6 +437,14 @@ test("virtual transcript retains visible heights across hidden tabs and incremen
         assert.ok(result.height < 250, `${mode}: ${JSON.stringify(result)}`);
         assert.ok(Math.abs(result.rows[1].top - result.rows[0].bottom - 18) <= 1,
           `${mode}: stale expanded offset ${JSON.stringify(result)}`);
+      }
+      const summaries = await page.evaluate(() =>
+        (window as unknown as { clientPerformanceSummaries: { operation: string; boundary: string }[] }).clientPerformanceSummaries);
+      assert.equal(summaries.length > 0, diagnostics);
+      if (diagnostics) {
+        assert.ok(summaries.some((summary) => summary.operation === "hidden_restore" && summary.boundary === "next_frame_callback"));
+        assert.ok(summaries.every((summary) => !JSON.stringify(summary).includes("paint")));
+        assert.ok(summaries.length < 30, "bounded summaries, not row/frame logs");
       }
       assert.deepEqual(errors, []);
     } finally {

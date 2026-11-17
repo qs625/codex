@@ -1,4 +1,5 @@
 import "../i18n/catalogs/conversation";
+import type { ClientPerformanceOperation } from "./clientPerformance";
 import { formatNumber, getTranslator } from "../i18n";
 import type {
   ConversationArtifactSource,
@@ -98,7 +99,12 @@ export function buildConversationEntries(
 export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,
+  measurement?: ClientPerformanceOperation | null,
 ): ConversationBuildState {
+  if (measurement && !measurement.finished) {
+    measurement.turnCount = thread?.turns.length ?? 0;
+    measurement.turnItemCount = 0;
+  }
   const presentationLocale = localeStore.getSnapshot().locale;
   if (!thread) {
     return {
@@ -144,6 +150,9 @@ export function buildConversationState(
     turnIndex += 1
   ) {
     const turn = thread.turns[turnIndex]!;
+    if (measurement && !measurement.finished) {
+      measurement.turnItemCount! += turn.items.length;
+    }
     const turnTimestampSeconds = turn.completedAt ?? turn.startedAt;
     const fallbackTimestampSeconds = turnTimestampSeconds ?? thread.updatedAt;
     const turnTimestamp = formatClockTime(fallbackTimestampSeconds);
