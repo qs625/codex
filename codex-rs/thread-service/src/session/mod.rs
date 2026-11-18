@@ -241,6 +241,7 @@ mod handlers;
 pub(crate) mod history_test_support;
 mod multi_agents;
 mod pending_input;
+pub(crate) mod payload_capacity_probe;
 mod code_mode_output;
 mod review;
 mod rollout_reconstruction;
@@ -1405,7 +1406,14 @@ impl Session {
         &self,
         context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
     ) -> thread_service_api::LiveThreadUsageSnapshot {
-        let state = self.state.lock().await;
+        let mut state = self.state.lock().await;
+        let capacity_sample = {
+            let state = &mut *state;
+            payload_capacity_probe::model_sample(
+                &mut state.capacity_sample_attempted,
+                &state.history,
+            )
+        };
         let token_usage = state.token_info();
         let include_context_usage = match context_usage_mode {
             thread_service_api::LiveThreadContextUsageMode::Exclude => false,
@@ -1421,14 +1429,19 @@ impl Session {
                 state.compact_replacement_history_len(),
             )
         });
-        thread_service_api::LiveThreadUsageSnapshot {
+        let snapshot = thread_service_api::LiveThreadUsageSnapshot {
             cache_usage: Some(self.cache_usage
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .snapshot()),
             token_usage,
             context_usage,
+        };
+        drop(state);
+        if let Some(sample) = capacity_sample {
+            sample.emit();
         }
+        snapshot
     }
 
     pub(crate) async fn get_estimated_token_count(

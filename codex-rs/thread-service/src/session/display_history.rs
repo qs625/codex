@@ -6,6 +6,7 @@ use protocol::protocol::RolloutItem;
 #[derive(Default)]
 pub(crate) struct DisplayRolloutItems {
     groups: Vec<Group>,
+    capacity_sample_attempted: bool,
     #[cfg(test)]
     full_materializations: std::cell::Cell<usize>,
     #[cfg(test)]
@@ -181,6 +182,30 @@ impl From<Vec<RolloutItem>> for DisplayRolloutItems {
 }
 
 impl DisplayRolloutItems {
+    pub(super) fn capacity_sample(&mut self) -> Option<super::payload_capacity_probe::Sample> {
+        use super::payload_capacity_probe as probe;
+        if !probe::claim(&mut self.capacity_sample_attempted, || !self.groups.is_empty(), false) {
+            return None;
+        }
+        Some(self.measure_capacity())
+    }
+
+    pub(super) fn measure_capacity(&self) -> super::payload_capacity_probe::Sample {
+        use super::payload_capacity_probe as probe;
+        let mut sample = probe::Sample::new::<Group>(0, self.groups.capacity(), self.groups.len());
+        for slot in 0..sample.roots_selected {
+            let group = &self.groups[probe::index(self.groups.len(), sample.roots_selected, slot)];
+            sample.root(|walker| match group {
+                Group::Items(items) => walker.vector(items, |walker, item| walker.rollout(item)),
+                Group::Checkpoint { compacted, suffix } => {
+                    walker.rollout(compacted);
+                    walker.vector(suffix, |walker, item| walker.rollout(item));
+                }
+            });
+        }
+        sample
+    }
+
     pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = DisplayItemRef<'_>> + Clone {
         self.groups.iter().flat_map(Group::iter)
     }

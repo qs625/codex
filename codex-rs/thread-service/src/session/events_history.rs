@@ -4045,11 +4045,15 @@ impl Session {
     pub(crate) async fn live_display_snapshot(
         &self,
     ) -> thread_service_api::LiveThreadDisplaySnapshot {
-        let (items, presentation) = {
-            let display_items = self.display_rollout_items.lock().await;
+        let (items, presentation, capacity_sample) = {
+            let mut display_items = self.display_rollout_items.lock().await;
+            let capacity_sample = display_items.capacity_sample();
             let presentation = self.display_presentation.lock().await;
-            (display_items.to_vec(), presentation.clone())
+            (display_items.to_vec(), presentation.clone(), capacity_sample)
         };
+        if let Some(sample) = capacity_sample {
+            sample.emit();
+        }
         let active_subscription_events_start = items
             .iter()
             .enumerate()
