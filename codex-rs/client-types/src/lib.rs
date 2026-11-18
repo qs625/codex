@@ -251,6 +251,11 @@ pub struct RetryPolicy {
     pub max_attempts: u64,
     pub base_delay: Duration,
     pub retry_on: RetryOn,
+    /// Optional provider-specific ceiling for 429 waits; absent uses 60 seconds.
+    pub rate_limit_max_delay: Option<Duration>,
+    /// Optional exponential 429 wait floor, also applied when Retry-After is present.
+    /// Absent preserves header-first behavior with a 2-second fallback base.
+    pub rate_limit_backoff_floor: Option<Duration>,
 }
 
 #[derive(Debug, Clone)]

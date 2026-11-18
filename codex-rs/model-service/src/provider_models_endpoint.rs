@@ -157,7 +157,7 @@ async fn list_models_request(
     sparse_model_defaults: Option<&SparseModelDefaults>,
 ) -> Result<(Vec<ModelInfo>, Option<String>), model_service_api::ApiError> {
     let response = run_with_retry(
-        provider.retry.to_policy(),
+        provider.retry_policy(),
         || {
             let mut request = provider.build_request(Method::GET, "models");
             request.headers.extend(extra_headers.clone());

@@ -10,10 +10,10 @@ use transport_client_types::TransportError;
 const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(60);
 const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(2);
 
-fn rate_limit_backoff(attempt: u64) -> Duration {
-    // At exponent 6 even the minimum jitter exceeds the cap. Bound the
-    // exponent before calculating it, including for very large retry budgets.
-    backoff(RATE_LIMIT_BASE_DELAY, attempt.min(7)).min(MAX_RATE_LIMIT_DELAY)
+fn rate_limit_backoff(attempt: u64, base_delay: Duration, max_delay: Duration) -> Duration {
+    // Bound the exponent for the supported provider schedules, including
+    // very large retry budgets.
+    backoff(base_delay, attempt.min(8)).min(max_delay)
 }
 
 fn permanent_quota_error(err: &TransportError) -> bool {
@@ -47,7 +47,11 @@ fn permanent_quota_error(err: &TransportError) -> bool {
     })
 }
 
-fn rate_limit_delay(err: &TransportError, now: SystemTime) -> Option<Duration> {
+fn rate_limit_delay(
+    err: &TransportError,
+    now: SystemTime,
+    max_delay: Duration,
+) -> Option<Duration> {
     let TransportError::Http {
         status,
         headers: Some(headers),
@@ -73,7 +77,7 @@ fn rate_limit_delay(err: &TransportError, now: SystemTime) -> Option<Duration> {
             .duration_since(now)
             .unwrap_or_default()
     };
-    Some(delay.min(MAX_RATE_LIMIT_DELAY))
+    Some(delay.min(max_delay))
 }
 
 pub fn backoff(base: Duration, attempt: u64) -> Duration {
@@ -96,6 +100,7 @@ where
     F: Fn(Request, u64) -> Fut,
     Fut: Future<Output = Result<T, TransportError>>,
 {
+    let rate_limit_max_delay = policy.rate_limit_max_delay.unwrap_or(MAX_RATE_LIMIT_DELAY);
     for attempt in 0..=policy.max_attempts {
         let req = make_req();
         match op(req, attempt).await {
@@ -109,8 +114,20 @@ where
                 let delay = if policy.retry_on.retry_429
                     && matches!(&err, TransportError::Http { status, .. } if *status == http::StatusCode::TOO_MANY_REQUESTS)
                 {
-                    rate_limit_delay(&err, SystemTime::now())
-                        .unwrap_or_else(|| rate_limit_backoff(attempt + 1))
+                    let server_delay =
+                        rate_limit_delay(&err, SystemTime::now(), rate_limit_max_delay);
+                    if let Some(base) = policy.rate_limit_backoff_floor {
+                        let scheduled = rate_limit_backoff(attempt + 1, base, rate_limit_max_delay);
+                        scheduled.max(server_delay.unwrap_or_default())
+                    } else {
+                        server_delay.unwrap_or_else(|| {
+                            rate_limit_backoff(
+                                attempt + 1,
+                                RATE_LIMIT_BASE_DELAY,
+                                rate_limit_max_delay,
+                            )
+                        })
+                    }
                 } else {
                     backoff(policy.base_delay, attempt + 1)
                 };
@@ -136,6 +153,8 @@ mod tests {
         RetryPolicy {
             max_attempts: retries,
             base_delay: Duration::from_millis(200),
+            rate_limit_max_delay: None,
+            rate_limit_backoff_floor: None,
             retry_on: RetryOn {
                 retry_429: enabled,
                 retry_5xx: true,
@@ -193,18 +212,27 @@ mod tests {
             assert_eq!(
                 rate_limit_delay(
                     &error(StatusCode::TOO_MANY_REQUESTS, Some(&header), ""),
-                    now
+                    now,
+                    MAX_RATE_LIMIT_DELAY
                 ),
                 expected,
                 "{header}"
             );
         }
         assert_eq!(
-            rate_limit_delay(&error(StatusCode::TOO_MANY_REQUESTS, None, ""), now),
+            rate_limit_delay(
+                &error(StatusCode::TOO_MANY_REQUESTS, None, ""),
+                now,
+                MAX_RATE_LIMIT_DELAY
+            ),
             None
         );
         assert_eq!(
-            rate_limit_delay(&error(StatusCode::BAD_GATEWAY, Some("10"), ""), now),
+            rate_limit_delay(
+                &error(StatusCode::BAD_GATEWAY, Some("10"), ""),
+                now,
+                MAX_RATE_LIMIT_DELAY
+            ),
             None
         );
     }
@@ -295,10 +323,90 @@ mod tests {
     #[test]
     fn fallback_caps_each_wait_even_for_extreme_attempt_numbers() {
         for attempt in [6, 7, 100, u32::MAX as u64 + 1, u64::MAX] {
-            let delay = rate_limit_backoff(attempt);
+            let delay = rate_limit_backoff(attempt, RATE_LIMIT_BASE_DELAY, MAX_RATE_LIMIT_DELAY);
             assert!(delay <= MAX_RATE_LIMIT_DELAY);
             if attempt >= 7 {
                 assert_eq!(delay, MAX_RATE_LIMIT_DELAY);
+            }
+        }
+    }
+
+    #[test]
+    fn provider_cap_applies_to_seconds_dates_and_fallback() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        for (base, cap) in [
+            (RATE_LIMIT_BASE_DELAY, MAX_RATE_LIMIT_DELAY),
+            (Duration::from_secs(60), Duration::from_secs(480)),
+        ] {
+            for header in [
+                "999999999999999999999999".to_string(),
+                httpdate::fmt_http_date(now + Duration::from_secs(600)),
+            ] {
+                assert_eq!(
+                    rate_limit_delay(
+                        &error(StatusCode::TOO_MANY_REQUESTS, Some(&header), ""),
+                        now,
+                        cap
+                    ),
+                    Some(cap)
+                );
+            }
+            for attempt in [8, 100, u64::MAX] {
+                assert_eq!(rate_limit_backoff(attempt, base, cap), cap);
+            }
+            assert!(rate_limit_backoff(7, base, cap) <= cap);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn ark_budget_and_wait_floor_use_simulated_time() {
+        for retries in [0, 2, 5] {
+            for header in [
+                None,
+                Some("invalid"),
+                Some("3"),
+                Some("300"),
+                Some("999"),
+                Some("Fri, 01 Jan 2100 00:00:00 GMT"),
+                Some("Thu, 01 Jan 1970 00:00:00 GMT"),
+            ] {
+                let mut policy = policy(true, retries);
+                policy.rate_limit_max_delay = Some(Duration::from_secs(480));
+                policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
+                let sends = std::cell::RefCell::new(Vec::new());
+                let result: Result<(), _> = run_with_retry(policy, request, |_, _| {
+                    sends.borrow_mut().push(tokio::time::Instant::now());
+                    async move { Err(error(StatusCode::TOO_MANY_REQUESTS, header, "temporary")) }
+                })
+                .await;
+                assert!(result.is_err());
+                let sends = sends.into_inner();
+                assert_eq!(sends.len() as u64, retries + 1);
+                for (index, pair) in sends.windows(2).enumerate() {
+                    assert!(pair[1] - pair[0] <= Duration::from_secs(480));
+                    let delay = pair[1] - pair[0];
+                    match header {
+                        Some("999") => assert_eq!(delay, Duration::from_secs(480)),
+                        Some("Fri, 01 Jan 2100 00:00:00 GMT") => {
+                            assert_eq!(delay, Duration::from_secs(480))
+                        }
+                        Some("300") if index < 3 => assert_eq!(delay, Duration::from_secs(300)),
+                        _ if index < 4 => {
+                            let nominal_ms = 60_000 * (1 << index);
+                            assert!(
+                                (Duration::from_millis(nominal_ms * 9 / 10)
+                                    ..=Duration::from_millis(
+                                        (nominal_ms * 11 / 10 + 1).min(480_000)
+                                    ))
+                                    .contains(&delay)
+                            );
+                        }
+                        _ => assert_eq!(delay, Duration::from_secs(480)),
+                    }
+                }
+                if retries == 5 {
+                    assert_eq!(sends[5] - sends[4], Duration::from_secs(480));
+                }
             }
         }
     }
@@ -344,7 +452,10 @@ mod tests {
             ] {
                 let body = serde_json::json!({"error": {(field): code}}).to_string();
                 let calls = AtomicUsize::new(0);
-                let result: Result<(), _> = run_with_retry(policy(true, 2), request, |_, _| {
+                let mut retry_policy = policy(true, 5);
+                retry_policy.rate_limit_max_delay = Some(Duration::from_secs(480));
+                retry_policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
+                let result: Result<(), _> = run_with_retry(retry_policy, request, |_, _| {
                     calls.fetch_add(1, Ordering::SeqCst);
                     let body = body.clone();
                     async move { Err(error(StatusCode::TOO_MANY_REQUESTS, Some("60"), &body)) }
@@ -377,7 +488,10 @@ mod tests {
         for enabled in [false, true] {
             let started = tokio::time::Instant::now();
             let calls = AtomicUsize::new(0);
-            let result = run_with_retry(policy(enabled, 1), request, |_, attempt| {
+            let mut retry_policy = policy(enabled, 1);
+            retry_policy.rate_limit_max_delay = Some(Duration::from_secs(480));
+            retry_policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
+            let result = run_with_retry(retry_policy, request, |_, attempt| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 async move {
                     if attempt == 0 {
@@ -402,9 +516,18 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = Arc::clone(&calls);
         let task = tokio::spawn(async move {
-            run_with_retry(policy(true, 7), request, |_, _| {
+            let mut retry_policy = policy(true, 5);
+            retry_policy.rate_limit_max_delay = Some(Duration::from_secs(480));
+            retry_policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
+            run_with_retry(retry_policy, request, |_, _| {
                 observed.fetch_add(1, Ordering::SeqCst);
-                async { Err::<(), _>(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
+                async {
+                    Err::<(), _>(error(
+                        StatusCode::TOO_MANY_REQUESTS,
+                        Some("480"),
+                        "temporary",
+                    ))
+                }
             })
             .await
         });
@@ -412,7 +535,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
-        tokio::time::advance(Duration::from_secs(120)).await;
+        tokio::time::advance(Duration::from_secs(480)).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 }

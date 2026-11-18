@@ -5,13 +5,14 @@ use crate::CHATGPT_CODEX_BASE_URL;
 use crate::ModelProviderInfo;
 use crate::Provider;
 use crate::RetryConfig;
+use crate::provider_transport::is_ark_endpoint;
 use crate::provider_transport::is_modelhub_endpoint;
 use codex_auth_types::AuthMode;
 use http::HeaderMap;
 use http::header::HeaderName;
 use http::header::HeaderValue;
 
-const ARK_DEFAULT_REQUEST_MAX_RETRIES: u64 = 7;
+const ARK_DEFAULT_REQUEST_MAX_RETRIES: u64 = 5;
 
 /// Adapts serializable provider metadata into API-client provider configuration.
 pub fn model_provider_info_to_api_provider(
@@ -55,22 +56,6 @@ pub fn model_provider_info_to_api_provider(
         retry,
         stream_idle_timeout: provider.stream_idle_timeout(),
     }
-}
-
-fn is_ark_endpoint(base_url: &str) -> bool {
-    let Ok(uri) = base_url.parse::<http::Uri>() else {
-        return false;
-    };
-    uri.scheme_str() == Some("https")
-        && uri.authority().is_some_and(|authority| {
-            authority
-                .as_str()
-                .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net")
-                || authority
-                    .as_str()
-                    .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net:443")
-        })
-        && uri.path().trim_end_matches('/') == "/api/v3"
 }
 
 fn build_header_map(provider: &ModelProviderInfo) -> HeaderMap {
@@ -236,7 +221,7 @@ mod tests {
     #[test]
     fn ark_default_budget_preserves_explicit_overrides_and_other_provider_defaults() {
         for (url, default_budget) in [
-            ("https://ark-cn-beijing.bytedance.net/api/v3", 7),
+            ("https://ark-cn-beijing.bytedance.net/api/v3", 5),
             ("https://aidp.bytedance.net/api/modelhub/online/v2/crawl", 4),
             ("https://api.openai.com/v1", 4),
             ("https://proxy.test/api/v3", 4),
@@ -244,6 +229,7 @@ mod tests {
             for (configured, expected) in [
                 (None, default_budget),
                 (Some(0), 0),
+                (Some(2), 2),
                 (Some(4), 4),
                 (Some(100), 100),
                 (Some(101), 100),
@@ -260,6 +246,16 @@ mod tests {
                 assert_eq!(api.retry.base_delay, Duration::from_millis(200));
                 assert!(api.retry.retry_5xx);
                 assert!(api.retry.retry_transport);
+                assert_eq!(api.retry.to_policy().rate_limit_max_delay, None);
+                assert_eq!(api.retry.to_policy().rate_limit_backoff_floor, None);
+                assert_eq!(
+                    api.retry_policy().rate_limit_max_delay,
+                    (default_budget == 5).then_some(Duration::from_secs(480))
+                );
+                assert_eq!(
+                    api.retry_policy().rate_limit_backoff_floor,
+                    (default_budget == 5).then_some(Duration::from_secs(60))
+                );
             }
         }
     }
@@ -307,6 +303,16 @@ mod tests {
             };
             let api = model_provider_info_to_api_provider(&provider, None);
             assert_eq!(api.retry.retry_429, enabled, "{url}");
+            assert_eq!(
+                api.retry_policy().rate_limit_backoff_floor,
+                enabled.then_some(Duration::from_secs(60)),
+                "{url}"
+            );
+            assert_eq!(
+                api.retry_policy().rate_limit_max_delay,
+                enabled.then_some(Duration::from_secs(480)),
+                "{url}"
+            );
             assert_eq!(api.retry.max_attempts, 4);
             assert_eq!(api.retry.base_delay, Duration::from_millis(200));
             assert!(api.retry.retry_5xx);
