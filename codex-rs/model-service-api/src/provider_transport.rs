@@ -87,6 +87,22 @@ pub fn auth_header_telemetry(auth: &dyn AuthProvider) -> AuthHeaderTelemetry {
     }
 }
 
+pub(crate) fn is_ark_endpoint(base_url: &str) -> bool {
+    let Ok(uri) = base_url.parse::<http::Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("https")
+        && uri.authority().is_some_and(|authority| {
+            authority
+                .as_str()
+                .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net")
+                || authority
+                    .as_str()
+                    .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net:443")
+        })
+        && uri.path().trim_end_matches('/') == "/api/v3"
+}
+
 /// High-level retry configuration for a provider.
 #[derive(Debug, Clone)]
 pub struct RetryConfig {
@@ -107,6 +123,8 @@ impl RetryConfig {
                 retry_5xx: self.retry_5xx,
                 retry_transport: self.retry_transport,
             },
+            rate_limit_max_delay: None,
+            rate_limit_backoff_floor: None,
         }
     }
 }
@@ -123,6 +141,15 @@ pub struct Provider {
 }
 
 impl Provider {
+    pub fn retry_policy(&self) -> RetryPolicy {
+        let mut policy = self.retry.to_policy();
+        if is_ark_endpoint(&self.base_url) {
+            policy.rate_limit_max_delay = Some(Duration::from_secs(480));
+            policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
+        }
+        policy
+    }
+
     pub fn url_for_path(&self, path: &str) -> String {
         let base = self.base_url.trim_end_matches('/');
         let path = path.trim_start_matches('/');

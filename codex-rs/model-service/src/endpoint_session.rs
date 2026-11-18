@@ -153,7 +153,7 @@ impl<T: HttpTransport> EndpointSession<T> {
         let modelhub = self.provider.is_modelhub_endpoint();
 
         run_with_request_telemetry(
-            self.provider.retry.to_policy(),
+            self.provider.retry_policy(),
             self.request_telemetry.clone(),
             make_request,
             |request, attempt| {
@@ -199,7 +199,7 @@ impl<T: HttpTransport> EndpointSession<T> {
         };
 
         run_with_request_telemetry(
-            self.provider.retry.to_policy(),
+            self.provider.retry_policy(),
             self.request_telemetry.clone(),
             make_request,
             |request, attempt| {
@@ -376,7 +376,7 @@ pub(crate) mod tests {
         )
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn ark_retries_429_without_modelhub_headers_or_body_changes() {
         for (stream, custom_headers) in [(false, false), (true, false), (false, true), (true, true)]
         {
