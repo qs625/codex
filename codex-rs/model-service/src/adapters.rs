@@ -508,7 +508,7 @@ fn map_legacy_response_event(event: LegacyResponseEvent) -> ModelResponseEvent {
             source_usage,
             end_turn,
         },
-        LegacyResponseEvent::OutputTextDelta(delta) => {
+        LegacyResponseEvent::OutputTextDelta { delta, .. } => {
             ModelResponseEvent::OutputTextDelta { delta }
         }
         LegacyResponseEvent::ToolCallInputDelta {

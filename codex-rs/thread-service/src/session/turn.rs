@@ -3116,7 +3116,7 @@ pub(crate) fn map_model_response_event(
             end_turn,
         },
         model_service_api::ModelResponseEvent::OutputTextDelta { delta } => {
-            ResponseEvent::OutputTextDelta(delta)
+            ResponseEvent::OutputTextDelta { delta, item_id: None }
         }
         model_service_api::ModelResponseEvent::ToolCallInputDelta {
             item_id,
@@ -4226,7 +4226,7 @@ async fn try_run_sampling_request_observed(
                     canonical_assistant_message,
                 });
             }
-            ResponseEvent::OutputTextDelta(delta) => {
+            ResponseEvent::OutputTextDelta { delta, .. } => {
                 // In review child threads, suppress assistant text deltas; the
                 // UI will show a selection popup from the final ReviewOutput.
                 if let Some(active) = active_item.as_ref() {
@@ -4448,7 +4448,7 @@ fn response_event_has_business_output(event: &ResponseEvent) -> bool {
         event,
         ResponseEvent::OutputItemDone(_)
             | ResponseEvent::OutputItemAdded(_)
-            | ResponseEvent::OutputTextDelta(_)
+            | ResponseEvent::OutputTextDelta { .. }
             | ResponseEvent::ToolCallInputDelta { .. }
             | ResponseEvent::ReasoningSummaryDelta { .. }
             | ResponseEvent::ReasoningContentDelta { .. }
@@ -4499,8 +4499,8 @@ fn session_telemetry_response_event(event: &ResponseEvent) -> SessionTelemetryRe
             source_usage: source_usage.clone(),
             end_turn: *end_turn,
         },
-        ResponseEvent::OutputTextDelta(delta) => {
-            SessionTelemetryResponseEvent::OutputTextDelta(delta.clone())
+        ResponseEvent::OutputTextDelta { delta, .. } => {
+            SessionTelemetryResponseEvent::OutputTextDelta { delta: delta.clone(), item_id: None }
         }
         ResponseEvent::ToolCallInputDelta {
             item_id,

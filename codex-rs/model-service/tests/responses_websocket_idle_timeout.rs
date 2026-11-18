@@ -453,7 +453,7 @@ async fn websocket_backpressure_preserves_terminal_error_and_releases_connection
     for _ in 0..1600 {
         assert!(matches!(
             stream.next().await,
-            Some(Ok(ResponseEvent::OutputTextDelta(_)))
+            Some(Ok(ResponseEvent::OutputTextDelta { .. }))
         ));
     }
     let error = stream

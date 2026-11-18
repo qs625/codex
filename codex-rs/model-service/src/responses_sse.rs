@@ -225,9 +225,6 @@ pub(crate) struct ResponsesStreamEvent {
 }
 
 impl ResponsesStreamEvent {
-    pub(crate) fn output_text_item_id(&self) -> Option<&str> {
-        (self.kind == "response.output_text.delta").then_some(self.item_id.as_deref()).flatten()
-    }
     pub(crate) fn observe_generation(
         &self,
         capture: &mut crate::responses_generation::ResponsesGeneration,
@@ -420,7 +417,7 @@ pub(crate) fn process_responses_event(
         }
         "response.output_text.delta" => {
             if let Some(delta) = event.delta {
-                return Ok(Some(ResponseEvent::OutputTextDelta(delta)));
+                return Ok(Some(ResponseEvent::OutputTextDelta { delta, item_id: event.item_id }));
             }
         }
         "response.custom_tool_call_input.delta" => {
@@ -666,7 +663,6 @@ async fn process_sse(
         let model_verifications = event.model_verifications();
         let response_model = event.response_model();
         let (has_output, complete_stream) = event.observe_generation(&mut generation);
-        delivery.text_item(event.output_text_item_id());
         let processed = process_responses_event_observed(event, attempt_context);
         if let Ok(Some(event)) = &processed { delivery.observe(event); }
         if let Some(attempt) = usage_attempt.as_ref() {
@@ -838,7 +834,7 @@ mod source_usage_tests {
                 "content_index": 0, "delta": "hello",
             })).unwrap();
             assert_eq!(text.observe_generation(&mut capture), (true, false));
-            assert!(matches!(process_responses_event(text), Ok(Some(ResponseEvent::OutputTextDelta(_)))));
+            assert!(matches!(process_responses_event(text), Ok(Some(ResponseEvent::OutputTextDelta { .. }))));
             let completed: ResponsesStreamEvent = serde_json::from_value(json!({
                 "type": "response.completed", "response": {"id": "r",
                     "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2,

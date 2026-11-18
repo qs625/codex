@@ -1593,7 +1593,7 @@ async fn auth_owner_change_resets_connection_state_but_token_refresh_does_not() 
 #[tokio::test]
 async fn websocket_disconnect_after_partial_event_does_not_replay_request() -> anyhow::Result<()> {
     let websocket = FakeWebsocketState::new(vec![vec![
-        Ok(ResponseEvent::OutputTextDelta("hel".to_string())),
+        Ok(ResponseEvent::OutputTextDelta { delta: "hel".to_string(), item_id: None }),
         Err(ApiError::Stream(
             "websocket closed by server before response.completed".to_string(),
         )),

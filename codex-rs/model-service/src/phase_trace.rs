@@ -6,6 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static DELIVERY_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
+#[cfg(test)]
+thread_local! {
+    // Current-thread fixture runtimes can enable only their own observations.
+    pub(crate) static TEST_DELIVERY_ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Only bounded, deliberately selected wire metadata may cross this boundary.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WireRoute {
@@ -449,6 +455,8 @@ pub(crate) struct ResponseDeliveryTrace {
 impl ResponseDeliveryTrace {
     pub(crate) fn new(layer: &'static str, context: Option<model_service_api::ProviderAttemptContext>) -> Self {
         let enabled = ENABLED.load(Ordering::Relaxed);
+        #[cfg(test)]
+        let enabled = enabled || TEST_DELIVERY_ENABLED.with(std::cell::Cell::get);
         Self {
             enabled, layer, context, span: if enabled { tracing::Span::current() } else { tracing::Span::none() },
             started_us: enabled.then(delivery_clock_us),
@@ -472,8 +480,13 @@ impl ResponseDeliveryTrace {
     pub(crate) fn observe(&mut self, event: &model_service_api::ResponseEvent) {
         if !self.enabled { return; }
         match event {
-            model_service_api::ResponseEvent::OutputTextDelta(text) if !text.is_empty() => {
-                self.observe_text_at(delivery_clock_us(), text.len() as u64);
+            model_service_api::ResponseEvent::OutputTextDelta { delta, item_id } if !delta.is_empty() => {
+                if self.first_text_us.is_none() {
+                    self.first_text_item_id = item_id.as_deref()
+                        .filter(|id| !id.is_empty() && id.len() <= 512)
+                        .map(str::to_owned);
+                }
+                self.observe_text_at(delivery_clock_us(), delta.len() as u64);
             }
             model_service_api::ResponseEvent::Completed { source_usage, .. } => {
                 self.terminal_us = Some(delivery_clock_us());
@@ -506,13 +519,6 @@ impl ResponseDeliveryTrace {
     fn text_span_us(&self) -> Option<u64> {
         if self.text_deltas < 2 { return None; }
         self.last_text_us.zip(self.first_text_us).map(|(last, first)| last.saturating_sub(first))
-    }
-
-    pub(crate) fn text_item(&mut self, item: Option<&str>) {
-        if self.enabled && self.first_text_us.is_none() {
-            // Identity only, never text content. Do not retain arbitrary oversized IDs.
-            self.first_text_item_id = item.filter(|id| id.len() <= 512).map(str::to_owned);
-        }
     }
 
     // Wrap the existing timeout+send as a whole: failed/timed-out awaits count too.
@@ -639,7 +645,7 @@ mod delivery_tests {
         trace.observe_text_at(100, 3);
         assert_eq!(trace.text_span_us(), None);
         assert_eq!(trace.max_intertext_gap_us, None);
-        trace.observe(&ResponseEvent::OutputTextDelta(String::new()));
+        trace.observe(&ResponseEvent::OutputTextDelta { delta: String::new(), item_id: None });
         assert_eq!(trace.last_text_us, Some(100));
         trace.observe_text_at(450, 5);
         trace.observe_text_at(500, 1);
@@ -655,18 +661,47 @@ mod delivery_tests {
     fn delivery_diagnostics_only_nonempty_text_counts_not_created() {
         let mut trace = enabled_trace();
         trace.observe(&ResponseEvent::Created {});
-        trace.observe(&ResponseEvent::OutputTextDelta(String::new()));
+        trace.observe(&ResponseEvent::OutputTextDelta { delta: String::new(), item_id: None });
         assert!(trace.first_text_us.is_none());
-        trace.text_item(Some("item-17"));
-        trace.observe(&ResponseEvent::OutputTextDelta("你".into()));
+        trace.observe(&ResponseEvent::OutputTextDelta { delta: "你".into(), item_id: Some("item-17".into()) });
         let first = trace.first_text_us;
-        trace.observe(&ResponseEvent::OutputTextDelta("hello".into()));
+        trace.observe(&ResponseEvent::OutputTextDelta { delta: "hello".into(), item_id: Some("later-item".into()) });
         assert_eq!(trace.first_text_us, first);
         assert_eq!((trace.text_bytes, trace.text_deltas), (8, 2));
         assert_eq!(trace.first_text_item_id.as_deref(), Some("item-17"));
         assert!(trace.terminal_us.is_none());
         assert!(trace.output_tokens.is_none());
         assert_eq!(trace.context.unwrap().send_ordinal, 2);
+    }
+
+    #[test]
+    fn delivery_diagnostics_first_identity_is_atomic_bounded_and_never_backfilled() {
+        for first_id in [None, Some(String::new()), Some("x".repeat(513)), Some("你".repeat(171))] {
+            let mut trace = enabled_trace();
+            trace.observe(&ResponseEvent::OutputTextDelta {
+                delta: String::new(), item_id: Some("empty-delta-id".into()),
+            });
+            trace.observe(&ResponseEvent::Created {});
+            assert!(trace.first_text_us.is_none());
+            assert!(trace.first_text_item_id.is_none());
+            trace.observe(&ResponseEvent::OutputTextDelta { delta: "你".into(), item_id: first_id });
+            let first = trace.first_text_us;
+            trace.observe(&ResponseEvent::OutputTextDelta {
+                delta: "later".into(), item_id: Some("must-not-backfill".into()),
+            });
+            assert!(trace.first_text_item_id.is_none());
+            assert_eq!(trace.first_text_us, first);
+            assert_eq!((trace.text_bytes, trace.text_deltas), (8, 2));
+        }
+        let mut trace = enabled_trace();
+        let bounded = "x".repeat(512);
+        trace.observe(&ResponseEvent::OutputTextDelta {
+            delta: "first".into(), item_id: Some(bounded.clone()),
+        });
+        trace.observe(&ResponseEvent::OutputTextDelta {
+            delta: "second item".into(), item_id: Some("other".into()),
+        });
+        assert_eq!(trace.first_text_item_id, Some(bounded));
     }
 
     #[test]
@@ -733,7 +768,7 @@ mod delivery_tests {
         let mut trace = enabled_trace();
         trace.enabled = false;
         trace.first_text_us = None;
-        trace.observe(&ResponseEvent::OutputTextDelta("not logged".into()));
+        trace.observe(&ResponseEvent::OutputTextDelta { delta: "not logged".into(), item_id: Some("not retained".into()) });
         assert_eq!(trace.send(std::future::ready(23)).await, 23);
         assert_eq!(trace.text_bytes, 0);
         assert_eq!(trace.send_count, 0);
