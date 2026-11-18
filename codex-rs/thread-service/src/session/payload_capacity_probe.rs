@@ -103,9 +103,16 @@ impl Sample {
     }
 
     pub(super) fn root(&mut self, f: impl FnOnce(&mut Walker<'_>)) {
+        let selected = self.roots_selected;
+        let slot = self.roots_examined;
+        if selected == 0 || selected > ROOTS || slot >= selected {
+            return;
+        }
+        let lane = STEPS / selected + usize::from(slot < STEPS % selected);
         self.roots_examined += 1;
-        // Partition the entire budget; root scheduling itself costs one step.
-        let mut walker = Walker { sample: self, remaining: STEPS / ROOTS };
+        // Statically partition across actual roots, including scheduling.
+        // Unused steps stay in their lane; roots_selected is stable per sample.
+        let mut walker = Walker { sample: self, remaining: lane };
         if walker.step() {
             f(&mut walker);
         }
@@ -420,8 +427,13 @@ mod tests {
     }
 
     fn group_sample(items: &Vec<RolloutItem>) -> Sample {
-        let mut sample = Sample::new::<RolloutItem>(0, items.capacity(), items.len());
+        group_sample_with_roots(items, 1)
+    }
+
+    fn group_sample_with_roots(items: &Vec<RolloutItem>, roots: usize) -> Sample {
+        let mut sample = Sample::new::<RolloutItem>(0, roots, roots);
         // Same root/Items-Vec/rollout-edge costs as an ordinary display group.
+        // Items inside one group are not additional top-level roots.
         sample.root(|walker| walker.vector(items, Walker::rollout));
         sample
     }
@@ -448,7 +460,7 @@ mod tests {
             + prepared.sections[0].text.capacity()
             + snapshot.assembly.as_ref().unwrap().sections[0].text.capacity();
         let items = vec![RolloutItem::TurnContext(context)];
-        let sample = group_sample(&items);
+        let sample = group_sample_with_roots(&items, ROOTS);
         assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
         assert_eq!(sample.visited_steps, 16);
         assert!(sample.truncated);
@@ -468,6 +480,13 @@ mod tests {
                 + snapshot.assembly.as_ref().unwrap().sections[0].text.capacity()
                 + snapshot.developer_sections[0].capacity()
                 + snapshot.contextual_user_sections[0].capacity());
+        let adaptive = group_sample(&items);
+        assert_eq!(adaptive.visited_steps, 19);
+        assert_eq!(adaptive.sampled_subtree_capacity_bytes,
+            direct.sampled_subtree_capacity_bytes + size_of::<RolloutItem>()
+                + context.user_instructions.as_ref().unwrap().capacity()
+                + context.developer_instructions.as_ref().unwrap().capacity());
+        assert!(!adaptive.truncated);
     }
 
     #[test]
@@ -517,13 +536,21 @@ mod tests {
     fn capacity_probe_injected_budget_and_independent_equal_items() {
         for count in [1, 5, 6, 1000] {
             let item = injected((0..count).map(|_| section(reserved("same", 256))).collect());
-            let expected = size_of::<RolloutItem>() + item.title.capacity() + item.preview.capacity()
-                + item.sections.capacity() * size_of::<InjectedContextSection>()
+            let shells = size_of::<RolloutItem>() + item.title.capacity() + item.preview.capacity()
+                + item.sections.capacity() * size_of::<InjectedContextSection>();
+            let expected = shells
+                + item.sections.iter().take(ROOTS).map(|section| section.text.capacity()).sum::<usize>();
+            let limited_expected = shells
                 + item.sections.iter().take(5).map(|section| section.text.capacity()).sum::<usize>();
-            let sample = group_sample(&vec![completed(item)]);
+            let items = vec![completed(item)];
+            let sample = group_sample(&items);
             assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
-            assert_eq!(sample.visited_steps, (6 + 2 * count).min(16));
-            assert_eq!(sample.truncated, count > 5);
+            assert_eq!(sample.visited_steps, 6 + 2 * count.min(ROOTS));
+            assert_eq!(sample.truncated, count > ROOTS);
+            let limited = group_sample_with_roots(&items, ROOTS);
+            assert_eq!(limited.sampled_subtree_capacity_bytes, limited_expected);
+            assert_eq!(limited.visited_steps, (6 + 2 * count).min(16));
+            assert_eq!(limited.truncated, count > 5);
         }
         let first = injected(vec![section(reserved("same", 512))]);
         let second = first.clone();
@@ -566,7 +593,7 @@ mod tests {
             + snapshot.prepared_display_item.as_ref().unwrap().preview.capacity()
             + snapshot.prepared_display_item.as_ref().unwrap().sections[..2].iter()
                 .map(|section| section.text.capacity()).sum::<usize>();
-        let sample = group_sample(&vec![RolloutItem::TurnContext(context)]);
+        let sample = group_sample_with_roots(&vec![RolloutItem::TurnContext(context)], ROOTS);
         assert_eq!(sample.visited_steps, 16);
         assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
         assert!(sample.truncated);
@@ -613,9 +640,9 @@ mod tests {
             visible_replacement_history_len: None,
         });
         let suffix = vec![RolloutItem::TurnContext(test_context(Some(snapshot())))];
-        let mut prefix = Sample::new::<RolloutItem>(0, 1, 1);
+        let mut prefix = Sample::new::<RolloutItem>(0, ROOTS, ROOTS);
         prefix.root(|walker| walker.rollout(&compact));
-        let mut combined = Sample::new::<RolloutItem>(0, 1, 1);
+        let mut combined = Sample::new::<RolloutItem>(0, ROOTS, ROOTS);
         combined.root(|walker| {
             walker.rollout(&compact);
             walker.vector(&suffix, Walker::rollout);
@@ -623,6 +650,117 @@ mod tests {
         assert_eq!(combined.sampled_subtree_capacity_bytes, prefix.sampled_subtree_capacity_bytes);
         assert_eq!(combined.visited_steps, 16);
         assert!(combined.truncated);
+    }
+
+    #[test]
+    fn capacity_probe_adaptive_root_partition_and_admission_guards() {
+        for selected in 1..=ROOTS {
+            let mut sample = Sample::new::<ResponseItem>(1, selected, selected);
+            for slot in 0..selected {
+                let before = sample.visited_steps;
+                sample.root(|walker| while walker.step() {});
+                assert_eq!(sample.visited_steps - before,
+                    STEPS / selected + usize::from(slot < STEPS % selected));
+            }
+            assert_eq!(sample.visited_steps, STEPS);
+            assert_eq!(sample.roots_examined, selected);
+            sample.root(|_| panic!("excess root must not execute"));
+            assert_eq!(sample.roots_examined, selected);
+            assert_eq!(sample.visited_steps, STEPS);
+        }
+        for invalid in [0, ROOTS + 1] {
+            let mut sample = Sample::new::<ResponseItem>(1, 0, 0);
+            sample.roots_selected = invalid;
+            sample.root(|_| panic!("invalid root admission"));
+            assert_eq!(sample.roots_examined, 0);
+            assert_eq!(sample.visited_steps, 0);
+            assert_eq!(sample.sampled_subtree_capacity_bytes, 0);
+        }
+        // A shallow root does not donate unused budget to later roots.
+        let mut sample = Sample::new::<ResponseItem>(1, 3, 3);
+        sample.root(|_| {});
+        assert_eq!(sample.visited_steps, 1);
+        sample.root(|walker| while walker.step() {});
+        assert_eq!(sample.visited_steps, 86); // 1 + second lane85
+        sample.root(|walker| while walker.step() {});
+        assert_eq!(sample.visited_steps, 171);
+    }
+
+    #[test]
+    fn capacity_probe_adaptive_small_model_roots() {
+        for count in [1, 2, 3, 15, 16] {
+            let items = (0..count).map(|_| ResponseItem::Message {
+                id: None, role: "assistant".into(),
+                content: (0..16).map(|_| ContentItem::OutputText { text: reserved("x", 256) }).collect(),
+                phase: None,
+            }).collect::<Vec<_>>();
+            let sample = Sample::model(&items, items.capacity());
+            let mut steps = 0;
+            let mut bytes = 0;
+            for (slot, item) in items.iter().enumerate() {
+                let lane = STEPS / count + usize::from(slot < STEPS % count);
+                steps += lane.min(34); // scheduling + content Vec +16 edges/Strings
+                let ResponseItem::Message { content, .. } = item else { unreachable!() };
+                bytes += content.capacity() * size_of::<ContentItem>();
+                for item in content.iter().take(((lane - 2) / 2).min(16)) {
+                    let ContentItem::OutputText { text } = item else { unreachable!() };
+                    bytes += text.capacity();
+                }
+            }
+            assert_eq!(sample.visited_steps, steps);
+            assert_eq!(sample.sampled_subtree_capacity_bytes, bytes);
+            assert_eq!(sample.roots_examined, count);
+            assert_eq!(sample.truncated, count >= 15);
+            assert!(sample.visited_steps <= STEPS);
+        }
+    }
+
+    #[test]
+    fn capacity_probe_adaptive_group_coverage_and_deep_prefix_control() {
+        use crate::session::display_history::DisplayRolloutItems;
+        let items = (0..16).map(|_| RolloutItem::ResponseItem(message(reserved("x", 4096))))
+            .collect::<Vec<_>>();
+        let mut expected = items.capacity() * size_of::<RolloutItem>();
+        for item in &items {
+            let RolloutItem::ResponseItem(ResponseItem::Message { content, .. }) = item else { unreachable!() };
+            let ContentItem::OutputText { text } = &content[0] else { unreachable!() };
+            expected += content.capacity() * size_of::<ContentItem>() + text.capacity();
+        }
+        let display = DisplayRolloutItems::from(items);
+        let sample = display.measure_capacity();
+        assert_eq!(sample.roots_selected, 1);
+        assert_eq!(sample.roots_examined, 1);
+        assert_eq!(sample.visited_steps, 66);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert!(!sample.truncated);
+
+        let replacement = (0..16).map(|_| ResponseItem::Message {
+            id: None, role: "assistant".into(),
+            content: (0..16).map(|_| ContentItem::OutputText { text: reserved("x", 256) }).collect(),
+            phase: None,
+        }).collect::<Vec<_>>();
+        let mut nested_expected = replacement.capacity() * size_of::<ResponseItem>();
+        for (slot, item) in replacement.iter().take(8).enumerate() {
+            let ResponseItem::Message { content, .. } = item else { unreachable!() };
+            nested_expected += content.capacity() * size_of::<ContentItem>();
+            for item in content.iter().take(if slot < 7 { 16 } else { 5 }) {
+                let ContentItem::OutputText { text } = item else { unreachable!() };
+                nested_expected += text.capacity();
+            }
+        }
+        let items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: String::new(), replacement_history: Some(replacement),
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::ResponseItem(message(reserved("suffix", 8192))),
+        ];
+        let expected = items.capacity() * size_of::<RolloutItem>() + nested_expected;
+        let display = DisplayRolloutItems::from(items);
+        let sample = display.measure_capacity();
+        assert_eq!(sample.visited_steps, 256);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert!(sample.truncated); // later suffix still hidden, no Group fairness claim
     }
 
     #[test]
@@ -886,24 +1024,91 @@ mod tests {
         let layer = state::log_db::start(runtime.clone());
         let subscriber = tracing_subscriber::registry().with(layer.clone());
         let _guard = subscriber.set_default();
+        let case = std::env::var("MORPHEUS_CAPACITY_MEASURE_CASE").expect("explicit fixture");
+        assert!(matches!(case.as_str(), "messages" | "compacted"));
         let mut measurements = Vec::new();
         for round in 0..10 {
             // Prepare owners outside the measurement; each pair uses the same
             // Session, raw history, display history and sink in both modes.
             let (session, _) = crate::session::tests::make_session_and_context().await;
-            let reserved = || {
-                let mut text = String::with_capacity(64 * 1024 * 1024);
-                text.push('x');
-                text
+            // Both versions use these exact fixtures, built outside the timer.
+            // Model n=16 keeps its old per-root allowance in both versions.
+            let model_items = (0..16).map(|_| message(reserved("x", 4096))).collect();
+            session.state.lock().await.history.replace(model_items);
+            let model_capacities = {
+                let state = session.state.lock().await;
+                let mut capacities = vec![state.history.raw_items_capacity() * size_of::<ResponseItem>()];
+                for item in state.history.raw_items() {
+                    let ResponseItem::Message { content, .. } = item else { unreachable!() };
+                    capacities.push(content.capacity() * size_of::<ContentItem>());
+                    let ContentItem::OutputText { text } = &content[0] else { unreachable!() };
+                    capacities.push(text.capacity());
+                }
+                capacities
             };
-            let model_text = reserved();
-            let display_text = reserved();
-            let model_string_capacity_bytes = model_text.capacity();
-            let display_string_capacity_bytes = display_text.capacity();
-            session.state.lock().await.history.replace(vec![message(model_text)]);
-            session.replace_display_rollout_items(vec![
-                RolloutItem::ResponseItem(message(display_text)),
-            ]).await;
+            let display_items: Vec<RolloutItem> = if case == "messages" {
+                (0..16).map(|_| RolloutItem::ResponseItem(message(reserved("x", 4096)))).collect()
+            } else {
+                vec![
+                    RolloutItem::Compacted(CompactedItem {
+                        message: String::new(),
+                        replacement_history: Some((0..16).map(|_| ResponseItem::Message {
+                            id: None, role: "assistant".into(),
+                            content: (0..16).map(|_| ContentItem::OutputText {
+                                text: reserved("x", 256),
+                            }).collect(),
+                            phase: None,
+                        }).collect()),
+                        visible_replacement_history_len: None,
+                    }),
+                    RolloutItem::ResponseItem(message(reserved("suffix", 8192))),
+                ]
+            };
+            let fixture_json = serde_json::to_string(&display_items).unwrap();
+            let display_items_capacity = display_items.capacity() * size_of::<RolloutItem>();
+            session.replace_display_rollout_items(display_items).await;
+            let (coverage, fixture_capacities) = {
+                let items = session.display_rollout_items.lock().await;
+                let coverage = items.measure_capacity();
+                // Inspect only these synthetic fixture owners, outside timer.
+                let mut capacities = vec![coverage.top_level_vec_capacity_bytes, display_items_capacity];
+                capacities.extend_from_slice(&model_capacities);
+                for item in items.stored_items() {
+                    match item {
+                        RolloutItem::ResponseItem(ResponseItem::Message { content, .. }) => {
+                            capacities.push(content.capacity() * size_of::<ContentItem>());
+                            for item in content {
+                                if let ContentItem::OutputText { text } = item {
+                                    capacities.push(text.capacity());
+                                }
+                            }
+                        }
+                        RolloutItem::Compacted(item) => {
+                            capacities.push(item.message.capacity());
+                            let replacement = item.replacement_history.as_ref().unwrap();
+                            capacities.push(replacement.capacity() * size_of::<ResponseItem>());
+                            for item in replacement {
+                                let ResponseItem::Message { content, .. } = item else { unreachable!() };
+                                capacities.push(content.capacity() * size_of::<ContentItem>());
+                                for item in content {
+                                    let ContentItem::OutputText { text } = item else { unreachable!() };
+                                    capacities.push(text.capacity());
+                                }
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                (serde_json::json!({
+                    "root_population": coverage.root_population,
+                    "roots_selected": coverage.roots_selected,
+                    "roots_examined": coverage.roots_examined,
+                    "visited_steps": coverage.visited_steps,
+                    "sampled_subtree_capacity_bytes": coverage.sampled_subtree_capacity_bytes,
+                    "truncated": coverage.truncated,
+                    "overflow": coverage.overflow,
+                }), capacities)
+            };
             for enabled in if round % 2 == 0 { [false, true] } else { [true, false] } {
                 if enabled {
                     std::fs::write(&flag, b"1").unwrap();
@@ -915,19 +1120,19 @@ mod tests {
                 let snapshot = session.live_display_snapshot().await;
                 layer.flush().await;
                 let elapsed_ns = started.elapsed().as_nanos();
-                assert_eq!(snapshot.items.len(), 1);
+                assert_eq!(snapshot.items.len(), if case == "messages" { 16 } else { 2 });
                 measurements.push(serde_json::json!({
                     "round": round, "enabled": enabled,
                     "elapsed_ns_including_snapshot_emit_and_sqlite_flush": elapsed_ns,
-                    "model_string_capacity_bytes": model_string_capacity_bytes,
-                    "display_string_capacity_bytes": display_string_capacity_bytes,
+                    "coverage": coverage,
+                    "fixture_capacities": fixture_capacities,
+                    "fixture_json": fixture_json,
                 }));
             }
         }
         let output = std::env::var_os("MORPHEUS_CAPACITY_MEASURE_OUT").expect("explicit report path");
         std::fs::write(output, serde_json::to_vec_pretty(&serde_json::json!({
-            "fixture": "same-session-pair-one-message-each-in-display-and-raw-model",
-            "requested_string_capacity_bytes_per_owner": 64 * 1024 * 1024,
+            "fixture": case,
             "message_text_len": 1,
             "max_roots": ROOTS, "max_steps": STEPS,
             "samples_per_enabled_round": 2,
