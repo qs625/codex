@@ -41,6 +41,69 @@ impl HostLifecycleToolRuntime for FakeHostLifecycleRuntime {
 
 struct FailedHostLifecycleRuntime;
 
+#[derive(Default)]
+struct PendingHostLifecycleRuntime {
+    entered: tokio::sync::Notify,
+    reply: tokio::sync::Notify,
+    dropped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    request_ids: Mutex<Vec<String>>,
+}
+
+impl HostLifecycleToolRuntime for PendingHostLifecycleRuntime {
+    fn request_client_relaunch<'a>(
+        &'a self,
+        request: HostRelaunchRequest,
+    ) -> tool_service_api::ToolServiceFuture<'a, HostRelaunchResult> {
+        Box::pin(async move {
+            struct ReplyOwner(std::sync::Arc<std::sync::atomic::AtomicBool>);
+            impl Drop for ReplyOwner {
+                fn drop(&mut self) {
+                    self.0.store(true, std::sync::atomic::Ordering::Release);
+                }
+            }
+            let _owner = ReplyOwner(self.dropped.clone());
+            self.request_ids.lock().unwrap().push(request.request_id.clone());
+            self.entered.notify_one();
+            self.reply.notified().await;
+            HostRelaunchResult {
+                request_id: request.request_id,
+                status: HostRelaunchStatus::Failed,
+                accepted: false,
+                restarting: false,
+                message: "controlled Host response".into(),
+                reason: request.reason,
+                resume_strategy: RESUME_STRATEGY.into(),
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn pending_direct_host_dispatch_drops_the_owned_response_future() {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let (session, turn) = test_support::make_session_and_context().await;
+        let runtime = Arc::new(PendingHostLifecycleRuntime::default());
+        let mut pending = Box::pin(dispatch(
+            Some(agent_path(AUTHORIZED_AGENT_PATH)),
+            session,
+            turn,
+            Some(runtime.clone()),
+            tool_call(json!({})),
+        ));
+        tokio::select! {
+            _ = runtime.entered.notified() => {}
+            _ = &mut pending => panic!("controlled Host response must remain pending"),
+        }
+        assert_eq!(*runtime.request_ids.lock().unwrap(), vec!["restart-call"]);
+        assert!(!runtime.dropped.load(std::sync::atomic::Ordering::Acquire));
+        // This is the actual dispatch future, not a surrogate Host wait. It
+        // has no detached Rust owner: dropping it drops request_client_relaunch.
+        // This does not cancel an already dispatched Electron executor.
+        drop(pending);
+        assert!(runtime.dropped.load(std::sync::atomic::Ordering::Acquire));
+    }).await.expect("bounded direct Host dispatch fixture");
+}
+
 impl HostLifecycleToolRuntime for FailedHostLifecycleRuntime {
     fn request_client_relaunch<'a>(
         &'a self,

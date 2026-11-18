@@ -393,17 +393,19 @@ impl MessageProcessor {
         ));
         let thread_service_plugin_runtime: plugin_service_api::SharedPluginRuntime =
             plugins_manager.clone();
-        let host_lifecycle_runtime: Arc<dyn codex_tool_service::HostLifecycleToolRuntime> =
+        let host_lifecycle_runtime =
             Arc::new(AppServerHostLifecycleToolRuntime::new(
                 outgoing.clone(),
                 thread_state_manager.clone(),
             ));
+        let host_lifecycle_tool_runtime: Arc<dyn codex_tool_service::HostLifecycleToolRuntime> =
+            host_lifecycle_runtime.clone();
         let workflow_service_slot = std::sync::OnceLock::new();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
                 let agent_tool_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
                     thread_service.clone();
-                let host_lifecycle_runtime = Some(Arc::clone(&host_lifecycle_runtime));
+                let host_lifecycle_runtime = Some(Arc::clone(&host_lifecycle_tool_runtime));
                 let workflow_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
                     thread_service.clone();
                 let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
@@ -482,6 +484,7 @@ impl MessageProcessor {
                 )
                 .with_terminal_type(user_agent())
             });
+        host_lifecycle_runtime.attach_thread_service(Arc::downgrade(&thread_service));
         let workflow_service = workflow_service_slot
             .into_inner()
             .unwrap_or_else(|| panic!("workflow service should be initialized"));
@@ -1229,6 +1232,12 @@ impl MessageProcessor {
                                 thread_service_api::RuntimeRestartPrepareRequest {},
                             )
                             .await;
+                        if report.status == thread_service_api::RuntimeRestartPrepareStatus::Blocked {
+                            return Err(crate::error_code::internal_error(format!(
+                                "Runtime restart preparation failed: {}",
+                                report.reason.as_deref().unwrap_or("persistence was not confirmed"),
+                            )));
+                        }
                         Some(runtime_restart_prepare_report(report))
                     } else {
                         self.clear_all_thread_listeners().await;

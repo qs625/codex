@@ -548,15 +548,15 @@ impl Codex {
     }
 
     pub async fn shutdown_for_runtime_restart_and_wait(&self) -> CodexResult<()> {
-        let session_loop_termination = self.session_loop_termination.clone();
         let turn_id = self.session.active_turn_id().await.unwrap_or_default();
         match self.submit(Op::RuntimeRestartPrepare { turn_id }).await {
             Ok(_) => {}
             Err(CodexErr::InternalAgentDied) => {}
             Err(err) => return Err(err),
         }
-        session_loop_termination.await;
-        Ok(())
+        // This explicit shutdown helper is separate from persistence-only
+        // restart preparation. The Host preparation path does not call it.
+        self.shutdown_and_wait().await
     }
 
     pub async fn next_event(&self) -> CodexResult<Event> {

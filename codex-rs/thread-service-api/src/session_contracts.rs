@@ -754,6 +754,8 @@ pub enum RuntimeRestartPrepareStatus {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct RuntimeRestartPrepareReport {
     pub status: RuntimeRestartPrepareStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Provider-neutral lifecycle runtime boundary.
@@ -771,6 +773,7 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
         Box::pin(async {
             RuntimeRestartPrepareReport {
                 status: RuntimeRestartPrepareStatus::Blocked,
+                reason: Some("runtime restart preparation is unsupported".into()),
             }
         })
     }

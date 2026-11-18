@@ -3526,6 +3526,15 @@ async fn process_in_flight_result(
 }
 
 #[cfg(test)]
+pub(crate) async fn process_tool_result_for_test(
+    result: CodexResult<crate::stream_events_utils::InFlightToolResult>,
+    sess: &Session,
+    turn_context: &TurnContext,
+) -> CodexResult<bool> {
+    process_in_flight_result(result, sess, turn_context).await
+}
+
+#[cfg(test)]
 pub(super) async fn record_code_mode_initial_output_for_test(
     response_item: ResponseItem,
     sess: &Session,

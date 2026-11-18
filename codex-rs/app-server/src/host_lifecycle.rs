@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
+use thread_service::ThreadService;
 
 use app_server_protocol::ClientRelaunchRequestParams;
 use app_server_protocol::ClientRelaunchRequestResponse;
@@ -18,6 +19,8 @@ const MAX_REQUEST_ID_BYTES: usize = 256;
 pub(crate) struct AppServerHostLifecycleToolRuntime {
     outgoing: Arc<OutgoingMessageSender>,
     thread_state_manager: ThreadStateManager,
+    thread_service: OnceLock<Weak<ThreadService>>,
+    request_task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl AppServerHostLifecycleToolRuntime {
@@ -28,6 +31,22 @@ impl AppServerHostLifecycleToolRuntime {
         Self {
             outgoing,
             thread_state_manager,
+            thread_service: OnceLock::new(),
+            request_task: tokio::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl AppServerHostLifecycleToolRuntime {
+    pub(crate) fn attach_thread_service(&self, service: Weak<ThreadService>) {
+        let _ = self.thread_service.set(service);
+    }
+}
+
+impl Drop for AppServerHostLifecycleToolRuntime {
+    fn drop(&mut self) {
+        if let Some(task) = self.request_task.get_mut().take() {
+            task.abort();
         }
     }
 }
@@ -38,8 +57,63 @@ impl HostLifecycleToolRuntime for AppServerHostLifecycleToolRuntime {
         request: HostRelaunchRequest,
     ) -> ToolServiceFuture<'a, HostRelaunchResult> {
         Box::pin(async move {
+            let mut owned = self.request_task.lock().await;
+            if let Some(previous) = owned.as_mut() {
+                if let Err(error) = previous.await {
+                    tracing::warn!(%error, "previous Host restart request owner failed");
+                }
+            }
+            let (reply, response) = tokio::sync::oneshot::channel();
+            let outgoing = self.outgoing.clone();
+            let state = self.thread_state_manager.clone();
+            let service = self.thread_service.get().cloned().unwrap_or_default();
+            let request_for_error = request.clone();
+            // No await between spawn and storing its handle. Cancelling the tool
+            // waiter never detaches or cancels this app-server-owned request.
+            *owned = Some(tokio::spawn(async move {
+                let (result, exit_abandoned) = perform_request(outgoing, state, request.clone()).await;
+                if !result.accepted {
+                    let details = match result.reason.as_deref() {
+                        Some(detail) => format!("{} {detail}", result.message),
+                        None => result.message.clone(),
+                    };
+                    if let (Some(service), Some(thread_id)) = (
+                        service.upgrade(),
+                        request.requested_by_thread_id.as_deref().and_then(|id| protocol::ThreadId::from_string(id).ok()),
+                    ) {
+                        if !exit_abandoned {
+                            let _ = service.report_runtime_restart_pending(thread_id, request.request_id.clone(),
+                                format!("{details} Exit ownership is unconfirmed; admission has not been restored.")).await;
+                            let _ = reply.send(result);
+                            return;
+                        }
+                        if let Err(error) = service.notify_runtime_restart_failure(
+                            thread_id, request.request_id.clone(), details,
+                        ).await {
+                            tracing::error!(%error, call_id = %request.request_id,
+                                "restart failure followup was not delivered");
+                        }
+                    }
+                }
+                let _ = reply.send(result);
+            }));
+            drop(owned);
+            response.await.unwrap_or_else(|error| host_relaunch_result(
+                &request_for_error, HostRelaunchStatus::Failed, false,
+                format!("Host restart request owner stopped before delivery: {error}"), None,
+            ))
+        })
+    }
+}
+
+async fn perform_request(
+    outgoing: Arc<OutgoingMessageSender>,
+    thread_state_manager: ThreadStateManager,
+    request: HostRelaunchRequest,
+) -> (HostRelaunchResult, bool) {
+
             if request.request_id.is_empty() || request.request_id.len() > MAX_REQUEST_ID_BYTES {
-                return host_relaunch_result(
+                return (host_relaunch_result(
                     &request,
                     HostRelaunchStatus::Failed,
                     false,
@@ -47,21 +121,20 @@ impl HostLifecycleToolRuntime for AppServerHostLifecycleToolRuntime {
                     Some(format!(
                         "requestId must contain between 1 and {MAX_REQUEST_ID_BYTES} UTF-8 bytes"
                     )),
-                );
+                ), true);
             }
-            let Some(connection_id) = self.thread_state_manager.host_lifecycle_connection().await
+            let Some(connection_id) = thread_state_manager.host_lifecycle_connection().await
             else {
-                return host_relaunch_result(
+                return (host_relaunch_result(
                     &request,
                     HostRelaunchStatus::Unsupported,
                     false,
                     "No registered Host lifecycle consumer is connected.".to_string(),
                     request.reason.clone(),
-                );
+                ), true);
             };
 
-            let (_request_id, response) = self
-                .outgoing
+            let (_transport_request_id, response) = outgoing
                 .send_request_to_connections(
                     Some(&[connection_id]),
                     ServerRequestPayload::ClientRelaunchRequest(ClientRelaunchRequestParams {
@@ -73,40 +146,41 @@ impl HostLifecycleToolRuntime for AppServerHostLifecycleToolRuntime {
                     None,
                 )
                 .await;
-            let response = match response.await {
+            let response = response.await;
+            let response = match response {
                 Ok(Ok(response)) => {
                     match serde_json::from_value::<ClientRelaunchRequestResponse>(response) {
                         Ok(response) => response,
                         Err(error) => {
-                            return host_relaunch_result(
+                            return (host_relaunch_result(
                                 &request,
                                 HostRelaunchStatus::Failed,
                                 false,
                                 "Registered Host returned an invalid Runtime Capsule restart handoff response."
                                     .to_string(),
                                 Some(error.to_string()),
-                            );
+                            ), false);
                         }
                     }
                 }
                 Ok(Err(error)) => {
-                    return host_relaunch_result(
+                    return (host_relaunch_result(
                         &request,
                         HostRelaunchStatus::Failed,
                         false,
                         "Registered Host rejected the Runtime Capsule restart handoff.".to_string(),
                         Some(error.message),
-                    );
+                    ), false);
                 }
                 Err(error) => {
-                    return host_relaunch_result(
+                    return (host_relaunch_result(
                         &request,
                         HostRelaunchStatus::Failed,
                         false,
                         "Registered Host disconnected before durably accepting the Runtime Capsule restart."
                             .to_string(),
                         Some(error.to_string()),
-                    );
+                    ), false);
                 }
             };
 
@@ -122,13 +196,13 @@ impl HostLifecycleToolRuntime for AppServerHostLifecycleToolRuntime {
                 } else {
                     response.message
                 };
-                return host_relaunch_result(
+                return (host_relaunch_result(
                     &request,
                     status,
                     false,
                     message,
                     request.reason.clone(),
-                );
+                ), !response.accepted);
             }
 
             let mut result = host_relaunch_result(
@@ -139,9 +213,8 @@ impl HostLifecycleToolRuntime for AppServerHostLifecycleToolRuntime {
                 request.reason.clone(),
             );
             result.restarting = response.restarting;
-            result
-        })
-    }
+            (result, false)
+
 }
 
 fn host_relaunch_result(
@@ -171,6 +244,29 @@ mod tests {
     use crate::thread_state::ConnectionCapabilities;
     use codex_analytics::AnalyticsEventsClient;
     use tokio::sync::mpsc;
+
+    #[tokio::test]
+    async fn cancelled_tool_waiter_leaves_the_host_response_owned() {
+        let (runtime, outgoing, mut rx) = registered_runtime().await;
+        let runtime = Arc::new(runtime);
+        let waiter = tokio::spawn({
+            let runtime = runtime.clone();
+            async move { runtime.request_client_relaunch(host_request()).await }
+        });
+        let request_id = request_id_from_envelope(rx.recv().await.expect("Host request"));
+        waiter.abort();
+        let _ = waiter.await;
+        assert!(!runtime.request_task.lock().await.as_ref().unwrap().is_finished());
+        outgoing.notify_client_response(request_id.clone(),
+            serde_json::to_value(ClientRelaunchRequestResponse {
+                accepted: false, restarting: false, unsupported: false,
+                message: "terminal persistence stage: injected flush failure".into(),
+            }).unwrap()).await;
+        let task = runtime.request_task.lock().await.take().unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), task).await
+            .expect("owned response settles").expect("owned response does not panic");
+        assert!(!outgoing.cancel_request(&request_id).await, "response was consumed exactly once");
+    }
 
     #[tokio::test]
     async fn request_client_relaunch_is_unsupported_without_registered_host() {
