@@ -4,13 +4,19 @@ use std::mem::size_of;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use protocol::items::InjectedContextItem;
+use protocol::items::InjectedContextSection;
+use protocol::items::TurnItem;
 use protocol::models::ContentItem;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputContentItem;
 use protocol::models::ReasoningItemContent;
 use protocol::models::ReasoningItemReasoningSummary;
 use protocol::models::ResponseItem;
+use protocol::protocol::EventMsg;
+use protocol::protocol::InitContextSnapshot;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::TurnContextItem;
 
 pub(super) const ROOTS: usize = 16;
 const STEPS: usize = 256;
@@ -169,11 +175,15 @@ impl Walker<'_> {
         }
     }
 
-    pub(super) fn vector<T>(&mut self, values: &Vec<T>, mut visit: impl FnMut(&mut Self, &T)) {
+    fn vector_backing<T>(&mut self, values: &Vec<T>) -> bool {
         if !self.step() {
-            return;
+            return false;
         }
         self.add(values.capacity(), size_of::<T>());
+        true
+    }
+
+    fn vector_elements<T>(&mut self, values: &[T], mut visit: impl FnMut(&mut Self, &T)) {
         let count = values.len().min(ROOTS);
         if values.len() > count {
             self.sample.truncated = true;
@@ -187,6 +197,12 @@ impl Walker<'_> {
         }
     }
 
+    pub(super) fn vector<T>(&mut self, values: &Vec<T>, visit: impl FnMut(&mut Self, &T)) {
+        if self.vector_backing(values) {
+            self.vector_elements(values, visit);
+        }
+    }
+
     pub(super) fn rollout(&mut self, item: &RolloutItem) {
         match item {
             RolloutItem::ResponseItem(item) => self.response(item),
@@ -196,7 +212,74 @@ impl Walker<'_> {
                     self.vector(items, Self::response);
                 }
             }
+            RolloutItem::TurnContext(context) => self.turn_context(context),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+                TurnItem::InjectedContext(item) => self.injected(item),
+                _ => self.sample.unsupported_seen += 1,
+            },
             _ => self.sample.unsupported_seen += 1,
+        }
+    }
+
+    fn turn_context(&mut self, context: &TurnContextItem) {
+        // Paths, metadata, policies, schema and other owned graphs stay unknown.
+        self.sample.unsupported_seen += 1;
+        if let Some(text) = &context.user_instructions {
+            self.string(text);
+        }
+        if let Some(text) = &context.developer_instructions {
+            self.string(text);
+        }
+        if let Some(snapshot) = &context.init_context_snapshot {
+            self.snapshot(snapshot);
+        }
+    }
+
+    fn snapshot(&mut self, snapshot: &InitContextSnapshot) {
+        // Count independent physical Vec backings before any text branch can
+        // exhaust the lane. These are owned clones, never aliases by ID/text.
+        let developer = self.vector_backing(&snapshot.developer_sections);
+        let contextual = self.vector_backing(&snapshot.contextual_user_sections);
+        let prepared = snapshot.prepared_display_item.as_ref().is_some_and(|item| {
+            self.sample.unsupported_seen += 1; // omitted item metadata
+            self.vector_backing(&item.sections)
+        });
+        let assembly = snapshot.assembly.as_ref().is_some_and(|item| {
+            self.sample.unsupported_seen += 1; // omitted envelope metadata
+            self.vector_backing(&item.sections)
+        });
+        if let Some(item) = &snapshot.prepared_display_item {
+            // These Strings are independent of the sections Vec admission.
+            self.string(&item.title);
+            self.string(&item.preview);
+            if prepared {
+                self.vector_elements(&item.sections, Self::section);
+            }
+        }
+        if assembly && let Some(item) = &snapshot.assembly {
+            self.vector_elements(&item.sections, Self::section);
+        }
+        if developer {
+            self.vector_elements(&snapshot.developer_sections, Self::string);
+        }
+        if contextual {
+            self.vector_elements(&snapshot.contextual_user_sections, Self::string);
+        }
+    }
+
+    fn injected(&mut self, item: &InjectedContextItem) {
+        self.sample.unsupported_seen += 1; // omitted item metadata
+        self.string(&item.title);
+        self.string(&item.preview);
+        self.vector(&item.sections, Self::section);
+    }
+
+    fn section(&mut self, section: &InjectedContextSection) {
+        self.string(&section.text);
+        self.sample.unsupported_seen += 1; // omitted section metadata
+        if section.structured.is_some() {
+            // Vec slots already include inline enums; nested heap stays unknown.
+            self.sample.unsupported_seen += 1;
         }
     }
 
@@ -269,6 +352,274 @@ mod tests {
             content: vec![ContentItem::OutputText { text }],
             phase: None,
         }
+    }
+
+    fn reserved(text: &str, capacity: usize) -> String {
+        let mut value = String::with_capacity(capacity);
+        value.push_str(text);
+        value
+    }
+
+    fn section(text: String) -> InjectedContextSection {
+        InjectedContextSection {
+            id: Some("PRIVATE-ID".into()), kind: "PRIVATE-KIND".into(),
+            channel: Some("PRIVATE-CHANNEL".into()), placement: Some("PRIVATE-PLACEMENT".into()),
+            order: Some(0), label: "PRIVATE-LABEL".into(), text, structured: None,
+        }
+    }
+
+    fn injected(sections: Vec<InjectedContextSection>) -> InjectedContextItem {
+        InjectedContextItem {
+            id: "PRIVATE-ID".into(), kind: None,
+            injection_reason: Some("PRIVATE-REASON".into()),
+            title: reserved("PRIVATE-TITLE", 64), preview: reserved("PRIVATE-PREVIEW", 128),
+            sections,
+        }
+    }
+
+    fn test_context(snapshot: Option<InitContextSnapshot>) -> TurnContextItem {
+        TurnContextItem {
+            turn_id: Some("PRIVATE-ID".into()), trace_id: None, cwd: "/PRIVATE-PATH".into(),
+            current_date: None, timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            permission_profile: None, network: None, file_system_sandbox_policy: None,
+            model: "PRIVATE-MODEL".into(), personality: None, collaboration_mode: None,
+            realtime_active: None, effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None, developer_instructions: None,
+            init_context_snapshot: snapshot, final_output_json_schema: None,
+            truncation_policy: None,
+        }
+    }
+
+    fn snapshot() -> InitContextSnapshot {
+        let item = injected(vec![section(reserved("same", 256))]);
+        // Equal IDs/text from clone are still independent owned allocations.
+        let assembly = protocol::protocol::InjectedContextEnvelope {
+            id: item.id.clone(), injection_reason: item.injection_reason.clone(),
+            sections: item.sections.clone(),
+        };
+        InitContextSnapshot {
+            developer_sections: vec![reserved("same", 1024)],
+            contextual_user_sections: vec![reserved("same", 2048)],
+            prepared_display_item: Some(item), assembly: Some(assembly),
+        }
+    }
+
+    fn snapshot_backings(snapshot: &InitContextSnapshot) -> usize {
+        snapshot.developer_sections.capacity() * size_of::<String>()
+            + snapshot.contextual_user_sections.capacity() * size_of::<String>()
+            + snapshot.prepared_display_item.as_ref().unwrap().sections.capacity()
+                * size_of::<InjectedContextSection>()
+            + snapshot.assembly.as_ref().unwrap().sections.capacity()
+                * size_of::<InjectedContextSection>()
+    }
+
+    fn group_sample(items: &Vec<RolloutItem>) -> Sample {
+        let mut sample = Sample::new::<RolloutItem>(0, items.capacity(), items.len());
+        // Same root/Items-Vec/rollout-edge costs as an ordinary display group.
+        sample.root(|walker| walker.vector(items, Walker::rollout));
+        sample
+    }
+
+    fn completed(item: InjectedContextItem) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(protocol::protocol::ItemCompletedEvent {
+            thread_id: serde_json::from_str("\"00000000-0000-4000-8000-000000000123\"").unwrap(),
+            turn_id: "PRIVATE-TURN".into(), item: TurnItem::InjectedContext(item),
+            completed_at_ms: 0,
+        }))
+    }
+
+    #[test]
+    fn capacity_probe_context_shells_precede_leaves_and_obey_lane() {
+        let mut context = test_context(Some(snapshot()));
+        context.user_instructions = Some(reserved("PRIVATE-USER", 4096));
+        context.developer_instructions = Some(reserved("PRIVATE-DEVELOPER", 8192));
+        let snapshot = context.init_context_snapshot.as_ref().unwrap();
+        let prepared = snapshot.prepared_display_item.as_ref().unwrap();
+        let expected = size_of::<RolloutItem>()
+            + context.user_instructions.as_ref().unwrap().capacity()
+            + context.developer_instructions.as_ref().unwrap().capacity()
+            + snapshot_backings(snapshot) + prepared.title.capacity() + prepared.preview.capacity()
+            + prepared.sections[0].text.capacity()
+            + snapshot.assembly.as_ref().unwrap().sections[0].text.capacity();
+        let items = vec![RolloutItem::TurnContext(context)];
+        let sample = group_sample(&items);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert_eq!(sample.visited_steps, 16);
+        assert!(sample.truncated);
+        assert!(sample.unsupported_seen > 0);
+        // The four shells survived; dev/contextual leaves did not. A failed
+        // developer String step after edge16 must not add its large reserve.
+        let RolloutItem::TurnContext(context) = &items[0] else { unreachable!() };
+        let mut direct = Sample::new::<RolloutItem>(0, 1, 1);
+        direct.root(|walker| walker.snapshot(context.init_context_snapshot.as_ref().unwrap()));
+        let snapshot = context.init_context_snapshot.as_ref().unwrap();
+        let prepared = snapshot.prepared_display_item.as_ref().unwrap();
+        assert_eq!(direct.visited_steps, 15);
+        assert!(!direct.truncated);
+        assert_eq!(direct.sampled_subtree_capacity_bytes,
+            snapshot_backings(snapshot) + prepared.title.capacity() + prepared.preview.capacity()
+                + prepared.sections[0].text.capacity()
+                + snapshot.assembly.as_ref().unwrap().sections[0].text.capacity()
+                + snapshot.developer_sections[0].capacity()
+                + snapshot.contextual_user_sections[0].capacity());
+    }
+
+    #[test]
+    fn capacity_probe_context_empty_reserved_and_optional_graphs() {
+        let mut snapshot = snapshot();
+        snapshot.developer_sections = Vec::with_capacity(3);
+        snapshot.contextual_user_sections = Vec::with_capacity(5);
+        let prepared = snapshot.prepared_display_item.as_mut().unwrap();
+        prepared.sections = Vec::with_capacity(7);
+        prepared.title = String::new();
+        prepared.preview = String::new();
+        snapshot.assembly.as_mut().unwrap().sections = Vec::with_capacity(9);
+        let expected = size_of::<RolloutItem>() + snapshot_backings(&snapshot);
+        let mut context = test_context(Some(snapshot));
+        context.user_instructions = Some(String::new());
+        context.developer_instructions = Some(String::new());
+        let sample = group_sample(&vec![RolloutItem::TurnContext(context)]);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert_eq!(sample.visited_steps, 11);
+        assert!(!sample.truncated);
+        assert!(sample.unsupported_seen > 0);
+
+        let mut context = test_context(None);
+        context.user_instructions = Some(reserved("x", 65536));
+        context.developer_instructions = Some(reserved("", 1024));
+        let expected = size_of::<RolloutItem>()
+            + context.user_instructions.as_ref().unwrap().capacity()
+            + context.developer_instructions.as_ref().unwrap().capacity();
+        let sample = group_sample(&vec![RolloutItem::TurnContext(context)]);
+        assert_eq!(sample.visited_steps, 5);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert!(!sample.truncated);
+
+        let mut snapshot = InitContextSnapshot::default();
+        snapshot.developer_sections.push(reserved("x", 512));
+        snapshot.contextual_user_sections.push(reserved("y", 1024));
+        let expected = size_of::<RolloutItem>()
+            + (snapshot.developer_sections.capacity() + snapshot.contextual_user_sections.capacity())
+                * size_of::<String>()
+            + snapshot.developer_sections[0].capacity() + snapshot.contextual_user_sections[0].capacity();
+        let sample = group_sample(&vec![RolloutItem::TurnContext(test_context(Some(snapshot)))]);
+        assert_eq!(sample.visited_steps, 9);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+    }
+
+    #[test]
+    fn capacity_probe_injected_budget_and_independent_equal_items() {
+        for count in [1, 5, 6, 1000] {
+            let item = injected((0..count).map(|_| section(reserved("same", 256))).collect());
+            let expected = size_of::<RolloutItem>() + item.title.capacity() + item.preview.capacity()
+                + item.sections.capacity() * size_of::<InjectedContextSection>()
+                + item.sections.iter().take(5).map(|section| section.text.capacity()).sum::<usize>();
+            let sample = group_sample(&vec![completed(item)]);
+            assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+            assert_eq!(sample.visited_steps, (6 + 2 * count).min(16));
+            assert_eq!(sample.truncated, count > 5);
+        }
+        let first = injected(vec![section(reserved("same", 512))]);
+        let second = first.clone();
+        let capacity = |item: &InjectedContextItem| {
+            item.title.capacity() + item.preview.capacity()
+                + item.sections.capacity() * size_of::<InjectedContextSection>()
+                + item.sections[0].text.capacity()
+        };
+        let expected = capacity(&first) + capacity(&second);
+        let mut sample = Sample::new::<RolloutItem>(0, 2, 2);
+        sample.root(|walker| walker.rollout(&completed(first)));
+        sample.root(|walker| walker.rollout(&completed(second)));
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert_eq!(sample.visited_steps, 12);
+        assert!(!sample.truncated);
+    }
+
+    #[test]
+    fn capacity_probe_context_optional_projection_and_prepared_starvation() {
+        let mut snapshot = InitContextSnapshot::default();
+        snapshot.prepared_display_item = Some(injected(vec![section(reserved("x", 4096))]));
+        let prepared = snapshot.prepared_display_item.as_ref().unwrap();
+        let expected = size_of::<RolloutItem>()
+            + prepared.title.capacity() + prepared.preview.capacity()
+            + prepared.sections.capacity() * size_of::<InjectedContextSection>()
+            + prepared.sections[0].text.capacity();
+        let sample = group_sample(&vec![RolloutItem::TurnContext(test_context(Some(snapshot)))]);
+        assert_eq!(sample.visited_steps, 10);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert!(!sample.truncated);
+
+        let mut context = test_context(Some(self::snapshot()));
+        context.user_instructions = Some(String::new());
+        context.developer_instructions = Some(String::new());
+        let snapshot = context.init_context_snapshot.as_mut().unwrap();
+        let prepared = snapshot.prepared_display_item.as_mut().unwrap();
+        prepared.sections = (0..3).map(|_| section(reserved("x", 1024))).collect();
+        let expected = size_of::<RolloutItem>() + snapshot_backings(snapshot)
+            + snapshot.prepared_display_item.as_ref().unwrap().title.capacity()
+            + snapshot.prepared_display_item.as_ref().unwrap().preview.capacity()
+            + snapshot.prepared_display_item.as_ref().unwrap().sections[..2].iter()
+                .map(|section| section.text.capacity()).sum::<usize>();
+        let sample = group_sample(&vec![RolloutItem::TurnContext(context)]);
+        assert_eq!(sample.visited_steps, 16);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert!(sample.truncated);
+
+        let mut context = test_context(None);
+        context.final_output_json_schema = Some(serde_json::json!({"PRIVATE": "x".repeat(65536)}));
+        let sample = group_sample(&vec![RolloutItem::TurnContext(context)]);
+        assert_eq!(sample.visited_steps, 3);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, size_of::<RolloutItem>());
+        assert!(!sample.truncated);
+        assert!(sample.unsupported_seen > 0);
+    }
+
+    #[test]
+    fn capacity_probe_structured_unknown_and_checkpoint_prefix_exhaustion() {
+        use protocol::protocol::InitContextStructured;
+        let mut item = injected(vec![section("PRIVATE-TEXT".into())]);
+        // Keep the same stored text/Vec allocations when comparing before/after.
+        let mut sample = Sample::new::<RolloutItem>(0, 1, 1);
+        sample.root(|walker| walker.injected(&item));
+        item.sections[0].structured = Some(InitContextStructured::Tools {
+            tools: vec![protocol::protocol::InitContextToolFact {
+                namespace: None, name: Some("PRIVATE-TOOL".into()), description: None,
+                audit_json: serde_json::json!({"PRIVATE-JSON": "x".repeat(1024 * 1024)}),
+                input_schema: protocol::protocol::InitContextToolInputSchema::Unavailable,
+            }],
+        });
+        let mut after = Sample::new::<RolloutItem>(0, 1, 1);
+        after.root(|walker| walker.injected(&item));
+        assert_eq!(sample.sampled_subtree_capacity_bytes, after.sampled_subtree_capacity_bytes);
+        assert_eq!(sample.visited_steps, after.visited_steps);
+        assert_eq!(after.unsupported_seen, sample.unsupported_seen + 1);
+        assert!(sample.unsupported_seen > 0);
+        item.sections[0].structured = Some(InitContextStructured::Apps(
+            protocol::protocol::InitContextAppsFact { available: true }));
+        let mut other = Sample::new::<RolloutItem>(0, 1, 1);
+        other.root(|walker| walker.injected(&item));
+        assert_eq!(after.sampled_subtree_capacity_bytes, other.sampled_subtree_capacity_bytes);
+        assert_eq!(after.visited_steps, other.visited_steps);
+
+        let compact = RolloutItem::Compacted(CompactedItem {
+            message: String::new(),
+            replacement_history: Some((0..100).map(|_| message("x".into())).collect()),
+            visible_replacement_history_len: None,
+        });
+        let suffix = vec![RolloutItem::TurnContext(test_context(Some(snapshot())))];
+        let mut prefix = Sample::new::<RolloutItem>(0, 1, 1);
+        prefix.root(|walker| walker.rollout(&compact));
+        let mut combined = Sample::new::<RolloutItem>(0, 1, 1);
+        combined.root(|walker| {
+            walker.rollout(&compact);
+            walker.vector(&suffix, Walker::rollout);
+        });
+        assert_eq!(combined.sampled_subtree_capacity_bytes, prefix.sampled_subtree_capacity_bytes);
+        assert_eq!(combined.visited_steps, 16);
+        assert!(combined.truncated);
     }
 
     #[test]
@@ -421,7 +772,12 @@ mod tests {
             let mut state = session.state.lock().await;
             state.history.replace(vec![message("PRIVATE-BODY".into())]);
         }
+        let mut private_context = test_context(Some(snapshot()));
+        private_context.user_instructions = Some("PRIVATE-USER-INSTRUCTIONS".into());
+        private_context.developer_instructions = Some("PRIVATE-DEVELOPER-INSTRUCTIONS".into());
         session.replace_display_rollout_items(vec![
+            completed(injected(vec![section("PRIVATE-SECTION-TEXT".into())])),
+            RolloutItem::TurnContext(private_context),
             RolloutItem::ResponseItem(message("PRIVATE-BODY".into())),
         ]).await;
         session.live_display_snapshot().await;
