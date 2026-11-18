@@ -675,6 +675,8 @@ impl Session {
                 code_mode_output_commit: Mutex::new(Default::default()),
                 display_rollout_items: Mutex::new(display_rollout_items.into()),
                 display_presentation: Mutex::new(display_presentation),
+                runtime_restart_interruption: tokio::sync::watch::channel(None).0,
+                runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
                 scheduler: Mutex::new(()),
                 code_mode_continuations: Mutex::new(Default::default()),
                 code_mode_shutdown_tasks: Mutex::new(Vec::new()),

@@ -1274,7 +1274,17 @@ async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn
                 })
                 .await
                 .expect("submit stale prepare");
-            codex.session_loop_termination.clone().await;
+            let mut completion = codex.session.runtime_restart_interruption.subscribe();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if completion.borrow().as_ref().is_some_and(|(turn, _)| turn == stale_turn_id.unwrap()) {
+                        break;
+                    }
+                    completion.changed().await.unwrap();
+                }
+            }).await.expect("idle prepare handled without shutting down writer");
+            assert!(futures::FutureExt::now_or_never(codex.session_loop_termination.clone()).is_none());
+            codex.shutdown_and_wait().await.expect("explicit test cleanup");
         } else {
             codex
                 .shutdown_for_runtime_restart_and_wait()
@@ -2041,6 +2051,8 @@ where
         code_mode_output_commit: Mutex::new(Default::default()),
         display_rollout_items: Mutex::new(Vec::new().into()),
         display_presentation: Mutex::new(Default::default()),
+        runtime_restart_interruption: tokio::sync::watch::channel(None).0,
+        runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
         scheduler: Mutex::new(()),
         code_mode_continuations: Mutex::new(Default::default()),
         code_mode_shutdown_tasks: Mutex::new(Vec::new()),

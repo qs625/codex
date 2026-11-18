@@ -51,6 +51,7 @@ use rollout_api::interrupted_turn_history_marker;
 use rollout_api::snapshot_turn_state;
 use rollout_api::truncate_before_nth_user_message;
 use std::time::Duration;
+use std::sync::Weak;
 use tempfile::tempdir;
 use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_store_api::AppendThreadItemsParams;
@@ -64,8 +65,647 @@ const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
 
 struct RuntimeRestartBlockingTask;
 
+#[tokio::test]
+async fn runtime_restart_cancelled_prepare_tracks_accepted_and_retries_rejected_snapshot() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
+        let config = test_config().await;
+        let store = Arc::new(RetractionFailingThreadStore::new(RetractionPersistenceFailure::BlockedRestartFlush));
+        struct Release(Arc<RetractionFailingThreadStore>);
+        impl Drop for Release { fn drop(&mut self) { self.0.append_release.notify_one(); } }
+        let _release = Release(store.clone());
+        let manager = Arc::new(test_thread_service_manager(&config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            store.clone(), None, TEST_INSTALLATION_ID.to_string()));
+        let first = manager.start_thread(config.clone()).await?;
+        let mut second_config = config.clone();
+        second_config.cwd = config.codex_home.join("accepted-retry-second").abs();
+        std::fs::create_dir_all(&second_config.cwd)?;
+        let second = manager.start_thread(second_config).await?;
+        for (thread, id) in [(&first, "accepted-turn"), (&second, "rejected-turn")] {
+            let context = thread.thread.codex.session.new_default_turn_with_sub_id(id.into()).await;
+            thread.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+        }
+        let settings = crate::session::tests::hold_settings_update_for_test(&second.thread.codex.session).await;
+        second.thread.submit(Op::UserInput {
+            items: Vec::new(), environments: None, final_output_json_schema: None,
+            responsesapi_client_metadata: None,
+        }).await?;
+        while !second.thread.codex.tx_sub.is_empty() { tokio::task::yield_now().await; }
+        while second.thread.codex.tx_sub.try_send(protocol::protocol::Submission {
+            id: uuid::Uuid::now_v7().to_string(),
+            op: Op::RuntimeRestartPrepare { turn_id: "unrelated-queue-entry".into() }, trace: None,
+        }).is_ok() {}
+
+        // Cancellation after snapshotting, before submission, has no send side effect.
+        let registration = manager.state.restart_prepare_gate.accepted_operations.lock().await;
+        let preparing = {
+            let manager = manager.clone();
+            tokio::spawn(async move { manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await })
+        };
+        while manager.state.restart_prepare_gate.pending_turns.lock().await.len() != 2 {
+            tokio::task::yield_now().await;
+        }
+        preparing.abort();
+        let _ = preparing.await;
+        assert!(registration.is_empty());
+        assert!(!manager.captured_ops().iter().any(|(_, op)|
+            matches!(op, Op::RuntimeRestartPrepare { .. })));
+        drop(registration);
+
+        let preparing = {
+            let manager = manager.clone();
+            tokio::spawn(async move { manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await })
+        };
+        store.append_entered.notified().await;
+        preparing.abort();
+        let _ = preparing.await;
+        let accepted = manager.state.restart_prepare_gate.accepted_operations.lock().await;
+        assert!(accepted.contains_key(&first.thread_id));
+        assert!(!accepted.contains_key(&second.thread_id), "Full is rejected, never accepted");
+        drop(accepted);
+        assert!(manager.state.restart_prepare_gate.pending_turns.lock().await.contains_key(&second.thread_id));
+        drop(settings);
+        while !second.thread.codex.tx_sub.is_empty() { tokio::task::yield_now().await; }
+        let retry = {
+            let manager = manager.clone();
+            tokio::spawn(async move { manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await })
+        };
+        let mut second_ack = second.thread.codex.session.runtime_restart_interruption.subscribe();
+        loop {
+            if second_ack.borrow().as_ref().is_some_and(|(id, result)|
+                id == "rejected-turn" && result.is_ok()) { break; }
+            second_ack.changed().await?;
+        }
+        assert!(!retry.is_finished(), "retry must dispatch B before waiting for A");
+        retry.abort();
+        let _ = retry.await;
+        let mut recovery = {
+            let manager = manager.clone();
+            let id = first.thread_id;
+            tokio::spawn(async move { manager.notify_runtime_restart_failure(
+                id, "cancelled-prepare".into(), "prepare stage: controlled failure".into(),
+            ).await })
+        };
+        assert!(tokio::time::timeout(Duration::from_millis(50), &mut recovery).await.is_err(),
+            "recovery must wait for the accepted handler");
+        assert!(manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
+        store.append_release.notify_one();
+        recovery.await??;
+        assert!(!manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("accepted/rejected cancellation fixture timed out"))?
+}
+
+struct RuntimeRestartFailureHost {
+    service: Weak<ThreadService>,
+}
+
+impl codex_tool_service::HostLifecycleToolRuntime for RuntimeRestartFailureHost {
+    fn request_client_relaunch<'a>(
+        &'a self, request: codex_tool_service::HostRelaunchRequest,
+    ) -> tool_service_api::ToolServiceFuture<'a, codex_tool_service::HostRelaunchResult> {
+        Box::pin(async move {
+            self.service.upgrade().unwrap().notify_runtime_restart_failure(
+                ThreadId::from_string(request.requested_by_thread_id.as_deref().unwrap()).unwrap(),
+                request.request_id.clone(), "prepare stage: controlled Host rejection".into(),
+            ).await.unwrap();
+            codex_tool_service::HostRelaunchResult {
+                request_id: request.request_id,
+                status: codex_tool_service::HostRelaunchStatus::Failed,
+                accepted: false, restarting: false,
+                message: "prepare stage: controlled Host rejection".into(),
+                reason: request.reason, resume_strategy: "expected_restart_intent".into(),
+            }
+        })
+    }
+}
+
+struct RuntimeRestartLiveToolTask {
+    service: Weak<ThreadService>,
+}
+
+impl SessionTask for RuntimeRestartLiveToolTask {
+    fn kind(&self) -> TaskKind { TaskKind::Regular }
+    fn span_name(&self) -> &'static str { "session_task.live_restart_tool_fixture" }
+    async fn run(
+        self: Arc<Self>, session: Arc<SessionTaskContext>, context: Arc<TurnContext>,
+        _input: Vec<UserInput>, cancellation: CancellationToken,
+    ) -> Option<String> {
+        let session = session.clone_session();
+        let service = Arc::new(codex_tool_service::ToolService::new_with_host_lifecycle(
+            session.services.approval_service.clone(),
+            session.services.command_service_api.clone(),
+            session.services.goal_service.clone(),
+            session.services.mcp_service.clone(),
+            Arc::new(permissions_service::PermissionsService),
+            Arc::new(codex_workflow::WorkflowService::new(
+                context.config.codex_home.clone(), self.service.clone(),
+            )),
+            self.service.clone(),
+            Some(Arc::new(RuntimeRestartFailureHost { service: self.service.clone() })),
+        ));
+        let result = crate::session::turn::handle_tool_call(
+            service, session.clone(), context.clone(),
+            crate::session::tests::test_tool_inputs(session.clone(), context.clone()),
+            Arc::new(tokio::sync::Mutex::new(thread_service_api::TurnDiffTracker::new())),
+            tool_service_api::ToolCall {
+                call_id: "original-restart-call".into(),
+                tool_name: tool_service_api::ToolName::plain("request_runtime_restart"),
+                payload: tool_service_api::ToolPayload::Function { arguments: "{}".into() },
+            },
+            "restart-display".into(), model_service_api::unavailable_model_attempt_context(), cancellation,
+        ).await;
+        assert!(!crate::session::turn::process_tool_result_for_test(
+            result, session.as_ref(), context.as_ref(),
+        ).await.unwrap());
+        None
+    }
+}
+
+#[tokio::test]
+async fn runtime_restart_idle_loaded_writer_flush_failure_is_not_prepared() -> anyhow::Result<()> {
+    use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
+    let config = test_config().await;
+    let store = Arc::new(RetractionFailingThreadStore::new(RetractionPersistenceFailure::IdleFlush));
+    let manager = test_thread_service_manager(&config,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        store.clone(), None, TEST_INSTALLATION_ID.to_string());
+    let thread = manager.start_thread(config).await?;
+    store.fail_idle_flush.store(true, Ordering::SeqCst);
+    let blocked = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+    assert_eq!(blocked.status, thread_service_api::RuntimeRestartPrepareStatus::Blocked);
+    assert!(blocked.reason.unwrap().contains("injected idle loaded writer flush failure"));
+    assert!(futures::FutureExt::now_or_never(thread.thread.codex.session_loop_termination.clone()).is_none());
+    let retried = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+    assert_eq!(retried.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn runtime_restart_waits_for_owned_canonical_commit_but_not_mcp_cleanup() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
+        let config = test_config().await;
+        let store = Arc::new(RetractionFailingThreadStore::new(RetractionPersistenceFailure::BlockedCanonicalAppend));
+        struct Release(Arc<RetractionFailingThreadStore>);
+        impl Drop for Release {
+            fn drop(&mut self) { self.0.append_release.notify_one(); }
+        }
+        let _release = Release(store.clone());
+        let manager = test_thread_service_manager(&config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            store.clone(), None, TEST_INSTALLATION_ID.to_string());
+        let thread = manager.start_thread(config).await?;
+        let session = thread.thread.codex.session.clone();
+        let context = session.new_default_turn_with_sub_id("commit-before-exit".into()).await;
+        let caller = tokio::spawn(async move {
+            session.commit_code_mode_initial_output(context, ResponseItem::FunctionCallOutput {
+                call_id: "blocked-canonical".into(),
+                output: protocol::models::FunctionCallOutputPayload::from_text("completed effect".into()),
+            }).await
+        });
+        store.append_entered.notified().await;
+        caller.abort();
+        let _ = caller.await;
+        let mcp = thread.thread.codex.session.services.mcp_connection_manager.write().await;
+        let prepare = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {});
+        tokio::pin!(prepare);
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+            _ = &mut prepare => panic!("unflushed canonical commit must prevent Prepared"),
+        }
+        store.append_release.notify_one();
+        let report = prepare.await;
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        let history = thread.thread.codex.session.live_thread().unwrap().load_history(true).await?;
+        assert_eq!(history.items.iter().filter(|item| matches!(item,
+            RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { call_id, .. })
+                if call_id == "blocked-canonical")).count(), 1);
+        assert!(futures::FutureExt::now_or_never(thread.thread.codex.session_loop_termination.clone()).is_none());
+        drop(mcp);
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("canonical commit barrier fixture timed out"))?
+}
+
+#[tokio::test]
+async fn runtime_restart_timed_out_canonical_commit_remains_owned_for_retry() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
+        let config = test_config().await;
+        let store = Arc::new(RetractionFailingThreadStore::new(RetractionPersistenceFailure::BlockedCanonicalAppend));
+        struct Release(Arc<RetractionFailingThreadStore>);
+        impl Drop for Release {
+            fn drop(&mut self) { self.0.append_release.notify_one(); }
+        }
+        let _release = Release(store.clone());
+        let manager = test_thread_service_manager(&config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            store.clone(), None, TEST_INSTALLATION_ID.to_string());
+        let thread = manager.start_thread(config).await?;
+        let session = thread.thread.codex.session.clone();
+        let context = session.new_default_turn_with_sub_id("commit-before-exit".into()).await;
+        let caller = tokio::spawn(async move {
+            session.commit_code_mode_initial_output(context, ResponseItem::FunctionCallOutput {
+                call_id: "blocked-canonical".into(),
+                output: protocol::models::FunctionCallOutputPayload::from_text("completed effect".into()),
+            }).await
+        });
+        store.append_entered.notified().await;
+        caller.abort();
+        let _ = caller.await;
+        let mcp = thread.thread.codex.session.services.mcp_connection_manager.write().await;
+        let before = tokio::time::Instant::now();
+        let blocked = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert!(before.elapsed() >= Duration::from_secs(10));
+        assert_eq!(blocked.status, thread_service_api::RuntimeRestartPrepareStatus::Blocked);
+        assert!(blocked.reason.as_deref().unwrap().contains("commit"));
+        store.append_release.notify_one();
+        let report = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        let history = thread.thread.codex.session.live_thread().unwrap().load_history(true).await?;
+        assert_eq!(history.items.iter().filter(|item| matches!(item,
+            RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { call_id, .. })
+                if call_id == "blocked-canonical")).count(), 1);
+        assert!(futures::FutureExt::now_or_never(thread.thread.codex.session_loop_termination.clone()).is_none());
+        drop(mcp);
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("canonical commit barrier fixture timed out"))?
+}
+
+#[tokio::test]
+async fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use core_test_support::responses::{mount_sse_once, sse, ev_response_created, ev_assistant_message, ev_completed};
+        let server = MockServer::start().await;
+        let response = mount_sse_once(&server, sse(vec![
+            ev_response_created("restart-failure-followup"),
+            ev_assistant_message("failure-answer", "Restart failed; the original process is usable."),
+            ev_completed("restart-failure-followup"),
+        ])).await;
+        let test = core_test_support::test_codex::test_codex()
+            .with_config(|config| config.model_provider.supports_websockets = false)
+            .build(&server).await?;
+        // Build the local crate's service; core-test-support's service is a
+        // separate dependency instance whose private fields cannot be accessed.
+        let mut config = test.config.clone();
+        config.cwd = config.codex_home.join("self").abs();
+        std::fs::create_dir_all(&config.cwd)?;
+        let manager = Arc::new(test_thread_service_manager_with_api_runtime(&config, test.auth_manager.clone(),
+            thread_store_from_config(&config, None), None, TEST_INSTALLATION_ID.to_string(),
+            Arc::new(model_service::DefaultApiRuntimeFactory)));
+        let thread = manager.start_thread(config).await?.thread;
+        let id = thread.codex.session.conversation_id;
+        let context = thread.codex.session.new_default_turn_with_sub_id("restart-origin".into()).await;
+        thread.codex.session.record_conversation_items(&context, &[ResponseItem::FunctionCall {
+            id: None, name: "request_runtime_restart".into(), namespace: None,
+            arguments: "{}".into(), call_id: "original-restart-call".into(),
+        }]).await;
+        thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+        thread.codex.session.send_event_raw(Event {
+            id: "restart-origin".into(),
+            msg: EventMsg::BuiltinToolCallStarted(protocol::protocol::BuiltinToolCallDisplayEvent {
+                thread_id: id, turn_id: "restart-origin".into(),
+                id: "original-restart-call".into(), tool: "request_runtime_restart".into(),
+                arguments: serde_json::json!({}), status: protocol::protocol::BuiltinToolCallStatus::InProgress,
+                output: None, lifecycle_at_ms: 1,
+            }),
+        }).await;
+        let prepared = manager.shutdown_for_runtime_restart(
+            thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert_eq!(prepared.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        assert!(manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
+        manager.notify_runtime_restart_failure(
+            id, "original-restart-call".into(),
+            "terminal persistence stage: synthetic Host failure after checkpoint".into(),
+        ).await?;
+        loop {
+            let event = match tokio::time::timeout(Duration::from_secs(5), thread.next_event()).await {
+                Ok(result) => result?,
+                Err(_) => anyhow::bail!("failure-input diagnostic: requests={}, active={:?}, idle_pending={}, received_paths={:?}",
+                    response.requests().len(), thread.codex.session.active_turn_id().await,
+                    thread.codex.session.idle_pending_input.lock().await.len(),
+                    server.received_requests().await.unwrap_or_default().iter()
+                        .map(|request| request.url.path().to_owned()).collect::<Vec<_>>()),
+            };
+            match event.msg {
+                EventMsg::Error(error) => eprintln!("failure-input session error: {}", error.message),
+                EventMsg::TurnStarted(event) => eprintln!("failure-input started {}", event.turn_id),
+                EventMsg::TurnComplete(_) if !response.requests().is_empty() => break,
+                _ => {}
+            }
+        }
+        let requests = response.requests();
+        assert_eq!(requests.len(), 1, "failure must drive exactly one ordinary model request");
+        assert_eq!(requests[0].inputs_of_type("function_call_output").iter()
+            .filter(|item| item["call_id"] == "original-restart-call").count(), 1);
+        let inputs = requests[0].message_input_texts("user");
+        assert_eq!(inputs.iter().filter(|text| text.contains("original-restart-call")
+            && text.contains("terminal persistence stage")).count(), 1);
+        assert!(!manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
+        thread.flush_rollout().await?;
+        let history = RolloutRecorder::get_rollout_history(&thread.rollout_path().unwrap()).await?;
+        assert!(!history.scan_rollout_items(|item| matches!(item,
+            RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { call_id, .. })
+                if call_id == "original-restart-call")), "cancelled call uses existing model-input normalization rather than a fabricated canonical result");
+        thread.shutdown_and_wait().await?;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("failure followup was not consumed by the normal turn path"))?
+}
+
+#[tokio::test]
+async fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        use core_test_support::responses::{mount_sse_once, sse, ev_response_created, ev_assistant_message, ev_completed};
+        let server = MockServer::start().await;
+        let response = mount_sse_once(&server, sse(vec![
+            ev_response_created("restart-failure-followup"),
+            ev_assistant_message("failure-answer", "Restart failed; the original process is usable."),
+            ev_completed("restart-failure-followup"),
+        ])).await;
+        let test = core_test_support::test_codex::test_codex()
+            .with_config(|config| config.model_provider.supports_websockets = false)
+            .build(&server).await?;
+        // Build the local crate's service; core-test-support's service is a
+        // separate dependency instance whose private fields cannot be accessed.
+        let mut config = test.config.clone();
+        config.cwd = config.codex_home.join("self").abs();
+        std::fs::create_dir_all(&config.cwd)?;
+        let manager = Arc::new(test_thread_service_manager_with_api_runtime(&config, test.auth_manager.clone(),
+            thread_store_from_config(&config, None), None, TEST_INSTALLATION_ID.to_string(),
+            Arc::new(model_service::DefaultApiRuntimeFactory)));
+        let thread = manager.start_thread(config).await?.thread;
+        let context = thread.codex.session.new_default_turn_with_sub_id("restart-origin".into()).await;
+        thread.codex.session.record_conversation_items(&context, &[ResponseItem::FunctionCall {
+            id: None, name: "request_runtime_restart".into(), namespace: None,
+            arguments: "{}".into(), call_id: "original-restart-call".into(),
+        }]).await;
+        thread.codex.session.start_task(context, Vec::new(), RuntimeRestartLiveToolTask {
+            service: Arc::downgrade(&manager),
+        }).await;
+        loop {
+            let event = match tokio::time::timeout(Duration::from_secs(5), thread.next_event()).await {
+                Ok(result) => result?,
+                Err(_) => anyhow::bail!("failure-input diagnostic: requests={}, active={:?}, idle_pending={}, received_paths={:?}",
+                    response.requests().len(), thread.codex.session.active_turn_id().await,
+                    thread.codex.session.idle_pending_input.lock().await.len(),
+                    server.received_requests().await.unwrap_or_default().iter()
+                        .map(|request| request.url.path().to_owned()).collect::<Vec<_>>()),
+            };
+            match event.msg {
+                EventMsg::Error(error) => eprintln!("failure-input session error: {}", error.message),
+                EventMsg::TurnStarted(event) => eprintln!("failure-input started {}", event.turn_id),
+                EventMsg::TurnComplete(_) if !response.requests().is_empty() => break,
+                _ => {}
+            }
+        }
+        let requests = response.requests();
+        assert_eq!(requests.len(), 1, "failure must drive exactly one ordinary model request");
+        assert_eq!(requests[0].inputs_of_type("function_call_output").iter()
+            .filter(|item| item["call_id"] == "original-restart-call").count(), 1);
+        let inputs = requests[0].message_input_texts("user");
+        assert_eq!(inputs.iter().filter(|text| text.contains("original-restart-call")
+            && text.contains("prepare stage: controlled Host rejection")).count(), 1);
+        assert!(!manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
+        thread.flush_rollout().await?;
+        let history = RolloutRecorder::get_rollout_history(&thread.rollout_path().unwrap()).await?;
+        let mut outputs = 0;
+        let mut failed = 0;
+        history.scan_rollout_items(|item| {
+            match item {
+                RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { call_id, .. })
+                    if call_id == "original-restart-call" => outputs += 1,
+                RolloutItem::EventMsg(EventMsg::BuiltinToolCallCompleted(event))
+                    if event.id == "original-restart-call"
+                        && event.status == protocol::protocol::BuiltinToolCallStatus::Failed => failed += 1,
+                _ => {}
+            }
+            false
+        });
+        assert_eq!(outputs, 1);
+        assert_eq!(failed, 1);
+        thread.shutdown_and_wait().await?;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("failure followup was not consumed by the normal turn path"))?
+}
+
+// A direct Host request is an owned response future, not an exec-cell owner.
+// Deliberately ignore cancellation inside that future so the real turn abort
+// must drop it. The concrete Host dispatch is tested in tool-service.
+struct RuntimeRestartPendingHostTask {
+    entered: Arc<tokio::sync::Notify>,
+    reply: Arc<tokio::sync::Notify>,
+    dropped: Arc<AtomicBool>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl SessionTask for RuntimeRestartPendingHostTask {
+    fn kind(&self) -> TaskKind { TaskKind::Regular }
+    fn span_name(&self) -> &'static str { "session_task.restart_pending_host_fixture" }
+    async fn run(
+        self: Arc<Self>,
+        _session: Arc<SessionTaskContext>,
+        _ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        cancellation: CancellationToken,
+    ) -> Option<String> {
+        struct OwnedReply {
+            dropped: Arc<AtomicBool>,
+            cancelled: Arc<AtomicBool>,
+            cancellation: CancellationToken,
+        }
+        impl Drop for OwnedReply {
+            fn drop(&mut self) {
+                self.cancelled.store(self.cancellation.is_cancelled(), Ordering::Release);
+                self.dropped.store(true, Ordering::Release);
+            }
+        }
+        let _reply_owner = OwnedReply {
+            dropped: self.dropped.clone(), cancelled: self.cancelled.clone(), cancellation,
+        };
+        self.entered.notify_one();
+        self.reply.notified().await;
+        None
+    }
+}
+
+#[tokio::test]
+async fn runtime_restart_pending_owned_host_future_is_dropped_without_self_wait() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let config = test_config().await;
+        let state_db = init_state_db(&config).await;
+        let manager = test_thread_service_manager(
+            &config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            thread_store_from_config(&config, state_db.clone()), state_db.clone(),
+            TEST_INSTALLATION_ID.to_string(),
+        );
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let reply = Arc::new(tokio::sync::Notify::new());
+        struct ReleaseReply(Arc<tokio::sync::Notify>);
+        impl Drop for ReleaseReply { fn drop(&mut self) { self.0.notify_one(); } }
+        let _release_on_drop = ReleaseReply(reply.clone());
+        let dropped = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let first = manager.start_thread(config.clone()).await?;
+        let mut second_config = config.clone();
+        second_config.cwd = config.codex_home.join("pending-host-second").abs();
+        std::fs::create_dir_all(&second_config.cwd)?;
+        let second = manager.start_thread(second_config).await?;
+        let context = first.thread.codex.session.new_default_turn_with_sub_id("pending-host".into()).await;
+        first.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartPendingHostTask {
+            entered: entered.clone(), reply: reply.clone(),
+            dropped: dropped.clone(), cancelled: cancelled.clone(),
+        }).await;
+        entered.notified().await;
+        let context = second.thread.codex.session.new_default_turn_with_sub_id("other-active".into()).await;
+        second.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+        let report = manager.shutdown_for_runtime_restart(
+            thread_service_api::RuntimeRestartPrepareRequest {},
+        ).await;
+        // Never release the Host response: completion must be real cancellation,
+        // not a test pretending the Host finished preparing itself.
+        assert!(dropped.load(Ordering::Acquire));
+        assert!(cancelled.load(Ordering::Acquire));
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        for id in [first.thread_id, second.thread_id] {
+            assert!(manager.captured_ops().iter().any(|(thread, op)|
+                *thread == id && matches!(op, Op::RuntimeRestartPrepare { .. })));
+            let stored = state_db.as_ref().unwrap().get_thread(id).await?.unwrap();
+            assert_eq!(stored.thread_status, Some(protocol::protocol::ThreadLifecycleStatus::Final {
+                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            }));
+        }
+        assert_eq!(manager.list_thread_ids().await.len(), 2);
+        assert!(futures::FutureExt::now_or_never(first.thread.codex.session_loop_termination.clone()).is_none());
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("bounded pending-Host fixture timed out"))?
+}
+
+#[tokio::test]
+async fn runtime_restart_prepares_durable_snapshots_without_waiting_for_resource_teardown() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let config = test_config().await;
+        let state_db = init_state_db(&config).await;
+        let manager = test_thread_service_manager(
+            &config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            thread_store_from_config(&config, state_db.clone()), state_db,
+            TEST_INSTALLATION_ID.to_string(),
+        );
+        let mut threads = Vec::new();
+        for name in ["slow-teardown-a", "slow-teardown-b"] {
+            let mut thread_config = config.clone();
+            thread_config.cwd = config.codex_home.join(name).abs();
+            std::fs::create_dir_all(&thread_config.cwd)?;
+            let thread = manager.start_thread(thread_config).await?;
+            let context = thread.thread.codex.session.new_default_turn_with_sub_id(name.into()).await;
+            thread.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+            threads.push((thread, name));
+        }
+        // Use an existing real teardown owner, not a new production test hook.
+        // Guards release on timeout/unwind, so no session-loop owner is stranded.
+        let first_mcp = threads[0].0.thread.codex.session.services.mcp_connection_manager.write().await;
+        let second_mcp = threads[1].0.thread.codex.session.services.mcp_connection_manager.write().await;
+        let started = tokio::time::Instant::now();
+        let report = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert_eq!(manager.captured_ops().iter()
+            .filter(|(_, op)| matches!(op, Op::RuntimeRestartPrepare { .. })).count(), 2,
+            "all snapshots must be submitted before waiting for the first teardown");
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        let submitted = manager.captured_ops().into_iter()
+            .filter(|(_, op)| matches!(op, Op::RuntimeRestartPrepare { .. })).collect::<Vec<_>>();
+        assert_eq!(submitted.len(), 2, "both snapshots were submitted within the shared budget");
+        assert_ne!(submitted[0].0, submitted[1].0);
+        assert!(manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
+        assert!(matches!(manager.state.acquire_runtime_restart_permit().await,
+            Err(CodexErr::RuntimeRestartPreparing)));
+        assert_eq!(manager.list_thread_ids().await.len(), 2);
+        for (thread, turn) in &threads {
+            assert!(futures::FutureExt::now_or_never(
+                thread.thread.codex.session_loop_termination.clone()).is_none());
+            let history = RolloutRecorder::get_rollout_history(&thread.thread.rollout_path().unwrap()).await?;
+            assert!(history.scan_rollout_items(|item| matches!(item,
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(event))
+                    if event.turn_id.as_deref() == Some(*turn)
+                    && event.reason == TurnAbortReason::RuntimeRestartInterrupted)));
+        }
+        // Resource guards remain held through Prepared. Release only for this
+        // test's explicit cleanup; preparation never waits for them.
+        drop(first_mcp);
+        drop(second_mcp);
+        let retried = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert_eq!(retried.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        assert_eq!(manager.list_thread_ids().await.len(), 2);
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("bounded durable-abort/slow-teardown fixture timed out"))?
+}
+
 struct RuntimeRestartCompletingTask {
     finish: Arc<tokio::sync::Notify>,
+}
+
+#[tokio::test]
+async fn runtime_restart_completed_snapshot_is_flushed_without_duplicate_terminal() -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let config = test_config().await;
+        let state_db = init_state_db(&config).await;
+        let manager = test_thread_service_manager(
+            &config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            thread_store_from_config(&config, state_db.clone()), state_db,
+            TEST_INSTALLATION_ID.to_string(),
+        );
+        let thread = manager.start_thread(config).await?;
+        let turn_id = "completed-before-dispatch".to_string();
+        let finish = Arc::new(tokio::sync::Notify::new());
+        let context = thread.thread.codex.session.new_default_turn_with_sub_id(turn_id.clone()).await;
+        thread.thread.codex.session.start_task(context, Vec::new(),
+            RuntimeRestartCompletingTask { finish: finish.clone() }).await;
+        // Freeze the actual snapshot before allowing normal completion. No prepare
+        // op has been submitted yet.
+        manager.state.restart_prepare_gate.pending_turns.lock().await.insert(
+            thread.thread_id, (thread.thread.clone(), turn_id.clone()));
+        let mut completion = thread.thread.codex.session.runtime_restart_interruption.subscribe();
+        finish.notify_one();
+        loop {
+            if matches!(completion.borrow().as_ref(),
+                Some((turn, Ok(crate::session::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush)))
+                    if turn == &turn_id) {
+                break;
+            }
+            completion.changed().await?;
+        }
+        let path = thread.thread.rollout_path().unwrap();
+        let report = manager.shutdown_for_runtime_restart(
+            thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+        assert_eq!(manager.list_thread_ids().await, vec![thread.thread_id]);
+        let history = RolloutRecorder::get_rollout_history(&path).await?;
+        let mut normal = 0;
+        let mut interrupted = 0;
+        history.scan_rollout_items(|item| {
+            match item {
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnComplete(event))
+                    if event.turn_id == turn_id => normal += 1,
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(event))
+                    if event.turn_id.as_deref() == Some(turn_id.as_str()) => interrupted += 1,
+                _ => {}
+            }
+            false
+        });
+        assert_eq!(normal, 1);
+        assert_eq!(interrupted, 0);
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+        Ok::<_, anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("completed snapshot fixture timed out"))?
 }
 
 impl SessionTask for RuntimeRestartCompletingTask {
@@ -108,369 +748,11 @@ impl SessionTask for RuntimeRestartBlockingTask {
     }
 }
 
-#[tokio::test]
-async fn runtime_restart_serializes_finalization_and_normal_goal_continuation() -> anyhow::Result<()>
-{
-    let temp_dir = tempdir()?;
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    config.features.enable(Feature::Goals)?;
-    std::fs::create_dir_all(&config.codex_home)?;
-    let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
-    let state_db = init_state_db(&config).await;
-    let manager = test_thread_service_manager(
-        &config,
-        auth_manager,
-        thread_store_from_config(&config, state_db.clone()),
-        state_db,
-        TEST_INSTALLATION_ID.to_string(),
-    );
-    let thread = manager.start_thread(config).await?;
-    let session = &thread.thread.codex.session;
-    let context = session
-        .new_default_turn_with_sub_id("before-goal".to_string())
-        .await;
-    let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
-    let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
-    context
-        .extension_data
-        .insert(crate::tasks::BeforeGoalContinuationHook {
-            reached: Mutex::new(Some(reached_tx)),
-            resume: Mutex::new(Some(resume_rx)),
-        });
-    let finish = Arc::new(tokio::sync::Notify::new());
-    session
-        .start_task(
-            Arc::clone(&context),
-            Vec::new(),
-            RuntimeRestartCompletingTask {
-                finish: Arc::clone(&finish),
-            },
-        )
-        .await;
-    // Use the real goal service while a normal task is active, not a raw DB write.
-    session
-        .services
-        .goal_service
-        .create_thread_goal(
-            session.as_ref(),
-            context.as_ref(),
-            "Continue across restart".to_string(),
-            None,
-        )
-        .await
-        .map_err(anyhow::Error::msg)?;
-    finish.notify_one();
-    tokio::time::timeout(Duration::from_secs(5), reached_rx).await??;
-    assert!(
-        session.active_turn_id().await.is_none(),
-        "at the exact finalize/continuation gap"
-    );
-    let (report, ()) = tokio::join!(
-        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
-        async {
-            tokio::time::timeout(Duration::from_secs(5), async {
-                while !manager
-                    .state
-                    .restart_prepare_gate
-                    .closed
-                    .load(Ordering::Acquire)
-                {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
-            .expect("restart closes admission before draining completion");
-            resume_tx.send(()).expect("release goal continuation");
-        },
-    );
-    assert_eq!(
-        report.status,
-        thread_service_api::RuntimeRestartPrepareStatus::Prepared
-    );
-    let items = session.display_rollout_items.lock().await;
-    let interrupted_turn = items
-        .stored_items()
-        .find_map(|item| match item {
-            RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                if event.reason == TurnAbortReason::RuntimeRestartInterrupted =>
-            {
-                event.turn_id.clone()
-            }
-            _ => None,
-        })
-        .expect("real goal continuation interrupted");
-    assert_ne!(interrupted_turn, "before-goal");
-    assert!(items.stored_items().any(|item| matches!(
-        item, RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == interrupted_turn
-    )));
-    let started_index = items.stored_items().position(|item| matches!(
-        item, RolloutItem::EventMsg(EventMsg::TurnStarted(event)) if event.turn_id == interrupted_turn
-    )).expect("started");
-    let aborted_index = items
-        .stored_items()
-        .position(|item| {
-            matches!(
-                item, RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                    if event.turn_id.as_deref() == Some(interrupted_turn.as_str())
-            )
-        })
-        .expect("aborted");
-    assert!(
-        started_index < aborted_index,
-        "typed start precedes real interruption"
-    );
-    drop(items);
-    let state_db = thread.thread.state_db().expect("state db");
-    assert_eq!(
-        state_db
-            .get_thread_goal(thread.thread_id)
-            .await?
-            .expect("goal")
-            .status,
-        state_api::ThreadGoalStatus::Active,
-    );
-    assert_eq!(
-        state_db
-            .get_thread(thread.thread_id)
-            .await?
-            .expect("thread")
-            .thread_status,
-        Some(protocol::protocol::ThreadLifecycleStatus::Final {
-            result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-        }),
-    );
-    Ok(())
-}
 
-#[tokio::test]
-async fn runtime_restart_fast_task_completion_wait_is_cancelled_by_real_abort() -> anyhow::Result<()>
-{
-    let temp_dir = tempdir()?;
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    std::fs::create_dir_all(&config.codex_home)?;
-    let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
-    let state_db = init_state_db(&config).await;
-    let manager = test_thread_service_manager(
-        &config,
-        auth_manager,
-        thread_store_from_config(&config, state_db.clone()),
-        state_db,
-        TEST_INSTALLATION_ID.to_string(),
-    );
-    let thread = manager.start_thread(config).await?;
-    let session = &thread.thread.codex.session;
-    let context = session
-        .new_default_turn_with_sub_id("fast-task".to_string())
-        .await;
-    let (waiting_tx, waiting_rx) = tokio::sync::oneshot::channel();
-    context
-        .extension_data
-        .insert(crate::tasks::CompletionWaitHook {
-            reached: std::sync::Mutex::new(Some(waiting_tx)),
-        });
-    let finish = Arc::new(tokio::sync::Notify::new());
-    session
-        .start_task(
-            context,
-            Vec::new(),
-            RuntimeRestartCompletingTask {
-                finish: Arc::clone(&finish),
-            },
-        )
-        .await;
-    let permit = manager.state.acquire_runtime_restart_permit().await?;
-    let (report, ()) = tokio::join!(
-        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
-        async {
-            while !manager
-                .state
-                .restart_prepare_gate
-                .closed
-                .load(Ordering::Acquire)
-            {
-                tokio::task::yield_now().await;
-            }
-            finish.notify_one();
-            // Completion cannot remove the task while this scheduling permit
-            // is held, and the already-queued prepare gets the next permit.
-            tokio::time::timeout(Duration::from_secs(5), waiting_rx)
-                .await
-                .expect("completion acquire was polled pending")
-                .expect("completion waiting");
-            drop(permit);
-        },
-    );
-    assert_eq!(
-        report.status,
-        thread_service_api::RuntimeRestartPrepareStatus::Prepared
-    );
-    let items = session.display_rollout_items.lock().await;
-    assert!(items.stored_items().any(|item| matches!(
-        item, RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-            if event.turn_id.as_deref() == Some("fast-task")
-                && event.reason == TurnAbortReason::RuntimeRestartInterrupted
-    )));
-    assert!(!items.stored_items().any(|item| matches!(
-        item, RolloutItem::EventMsg(EventMsg::TurnComplete(event)) if event.turn_id == "fast-task"
-    )));
-    Ok(())
-}
 
-#[tokio::test]
-async fn runtime_restart_failed_goal_settle_releases_waiting_completion() -> anyhow::Result<()> {
-    let temp_dir = tempdir()?;
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    config.features.enable(Feature::Goals)?;
-    std::fs::create_dir_all(&config.codex_home)?;
-    let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
-    let state_db = init_state_db(&config).await;
-    let manager = test_thread_service_manager(
-        &config,
-        auth_manager,
-        thread_store_from_config(&config, state_db.clone()),
-        state_db,
-        TEST_INSTALLATION_ID.to_string(),
-    );
-    let first = manager.start_thread(config.clone()).await?;
-    config.cwd = temp_dir.path().join("second").abs();
-    std::fs::create_dir_all(&config.cwd)?;
-    let second = manager.start_thread(config).await?;
-    let session = &first.thread.codex.session;
-    let other = &second.thread.codex.session;
-    let context = session
-        .new_default_turn_with_sub_id("waiting-completion".to_string())
-        .await;
-    let (waiting_tx, waiting_rx) = tokio::sync::oneshot::channel();
-    context
-        .extension_data
-        .insert(crate::tasks::CompletionWaitHook {
-            reached: std::sync::Mutex::new(Some(waiting_tx)),
-        });
-    let other_context = other
-        .new_default_turn_with_sub_id("goal-set".to_string())
-        .await;
-    let finish = Arc::new(tokio::sync::Notify::new());
-    session
-        .start_task(
-            context,
-            Vec::new(),
-            RuntimeRestartCompletingTask {
-                finish: Arc::clone(&finish),
-            },
-        )
-        .await;
-    let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
-    let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
-    *other.goal_continuation_before_launch_hook.lock().await = Some(Arc::new(
-        crate::session::session::GoalContinuationBeforeLaunchHook {
-            started_tx: Mutex::new(Some(reached_tx)),
-            continue_rx: Mutex::new(Some(resume_rx)),
-            goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-            allow_missing_restart_permit: false,
-        },
-    ));
-    let permit = manager.state.acquire_runtime_restart_permit().await?;
-    let (report, ()) = tokio::join!(
-        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
-        async {
-            while !manager
-                .state
-                .restart_prepare_gate
-                .closed
-                .load(Ordering::Acquire)
-            {
-                tokio::task::yield_now().await;
-            }
-            // A real goal setter can commit while its ordinary continuation
-            // is stopped at closed admission.
-            other
-                .services
-                .goal_service
-                .create_thread_goal(
-                    other.as_ref(),
-                    other_context.as_ref(),
-                    "First objective".to_string(),
-                    None,
-                )
-                .await
-                .expect("normal goal setter");
-            finish.notify_one();
-            tokio::time::timeout(Duration::from_secs(5), waiting_rx)
-                .await
-                .expect("A completion acquire was polled pending")
-                .expect("completion waiting");
-            drop(permit);
-            tokio::time::timeout(Duration::from_secs(5), reached_rx)
-                .await
-                .expect("restart goal reservation")
-                .expect("reservation signal");
-            // Simulate a concurrent replacement after candidate selection;
-            // the new goal id must block this restart, not launch stale work.
-            second
-                .thread
-                .state_db()
-                .expect("state db")
-                .replace_thread_goal(
-                    second.thread_id,
-                    "Replacement objective",
-                    state_api::ThreadGoalStatus::Active,
-                    None,
-                )
-                .await
-                .expect("replace goal");
-            resume_tx.send(()).expect("release reservation");
-        },
-    );
-    assert_eq!(
-        report.status,
-        thread_service_api::RuntimeRestartPrepareStatus::Blocked
-    );
-    assert!(
-        !manager
-            .state
-            .restart_prepare_gate
-            .closed
-            .load(Ordering::Acquire)
-    );
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if session
-                .display_rollout_items
-                .lock()
-                .await
-                .stored_items()
-                .any(|item| {
-                    matches!(
-                        item, RolloutItem::EventMsg(EventMsg::TurnComplete(event))
-                            if event.turn_id == "waiting-completion"
-                    )
-                })
-            {
-                break;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("blocked prepare releases ordinary completion");
-    assert!(
-        other.active_turn_id().await.is_some(),
-        "replacement goal resumed automatically"
-    );
-    manager
-        .shutdown_all_threads_bounded(Duration::from_secs(10))
-        .await;
-    Ok(())
-}
+
+
+
 
 #[tokio::test]
 async fn duplicate_runtime_restart_prepare_is_blocked() {
@@ -605,74 +887,61 @@ async fn runtime_restart_prepare_drain_timeout_is_blocked_and_reopens_gate() {
             .closed
             .load(Ordering::Acquire),
     );
+    // The rollback uses virtual time; actual writer/task work below uses real
+    // time so filesystem scheduling cannot auto-advance the prepare deadline.
+    tokio::time::resume();
+    let thread = manager.start_thread(config).await.expect("start after rollback");
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let context = thread.thread.codex.session
+        .new_default_turn_with_sub_id("input-after-preflight".into()).await;
+    let dropped = Arc::new(AtomicBool::new(false));
+    thread.thread.codex.session.start_task(context, vec![UserInput::Text {
+        text: "input after safe preflight rollback".into(),
+        text_elements: Vec::new(),
+    }], RuntimeRestartPendingHostTask {
+        entered: entered.clone(),
+        reply: Arc::new(tokio::sync::Notify::new()),
+        dropped: dropped.clone(),
+        cancelled: Arc::new(AtomicBool::new(false)),
+    }).await;
+    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await
+        .expect("real task enters after preflight rollback");
+    let cleanup = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+    assert_eq!(
+        cleanup.status,
+        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
+        "ack={:?}; submitted={:?}; terminated={}; has_state_db={}",
+        thread.thread.codex.session.runtime_restart_interruption.borrow().as_ref(),
+        manager.captured_ops(),
+        futures::FutureExt::now_or_never(thread.thread.codex.session_loop_termination.clone()).is_some(),
+        manager.state.state_db.is_some(),
+    );
+    assert!(dropped.load(Ordering::Acquire));
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
 }
 
 #[tokio::test]
-async fn runtime_restart_shutdown_retries_incomplete_teardown_without_reopening_work()
--> anyhow::Result<()> {
-    let temp_dir = tempdir().expect("tempdir");
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    std::fs::create_dir_all(&config.codex_home)?;
-    let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
-    let state_db = init_state_db(&config).await;
-    let state_db_runtime = state_db.clone().expect("state db");
+async fn runtime_restart_prepares_canonical_history_without_optional_state_db() -> anyhow::Result<()> {
+    let config = test_config().await;
     let manager = test_thread_service_manager(
         &config,
-        auth_manager,
-        thread_store_from_config(&config, state_db.clone()),
-        state_db,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, None), None,
         TEST_INSTALLATION_ID.to_string(),
     );
     let thread = manager.start_thread(config).await?;
-    let interrupted = protocol::protocol::ThreadLifecycleStatus::Final {
-        result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-    };
-    assert!(
-        state_db_runtime
-            .set_thread_status(thread.thread_id, Some(&interrupted))
-            .await?
-    );
-
-    let first = manager
-        .shutdown_for_runtime_restart_with_timeout(
-            thread_service_api::RuntimeRestartPrepareRequest {},
-            Duration::ZERO,
-        )
-        .await;
-    assert_eq!(
-        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
-        first.status,
-    );
+    let context = thread.thread.codex.session.new_default_turn_with_sub_id("no-sqlite".into()).await;
+    thread.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+    let report = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+    assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+    let history = RolloutRecorder::get_rollout_history(&thread.thread.rollout_path().unwrap()).await?;
+    assert!(history.scan_rollout_items(|item| matches!(item,
+        RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(event))
+            if event.turn_id.as_deref() == Some("no-sqlite")
+            && event.reason == TurnAbortReason::RuntimeRestartInterrupted)));
     assert_eq!(manager.list_thread_ids().await, vec![thread.thread_id]);
-    assert_eq!(
-        state_db_runtime
-            .get_thread(thread.thread_id)
-            .await?
-            .expect("thread metadata after incomplete teardown")
-            .thread_status,
-        Some(interrupted.clone()),
-    );
-
-    let retry = manager
-        .shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
-        .await;
-    assert_eq!(
-        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
-        retry.status,
-    );
-    assert!(manager.list_thread_ids().await.is_empty());
-    assert_eq!(
-        state_db_runtime
-            .get_thread(thread.thread_id)
-            .await?
-            .expect("thread metadata after teardown retry")
-            .thread_status,
-        Some(interrupted),
-    );
-
+    assert!(futures::FutureExt::now_or_never(thread.thread.codex.session_loop_termination.clone()).is_none());
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
     Ok(())
 }
 
@@ -698,6 +967,18 @@ fn test_thread_service_manager(
     state_db: Option<StateDbHandle>,
     installation_id: String,
 ) -> ThreadService {
+    test_thread_service_manager_with_api_runtime(config, auth_manager, thread_store,
+        state_db, installation_id, Arc::new(DisabledApiRuntimeFactory))
+}
+
+fn test_thread_service_manager_with_api_runtime(
+    config: &Config,
+    auth_manager: Arc<AuthManager>,
+    thread_store: Arc<dyn ThreadStore>,
+    state_db: Option<StateDbHandle>,
+    installation_id: String,
+    api_runtime_factory: SharedApiRuntimeFactory,
+) -> ThreadService {
     crate::test_support::set_thread_service_test_mode(/*enabled*/ true);
     let mut config = config.clone();
     config.model_providers.insert(
@@ -707,7 +988,7 @@ fn test_thread_service_manager(
     let command_service = Arc::new(command_service::CommandService::new());
     let approval_service = Arc::new(approval_service::ApprovalService);
     let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
-    ThreadService::new_with_mcp_auth_runtime(
+    ThreadService::new_with_openai_file_uploader(
         &config,
         crate::test_support::thread_auth_runtimes_from_auth_manager(auth_manager),
         SessionSource::Exec,
@@ -724,10 +1005,20 @@ fn test_thread_service_manager(
         command_service,
         approval_service,
         Arc::new(goal_service::GoalService),
-        Arc::new(crate::test_support::DisabledToolServiceForTests),
-        mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
+        Arc::new(DisabledOpenAiFileUploader),
+        Arc::new(EmptyExecPolicyLoader),
+        api_runtime_factory,
+        Arc::new(DisabledNetworkProxyRuntimeFactory),
+        Arc::new(DisabledSandboxRuntime),
+        Arc::new(DisabledSessionTelemetryFactory),
+        Arc::new(DisabledHookRuntimeFactory),
+        Arc::new(DisabledMemoryToolDeveloperInstructionsProvider),
+        Arc::new(DisabledSkillService),
+        Arc::new(DisabledPluginRuntime),
+        Arc::new(crate::test_support::DisabledToolServiceForTests),
+        mcp_service,
     )
 }
 
@@ -3537,10 +3828,8 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
         thread_service_api::RuntimeRestartPrepareStatus::Prepared,
         report.status,
     );
-    assert!(
-        manager.list_thread_ids().await.is_empty(),
-        "restart shutdown must remove runtime threads before returning Prepared"
-    );
+    assert_eq!(manager.list_thread_ids().await.len(), 2,
+        "prepare preserves live sessions and writers until the Host exits");
     for (thread_id, _) in expected {
         let stored = state_db_runtime
             .get_thread(thread_id)
@@ -3557,7 +3846,7 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
     let cleanup = manager
         .shutdown_all_threads_for_runtime_teardown_bounded(Duration::from_secs(10))
         .await;
-    assert!(cleanup.completed.is_empty());
+    assert_eq!(cleanup.completed.len(), 2);
     assert!(cleanup.submit_failed.is_empty());
     assert!(cleanup.timed_out.is_empty());
     for (thread_id, _) in expected {
@@ -3577,119 +3866,35 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
 }
 
 #[tokio::test]
-async fn runtime_restart_prepare_retries_status_persistence_without_resubmitting_successes()
--> anyhow::Result<()> {
-    let temp_dir = tempdir().expect("tempdir");
-    let mut config = test_config().await;
-    config.codex_home = temp_dir.path().join("codex-home").abs();
-    config.cwd = config.codex_home.abs();
-    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
-
-    let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+async fn runtime_restart_projection_failure_does_not_replace_canonical_authority() -> anyhow::Result<()> {
+    let config = test_config().await;
     let state_db = init_state_db(&config).await;
-    let state_db_runtime = state_db.clone().expect("state db");
     let manager = test_thread_service_manager(
         &config,
-        auth_manager,
-        thread_store_from_config(&config, state_db.clone()),
-        state_db.clone(),
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, state_db.clone()), state_db,
         TEST_INSTALLATION_ID.to_string(),
     );
-    let first = manager.start_thread(config.clone()).await?;
-    let mut second_config = config.clone();
-    second_config.cwd = temp_dir.path().join("second-project").abs();
-    std::fs::create_dir_all(&second_config.cwd).expect("create second project");
-    let second = manager.start_thread(second_config).await?;
-    for (thread, turn_id) in [
-        (first.thread.clone(), "restart-turn-first"),
-        (second.thread.clone(), "restart-turn-second"),
-    ] {
-        let turn_context = thread
-            .codex
-            .session
-            .new_default_turn_with_sub_id(turn_id.to_string())
-            .await;
-        thread
-            .codex
-            .session
-            .start_task(turn_context, Vec::new(), RuntimeRestartBlockingTask)
-            .await;
+    let thread = manager.start_thread(config).await?;
+    let context = thread.thread.codex.session.new_default_turn_with_sub_id("projection-failure".into()).await;
+    thread.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+    manager.state.restart_prepare_gate.fail_status_persistence_once.store(true, Ordering::Release);
+    for _ in 0..2 {
+        let report = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
     }
-    manager
-        .state
-        .restart_prepare_gate
-        .fail_status_persistence_once
-        .store(true, Ordering::Release);
-
-    let interrupted_status = protocol::protocol::ThreadLifecycleStatus::Final {
-        result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-    };
-    let (report, retry) = tokio::join!(
-        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
-        manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}),
-    );
-    assert_eq!(
-        thread_service_api::RuntimeRestartPrepareStatus::Blocked,
-        report.status,
-    );
-    assert_eq!(
-        thread_service_api::RuntimeRestartPrepareStatus::Prepared,
-        retry.status,
-    );
-    for (thread_id, turn_id, thread) in [
-        (first.thread_id, "restart-turn-first", first.thread),
-        (second.thread_id, "restart-turn-second", second.thread),
-    ] {
-        let prepare_submissions = manager
-            .captured_ops()
-            .into_iter()
-            .filter(|(submitted_thread_id, op)| {
-                submitted_thread_id == &thread_id
-                    && matches!(
-                        op,
-                        Op::RuntimeRestartPrepare {
-                            turn_id: submitted_turn_id,
-                        } if submitted_turn_id == turn_id
-                    )
-            })
-            .count();
-        assert_eq!(
-            prepare_submissions, 1,
-            "retry must not resubmit prepare for an already terminated turn",
-        );
-        assert_eq!(
-            state_db_runtime
-                .get_thread(thread_id)
-                .await?
-                .expect("thread metadata")
-                .thread_status,
-            Some(interrupted_status.clone()),
-        );
-        let restart_receipts = thread
-            .codex
-            .session
-            .display_rollout_items
-            .lock()
-            .await
-            .stored_items()
-            .filter(|item| {
-                matches!(
-                    item,
-                    RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                        if matches!(
-                            &event.reason,
-                            protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted
-                        ) && event.turn_id.as_deref() == Some(turn_id)
-                )
-            })
-            .count();
-        assert_eq!(
-            restart_receipts, 1,
-            "retry must not interrupt an already terminated turn twice",
-        );
-    }
-
+    assert_eq!(manager.captured_ops().iter().filter(|(_, op)| matches!(op, Op::RuntimeRestartPrepare { .. })).count(), 1);
+    let history = RolloutRecorder::get_rollout_history(&thread.thread.rollout_path().unwrap()).await?;
+    let mut aborts = 0;
+    history.scan_rollout_items(|item| {
+        if matches!(item, RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(event))
+            if event.turn_id.as_deref() == Some("projection-failure")
+            && event.reason == TurnAbortReason::RuntimeRestartInterrupted) { aborts += 1; }
+        false
+    });
+    assert_eq!(aborts, 1);
+    assert_eq!(manager.list_thread_ids().await, vec![thread.thread_id]);
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
     Ok(())
 }
 

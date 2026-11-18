@@ -913,10 +913,20 @@ pub(super) async fn submission_loop(
                 }
                 Op::Shutdown => shutdown(&sess, sub.id.clone()).await,
                 Op::RuntimeRestartPrepare { turn_id } => {
+                    let operation_id = sub.id.clone();
+                    let finished = async {
                     let reason = TurnAbortReason::RuntimeRestartInterrupted;
                     let interrupted = sess.abort_turn_if_active(&turn_id, reason.clone()).await;
                     if interrupted {
-                        if let Err(err) = sess.flush_rollout().await {
+                        let persisted = sess.runtime_restart_interruption.borrow().as_ref()
+                            .filter(|(ack_turn, _)| ack_turn == &turn_id)
+                            .map(|(_, result)| result.clone())
+                            .unwrap_or_else(|| Err("restart abort has no persistence completion".into()));
+                        if let Err(err) = persisted {
+                            sess.runtime_restart_interruption.send_replace(Some((
+                                turn_id.clone(),
+                                Err(err.to_string()),
+                            )));
                             sess.send_event_raw(Event {
                                 id: sub.id,
                                 msg: EventMsg::Error(ErrorEvent {
@@ -929,13 +939,64 @@ pub(super) async fn submission_loop(
                             .await;
                             false
                         } else {
-                            shutdown_with_abort_reason(&sess, sub.id.clone(), reason, true).await
+                            false
                         }
                     } else {
-                        // The snapshotted turn may have completed before this operation
-                        // reached the session. Closing an idle session is not an interruption.
-                        shutdown_with_abort_reason(&sess, sub.id.clone(), reason, false).await
+                        // A completed snapshot must not masquerade as a durable interruption.
+                        // Preserve an earlier flush acknowledgement when retrying teardown.
+                        let completed_append = sess.runtime_restart_interruption.borrow().as_ref()
+                            .is_some_and(|(ack_turn, result)| ack_turn == &turn_id
+                                && matches!(result, Ok(super::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush)));
+                        if completed_append {
+                            let result = sess.flush_rollout().await
+                                .map(|()| super::session::RuntimeRestartTurnCompletion::Completed)
+                                .map_err(|err| err.to_string());
+                            if let Err(error) = &result {
+                                // Preserve the successful append fact for a flush-only retry.
+                                warn!(%error, "failed to flush completed restart snapshot");
+                                return false;
+                            }
+                            sess.runtime_restart_interruption.send_replace(Some((turn_id.clone(), result)));
+                        }
+                        let previously_acknowledged = sess.runtime_restart_interruption.borrow().as_ref().is_some_and(
+                            |(ack_turn, result)| ack_turn == &turn_id && result.is_ok(),
+                        );
+                        if !previously_acknowledged {
+                            let receipt = sess.display_rollout_items.lock().await.stored_items().find(|item| {
+                                matches!(item, protocol::protocol::RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                                    if event.turn_id.as_deref() == Some(turn_id.as_str())
+                                    && event.reason == TurnAbortReason::RuntimeRestartInterrupted)
+                            }).cloned();
+                            let result = if let Some(receipt) = receipt.as_ref() {
+                                let completion = super::session::RuntimeRestartTurnCompletion::Interrupted;
+                                if let Some(writer) = sess.live_thread() {
+                                    match writer.append_items(std::slice::from_ref(receipt)).await {
+                                        Ok(()) => writer.flush().await
+                                            .map(|()| completion).map_err(|err| err.to_string()),
+                                        Err(err) => Err(err.to_string()),
+                                    }
+                                } else {
+                                    Err("restart abort has no persistence backend".into())
+                                }
+                            } else {
+                                Err("snapshotted turn ended without a persisted interruption".into())
+                            };
+                            let failed = result.is_err();
+                            sess.runtime_restart_interruption.send_replace(Some((
+                                turn_id.clone(),
+                                result,
+                            )));
+                            if failed && receipt.is_some() {
+                                return false;
+                            }
+                        }
+                        // Preparation stabilizes durable state. The Host owns process
+                        // exit; resource teardown and writer close are not preparation.
+                        false
                     }
+                    }.await;
+                    sess.runtime_restart_operation_settled.send_replace(Some(operation_id));
+                    finished
                 }
                 Op::Review { review_request } => {
                     review(&sess, &config, sub.id.clone(), review_request).await;

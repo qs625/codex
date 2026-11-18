@@ -64,6 +64,13 @@ pub(crate) struct GoalContinuationBeforeLaunchHook {
     pub(crate) allow_missing_restart_permit: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RuntimeRestartTurnCompletion {
+    Interrupted,
+    CompletedAwaitingFlush,
+    Completed,
+}
+
 pub struct Session {
     pub(crate) self_weak: OnceLock<Weak<Session>>,
     pub(crate) conversation_id: ThreadId,
@@ -86,6 +93,11 @@ pub struct Session {
     pub(crate) pending_mcp_server_refresh_config: Mutex<Option<McpServerRefreshConfig>>,
     pub(crate) conversation: Arc<RealtimeConversationManager>,
     pub(crate) active_turn: Mutex<Option<ActiveTurn>>,
+    /// Session-owned acknowledgement of the snapshotted interruption's flush barrier.
+    /// Full session termination is a separate completion.
+    pub(crate) runtime_restart_interruption:
+        watch::Sender<Option<(String, Result<RuntimeRestartTurnCompletion, String>)>>,
+    pub(crate) runtime_restart_operation_settled: watch::Sender<Option<String>>,
     pub(crate) preferred_terminal_size:
         std::sync::Mutex<Option<thread_service_api::PreferredTerminalSize>>,
     pub(super) mailbox: Mailbox,

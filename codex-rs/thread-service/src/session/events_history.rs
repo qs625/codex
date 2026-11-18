@@ -1971,7 +1971,39 @@ impl Session {
     pub(crate) async fn send_event_raw(&self, event: Event) {
         // Persist the event into rollout storage (the store filters as needed).
         let rollout_items = vec![RolloutItem::EventMsg(event.msg.clone())];
-        self.persist_rollout_items(&rollout_items).await;
+        let restart_completion = match &event.msg {
+            EventMsg::TurnAborted(aborted)
+                if aborted.reason == protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted =>
+            {
+                aborted.turn_id.clone()
+            }
+            _ => None,
+        };
+        if let Some(turn_id) = restart_completion {
+            let persisted = if let Some(writer) = self.live_thread() {
+                match writer.append_items(&rollout_items).await {
+                    Ok(()) => writer.flush().await.map_err(|err| err.to_string()),
+                    Err(err) => Err(err.to_string()),
+                }
+            } else {
+                Err("turn completion has no persistence backend".to_string())
+            };
+            self.append_display_rollout_items(&rollout_items).await;
+            self.runtime_restart_interruption.send_replace(Some((
+                turn_id,
+                persisted.map(|()| super::session::RuntimeRestartTurnCompletion::Interrupted),
+            )));
+        } else if let EventMsg::TurnComplete(completed) = &event.msg {
+            // Retain the result of the existing terminal append. Restart preparation
+            // may later flush this exact fact without appending a duplicate terminal.
+            let appended = self.persist_rollout_items_checked(&rollout_items).await;
+            self.runtime_restart_interruption.send_replace(Some((
+                completed.turn_id.clone(),
+                appended.map(|()| super::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush),
+            )));
+        } else {
+            self.persist_rollout_items(&rollout_items).await;
+        }
         tool_service_api::tool_display_observation::event_sent(
             self.conversation_id, &event.id, &event.msg,
         );
@@ -4204,14 +4236,25 @@ impl Session {
     }
 
     pub(crate) async fn persist_rollout_items(&self, items: &[RolloutItem]) {
+        if let Err(error) = self.persist_rollout_items_checked(items).await
+            && self.live_thread().is_some()
+        {
+            error!("failed to record rollout items: {error}");
+        }
+    }
+
+    async fn persist_rollout_items_checked(&self, items: &[RolloutItem]) -> Result<(), String> {
+        let mut result = Err("session has no persistence backend".to_string());
         if let Some(live_thread) = self.live_thread() {
             if let Err(e) = live_thread.append_items(items).await {
-                error!("failed to record rollout items: {e:#}");
+                result = Err(format!("{e:#}"));
             } else {
                 self.refresh_chat_thread_name_from_store(live_thread).await;
+                result = Ok(());
             }
         }
         self.append_display_rollout_items(items).await;
+        result
     }
 
     pub(crate) async fn persist_rollout_items_without_display(&self, items: &[RolloutItem]) {
