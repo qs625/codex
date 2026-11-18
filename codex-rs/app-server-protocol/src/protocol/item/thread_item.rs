@@ -641,6 +641,15 @@ pub struct InjectedContextSection {
     pub structured: Option<protocol::protocol::InitContextStructured>,
 }
 
+#[cfg(test)]
+mod owned_tools_compat {
+    use super::InjectedContextSection;
+    use protocol::protocol::InitContextStructured;
+    use serde::Deserialize;
+
+    include!("../../../../protocol/src/test_fixtures/structured_tools_compat.rs");
+}
+
 fn default_injected_context_section_kind() -> String {
     "other".to_string()
 }
@@ -673,6 +682,20 @@ where
     ];
     if !KNOWN.contains(&tag) {
         return Ok(None);
+    }
+    if tag == "tools" {
+        // Keep the initial Value normalization, but skip outer tagged buffering.
+        #[derive(Deserialize)]
+        struct ToolsPayload {
+            tools: Vec<protocol::protocol::InitContextToolFact>,
+        }
+        return serde_json::from_value::<ToolsPayload>(value)
+            .map(|payload| {
+                Some(protocol::protocol::InitContextStructured::Tools {
+                    tools: payload.tools,
+                })
+            })
+            .map_err(serde::de::Error::custom);
     }
     serde_json::from_value(value)
         .map(Some)

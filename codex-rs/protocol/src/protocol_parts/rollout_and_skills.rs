@@ -326,9 +326,29 @@ where
     if !KNOWN.contains(&tag) {
         return Ok(None);
     }
+    if tag == "tools" {
+        // The Value above preserves normalization and duplicate-key semantics.
+        // Avoid buffering this owned payload through the outer tagged enum.
+        #[derive(Deserialize)]
+        struct ToolsPayload {
+            tools: Vec<InitContextToolFact>,
+        }
+        return serde_json::from_value::<ToolsPayload>(value)
+            .map(|payload| Some(InitContextStructured::Tools { tools: payload.tools }))
+            .map_err(serde::de::Error::custom);
+    }
     serde_json::from_value(value)
         .map(Some)
         .map_err(serde::de::Error::custom)
+}
+
+#[cfg(test)]
+mod owned_tools_compat {
+    use super::InitContextStructured;
+    use crate::items::InjectedContextSection;
+    use serde::Deserialize;
+
+    include!("../test_fixtures/structured_tools_compat.rs");
 }
 
 #[cfg(test)]
