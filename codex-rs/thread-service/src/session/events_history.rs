@@ -4398,7 +4398,7 @@ impl Session {
             (display_items.to_vec(), presentation.clone(), capacity_sample)
         };
         if let Some(sample) = capacity_sample {
-            sample.emit();
+            sample.emit(self.thread_id());
         }
         let active_subscription_events_start = items
             .iter()

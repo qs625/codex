@@ -4,6 +4,7 @@ use std::mem::size_of;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use protocol::ThreadId;
 use protocol::items::InjectedContextItem;
 use protocol::items::InjectedContextSection;
 use protocol::items::TurnItem;
@@ -121,10 +122,11 @@ impl Sample {
         sample
     }
 
-    pub(super) fn emit(self) {
+    pub(super) fn emit(self, owner: ThreadId) {
         tracing::warn!(
             target: "codex_otel.trace_safe.payload_capacity",
             parent: None,
+            thread_id = %owner,
             event = "payload_capacity_sample",
             schema = 1_u64,
             owner_kind = self.kind,
@@ -343,6 +345,7 @@ impl Walker<'_> {
 mod tests {
     use super::*;
     use protocol::protocol::CompactedItem;
+    use tracing::Instrument;
     use tracing_subscriber::prelude::*;
 
     fn message(text: String) -> ResponseItem {
@@ -768,6 +771,16 @@ mod tests {
         let _reset = Reset(home.path().to_path_buf());
         model_service::initialize_provider_phase_trace(home.path());
         let (session, _) = crate::session::tests::make_session_and_context().await;
+        let (other_session, _) = crate::session::tests::make_session_and_context().await;
+        let owner = session.thread_id().to_string();
+        let other_owner = other_session.thread_id().to_string();
+        assert_ne!(owner, other_owner);
+        other_session.state.lock().await.history.replace(vec![
+            message("PRIVATE-OTHER-BODY".into()); 4
+        ]);
+        other_session.replace_display_rollout_items(vec![
+            RolloutItem::ResponseItem(message("PRIVATE-OTHER-DISPLAY".into())),
+        ]).await;
         {
             let mut state = session.state.lock().await;
             state.history.replace(vec![message("PRIVATE-BODY".into())]);
@@ -796,9 +809,12 @@ mod tests {
             let mut attempted = false;
             let mut history = codex_context_manager::ContextManager::new();
             history.replace(vec![message("PRIVATE-BODY".into())]);
-            span.in_scope(|| model_sample(&mut attempted, &history).unwrap().emit());
+            span.in_scope(|| {
+                model_sample(&mut attempted, &history).unwrap().emit(session.thread_id());
+            });
         }
-        session.live_display_snapshot().await;
+        session.live_display_snapshot().instrument(span.clone()).await;
+        other_session.live_display_snapshot().instrument(span.clone()).await;
         assert!(session.state.lock().await.capacity_sample_attempted);
         // The second read must not emit again for the same owners.
         session.live_display_snapshot().await;
@@ -806,20 +822,43 @@ mod tests {
         drop(guard);
         let rows = runtime.query_logs(&state::LogQuery { limit: Some(100), ..Default::default() }).await.unwrap();
         let samples = rows.iter().filter(|row| row.target == "codex_otel.trace_safe.payload_capacity").collect::<Vec<_>>();
-        assert_eq!(samples.len(), 3);
+        assert_eq!(samples.len(), 5);
+        let mut ownership = std::collections::BTreeMap::new();
         for row in samples {
-            assert!(row.thread_id.is_none());
+            let row_owner = row.thread_id.as_deref().unwrap();
+            assert!(row_owner == owner || row_owner == other_owner);
+            // query_logs projects the complete persisted feedback_log_body AS message.
             let text = row.message.as_deref().unwrap();
             assert!(!text.contains("PRIVATE"));
             assert!(text.contains("event=\"payload_capacity_sample\""));
             assert!(text.contains("schema=1"));
-            // Only the fixed event label is a string; every other value is numeric.
-            let values = text.replace("event=\"payload_capacity_sample\"", "");
+            let owner_field = format!("thread_id={row_owner}");
+            assert_eq!(text.matches(&owner_field).count(), 1);
+            assert!(!text.contains(if row_owner == owner {
+                &other_owner
+            } else {
+                &owner
+            }));
+            // The only string exceptions are the fixed event and exact real owner.
+            let values = text.replace("event=\"payload_capacity_sample\"", "")
+                .replace(&owner_field, "");
+            let mut numbers = std::collections::BTreeMap::new();
             for field in values.split_whitespace() {
-                let (_, value) = field.split_once('=').unwrap();
+                let (key, value) = field.split_once('=').unwrap();
                 assert!(value.bytes().all(|byte| byte.is_ascii_digit()), "{field}");
+                numbers.insert(key, value.parse::<usize>().unwrap());
             }
+            *ownership.entry((
+                row_owner.to_string(), numbers["owner_kind"], numbers["root_population"],
+            )).or_insert(0) += 1;
         }
+        assert_eq!(ownership, std::collections::BTreeMap::from([
+            ((owner.clone(), 1, 1), 2),
+            // Consecutive rollout items share one display Group::Items root.
+            ((owner, 0, 1), 1),
+            ((other_owner.clone(), 1, 4), 1),
+            ((other_owner, 0, 1), 1),
+        ]));
         // Replacement can rearm display, but both process counters stay bounded.
         assert!(DISPLAY_SAMPLES.load(Ordering::Relaxed) <= SAMPLES_PER_KIND);
         assert!(MODEL_SAMPLES.load(Ordering::Relaxed) <= SAMPLES_PER_KIND);

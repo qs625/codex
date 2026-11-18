@@ -1439,7 +1439,7 @@ impl Session {
         };
         drop(state);
         if let Some(sample) = capacity_sample {
-            sample.emit();
+            sample.emit(self.thread_id());
         }
         snapshot
     }
