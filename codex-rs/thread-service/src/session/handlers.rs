@@ -552,6 +552,10 @@ async fn shutdown_session_runtime(
     sess: &Arc<Session>,
     abort_reason: TurnAbortReason,
 ) -> protocol::error::Result<()> {
+    let startup_prewarm = sess
+        .take_session_startup_prewarm()
+        .await
+        .map(|prewarm| prewarm.abort_for_shutdown());
     {
         let _scheduler = sess.scheduler.lock().await;
         sess.code_mode_output_budget.close();
@@ -566,6 +570,9 @@ async fn shutdown_session_runtime(
     let consumers = sess.settle_all_tasks_for_code_mode_shutdown(abort_reason).await;
     let nested = sess.join_code_mode_continuations().await;
     let notifications = sess.drain_code_mode_notifications_for_shutdown().await;
+    if let Some(startup_prewarm) = startup_prewarm {
+        startup_prewarm.await;
+    }
     if let Err(error) = cells {
         return Err(protocol::error::CodexErr::DurableCheckpointFailed(
             format!("exec cells could not settle: {error}"),

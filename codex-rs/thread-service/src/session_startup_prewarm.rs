@@ -51,6 +51,19 @@ impl SessionStartupPrewarmHandle {
         }
     }
 
+    /// Request cancellation before returning the waiter, so cancelling shutdown
+    /// at a later await cannot detach an un-aborted prewarm task.
+    pub(crate) fn abort_for_shutdown(self) -> impl Future<Output = ()> {
+        self.task.abort();
+        async move {
+            if let Err(error) = self.task.await
+                && !error.is_cancelled()
+            {
+                warn!("startup websocket prewarm failed during shutdown: {error}");
+            }
+        }
+    }
+
     async fn resolve(
         self,
         session_telemetry: &SharedSessionTelemetry,

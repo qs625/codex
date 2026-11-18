@@ -1824,6 +1824,144 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
 }
 
 #[tokio::test]
+async fn shutdown_settles_unconsumed_startup_prewarm_session_owner() {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let (session, context, _rx) = make_session_and_context_with_rx().await;
+        let weak = Arc::downgrade(&session);
+        let (_cleanup, dropped) = install_session_owning_startup_prewarm(&session).await;
+
+        assert!(handlers::shutdown(&session, "prewarm-shutdown".into()).await);
+        drop(context);
+        drop(session);
+        assert!(weak.upgrade().is_none(), "unconsumed prewarm retained the inner Session");
+        dropped.await.expect("successful shutdown joined the prewarm owner");
+    }).await.expect("bounded prewarm shutdown regression");
+}
+
+struct StartupPrewarmFixtureCleanup {
+    abort: tokio::task::AbortHandle,
+    _release: tokio::sync::oneshot::Sender<()>,
+}
+
+#[tokio::test]
+async fn submission_loop_settles_startup_prewarm_on_shutdown_and_eof() {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        for explicit_shutdown in [true, false] {
+            let (session, context, _rx) = make_session_and_context_with_rx().await;
+            let weak = Arc::downgrade(&session);
+            let (_cleanup, dropped) = install_session_owning_startup_prewarm(&session).await;
+            let (tx, input) = async_channel::bounded(1);
+            if explicit_shutdown {
+                tx.send(protocol::protocol::Submission {
+                    id: "prewarm-shutdown".into(),
+                    op: Op::Shutdown,
+                    trace: None,
+                }).await.unwrap();
+            }
+            drop(tx);
+            let config = context.config.clone();
+            drop(context);
+            submission_loop(session, config, input).await;
+            assert!(weak.upgrade().is_none(), "submission loop retained Session");
+            dropped.await.expect("submission teardown joined prewarm");
+        }
+    }).await.expect("bounded submission teardown");
+}
+
+#[tokio::test]
+async fn cancelled_shutdown_waiter_still_aborts_startup_prewarm() {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let (session, context, _rx) = make_session_and_context_with_rx().await;
+        let weak = Arc::downgrade(&session);
+        let (_cleanup, dropped) = install_session_owning_startup_prewarm(&session).await;
+        // Hold the next teardown lock so shutdown cannot reach its join.
+        let scheduler = session.scheduler.lock().await;
+        let mut shutdown = Box::pin(handlers::shutdown(&session, "cancelled-shutdown".into()));
+        assert!(futures::poll!(&mut shutdown).is_pending());
+        assert!(session.take_session_startup_prewarm().await.is_none());
+        drop(shutdown);
+        drop(scheduler);
+        dropped.await.expect("abort was requested before shutdown waiter cancellation");
+        drop(context);
+        drop(session);
+        assert!(weak.upgrade().is_none());
+    }).await.expect("bounded cancelled shutdown");
+}
+
+#[tokio::test]
+async fn shutdown_drops_completed_prewarm_and_can_repeat() {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        for ready_client in [true, false] {
+        let (session, context, _rx) = make_session_and_context_with_rx().await;
+        // Constructing a turn client does not issue a model request.
+        let result = if ready_client {
+            Ok(session.services.model_client_api.create_turn_client().await.unwrap())
+        } else {
+            Err(CodexErr::Fatal("completed prewarm failure".into()))
+        };
+        let task = tokio::spawn(async move { result });
+        while !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        session.set_session_startup_prewarm(
+            crate::session_startup_prewarm::SessionStartupPrewarmHandle::new(
+                task, std::time::Instant::now(), std::time::Duration::from_secs(60),
+            ),
+        ).await;
+        assert!(handlers::shutdown(&session, "first".into()).await);
+        assert!(handlers::shutdown(&session, "second".into()).await);
+        let weak = Arc::downgrade(&session);
+        drop(context);
+        drop(session);
+        assert!(weak.upgrade().is_none());
+        }
+    }).await.expect("bounded repeated shutdown");
+}
+
+impl Drop for StartupPrewarmFixtureCleanup {
+    fn drop(&mut self) {
+        self.abort.abort();
+    }
+}
+
+struct StartupPrewarmOwnerDropped(Option<tokio::sync::oneshot::Sender<()>>);
+
+impl Drop for StartupPrewarmOwnerDropped {
+    fn drop(&mut self) {
+        if let Some(sender) = self.0.take() {
+            let _ = sender.send(());
+        }
+    }
+}
+
+async fn install_session_owning_startup_prewarm(
+    session: &Arc<Session>,
+) -> (StartupPrewarmFixtureCleanup, tokio::sync::oneshot::Receiver<()>) {
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel();
+    let owner = Arc::clone(session);
+    let task = tokio::spawn(async move {
+        let _dropped = StartupPrewarmOwnerDropped(Some(dropped_tx));
+        let _ = entered_tx.send(());
+        let _ = release_rx.await;
+        drop(owner); // Must retain the real Session across the blocked await.
+        Err(CodexErr::Fatal("synthetic prewarm released".into()))
+    });
+    let cleanup = StartupPrewarmFixtureCleanup {
+        abort: task.abort_handle(),
+        _release: release_tx,
+    };
+    session.set_session_startup_prewarm(
+        crate::session_startup_prewarm::SessionStartupPrewarmHandle::new(
+            task, std::time::Instant::now(), std::time::Duration::from_secs(60),
+        ),
+    ).await;
+    entered_rx.await.expect("prewarm owns Session before teardown");
+    (cleanup, dropped_rx)
+}
+
+#[tokio::test]
 async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
     sess.record_token_usage_info(
