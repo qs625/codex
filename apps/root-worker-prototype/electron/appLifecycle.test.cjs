@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const { EventEmitter } = require("node:events");
+const { AppServerClient } = require("./appServerClient.cjs");
 
 const {
   createAppRelaunchAdapter,
@@ -1085,6 +1087,177 @@ test("client relaunch request acknowledges only the durable Host handoff", async
       },
     },
   ]);
+});
+
+test("client relaunch owns delivery after real client shutdown clears its child", async () => {
+  const child = new EventEmitter();
+  child.pid = 11;
+  child.exitCode = null;
+  let stops = 0;
+  child.kill = () => {
+    stops++;
+    child.exitCode = 0;
+    queueMicrotask(() => child.emit("exit", 0, null));
+    return true;
+  };
+  const client = new AppServerClient({ autoStart: false });
+  client.child = child;
+  client.readyResolve();
+  client.request = async () => ({
+    shutdown: true, runtimeRestart: { status: "prepared" },
+  });
+  let executions = 0;
+  let rejects = 0;
+  const diagnostics = [];
+  const controller = createRuntimeRestartRequestController({
+    execute: async (_request, hooks) => {
+      executions++;
+      assert.equal((await client.gracefulShutdown("capsule switch", {
+        runtimeRestart: {},
+      })).ok, true);
+      assert.equal(client.child, null);
+      await hooks.markExpectedRestartHandoffReady();
+      return { ok: true, relaunching: true };
+    },
+  });
+  await createClientRelaunchRequestHandler({
+    getController: () => controller,
+    respond: (id, result) => client.respondToServerRequest(id, result),
+    reject: (...args) => { rejects++; return client.rejectServerRequest(...args); },
+    logger: { error: (_message, details) => diagnostics.push(details) },
+  })({ id: 22 });
+  assert.equal(executions, 1);
+  assert.equal(stops, 1);
+  assert.equal(rejects, 0);
+  assert.equal(diagnostics.length, 1);
+  assert.equal(diagnostics[0].requestId, 22);
+  assert.deepEqual(diagnostics[0].handoff, { ok: true, restarting: true });
+  assert.equal(diagnostics[0].phase, "respond");
+  assert.match(diagnostics[0].deliveryError.message, /process is not running/);
+  await assert.rejects(() => client.respondToServerRequest(23, {}), /process is not running/);
+  await assert.rejects(() => client.rejectServerRequest(23, "failed"), /process is not running/);
+});
+
+test("client relaunch reply failures preserve outcomes without a second reply", async () => {
+  for (const outcome of [
+    { ok: true, restarting: true },
+    { ok: false, unsupported: true, reason: "unsupported" },
+    { ok: false, restarting: false, reason: "execute failed" },
+  ]) {
+    const deliveryError = new Error("app-server process is not running");
+    const diagnostics = [];
+    let responses = 0;
+    const handler = createClientRelaunchRequestHandler({
+      getController: () => ({ handle: async () => ({ handoff: outcome }) }),
+      respond: async (_id, response) => {
+        responses++;
+        assert.equal(response.accepted, outcome.ok);
+        throw deliveryError;
+      },
+      reject: () => assert.fail("response failure must not trigger reject"),
+      logger: { error: (_message, details) => diagnostics.push(details) },
+    });
+    await handler({ id: 19 });
+    assert.equal(responses, 1);
+    assert.deepEqual(diagnostics, [{
+      requestId: 19, phase: "respond", handoff: outcome, deliveryError,
+    }]);
+  }
+});
+
+test("client relaunch owns reject and diagnostic failures with the primary error", async () => {
+  for (const asyncLogger of [false, true]) {
+    const primaryError = new Error("controller failed");
+    const deliveryError = new Error("transport failed");
+    const diagnosticError = new Error("logger failed");
+    const fallback = [];
+    const originalError = console.error;
+    console.error = (_message, details) => fallback.push(details);
+    try {
+      const handler = createClientRelaunchRequestHandler({
+        getController: () => ({
+          handle: async () => ({ handoff: Promise.reject(primaryError) }),
+        }),
+        respond: () => assert.fail("rejected handoff must not respond"),
+        reject: async (_id, message, code) => {
+          assert.equal(message, primaryError.message);
+          assert.equal(code, -32603);
+          throw deliveryError;
+        },
+        logger: { error: () => {
+          if (asyncLogger) return Promise.reject(diagnosticError);
+          throw diagnosticError;
+        } },
+      });
+      await handler({ id: 20 });
+      assert.deepEqual(fallback, [{
+        requestId: 20, phase: "reject", primaryError, deliveryError, diagnosticError,
+      }]);
+    } finally {
+      console.error = originalError;
+    }
+  }
+});
+
+test("client relaunch real execute failure remains a negative response", async () => {
+  const controller = createRuntimeRestartRequestController({
+    execute: async () => { throw new Error("prepare failed"); },
+  });
+  const responses = [];
+  await createClientRelaunchRequestHandler({
+    getController: () => controller,
+    respond: (_id, response) => responses.push(response),
+    reject: () => assert.fail("execute failure is a resolved handoff"),
+  })({ id: 21 });
+  assert.equal(responses[0].accepted, false);
+  assert.equal(responses[0].message, "prepare failed");
+});
+
+test("client relaunch waits for handoff and preserves RPC rejection mapping", async () => {
+  let settle;
+  const handoff = new Promise((resolve) => { settle = resolve; });
+  const responses = [];
+  const pending = createClientRelaunchRequestHandler({
+    getController: () => ({ handle: () => ({ handoff }) }),
+    respond: (_id, response) => responses.push(response),
+    reject: () => assert.fail("pending handoff must not reject"),
+  })({ id: 24 });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(responses.length, 0);
+  settle({ ok: true, restarting: true });
+  await pending;
+  assert.equal(responses.length, 1);
+  const rejected = [];
+  await createClientRelaunchRequestHandler({
+    getController: () => { throw new Error("admission failed"); },
+    respond: () => assert.fail("admission failure must not respond"),
+    reject: (...args) => rejected.push(args),
+  })({ id: 25 });
+  assert.deepEqual(rejected, [[25, "admission failed", -32603]]);
+});
+
+test("client relaunch owns failure of both diagnostic sinks", async () => {
+  const originalError = console.error;
+  try {
+    for (const asynchronous of [false, true]) {
+      let fallbackCalls = 0;
+      console.error = () => {
+        fallbackCalls++;
+        if (asynchronous) return Promise.reject(new Error("fallback failed"));
+        throw new Error("fallback failed");
+      };
+      await createClientRelaunchRequestHandler({
+        getController: () => ({ handle: () => ({ ok: true }) }),
+        respond: () => { throw new Error("delivery failed"); },
+        reject: () => assert.fail("must not reject response failure"),
+        logger: { error: async () => { throw new Error("diagnostic failed"); } },
+      })({ id: 26 });
+      assert.equal(fallbackCalls, 1);
+    }
+  } finally {
+    console.error = originalError;
+  }
 });
 
 test("client relaunch request returns typed unsupported without acceptance", async () => {

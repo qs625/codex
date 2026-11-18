@@ -110,11 +110,46 @@ function createClientRelaunchRequestHandler({
   getController,
   respond,
   reject,
+  logger = console,
 } = {}) {
+  async function reportDeliveryFailure(details) {
+    try {
+      await logger.error("Runtime restart reply delivery failed.", details);
+    } catch (diagnosticError) {
+      // Own asynchronous loggers too; retain the original failures on fallback.
+      try {
+        await console.error("Runtime restart reply diagnostic failed.", {
+          ...details,
+          diagnosticError,
+        });
+      } catch {
+        // No remaining diagnostic sink; never create another detached rejection.
+      }
+    }
+  }
   return async function handleClientRelaunchRequest(request) {
+    let handoff;
     try {
       const admission = await getController().handle(request);
-      const handoff = await (admission.handoff ?? admission);
+      handoff = await (admission.handoff ?? admission);
+    } catch (primaryError) {
+      try {
+        await reject(
+          request.id,
+          primaryError instanceof Error ? primaryError.message : String(primaryError),
+          -32603,
+        );
+      } catch (deliveryError) {
+        await reportDeliveryFailure({
+          requestId: request.id,
+          phase: "reject",
+          primaryError,
+          deliveryError,
+        });
+      }
+      return;
+    }
+    try {
       await respond(request.id, {
         accepted: handoff?.ok === true,
         restarting: handoff?.ok === true && handoff?.restarting === true,
@@ -124,12 +159,13 @@ function createClientRelaunchRequestHandler({
             ? "Runtime Capsule restart handoff is accepted by the Host executor."
             : (handoff?.reason ?? "Runtime Capsule restart handoff failed."),
       });
-    } catch (error) {
-      await reject(
-        request.id,
-        error instanceof Error ? error.message : String(error),
-        -32603,
-      );
+    } catch (deliveryError) {
+      await reportDeliveryFailure({
+        requestId: request.id,
+        phase: "respond",
+        handoff,
+        deliveryError,
+      });
     }
   };
 }
