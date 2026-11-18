@@ -167,6 +167,65 @@ async fn rollout_parser_matches_original_dom_corpus() -> std::io::Result<()> {
         assert_eq!(serde_json::to_value(&actual.session_meta_line)?,
             serde_json::to_value(&expected.session_meta_line)?, "leading meta case {index}");
         assert_eq!(actual.thread_item, expected.thread_item, "summary case {index}");
+        let folded = RolloutRecorder::fold_rollout_items(&path, Vec::new(), |items, item| {
+            items.push(item);
+        }).await?;
+        assert_eq!(serde_json::to_value(&folded)?, serde_json::to_value(&expected.items)?,
+            "full-typed fold corpus case {index}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn rollout_fold_preserves_read_failure_atomicity_and_line_semantics() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("fold.jsonl");
+    for bytes in [b"".as_slice(), b" \r\n\t", "\u{2003}\u{2028}".as_bytes(), &[0xff, 0xfe]] {
+        fs::write(&path, bytes)?;
+        let calls = std::cell::Cell::new(0);
+        let old = RolloutRecorder::load_rollout_items(&path).await.unwrap_err();
+        let new = RolloutRecorder::fold_rollout_items(&path, (), |_, _| {
+            calls.set(calls.get() + 1);
+        }).await.unwrap_err();
+        assert_eq!(old.kind(), new.kind());
+        assert_eq!(old.to_string(), new.to_string());
+        assert_eq!(calls.get(), 0);
+    }
+    let good = r#"{"timestamp":"ts","type":"compacted","payload":{"message":"summary","replacement_history":[]}}"#;
+    for text in [format!(" \r\n{good}\r\n"), format!("{good}\r"), format!("{good}\n{{bad")] {
+        fs::write(&path, &text)?;
+        let old = RolloutRecorder::load_rollout_items(&path).await?.0;
+        let new = RolloutRecorder::fold_rollout_items(&path, Vec::new(), |items, item| items.push(item)).await?;
+        assert_eq!(serde_json::to_value(old)?, serde_json::to_value(new)?);
+    }
+    let mut invalid_tail = good.as_bytes().to_vec();
+    invalid_tail.extend_from_slice(b"\n\xff");
+    fs::write(&path, invalid_tail)?;
+    let calls = std::cell::Cell::new(0);
+    assert!(RolloutRecorder::fold_rollout_items(&path, (), |_, _| calls.set(calls.get() + 1)).await.is_err());
+    assert_eq!(calls.get(), 0, "whole-file UTF8 failure must precede prefix parsing");
+    fs::remove_file(&path)?;
+    assert_eq!(
+        RolloutRecorder::load_rollout_items(&path).await.unwrap_err().kind(),
+        RolloutRecorder::fold_rollout_items(&path, (), |_, _| {}).await.unwrap_err().kind());
+    let container = home.path().join("container");
+    fs::create_dir(&container)?;
+    let base = layout::directory_base_segment_path(&container);
+    fs::write(&base, good)?;
+    let head = container.join("head.jsonl");
+    fs::write(&head, good.replace("summary", "head"))?;
+    for has_manifest in [false, true] {
+        if has_manifest {
+            fs::write(segment_manifest_path_for_rollout(&container),
+                serde_json::json!({"version":1,
+                    "thread_id":"00000000-0000-4000-8000-000000000123",
+                    "head":"head.jsonl",
+                    "segments":[base.file_name().unwrap().to_str().unwrap(),"head.jsonl"],
+                    "updated_at":"2026-11-18T00:00:00Z"}).to_string())?;
+        }
+        let old = RolloutRecorder::load_rollout_items(&container).await?.0;
+        let new = RolloutRecorder::fold_rollout_items(&container, Vec::new(), |items, item| items.push(item)).await?;
+        assert_eq!(serde_json::to_value(old)?, serde_json::to_value(new)?);
     }
     Ok(())
 }

@@ -18,9 +18,11 @@ tokio::task_local! {
     pub(super) static PREPARED_RECOVERY_READS: std::cell::Cell<(u64, u64)>;
 }
 
-async fn load_prepared_recovery_segment(
+async fn load_prepared_recovery_segment<S>(
     path: &std::path::Path,
-) -> std::io::Result<Vec<RolloutItem>> {
+    state: S,
+    fold: impl FnMut(&mut S, RolloutItem),
+) -> std::io::Result<S> {
     #[cfg(test)]
     if PREPARED_RECOVERY_READS.try_with(|_| ()).is_ok() {
         let bytes = tokio::fs::metadata(path).await?.len();
@@ -29,8 +31,7 @@ async fn load_prepared_recovery_segment(
             stats.set((reads + 1, total + bytes));
         });
     }
-    let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(path).await?;
-    Ok(items)
+    rollout::RolloutRecorder::fold_rollout_items(path, state, fold).await
 }
 
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
@@ -249,6 +250,268 @@ mod init_context_tool_fact_tests {
             }),
             completed_at_ms: 1,
         }))
+    }
+
+    #[tokio::test]
+    async fn prepared_recovery_buffered_matches_selector_oracle() {
+        let home = tempfile::TempDir::new().unwrap();
+        let id = "exact";
+        let init = completed_context(id, InjectedContextKind::Initialization, "init");
+        let boundary = completed_context(id, InjectedContextKind::CompactionBoundary, "boundary");
+        let init_tools = completed_context(id, InjectedContextKind::InitializationTools, "init tools");
+        let compact_tools = completed_context(id, InjectedContextKind::CompactionTools, "compact tools");
+        let other_init = completed_context("other", InjectedContextKind::Initialization, "stop");
+        let other_boundary = completed_context("other", InjectedContextKind::CompactionBoundary, "sibling");
+        let mut other_turn = other_boundary.clone();
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut other_turn {
+            event.turn_id = "other turn".into();
+        }
+        let mut kind_none = boundary.clone();
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut kind_none
+            && let TurnItem::InjectedContext(context) = &mut event.item {
+            context.kind = None;
+        }
+        let compact = RolloutItem::Compacted(CompactedItem {
+            message: "summary".into(), replacement_history: Some(vec![]),
+            visible_replacement_history_len: Some(0),
+        });
+        let line = |item: &RolloutItem| serde_json::to_string(&protocol::protocol::RolloutLine {
+            timestamp: "ts".into(), item: item.clone(),
+        }).unwrap();
+        let malformed_compact = r#"{"timestamp":"ts","type":"compacted","payload":{"replacement_history":false}}"#.to_string();
+        let malformed_init = line(&other_init).replace(r#""thread_id":"#, r#""thread_id":false,"discarded":"#);
+        let legacy_compact = r#"{"timestamp":"ts","type":"compacted","payload":{"message":"legacy","replacement_history":[{"type":"ghost_snapshot","ghost_commit":{"id":"old"}}]}}"#.to_string();
+        let mut consistent = completed_context(id, InjectedContextKind::CompactionBoundary, "consistent");
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut consistent
+            && let TurnItem::InjectedContext(context) = &mut event.item {
+            context.injection_reason = Some("compaction".into());
+            context.sections.push(InjectedContextSection {
+                id: Some(format!("{id}:0")), kind: "tools".into(), channel: Some("developer".into()),
+                placement: Some("compactionBoundary".into()), order: Some(0), label: "Tools".into(),
+                text: "[]".into(), structured: Some(InitContextStructured::Tools { tools: vec![] }),
+            });
+        }
+        let mut inconsistent = consistent.clone();
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut inconsistent
+            && let TurnItem::InjectedContext(context) = &mut event.item {
+            context.title = "typed-valid but inconsistent".into();
+            context.injection_reason = Some("wrong".into());
+            context.sections[0].order = Some(99);
+            context.sections[0].text = "not Tools JSON".into();
+        }
+        let segments = vec![
+            vec![line(&init), line(&init_tools), line(&boundary), line(&compact_tools), line(&boundary)],
+            vec![line(&init), line(&other_turn), line(&other_boundary), line(&boundary)],
+            vec![line(&init), line(&other_init), line(&other_boundary)],
+            vec![line(&init), line(&compact), line(&other_boundary)],
+            vec![line(&init), malformed_compact, malformed_init, line(&other_boundary)],
+            vec![line(&init), legacy_compact, line(&other_boundary)],
+            vec![line(&init)],
+            vec![line(&other_boundary)], // must not pair with previous segment's init
+            vec![line(&kind_none), r#"{"timestamp":"ts","type":"turn_context","payload":false}"#.into()],
+            vec![line(&init), line(&consistent), line(&inconsistent)],
+        ];
+        let mut old_prepared = None;
+        let mut new_prepared = None;
+        let mut old_sibling = None;
+        let mut new_sibling = None;
+        for (index, lines) in segments.into_iter().enumerate() {
+            let path = home.path().join(format!("{index}.jsonl"));
+            std::fs::write(&path, lines.join("\r\n")).unwrap();
+            let full = rollout::RolloutRecorder::load_rollout_items(&path).await.unwrap().0;
+            let online = rollout::RolloutRecorder::fold_rollout_items(&path, PreparedRecoveryFacts::default(), |facts, item| facts.observe(item, id)).await.unwrap();
+            let single = rollout::RolloutRecorder::fold_rollout_items(&path, None, |selected, item| fold_prepared_fact(selected, item, id)).await.unwrap();
+            let old_fact = prepared_display_fact(&full, id);
+            let new_fact = online.prepared;
+            if index == 9 {
+                assert!(matches!(&old_fact, Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(event)))
+                    if matches!(&event.item, TurnItem::InjectedContext(context)
+                        if context.title == "typed-valid but inconsistent")));
+            }
+            assert_eq!(serde_json::to_value(&single).unwrap(), serde_json::to_value(&old_fact).unwrap());
+            assert_eq!(serde_json::to_value(&old_fact).unwrap(), serde_json::to_value(&new_fact).unwrap(), "prepared segment {index}");
+            let old_boundary = sibling_compaction_display_fact(&full, id);
+            let new_boundary = online.sibling;
+            assert_eq!(old_boundary.is_some(), matches!(index, 0 | 1 | 4 | 9), "oracle fixture sibling {index}");
+            assert_eq!(serde_json::to_value(&old_boundary).unwrap(), serde_json::to_value(&new_boundary).unwrap(), "sibling segment {index}");
+            if let Some(item) = old_fact {
+                old_prepared = select_prepared_display_fact(old_prepared, item, id);
+            }
+            if let Some(item) = new_fact {
+                new_prepared = select_prepared_display_fact(new_prepared, item, id);
+            }
+            if old_boundary.is_some() { old_sibling = old_boundary; }
+            if new_boundary.is_some() { new_sibling = new_boundary; }
+            assert_eq!(serde_json::to_value(&old_prepared).unwrap(), serde_json::to_value(&new_prepared).unwrap());
+            assert_eq!(serde_json::to_value(&old_sibling).unwrap(), serde_json::to_value(&new_sibling).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "bounded full-typed buffered retention measurement; synthetic input only"]
+    async fn prepared_recovery_buffered_measurement() {
+        use std::io::Write;
+        let reader = std::env::var("PREPARED_MEASURE_READER").unwrap();
+        assert!(matches!(reader.as_str(), "prepare" | "full" | "buffered"));
+        let case = std::env::var("PREPARED_MEASURE_CASE").unwrap();
+        let path = std::path::PathBuf::from(std::env::var("PREPARED_MEASURE_FIXTURE").unwrap());
+        let (records, size) = match case.as_str() {
+            "small" => (4, 64),
+            "mixed" => (384, 16 * 1024),
+            "context" => (256, 16 * 1024),
+            "response" => (256, 64 * 1024),
+            "targets" | "targets_payload_first" => (256, 4096),
+            "onehuge" => (1, 4 * 1024 * 1024),
+            "single_same_sibling" | "single_other_sibling" => (0, 64),
+            _ => panic!("unknown frozen fixture"),
+        };
+        let single = case.starts_with("single_");
+        let id = "fixture-init";
+        let fixed_fact = |kind, title: &str, fact_id: &str, bytes| {
+            let mut item = completed_context(fact_id, kind, title);
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.thread_id = serde_json::from_str("\"00000000-0000-4000-8000-000000000123\"").unwrap();
+                if let TurnItem::InjectedContext(context) = &mut event.item {
+                    context.injection_reason = (context.kind == Some(InjectedContextKind::CompactionBoundary))
+                        .then(|| "compaction".into());
+                    context.sections.push(InjectedContextSection {
+                        id: Some(format!("{fact_id}:0")), kind: "environment".into(),
+                        channel: Some("developer".into()), placement: Some("initialContext".into()),
+                        order: Some(0), label: "Environment".into(), text: "z".repeat(bytes),
+                        structured: None,
+                    });
+                    context.sections.push(InjectedContextSection {
+                        id: Some(format!("{fact_id}:1")), kind: "tools".into(),
+                        channel: Some("developer".into()),
+                        placement: Some(if context.kind == Some(InjectedContextKind::CompactionBoundary) {
+                            "compactionBoundary"
+                        } else { "initialContext" }.into()),
+                        order: Some(1), label: "Tools".into(), text: "[]".into(),
+                        structured: Some(InitContextStructured::Tools { tools: vec![] }),
+                    });
+                }
+            }
+            item
+        };
+        let wrap = |item: RolloutItem| serde_json::to_string(&protocol::protocol::RolloutLine {
+            timestamp: "ts".into(), item,
+        }).unwrap();
+        if reader == "prepare" {
+            let schema = json!({"type":"object","description":"z".repeat(size)});
+            let tool = json!({"type":"function","name":"fixture","parameters":schema});
+            let display = InjectedContextItem {
+                id: id.into(), kind: Some(InjectedContextKind::Initialization),
+                injection_reason: None, title: "fixture".into(), preview: String::new(),
+                sections: vec![InjectedContextSection {
+                    id: Some(format!("{id}:0")), kind: "tools".into(), channel: Some("developer".into()),
+                    placement: Some("initialContext".into()), order: Some(0), label: "Tools".into(),
+                    text: serde_json::to_string(&vec![tool.clone()]).unwrap(),
+                    structured: Some(InitContextStructured::Tools {
+                        tools: vec![InitContextToolFact {
+                            namespace: Some("functions".into()), name: Some("fixture".into()),
+                            description: None, audit_json: tool,
+                            input_schema: InitContextToolInputSchema::Complete {
+                                captured_bytes: serde_json::to_vec(&schema).unwrap().len(), schema,
+                            },
+                        }],
+                    }),
+                }],
+            };
+            let snapshot = InitContextSnapshot {
+                developer_sections: vec!["x".repeat(size)],
+                contextual_user_sections: vec!["y".repeat(size)],
+                assembly: Some(InjectedContextEnvelope {
+                    id: display.id.clone(), injection_reason: None, sections: display.sections.clone(),
+                }),
+                prepared_display_item: Some(display),
+            };
+            let context = protocol::protocol::TurnContextItem {
+                turn_id: Some("measure".into()), trace_id: None, cwd: "/tmp".into(),
+                current_date: None, timezone: None, approval_policy: protocol::protocol::AskForApproval::Never,
+                sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+                permission_profile: None, network: None, file_system_sandbox_policy: None,
+                model: "fixture".into(), personality: None, collaboration_mode: None,
+                realtime_active: None, effort: None,
+                summary: protocol::config_types::ReasoningSummary::Auto,
+                user_instructions: None, developer_instructions: None,
+                init_context_snapshot: Some(snapshot), final_output_json_schema: None,
+                truncation_policy: None,
+            };
+            let context = wrap(RolloutItem::TurnContext(context));
+            let response = wrap(RolloutItem::ResponseItem(ResponseItem::Message {
+                id: None, role: "user".into(),
+                content: vec![ContentItem::InputText { text: "x".repeat(if case == "mixed" { 65536 } else { size }) }],
+                phase: None,
+            }));
+            let compact = RolloutItem::Compacted(CompactedItem {
+                message: "c".repeat(4096), replacement_history: Some(vec![]),
+                visible_replacement_history_len: Some(0),
+            });
+            let compact = if case == "targets_payload_first" {
+                format!(r#"{{"payload":{},"timestamp":"ts","type":"compacted"}}"#,
+                    serde_json::to_value(compact).unwrap()["payload"])
+            } else { wrap(compact) };
+            {
+                let mut file = std::fs::File::create(&path).unwrap();
+                for index in 0..records {
+                    let line = match case.as_str() {
+                        "response" => &response,
+                        "targets" | "targets_payload_first" => &compact,
+                        "mixed" => match index % 3 { 0 => &context, 1 => &response, _ => &compact },
+                        _ => &context,
+                    };
+                    writeln!(file, "{line}").unwrap();
+                }
+                writeln!(file, "{}", wrap(fixed_fact(InjectedContextKind::Initialization, "init", id, 2048))).unwrap();
+                let sibling_id = if case == "single_other_sibling" { "other-id" } else { id };
+                writeln!(file, "{}", wrap(fixed_fact(InjectedContextKind::CompactionBoundary, "boundary", sibling_id,
+                    if single { 4 * 1024 * 1024 } else { 2048 }))).unwrap();
+            }
+            // Whole-object oracle runs only in the separate preparation process,
+            // so retaining both old/new outputs cannot contaminate measured peak.
+            let full = rollout::RolloutRecorder::load_rollout_items(&path).await.unwrap().0;
+            if single {
+                let expected = prepared_display_fact(&full, id);
+                let actual = rollout::RolloutRecorder::fold_rollout_items(&path, None,
+                    |selected, item| fold_prepared_fact(selected, item, id)).await.unwrap();
+                assert_eq!(serde_json::to_value(expected).unwrap(), serde_json::to_value(actual).unwrap());
+            } else {
+                let expected = (prepared_display_fact(&full, id), sibling_compaction_display_fact(&full, id));
+                let actual = rollout::RolloutRecorder::fold_rollout_items(&path, PreparedRecoveryFacts::default(),
+                    |facts, item| facts.observe(item, id)).await.unwrap();
+                assert_eq!(serde_json::to_value(expected).unwrap(),
+                    serde_json::to_value((actual.prepared, actual.sibling)).unwrap());
+            }
+            return;
+        }
+        let bytes = std::fs::metadata(&path).unwrap().len();
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            let start = std::time::Instant::now();
+            let (prepared, sibling) = if reader == "full" {
+                let items = rollout::RolloutRecorder::load_rollout_items(&path).await.unwrap().0;
+                (prepared_display_fact(&items, id),
+                    if single { None } else { sibling_compaction_display_fact(&items, id) })
+            } else if single {
+                (rollout::RolloutRecorder::fold_rollout_items(&path, None,
+                    |selected, item| fold_prepared_fact(selected, item, id)).await.unwrap(), None)
+            } else {
+                let facts = rollout::RolloutRecorder::fold_rollout_items(&path, PreparedRecoveryFacts::default(),
+                    |facts, item| facts.observe(item, id)).await.unwrap();
+                (facts.prepared, facts.sibling)
+            };
+            let Some(RolloutItem::EventMsg(EventMsg::ItemCompleted(event))) = &prepared else {
+                panic!("missing prepared result");
+            };
+            assert!(matches!(&event.item, TurnItem::InjectedContext(context)
+                if context.id == id && context.title == if case == "single_other_sibling" { "init" } else { "boundary" }));
+            assert_eq!(sibling.is_some(), !single);
+            drop(std::hint::black_box((prepared, sibling)));
+            times.push(start.elapsed().as_nanos());
+        }
+        times.sort_unstable();
+        println!("prepared_buffered reader={reader} case={case} records={records} bytes={bytes} segments=1 iterations=20 p50_ns={} p95_ns={}",
+            times[9], times[18]);
     }
 
     #[tokio::test]
@@ -776,6 +1039,83 @@ fn push_init_context_section(
 
 pub(super) struct DisplayFact {
     pub(super) item: RolloutItem,
+}
+
+#[derive(Default)]
+enum SiblingRecoveryPhase {
+    #[default]
+    BeforeInitialization,
+    AfterInitialization(String),
+    Finished,
+}
+
+#[derive(Default)]
+struct PreparedRecoveryFacts {
+    prepared: Option<RolloutItem>,
+    sibling_phase: SiblingRecoveryPhase,
+    sibling: Option<RolloutItem>,
+}
+
+fn prepared_fact_replaces(
+    selected: &Option<RolloutItem>, candidate: &RolloutItem, expected_id: &str,
+) -> bool {
+    let Some(rank) = prepared_display_fact_rank(candidate, expected_id) else {
+        return false;
+    };
+    rank >= selected.as_ref()
+        .and_then(|item| prepared_display_fact_rank(item, expected_id))
+        .unwrap_or(0)
+}
+
+fn fold_prepared_fact(selected: &mut Option<RolloutItem>, item: RolloutItem, expected_id: &str) {
+    if prepared_fact_replaces(selected, &item, expected_id) {
+        *selected = Some(item);
+    }
+}
+
+impl PreparedRecoveryFacts {
+    fn observe(&mut self, item: RolloutItem, expected_id: &str) {
+        let mut sibling_wins = false;
+        match &self.sibling_phase {
+            SiblingRecoveryPhase::BeforeInitialization => {
+                if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &item
+                    && matches!(&event.item, TurnItem::InjectedContext(context)
+                        if context.id == expected_id
+                            && context.kind == Some(InjectedContextKind::Initialization))
+                {
+                    self.sibling_phase = SiblingRecoveryPhase::AfterInitialization(event.turn_id.clone());
+                }
+            }
+            SiblingRecoveryPhase::AfterInitialization(turn_id) => match &item {
+                RolloutItem::Compacted(_) => self.sibling_phase = SiblingRecoveryPhase::Finished,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+                    if let TurnItem::InjectedContext(context) = &event.item {
+                        if context.kind == Some(InjectedContextKind::Initialization) {
+                            self.sibling_phase = SiblingRecoveryPhase::Finished;
+                        } else if context.kind == Some(InjectedContextKind::CompactionBoundary)
+                            && &event.turn_id == turn_id
+                        {
+                            sibling_wins = true;
+                            self.sibling_phase = SiblingRecoveryPhase::Finished;
+                        }
+                    }
+                }
+                _ => {}
+            },
+            SiblingRecoveryPhase::Finished => {}
+        }
+        // Only selector rank/identity rules apply here. Business consistency is
+        // still validated by the existing caller after the durable winner wins.
+        let prepared_wins = prepared_fact_replaces(&self.prepared, &item, expected_id);
+        if sibling_wins {
+            if prepared_wins {
+                self.prepared = Some(item.clone());
+            }
+            self.sibling = Some(item);
+        } else if prepared_wins {
+            self.prepared = Some(item);
+        }
+    }
 }
 
 fn prepared_display_fact<'a>(
@@ -2987,8 +3327,10 @@ impl Session {
         })?;
         let mut durable_candidate = None;
         for segment_path in segment_paths {
-            let items =
-                load_prepared_recovery_segment(&segment_path)
+            let candidate =
+                load_prepared_recovery_segment(&segment_path, None, |selected, item| {
+                    fold_prepared_fact(selected, item, expected_id);
+                })
                     .await
                     .map_err(|err| {
                         CodexErr::DurableCheckpointFailed(format!(
@@ -2996,7 +3338,7 @@ impl Session {
                             segment_path.display()
                         ))
                     })?;
-            if let Some(item) = prepared_display_fact(&items, expected_id) {
+            if let Some(item) = candidate {
                 durable_candidate =
                     select_prepared_display_fact(durable_candidate, item, expected_id);
             }
@@ -3045,7 +3387,11 @@ impl Session {
         let mut durable_prepared = None;
         let mut durable_sibling = None;
         for segment_path in segment_paths {
-            let items = load_prepared_recovery_segment(&segment_path)
+            let facts = load_prepared_recovery_segment(
+                &segment_path, PreparedRecoveryFacts::default(), |facts, item| {
+                    facts.observe(item, initialization_id);
+                },
+            )
                 .await
                 .map_err(|err| {
                     CodexErr::DurableCheckpointFailed(format!(
@@ -3053,14 +3399,14 @@ impl Session {
                         segment_path.display()
                     ))
                 })?;
-            if let Some(item) = prepared_display_fact(&items, initialization_id) {
+            if let Some(item) = facts.prepared {
                 durable_prepared = select_prepared_display_fact(
                     durable_prepared, item, initialization_id,
                 );
             }
             // Later segments with a match win, exactly as reverse traversal did.
             // Keep the segment-local boundary rules; never join segment contents.
-            if let Some(item) = sibling_compaction_display_fact(&items, initialization_id) {
+            if let Some(item) = facts.sibling {
                 durable_sibling = Some(item);
             }
         }

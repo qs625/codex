@@ -864,6 +864,64 @@ impl RolloutRecorder {
         Ok((snapshot.items, snapshot.thread_id, snapshot.parse_errors))
     }
 
+    /// Fully read and validate a segment as usual, but let a caller retain only
+    /// its operation-local result instead of every typed history item.
+    pub async fn fold_rollout_items<S>(
+        path: &Path,
+        mut state: S,
+        mut fold: impl FnMut(&mut S, RolloutItem),
+    ) -> std::io::Result<S> {
+        let path = if path.is_dir() {
+            resolve_current_segment_path(path).await?
+        } else {
+            path.to_path_buf()
+        };
+        let path = path.as_path();
+        trace!("Resuming rollout from {path:?}");
+        let text = tokio::fs::read_to_string(path).await?;
+        if text.trim().is_empty() {
+            return Err(IoError::other("empty session file"));
+        }
+        let mut accepted_count = 0usize;
+        let mut parse_errors = 0usize;
+        let mut thread_id = None;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    warn!("failed to parse line as JSON: {line:?}, error: {e}");
+                    parse_errors = parse_errors.saturating_add(1);
+                    continue;
+                }
+            };
+            match parsed.after_legacy_filter() {
+                Some(Ok(line)) => {
+                    if thread_id.is_none()
+                        && let RolloutItem::SessionMeta(meta) = &line.item
+                    {
+                        thread_id = Some(meta.meta.id);
+                    }
+                    accepted_count += 1;
+                    fold(&mut state, line.item);
+                }
+                Some(Err(e)) => {
+                    trace!("failed to parse rollout line: {e}");
+                    parse_errors = parse_errors.saturating_add(1);
+                }
+                None => {}
+            }
+        }
+        tracing::debug!(
+            "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
+            accepted_count, thread_id, parse_errors,
+        );
+        Ok(state)
+    }
+
     pub async fn load_rollout_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
@@ -888,29 +946,18 @@ impl RolloutRecorder {
             if trimmed.is_empty() {
                 continue;
             }
-            // Unknown response variants include legacy ghost snapshots. Keep
-            // their raw representation for the existing compatibility filter.
-            let mut legacy_value = None;
-            let rollout_line = match serde_json::from_str::<RolloutLine>(trimmed) {
-                Ok(line) if !rollout_line_needs_legacy_filter(&line) => Ok(line),
-                _ => {
-                    let v: Value = match serde_json::from_str(trimmed) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            summary.observe_nonempty_line(None);
-                            warn!("failed to parse line as JSON: {line:?}, error: {e}");
-                            parse_errors = parse_errors.saturating_add(1);
-                            continue;
-                        }
-                    };
-                    let parsed = serde_json::from_value::<RolloutLine>(v.clone());
-                    legacy_value = Some(v);
-                    parsed
+            let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    summary.observe_nonempty_line(None);
+                    warn!("failed to parse line as JSON: {line:?}, error: {e}");
+                    parse_errors = parse_errors.saturating_add(1);
+                    continue;
                 }
             };
-            summary.observe_nonempty_line(rollout_line.as_ref().ok());
+            summary.observe_nonempty_line(parsed.line.as_ref().ok());
             if !leading_significant_seen {
-                match rollout_line.as_ref().ok().map(|line| &line.item) {
+                match parsed.line.as_ref().ok().map(|line| &line.item) {
                     Some(RolloutItem::SessionMeta(meta_line)) => {
                         leading_significant_seen = true;
                         session_meta_line = Some(meta_line.clone());
@@ -926,20 +973,8 @@ impl RolloutRecorder {
                     | None => {}
                 }
             }
-            let rollout_line = match legacy_value {
-                Some(mut v) => {
-                    let is_compacted = v.get("type").and_then(Value::as_str) == Some("compacted");
-                    if strip_legacy_ghost_snapshot_rollout_line(&mut v) {
-                        trace!("skipping legacy ghost_snapshot rollout line");
-                        continue;
-                    }
-                    if is_compacted {
-                        serde_json::from_value::<RolloutLine>(v)
-                    } else {
-                        rollout_line
-                    }
-                }
-                None => rollout_line,
+            let Some(rollout_line) = parsed.after_legacy_filter() else {
+                continue;
             };
             match rollout_line {
                 Ok(rollout_line) => match rollout_line.item {
@@ -1029,6 +1064,43 @@ impl RolloutRecorder {
             }
         };
         Ok(())
+    }
+}
+
+// Public summary/leading metadata must observe the typed result before the
+// legacy ghost filter. Keep both phases available to that caller.
+struct ParsedRolloutLine {
+    line: serde_json::Result<RolloutLine>,
+    legacy_value: Option<Value>,
+}
+
+fn parse_rollout_line_before_legacy_filter(text: &str) -> serde_json::Result<ParsedRolloutLine> {
+    match serde_json::from_str::<RolloutLine>(text) {
+        Ok(line) if !rollout_line_needs_legacy_filter(&line) => Ok(ParsedRolloutLine {
+            line: Ok(line), legacy_value: None,
+        }),
+        _ => {
+            let value: Value = serde_json::from_str(text)?;
+            Ok(ParsedRolloutLine {
+                line: serde_json::from_value(value.clone()), legacy_value: Some(value),
+            })
+        }
+    }
+}
+
+impl ParsedRolloutLine {
+    fn after_legacy_filter(self) -> Option<serde_json::Result<RolloutLine>> {
+        match self.legacy_value {
+            Some(mut value) => {
+                let compacted = value.get("type").and_then(Value::as_str) == Some("compacted");
+                if strip_legacy_ghost_snapshot_rollout_line(&mut value) {
+                    trace!("skipping legacy ghost_snapshot rollout line");
+                    return None;
+                }
+                Some(if compacted { serde_json::from_value(value) } else { self.line })
+            }
+            None => Some(self.line),
+        }
     }
 }
 
