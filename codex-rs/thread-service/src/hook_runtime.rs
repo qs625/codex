@@ -37,6 +37,9 @@ impl HookRuntimeTurn for BoundTurnCapabilities {
 
 impl HookRuntimeHost for BoundHookHost<'_> {
     type Turn = BoundTurnCapabilities;
+    async fn record_goal_context(&self, turn: &Self::Turn, response_item: ResponseItem) {
+        self.0.record_goal_context(turn.owner.as_ref(), response_item).await;
+    }
     fn session_id(&self) -> protocol::ThreadId { HookRuntimeHost::session_id(self.0) }
     fn hooks(&self) -> SharedHookRuntime { HookRuntimeHost::hooks(self.0) }
     async fn take_pending_session_start_source(&self) -> Option<hooks_api::SessionStartSource> {
@@ -83,6 +86,9 @@ impl HookRuntimeTurn for TurnContext {
 
 impl HookRuntimeHost for Session {
     type Turn = TurnContext;
+    async fn record_goal_context(&self, turn: &Self::Turn, response_item: ResponseItem) {
+        Session::record_goal_context(self, turn, response_item).await;
+    }
 
     fn session_id(&self) -> protocol::ThreadId {
         Session::session_id(self).into()

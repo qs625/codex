@@ -2454,6 +2454,52 @@ impl Session {
         self.send_thread_context_usage_event(turn_context).await;
     }
 
+    /// Goal inputs remain contextual model messages. Only their display fact is
+    /// an ordinary user message, and it is allocated once per recorded input.
+    pub(crate) async fn record_goal_context(
+        &self,
+        turn_context: &TurnContext,
+        response_item: ResponseItem,
+    ) {
+        let display = match &response_item {
+            ResponseItem::Message { role, content, .. } if role == "user" => {
+                match content.as_slice() {
+                    [ContentItem::InputText { text }] => {
+                        Some(TurnItem::UserMessage(UserMessageItem::new(&[
+                            UserInput::Text {
+                                text: text.clone(),
+                                text_elements: Vec::new(),
+                            },
+                        ])))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        // Keep the original non-strict input recording semantics, including
+        // retaining model input and volatile presentation on append failure.
+        self.record_into_history(std::slice::from_ref(&response_item), turn_context).await;
+        let mut rollout_items = vec![RolloutItem::ResponseItem(response_item)];
+        let display_event = display.map(|item| EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: self.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item,
+            completed_at_ms: now_unix_timestamp_ms(),
+        }));
+        if let Some(event) = &display_event {
+            rollout_items.push(RolloutItem::EventMsg(event.clone()));
+        }
+        self.persist_rollout_items(&rollout_items).await;
+        self.send_thread_context_usage_event(turn_context).await;
+        if let Some(event) = display_event {
+            self.services.rollout_thread_trace.record_codex_turn_event(&turn_context.sub_id, &event);
+            self.services.rollout_thread_trace.record_tool_call_event(turn_context.sub_id.clone(), &event);
+            self.services.rollout_thread_trace.record_protocol_event(&event);
+            self.deliver_event_raw(Event { id: turn_context.sub_id.clone(), msg: event }).await;
+        }
+    }
+
     /// Records a model checkpoint only after the corresponding rollout items have crossed the
     /// durability barrier. Callers use this before dispatching side-effecting tools and before
     /// treating tool outputs as recovery proof.
