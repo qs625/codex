@@ -1122,15 +1122,18 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     let trim_suffix_items = context_window_compact_recovery_attempts;
                     context_window_compact_recovery_attempts += 1;
                     loop {
+                        #[cfg(all(test, target_os = "macos"))]
+                        recovery_snapshot_tests::observe_original(
+                            context_window_recovery_history.as_ref().unwrap(),
+                        );
                         let recovery_history = context_window_recovery_history
                             .as_ref()
-                            .expect("recovery history is initialized")
-                            .clone();
+                            .expect("recovery history is initialized");
                         match run_suffix_trimmed_context_limit_compact(
                             &sess,
                             &turn_context,
                             &mut *client_session,
-                            &recovery_history,
+                            recovery_history,
                             context_window_recovery_protected_range,
                             trim_suffix_items,
                             Some(&effective_tool_specs),
@@ -1785,6 +1788,363 @@ mod compact_trigger_trace_tests {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod recovery_snapshot_tests {
+    use super::*;
+    use protocol::models::ContentItem;
+    use std::sync::Mutex;
+    use tokio::sync::Notify;
+
+    tokio::task_local! {
+        static PROBE: Arc<Probe>;
+    }
+
+    #[derive(Default)]
+    struct Probe {
+        rows: Mutex<Vec<serde_json::Value>>,
+        reached: Notify,
+        release: Notify,
+    }
+
+    // Only inspect the two explicitly marked payload buffers. Do not count an
+    // inline ResponseItem/Value shell as another payload allocation.
+    fn selected(snapshot: &InMemoryHistorySnapshot) -> serde_json::Value {
+        unsafe extern "C" {
+            fn malloc_size(ptr: *const std::ffi::c_void) -> usize;
+        }
+        let text = snapshot.items.iter().find_map(|item| match item {
+            ResponseItem::Message { content, .. } => content.iter().find_map(|item| match item {
+                ContentItem::InputText { text } if text.starts_with("recovery-measure:") => Some(text),
+                _ => None,
+            }),
+            _ => None,
+        }).expect("marked message");
+        let value = snapshot.reference_context_item.as_ref().unwrap()
+            .final_output_json_schema.as_ref().unwrap()["description"].as_str().unwrap();
+        // SAFETY: both pointers are bases of nonempty, live heap String buffers
+        // allocated by the system allocator on this macOS test target.
+        let (text_allocated, value_allocated) = unsafe {
+            (malloc_size(text.as_ptr().cast()), malloc_size(value.as_ptr().cast()))
+        };
+        serde_json::json!({
+            "snapshot_ptr": snapshot as *const _ as usize,
+            "text_ptr": text.as_ptr() as usize, "text_len": text.len(),
+            "text_capacity": text.capacity(), "text_malloc_size": text_allocated,
+            "value_ptr": value.as_ptr() as usize, "value_len": value.len(),
+            "value_malloc_size": value_allocated,
+            "typed": (&snapshot.items, &snapshot.reference_context_item, snapshot.compact_window_start),
+        })
+    }
+
+    pub(super) fn observe_original(snapshot: &InMemoryHistorySnapshot) {
+        let _ = PROBE.try_with(|probe| {
+            probe.rows.lock().unwrap().push(serde_json::json!({
+                "kind": "original", "selected": selected(snapshot),
+            }));
+        });
+    }
+
+    pub(super) async fn pause_attempt(snapshot: &InMemoryHistorySnapshot, trim: usize) {
+        if let Ok(probe) = PROBE.try_with(Arc::clone) {
+            probe.rows.lock().unwrap().push(serde_json::json!({
+                "kind": "attempt", "trim": trim, "selected": selected(snapshot),
+            }));
+            probe.reached.notify_one();
+            probe.release.notified().await;
+        }
+    }
+
+    struct Client {
+        provider: String,
+        requests: usize,
+        new_input_session: Option<Arc<Session>>,
+        always_overflow: bool,
+    }
+    impl model_service_api::ModelTurnClientApi for Client {
+        fn provider(&self) -> Option<&str> { Some(&self.provider) }
+        fn replace_prepared_request(&mut self, _: model_service_api::PreparedModelProviderRequest) -> bool { true }
+        fn begin_request_transport(&mut self) {}
+        fn fallback_transport_active(&self) -> bool { false }
+        fn reset_websocket_session(&mut self) {}
+        fn send_response_processed<'a>(&'a self, _: &'a str) -> model_service_api::ModelFuture<'a, ()> {
+            Box::pin(async {})
+        }
+        fn prewarm_websocket(&mut self, _: model_service_api::TurnModelRequest)
+            -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn stream_responses(&mut self, _: model_service_api::TurnModelRequest)
+            -> model_service_api::ModelFuture<'_, Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>> {
+            self.requests += 1;
+            let overflow = self.always_overflow || self.requests == 1
+                || (self.requests == 3 && self.new_input_session.is_some());
+            let new_input = (self.requests == 2).then(|| self.new_input_session.clone()).flatten();
+            Box::pin(async move {
+                if let Some(session) = new_input {
+                    session.mailbox.send(
+                        crate::PendingInputItem::from(message("new accepted input".into())),
+                    );
+                }
+                if overflow {
+                    Err(model_service_api::ModelRequestError::context_window_exceeded())
+                } else {
+                    Ok(Box::pin(futures::stream::iter([Ok(
+                        model_service_api::ModelResponseEvent::Completed {
+                            response_id: "recovery-measure".into(), token_usage: None,
+                            // Pending input itself keeps the turn alive. A
+                            // model-requested follow-up can defer its admission.
+                            source_usage: Default::default(), end_turn: Some(true),
+                        },
+                    )])) as model_service_api::ModelResponseStream)
+                }
+            })
+        }
+        fn try_switch_fallback_transport(&mut self, _: session_telemetry_api::SharedSessionTelemetry,
+            _: protocol::openai_models::ModelInfo) -> bool { false }
+    }
+
+    fn message(text: String) -> ResponseItem {
+        ResponseItem::Message {
+            id: None, role: "user".into(),
+            content: vec![ContentItem::InputText { text }], phase: None,
+        }
+    }
+
+    // All cases drive the real run_turn call site, not a clone/borrow simulation.
+    async fn controlled_case(outcome: &str) {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            drive_controlled_case(outcome),
+        ).await.expect("entire controlled recovery must finish within 30 seconds");
+    }
+
+    async fn drive_controlled_case(outcome: &str) {
+        let (session, mut context, rx) = crate::session::tests::make_session_and_context_with_rx().await;
+        let mut raw_session = Arc::try_unwrap(session).ok().expect("fixture has one strong owner");
+        raw_session.self_weak.take();
+        let _rollout = crate::session::tests::attach_thread_persistence(&mut raw_session).await;
+        let session = Arc::new(raw_session);
+        session.self_weak.set(Arc::downgrade(&session)).ok().unwrap();
+        Arc::get_mut(&mut context).unwrap().session = Arc::downgrade(&session);
+        Arc::get_mut(&mut context).unwrap().final_output_json_schema = Some(serde_json::json!({
+            "type": "string", "description": "v".repeat(64 * 1024),
+        }));
+        let reference = session.reference_context_item_for_turn(&context).await;
+        session.state.lock().await.replace_history_with_compact_window_start(
+            vec![message(format!("recovery-measure:{}", "x".repeat(256 * 1024))),
+                 message("retained suffix".into())],
+            Some(reference), None,
+        );
+        let quarantine = outcome == "quarantine";
+        if quarantine {
+            session.state.lock().await.history.record_items(
+                &[ResponseItem::FunctionCall {
+                    id: None, name: "fixture".into(), namespace: None,
+                    arguments: "{}".into(), call_id: "recovery-poison".into(),
+                }, ResponseItem::FunctionCallOutput {
+                    call_id: "recovery-poison".into(),
+                    output: protocol::models::FunctionCallOutputPayload::from_text("fixture output".into()),
+                }],
+                codex_utils_output_truncation::TruncationPolicy::Bytes(4096),
+            );
+        }
+        let target = Arc::as_ptr(&session) as usize;
+        let success = matches!(outcome, "success" | "new_input" | "quarantine" | "bounded_retry");
+        let error = outcome == "error";
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hook_attempts = Arc::clone(&attempts);
+        let _guard = set_auto_compact_test_hook(Arc::new(move |sess, _, reason, phase| {
+            if sess as *const _ as usize != target { return None; }
+            if !matches!(reason, CompactionReason::ContextLimit)
+                || !matches!(phase, CompactionPhase::MidTurn) { return Some(Ok(false)); }
+            let attempt = hook_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if quarantine && attempt == 0 {
+                return Some(Err(CodexErr::InvalidModelInput(protocol::error::InvalidModelInputError {
+                    message: "controlled invalid item".into(),
+                    error_type: Some("invalid_request_error".into()),
+                    code: Some("invalid_value".into()),
+                    param: Some("input[2].arguments".into()), input_index: Some(2),
+                    source: Some(protocol::error::ModelInputItemReference {
+                        kind: protocol::error::ModelInputItemKind::FunctionCall,
+                        call_id: "recovery-poison".into(),
+                    }),
+                })));
+            }
+            if error { return Some(Err(CodexErr::ContextWindowExceeded)); }
+            if success {
+                let mut state = sess.state.try_lock().unwrap();
+                let mut replacement = state.history.raw_items().iter().filter(|item| matches!(
+                    item, ResponseItem::Message { .. } | ResponseItem::ModelContextQuarantine { .. }
+                )).cloned().collect::<Vec<_>>();
+                replacement.push(message("compacted".into()));
+                state.replace_in_memory_history_for_compact_prefix(replacement);
+                Some(Ok(false))
+            } else {
+                Some(Err(CodexErr::TurnAborted))
+            }
+        }));
+        let probe = Arc::new(Probe::default());
+        let token = CancellationToken::new();
+        let client = Client {
+            provider: context.config.model_provider_id.clone(), requests: 0,
+            new_input_session: (outcome == "new_input").then(|| Arc::clone(&session)),
+            always_overflow: outcome == "bounded_retry",
+        };
+        let mut task = Box::pin(PROBE.scope(Arc::clone(&probe), run_turn(
+            Arc::clone(&session), Arc::clone(&context), Arc::clone(&context.extension_data),
+            vec![UserInput::Text { text: "current input".into(), text_elements: vec![] }],
+            false, Some(Box::new(client)), token.clone(),
+        )));
+        tokio::select! {
+            _ = &mut task => {
+                let mut events = Vec::new();
+                while let Ok(event) = rx.try_recv() { events.push(event); }
+                panic!("turn ended before controlled await: {events:?}");
+            }
+            _ = probe.reached.notified() => {}
+        }
+        let rows = probe.rows.lock().unwrap().clone();
+        assert_eq!(rows.len(), 2);
+        let original = &rows[0]["selected"];
+        let attempt = &rows[1]["selected"];
+        assert!(original["typed"] == attempt["typed"], "original/attempt typed equality");
+        let expect_clone = std::env::var("MORPHEUS_RECOVERY_EXPECT_CLONE").as_deref() == Ok("1");
+        for field in ["snapshot_ptr", "text_ptr", "value_ptr"] {
+            assert_eq!(original[field] != attempt[field], expect_clone, "{field}");
+        }
+        assert_eq!(original["text_len"], 256 * 1024 + "recovery-measure:".len());
+        assert_eq!(original["value_len"], 64 * 1024);
+        assert!(original["text_malloc_size"].as_u64().unwrap() >= original["text_len"].as_u64().unwrap());
+        assert!(original["value_malloc_size"].as_u64().unwrap() >= 64 * 1024);
+        assert!(attempt["text_malloc_size"].as_u64().unwrap() >= attempt["text_len"].as_u64().unwrap());
+        assert!(attempt["value_malloc_size"].as_u64().unwrap() >= attempt["value_len"].as_u64().unwrap());
+        let state_at_pause = session.clone_in_memory_history_snapshot().await;
+        assert!(state_at_pause.items.len() < original["typed"][0].as_array().unwrap().len());
+        if outcome == "future_drop" {
+            drop(task);
+            // Future drop performs no async restore. Borrowing must not invent one.
+            let after = session.clone_in_memory_history_snapshot().await;
+            assert_eq!(serde_json::to_value((&after.items, &after.reference_context_item)).unwrap(),
+                serde_json::to_value((&state_at_pause.items, &state_at_pause.reference_context_item)).unwrap());
+        } else {
+            if outcome == "returned_abort" { token.cancel(); }
+            probe.release.notify_one();
+            if matches!(outcome, "new_input" | "quarantine" | "bounded_retry" | "error") {
+                let mut pauses = 1;
+                loop {
+                tokio::select! {
+                    _ = &mut task => break,
+                    _ = probe.reached.notified() => {}
+                }
+                pauses += 1;
+                assert!(pauses <= MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES + 1);
+                let refreshed = probe.rows.lock().unwrap().clone();
+                let newest = &refreshed[refreshed.len() - 2]["selected"]["typed"];
+                assert!(*newest == refreshed.last().unwrap()["selected"]["typed"],
+                    "refreshed original/attempt typed equality");
+                if outcome == "new_input" {
+                    assert!(refreshed[0]["selected"]["typed"] != *newest,
+                        "accepted new input must refresh original snapshot");
+                    assert!(newest[0].as_array().unwrap().iter().any(|item|
+                        *item == serde_json::to_value(message("new accepted input".into())).unwrap()));
+                } else if quarantine {
+                    assert!(refreshed[0]["selected"]["typed"] != *newest,
+                        "quarantine must refresh original snapshot");
+                    assert!(newest[0].as_array().unwrap().iter().any(|item|
+                        item["type"] == "model_context_quarantine"
+                        && item["target"]["call_id"] == "recovery-poison"));
+                    assert_eq!(rows[1]["trim"], refreshed.last().unwrap()["trim"],
+                        "quarantine refresh must retry the same trim plan");
+                } else {
+                    assert!(refreshed[0]["selected"]["typed"] == *newest,
+                        "retry must preserve original snapshot");
+                }
+                probe.release.notify_one();
+                }
+                if matches!(outcome, "new_input" | "quarantine" | "bounded_retry") {
+                    assert!(pauses >= 2, "must drive a second real recovery");
+                }
+                if quarantine { assert_eq!(pauses, 2); }
+                if outcome == "new_input" {
+                    assert_eq!(pauses, 2, "one recovery before and one after admission");
+                    // With the fixed large prefix, the completed response with
+                    // pending input also triggers one ordinary post-sampling
+                    // compact. It uses this shared hook but no suffix snapshot.
+                    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 3);
+                } else {
+                    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), pauses);
+                }
+                if matches!(outcome, "bounded_retry" | "error") {
+                    let items = original["typed"][0].as_array().unwrap();
+                    let protected_start = items.iter().position(|item|
+                        *item == serde_json::to_value(message("current input".into())).unwrap()).unwrap();
+                    let plans = (0..MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES).filter(|trim|
+                        suffix_trim_plan(items.len(), Some((protected_start, protected_start + 1)), *trim).is_some()
+                    ).count();
+                    assert_eq!(pauses, plans, "must exhaust exactly the available suffix plans");
+                }
+            } else {
+                task.await;
+            }
+            let after = session.clone_in_memory_history_snapshot().await;
+            if success {
+                assert!(after.items.iter().any(|item| item == &message("compacted".into())));
+                assert!(after.items.iter().any(|item| item == &message("current input".into())));
+            } else {
+                assert_eq!(serde_json::to_value((&after.items, &after.reference_context_item, after.compact_window_start)).unwrap(),
+                    original["typed"]);
+            }
+        }
+        let mut errors = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            if let EventMsg::Error(error) = event.msg { errors.push(error.message); }
+        }
+        if matches!(outcome, "bounded_retry" | "error") {
+            assert_eq!(errors, vec![AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE]);
+        } else {
+            assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+        }
+        println!("recovery_matrix outcome={outcome} compact_attempts={} observations={}",
+            attempts.load(std::sync::atomic::Ordering::SeqCst), probe.rows.lock().unwrap().len());
+        if let Ok(path) = std::env::var("MORPHEUS_RECOVERY_MEASURE_OUT") {
+            let mut output = rows;
+            // Preserve pointers/capacities, not large duplicated diagnostic DTOs.
+            for row in &mut output { row["selected"].as_object_mut().unwrap().remove("typed"); }
+            std::fs::write(path, serde_json::to_vec_pretty(&serde_json::json!({
+                "outcome": outcome, "expected_clone": expect_clone, "rows": output,
+            })).unwrap()).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_success() { controlled_case("success").await; }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_returned_abort() { controlled_case("returned_abort").await; }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_future_drop() { controlled_case("future_drop").await; }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_new_input() { controlled_case("new_input").await; }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_quarantine() { controlled_case("quarantine").await; }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_bounded_retry() { controlled_case("bounded_retry").await; }
+
+    #[tokio::test]
+    #[serial_test::serial(auto_compact_test_hook)]
+    async fn recovery_snapshot_controlled_error_restore() { controlled_case("error").await; }
+}
+
 async fn run_auto_compact(
     sess: &Arc<Session>,
     turn_context: &Arc<TurnContext>,
@@ -1979,6 +2339,9 @@ async fn run_suffix_trimmed_context_limit_compact(
     );
     sess.replace_in_memory_history_for_compact_prefix(prefix)
         .await;
+
+    #[cfg(all(test, target_os = "macos"))]
+    recovery_snapshot_tests::pause_attempt(original_history, trim_suffix_items).await;
 
     match run_auto_compact_with_retained_suffix(
         sess,
