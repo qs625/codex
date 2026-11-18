@@ -192,8 +192,7 @@ impl LiveThread {
             .observe_appended_items(canonical_items.as_slice());
         if let Some(update) = update {
             match self
-                .thread_store
-                .update_thread_metadata(UpdateThreadMetadataParams {
+                .persist_derived_metadata(UpdateThreadMetadataParams {
                     thread_id: self.thread_id,
                     patch: update.patch.clone(),
                     include_archived: true,
@@ -348,8 +347,7 @@ impl LiveThread {
         let Some(update) = update else {
             return Ok(());
         };
-        self.thread_store
-            .update_thread_metadata(UpdateThreadMetadataParams {
+        self.persist_derived_metadata(UpdateThreadMetadataParams {
                 thread_id: self.thread_id,
                 patch: update.patch.clone(),
                 include_archived: true,
@@ -360,6 +358,17 @@ impl LiveThread {
             .await
             .mark_pending_update_applied(&update);
         Ok(())
+    }
+
+    async fn persist_derived_metadata(
+        &self,
+        params: UpdateThreadMetadataParams,
+    ) -> ThreadStoreResult<()> {
+        if let Some(local) = self.thread_store.as_any().downcast_ref::<LocalThreadStore>() {
+            local.persist_derived_metadata(params).await
+        } else {
+            self.thread_store.update_thread_metadata(params).await.map(|_| ())
+        }
     }
 }
 
@@ -445,6 +454,46 @@ mod tests {
     use protocol::protocol::RootThreadMode;
     use protocol::protocol::SessionSource;
     use protocol::protocol::UserMessageEvent;
+
+    #[tokio::test]
+    async fn derived_ack_live_append_and_pending_generation() {
+        let home = tempfile::tempdir().unwrap();
+        let db = state::StateRuntime::init(home.path().into(), "test-provider".into()).await.unwrap();
+        let store = Arc::new(LocalThreadStore::new(crate::LocalThreadStoreConfig {
+            codex_home: home.path().into(), sqlite_home: home.path().into(),
+            default_model_provider_id: "test-provider".into(),
+        }, Some(db)));
+        let live = LiveThread::create(store.clone(), CreateThreadParams {
+            thread_id: ThreadId::new(), forked_from_id: None,
+            source: SessionSource::Exec, thread_source: None,
+            base_instructions: BaseInstructions::default(), dynamic_tools: vec![],
+            metadata: ThreadPersistenceMetadata {
+                cwd: Some(home.path().into()), model_provider: "test-provider".into(),
+                memory_mode: ThreadMemoryMode::Enabled, root_agent_role: None,
+                root_agent_path: None, root_thread_mode: None,
+            },
+            event_persistence_mode: ThreadEventPersistenceMode::Limited,
+        }).await.unwrap();
+        let event = RolloutItem::EventMsg(EventMsg::TokenCount(protocol::protocol::TokenCountEvent {
+            info: None, rate_limits: None, cache_usage: None,
+        }));
+        // Initial create facts contain memory-mode and intentionally use fallback.
+        live.append_items(std::slice::from_ref(&event)).await.unwrap();
+        assert!(live.metadata_sync.lock().await.take_pending_update().is_none());
+        store.metadata_projection_reads.store(0, std::sync::atomic::Ordering::Relaxed);
+        live.append_items(std::slice::from_ref(&event)).await.unwrap();
+        assert_eq!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+        let old = live.metadata_sync.lock().await.observe_appended_items(std::slice::from_ref(&event)).unwrap();
+        let new = live.metadata_sync.lock().await.observe_appended_items(std::slice::from_ref(&event)).unwrap();
+        live.apply_pending_metadata_update(Some(old)).await.unwrap();
+        assert!(live.metadata_sync.lock().await.take_pending_update().is_some());
+        // Dropping an unpolled flush must not acknowledge anything.
+        drop(live.apply_pending_metadata_update(Some(new)));
+        let pending = live.metadata_sync.lock().await.take_pending_update().unwrap();
+        live.apply_pending_metadata_update(Some(pending)).await.unwrap();
+        assert!(live.metadata_sync.lock().await.take_pending_update().is_none());
+        live.shutdown().await.unwrap();
+    }
 
     #[tokio::test]
     async fn first_user_title_survives_metadata_failures_and_later_user_messages() {

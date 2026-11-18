@@ -194,6 +194,31 @@ pub(super) async fn update_thread_metadata(
     Ok(thread)
 }
 
+/// Only derived observations can acknowledge writes without materializing a summary.
+/// Decide eligibility before writing; a write failure must never fall back and replay.
+pub(super) async fn persist_derived_metadata(
+    store: &LocalThreadStore,
+    params: UpdateThreadMetadataParams,
+) -> ThreadStoreResult<()> {
+    let patch = &params.patch;
+    let eligible = !patch.is_empty()
+        && !needs_rollout_compatibility_update(patch)
+        && patch.name.is_none()
+        && patch.title.is_none()
+        && patch.memory_mode.is_none()
+        && patch.git_info.is_none()
+        && patch.subscriptions.is_none()
+        && patch.external_reconnect.is_none();
+    if eligible && let Some(state_db) = store.state_db().await {
+        let live_path = live_writer::rollout_path(store, params.thread_id).await.ok();
+        return write_metadata_update(
+            store, &state_db, params.thread_id, params.patch,
+            params.include_archived, live_path,
+        ).await;
+    }
+    update_thread_metadata(store, params).await.map(|_| ())
+}
+
 async fn apply_metadata_update(
     store: &LocalThreadStore,
     thread_id: ThreadId,
@@ -201,174 +226,12 @@ async fn apply_metadata_update(
     include_archived: bool,
 ) -> ThreadStoreResult<StoredThread> {
     let live_rollout_path = live_writer::rollout_path(store, thread_id).await.ok();
-    let mut rollout_path = patch.rollout_path.clone().or(live_rollout_path);
-    let mut rollout_path_archived = rollout_path
-        .as_deref()
-        .is_some_and(|path| rollout_path_is_archived(store, path));
     let state_db = store.state_db().await;
-    let sqlite_write_result: ThreadStoreResult<()> = if let Some(state_db) = state_db.as_ref() {
-        let patch = patch.clone();
-        async {
-            let existing =
-                state_db
-                    .get_thread(thread_id)
-                    .await
-                    .map_err(|err| ThreadStoreError::Internal {
-                        message: format!("failed to read thread metadata for {thread_id}: {err}"),
-                    })?;
-            if existing.is_none() && rollout_path.is_none() {
-                let resolved = resolve_rollout_path(store, thread_id, include_archived).await?;
-                rollout_path_archived = resolved.archived;
-                rollout_path = Some(resolved.path);
-            }
-            let mut metadata = existing.clone().unwrap_or_else(|| {
-                let created_at = patch
-                    .created_at
-                    .or(patch.updated_at)
-                    .unwrap_or_else(Utc::now);
-                let mut builder = ThreadMetadataBuilder::new(
-                    thread_id,
-                    rollout_path.clone().unwrap_or_default(),
-                    created_at,
-                    patch.source.clone().unwrap_or(SessionSource::Unknown),
-                );
-                builder.model_provider = patch.model_provider.clone();
-                builder.thread_source = patch.thread_source.flatten();
-                builder.agent_nickname = patch.agent_nickname.clone().flatten();
-                builder.agent_role = patch.agent_role.clone().flatten();
-                builder.agent_path = patch.agent_path.clone().flatten();
-                builder.cwd = patch.cwd.clone().map(normalize_cwd).unwrap_or_default();
-                builder.cli_version = patch.cli_version.clone();
-                let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
-                if rollout_path_archived {
-                    metadata.archived_at = Some(metadata.updated_at);
-                }
-                metadata
-            });
-            if let Some(rollout_path) = rollout_path {
-                metadata.rollout_path = rollout_path;
-            }
-            if let Some(preview) = patch.preview {
-                metadata.preview = Some(preview);
-            }
-            if let Some(name) = patch.name {
-                metadata.title = name.unwrap_or_default();
-            }
-            if let Some(run_config) = patch.run_config {
-                metadata.model_provider = run_config.model_provider.clone();
-                metadata.model = Some(run_config.model.clone());
-                metadata.reasoning_effort = run_config.reasoning_effort;
-                metadata.run_config = Some(run_config);
-            } else {
-                if let Some(model_provider) = patch.model_provider {
-                    metadata.model_provider = model_provider;
-                }
-                if let Some(model) = patch.model {
-                    metadata.model = Some(model);
-                }
-                if let Some(reasoning_effort) = patch.reasoning_effort {
-                    metadata.reasoning_effort = Some(reasoning_effort);
-                }
-            }
-            if let Some(created_at) = patch.created_at {
-                metadata.created_at = created_at;
-            }
-            if let Some(updated_at) = patch.updated_at {
-                metadata.updated_at = updated_at;
-            }
-            if let Some(source) = patch.source {
-                metadata.source = enum_to_string(&source);
-            }
-            if let Some(thread_source) = patch.thread_source {
-                metadata.thread_source = thread_source;
-            }
-            if let Some(root_thread_mode) = patch.root_thread_mode {
-                metadata.root_thread_mode = Some(root_thread_mode);
-            }
-            if let Some(agent_nickname) = patch.agent_nickname {
-                metadata.agent_nickname = agent_nickname;
-            }
-            if let Some(agent_role) = patch.agent_role {
-                metadata.agent_role = agent_role;
-            }
-            if let Some(agent_path) = patch.agent_path {
-                metadata.agent_path = agent_path;
-            }
-            if let Some(cwd) = patch.cwd {
-                metadata.cwd = normalize_cwd(cwd);
-            }
-            if let Some(cli_version) = patch.cli_version {
-                metadata.cli_version = cli_version;
-            }
-            if let Some(approval_mode) = patch.approval_mode {
-                metadata.approval_mode = enum_to_string(&approval_mode);
-            }
-            if let Some(sandbox_policy) = patch.sandbox_policy {
-                metadata.sandbox_policy = enum_to_string(&sandbox_policy);
-            }
-            if let Some(token_usage) = patch.token_usage {
-                metadata.tokens_used = token_usage.total_tokens.max(0);
-            }
-            if let Some(first_user_message) = patch.first_user_message {
-                metadata.first_user_message = Some(first_user_message);
-            }
-            if let Some(subscriptions) = patch.subscriptions {
-                metadata.subscriptions = Some(subscriptions);
-            }
-            if let Some(git_info) = patch.git_info {
-                let existing_git_info = git_info_from_parts(
-                    metadata.git_sha.clone(),
-                    metadata.git_branch.clone(),
-                    metadata.git_origin_url.clone(),
-                );
-                let (sha, branch, origin_url) = resolve_git_info_patch(existing_git_info, git_info);
-                metadata.git_sha = sha;
-                metadata.git_branch = branch;
-                metadata.git_origin_url = origin_url;
-            }
-            state_db
-                .upsert_thread(&metadata)
-                .await
-                .map_err(|err| ThreadStoreError::Internal {
-                    message: format!("failed to update thread metadata for {thread_id}: {err}"),
-                })?;
-            if let Some(memory_mode) = patch.memory_mode {
-                state_db
-                    .set_thread_memory_mode(thread_id, memory_mode_as_str(memory_mode))
-                    .await
-                    .map_err(|err| ThreadStoreError::Internal {
-                        message: format!("failed to update memory mode for {thread_id}: {err}"),
-                    })?;
-            }
-            if let Some(dynamic_tools) = patch.dynamic_tools {
-                state_db
-                    .persist_dynamic_tools(thread_id, Some(dynamic_tools.as_slice()))
-                    .await
-                    .map_err(|err| ThreadStoreError::Internal {
-                        message: format!("failed to update dynamic tools for {thread_id}: {err}"),
-                    })?;
-            }
-            if let Some(skills) = patch.skills {
-                state_db
-                    .persist_thread_skills(thread_id, Some(skills.as_slice()))
-                    .await
-                    .map_err(|err| ThreadStoreError::Internal {
-                        message: format!("failed to update thread skills for {thread_id}: {err}"),
-                    })?;
-            }
-            Ok(())
-        }
-        .await
-    } else {
-        Ok(())
-    };
-    match (state_db.is_some(), sqlite_write_result) {
-        (true, Ok(())) => {}
-        (true, Err(err)) => return Err(err),
-        (false, Ok(())) => {}
-        (false, Err(err)) => return Err(err),
+    if let Some(state_db) = state_db.as_ref() {
+        write_metadata_update(store, state_db, thread_id, patch, include_archived, live_rollout_path).await?;
     }
-
+    #[cfg(test)]
+    store.metadata_projection_reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     read_thread::read_thread(
         store,
         ReadThreadParams {
@@ -378,6 +241,170 @@ async fn apply_metadata_update(
         },
     )
     .await
+}
+
+// The same handle selected before the write is used for every operation. Success
+// means all awaits completed, not a cross-operation transaction or fsync guarantee.
+async fn write_metadata_update(
+    store: &LocalThreadStore,
+    state_db: &rollout::StateDbHandle,
+    thread_id: ThreadId,
+    patch: ThreadMetadataPatch,
+    include_archived: bool,
+    live_rollout_path: Option<PathBuf>,
+) -> ThreadStoreResult<()> {
+    let mut rollout_path = patch.rollout_path.clone().or(live_rollout_path);
+    let mut rollout_path_archived = rollout_path
+        .as_deref()
+        .is_some_and(|path| rollout_path_is_archived(store, path));
+    let existing =
+        state_db
+            .get_thread(thread_id)
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to read thread metadata for {thread_id}: {err}"),
+            })?;
+    if existing.is_none() && rollout_path.is_none() {
+        let resolved = resolve_rollout_path(store, thread_id, include_archived).await?;
+        rollout_path_archived = resolved.archived;
+        rollout_path = Some(resolved.path);
+    }
+    let mut metadata = existing.clone().unwrap_or_else(|| {
+        let created_at = patch
+            .created_at
+            .or(patch.updated_at)
+            .unwrap_or_else(Utc::now);
+        let mut builder = ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone().unwrap_or_default(),
+            created_at,
+            patch.source.clone().unwrap_or(SessionSource::Unknown),
+        );
+        builder.model_provider = patch.model_provider.clone();
+        builder.thread_source = patch.thread_source.flatten();
+        builder.agent_nickname = patch.agent_nickname.clone().flatten();
+        builder.agent_role = patch.agent_role.clone().flatten();
+        builder.agent_path = patch.agent_path.clone().flatten();
+        builder.cwd = patch.cwd.clone().map(normalize_cwd).unwrap_or_default();
+        builder.cli_version = patch.cli_version.clone();
+        let mut metadata = builder.build(store.config.default_model_provider_id.as_str());
+        if rollout_path_archived {
+            metadata.archived_at = Some(metadata.updated_at);
+        }
+        metadata
+    });
+    if let Some(rollout_path) = rollout_path {
+        metadata.rollout_path = rollout_path;
+    }
+    if let Some(preview) = patch.preview {
+        metadata.preview = Some(preview);
+    }
+    if let Some(name) = patch.name {
+        metadata.title = name.unwrap_or_default();
+    }
+    if let Some(run_config) = patch.run_config {
+        metadata.model_provider = run_config.model_provider.clone();
+        metadata.model = Some(run_config.model.clone());
+        metadata.reasoning_effort = run_config.reasoning_effort;
+        metadata.run_config = Some(run_config);
+    } else {
+        if let Some(model_provider) = patch.model_provider {
+            metadata.model_provider = model_provider;
+        }
+        if let Some(model) = patch.model {
+            metadata.model = Some(model);
+        }
+        if let Some(reasoning_effort) = patch.reasoning_effort {
+            metadata.reasoning_effort = Some(reasoning_effort);
+        }
+    }
+    if let Some(created_at) = patch.created_at {
+        metadata.created_at = created_at;
+    }
+    if let Some(updated_at) = patch.updated_at {
+        metadata.updated_at = updated_at;
+    }
+    if let Some(source) = patch.source {
+        metadata.source = enum_to_string(&source);
+    }
+    if let Some(thread_source) = patch.thread_source {
+        metadata.thread_source = thread_source;
+    }
+    if let Some(root_thread_mode) = patch.root_thread_mode {
+        metadata.root_thread_mode = Some(root_thread_mode);
+    }
+    if let Some(agent_nickname) = patch.agent_nickname {
+        metadata.agent_nickname = agent_nickname;
+    }
+    if let Some(agent_role) = patch.agent_role {
+        metadata.agent_role = agent_role;
+    }
+    if let Some(agent_path) = patch.agent_path {
+        metadata.agent_path = agent_path;
+    }
+    if let Some(cwd) = patch.cwd {
+        metadata.cwd = normalize_cwd(cwd);
+    }
+    if let Some(cli_version) = patch.cli_version {
+        metadata.cli_version = cli_version;
+    }
+    if let Some(approval_mode) = patch.approval_mode {
+        metadata.approval_mode = enum_to_string(&approval_mode);
+    }
+    if let Some(sandbox_policy) = patch.sandbox_policy {
+        metadata.sandbox_policy = enum_to_string(&sandbox_policy);
+    }
+    if let Some(token_usage) = patch.token_usage {
+        metadata.tokens_used = token_usage.total_tokens.max(0);
+    }
+    if let Some(first_user_message) = patch.first_user_message {
+        metadata.first_user_message = Some(first_user_message);
+    }
+    if let Some(subscriptions) = patch.subscriptions {
+        metadata.subscriptions = Some(subscriptions);
+    }
+    if let Some(git_info) = patch.git_info {
+        let existing_git_info = git_info_from_parts(
+            metadata.git_sha.clone(),
+            metadata.git_branch.clone(),
+            metadata.git_origin_url.clone(),
+        );
+        let (sha, branch, origin_url) = resolve_git_info_patch(existing_git_info, git_info);
+        metadata.git_sha = sha;
+        metadata.git_branch = branch;
+        metadata.git_origin_url = origin_url;
+    }
+    state_db
+        .upsert_thread(&metadata)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to update thread metadata for {thread_id}: {err}"),
+        })?;
+    if let Some(memory_mode) = patch.memory_mode {
+        state_db
+            .set_thread_memory_mode(thread_id, memory_mode_as_str(memory_mode))
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to update memory mode for {thread_id}: {err}"),
+            })?;
+    }
+    if let Some(dynamic_tools) = patch.dynamic_tools {
+        state_db
+            .persist_dynamic_tools(thread_id, Some(dynamic_tools.as_slice()))
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to update dynamic tools for {thread_id}: {err}"),
+            })?;
+    }
+    if let Some(skills) = patch.skills {
+        state_db
+            .persist_thread_skills(thread_id, Some(skills.as_slice()))
+            .await
+            .map_err(|err| ThreadStoreError::Internal {
+                message: format!("failed to update thread skills for {thread_id}: {err}"),
+            })?;
+    }
+    Ok(())
 }
 
 pub(super) async fn set_thread_title_if_absent(
@@ -865,6 +892,199 @@ mod tests {
     use crate::local::test_support::write_archived_session_file;
     use crate::local::test_support::write_chat_session_file;
     use crate::local::test_support::write_session_file;
+
+    async fn derived_ack_fixture(large: bool) -> (TempDir, LocalThreadStore, UpdateThreadMetadataParams, PathBuf) {
+        let home = TempDir::new().unwrap();
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(1);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).unwrap();
+        let path = write_session_file(home.path(), "2025-01-03T14-00-00", uuid).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let normalized = text.lines().map(|line| {
+            let mut value: Value = serde_json::from_str(line).unwrap();
+            value["timestamp"] = json!("2025-01-03T14:00:00Z");
+            if value["type"] == "session_meta" {
+                value["payload"]["cwd"] = json!("/tmp/synthetic");
+                value["payload"]["timestamp"] = json!("2025-01-03T14:00:00Z");
+            }
+            value.to_string() + "\n"
+        }).collect::<String>();
+        std::fs::write(&path, normalized).unwrap();
+        if large {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+            for _ in 0..9 {
+                for record in [
+                    json!({"timestamp":"2026-11-18T00:00:00Z","type":"turn_context",
+                        "payload":{"cwd":"/tmp/synthetic","approval_policy":"never",
+                        "sandbox_policy":{"type":"danger-full-access"},"model":"synthetic","summary":"auto"}}),
+                    json!({"timestamp":"2026-11-18T00:00:00Z","type":"response_item",
+                        "payload":{"type":"message","role":"assistant",
+                        "content":[{"type":"output_text","text":"x".repeat(65536)}]}}),
+                ] {
+                    let line = serde_json::to_string(&record).unwrap();
+                    serde_json::from_str::<protocol::protocol::RolloutLine>(&line).unwrap();
+                    writeln!(file, "{line}").unwrap();
+                }
+            }
+        }
+        let db = state::StateRuntime::init(config.sqlite_home.clone(), config.default_model_provider_id.clone()).await.unwrap();
+        let store = LocalThreadStore::new(config, Some(db));
+        let params = UpdateThreadMetadataParams {
+            thread_id,
+            patch: ThreadMetadataPatch {
+                model: Some("synthetic".to_owned()),
+                updated_at: Some(chrono::DateTime::parse_from_rfc3339("2026-11-18T00:00:00Z").unwrap().with_timezone(&Utc)),
+                dynamic_tools: Some(vec![protocol::dynamic_tools::DynamicToolSpec {
+                    namespace: None, name: "synthetic".into(), description: "fixture".into(),
+                    input_schema: json!({"type":"object"}), defer_loading: false,
+                }]),
+                skills: Some(vec![protocol::protocol::ThreadSkill {
+                    name: "target-skill".into(), path: "/tmp/target".into(),
+                    kind: protocol::protocol::ThreadSkillKind::Explicit,
+                }]),
+                ..Default::default()
+            },
+            include_archived: true,
+        };
+        update_thread_metadata(&store, params.clone()).await.unwrap();
+        store.metadata_projection_reads.store(0, std::sync::atomic::Ordering::Relaxed);
+        (home, store, params, path)
+    }
+
+    #[tokio::test]
+    async fn derived_ack_fixed_inputs() {
+        for large in [false, true] {
+            let (_home, store, params, path) = derived_ack_fixture(large).await;
+            // This is the only exporter. Other parallel tests never touch these files.
+            if let Some(export) = std::env::var_os("MORPHEUS_DERIVED_FIXTURE_DIR") {
+                std::fs::create_dir_all(&export).unwrap();
+                std::fs::write(Path::new(&export).join(if large { "large-sparse.jsonl" } else { "small.jsonl" }),
+                    std::fs::read(path).unwrap()).unwrap();
+            }
+            persist_derived_metadata(&store, params).await.unwrap();
+            assert_eq!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn derived_ack_same_writes_without_projection() {
+        let (_home, store, mut params, _path) = derived_ack_fixture(false).await;
+        let db = store.state_db().await.unwrap();
+        let mut initial = db.get_thread(params.thread_id).await.unwrap().unwrap();
+        initial.model = Some("initial-model".into());
+        initial.updated_at -= chrono::Duration::seconds(60);
+        let mut initial_tools = params.patch.dynamic_tools.clone().unwrap();
+        initial_tools[0].name = "initial-tool".into();
+        let mut added_tool = initial_tools[0].clone();
+        added_tool.name = "new-position-tool".into();
+        params.patch.dynamic_tools.as_mut().unwrap().push(added_tool);
+        let mut initial_skills = params.patch.skills.clone().unwrap();
+        initial_skills[0].name = "initial-skill".into();
+        // Tools are insert-if-absent by position, not replaceable. Reset only this
+        // temporary fixture row (FK cascades), then test a genuinely new position.
+        db.delete_thread(params.thread_id).await.unwrap();
+        db.upsert_thread(&initial).await.unwrap();
+        db.persist_dynamic_tools(params.thread_id, Some(&initial_tools)).await.unwrap();
+        db.persist_thread_skills(params.thread_id, Some(&initial_skills)).await.unwrap();
+        db.set_thread_memory_mode(params.thread_id, "disabled").await.unwrap();
+        update_thread_metadata(&store, params.clone()).await.unwrap();
+        let expected = db.get_thread(params.thread_id).await.unwrap().unwrap();
+        let tools = db.get_dynamic_tools(params.thread_id).await.unwrap();
+        let skills = db.get_thread_skills(params.thread_id).await.unwrap();
+        let memory = db.get_thread_memory_mode(params.thread_id).await.unwrap();
+        let explicit_before = read_thread::read_thread(&store, ReadThreadParams {
+            thread_id: params.thread_id, include_archived: true, include_history: false,
+        }).await.unwrap();
+        assert_eq!(tools.as_ref().unwrap().len(), 2);
+        db.delete_thread(params.thread_id).await.unwrap();
+        db.upsert_thread(&initial).await.unwrap();
+        db.persist_dynamic_tools(params.thread_id, Some(&initial_tools)).await.unwrap();
+        db.persist_thread_skills(params.thread_id, Some(&initial_skills)).await.unwrap();
+        db.set_thread_memory_mode(params.thread_id, "disabled").await.unwrap();
+        assert_ne!(db.get_dynamic_tools(params.thread_id).await.unwrap(), tools);
+        assert_ne!(db.get_thread_skills(params.thread_id).await.unwrap(), skills);
+        store.metadata_projection_reads.store(0, std::sync::atomic::Ordering::Relaxed);
+        persist_derived_metadata(&store, params.clone()).await.unwrap();
+        assert_eq!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(expected, db.get_thread(params.thread_id).await.unwrap().unwrap());
+        assert_eq!(tools, db.get_dynamic_tools(params.thread_id).await.unwrap());
+        assert_eq!(skills, db.get_thread_skills(params.thread_id).await.unwrap());
+        assert_eq!(memory, db.get_thread_memory_mode(params.thread_id).await.unwrap());
+        assert_eq!(memory.as_deref(), Some("disabled"));
+        let explicit_after = read_thread::read_thread(&store, ReadThreadParams {
+            thread_id: params.thread_id, include_archived: true, include_history: false,
+        }).await.unwrap();
+        assert_eq!(serde_json::to_value(explicit_before).unwrap(), serde_json::to_value(explicit_after).unwrap());
+    }
+
+    #[tokio::test]
+    async fn derived_ack_projection_failure_is_not_a_write_failure() {
+        let (_home, store, mut params, path) = derived_ack_fixture(false).await;
+        // Real malformed on-disk head/manifest, not a production fault-injection seam.
+        std::fs::write(&path, b"invalid\n").unwrap();
+        let manifest = path.with_file_name(format!("{}.segments.json", path.file_stem().unwrap().to_str().unwrap()));
+        std::fs::write(manifest, b"invalid").unwrap();
+        params.patch.model = Some("written-before-read-error".into());
+        assert!(update_thread_metadata(&store, params.clone()).await.is_err());
+        let db = store.state_db().await.unwrap();
+        assert_eq!(db.get_thread(params.thread_id).await.unwrap().unwrap().model.as_deref(), Some("written-before-read-error"));
+        params.patch.model = Some("acknowledged-without-read".into());
+        store.metadata_projection_reads.store(0, std::sync::atomic::Ordering::Relaxed);
+        persist_derived_metadata(&store, params.clone()).await.unwrap();
+        assert_eq!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert_eq!(db.get_thread(params.thread_id).await.unwrap().unwrap().model.as_deref(), Some("acknowledged-without-read"));
+    }
+
+    #[tokio::test]
+    async fn derived_ack_ineligible_and_write_failure_do_not_shortcut() {
+        let (home, store, mut params, _path) = derived_ack_fixture(false).await;
+        params.patch.title = Some("title requires original path".into());
+        persist_derived_metadata(&store, params.clone()).await.unwrap();
+        assert!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        params.patch.title = None;
+        let no_db = LocalThreadStore::new(test_config(home.path()), None);
+        persist_derived_metadata(&no_db, params.clone()).await.unwrap();
+        assert_eq!(no_db.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 1);
+        params.thread_id = ThreadId::new();
+        store.metadata_projection_reads.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert!(persist_derived_metadata(&store, params).await.is_err());
+        assert_eq!(store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn derived_ack_paired_measurement() {
+        for large in [false, true] {
+            let (_home, store, params, path) = derived_ack_fixture(large).await;
+            let export = std::env::var_os("MORPHEUS_DERIVED_FIXTURE_DIR").expect("pre-frozen fixtures required");
+            assert_eq!(std::fs::read(Path::new(&export).join(if large { "large-sparse.jsonl" } else { "small.jsonl" })).unwrap(),
+                std::fs::read(path).unwrap(), "frozen fixture changed");
+            for _ in 0..5 {
+                update_thread_metadata(&store, params.clone()).await.unwrap();
+                persist_derived_metadata(&store, params.clone()).await.unwrap();
+            }
+            let mut timings = [Vec::new(), Vec::new()];
+            let mut reads = [0, 0];
+            for iteration in 0..40 {
+                for candidate in if iteration % 2 == 0 { [0, 1] } else { [1, 0] } {
+                    store.metadata_projection_reads.store(0, std::sync::atomic::Ordering::Relaxed);
+                    let started = std::time::Instant::now();
+                    if candidate == 0 {
+                        update_thread_metadata(&store, params.clone()).await.unwrap();
+                    } else {
+                        persist_derived_metadata(&store, params.clone()).await.unwrap();
+                    }
+                    timings[candidate].push(started.elapsed().as_nanos());
+                    reads[candidate] += store.metadata_projection_reads.load(std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            assert_eq!(reads, [40, 0]);
+            for values in &mut timings { values.sort_unstable(); }
+            println!("derived_ack large={large} pairs=40 projection_reads={reads:?} baseline_ns_p50={} p90={} candidate_ns_p50={} p90={}",
+                timings[0][20], timings[0][36], timings[1][20], timings[1][36]);
+        }
+    }
 
     #[tokio::test]
     async fn update_thread_metadata_sets_name_on_active_rollout_and_indexes_name() {
