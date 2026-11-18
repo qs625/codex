@@ -44,6 +44,9 @@ pub struct ContextManager {
     reasoning_content_replay: Option<bool>,
     /// Raw history length covered by `last_token_usage`.
     last_token_usage_history_len: Option<usize>,
+    // Origin survives boundary invalidation: a stale local baseline still
+    // already contains its old reasoning estimate.
+    last_usage_is_local_projection: bool,
     /// Reference context snapshot used for diffing and producing model-visible
     /// settings update items.
     ///
@@ -137,6 +140,7 @@ impl ContextManager {
                 &None, &None, /*model_context_window*/ None,
             ),
             last_token_usage_history_len: None,
+            last_usage_is_local_projection: false,
             registered_tool_metadata_bytes: None,
             reasoning_content_replay: None,
             reference_context_item: None,
@@ -164,11 +168,13 @@ impl ContextManager {
     }
 
     pub fn set_token_info(&mut self, info: Option<TokenUsageInfo>) {
+        self.last_usage_is_local_projection = false;
         self.last_token_usage_history_len = None;
         self.token_info = info;
     }
 
     pub fn set_recomputed_token_info(&mut self, info: TokenUsageInfo) {
+        self.last_usage_is_local_projection = true;
         self.last_token_usage_history_len = Some(self.items.len());
         self.token_info = Some(info);
     }
@@ -182,6 +188,7 @@ impl ContextManager {
     }
 
     pub fn set_token_usage_full(&mut self, context_window: i64) {
+        self.last_usage_is_local_projection = false;
         match &mut self.token_info {
             Some(info) => info.fill_to_context_window(context_window),
             None => {
@@ -484,34 +491,13 @@ impl ContextManager {
     }
 
     pub fn update_token_info(&mut self, usage: &TokenUsage, model_context_window: Option<i64>) {
+        self.last_usage_is_local_projection = false;
         self.token_info = TokenUsageInfo::new_or_append(
             &self.token_info,
             &Some(usage.clone()),
             model_context_window,
         );
         self.last_token_usage_history_len = Some(self.items.len());
-    }
-
-    fn get_non_last_reasoning_items_tokens(&self) -> i64 {
-        // Get reasoning items excluding all the ones after the last instruction boundary.
-        let Some(last_user_index) = self.items.iter().rposition(is_user_turn_boundary) else {
-            return 0;
-        };
-
-        self.items
-            .iter()
-            .take(last_user_index)
-            .filter(|item| {
-                matches!(
-                    item,
-                    ResponseItem::Reasoning {
-                        encrypted_content: Some(_),
-                        ..
-                    }
-                )
-            })
-            .map(estimate_item_token_count)
-            .fold(0i64, i64::saturating_add)
     }
 
     // These are local items added after the most recent model-emitted item.
@@ -542,22 +528,42 @@ impl ContextManager {
     }
 
     pub fn token_usage_estimate(&self, server_reasoning_included: bool) -> TokenUsageEstimate {
+        self.token_usage_estimate_for_model_input(server_reasoning_included, true)
+    }
+
+    pub fn token_usage_estimate_for_model_input(
+        &self,
+        server_reasoning_included: bool,
+        retain_reasoning: bool,
+    ) -> TokenUsageEstimate {
         let last_api_usage = self
             .token_info
             .as_ref()
             .map(|info| info.last_token_usage.clone());
         let last_tokens = last_api_usage.as_ref().map_or(0, |usage| usage.total_tokens);
         let start = self.token_usage_history_boundary();
-        let items_after_last_model_generated_tokens = self
-            .projected_model_input_items()
-            .into_iter()
+        let projected_items = self.projected_model_input_items();
+        let items_after_last_model_generated_tokens = projected_items
+            .iter()
             .filter(|(index, _)| *index >= start)
+            .filter(|(_, item)| retain_reasoning || !matches!(item.as_ref(), ResponseItem::Reasoning { .. }))
             .map(|(_, item)| estimate_item_token_count(item.as_ref()))
             .fold(0i64, i64::saturating_add);
-        let added_reasoning_tokens = if server_reasoning_included {
+        let reasoning_end = self.items.iter().rposition(is_user_turn_boundary)
+            .unwrap_or(0).min(start);
+        let added_reasoning_tokens = if server_reasoning_included
+            || self.last_usage_is_local_projection
+            || !retain_reasoning
+        {
             0
         } else {
-            self.get_non_last_reasoning_items_tokens()
+            projected_items.iter()
+                .filter(|(index, item)| *index < reasoning_end && matches!(
+                    item.as_ref(),
+                    ResponseItem::Reasoning { encrypted_content: Some(_), .. }
+                ))
+                .map(|(_, item)| estimate_item_token_count(item.as_ref()))
+                .fold(0i64, i64::saturating_add)
         };
         let total_tokens = if server_reasoning_included {
             last_tokens.saturating_add(items_after_last_model_generated_tokens)

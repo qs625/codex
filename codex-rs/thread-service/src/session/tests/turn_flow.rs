@@ -837,10 +837,11 @@ fn assert_not_old_context_window_fatal(message: &str) {
 #[tokio::test]
 #[serial(auto_compact_test_hook)]
 async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
-    let (session, mut turn_context) = make_session_and_context().await;
+    let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
     turn_context.model_info.auto_compact_token_limit = Some(1);
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
+    let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
     let call_id = "pre-turn-poison";
     let target = protocol::error::ModelInputItemReference {
         kind: protocol::error::ModelInputItemKind::FunctionCall,
@@ -938,6 +939,7 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
                 recomputed_last_tokens,
                 "the quarantine notice must already be covered by the recomputed baseline"
             );
+            assert_eq!(history.get_total_token_usage(false), recomputed_last_tokens);
             assert!(!prompt.iter().any(|item| matches!(
                 item,
                 ResponseItem::FunctionCall { call_id, .. }
@@ -954,7 +956,7 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
     ));
 
     let regular_request_count = Arc::new(AtomicUsize::new(0));
-    crate::session::turn::run_turn(
+    Box::pin(crate::session::turn::run_turn(
         Arc::clone(&session),
         Arc::clone(&turn_context),
         Arc::clone(&turn_context.extension_data),
@@ -972,7 +974,7 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
             provider: Some(turn_context.config.model_provider_id.clone()),
         })),
         CancellationToken::new(),
-    )
+    ))
     .await;
 
     assert_eq!(compact_attempts.load(AtomicOrdering::SeqCst), 2);
@@ -1653,6 +1655,9 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
 #[tokio::test]
 async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
+    sess.record_token_usage_info(
+        &tc, Some(&TokenUsage { total_tokens: 100, ..Default::default() }), Some(true),
+    ).await;
     let model_client_api = Arc::clone(&sess.services.model_client_api);
     let (_tx, startup_prewarm_rx) = tokio::sync::oneshot::channel::<()>();
     let handle = tokio::spawn(async move {
@@ -1671,7 +1676,9 @@ async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
         ),
     )
     .await;
-    sess.spawn_task(
+    // This fixture has no global thread manager; exercise the task lifecycle
+    // directly rather than failing runtime-restart admission before task start.
+    sess.start_task(
         Arc::clone(&tc),
         Vec::new(),
         crate::tasks::RegularTask::new(),
@@ -1686,7 +1693,7 @@ async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
         first.msg,
         EventMsg::TurnStarted(TurnStartedEvent { turn_id, .. }) if turn_id == tc.sub_id
     ));
-
+    assert!(sess.state.lock().await.server_reasoning_included());
     sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
 }
 
@@ -3290,6 +3297,7 @@ struct RequestLocalFallbackTurnClient {
 }
 
 enum ScriptedTurnResponse {
+    CancelAfterReasoningHeader(CancellationToken),
     ContextWindowExceeded,
     InvalidModelInput(protocol::error::InvalidModelInputError),
     Completed,
@@ -3438,6 +3446,15 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
             .expect("scripted turn response should be available");
         Box::pin(async move {
             match response {
+                ScriptedTurnResponse::CancelAfterReasoningHeader(token) => {
+                    let stream = futures::stream::iter(vec![Ok(
+                        model_service_api::ModelResponseEvent::ServerReasoningIncluded { included: true },
+                    )]).chain(futures::stream::once(async move {
+                        token.cancel();
+                        Err(model_service_api::ModelRequestError::from_codex_err(CodexErr::TurnAborted))
+                    }));
+                    Ok(Box::pin(stream) as model_service_api::ModelResponseStream)
+                }
                 ScriptedTurnResponse::ContextWindowExceeded => {
                     Err(model_service_api::ModelRequestError::context_window_exceeded())
                 }
@@ -4111,10 +4128,12 @@ async fn final_wire_tools_follow_hosted_web_search_provider_capability() -> anyh
 async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
     let request_count = Arc::new(AtomicUsize::new(0));
     let mut client = ScriptedTurnClient {
         responses: VecDeque::from([
             ScriptedTurnResponse::Stream(vec![
+                Ok(model_service_api::ModelResponseEvent::ServerReasoningIncluded { included: true }),
                 Ok(model_service_api::ModelResponseEvent::ItemAdded {
                     item: ResponseItem::Message {
                         id: Some("partial-message".to_string()),
@@ -4161,9 +4180,10 @@ async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
         })
         .await;
 
-    assert!(result.is_ok());
+    assert!(result.is_ok(), "{result:?}");
     assert_eq!(request_count.load(AtomicOrdering::SeqCst), 2);
     let mut saw_retract = false;
+    assert!(!session.state.lock().await.server_reasoning_included());
     while let Ok(event) = rx.try_recv() {
         saw_retract |= matches!(
             event.msg,
@@ -4595,6 +4615,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
     let request_count = Arc::new(AtomicUsize::new(0));
     let mut client = ScriptedTurnClient {
         responses: VecDeque::from([ScriptedTurnResponse::Stream(vec![
+            Ok(model_service_api::ModelResponseEvent::ServerReasoningIncluded { included: true }),
             Ok(model_service_api::ModelResponseEvent::OutputTextDelta {
                 delta: "partial compact".to_string(),
             }),
@@ -4621,6 +4642,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
     .await;
 
     assert!(matches!(result, Err(CodexErr::StreamAfterPartialOutput(_))));
+    assert!(!session.state.lock().await.server_reasoning_included());
     assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
 }
 
@@ -7425,6 +7447,203 @@ async fn recompute_token_usage_updates_model_context_window() {
 }
 
 #[tokio::test]
+#[serial(auto_compact_test_hook)]
+async fn pre_sampling_compact_reads_previous_successful_reasoning_pair() {
+    let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
+    turn_context.model_info.auto_compact_token_limit = Some(1);
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
+    session.record_token_usage_info(
+        &turn_context, Some(&TokenUsage { total_tokens: 100, ..Default::default() }), Some(true),
+    ).await;
+    let seen = Arc::new(AtomicUsize::new(0));
+    let hook_seen = Arc::clone(&seen);
+    let key = auto_compact_hook_session_key(&session);
+    let turn_id = turn_context.sub_id.clone();
+    let _hook = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, context, _, _| {
+            if !is_auto_compact_hook_target(session, context, key, &turn_id) {
+                return None;
+            }
+            assert!(session.state.try_lock().unwrap().server_reasoning_included());
+            hook_seen.fetch_add(1, AtomicOrdering::SeqCst);
+            Some(Ok(false))
+        },
+    ));
+    Box::pin(crate::session::turn::run_turn(
+        Arc::clone(&session), Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text { text: "next turn".into(), text_elements: Vec::new() }],
+        false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Events(vec![
+                model_service_api::ModelResponseEvent::Completed {
+                    response_id: "absent".into(), source_usage: Default::default(),
+                    token_usage: Some(TokenUsage { total_tokens: 10, ..Default::default() }),
+                    end_turn: Some(true),
+                },
+            ])]),
+            request_count: Arc::new(AtomicUsize::new(0)),
+            request_inputs: None, request_base_instructions: None,
+            response_processed_ids: None, provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )).await;
+    assert!(seen.load(AtomicOrdering::SeqCst) > 0);
+    assert!(!session.state.lock().await.server_reasoning_included());
+}
+
+#[tokio::test]
+async fn reasoning_header_failed_and_cancelled_attempts_preserve_local_baseline() {
+    for compact in [false, true] {
+        for cancelled in [false, true] {
+            let (session, turn_context) = Box::pin(make_session_and_context()).await;
+            let session = Arc::new(session);
+            let turn_context = Arc::new(turn_context);
+            let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
+            session.replace_history_for_test(vec![
+                ResponseItem::Reasoning {
+                    id: "old".into(), summary: vec![], content: None,
+                    encrypted_content: Some("x".repeat(900)),
+                },
+                test_user_message("old user"),
+            ], None).await;
+            Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
+            session.recompute_token_usage(&turn_context).await;
+            let before = session.compact_token_usage_estimate(&turn_context).await;
+            let cancellation_token = CancellationToken::new();
+            let failed_response = if cancelled {
+                ScriptedTurnResponse::CancelAfterReasoningHeader(cancellation_token.clone())
+            } else {
+                ScriptedTurnResponse::Stream(vec![
+                    Ok(model_service_api::ModelResponseEvent::ServerReasoningIncluded { included: true }),
+                    Err(model_service_api::ModelRequestError::new("disconnected")),
+                ])
+            };
+            let request_count = Arc::new(AtomicUsize::new(0));
+            let mut client = ScriptedTurnClient {
+                responses: VecDeque::from([
+                    failed_response,
+                    ScriptedTurnResponse::Completed,
+                ]),
+                request_count: Arc::clone(&request_count),
+                request_inputs: None, request_base_instructions: None,
+                response_processed_ids: None, provider: None,
+            };
+            if compact {
+                assert!(Box::pin(crate::compact::run_isolated_compact_sampling(
+                    session.as_ref(), turn_context.as_ref(), &mut client, None,
+                    Vec::new(), "failed:summary", &cancellation_token,
+                )).await.is_err());
+            } else {
+                let result = Box::pin(crate::session::turn::run_sampling_request(
+                    crate::session::turn::SamplingRequest {
+                        tool_inputs_override: Some(test_tool_inputs(
+                            Arc::clone(&session), Arc::clone(&turn_context),
+                        )),
+                        sess: Arc::clone(&session), turn_context: Arc::clone(&turn_context),
+                        turn_store: Arc::clone(&turn_context.extension_data),
+                        turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+                        client_session: &mut client, turn_metadata_header: None,
+                        input: Vec::new(),
+                        explicitly_enabled_connectors: &std::collections::HashSet::new(),
+                        skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+                        cancellation_token: cancellation_token.clone(),
+                        assistant_message_display_id: None,
+                    },
+                )).await;
+                if cancelled {
+                    assert!(matches!(result, Err(CodexErr::TurnAborted)), "{result:?}");
+                } else {
+                    assert!(result.is_ok(), "{result:?}");
+                }
+            }
+            assert_eq!(request_count.load(AtomicOrdering::SeqCst),
+                if !compact && !cancelled { 2 } else { 1 });
+            assert_eq!(session.compact_token_usage_estimate(&turn_context).await, before);
+            assert_eq!(cancellation_token.is_cancelled(), cancelled);
+        }
+    }
+}
+
+#[tokio::test]
+async fn reasoning_coverage_is_attempt_local_in_regular_and_compact_streams() {
+    for compact in [false, true] {
+        let (session, turn_context) = Box::pin(make_session_and_context()).await;
+        let session = Arc::new(session);
+        let turn_context = Arc::new(turn_context);
+        let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
+        let usage = TokenUsage { total_tokens: 100, ..Default::default() };
+        for (header, completed_usage, expected) in [
+            (Some(true), Some(usage.clone()), true),
+            (Some(false), None, true),
+            (None, Some(usage.clone()), false),
+            (Some(true), None, false),
+        ] {
+            let mut events = Vec::new();
+            if let Some(included) = header {
+                events.push(model_service_api::ModelResponseEvent::ServerReasoningIncluded { included });
+            }
+            events.push(model_service_api::ModelResponseEvent::Completed {
+                response_id: "coverage".into(),
+                source_usage: Default::default(),
+                token_usage: completed_usage,
+                end_turn: Some(true),
+            });
+            let client = ScriptedTurnClient {
+                responses: VecDeque::from([ScriptedTurnResponse::Events(events)]),
+                request_count: Arc::new(AtomicUsize::new(0)),
+                request_inputs: None,
+                request_base_instructions: None,
+                response_processed_ids: None,
+                provider: Some(turn_context.config.model_provider_id.clone()),
+            };
+            if compact {
+                let mut client = client;
+                Box::pin(crate::compact::run_isolated_compact_sampling(
+                    session.as_ref(), turn_context.as_ref(), &mut client, None,
+                    vec![test_user_message("coverage")], "coverage:summary",
+                    &CancellationToken::new(),
+                )).await.expect("compact stream");
+            } else {
+                Box::pin(crate::session::turn::run_turn(
+                    Arc::clone(&session), Arc::clone(&turn_context),
+                    Arc::clone(&turn_context.extension_data),
+                    vec![UserInput::Text { text: "coverage".into(), text_elements: Vec::new() }],
+                    false, Some(Box::new(client)), CancellationToken::new(),
+                )).await;
+            }
+            assert_eq!(session.state.lock().await.server_reasoning_included(), expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn record_token_usage_info_pairs_coverage_only_with_successful_usage() {
+    let (session, turn_context) = make_session_and_context().await;
+    let usage = TokenUsage { total_tokens: 100, ..Default::default() };
+    session.record_token_usage_info(&turn_context, Some(&usage), Some(true)).await;
+    {
+        let state = session.state.lock().await;
+        assert!(state.server_reasoning_included());
+        assert_eq!(state.token_info().unwrap().last_token_usage.total_tokens, 100);
+    }
+    session.record_token_usage_info(&turn_context, None, Some(false)).await;
+    {
+        let state = session.state.lock().await;
+        assert!(state.server_reasoning_included());
+        assert_eq!(state.token_info().unwrap().last_token_usage.total_tokens, 100);
+    }
+    // A subsequent successful attempt without a header retains the legacy
+    // excluded compatibility policy.
+    session.record_token_usage_info(&turn_context, Some(&usage), None).await;
+    assert!(!session.state.lock().await.server_reasoning_included());
+    session.record_token_usage_info(&turn_context, None, Some(true)).await;
+    assert!(!session.state.lock().await.server_reasoning_included());
+}
+
+#[tokio::test]
 async fn record_token_usage_info_notifies_extension_contributors() {
     struct SessionTokenUsageMarker;
     struct ThreadTokenUsageMarker;
@@ -7497,10 +7716,10 @@ async fn record_token_usage_info_notifies_extension_contributors() {
     };
 
     session
-        .record_token_usage_info(&turn_context, Some(&first_usage))
+        .record_token_usage_info(&turn_context, Some(&first_usage), None)
         .await;
     session
-        .record_token_usage_info(&turn_context, Some(&second_usage))
+        .record_token_usage_info(&turn_context, Some(&second_usage), None)
         .await;
 
     let mut expected_total_usage = first_usage.clone();

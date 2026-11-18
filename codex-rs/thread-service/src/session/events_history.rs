@@ -5157,12 +5157,16 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         token_usage: Option<&TokenUsage>,
+        reasoning_included: Option<bool>,
     ) {
         if let Some(token_usage) = token_usage {
             let token_info = {
                 let mut state = self.state.lock().await;
                 state
                     .update_token_info_from_usage(token_usage, turn_context.model_context_window());
+                // Missing coverage is unknown; preserve the legacy excluded
+                // compatibility policy only when committing successful usage.
+                state.set_server_reasoning_included(reasoning_included.unwrap_or(false));
                 state.token_info()
             };
             if let Some(token_info) = token_info.as_ref() {
@@ -5255,11 +5259,6 @@ impl Session {
     pub async fn set_dependency_env(&self, values: HashMap<String, String>) {
         let mut state = self.state.lock().await;
         state.set_dependency_env(values);
-    }
-
-    pub(crate) async fn set_server_reasoning_included(&self, included: bool) {
-        let mut state = self.state.lock().await;
-        state.set_server_reasoning_included(included);
     }
 
     pub(crate) async fn send_token_count_event(&self, turn_context: &TurnContext) {
