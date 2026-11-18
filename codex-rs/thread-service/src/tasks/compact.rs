@@ -164,7 +164,6 @@ impl SessionTask for CompactTask {
             move |sess, ctx, turn_extension_data, cancellation_token| {
                 let model_context_quarantines = Arc::clone(&continuation_quarantines);
                 async move {
-                    sess.set_server_reasoning_included(/*included*/ false).await;
                     run_turn_with_model_context_quarantine_state(
                         sess,
                         ctx,

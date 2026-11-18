@@ -883,7 +883,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 can_drain_pending_input = true;
                 let has_pending_input = sess.has_pending_input().await;
                 let needs_follow_up = model_needs_follow_up || has_pending_input;
-                let compact_usage = sess.compact_token_usage_estimate().await;
+                let compact_usage = sess.compact_token_usage_estimate(&turn_context).await;
                 let total_usage_tokens = compact_usage.total_tokens;
                 let auto_compact_trigger_reached = auto_compact_trigger
                     .is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens));
@@ -1430,7 +1430,7 @@ async fn run_pre_sampling_compact(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
 ) -> CodexResult<()> {
-    let usage_before_compaction = sess.compact_token_usage_estimate().await;
+    let usage_before_compaction = sess.compact_token_usage_estimate(turn_context).await;
     let _ = maybe_run_previous_model_inline_compact(
         sess,
         turn_context,
@@ -1441,7 +1441,7 @@ async fn run_pre_sampling_compact(
         cancellation_token,
     )
     .await?;
-    let compact_usage = sess.compact_token_usage_estimate().await;
+    let compact_usage = sess.compact_token_usage_estimate(turn_context).await;
     let total_usage_tokens = compact_usage.total_tokens;
     if auto_compact_trigger.is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens)) {
         trace_auto_compact_trigger(
@@ -1670,7 +1670,7 @@ async fn trace_context_window_recovery(
     if !model_service::ProviderPhase::enabled() {
         return;
     }
-    let usage = sess.compact_token_usage_estimate().await;
+    let usage = sess.compact_token_usage_estimate(turn_context).await;
     let trigger = AutoCompactPolicy::resolve(Some(turn_context.config.model_auto_compact_ratio))
         .expect("auto compact ratio is validated during config load")
         .trigger(
@@ -3257,6 +3257,7 @@ async fn try_run_sampling_request_observed(
     request: TrySamplingRequest<'_>,
     usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
 ) -> Result<SamplingRequestResult, SamplingAttemptError> {
+    let mut reasoning_included = None;
     let TrySamplingRequest {
         tool_inputs,
         sess,
@@ -3792,7 +3793,7 @@ async fn try_run_sampling_request_observed(
                 }
             }
             ResponseEvent::ServerReasoningIncluded(included) => {
-                sess.set_server_reasoning_included(included).await;
+                reasoning_included = Some(included);
             }
             ResponseEvent::RateLimits(snapshot) => {
                 // Update internal state with latest rate limits, but defer sending until
@@ -3844,7 +3845,7 @@ async fn try_run_sampling_request_observed(
                     }
                     break Err(SamplingAttemptError::Error(err));
                 }
-                sess.record_token_usage_info(&turn_context, token_usage.as_ref())
+                sess.record_token_usage_info(&turn_context, token_usage.as_ref(), reasoning_included)
                     .await;
                 if model_context_rewritten {
                     sess.recompute_token_usage_state(&turn_context).await;

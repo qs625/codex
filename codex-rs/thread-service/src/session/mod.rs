@@ -1390,9 +1390,16 @@ impl Session {
         state.get_total_token_usage(state.server_reasoning_included())
     }
 
-    pub(crate) async fn compact_token_usage_estimate(&self) -> codex_context_manager::TokenUsageEstimate {
+    pub(crate) async fn compact_token_usage_estimate(&self, turn_context: &TurnContext) -> codex_context_manager::TokenUsageEstimate {
         let state = self.state.lock().await;
-        state.history.token_usage_estimate(state.server_reasoning_included())
+        let retain_reasoning = matches!(
+            turn_context.provider.info().wire_api,
+            model_service_api::WireApi::Responses
+        );
+        state.history.token_usage_estimate_for_model_input(
+            state.server_reasoning_included(),
+            retain_reasoning,
+        )
     }
 
     pub(crate) async fn total_token_usage(&self) -> Option<TokenUsage> {

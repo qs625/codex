@@ -894,6 +894,7 @@ async fn run_isolated_compact_sampling_inner(
     let mut canonical_assistant_message_selected = false;
     let mut active_item_is_canonical_summary = false;
     let mut received_business_output = false;
+    let mut reasoning_included = None;
     while let Some(event) = stream.next().await {
         let event = event.map_err(|err| err.into_codex_err()).map_err(|err| {
             crate::session::turn::non_replayable_after_business_output(
@@ -1002,7 +1003,7 @@ async fn run_isolated_compact_sampling_inner(
                 token_usage,
                 ..
             } => {
-                sess.record_token_usage_info(turn_context, token_usage.as_ref())
+                sess.record_token_usage_info(turn_context, token_usage.as_ref(), reasoning_included)
                     .await;
                 if sess.enabled(Feature::ResponsesWebsocketResponseProcessed) {
                     client_session.send_response_processed(&response_id).await;
@@ -1032,10 +1033,12 @@ async fn run_isolated_compact_sampling_inner(
                 }
                 return Ok(compacted_message);
             }
+            model_service_api::ModelResponseEvent::ServerReasoningIncluded { included } => {
+                reasoning_included = Some(included);
+            }
             model_service_api::ModelResponseEvent::Created
             | model_service_api::ModelResponseEvent::ServerModel { .. }
             | model_service_api::ModelResponseEvent::ModelVerifications { .. }
-            | model_service_api::ModelResponseEvent::ServerReasoningIncluded { .. }
             | model_service_api::ModelResponseEvent::ToolCallInputDelta { .. }
             | model_service_api::ModelResponseEvent::ReasoningSummaryDelta { .. }
             | model_service_api::ModelResponseEvent::ReasoningContentDelta { .. }

@@ -1,6 +1,113 @@
 use super::*;
 
 #[test]
+fn local_usage_keeps_reasoning_origin_after_boundary_invalidation() {
+    let reasoning = ResponseItem::Reasoning {
+        id: "r".into(),
+        summary: vec![],
+        content: None,
+        encrypted_content: Some("x".repeat(900)),
+    };
+    let user = ResponseItem::Message {
+        id: None,
+        role: "user".into(),
+        content: vec![ContentItem::InputText { text: "hello".into() }],
+        phase: None,
+    };
+    let mut history = ContextManager::new();
+    history.record_items([&reasoning, &user, &user], TruncationPolicy::Tokens(10_000));
+    let recompute = |history: &mut ContextManager| {
+        let tokens = history.estimate_token_count_with_base_instructions(
+            &BaseInstructions { text: String::new() },
+        ).unwrap();
+        let info = TokenUsageInfo {
+            total_token_usage: TokenUsage::default(),
+            last_token_usage: TokenUsage { total_tokens: tokens, ..Default::default() },
+            model_context_window: None,
+        };
+        history.set_recomputed_token_info(info);
+        tokens
+    };
+    let baseline = recompute(&mut history);
+    assert_eq!(history.token_usage_estimate(false).total_tokens, baseline);
+    assert_eq!(history.clone().token_usage_estimate(true).total_tokens, baseline);
+    for mutation in 0..4 {
+        let mut invalid = history.clone();
+        match mutation {
+            0 => { invalid.remove_last_item(); }
+            1 => { invalid.replace(invalid.raw_items().to_vec()); }
+            3 => { invalid.remove_first_item(); }
+            _ => {
+                let image = ResponseItem::FunctionCallOutput {
+                    call_id: "image".into(),
+                    output: FunctionCallOutputPayload {
+                        body: FunctionCallOutputBody::ContentItems(vec![
+                            FunctionCallOutputContentItem::InputImage {
+                                image_url: "data:image/png;base64,AAA".into(),
+                                detail: Some(DEFAULT_IMAGE_DETAIL),
+                            },
+                        ]),
+                        success: Some(true),
+                    },
+                };
+                invalid.record_items([&image], TruncationPolicy::Tokens(10_000));
+                recompute(&mut invalid);
+                assert!(invalid.replace_last_turn_images("image removed"));
+            }
+        }
+        assert_eq!(invalid.token_usage_estimate(false).added_reasoning_tokens, 0);
+        invalid.record_items([&reasoning, &user], TruncationPolicy::Tokens(10_000));
+        assert_eq!(invalid.token_usage_estimate(false).added_reasoning_tokens, 0);
+        assert_eq!(invalid.token_usage_estimate(false).added_history_tokens,
+            estimate_item_token_count(&user));
+        let rebuilt = recompute(&mut invalid);
+        assert_eq!(invalid.token_usage_estimate(false).total_tokens, rebuilt);
+        assert_eq!(invalid.token_usage_estimate(true).total_tokens, rebuilt);
+    }
+    history.record_items([&reasoning, &user], TruncationPolicy::Tokens(10_000));
+    let estimate = history.token_usage_estimate(false);
+    assert_eq!(estimate.added_reasoning_tokens, 0);
+    assert_eq!(estimate.added_history_tokens,
+        estimate_item_token_count(&reasoning) + estimate_item_token_count(&user));
+    history.update_token_info(&TokenUsage { total_tokens: 100, ..Default::default() }, None);
+    assert!(history.token_usage_estimate(false).added_reasoning_tokens > 0);
+    let chat = history.token_usage_estimate_for_model_input(false, false);
+    assert_eq!(chat.added_reasoning_tokens, 0);
+    assert_eq!(chat.total_tokens, 100);
+}
+
+#[test]
+fn reasoning_usage_boundary_separates_compensation_from_new_input() {
+    let reasoning = ResponseItem::Reasoning {
+        id: "r".into(), summary: vec![], content: None,
+        encrypted_content: Some("x".repeat(900)),
+    };
+    let user = user_input_text_msg("hello");
+    let mut history = create_history_with_items(vec![reasoning.clone(), user.clone()]);
+    history.update_token_info(&TokenUsage { total_tokens: 100, ..Default::default() }, None);
+    history.record_items([&reasoning, &user], TruncationPolicy::Tokens(10_000));
+    let user_tokens = estimate_item_token_count(&user);
+    let responses = history.token_usage_estimate(false);
+    assert_eq!(responses.added_reasoning_tokens, 7);
+    assert_eq!(responses.added_history_tokens, 7 + user_tokens);
+    assert_eq!(responses.total_tokens, 114 + user_tokens);
+    let chat = history.token_usage_estimate_for_model_input(false, false);
+    assert_eq!(chat.added_reasoning_tokens, 0);
+    assert_eq!(chat.added_history_tokens, user_tokens);
+    assert_eq!(chat.total_tokens, 100 + user_tokens);
+    let info = history.token_info().unwrap();
+    history.set_recomputed_token_info(info.clone());
+    assert_eq!(history.token_usage_estimate(false).added_reasoning_tokens, 0);
+    history.set_token_info(Some(info));
+    assert_eq!(history.token_usage_estimate(false).added_reasoning_tokens, 14);
+    history.set_token_info(None);
+    assert_eq!(history.token_usage_estimate(false).added_reasoning_tokens, 14);
+    history.set_token_usage_full(i64::MAX);
+    assert_eq!(history.token_usage_estimate(false).total_tokens, i64::MAX);
+    assert_eq!(history.token_usage_estimate(false).added_reasoning_tokens, 14);
+}
+
+#[test]
 fn reasoning_projection_uses_current_provider_and_observable_representation() {
     let item = ResponseItem::Reasoning {
         id: String::new(),
@@ -314,7 +421,7 @@ fn non_last_reasoning_tokens_return_zero_when_no_user_messages() {
     let history =
         create_history_with_items(vec![reasoning_with_encrypted_content(/*len*/ 800)]);
 
-    assert_eq!(history.get_non_last_reasoning_items_tokens(), 0);
+    assert_eq!(history.token_usage_estimate(false).added_reasoning_tokens, 0);
 }
 
 #[test]
@@ -329,7 +436,7 @@ fn non_last_reasoning_tokens_ignore_entries_after_last_user() {
     // first: (900 * 0.75 - 650) / 4 = 6.25 tokens
     // second: (1000 * 0.75 - 650) / 4 = 25 tokens
     // first + second = 62.5
-    assert_eq!(history.get_non_last_reasoning_items_tokens(), 32);
+    assert_eq!(history.token_usage_estimate(false).added_reasoning_tokens, 32);
 }
 
 #[test]

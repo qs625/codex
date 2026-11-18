@@ -66,7 +66,6 @@ impl SessionTask for RegularTask {
             collaboration_mode_kind: ctx.collaboration_mode.mode,
         });
         sess.send_event(ctx.as_ref(), event).await;
-        sess.set_server_reasoning_included(/*included*/ false).await;
         let allow_empty_input_without_pending = self.allow_empty_input_without_pending;
         let prewarmed_client_session = match sess
             .consume_startup_prewarm_for_regular_turn(&cancellation_token)
