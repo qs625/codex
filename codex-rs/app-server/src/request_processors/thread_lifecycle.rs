@@ -1,5 +1,6 @@
 use super::*;
 use protocol::SessionId;
+use protocol::protocol::EventMsg;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
 use thread_service_api::LiveThreadHistoryRuntime;
@@ -407,6 +408,16 @@ pub(super) async fn ensure_listener_task_running(
                             break;
                         }
                     };
+                    let session_shutdown = matches!(
+                        &event.msg,
+                        EventMsg::ShutdownComplete | EventMsg::RuntimeRestartShutdownComplete
+                    );
+                    if session_shutdown {
+                        // Existing senders must fail admission while terminal
+                        // handling awaits. Commands
+                        // already accepted still belong to this listener.
+                        listener_command_rx.close();
+                    }
 
                     // Track the event before emitting typed translations so
                     // thread-local state stays synchronized with the conversation.
@@ -441,6 +452,38 @@ pub(super) async fn ensure_listener_task_running(
                         thread_list_state_permit.clone(),
                     )
                     .await;
+                    // Complete terminal state/notification handling before releasing
+                    // the listener's session owner. The session itself owns an event
+                    // sender, so retaining this handle can prevent receiver EOF.
+                    if session_shutdown {
+                        while let Some(listener_command) = listener_command_rx.recv().await {
+                            if let ThreadListenerCommand::SendThreadResumeResponse(pending) = listener_command {
+                                outgoing_for_task.send_error(
+                                    pending.request_id,
+                                    invalid_request(format!(
+                                        "thread {conversation_id} session has shut down; retry thread/resume"
+                                    )),
+                                ).await;
+                                continue;
+                            }
+                            handle_thread_listener_command(
+                                conversation_id,
+                                codex_home.as_path(),
+                                &thread_state_manager,
+                                &thread_state,
+                                &thread_watch_manager,
+                                &outgoing_for_task,
+                                &pending_thread_unloads,
+                                &live_thread_inspection,
+                                &thread_lifecycle_runtime,
+                                &live_thread_usage,
+                                &live_thread_goal,
+                                listener_command,
+                            )
+                            .await;
+                        }
+                        break;
+                    }
                 }
                 unloading_watchers_open = unloading_state.wait_for_unloading_trigger() => {
                     if !unloading_watchers_open {
@@ -1248,6 +1291,30 @@ mod tests {
 
     struct PendingListenerHandle;
 
+    // Mirror the native handle's ownership of both the event receiver and a
+    // session-owned sender: EOF cannot release this owner for us.
+    struct SessionOwnedListenerHandle {
+        events: Mutex<tokio::sync::mpsc::UnboundedReceiver<Event>>,
+        _sender: tokio::sync::mpsc::UnboundedSender<Event>,
+        polls: Arc<AtomicUsize>,
+        before_event: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+
+    impl LiveThreadListenerHandle for SessionOwnedListenerHandle {
+        fn next_event<'a>(
+            &'a self,
+        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Event>> {
+            Box::pin(async move {
+                self.polls.fetch_add(1, Ordering::SeqCst);
+                let event = self.events.lock().await.recv().await.expect("sender is owned");
+                if let Some(before_event) = self.before_event.lock().await.take() {
+                    before_event();
+                }
+                Ok(event)
+            })
+        }
+    }
+
     impl LiveThreadListenerHandle for PendingListenerHandle {
         fn next_event<'a>(
             &'a self,
@@ -1602,6 +1669,260 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn terminal_settles_accepted_commands_and_preserves_replacement_listener() {
+        let thread_id = ThreadId::new();
+        let session_id = SessionId::new();
+        let connection_id = ConnectionId(43);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![live_info(session_id)]));
+        let mut context = listener_test_context(runtime, thread_id, connection_id).await;
+        context.thread_state_manager
+            .try_ensure_connection_subscribed_with_outcome(thread_id, connection_id).await;
+        let (outgoing_tx, mut outgoing_rx) = tokio::sync::mpsc::channel(16);
+        context.outgoing = Arc::new(OutgoingMessageSender::new(
+            outgoing_tx, codex_analytics::AnalyticsEventsClient::disabled(),
+        ));
+        let state = context.thread_state_manager.thread_state(thread_id).await;
+        let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+        let handle = Arc::new(SessionOwnedListenerHandle {
+            events: Mutex::new(events),
+            _sender: sender.clone(),
+            polls: Arc::new(AtomicUsize::new(0)),
+            before_event: Mutex::new(None),
+        });
+        let weak = Arc::downgrade(&handle);
+        ensure_listener_task_running(context.clone(), thread_id, handle.clone(), state.clone())
+            .await.expect("attach");
+        let commands = state.lock().await.listener_command_tx().expect("sender");
+        let pending = crate::thread_state::PendingThreadResumeRequest {
+            request_id: ConnectionRequestId { connection_id, request_id: RequestId::Integer(71) },
+            session_id,
+            history_items: Vec::new(),
+            config_snapshot: ThreadConfigSnapshot {
+                model: "test".to_string(),
+                model_provider_id: "openai".to_string(),
+                service_tier: None,
+                approval_policy: protocol::protocol::AskForApproval::OnRequest,
+                approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+                permission_profile: protocol::models::PermissionProfile::Disabled,
+                active_permission_profile: None,
+                cwd: codex_utils_absolute_path::AbsolutePathBuf::try_from(PathBuf::from("/tmp")).expect("absolute"),
+                workspace_roots: Vec::new(),
+                ephemeral: false,
+                reasoning_effort: None,
+                personality: None,
+                session_source: protocol::protocol::SessionSource::Cli,
+                root_agent_path: None,
+                root_agent_role: None,
+                thread_source: None,
+            },
+            instruction_sources: Vec::new(),
+            thread_summary: thread_with_lifecycle_status(ThreadLifecycleStatus::completed(None)),
+            emit_thread_goal_update: true,
+            thread_goal_state_db: None,
+            include_turns: true,
+            redact_resume_payloads: false,
+        };
+        let (completion_tx, completion_rx) = oneshot::channel();
+        // select has already polled the empty command branch when next_event
+        // runs this hook: each send succeeds before terminal closes admission.
+        *handle.before_event.lock().await = Some(Box::new(move || {
+            assert!(commands.send(ThreadListenerCommand::SendThreadResumeResponse(Box::new(pending))).is_ok());
+            assert!(commands.send(ThreadListenerCommand::EmitThreadGoalCleared).is_ok());
+            assert!(commands.send(ThreadListenerCommand::ResolveServerRequest {
+                request_id: RequestId::Integer(72), completion_tx,
+            }).is_ok());
+        }));
+        let mut state_guard = state.lock().await;
+        sender.send(Event { id: String::new(), msg: EventMsg::ShutdownComplete }).expect("terminal");
+        let old_sender = state_guard.listener_command_tx().expect("old sender");
+        tokio::time::timeout(Duration::from_secs(5), old_sender.closed()).await.expect("admission closed before state await");
+        // The replacement can arrive while old terminal handling is awaiting.
+        let replacement_session = SessionId::new();
+        let (replacement_cancel, _replacement_rx) = oneshot::channel();
+        state_guard.set_listener(replacement_cancel, replacement_session, Default::default());
+        drop(state_guard);
+        drop(handle);
+        drop(sender);
+        tokio::time::timeout(Duration::from_secs(5), completion_rx).await.expect("drain").expect("resolve completed");
+        let mut resume_error = false;
+        let mut goal = false;
+        let mut resolved = false;
+        while let Ok(envelope) = outgoing_rx.try_recv() {
+            let message = match envelope {
+                crate::outgoing_message::OutgoingEnvelope::ToConnection { message, .. }
+                | crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => message,
+            };
+            match message {
+                crate::outgoing_message::OutgoingMessage::Error(error) => {
+                    assert_eq!(error.id, RequestId::Integer(71));
+                    resume_error = true;
+                }
+                crate::outgoing_message::OutgoingMessage::Response(_) => panic!("closed session must not resume successfully"),
+                crate::outgoing_message::OutgoingMessage::AppServerNotification(ServerNotification::ThreadGoalCleared(_)) => goal = true,
+                crate::outgoing_message::OutgoingMessage::AppServerNotification(ServerNotification::ServerRequestResolved(_)) => resolved = true,
+                _ => {}
+            }
+        }
+        assert!(resume_error && goal && resolved);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while weak.upgrade().is_some() { tokio::task::yield_now().await; }
+        }).await.expect("owner released");
+        assert!(state.lock().await.listener_matches(replacement_session));
+    }
+
+    #[tokio::test]
+    async fn native_shutdown_releases_codex_thread_and_resume_creates_new_instance() -> anyhow::Result<()> {
+        let (temp_dir, service, config_manager) =
+            crate::mcp_refresh::tests::native_listener_test_state().await?;
+        let mut cleanup_manager = None;
+        let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(async {
+        let config = config_manager.load_for_cwd(
+            None,
+            thread_service::config::ConfigOverrides::default(),
+            Some(temp_dir.path().join("good")),
+        ).await?;
+        let native = service.start_thread(config.clone()).await?;
+        let thread_id = native.thread_id;
+        let session_id = native.thread.session_configured().session_id;
+        let rollout = native.thread.rollout_path().expect("native rollout");
+        native.thread.ensure_rollout_materialized().await;
+        let weak = Arc::downgrade(&native.thread);
+        let connection_id = ConnectionId(42);
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![live_info(session_id)]));
+        let mut context = listener_test_context(runtime, thread_id, connection_id).await;
+        cleanup_manager = Some(context.thread_state_manager.clone());
+        context.live_thread_listener = service.clone();
+        context.live_thread_inspection = service.clone();
+        context.live_thread_history = service.clone();
+        context.live_thread_presentation = service.clone();
+        context.thread_lifecycle_runtime = service.clone();
+        context.live_thread_command = service.clone();
+        context.live_thread_usage = service.clone();
+        context.live_thread_goal = service.clone();
+        context.live_thread_skill_watch = service.clone();
+        assert!(matches!(
+            ensure_conversation_listener(context.clone(), thread_id, connection_id).await,
+            Ok(EnsureConversationListenerResult::Attached)
+        ));
+        native.thread.shutdown_and_wait().await?;
+        assert!(rollout.is_file());
+        drop(service.remove_thread(&thread_id).await);
+        drop(native);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while weak.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        }).await.expect("real native CodexThread must lose its final strong owner");
+        assert_eq!(
+            context.thread_state_manager.subscribed_connection_ids(thread_id).await,
+            vec![connection_id],
+        );
+        let resumed = service.resume_thread_from_rollout(config, rollout, None).await?;
+        assert_eq!(resumed.thread_id, thread_id);
+        // Native rollout resume preserves the public session id, but must
+        // allocate a new native owner after the previous owner was released.
+        assert!(!std::sync::Weak::ptr_eq(&weak, &Arc::downgrade(&resumed.thread)));
+        assert!(weak.upgrade().is_none());
+        assert!(matches!(
+            ensure_conversation_listener(context.clone(), thread_id, connection_id).await,
+            Ok(EnsureConversationListenerResult::Attached)
+        ));
+        let resumed_weak = Arc::downgrade(&resumed.thread);
+        resumed.thread.shutdown_and_wait().await?;
+        drop(service.remove_thread(&thread_id).await);
+        drop(resumed);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while resumed_weak.upgrade().is_some() { tokio::task::yield_now().await; }
+        }).await.expect("resumed listener releases its native owner");
+        Ok::<(), anyhow::Error>(())
+        })).await;
+        if let Some(manager) = cleanup_manager {
+            manager.clear_all_listeners().await;
+        }
+        let cleanup = service.shutdown_all_threads_bounded(Duration::from_secs(5)).await;
+        assert!(cleanup.submit_failed.is_empty() && cleanup.timed_out.is_empty(), "{cleanup:?}");
+        match outcome {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    }
+
+    #[tokio::test]
+    async fn shutdown_releases_listener_owner_with_subscriber_and_open_event_sender() {
+        for terminal in [
+            EventMsg::ShutdownComplete,
+            EventMsg::RuntimeRestartShutdownComplete,
+        ] {
+            let thread_id = ThreadId::new();
+            let connection_id = ConnectionId(41);
+            let session_id = SessionId::new();
+            let runtime = Arc::new(FakeListenerRuntime::new(vec![live_info(session_id)]));
+            let context = listener_test_context(runtime, thread_id, connection_id).await;
+            context
+                .thread_state_manager
+                .try_ensure_connection_subscribed_with_outcome(thread_id, connection_id)
+                .await;
+            let state = context.thread_state_manager.thread_state(thread_id).await;
+            let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+            let polls = Arc::new(AtomicUsize::new(0));
+            let handle = Arc::new(SessionOwnedListenerHandle {
+                events: Mutex::new(events),
+                _sender: sender.clone(),
+                polls: polls.clone(),
+                before_event: Mutex::new(None),
+            });
+            let weak = Arc::downgrade(&handle);
+            ensure_listener_task_running(context.clone(), thread_id, handle, state.clone())
+                .await
+                .expect("attach listener");
+            // Neither a failed shutdown's Error nor an ordinary turn final is
+            // a session terminal. Polling the following event proves both were
+            // processed and the listener remains available for further work.
+            for msg in [
+                EventMsg::Error(protocol::protocol::ErrorEvent {
+                    message: "shutdown failed".to_string(),
+                    codex_error_info: None,
+                }),
+                EventMsg::TurnComplete(protocol::protocol::TurnCompleteEvent {
+                    turn_id: "turn".to_string(),
+                    last_agent_message: None,
+                    completed_at: None,
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                }),
+            ] {
+                sender.send(Event { id: "turn".to_string(), msg }).expect("send nonterminal");
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while polls.load(Ordering::SeqCst) < 3 {
+                    tokio::task::yield_now().await;
+                }
+            }).await.expect("nonterminal events keep listener running");
+            assert!(weak.upgrade().is_some());
+            let state_guard = state.lock().await;
+            let command_sender = state_guard.listener_command_tx().expect("listener sender");
+            sender.send(Event { id: String::new(), msg: terminal }).expect("send shutdown");
+            drop(state_guard);
+            tokio::time::timeout(Duration::from_secs(5), command_sender.closed())
+                .await.expect("terminal closes command admission");
+            assert!(command_sender.send(ThreadListenerCommand::EmitThreadGoalCleared).is_err());
+            drop(sender);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while weak.upgrade().is_some() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("terminal processing must release the actual listener owner");
+            assert!(!state.lock().await.listener_matches(session_id));
+            assert_eq!(
+                context.thread_state_manager.subscribed_connection_ids(thread_id).await,
+                vec![connection_id],
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn listener_attach_fast_reuses_same_session_with_one_identity_read() {
         let thread_id = ThreadId::new();
         let session_id = SessionId::new();
@@ -1900,7 +2221,7 @@ mod tests {
     }
 
     #[test]
-    fn live_non_not_loaded_status_overrides_persisted_status() {
+    fn live_in_progress_turn_overrides_persisted_completed_status() {
         let mut thread = thread_with_lifecycle_status(ThreadLifecycleStatus::completed(Some(
             "done".to_string(),
         )));
@@ -1910,7 +2231,7 @@ mod tests {
             ThreadLifecycleStatus::Active {
                 active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
             },
-            false,
+            true,
         );
 
         assert_eq!(
