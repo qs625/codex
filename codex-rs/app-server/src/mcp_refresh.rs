@@ -278,7 +278,7 @@ async fn queue_refresh(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::extensions::FileSubscriptionThreadHost;
     use crate::extensions::thread_extensions;
@@ -638,7 +638,22 @@ mod tests {
         Ok(())
     }
 
+    pub(crate) async fn native_listener_test_state(
+    ) -> anyhow::Result<(TempDir, Arc<ThreadService>, ConfigManager)> {
+        let (temp_dir, service, config_manager, _) = refresh_test_state_with_threads(false).await?;
+        Ok((temp_dir, service, config_manager))
+    }
+
     async fn refresh_test_state() -> anyhow::Result<(
+        TempDir,
+        Arc<ThreadService>,
+        ConfigManager,
+        Arc<CountingThreadConfigLoader>,
+    )> {
+        refresh_test_state_with_threads(true).await
+    }
+
+    async fn refresh_test_state_with_threads(start_threads: bool) -> anyhow::Result<(
         TempDir,
         Arc<ThreadService>,
         ConfigManager,
@@ -749,8 +764,10 @@ mod tests {
                     mcp_service,
                 )
             });
-        thread_service.start_thread(good_config).await?;
-        thread_service.start_thread(bad_config).await?;
+        if start_threads {
+            thread_service.start_thread(good_config).await?;
+            thread_service.start_thread(bad_config).await?;
+        }
 
         let loader = Arc::new(CountingThreadConfigLoader {
             good_cwd: AbsolutePathBuf::try_from(good_cwd)?,
