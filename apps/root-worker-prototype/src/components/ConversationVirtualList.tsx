@@ -889,7 +889,7 @@ function renderConversationCell(
   onOpenRecordedPatch?: OpenRecordedPatch,
 ) {
   const patch = cell.entries[0]?.fileChange;
-  if (patch) return <FileChangeRow item={patch} isOpen={isToolOpen} onToggleOpen={open => onToolOpenChange(cell.id, open)} onOpenRecordedPatch={onOpenRecordedPatch} />;
+  if (patch && cell.entries.length === 1) return <FileChangeRow item={patch} isOpen={isToolOpen} onToggleOpen={open => onToolOpenChange(cell.id, open)} onOpenRecordedPatch={onOpenRecordedPatch} />;
   if (cell.kind === "event") {
     return (
       <EventRow
@@ -931,6 +931,7 @@ function renderConversationCell(
         onInspectEntry={onSelectToolTransaction}
         onNavigateToAgent={onNavigateToAgent}
         onOpenUserLink={onOpenArtifactUrl}
+        onOpenRecordedPatch={onOpenRecordedPatch}
       />
     );
   }

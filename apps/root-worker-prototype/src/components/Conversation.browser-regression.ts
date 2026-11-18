@@ -10,6 +10,73 @@ import { createServer, type ViteDevServer } from "vite";
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 const browserExecutable = resolveBrowserExecutable();
 
+test("continuous patch group uses real rows, independent recorded targets, and stable expansion", { timeout: 45_000 }, async () => {
+  let server: ViteDevServer | null = null;
+  let browser: Browser | null = null;
+  try {
+    server = await createServer({ root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+    const page = await browser.newPage({ locale: "en-US" });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.addInitScript(() => localStorage.setItem("morpheus.ui.locale", "en"));
+    await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/patchGroupHarness.html`);
+    const group = page.locator('article[data-tool-category="group"]');
+    const header = group.locator(":scope > .message-main > .tool-v3-header");
+    await header.waitFor();
+    assert.equal(await header.getAttribute("aria-expanded"), "false");
+    const groupId = await header.getAttribute("aria-controls");
+    await header.click();
+    for (const id of ["first", "second", "third"]) {
+      assert.equal(await group.locator(`[data-patch-file-path="${id}-only.ts"]`).isVisible(), true);
+    }
+    const first = group.locator('article[data-conversation-entry-ids="first"]');
+    const third = group.locator('article[data-conversation-entry-ids="third"]');
+    await first.locator('[data-patch-file-index="1"]').click();
+    const open = async () => JSON.parse(await page.locator("#opened").textContent() ?? "null");
+    const firstOnly = await open();
+    assert.equal(firstOnly.itemId, "first");
+    assert.equal(firstOnly.index, 1);
+    assert.equal(firstOnly.triggerPath, "first-only.ts");
+    assert.equal(firstOnly.connected, true);
+    await first.locator('[data-patch-file-index="0"]').click();
+    const firstSamePath = await open();
+    await third.locator('[data-patch-file-index="0"]').click();
+    const thirdSamePath = await open();
+    assert.equal(thirdSamePath.itemId, "third");
+    assert.notEqual(firstSamePath.targetId, thirdSamePath.targetId);
+    const running = group.locator('article[data-conversation-entry-ids="second"] [data-patch-file-index="0"]');
+    assert.equal(await running.getAttribute("aria-disabled"), "true");
+    await page.locator("#finish").click();
+    assert.equal(await running.getAttribute("aria-disabled"), "false");
+    await page.locator("#revision").click();
+    await running.click();
+    assert.equal((await open()).revision, 1);
+    assert.equal((await open()).itemId, "second");
+    await page.locator("#append").click();
+    assert.equal(await header.getAttribute("aria-controls"), groupId);
+    assert.equal(await header.getAttribute("aria-expanded"), "true");
+    assert.equal(await group.locator('[data-patch-file-path="fourth-only.ts"]').isVisible(), true);
+    const firstHeader = first.locator(":scope > .message-main > .tool-v3-header");
+    await firstHeader.click();
+    assert.equal(await first.locator('[data-patch-file-index="1"]').isVisible(), false);
+    assert.equal(await third.locator('[data-patch-file-index="1"]').isVisible(), true);
+    await header.click();
+    assert.equal(await group.locator('[data-patch-file-path="first-only.ts"]').isVisible(), false);
+    await header.click();
+    assert.equal(await first.locator('[data-patch-file-index="1"]').isVisible(), false);
+    assert.equal(await group.locator('[data-patch-file-path="third-only.ts"]').isVisible(), true);
+    await firstHeader.click();
+    assert.equal(await first.locator('[data-patch-file-index="1"]').isVisible(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await Promise.allSettled([...(browser ? [browser.close()] : []), ...(server ? [server.close()] : [])]);
+  }
+});
+
 function resolveBrowserExecutable() {
   const configured = process.env.CHROME_EXECUTABLE_PATH?.trim();
   if (configured) {

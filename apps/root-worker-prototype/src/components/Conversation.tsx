@@ -24,6 +24,7 @@ import type {
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { ZoomableImage } from "./ZoomableImage";
+import { FileChangeRow, type OpenRecordedPatch } from "./FileChangeRow";
 import {
   CodeIcon,
   DocumentIcon,
@@ -61,6 +62,7 @@ type ToolRowProps = {
   onInspectEntry?: (entryId: string, trigger: HTMLElement) => void;
   onNavigateToAgent?: (threadId: string, agentPath: string) => void;
   onOpenUserLink?: OpenUserLink;
+  onOpenRecordedPatch?: OpenRecordedPatch;
 };
 
 type ArtifactRowProps = {
@@ -141,7 +143,7 @@ function summarizeToolStatuses(entries: ConversationEntry[]) {
   let hasDoing = false;
   let hasBlocked = false;
   for (const entry of entries) {
-    const statusClass = toolStatusClass(entry.toolStatus);
+    const statusClass = toolStatusClass(entry.fileChange?.status ?? entry.toolStatus);
     if (statusClass === "done") {
       doneCount += 1;
     } else if (statusClass === "doing") {
@@ -646,6 +648,7 @@ export const ToolRow = memo(function ToolRow({
   onInspectEntry,
   onNavigateToAgent,
   onOpenUserLink,
+  onOpenRecordedPatch,
 }: ToolRowProps) {
   const { t: tConversation } = useI18n("conversation");
   const groupBodyId = `tool-group-${useId()}`;
@@ -667,10 +670,10 @@ export const ToolRow = memo(function ToolRow({
   }
 
   const runningCount = entries.filter(
-    (entry) => toolStatusClass(entry.toolStatus) === "doing",
+    (entry) => toolStatusClass(entry.fileChange?.status ?? entry.toolStatus) === "doing",
   ).length;
   const errorCount = entries.filter(
-    (entry) => toolStatusClass(entry.toolStatus) === "blocked",
+    (entry) => toolStatusClass(entry.fileChange?.status ?? entry.toolStatus) === "blocked",
   ).length;
 
   return (
@@ -728,6 +731,15 @@ export const ToolRow = memo(function ToolRow({
           hidden={!isOpen}
         >
           {entries.map((entry) => {
+            if (entry.fileChange) {
+              return (
+                <GroupedFileChangeRow
+                  key={entry.id}
+                  item={entry.fileChange}
+                  onOpenRecordedPatch={onOpenRecordedPatch}
+                />
+              );
+            }
             const isSelected = selectedEntryId === entry.id;
             const statusClass = toolStatusClass(entry.toolStatus);
             const isCommand = isCommandTimelineEntry(entry);
@@ -785,6 +797,24 @@ export const ToolRow = memo(function ToolRow({
     </article>
   );
 }, areToolRowPropsEqual);
+
+function GroupedFileChangeRow({
+  item,
+  onOpenRecordedPatch,
+}: {
+  item: NonNullable<ConversationEntry["fileChange"]>;
+  onOpenRecordedPatch?: OpenRecordedPatch;
+}) {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <FileChangeRow
+      item={item}
+      isOpen={isOpen}
+      onToggleOpen={setIsOpen}
+      onOpenRecordedPatch={onOpenRecordedPatch}
+    />
+  );
+}
 
 function ToolRowTiming({ entry }: { entry: ConversationEntry }) {
   const { t: tConversation } = useI18n("conversation");
@@ -1662,7 +1692,8 @@ function areToolRowPropsEqual(
     previous.onSelectEntry === next.onSelectEntry &&
     previous.onInspectEntry === next.onInspectEntry &&
     previous.onNavigateToAgent === next.onNavigateToAgent &&
-    previous.onOpenUserLink === next.onOpenUserLink
+    previous.onOpenUserLink === next.onOpenUserLink &&
+    previous.onOpenRecordedPatch === next.onOpenRecordedPatch
   );
 }
 

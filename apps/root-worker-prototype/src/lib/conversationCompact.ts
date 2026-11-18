@@ -104,7 +104,15 @@ function shouldMergeConversationEntry(
   if (!previousEntry) {
     return false;
   }
-  if (previousEntry.fileChange || nextEntry.fileChange) return false;
+  if (previousEntry.fileChange || nextEntry.fileChange) {
+    return (
+      cell.kind === "tool" &&
+      nextEntry.kind === "tool" &&
+      Boolean(previousEntry.fileChange && nextEntry.fileChange) &&
+      previousEntry.turnId !== undefined &&
+      previousEntry.turnId === nextEntry.turnId
+    );
+  }
 
   if (nextEntry.kind === "compact") {
     return false;

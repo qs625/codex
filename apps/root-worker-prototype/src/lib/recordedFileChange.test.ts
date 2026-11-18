@@ -106,6 +106,56 @@ test("FileChange remains a standalone conversation cell between ordinary tools/m
   assert.deepEqual(cells.map(cell => cell.entries.map(e => e.id)), [["before"], ["tool"], ["patch"], ["tool-after"], ["after"]]);
 });
 
+test("consecutive patches group only within the same known turn and retain each record", () => {
+  const patch = (id: string, turnId: string | undefined = "turn-1"): ConversationEntry => ({
+    id, turnId, kind: "tool", author: "Agent", role: "agent", text: id, timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id, status: "completed", changes: [{ path: "same.ts", kind: "add", diff: id }] },
+  });
+  const a = patch("a");
+  const b = patch("b");
+  const c = patch("c", "turn-2");
+  const tool: ConversationEntry = { ...a, id: "tool", fileChange: undefined };
+  const message: ConversationEntry = { ...tool, id: "message", kind: "message" };
+  const entries = [a, b, tool, patch("d"), message, patch("e"), c, patch("f", "turn-2")];
+  const cells = buildConversationCells(entries);
+  assert.deepEqual(cells.map(cell => cell.entries.map(entry => entry.id)),
+    [["a", "b"], ["tool"], ["d"], ["message"], ["e"], ["c", "f"]]);
+  assert.equal(cells[0]!.id, "a");
+  assert.equal(cells[0]!.entries[0], a);
+  assert.equal(cells[0]!.entries[1], b);
+  assert.notEqual(recordedFileChangePreview("thread", a.fileChange!, 0)!.targetId,
+    recordedFileChangePreview("thread", b.fileChange!, 0)!.targetId);
+  assert.equal(buildConversationCells([a])[0]!.entries[0], a);
+  assert.equal(buildConversationCells([
+    { ...patch("unknown-a"), turnId: undefined }, { ...patch("unknown-b"), turnId: undefined },
+  ]).length, 2);
+  for (const kind of ["event", "compact", "context", "artifact"] as const) {
+    const boundary: ConversationEntry = { ...tool, id: kind, kind };
+    assert.deepEqual(buildConversationCells([a, boundary, b]).map(cell => cell.entries.length), [1, 1, 1]);
+  }
+});
+
+test("patch cell reuse keeps the first-entry id through append and status updates", () => {
+  const a: ConversationEntry = {
+    id: "a", turnId: "turn", kind: "tool", author: "Agent", role: "agent",
+    text: "", timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id: "a", status: "completed", changes: [] },
+  };
+  const b: ConversationEntry = { ...a, id: "b", fileChange: { ...a.fileChange!, id: "b", status: "inProgress" } };
+  const initial = buildConversationCells([a, b]);
+  assert.equal(buildConversationCells([a, b], initial)[0], initial[0]);
+  const c: ConversationEntry = { ...a, id: "c", fileChange: { ...a.fileChange!, id: "c" } };
+  const appended = buildConversationCells([a, b, c], initial);
+  assert.equal(appended[0]!.id, initial[0]!.id);
+  assert.equal(appended[0]!.entries[0], a);
+  const completed = { ...b, fileChange: { ...b.fileChange!, status: "failed" } };
+  const updated = buildConversationCells([a, completed, c], appended);
+  assert.equal(updated[0]!.id, initial[0]!.id);
+  assert.notEqual(updated[0], appended[0]);
+  assert.equal(updated[0]!.entries[1], completed);
+  assert.equal(buildConversationCells([a, completed, c], updated)[0], updated[0]);
+});
+
 test("renderer retains per-file availability, proposal labels, complete totals and no history announcement", () => {
   const previous = localeStore.getSnapshot().preference;
   localeStore.setPreference("en");

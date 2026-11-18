@@ -40,7 +40,48 @@ import {
 } from "../lib/conversation";
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
+import { buildConversationCells } from "../lib/conversationCompact";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+
+test("virtual list renders every grouped patch with its own file/status controls; singleton stays direct", () => {
+  const patch = (id: string, status: string): ConversationEntry => ({
+    id, turnId: "patch-turn", kind: "tool", author: "Agent", role: "agent",
+    text: "", timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id, status, changes: [
+      { path: `${id}.ts`, kind: "add", diff: id },
+      { path: "same.ts", kind: "add", diff: id },
+    ] },
+  });
+  const entries = [patch("first", "completed"), patch("second", "inProgress"), patch("third", "failed")];
+  const render = (values: ConversationEntry[]) => renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={buildConversationCells(values)}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      onOpenRecordedPatch={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  const group = render(entries);
+  assert.match(group, /data-conversation-entry-count="3"/);
+  assert.match(group, /tool-v3-summary-badge doing/);
+  assert.match(group, /tool-v3-summary-badge blocked/);
+  assert.match(group, /tool-v3-summary-badge done/);
+  for (const id of ["first", "second", "third"]) {
+    assert.match(group, new RegExp(`data-conversation-entry-ids="${id}"`));
+    assert.match(group, new RegExp(`data-patch-file-path="${id}.ts"`));
+  }
+  assert.equal((group.match(/data-patch-file-path=/g) ?? []).length, 6);
+  assert.equal((group.match(/aria-disabled="true"/g) ?? []).length, 2);
+  assert.equal((group.match(/aria-disabled="false"/g) ?? []).length, 4);
+  const single = render([entries[0]!]);
+  assert.doesNotMatch(single, /data-tool-category="group"/);
+  assert.equal((single.match(/data-patch-file-path=/g) ?? []).length, 2);
+  assert.match(single, /aria-expanded="false"/);
+});
 
 test("annotation input inspector renders typed input, captured model input, and provenance warning", () => {
   const annotation = {
