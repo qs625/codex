@@ -1,0 +1,6 @@
+# Capsule packaging and automatic restart build from the repository root.
+# Keep optimized release code while retaining matching file/line symbols.
+[profile.release]
+debug = "line-tables-only"
+strip = "none"
+split-debuginfo = "packed"
