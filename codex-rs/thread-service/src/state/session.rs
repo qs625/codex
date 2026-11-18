@@ -21,6 +21,7 @@ use protocol::protocol::TurnContextItem;
 pub(crate) struct SessionState {
     pub(crate) session_configuration: SessionConfiguration,
     pub(crate) history: ContextManager,
+    pub(crate) capacity_sample_attempted: bool,
     compact_window_start: Option<usize>,
     pub(crate) latest_rate_limits: Option<RateLimitSnapshot>,
     pub(crate) server_reasoning_included: bool,
@@ -53,6 +54,7 @@ impl SessionState {
         Self {
             session_configuration,
             history,
+            capacity_sample_attempted: false,
             compact_window_start: None,
             latest_rate_limits: None,
             server_reasoning_included: false,

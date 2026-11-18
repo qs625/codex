@@ -235,6 +235,11 @@ impl ContextManager {
         &self.items
     }
 
+    /// Backing capacity of the raw owner, without projection or traversal.
+    pub fn raw_items_capacity(&self) -> usize {
+        self.items.capacity()
+    }
+
     pub fn projected_model_context_items(&self) -> Vec<(usize, &ResponseItem)> {
         let quarantined = self
             .items
