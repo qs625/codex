@@ -83,7 +83,9 @@ const UNTRUSTED_CONNECTOR_META_KEYS: &[&str] = &[
 #[derive(Clone)]
 pub(crate) struct ManagedClient {
     pub(crate) client: Arc<RmcpClient>,
-    pub(crate) tools: Vec<ToolInfo>,
+    // Shared returns cloned ManagedClients. Share the immutable startup catalog;
+    // only the owned listing below needs independent schema allocations.
+    pub(crate) tools: Arc<Vec<ToolInfo>>,
     pub(crate) tool_filter: ToolFilter,
     pub(crate) tool_timeout: Option<Duration>,
     pub(crate) server_instructions: Option<String>,
@@ -114,7 +116,7 @@ impl ManagedClient {
             );
         }
 
-        self.tools.clone()
+        self.tools.as_ref().clone()
     }
 }
 
@@ -587,7 +589,7 @@ async fn start_server_task(
 
     let managed = ManagedClient {
         client: Arc::clone(&client),
-        tools,
+        tools: Arc::new(tools),
         tool_timeout: Some(tool_timeout),
         tool_filter,
         server_instructions: initialize_result.instructions,
@@ -709,6 +711,391 @@ mod tests {
     use super::*;
     use rmcp::model::JsonObject;
     use rmcp::model::Meta;
+
+    struct LocalServer {
+        fail_tools: Arc<AtomicBool>,
+    }
+    impl rmcp::ServerHandler for LocalServer {
+        fn get_info(&self) -> rmcp::model::ServerInfo {
+            rmcp::model::ServerInfo {
+                capabilities: rmcp::model::ServerCapabilities::builder()
+                    .enable_tools()
+                    .build(),
+                ..Default::default()
+            }
+        }
+
+        async fn list_tools(
+            &self,
+            _request: Option<rmcp::model::PaginatedRequestParams>,
+            _context: rmcp::service::RequestContext<rmcp::service::RoleServer>,
+        ) -> Result<rmcp::model::ListToolsResult, rmcp::ErrorData> {
+            if self.fail_tools.load(Ordering::Acquire) {
+                return Err(rmcp::ErrorData::internal_error("synthetic failure", None));
+            }
+            let mut tool = tool_with_connector_meta();
+            tool.name = "fresh_tool".into();
+            tool.meta = None;
+            Ok(rmcp::model::ListToolsResult {
+                tools: vec![tool],
+                next_cursor: None,
+                meta: None,
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct LocalTransport {
+        tasks: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+        fail_tools: Arc<AtomicBool>,
+    }
+    impl codex_rmcp_client::InProcessTransportFactory for LocalTransport {
+        fn open(&self) -> BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {
+            let tasks = Arc::clone(&self.tasks);
+            let fail_tools = Arc::clone(&self.fail_tools);
+            async move {
+                use rmcp::ServiceExt;
+                let (client, server) = tokio::io::duplex(4096);
+                let task = tokio::spawn(async move {
+                    if let Ok(service) = (LocalServer { fail_tools }).serve(server).await {
+                        let _ = service.waiting().await;
+                    }
+                });
+                tasks.lock().unwrap().push(task);
+                Ok(client)
+            }
+            .boxed()
+        }
+    }
+
+    async fn catalog_client(tools: Vec<ToolInfo>) -> (AsyncManagedClient, Arc<LocalTransport>) {
+        let transport = Arc::new(LocalTransport::default());
+        let client = RmcpClient::new_in_process_client(transport.clone())
+            .await
+            .unwrap();
+        let (tx, _rx) = async_channel::unbounded();
+        let requests = ElicitationRequestManager::new(
+            protocol::protocol::AskForApproval::Never,
+            protocol::models::PermissionProfile::default(),
+            None,
+        );
+        client
+            .initialize(
+                InitializeRequestParams {
+                    meta: None,
+                    capabilities: ClientCapabilities::default(),
+                    client_info: Implementation {
+                        name: "catalog-fixture".into(),
+                        version: "test".into(),
+                        title: None,
+                        description: None,
+                        icons: None,
+                        website_url: None,
+                    },
+                    protocol_version: ProtocolVersion::V_2025_06_18,
+                },
+                Some(Duration::from_secs(3)),
+                requests.make_sender("synthetic".into(), tx),
+            )
+            .await
+            .unwrap();
+        let managed = ManagedClient {
+            client: Arc::new(client),
+            tools: Arc::new(tools),
+            tool_filter: ToolFilter::default(),
+            tool_timeout: Some(Duration::from_secs(3)),
+            server_instructions: Some("fixture instructions".into()),
+            server_supports_sandbox_state_meta_capability: false,
+            codex_apps_tools_cache_context: None,
+        };
+        (
+            AsyncManagedClient {
+                client: futures::future::ready(Ok(managed)).boxed().shared(),
+                startup_snapshot: None,
+                startup_complete: Arc::new(AtomicBool::new(true)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+            },
+            transport,
+        )
+    }
+
+    fn catalog_tools(count: usize, payload: usize, depth: usize) -> Vec<ToolInfo> {
+        (0..count)
+            .map(|index| {
+                let mut schema =
+                    serde_json::json!({"type":"string","description":"x".repeat(payload)});
+                for _ in 0..depth {
+                    schema = serde_json::json!({"type":"object","properties":{"nested":schema}});
+                }
+                ToolInfo {
+                    server_name: "synthetic".into(),
+                    supports_parallel_tool_calls: false,
+                    server_origin: None,
+                    callable_name: format!("tool_{index}"),
+                    callable_namespace: "mcp__synthetic__".into(),
+                    namespace_description: None,
+                    tool: McpTool::new(format!("tool_{index}"), "description", schema),
+                    connector_id: None,
+                    connector_name: None,
+                    plugin_display_names: Vec::new(),
+                }
+            })
+            .collect()
+    }
+
+    fn schema_string_bytes(value: &JsonValue) -> usize {
+        match value {
+            JsonValue::String(text) => text.len(),
+            JsonValue::Array(values) => values.iter().map(schema_string_bytes).sum(),
+            JsonValue::Object(values) => values
+                .iter()
+                .map(|(key, value)| key.len() + schema_string_bytes(value))
+                .sum(),
+            _ => 0,
+        }
+    }
+
+    fn schema_payload_ptr(value: &JsonValue) -> usize {
+        if let Some(text) = value.get("description").and_then(JsonValue::as_str) {
+            return text.as_ptr() as usize;
+        }
+        schema_payload_ptr(&value["properties"]["nested"])
+    }
+
+    async fn finish_catalog(fixture: AsyncManagedClient, transport: Arc<LocalTransport>) {
+        fixture.shutdown().await;
+        drop(fixture);
+        let tasks = std::mem::take(&mut *transport.tasks.lock().unwrap());
+        for mut task in tasks {
+            match tokio::time::timeout(Duration::from_secs(3), &mut task).await {
+                Ok(result) => result.unwrap(),
+                Err(_) => {
+                    task.abort();
+                    let _ = task.await;
+                    panic!("local server did not stop");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_catalog_preserves_owned_annotations_and_last_reference_lifetime() {
+        let (mut fixture, transport) = catalog_client(catalog_tools(2, 4096, 2)).await;
+        fixture.tool_plugin_provenance = Arc::new(ToolPluginProvenance::from_plugin_sources(
+            [],
+            [("synthetic".into(), "Synthetic Plugin".into())],
+        ));
+        let first = fixture.client().await.unwrap();
+        let second = fixture.client().await.unwrap();
+        assert!(Arc::ptr_eq(&first.tools, &second.tools));
+        let weak = Arc::downgrade(&first.tools);
+        let original = serde_json::to_value(first.tools.as_slice()).unwrap();
+        let mut left = fixture.listed_tools().await.unwrap();
+        let right = fixture.listed_tools().await.unwrap();
+        assert_eq!(left[0].plugin_display_names, vec!["Synthetic Plugin"]);
+        assert!(
+            left[0]
+                .tool
+                .description
+                .as_deref()
+                .unwrap()
+                .contains("Synthetic Plugin")
+        );
+        assert_ne!(
+            schema_payload_ptr(&left[0].tool.input_schema),
+            schema_payload_ptr(&right[0].tool.input_schema)
+        );
+        left[0].tool.input_schema = serde_json::json!({"changed":true});
+        left[0].plugin_display_names.clear();
+        assert_eq!(right[0].plugin_display_names, vec!["Synthetic Plugin"]);
+        assert_eq!(
+            serde_json::to_value(first.tools.as_slice()).unwrap(),
+            original
+        );
+        finish_catalog(fixture, transport).await;
+        assert!(
+            weak.upgrade().is_some(),
+            "temporary clients retain the old catalog"
+        );
+        drop(first);
+        assert!(weak.upgrade().is_some());
+        drop(second);
+        assert!(weak.upgrade().is_none(), "last reference releases catalog");
+    }
+
+    #[tokio::test]
+    async fn shared_catalog_real_fetch_cache_reload_and_failure_leave_startup_unchanged() {
+        let (mut fixture, transport) = catalog_client(catalog_tools(1, 64, 1)).await;
+        let mut managed = fixture.client().await.unwrap();
+        let startup = Arc::clone(&managed.tools);
+        let home = tempfile::tempdir().unwrap();
+        let context = CodexAppsToolsCacheContext {
+            codex_home: home.path().to_path_buf(),
+            user_key: mcp_types::codex_apps_tools_cache_key(None),
+        };
+        managed.codex_apps_tools_cache_context = Some(context.clone());
+        fixture.client = futures::future::ready(Ok(managed)).boxed().shared();
+        assert_eq!(
+            fixture.listed_tools().await.unwrap()[0].callable_name,
+            "tool_0"
+        );
+        let client = fixture.client().await.unwrap();
+        let fetched = list_tools_for_client_uncached(
+            CODEX_APPS_MCP_SERVER_NAME,
+            &client.client,
+            client.tool_timeout,
+            client.server_instructions.as_deref(),
+        )
+        .await
+        .unwrap();
+        crate::codex_apps::write_cached_codex_apps_tools(&context, &fetched);
+        assert_eq!(
+            fixture.listed_tools().await.unwrap()[0].tool.name,
+            "fresh_tool"
+        );
+        transport.fail_tools.store(true, Ordering::Release);
+        assert!(
+            list_tools_for_client_uncached(
+                CODEX_APPS_MCP_SERVER_NAME,
+                &client.client,
+                client.tool_timeout,
+                None
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            fixture.listed_tools().await.unwrap()[0].tool.name,
+            "fresh_tool"
+        );
+        assert!(Arc::ptr_eq(
+            &startup,
+            &fixture.client().await.unwrap().tools
+        ));
+        std::fs::write(context.cache_path(), "invalid cache").unwrap();
+        assert_eq!(
+            fixture.listed_tools().await.unwrap()[0].callable_name,
+            "tool_0"
+        );
+        assert_eq!(startup[0].callable_name, "tool_0");
+        finish_catalog(fixture, transport).await;
+    }
+
+    #[tokio::test]
+    async fn shared_catalog_errors_cancelled_shutdown_and_new_client_are_independent() {
+        for error in [
+            StartupOutcomeError::Cancelled,
+            StartupOutcomeError::Failed {
+                error: "failed".into(),
+            },
+        ] {
+            let fixture = AsyncManagedClient {
+                client: futures::future::ready(Err(error)).boxed().shared(),
+                startup_snapshot: Some(catalog_tools(1, 8, 0)),
+                startup_complete: Arc::new(AtomicBool::new(true)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+            };
+            assert!(fixture.client().await.is_err());
+            assert_eq!(fixture.listed_tools().await.unwrap().len(), 1);
+            fixture.shutdown().await;
+            assert!(fixture.cancel_token.is_cancelled());
+        }
+        let (old, old_transport) = catalog_client(catalog_tools(1, 8, 0)).await;
+        let (new, new_transport) = catalog_client(catalog_tools(1, 8, 0)).await;
+        assert!(!Arc::ptr_eq(
+            &old.client().await.unwrap().tools,
+            &new.client().await.unwrap().tools
+        ));
+        finish_catalog(old, old_transport).await;
+        finish_catalog(new, new_transport).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "bounded local Shared/client catalog copy measurement"]
+    async fn shared_catalog_ownership_measurement() {
+        for (name, count, payload, depth) in [
+            ("empty", 0, 0, 0),
+            ("tiny", 1, 8, 0),
+            ("deep", 1, 65536, 16),
+            ("many", 64, 2048, 4),
+        ] {
+            let (fixture, transport) = catalog_client(catalog_tools(count, payload, depth)).await;
+            let first = fixture.client().await.unwrap();
+            let second = fixture.client().await.unwrap();
+            let expected = serde_json::to_value(first.tools.as_slice()).unwrap();
+            let selected_bytes: usize = first
+                .tools
+                .iter()
+                .map(|tool| schema_string_bytes(&tool.tool.input_schema))
+                .sum();
+            let shares = count > 0 && first.tools.as_ptr() == second.tools.as_ptr();
+            assert_eq!(
+                expected,
+                serde_json::to_value(second.tools.as_slice()).unwrap()
+            );
+            let mut retrieval_ns = Vec::new();
+            let mut listing_ns = Vec::new();
+            let mut catalog_copy_observations = 0usize;
+            let mut owned_listing_copies = 0usize;
+            for _ in 0..100 {
+                let start = Instant::now();
+                let client = std::hint::black_box(fixture.client().await.unwrap());
+                retrieval_ns.push(start.elapsed().as_nanos());
+                if count > 0 {
+                    let copied = client.tools.as_ptr() != first.tools.as_ptr();
+                    assert_eq!(
+                        copied,
+                        schema_payload_ptr(&client.tools[0].tool.input_schema)
+                            != schema_payload_ptr(&first.tools[0].tool.input_schema)
+                    );
+                    catalog_copy_observations += usize::from(copied);
+                }
+                std::hint::black_box(&client);
+                drop(client);
+                let start = Instant::now();
+                let listed = std::hint::black_box(fixture.listed_tools().await.unwrap());
+                listing_ns.push(start.elapsed().as_nanos());
+                if count > 0 {
+                    assert_ne!(listed.as_ptr(), first.tools.as_ptr());
+                    assert_ne!(
+                        schema_payload_ptr(&listed[0].tool.input_schema),
+                        schema_payload_ptr(&first.tools[0].tool.input_schema)
+                    );
+                    owned_listing_copies += 1;
+                }
+                assert_eq!(expected, serde_json::to_value(&listed).unwrap());
+                drop(listed);
+            }
+            let mut left = fixture.listed_tools().await.unwrap();
+            let right = fixture.listed_tools().await.unwrap();
+            if count > 0 {
+                assert_ne!(left.as_ptr(), right.as_ptr());
+                left[0].tool.input_schema = serde_json::json!({"changed":true});
+                left[0].tool.description = Some("changed".into());
+                assert_eq!(expected, serde_json::to_value(&right).unwrap());
+                assert_eq!(
+                    expected,
+                    serde_json::to_value(first.tools.as_slice()).unwrap()
+                );
+            }
+            retrieval_ns.sort_unstable();
+            listing_ns.sort_unstable();
+            println!(
+                "catalog case={name} tools={count} schema_string_bytes={selected_bytes} shared_catalog={shares} catalog_copy_observations={catalog_copy_observations} owned_listing_copies={owned_listing_copies} retrieval_p50_ns={} retrieval_p95_ns={} listing_p50_ns={} listing_p95_ns={}",
+                retrieval_ns[50], retrieval_ns[95], listing_ns[50], listing_ns[95]
+            );
+            fixture.shutdown().await;
+            let tasks = std::mem::take(&mut *transport.tasks.lock().unwrap());
+            for task in tasks {
+                tokio::time::timeout(Duration::from_secs(3), task)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+        }
+    }
 
     fn tool_with_connector_meta() -> RmcpTool {
         RmcpTool {
