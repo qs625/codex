@@ -912,7 +912,6 @@ async fn read_websocket_response_stream(
                 let response_model = event.response_model();
                 let rate_limits = event.kind == "codex.rate_limits";
                 let (has_output, complete_stream) = event.observe_generation(&mut generation);
-                delivery.text_item(event.output_text_item_id());
                 let processed = process_responses_event_observed(event, Some(context));
                 if let Ok(Some(event)) = &processed { delivery.observe(event); }
                 if let Some(attempt) = usage_attempt.as_ref() {

@@ -8,6 +8,227 @@ struct StreamTerminalGuard {
     outcome: &'static str,
 }
 
+#[cfg(test)]
+mod first_item_delivery_tests {
+    use super::*;
+    use futures::SinkExt;
+    use serde_json::json;
+    use std::collections::BTreeMap;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    type Summary = BTreeMap<String, String>;
+
+    #[derive(Clone, Default)]
+    struct Capture(Arc<std::sync::Mutex<Vec<Summary>>>);
+
+    struct Fields(Summary);
+
+    impl tracing::field::Visit for Fields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.insert(field.name().into(), format!("{value:?}"));
+        }
+        fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+            self.0.insert(field.name().into(), serde_json::to_string(value).unwrap());
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+        fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+            let mut fields = Fields(BTreeMap::new());
+            event.record(&mut fields);
+            if fields.0.get("event").map(String::as_str) == Some("\"response_delivery_summary\"") {
+                self.0.lock().unwrap().push(fields.0);
+            }
+        }
+    }
+
+    // Each test uses its own current-thread runtime. This flag and subscriber
+    // are thread-local; neither changes the installed/global diagnostic flag.
+    struct Enabled(bool);
+    impl Enabled {
+        fn new() -> Self {
+            Self(crate::phase_trace::TEST_DELIVERY_ENABLED.with(|flag| flag.replace(true)))
+        }
+    }
+    impl Drop for Enabled {
+        fn drop(&mut self) {
+            crate::phase_trace::TEST_DELIVERY_ENABLED.with(|flag| flag.set(self.0));
+        }
+    }
+
+    fn telemetry() -> SharedSessionTelemetry {
+        use session_telemetry_api::SessionTelemetryFactory;
+        session_telemetry_api::DisabledSessionTelemetryFactory.create(
+            session_telemetry_api::SessionTelemetryCreateParams {
+                conversation_id: ThreadId::new(), model: "fixture".into(), slug: "fixture".into(),
+                account_id: None, account_email: None, auth_mode: None, auth_env: Default::default(),
+                originator: "first-item-fixture".into(), log_user_prompts: false,
+                terminal_type: "test".into(), session_source: SessionSource::Exec,
+                metrics_service_name: None,
+            },
+        )
+    }
+
+    async fn reader(
+        websocket: bool,
+        events: Vec<serde_json::Value>,
+        context: model_service_api::ProviderAttemptContext,
+    ) -> (ApiResponseStream, Option<tokio::task::JoinHandle<()>>) {
+        if !websocket {
+            struct Telemetry(model_service_api::ProviderAttemptContext);
+            impl model_service_api::SseTelemetry for Telemetry {
+                fn on_sse_poll(&self, _: Option<&model_service_api::SseEventTelemetry>, _: std::time::Duration) {}
+                fn provider_attempt_context(&self) -> Option<model_service_api::ProviderAttemptContext> {
+                    Some(self.0)
+                }
+            }
+            let data = events.iter().map(|event| format!("data: {event}\n\n")).collect::<String>();
+            let response = transport_client::StreamResponse {
+                status: http::StatusCode::OK, headers: http::HeaderMap::new(),
+                bytes: Box::pin(futures::stream::iter([Ok(bytes::Bytes::from(data))])),
+            };
+            return (crate::responses_sse::spawn_response_stream(
+                response, std::time::Duration::from_secs(2),
+                Some(Arc::new(Telemetry(context))), None, Vec::new(),
+            ), None);
+        }
+        struct NoAuth;
+        impl model_service_api::AuthProvider for NoAuth {
+            fn add_auth_headers(&self, _: &mut http::HeaderMap) {}
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut extensions = tungstenite::extensions::ExtensionsConfig::default();
+            extensions.permessage_deflate = Some(
+                tungstenite::extensions::compression::deflate::DeflateConfig::default(),
+            );
+            let mut config = tungstenite::protocol::WebSocketConfig::default();
+            config.extensions = extensions;
+            let mut socket = tokio_tungstenite::accept_async_with_config(socket, Some(config))
+                .await.unwrap();
+            socket.next().await.unwrap().unwrap();
+            for event in events {
+                socket.send(tokio_tungstenite::tungstenite::Message::Text(event.to_string().into()))
+                    .await.unwrap();
+            }
+            // Let the real reader consume completion before dropping the fixture socket.
+            while socket.next().await.is_some() {}
+        });
+        let provider = model_service_api::Provider {
+            name: "fixture".into(), base_url: format!("http://{address}/v1"),
+            query_params: None, headers: http::HeaderMap::new(),
+            retry: model_service_api::RetryConfig {
+                max_attempts: 1, base_delay: std::time::Duration::from_millis(1),
+                retry_429: false, retry_5xx: false, retry_transport: false,
+            },
+            stream_idle_timeout: std::time::Duration::from_secs(2),
+        };
+        let client = crate::ResponsesWebsocketClient::new(provider, Arc::new(NoAuth));
+        let connection = client.connect(http::HeaderMap::new(), http::HeaderMap::new(), None, None)
+            .await.unwrap();
+        let stream = connection.stream_request(
+            model_service_api::ResponsesWsRequest::ResponseProcessed(
+                model_service_api::ResponseProcessedWsRequest { response_id: "fixture".into() },
+            ), false, context,
+        ).await.unwrap();
+        // The stream owns the reader task and connection guard.
+        (stream, Some(server))
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn first_item_real_readers_to_consumer_emit_matrix() {
+        let _enabled = Enabled::new();
+        let capture = Capture::default();
+        let _subscriber = tracing::subscriber::set_default(
+            tracing_subscriber::registry().with(capture.clone()),
+        );
+        let cases = [
+            ("valid", Some("actual-provider-item".to_string()), Some("actual-provider-item".to_string())),
+            ("missing", None, None),
+            ("empty", Some(String::new()), None),
+            ("oversized", Some("x".repeat(513)), None),
+            ("unicode_oversized", Some("你".repeat(171)), None),
+            ("bounded", Some("x".repeat(512)), Some("x".repeat(512))),
+        ];
+        let mut exports = Vec::new();
+        for websocket in [false, true] {
+            for (name, first_id, expected_id) in &cases {
+                capture.0.lock().unwrap().clear();
+                let context = model_service_api::ProviderAttemptContext {
+                    logical_request_id: 17, send_ordinal: 1,
+                };
+                let mut first = json!({"type":"response.output_text.delta","delta":"你"});
+                if let Some(id) = first_id { first["item_id"] = json!(id); }
+                let events = vec![
+                    json!({"type":"response.output_text.delta","item_id":"stale-empty","delta":""}),
+                    json!({"type":"response.created","response":{"id":"fixture"}}),
+                    first,
+                    json!({"type":"response.output_text.delta","item_id":"later-must-not-overwrite","delta":"hello"}),
+                    json!({"type":"response.completed","response":{"id":"fixture","usage":{
+                        "input_tokens":11,"output_tokens":7,"total_tokens":18,
+                        "output_tokens_details":{"reasoning_tokens":2}
+                    },"output":[]}}),
+                ];
+                let (upstream, server) = reader(websocket, events, context).await;
+                let now = std::time::Instant::now();
+                let (mut stream, completed) = map_response_stream(
+                    upstream, telemetry(), InferenceTraceAttempt::disabled(), None,
+                    Some(ProviderAttemptTiming {
+                        context, send_started: now, transport_ready: now,
+                        transport: if websocket { "websocket" } else { "http" },
+                    }), false, None,
+                );
+                let mut text = String::new();
+                while let Some(event) = stream.next().await {
+                    if let ResponseEvent::OutputTextDelta { delta, .. } = event.unwrap() {
+                        text.push_str(&delta);
+                    }
+                }
+                completed.await.unwrap();
+                assert_eq!(text, "你hello");
+                // End-of-stream is sent before the task's trace destructor runs.
+                tokio::task::yield_now().await;
+                if let Some(server) = server {
+                    server.abort();
+                    let _ = server.await;
+                }
+                let summaries = capture.0.lock().unwrap().clone();
+                assert_eq!(summaries.len(), 2, "{websocket}/{name}");
+                for summary in &summaries {
+                    let actual = summary.get("first_text_item_id");
+                    assert_eq!(actual, expected_id.as_ref().map(|id| serde_json::to_string(id).unwrap()).as_ref(),
+                        "{websocket}/{name}");
+                    assert_eq!(summary.get("text_bytes").map(String::as_str), Some("8"));
+                    assert_eq!(summary.get("text_deltas").map(String::as_str), Some("2"));
+                    assert_eq!(summary.get("output_tokens").map(String::as_str), Some("7"));
+                    assert_eq!(summary.get("reasoning_output_tokens").map(String::as_str), Some("2"));
+                    assert_eq!(summary.get("response_completed_observed").map(String::as_str), Some("true"));
+                }
+                let reader_layer = if websocket { "\"ws_reader\"" } else { "\"sse_reader\"" };
+                assert!(summaries.iter().any(|s| s.get("layer").map(String::as_str) == Some(reader_layer)));
+                if !websocket {
+                    let reader = summaries.iter().find(|s|
+                        s.get("layer").map(String::as_str) == Some(reader_layer)).unwrap();
+                    // This SSE fixture provides request context but no usage attempt;
+                    // the production reader's existing trace identity comes from usage.
+                    assert!(!reader.contains_key("logical_request_id"));
+                    assert!(!reader.contains_key("send_ordinal"));
+                }
+                assert!(summaries.iter().any(|s| s.get("layer").map(String::as_str) == Some("\"model_consumer\"")));
+                exports.push(json!({"transport":if websocket {"ws"} else {"sse"}, "case":name,
+                    "expected_id":expected_id, "summaries":summaries}));
+            }
+        }
+        // Optional owner verification export: only synthetic fixture fields.
+        // It is consumed by the already reviewed offline parser, never live logs.
+        if let Some(path) = std::env::var_os("MORPHEUS_FIRST_ITEM_FIXTURE_OUTPUT") {
+            std::fs::write(path, serde_json::to_vec_pretty(&exports).unwrap()).unwrap();
+        }
+    }
+}
+
 impl StreamTerminalGuard {
     fn new(context: Option<model_service_api::ProviderAttemptContext>) -> Self {
         Self {

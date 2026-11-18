@@ -112,7 +112,7 @@ pub enum ResponseEvent {
         /// so we rely on fallback logic when this is `None`.
         end_turn: Option<bool>,
     },
-    OutputTextDelta(String),
+    OutputTextDelta { delta: String, item_id: Option<String> },
     ToolCallInputDelta {
         item_id: String,
         call_id: Option<String>,
