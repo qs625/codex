@@ -95,6 +95,11 @@ pub trait HookRuntimeHost: Send + Sync {
         response_item: ResponseItem,
         model_input_provenance: protocol::items::ModelInputProvenance,
     ) -> impl Future<Output = ()> + Send;
+    fn record_goal_context(
+        &self,
+        turn: &Self::Turn,
+        response_item: ResponseItem,
+    ) -> impl Future<Output = ()> + Send;
 }
 
 pub struct HookRuntimeOutcome {
@@ -113,6 +118,9 @@ pub enum PendingInputHookDisposition {
 }
 
 pub enum PendingInputRecord {
+    GoalContext {
+        response_item: ResponseItem,
+    },
     UserMessage {
         content: Vec<UserInput>,
         response_item: ResponseItem,
@@ -473,6 +481,13 @@ where
                 }))
             };
         }
+        // These contextual inputs never run UserPromptSubmit hooks. The
+        // producer, not a text marker supplied by a user, selects this path.
+        PendingInputItem::GoalContext(response_item) => {
+            return PendingInputHookDisposition::Accepted(Box::new(
+                PendingInputRecord::GoalContext { response_item },
+            ));
+        }
         PendingInputItem::HookInspectable(item) => item,
         PendingInputItem::ResponseItem(item) => {
             return PendingInputHookDisposition::Accepted(Box::new(
@@ -522,6 +537,9 @@ where
     H: HookRuntimeHost,
 {
     match pending_input {
+        PendingInputRecord::GoalContext { response_item } => {
+            host.record_goal_context(turn, response_item).await;
+        }
         PendingInputRecord::UserMessage {
             content,
             response_item,

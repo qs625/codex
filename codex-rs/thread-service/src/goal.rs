@@ -54,6 +54,26 @@ struct GoalContinuationCandidate {
 }
 
 impl Session {
+    /// Preserve the same admission boundary as hook-inspectable steering, while
+    /// retaining the producer's identity until the input is actually recorded.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "active turn checks and pending input admission must remain atomic"
+    )]
+    async fn inject_goal_context(&self, item: ResponseInputItem) -> Result<(), ResponseInputItem> {
+        let mut active = self.active_turn.lock().await;
+        let Some(active_turn) = active.as_mut() else {
+            return Err(item);
+        };
+        let mut turn_state = active_turn.turn_state.lock().await;
+        if active_turn.tasks.is_empty() || !turn_state.accepts_async_input_for_current_turn() {
+            return Err(item);
+        }
+        turn_state.push_pending_input(PendingInputItem::GoalContext(item.into()));
+        self.note_thread_wait_event(crate::session::session::ThreadWaitSource::AsyncInput);
+        Ok(())
+    }
+
     pub(crate) async fn apply_external_thread_goal_status(
         self: &Arc<Self>,
         external_set: ExternalGoalSet,
@@ -90,7 +110,7 @@ impl Session {
                 if let Some(goal) = goal_for_steering {
                     let item = goal_objective_updated_steering_item(&goal);
                     if self
-                        .inject_hook_inspectable_items(vec![item])
+                        .inject_goal_context(item)
                         .await
                         .is_err()
                     {
@@ -473,7 +493,7 @@ impl Session {
         if should_steer_budget_limit {
             let item = goal_budget_limit_steering_item(&goal);
             if self
-                .inject_hook_inspectable_items(vec![item])
+                .inject_goal_context(item)
                 .await
                 .is_err()
             {
@@ -726,7 +746,7 @@ impl Session {
             let mut turn_state = turn_state.lock().await;
             turn_state.defer_async_input_to_next_turn();
             for item in candidate.items {
-                turn_state.push_pending_input(PendingInputItem::from(item));
+                turn_state.push_pending_input(PendingInputItem::GoalContext(item.into()));
             }
         }
         self.goal_continuation_before_launch_hook().await;

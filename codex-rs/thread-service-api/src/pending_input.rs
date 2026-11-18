@@ -57,6 +57,9 @@ pub enum PendingInputItem {
         model_input_provenance: ModelInputProvenance,
     },
     HookInspectable(ResponseItem),
+    /// A goal producer's contextual input. It keeps model/hook semantics while
+    /// recording an ordinary user-message display fact after admission.
+    GoalContext(ResponseItem),
     ResponseItem(ResponseItem),
     InterAgentCommunication(InterAgentCommunication),
 }
@@ -65,7 +68,7 @@ impl PendingInputItem {
     pub fn trigger_turn(&self) -> bool {
         match self {
             Self::InterAgentCommunication(communication) => communication.trigger_turn,
-            Self::CodeModeNotification(_) | Self::UserMessage { .. } | Self::HookInspectable(_) | Self::ResponseItem(_) => true,
+            Self::CodeModeNotification(_) | Self::UserMessage { .. } | Self::HookInspectable(_) | Self::GoalContext(_) | Self::ResponseItem(_) => true,
         }
     }
 
@@ -74,6 +77,7 @@ impl PendingInputItem {
             Self::CodeModeNotification(envelope) => envelope.item.clone(),
             Self::UserMessage { response_item, .. } => response_item,
             Self::HookInspectable(item) => item,
+            Self::GoalContext(item) => item,
             Self::ResponseItem(item) => item,
             Self::InterAgentCommunication(communication) => ResponseItem::InterAgentCommunication {
                 id: None,

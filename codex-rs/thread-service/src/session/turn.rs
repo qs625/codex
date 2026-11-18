@@ -1472,6 +1472,7 @@ fn pending_input_exceeds_context_window(
             user_input_exceeds_context_window(content, turn_context)
         }
         PendingInputRecord::ConversationItem { .. }
+        | PendingInputRecord::GoalContext { .. }
         | PendingInputRecord::InterAgentCommunication { .. } => false,
     }
 }

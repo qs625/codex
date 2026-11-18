@@ -1,3 +1,199 @@
+fn goal_display_messages(items: &[RolloutItem]) -> Vec<(String, String, String)> {
+    app_server_protocol::thread_history::build_turns_from_rollout_items(items)
+        .into_iter()
+        .flat_map(|turn| {
+            turn.items.into_iter().filter_map(move |item| match item {
+                app_server_protocol::ThreadItem::UserMessage { id, content, .. } => {
+                    let [app_server_protocol::UserInput::Text { text, .. }] = content.as_slice() else {
+                        panic!("expected a single unchanged goal text");
+                    };
+                    Some((turn.id.clone(), id, text.clone()))
+                }
+                _ => None,
+            })
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn goal_display_three_inputs_keep_raw_bytes_and_replay_stable_occurrences() {
+    let (mut session, context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (tx, rx) = async_channel::unbounded();
+    session.tx_event = tx;
+    let goal = protocol::protocol::ThreadGoal {
+        thread_id: session.conversation_id,
+        objective: "A & B <draft>\n\nKeep every byte.".into(),
+        status: protocol::protocol::ThreadGoalStatus::Active,
+        token_budget: Some(1000),
+        tokens_used: 1000,
+        time_used_seconds: 45,
+        created_at: 1,
+        updated_at: 2,
+    };
+    let inputs = vec![
+        codex_agent_runtime::goal_continuation_input_item(&goal),
+        codex_agent_runtime::goal_objective_updated_steering_item(&goal),
+        codex_agent_runtime::goal_budget_limit_steering_item(&goal),
+        codex_agent_runtime::goal_continuation_input_item(&goal),
+    ];
+    let mut expected_raw = Vec::new();
+    let started = RolloutItem::EventMsg(EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+        turn_id: context.sub_id.clone(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }));
+    session.persist_rollout_items(std::slice::from_ref(&started)).await;
+    let mut live = vec![started];
+    for input in inputs {
+        let raw: ResponseItem = input.into();
+        assert!(parse_turn_item(&raw).is_none(), "model/hook classification stays contextual");
+        assert!(!codex_context_manager::is_real_user_message_boundary(&raw));
+        let before = session.history_len().await;
+        let inspected = hooks::inspect_pending_input(
+            &session, &context, PendingInputItem::GoalContext(raw.clone()),
+        ).await;
+        let hooks::PendingInputHookDisposition::Accepted(accepted) = inspected else {
+            panic!("goal contextual input should retain its original admission");
+        };
+        assert_eq!(session.history_len().await, before, "pending inspection is not recording");
+        hooks::record_pending_input(&session, &context, *accepted).await;
+        expected_raw.push(raw);
+        while let Ok(event) = rx.try_recv() {
+            match event.msg {
+                EventMsg::ItemCompleted(event) => {
+                    assert_eq!(event.turn_id, context.sub_id);
+                    assert!(matches!(event.item, TurnItem::UserMessage(_)));
+                    live.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(event)));
+                }
+                EventMsg::HookStarted(_) | EventMsg::HookCompleted(_) | EventMsg::UserMessage(_) => {
+                    panic!("goal must not run user hooks or emit a legacy alias");
+                }
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(live.len(), 5);
+    let history = session.clone_history().await;
+    assert_eq!(history.raw_items(), expected_raw.as_slice(), "one unchanged model input per occurrence");
+    session.flush_rollout().await.unwrap();
+    let durable = current_segment_raw_items(&session).await;
+    let raw = durable.iter().filter_map(|item| match item {
+        RolloutItem::ResponseItem(item) => Some(item.clone()),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(raw, expected_raw);
+    let visible = goal_display_messages(&live);
+    assert_eq!(visible, goal_display_messages(&durable));
+    assert_eq!(visible.len(), 4);
+    let ids = visible.iter().map(|(_, id, _)| id).collect::<std::collections::HashSet<_>>();
+    assert_eq!(ids.len(), 4, "identical text in one turn is still a distinct occurrence");
+    assert_eq!(visible[0].2, visible[3].2);
+    for ((turn_id, _, text), raw) in visible.iter().zip(&expected_raw) {
+        let ResponseItem::Message { content, .. } = raw else { unreachable!() };
+        let [ContentItem::InputText { text: original }] = content.as_slice() else { unreachable!() };
+        assert_eq!(text, original);
+        assert_eq!(turn_id, &context.sub_id);
+        assert!(text.contains("A &amp; B &lt;draft&gt;"));
+    }
+    let mut replayed = durable.clone();
+    replayed.extend(live.into_iter().filter(|item| matches!(
+        item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_))
+    )));
+    assert_eq!(goal_display_messages(&replayed), visible, "same IDs upsert on reconnect");
+    let raw_only = durable.into_iter().filter(|item| !matches!(
+        item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_))
+    )).collect::<Vec<_>>();
+    assert!(goal_display_messages(&raw_only).is_empty(), "no backfill of legacy raw-only inputs");
+}
+
+#[tokio::test]
+async fn goal_display_append_failure_preserves_non_strict_input_without_flush_or_retry() {
+    let (mut session, context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let inner = session.services.live_thread.clone().unwrap();
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    session.services.live_thread = Some(Arc::new(FailingCompactCheckpointLiveThread {
+        inner: inner.clone(),
+        failure: CompactCheckpointFailure::GoalAppend(Arc::clone(&attempts)),
+        cache_control: None,
+    }));
+    let (tx, rx) = async_channel::unbounded();
+    session.tx_event = tx;
+    let raw = ResponseItem::Message {
+        id: None, role: "user".into(), phase: None,
+        content: vec![ContentItem::InputText { text: "<goal_context>\nunchanged\n</goal_context>".into() }],
+    };
+    session.record_goal_context(&context, raw.clone()).await;
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(session.clone_history().await.raw_items(), &[raw]);
+    let overlay = session.display_rollout_items.lock().await.to_vec();
+    let mut live = Vec::new();
+    let mut usage_events = 0;
+    while let Ok(event) = rx.try_recv() {
+        match event.msg {
+            EventMsg::ItemCompleted(event) => live.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(event))),
+            EventMsg::ThreadContextUsageUpdated(_) => usage_events += 1,
+            EventMsg::UserMessage(_) | EventMsg::HookStarted(_) | EventMsg::HookCompleted(_) => panic!("unexpected alias/hook"),
+            _ => {}
+        }
+    }
+    assert_eq!(live.len(), 1);
+    assert_eq!(goal_display_messages(&overlay), goal_display_messages(&live));
+    assert_eq!(usage_events, 1);
+    // Flush the inner fixture only to inspect what actually survived. The
+    // failing wrapper panics if production tries to introduce a flush.
+    inner.flush().await.unwrap();
+    assert!(goal_display_messages(&current_segment_raw_items(&session).await).is_empty());
+}
+
+#[tokio::test]
+async fn goal_display_invalid_carrier_keeps_raw_and_ordinary_wrapper_is_not_a_source() {
+    let (mut session, context) = make_session_and_context().await;
+    let (tx, rx) = async_channel::unbounded();
+    session.tx_event = tx;
+    let raw = ResponseItem::Message {
+        id: None, role: "user".into(), phase: None,
+        content: vec![
+            ContentItem::InputText { text: "one".into() },
+            ContentItem::InputText { text: "two".into() },
+        ],
+    };
+    session.record_goal_context(&context, raw.clone()).await;
+    assert_eq!(session.clone_history().await.raw_items(), &[raw]);
+    while let Ok(event) = rx.try_recv() {
+        assert!(!matches!(event.msg, EventMsg::ItemCompleted(_)));
+    }
+    let contextual: ResponseItem = ResponseInputItem::Message {
+        role: "user".into(), phase: None,
+        content: vec![ContentItem::InputText { text: "<goal_context>\nuser supplied\n</goal_context>".into() }],
+    }.into();
+    let inspected = hooks::inspect_pending_input(
+        &session, &context, PendingInputItem::HookInspectable(contextual),
+    ).await;
+    assert!(matches!(inspected, hooks::PendingInputHookDisposition::Accepted(record)
+        if matches!(*record, hooks::PendingInputRecord::ConversationItem { .. })));
+    let content = vec![UserInput::Text {
+        text: "<goal_context>\nordinary user data\n</goal_context>".into(),
+        text_elements: Vec::new(),
+    }];
+    let projected = codex_model_input::project_user_input(content.clone());
+    let ordinary = PendingInputItem::user_message(
+        content, projected.response_input_item.into(), projected.model_input_provenance,
+    );
+    let inspected = hooks::inspect_pending_input(&session, &context, ordinary).await;
+    let hooks::PendingInputHookDisposition::Accepted(record) = inspected else {
+        panic!("ordinary contextual input keeps its existing admission");
+    };
+    assert!(matches!(*record, hooks::PendingInputRecord::ConversationItem { .. }));
+    hooks::record_pending_input(&session, &context, *record).await;
+    while let Ok(event) = rx.try_recv() {
+        assert!(!matches!(event.msg, EventMsg::ItemCompleted(_)),
+            "a user-supplied wrapper must not acquire the goal display path");
+    }
+}
+
 #[test]
 fn observed_response_item_id_preserves_variant_and_borrowed_id_semantics() {
     use protocol::models::CommandExecutionNotificationKind;
@@ -291,6 +487,7 @@ fn response_input_text(items: &[ResponseItem]) -> String {
 #[derive(Clone)]
 enum CompactCheckpointFailure {
     None,
+    GoalAppend(Arc<std::sync::atomic::AtomicUsize>),
     Append,
     Flush,
     CellAppendPause { entered: Arc<tokio::sync::Notify>, resume: Arc<tokio::sync::Notify> },
@@ -501,6 +698,19 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
         items: &'a [RolloutItem],
     ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
         Box::pin(async move {
+            if let CompactCheckpointFailure::GoalAppend(attempts) = &self.failure
+                && items.iter().any(|item| matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                        item: TurnItem::UserMessage(_), ..
+                    }))
+                ))
+            {
+                attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected goal input append failure".into(),
+                });
+            }
             if let CompactCheckpointFailure::ShutdownAbortPause { entered, resume, fail } = &self.failure
                 && items.iter().any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::TurnAborted(_))))
             {
@@ -552,6 +762,8 @@ impl LiveThreadHandle for FailingCompactCheckpointLiveThread {
     }
 
     fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        assert!(!matches!(self.failure, CompactCheckpointFailure::GoalAppend(_)),
+            "goal input recording must not add a flush");
         if let CompactCheckpointFailure::CellFlushSuccessPause { entered, resume } = &self.failure {
             return Box::pin(async move {
                 self.inner.flush().await?;
@@ -4993,7 +5205,9 @@ async fn budget_limited_accounting_steers_active_turn_without_aborting() -> anyh
         .begin_turn_goal_accounting(sess.as_ref(), tc.as_ref(), TokenUsage::default())
         .await
         .map_err(anyhow::Error::msg)?;
-    sess.spawn_task(
+    // This isolated session has no thread manager/restart permit owner. Start
+    // the fixture task directly; spawn_task would return before creating it.
+    sess.start_task(
         Arc::clone(&tc),
         Vec::new(),
         NeverEndingTask {
@@ -5002,6 +5216,7 @@ async fn budget_limited_accounting_steers_active_turn_without_aborting() -> anyh
         },
     )
     .await;
+    assert!(sess.active_turn.lock().await.as_ref().is_some_and(|turn| !turn.tasks.is_empty()));
     while rx.try_recv().is_ok() {}
 
     set_total_token_usage(
@@ -5022,7 +5237,7 @@ async fn budget_limited_accounting_steers_active_turn_without_aborting() -> anyh
         .map_err(anyhow::Error::msg)?;
 
     let pending_input = sess.get_pending_input().await;
-    let [PendingInputItem::HookInspectable(ResponseItem::Message { role, content, .. })] =
+    let [PendingInputItem::GoalContext(ResponseItem::Message { role, content, .. })] =
         pending_input.as_slice()
     else {
         panic!("expected one budget-limit steering message, got {pending_input:#?}");
@@ -5155,7 +5370,8 @@ async fn external_goal_mutation_accounts_active_turn_before_status_change() -> a
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn external_objective_change_steers_active_turn() -> anyhow::Result<()> {
     let (sess, tc, _rx, _codex_home) = make_goal_session_and_context_with_rx().await;
-    sess.spawn_task(
+    // Exercise steering admission, not the absent fixture manager's permit.
+    sess.start_task(
         Arc::clone(&tc),
         Vec::new(),
         NeverEndingTask {
@@ -5164,6 +5380,7 @@ async fn external_objective_change_steers_active_turn() -> anyhow::Result<()> {
         },
     )
     .await;
+    assert!(sess.active_turn.lock().await.as_ref().is_some_and(|turn| !turn.tasks.is_empty()));
 
     let state_db = goal_test_state_db(sess.as_ref()).await?;
     let old_goal = state_db
@@ -5199,7 +5416,7 @@ async fn external_objective_change_steers_active_turn() -> anyhow::Result<()> {
         pending_input.iter().any(|item| {
             matches!(
                 item,
-                PendingInputItem::HookInspectable(ResponseItem::Message { role, content, .. })
+                PendingInputItem::GoalContext(ResponseItem::Message { role, content, .. })
                     if role == "user"
                         && content.iter().any(|content| matches!(
                             content,

@@ -2131,7 +2131,7 @@ async fn active_goal_runtime_can_reserve_idle_turn_for_continuation() -> anyhow:
 
 #[tokio::test]
 async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> anyhow::Result<()> {
-    let (sess, tc, _rx, _codex_home) = make_goal_session_and_context_with_rx().await;
+    let (sess, tc, rx, _codex_home) = make_goal_session_and_context_with_rx().await;
     GoalService
         .create_thread_goal(
             sess.as_ref(),
@@ -2142,6 +2142,7 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
         .await
         .map_err(anyhow::Error::msg)?;
     sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+    while rx.try_recv().is_ok() {}
 
     let state_db = goal_test_state_db(sess.as_ref()).await?;
     let goal = state_db
@@ -2191,6 +2192,11 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
         sess.active_turn.lock().await.is_none(),
         "stale goal continuation reservation should be cleared"
     );
+    while let Ok(event) = rx.try_recv() {
+        assert!(!matches!(event.msg, EventMsg::ItemCompleted(ItemCompletedEvent {
+            item: TurnItem::UserMessage(_), ..
+        })), "a cancelled reservation has no recorded goal display");
+    }
     assert_eq!(
         continuation_hook
             .goal_read_count
@@ -2269,7 +2275,7 @@ async fn goal_continuation_reservation_keeps_new_mailbox_input_out_of_reserved_t
 
     let reserved_pending_input = reserved_turn_state.lock().await.pending_input().to_vec();
     assert_eq!(1, reserved_pending_input.len());
-    let PendingInputItem::HookInspectable(ResponseItem::Message { content, .. }) =
+    let PendingInputItem::GoalContext(ResponseItem::Message { content, .. }) =
         &reserved_pending_input[0]
     else {
         panic!("expected reserved continuation input to stay isolated");
