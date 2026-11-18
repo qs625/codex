@@ -58,6 +58,8 @@ pub struct LocalThreadStore {
     thread_name_locks: Arc<Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>>,
     #[cfg(test)]
     fail_next_title_index_updates: Arc<Mutex<usize>>,
+    #[cfg(test)]
+    pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     state_db: Option<StateDbHandle>,
 }
 
@@ -100,6 +102,8 @@ impl LocalThreadStore {
             thread_name_locks: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
             fail_next_title_index_updates: Arc::new(Mutex::new(0)),
+            #[cfg(test)]
+            metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             state_db,
         }
     }
@@ -107,6 +111,13 @@ impl LocalThreadStore {
     /// Return the state DB handle used by local rollout writers.
     pub async fn state_db(&self) -> Option<StateDbHandle> {
         self.state_db.clone()
+    }
+
+    pub(crate) async fn persist_derived_metadata(
+        &self,
+        params: UpdateThreadMetadataParams,
+    ) -> ThreadStoreResult<()> {
+        update_thread_metadata::persist_derived_metadata(self, params).await
     }
 
     /// Read a local rollout-backed thread by path.
