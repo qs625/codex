@@ -4695,7 +4695,9 @@ impl Session {
             // legacy section text but omit the typed display identity. Use the same deterministic
             // compatibility projection as live/cold thread reads so the later durable audit keeps
             // the identity already shown to clients.
-            crate::legacy_init_context::ensure_legacy_init_context_snapshot(snapshot);
+            if snapshot.prepared_display_item.is_none() {
+                crate::legacy_init_context::ensure_legacy_init_context_snapshot(snapshot);
+            }
             let Some(mut context) = snapshot.prepared_display_item.clone() else {
                 return Err(CodexErr::DurableCheckpointFailed(
                     "prepared-context audit is missing its stable display identity".to_string(),
