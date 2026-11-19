@@ -36,7 +36,11 @@ function buildMacAppPackagePlan({
   appName = APP_NAME,
   distDirName = DIST_DIR_NAME,
   resourceStagingDirName = RESOURCE_STAGING_DIR_NAME,
+  appServerProfile = "release",
 } = {}) {
+  if (!["release", "profiling"].includes(appServerProfile)) {
+    throw new Error("appServerProfile must be release or profiling");
+  }
   const repoRoot = path.resolve(cwd, "..", "..");
   const codexRsDir = path.join(repoRoot, "codex-rs");
   const resourceStagingDir = path.join(cwd, resourceStagingDirName);
@@ -58,12 +62,13 @@ function buildMacAppPackagePlan({
     ...PAYLOAD_RELATIVE_PATH.split(path.sep),
   );
   return {
+    appServerProfile,
     appBundleInfoPlistPath: path.join(appBundlePath, "Contents", "Info.plist"),
     appBundlePath,
     appServerBinaryPath: path.join(
       codexRsDir,
       "target",
-      "release",
+      appServerProfile,
       "app-server",
     ),
     binResourceDir: path.join(resourceStagingDir, "bin"),
@@ -341,7 +346,7 @@ function packageMacRuntimeCapsule(
       "app-server",
       "--bin",
       "app-server",
-      "--release",
+      ...(plan.appServerProfile === "profiling" ? ["--profile", "profiling"] : ["--release"]),
     ],
     { cwd: plan.repoRoot },
   );
@@ -373,11 +378,11 @@ function packageMacRuntimeCapsule(
   return { manifest, sourceCommit };
 }
 
-function packageMacApp({ cwd = process.cwd(), platform = process.platform } = {}) {
+function packageMacApp({ cwd = process.cwd(), platform = process.platform, appServerProfile = "release" } = {}) {
   if (platform !== "darwin") {
     throw new Error("macOS app packaging requires codesign and must run on macOS.");
   }
-  const plan = buildMacAppPackagePlan({ cwd });
+  const plan = buildMacAppPackagePlan({ cwd, appServerProfile });
   for (const target of [
     plan.distDir,
     plan.payloadStagingDir,
@@ -419,7 +424,11 @@ function run(command, args, options = {}) {
 }
 
 if (require.main === module) {
-  packageMacApp();
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 1 || args[0] !== "--diagnostic-profiling")) {
+    throw new Error("Only --diagnostic-profiling is supported");
+  }
+  packageMacApp({ appServerProfile: args.length ? "profiling" : "release" });
 }
 
 module.exports = {

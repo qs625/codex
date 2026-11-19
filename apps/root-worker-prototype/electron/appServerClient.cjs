@@ -388,15 +388,27 @@ class AppServerClient extends EventEmitter {
       writeTokenFile,
       checkListenAvailable: canBindWebSocketListenUrl,
     });
-    const command = launch.command;
     this.mobileConnection = launch.mobileConnection;
     this.mobileConnectionRefreshEnv = launch.mobileConnectionEnv ?? {};
-    this.child = this.spawnProcess(command, {
+    const spawnOptions = {
       cwd: appServerCwd,
       env,
       shell: true,
       stdio: "pipe",
-    });
+    };
+    if (launch.diagnostic) {
+      delete env.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY;
+      delete env.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256;
+      delete env.MallocStackLoggingNoCompact;
+      delete env.MallocStackLoggingDirectory;
+      env.MallocStackLogging = "1";
+      this.child = this.spawnProcess(launch.diagnostic.file, launch.diagnostic.args, {
+        ...spawnOptions,
+        shell: false,
+      });
+    } else {
+      this.child = this.spawnProcess(launch.command, spawnOptions);
+    }
 
     const child = this.child;
 
@@ -748,6 +760,14 @@ function prepareAppServerWorkspace(env, options = {}) {
 
 async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
   const customCommand = baseEnv.APP_SERVER_CMD ?? baseEnv.CODEX_APP_SERVER_CMD;
+  const diagnosticFile = baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY;
+  const diagnosticHash = baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256;
+  if (diagnosticFile || diagnosticHash) {
+    if (customCommand) {
+      throw new Error("Diagnostic malloc launch cannot use a custom app-server command");
+    }
+    validateDiagnosticExecutable(diagnosticFile, diagnosticHash);
+  }
   if (customCommand) {
     return {
       command: customCommand,
@@ -761,6 +781,12 @@ async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
   }
   const mobileLaunch = await buildMobileConnectionLaunch(baseEnv, options);
   return {
+    ...(diagnosticFile ? {
+      diagnostic: {
+        file: diagnosticFile,
+        args: buildAppServerArgs(mobileLaunch),
+      },
+    } : {}),
     command: buildDefaultAppServerCommand({
       appServerBinary: resolveDefaultAppServerBinary(options),
       mobileLaunch,
@@ -768,6 +794,46 @@ async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
     mobileConnection: mobileLaunch.info,
     mobileConnectionEnv: captureMobileConnectionEnv(baseEnv),
   };
+}
+
+function validateDiagnosticExecutable(file, expectedHash) {
+  if (process.platform !== "darwin" || !file || !path.isAbsolute(file) ||
+      !/^[a-f0-9]{64}$/.test(expectedHash ?? "") ||
+      fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) {
+    throw new Error("Diagnostic malloc launch requires a pinned native macOS executable");
+  }
+  fs.accessSync(file, fs.constants.X_OK);
+  const fd = fs.openSync(file, "r");
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.alloc(64 * 1024);
+  try {
+    const count = fs.readSync(fd, buffer, 0, buffer.length, null);
+    // Thin 64-bit Mach-O only; scripts, shell wrappers and fat launchers fail closed.
+    if (count < 32 || buffer.readUInt32LE(0) !== 0xfeedfacf ||
+        buffer.readUInt32LE(12) !== 2) {
+      throw new Error("Diagnostic malloc executable must be a thin native Mach-O");
+    }
+    hash.update(buffer.subarray(0, count));
+    for (let n; (n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0;) {
+      hash.update(buffer.subarray(0, n));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (hash.digest("hex") !== expectedHash) {
+    throw new Error("Diagnostic malloc executable hash mismatch");
+  }
+}
+
+function buildAppServerArgs(mobileLaunch) {
+  return [
+    "--listen", "stdio://",
+    ...(mobileLaunch.enabled ? [
+      "--mobile-listen", mobileLaunch.listenUrl,
+      "--ws-auth", "capability-token",
+      "--ws-token-file", mobileLaunch.tokenFile,
+    ] : []),
+  ];
 }
 
 function buildDefaultAppServerCommand({ appServerBinary, mobileLaunch }) {

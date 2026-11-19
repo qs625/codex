@@ -28,6 +28,30 @@ const {
   prepareSeedCapsule,
 } = require("./package-mac-app.cjs");
 
+test("Capsule app-server profile pairs fixed cargo arguments and artifact directory", () => {
+  for (const profile of [undefined, "release", "profiling"]) {
+    const plan = buildMacAppPackagePlan({ cwd: "/repo/apps/root-worker-prototype",
+      ...(profile ? { appServerProfile: profile } : {}) });
+    const selected = profile ?? "release";
+    assert.equal(plan.appServerBinaryPath, `/repo/codex-rs/target/${selected}/app-server`);
+    const sentinel = new Error("stop before packaging");
+    let cargoArgs;
+    assert.throws(() => packageMacRuntimeCapsule(plan, {
+      runCommand(command, args) {
+        if (command === "pnpm") return;
+        cargoArgs = args;
+        throw sentinel;
+      },
+    }), (error) => error === sentinel);
+    assert.deepEqual(cargoArgs, [
+      "build", "--manifest-path", "/repo/codex-rs/Cargo.toml",
+      "-p", "app-server", "--bin", "app-server",
+      ...(selected === "profiling" ? ["--profile", "profiling"] : ["--release"]),
+    ]);
+  }
+  assert.throws(() => buildMacAppPackagePlan({ appServerProfile: "debug" }), /release or profiling/);
+});
+
 function runChecked(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
