@@ -18,27 +18,41 @@ pub fn build_mcp_tool_exposure(
     config: &Config,
     tools_config: &ToolsConfig,
 ) -> McpToolExposure {
-    let mut deferred_tools = filter_non_codex_apps_mcp_tools_only(all_mcp_tools);
+    let eligible_tools = all_mcp_tools
+        .iter()
+        .filter(|tool| tool.server_name != CODEX_APPS_MCP_SERVER_NAME);
 
     let should_defer = tools_config.search_tool
         && (config
             .features
             .enabled(Feature::ToolSearchAlwaysDeferMcpTools)
-            || deferred_tools.len() >= DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
+            || eligible_tools
+                .clone()
+                .take(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD)
+                .count()
+                >= DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
 
     if !should_defer {
         return McpToolExposure {
-            direct_tools: deferred_tools,
+            direct_tools: eligible_tools.cloned().collect(),
             deferred_tools: None,
         };
     }
 
     let direct_tools = filter_always_direct_mcp_tools(all_mcp_tools);
-    let direct_tool_names = direct_tools
-        .iter()
-        .map(McpToolInfo::canonical_tool_name)
-        .collect::<HashSet<_>>();
-    deferred_tools.retain(|tool| !direct_tool_names.contains(&tool.canonical_tool_name()));
+    let deferred_tools = {
+        let direct_tool_names = direct_tools
+            .iter()
+            .map(|tool| (tool.callable_namespace.as_str(), tool.callable_name.as_str()))
+            .collect::<HashSet<_>>();
+        eligible_tools
+            .filter(|tool| {
+                !direct_tool_names
+                    .contains(&(tool.callable_namespace.as_str(), tool.callable_name.as_str()))
+            })
+            .cloned()
+            .collect::<Vec<_>>()
+    };
 
     McpToolExposure {
         direct_tools,
@@ -50,14 +64,6 @@ fn filter_always_direct_mcp_tools(mcp_tools: &[McpToolInfo]) -> Vec<McpToolInfo>
     mcp_tools
         .iter()
         .filter(|tool| tool.server_name == COMPUTER_USE_MCP_SERVER_NAME)
-        .cloned()
-        .collect()
-}
-
-fn filter_non_codex_apps_mcp_tools_only(mcp_tools: &[McpToolInfo]) -> Vec<McpToolInfo> {
-    mcp_tools
-        .iter()
-        .filter(|tool| tool.server_name != CODEX_APPS_MCP_SERVER_NAME)
         .cloned()
         .collect()
 }
@@ -343,5 +349,78 @@ mod tests {
         let deferred_tool_names = tool_names(deferred_tools);
         assert!(deferred_tool_names.contains("mcp__rmcp__tool"));
         assert!(!deferred_tool_names.contains("mcp__codex_apps__calendar_create_event"));
+    }
+
+    #[tokio::test]
+    async fn exposure_preserves_order_payloads_and_same_name_exclusion() {
+        let mut config = test_config().await;
+        config
+            .features
+            .enable(Feature::ToolSearchAlwaysDeferMcpTools)
+            .expect("enable always defer");
+        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
+        let mut tools = vec![
+            make_mcp_tool("first", "first", "normal", "same", None, None),
+            make_mcp_tool(
+                COMPUTER_USE_MCP_SERVER_NAME,
+                "direct",
+                "direct",
+                "same",
+                None,
+                None,
+            ),
+            make_mcp_tool("collision", "collision", "direct", "same", None, None),
+            make_mcp_tool(
+                CODEX_APPS_MCP_SERVER_NAME,
+                "app",
+                "app",
+                "tool",
+                None,
+                None,
+            ),
+            make_mcp_tool("last", "last", "normal", "same", None, None),
+            make_mcp_tool(
+                COMPUTER_USE_MCP_SERVER_NAME,
+                "direct_last",
+                "direct",
+                "last",
+                None,
+                None,
+            ),
+        ];
+        tools[0].tool.input_schema = serde_json::json!({
+            "type": "object",
+            "properties": {"options": {"type": "object", "properties": {
+                "values": {"type": "array", "items": {"type": "string"}}
+            }}}
+        });
+        tools[1].tool.output_schema = Some(serde_json::json!({"type": "object"}));
+        let original = serde_json::to_value(&tools).unwrap();
+        let exposure = build_mcp_tool_exposure(&tools, None, &[], &config, &tools_config);
+        assert_eq!(
+            serde_json::to_value(&exposure.direct_tools).unwrap(),
+            serde_json::to_value([&tools[1], &tools[5]]).unwrap(),
+        );
+        assert_eq!(
+            serde_json::to_value(exposure.deferred_tools.as_ref().unwrap()).unwrap(),
+            serde_json::to_value([&tools[0], &tools[4]]).unwrap(),
+        );
+        assert_eq!(serde_json::to_value(&tools).unwrap(), original);
+
+        let direct_only =
+            build_mcp_tool_exposure(&tools[1..2], None, &[], &config, &tools_config);
+        assert_eq!(
+            serde_json::to_value(&direct_only.direct_tools).unwrap(),
+            serde_json::to_value([&tools[1]]).unwrap(),
+        );
+        assert!(direct_only.deferred_tools.is_none());
+
+        let no_search = tools_config_for_mcp_tool_exposure(/*search_tool*/ false).await;
+        let exposure = build_mcp_tool_exposure(&tools, None, &[], &config, &no_search);
+        assert_eq!(
+            serde_json::to_value(&exposure.direct_tools).unwrap(),
+            serde_json::to_value([&tools[0], &tools[1], &tools[2], &tools[4], &tools[5]]).unwrap(),
+        );
+        assert!(exposure.deferred_tools.is_none());
     }
 }
