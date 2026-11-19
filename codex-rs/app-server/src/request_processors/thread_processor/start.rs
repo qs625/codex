@@ -1441,7 +1441,7 @@ impl ThreadRequestProcessor {
                 "thread {thread_id} is closing; retry after the thread is closed"
             )));
         }
-        let stored_thread = self
+        let mut stored_thread = self
             .read_stored_thread_for_resume(
                 &thread_id.to_string(),
                 /*path*/ None,
@@ -1490,9 +1490,14 @@ impl ThreadRequestProcessor {
         ) {
             return Err(error);
         }
-        let thread_history = self
-            .stored_thread_to_initial_history(&stored_thread)
-            .await?;
+        let history = stored_thread.history.take().ok_or_else(|| {
+            internal_error(format!("thread {thread_id} did not include persisted history"))
+        })?;
+        let thread_history = ResumedHistory {
+            conversation_id: thread_id,
+            history: history.items,
+            rollout_path: stored_thread.rollout_path.clone(),
+        };
         let session_source = stored_thread_session_source_with_agent_metadata(&stored_thread);
         let agent_metadata = stored_thread_root_agent_metadata_with_persisted(
             &stored_thread,
@@ -1510,6 +1515,7 @@ impl ThreadRequestProcessor {
             /*permissions*/ None, /*base_instructions*/ None,
             /*developer_instructions*/ None, /*personality*/ None,
         );
+        let thread_history = InitialHistory::Resumed(thread_history);
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
             let reconciled = merge_persisted_resume_metadata_from_history(
                 &mut request_overrides,
@@ -1570,6 +1576,16 @@ impl ThreadRequestProcessor {
             return Ok(run_config);
         }
 
+        let InitialHistory::Resumed(ref resumed) = thread_history else {
+            unreachable!("native restore always uses resumed history")
+        };
+        let display = super::thread_read_activity_projection::prepare_persisted_display_projection(
+            Some(thread_id),
+            &resumed.history,
+        );
+        let cache_usage =
+            thread_service::cache_usage_from_rollout(&thread_id.to_string(), &resumed.history);
+        let has_history_subscriptions = history_has_active_subscriptions(&resumed.history);
         let new_thread = self
             .native_thread_creation
             .resume_thread_with_history_and_source(
@@ -1603,19 +1619,19 @@ impl ThreadRequestProcessor {
             &config_snapshot,
             session_configured.rollout_path,
         );
-        if let Some(history) = stored_thread.history.as_ref() {
-            restore_persisted_display_turns_from_rollout_items(
-                &mut loaded_thread,
-                history.items.as_slice(),
-            );
-        }
+        loaded_thread.cache_usage = Some(cache_usage);
+        display.apply(&mut loaded_thread);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,
             stored_agent_role,
         );
         let lifecycle_status = self
-            .loaded_thread_initial_lifecycle_status(&stored_thread, thread_id)
+            .loaded_thread_initial_lifecycle_status(
+                &stored_thread,
+                thread_id,
+                has_history_subscriptions,
+            )
             .await;
         self.thread_watch_manager
             .upsert_thread_silently_with_lifecycle_status(loaded_thread, lifecycle_status.clone())
@@ -1671,6 +1687,7 @@ impl ThreadRequestProcessor {
         &self,
         stored_thread: &StoredThread,
         thread_id: ThreadId,
+        has_history_subscriptions: bool,
     ) -> Option<ThreadLifecycleStatus> {
         let has_active_subscriptions = match self
             .thread_store
@@ -1678,13 +1695,13 @@ impl ThreadRequestProcessor {
             .await
         {
             Ok(Some(subscriptions)) => !subscriptions.is_empty(),
-            Ok(None) => stored_thread_history_has_active_subscriptions(stored_thread),
+            Ok(None) => has_history_subscriptions,
             Err(err) => {
                 tracing::warn!(
                     thread_id = %thread_id,
                     "failed to read persisted subscriptions for restored thread lifecycle: {err}"
                 );
-                stored_thread_history_has_active_subscriptions(stored_thread)
+                has_history_subscriptions
             }
         };
         if has_active_subscriptions {
@@ -2296,18 +2313,16 @@ fn apply_fork_config_metadata(
     overlay_live_root_agent_metadata(thread, config_snapshot);
 }
 
-fn stored_thread_history_has_active_subscriptions(stored_thread: &StoredThread) -> bool {
-    stored_thread
-        .history
-        .as_ref()
-        .and_then(|history| {
-            history.items.iter().rev().find_map(|item| match item {
-                RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.as_ref(),
-                RolloutItem::TurnContext(_)
-                | RolloutItem::ResponseItem(_)
-                | RolloutItem::Compacted(_)
-                | RolloutItem::EventMsg(_) => None,
-            })
+fn history_has_active_subscriptions(items: &[RolloutItem]) -> bool {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.as_ref(),
+            RolloutItem::TurnContext(_)
+            | RolloutItem::ResponseItem(_)
+            | RolloutItem::Compacted(_)
+            | RolloutItem::EventMsg(_) => None,
         })
         .is_some_and(|subscriptions| !subscriptions.is_empty())
 }

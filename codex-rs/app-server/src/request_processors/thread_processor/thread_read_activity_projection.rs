@@ -25,11 +25,23 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     rollout_items: &[RolloutItem],
 ) {
     apply_thread_cache_usage_from_rollout_items(thread, rollout_items);
+    prepare_persisted_display_projection(thread_id_for_display_projection(thread), rollout_items)
+        .apply(thread);
+}
+
+pub(super) struct PersistedDisplayProjection {
+    persisted_turns: Vec<Turn>,
+    history_compaction_count: u32,
+}
+
+pub(super) fn prepare_persisted_display_projection(
+    thread_id: Option<ThreadId>,
+    rollout_items: &[RolloutItem],
+) -> PersistedDisplayProjection {
     let projection_items = compact_display_projection_rollout_items(
         rollout_items,
-        thread_id_for_display_projection(thread),
+        thread_id,
     );
-    apply_thread_stats_from_rollout_items(thread, &projection_items);
     let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut persisted_turns);
     for (turn_id, item) in boundary_facts_from_rollout_items(&projection_items) {
@@ -53,10 +65,23 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
             );
         }
     }
-    restore_persisted_display_turns(thread, &persisted_turns);
-    apply_runtime_activity_items_from_turns(thread, &persisted_turns);
-    prune_turns_to_latest_compaction_boundary(&mut thread.turns);
-    place_compaction_initialization_after_summary(&mut thread.turns);
+    PersistedDisplayProjection {
+        persisted_turns,
+        history_compaction_count: super::support::persisted_compaction_count(&projection_items),
+    }
+}
+
+impl PersistedDisplayProjection {
+    pub(super) fn apply(self, thread: &mut Thread) {
+        thread.stats = Some(super::support::thread_stats_from_compaction_count(
+            self.history_compaction_count,
+            thread.path.as_deref(),
+        ));
+        restore_persisted_display_turns(thread, &self.persisted_turns);
+        apply_runtime_activity_items_from_turns(thread, &self.persisted_turns);
+        prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+        place_compaction_initialization_after_summary(&mut thread.turns);
+    }
 }
 
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
