@@ -9,6 +9,34 @@ use std::future::Future;
 
 const STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY: usize = 8;
 
+enum NativeResumeOutcome {
+    Declined,
+    Finished(Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError>),
+}
+
+async fn finish_native_read_refresh<T, E>(
+    finished: Option<Result<T, E>>,
+    fallback: impl Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    match finished {
+        Some(result) => result,
+        None => fallback.await,
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn native_read_refresh_only_runs_fallback_before_apply() {
+    let result = finish_native_read_refresh(Some(Err::<(), _>("apply error")), async {
+        panic!("apply failure must not replay the full path")
+    })
+    .await;
+    assert_eq!(result, Err("apply error"));
+
+    let result = finish_native_read_refresh(None, async { Ok::<_, &str>("full path") }).await;
+    assert_eq!(result, Ok("full path"));
+}
+
 async fn consume_bounded_unordered<I, F, Fut, T, H>(
     items: I,
     limit: usize,
@@ -1426,6 +1454,37 @@ impl ThreadRequestProcessor {
         ))
     }
 
+    pub(super) async fn ensure_native_thread_loaded_for_read(
+        &self,
+        thread_id: ThreadId,
+        timings: &mut ThreadReadTimings,
+    ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
+        // A successful loaded metadata refresh uses the projected reader's
+        // narrower parse diagnostics and retained-item counts. If it declines,
+        // the full read still supplies the ordinary errors and diagnostics.
+        // Restart history is read separately by the caller.
+        let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
+        let finished = if !pending_unload
+            && let Ok(Some(owner)) = self.live_thread_listener.live_thread_listener_handle(thread_id).await
+            && let Some(stored) = self.thread_store.read_loaded_resume_thread(thread_id).await
+            && let Ok(NativeResumeOutcome::Finished(result)) = self
+                .repair_or_restore_persisted_native_thread(thread_id, None, stored, Some(owner))
+                .await
+        {
+            Some(result)
+        } else {
+            None
+        };
+        let projected = finished.is_some();
+        let result = finish_native_read_refresh(
+            finished,
+            self.ensure_persisted_native_thread_loaded(thread_id, None),
+        )
+        .await;
+        timings.projected_resume_applied = projected && result.is_ok();
+        result
+    }
+
     pub(super) async fn ensure_persisted_native_thread_loaded(
         &self,
         thread_id: ThreadId,
@@ -1441,13 +1500,39 @@ impl ThreadRequestProcessor {
                 "thread {thread_id} is closing; retry after the thread is closed"
             )));
         }
-        let mut stored_thread = self
+        let stored_thread = self
             .read_stored_thread_for_resume(
                 &thread_id.to_string(),
                 /*path*/ None,
                 /*include_history*/ true,
             )
             .await?;
+        match self
+            .repair_or_restore_persisted_native_thread(thread_id, parent_trace, stored_thread, None)
+            .await?
+        {
+            NativeResumeOutcome::Finished(result) => result,
+            NativeResumeOutcome::Declined => unreachable!("full history never declines restore"),
+        }
+    }
+
+    async fn repair_or_restore_persisted_native_thread(
+        &self,
+        thread_id: ThreadId,
+        parent_trace: Option<W3cTraceContext>,
+        mut stored_thread: thread_store_api::StoredThread,
+        expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+    ) -> Result<NativeResumeOutcome, JSONRPCErrorError> {
+        let projected = expected_owner.is_some();
+        if let Some(owner) = &expected_owner {
+            let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
+            if pending_unload
+                || !self.live_thread_listener.live_thread_listener_handle(thread_id).await
+                    .ok().flatten().is_some_and(|current| Arc::ptr_eq(owner, &current))
+            {
+                return Ok(NativeResumeOutcome::Declined);
+            }
+        }
         if stored_thread.archived_at.is_some() {
             return Err(invalid_request(format!("thread {thread_id} is archived")));
         }
@@ -1481,7 +1566,11 @@ impl ThreadRequestProcessor {
         // classify it; its restore eligibility was not consumed on this path.
         // Keep later native metadata/config repair and response reads intact.
         if thread_store::persisted_external_provider_id(&stored_thread).is_some() {
-            return Ok(run_config);
+            return Ok(if projected {
+                NativeResumeOutcome::Declined
+            } else {
+                NativeResumeOutcome::Finished(Ok(run_config))
+            });
         }
         if let Err(error) = reject_unsupported_external_root_thread_provider(
             self.thread_provider_catalog.as_ref(),
@@ -1524,6 +1613,9 @@ impl ThreadRequestProcessor {
                 &thread_history,
             );
             if reconciled {
+                if projected {
+                    return Ok(NativeResumeOutcome::Declined);
+                }
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
             }
@@ -1552,10 +1644,20 @@ impl ThreadRequestProcessor {
             .is_live_thread_loaded(thread_id)
             .await
         {
-            self.live_thread_turn
+            if let Some(owner) = expected_owner.as_ref() {
+                if self.pending_thread_unloads.lock().await.contains(&thread_id)
+                    || !self.live_thread_listener.live_thread_listener_handle(thread_id).await
+                        .ok().flatten().is_some_and(|current| Arc::ptr_eq(owner, &current))
+                {
+                    return Ok(NativeResumeOutcome::Declined);
+                }
+            }
+            // Once application starts, its result is terminal. The owner check
+            // can fail after application has already updated the old session.
+            let applied = self.live_thread_turn
                 .apply_live_thread_persisted_resume_metadata(
                     thread_id,
-                    /*expected_owner*/ None,
+                    expected_owner,
                     Arc::new(config),
                     stored_cwd,
                     persisted_metadata
@@ -1573,10 +1675,13 @@ impl ThreadRequestProcessor {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => thread_materialization_error("repairing live resume metadata for", err),
-                })?;
-            return Ok(run_config);
+                });
+            return Ok(NativeResumeOutcome::Finished(applied.map(|_| run_config)));
         }
 
+        if projected {
+            return Ok(NativeResumeOutcome::Declined);
+        }
         let InitialHistory::Resumed(ref resumed) = thread_history else {
             unreachable!("native restore always uses resumed history")
         };
@@ -1641,7 +1746,7 @@ impl ThreadRequestProcessor {
             self.persist_thread_status(thread_id, &lifecycle_status)
                 .await;
         }
-        Ok(run_config)
+        Ok(NativeResumeOutcome::Finished(Ok(run_config)))
     }
 
     pub(super) async fn restore_active_event_subscription_threads_on_startup_inner(&self) {

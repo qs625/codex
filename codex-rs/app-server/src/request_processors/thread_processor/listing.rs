@@ -352,7 +352,7 @@ impl ThreadRequestProcessor {
         let mut auto_resume_skipped_for_unknown_agent_role = false;
         let phase_started = std::time::Instant::now();
         let resume_result = self
-            .ensure_persisted_native_thread_loaded(thread_uuid, /*parent_trace*/ None)
+            .ensure_native_thread_loaded_for_read(thread_uuid, timings)
             .await;
         timings.auto_resume = Some(phase_started.elapsed());
         let persisted_run_config = match resume_result {

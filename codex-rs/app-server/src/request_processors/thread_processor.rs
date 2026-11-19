@@ -54,6 +54,7 @@ const THREAD_LIST_MAX_LIMIT: usize = 100;
 /// with the existing read owner.
 #[derive(Default)]
 struct ThreadReadTimings {
+    projected_resume_applied: bool,
     auto_resume: Option<std::time::Duration>,
     listener: Option<std::time::Duration>,
     view: Option<std::time::Duration>,
@@ -1154,6 +1155,7 @@ impl ThreadRequestProcessor {
                     listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
                     view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),
                     persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),
+                    projected_resume_applied = phases.projected_resume_applied,
                     failed = result.is_err(),
                     "thread read handler complete before response enqueue"
                 );
