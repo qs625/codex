@@ -312,7 +312,7 @@ pub fn reconstruct_history_from_rollout(
         }
     };
     RolloutReconstruction {
-        history: history.raw_items().to_vec(),
+        history: history.into_raw_items(),
         previous_turn_settings,
         reference_context_item,
     }
