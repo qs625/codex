@@ -19,6 +19,38 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+test("startup receipt distinguishes an eligible root row from a picker veto", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-root-"));
+  const logger = createBootstrapRecoveryLogger(home);
+  try {
+    const id = "PRIVATE-ROOT-ID";
+    const bootstrap = createBootstrapRuntimeRecovery({
+      diagnosticLogger: logger,
+      listThreads: async () => ({
+        selfProjectThreadId: id,
+        threads: [
+          { id, updatedAt: 1, lifecycleStatus: { type: "waiting" }, restartRecoveryEligible: true },
+          { id, updatedAt: 1, lifecycleStatus: { type: "PRIVATE-STATE" }, restartRecoveryEligible: false },
+        ],
+      }),
+    });
+    await bootstrap.loadMetadata();
+    const receipt = fs.readFileSync(path.join(home, "diagnostics", "bootstrap-recovery.jsonl"), "utf8");
+    const entries = receipt.trim().split("\n").map(JSON.parse);
+    const { timestamp, ...decision } = entries.find((entry) => entry.stage === "rootDecision");
+    assert.equal(typeof timestamp, "string");
+    assert.deepEqual(decision, {
+      stage: "rootDecision", outcome: "end", root_duplicate_count: 1,
+      root_explicit_available: true, root_backend_eligible: true, root_state: "mixed",
+    });
+    assert.equal(entries.find((entry) => entry.stage === "selection").root_candidate, false);
+    assert.ok(!receipt.includes("PRIVATE"));
+  } finally {
+    logger.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("receipt is overwritten, private, bounded, and excludes untrusted fields", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "bootstrap-receipt-"));
   try {
