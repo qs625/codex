@@ -731,7 +731,9 @@ impl RolloutRecorder {
                 let head_path = resolve_current_segment_path(path.as_path())
                     .await
                     .unwrap_or(path);
-                let meta_line = read_latest_session_meta_line(head_path.as_path()).await?;
+                let meta_line =
+                    read_latest_session_meta_line(head_path.as_path(), /*skip_other_types*/ true)
+                        .await?;
                 (
                     Some(
                         tokio::fs::OpenOptions::new()
@@ -1837,7 +1839,10 @@ async fn persist_segment_manifest(
     tokio::fs::rename(temp_path, manifest_path).await
 }
 
-async fn read_latest_session_meta_line(path: &Path) -> std::io::Result<SessionMetaLine> {
+async fn read_latest_session_meta_line(
+    path: &Path,
+    skip_other_types: bool,
+) -> std::io::Result<SessionMetaLine> {
     let path = if path.is_dir() {
         resolve_current_segment_path(path).await?
     } else {
@@ -1847,17 +1852,35 @@ async fn read_latest_session_meta_line(path: &Path) -> std::io::Result<SessionMe
     let reader = tokio::io::BufReader::new(file);
     let mut lines = reader.lines();
     let mut latest = None;
+    let mut typed_decode_attempts = 0;
+    let mut skipped_other_types = 0;
     while let Some(line) = lines.next_line().await? {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
+        if skip_other_types
+            && let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed)
+            && envelope.item_type != "session_meta"
+        {
+            skipped_other_types += 1;
+            continue;
+        }
+        // Preserve direct typed parsing for metadata and ambiguous envelopes.
+        typed_decode_attempts += 1;
         let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) else {
             continue;
         };
         if let RolloutItem::SessionMeta(meta_line) = rollout_line.item {
             latest = Some(meta_line);
         }
+    }
+    if skip_other_types {
+        trace!(
+            typed_decode_attempts,
+            skipped_other_types,
+            "resume session metadata scan"
+        );
     }
     latest.ok_or_else(|| {
         IoError::other(format!(
@@ -2069,7 +2092,7 @@ impl RolloutWriterState {
             .head()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.rollout_path.clone());
-        let session_meta = read_latest_session_meta_line(current_path.as_path())
+        let session_meta = read_latest_session_meta_line(current_path.as_path(), /*skip_other_types*/ false)
             .await
             .or_else(|_| {
                 self.meta
