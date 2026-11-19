@@ -5,27 +5,38 @@ const {
 function createThreadAutoResumeCoordinator({
   sendResumeInput,
   logger = console,
+  diagnosticLogger = null,
 } = {}) {
+  function record(...args) {
+    try { diagnosticLogger?.record?.(...args); } catch {}
+  }
   return {
     async resumeRestartInterruptedThreads(threads = []) {
       const resumedThreadIds = [];
       const failedThreadIds = [];
       const errors = [];
+      let attemptIndex = 0;
       for (const thread of pickAutoResumeCandidates(threads)) {
+        const facts = { attempt_index: attemptIndex++, is_self: thread.agentPath === "/self" };
+        record("attempt", "begin", facts);
         try {
           await sendResumeInput(
             thread,
             RESTART_RECOVERY_PROMPTS.projectRootFanout,
           );
           resumedThreadIds.push(thread.id);
+          record("attempt", "end", facts);
         } catch (error) {
+          record("attempt", "error", facts, error);
           const message = errorMessage(error);
           failedThreadIds.push(thread.id);
           errors.push({ threadId: thread.id, message });
-          logger.warn?.(
-            "[prototype] failed to submit restart recovery input",
-            JSON.stringify({ threadId: thread.id, message }),
-          );
+          try {
+            logger.warn?.(
+              "[prototype] failed to submit restart recovery input",
+              JSON.stringify({ threadId: thread.id, message }),
+            );
+          } catch { /* continue with the remaining recovery candidates */ }
         }
       }
       return {

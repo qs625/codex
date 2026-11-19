@@ -200,6 +200,7 @@ const {
   ensureDefaultWorkspace,
   isPackagedApp,
   resolveDefaultWorkspace,
+  resolvePrototypeMorpheusHome,
 } = require("./workspace.cjs");
 const { showSystemNotification } = require("./systemNotification.cjs");
 const {
@@ -223,7 +224,11 @@ const {
 const {
   createThreadAutoResumeCoordinator,
 } = require("./threadAutoResume.cjs");
-const { createBootstrapRuntimeRecovery } = require("./bootstrapRuntimeRecovery.cjs");
+const {
+  createBootstrapRuntimeRecovery,
+  createBootstrapRecoveryLogger,
+  recordBootstrapRecovery,
+} = require("./bootstrapRuntimeRecovery.cjs");
 const { resolveInitialThreadName } = require("./threadCreateName.cjs");
 const { createRuntimeLauncher } = require("./runtimeLauncher.cjs");
 const { writePayloadFailureEvidence } = require("./runtimeLaunchState.cjs");
@@ -532,6 +537,7 @@ const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
 const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
+const bootstrapRecoveryLogger = createBootstrapRecoveryLogger(resolvePrototypeMorpheusHome());
 let runtimeRestartController = null;
 let quittingAfterAppServerStop = false;
 let fatalPayloadExitRequested = false;
@@ -1203,7 +1209,6 @@ ipcMain.handle("codex:openRendererSafeEntry", async (event) => {
 });
 
 ipcMain.handle("codex:bootstrap", async () => {
-  await ensureDefaultWorkspace();
   const listResult = await getBootstrapRuntimeRecovery().loadMetadata();
   return {
     workspace: defaultWorkspace,
@@ -4573,6 +4578,7 @@ function getAutoResumeCoordinator() {
     autoResumeCoordinator = createThreadAutoResumeCoordinator({
       sendResumeInput: sendAutoResumeInput,
       logger: console,
+      diagnosticLogger: bootstrapRecoveryLogger,
     });
   }
   return autoResumeCoordinator;
@@ -4581,12 +4587,14 @@ function getAutoResumeCoordinator() {
 function getBootstrapRuntimeRecovery() {
   if (!bootstrapRuntimeRecovery) {
     bootstrapRuntimeRecovery = createBootstrapRuntimeRecovery({
+      ensureWorkspace: ensureDefaultWorkspace,
       listThreads,
       runRecoveryFanout: ({ listedThreads }) =>
         getAutoResumeCoordinator().resumeRestartInterruptedThreads(
           listedThreads,
         ),
       logger: console,
+      diagnosticLogger: bootstrapRecoveryLogger,
     });
   }
   return bootstrapRuntimeRecovery;
@@ -4633,29 +4641,37 @@ async function sendAutoResumeInput(thread, text) {
 
 async function listThreads() {
   const threads = await listAllThreads(appServerClient, normalizeThread);
-  const project = await ensureSelfProjectForCurrentApp();
-  if (!project) {
-    return {
-      materializedSelfThreadId: null,
-      selfProjectThreadId: null,
+  recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "begin");
+  try {
+    const project = await ensureSelfProjectForCurrentApp();
+    if (!project) {
+      recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "end");
+      return {
+        materializedSelfThreadId: null,
+        selfProjectThreadId: null,
+        threads,
+      };
+    }
+    const result = await ensureSelfProjectThread(
+      appServerClient,
+      normalizeThread,
+      persistCurrentSystemSelfThreadId,
+      project,
       threads,
+    );
+    if (result.created) {
+      rememberThreadRuntime(result.thread.id, result.runtime);
+    }
+    recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "end");
+    return {
+      materializedSelfThreadId: result.created ? result.thread.id : null,
+      selfProjectThreadId: result.thread.id,
+      threads: result.threads,
     };
+  } catch (error) {
+    recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "error", {}, error);
+    throw error;
   }
-  const result = await ensureSelfProjectThread(
-    appServerClient,
-    normalizeThread,
-    persistCurrentSystemSelfThreadId,
-    project,
-    threads,
-  );
-  if (result.created) {
-    rememberThreadRuntime(result.thread.id, result.runtime);
-  }
-  return {
-    materializedSelfThreadId: result.created ? result.thread.id : null,
-    selfProjectThreadId: result.thread.id,
-    threads: result.threads,
-  };
 }
 
 async function listSkills(cwd) {
