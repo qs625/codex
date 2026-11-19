@@ -1492,7 +1492,8 @@ fn live_thread_lifecycle_overlay_from_facts(
                 && matches!(
                     outcome,
                     ThreadLifecycleStatus::Final {
-                        result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                        result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
+                            | app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
                     }
                 )
                 && !matches!(live_agent_status, Some(AgentStatus::Errored(_)))

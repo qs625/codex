@@ -170,7 +170,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
         persisted.get_thread(protocol::ThreadId::from_string(&thread_id)?)
             .await?.unwrap().thread_status,
         Some(ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         }),
         "old process teardown must retain restart despite the passive subscription",
     );
@@ -192,7 +192,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
     assert_eq!(
         read.thread.lifecycle_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         },
         "early loaded read must retain restart before the bootstrap list",
     );
@@ -217,7 +217,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
     assert_eq!(
         listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         },
     );
     let request = second.send_turn_start_request(TurnStartParams {
@@ -267,28 +267,39 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_prepare_then_teardown_preserves_subscription_wait_candidate() -> Result<()> {
-    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::EventSubscription, RestartExit::Eof).await
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::EventSubscription, RestartExit::Eof, false).await
+}
+
+#[tokio::test]
+async fn historical_restart_status_is_recoverable_after_process_exit() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::EventSubscription, RestartExit::Eof, true).await
+}
+
+#[tokio::test]
+async fn manual_stop_is_ineligible_after_process_exit() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::EventSubscription, RestartExit::ManualStop, false).await
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_prepare_then_teardown_preserves_command_wait_candidate() -> Result<()> {
-    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Eof).await
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Eof, false).await
 }
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_prepare_then_teardown_preserves_command_wait_candidate_on_sigterm() -> Result<()> {
-    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Sigterm).await
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Sigterm, false).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_prepare_then_teardown_preserves_child_wait_candidate() -> Result<()> {
-    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Child, RestartExit::Eof).await
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Child, RestartExit::Eof, false).await
 }
 
 enum RestartExit {
     Eof,
+    ManualStop,
     #[cfg(unix)]
     Sigterm,
 }
@@ -296,6 +307,7 @@ enum RestartExit {
 async fn restart_waiting_thread_across_processes(
     reason: ThreadLifecycleWaitReason,
     exit: RestartExit,
+    historical: bool,
 ) -> Result<()> {
     let home = TempDir::new()?;
     let (_release, blocked) = tokio::sync::oneshot::channel();
@@ -318,7 +330,7 @@ async fn restart_waiting_thread_across_processes(
         reason: ThreadLifecycleWaitReason::EventSubscription,
     });
     let restart = ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        result: ThreadLifecycleFinalStatus::Interrupted,
     };
     let child_wait = matches!(waiting, ThreadLifecycleStatus::Waiting {
         reason: ThreadLifecycleWaitReason::Child,
@@ -425,11 +437,22 @@ async fn restart_waiting_thread_across_processes(
             }],
             ..Default::default()
         }).await?;
-        let _: TurnStartResponse = to_response(
+        let active: TurnStartResponse = to_response(
             first.read_stream_until_response_message(RequestId::Integer(request)).await?,
         )?;
         // Observe actual model dispatch before preparing, without a paid provider.
         timeout(DEFAULT_READ_TIMEOUT, server.wait_for_request_count(if child_wait { 4 } else { 3 })).await?;
+        if matches!(exit, RestartExit::ManualStop) {
+            let request = first.send_turn_interrupt_request(app_server_protocol::TurnInterruptParams {
+                thread_id: id.clone(),
+                turn_id: active.turn.id,
+            }).await?;
+            let _: app_server_protocol::TurnInterruptResponse = to_response(
+                timeout(DEFAULT_READ_TIMEOUT,
+                    first.read_stream_until_response_message(RequestId::Integer(request)),
+                ).await??,
+            )?;
+        } else {
         let request = first.send_client_lifecycle_shutdown_request(
             ClientLifecycleShutdownParams {
                 reason: Some("restart regression".into()),
@@ -443,8 +466,9 @@ async fn restart_waiting_thread_across_processes(
         )?;
         assert!(response.shutdown);
         eprintln!("after prepare response: {:?}", restart_status_slots(home.path(), &id).await?);
+        }
         match exit {
-            RestartExit::Eof => {
+            RestartExit::Eof | RestartExit::ManualStop => {
                 assert!(timeout(DEFAULT_READ_TIMEOUT, first.close_stdin_and_wait_for_exit()).await??.success());
             }
             #[cfg(unix)]
@@ -462,11 +486,27 @@ async fn restart_waiting_thread_across_processes(
             };
             record["type"] == "event_msg"
                 && record["payload"]["type"] == "turn_aborted"
-                && record["payload"]["reason"] == "runtime_restart_interrupted"
-        }), "outgoing process must persist the canonical restart abort");
+                && record["payload"]["reason"] == if matches!(exit, RestartExit::ManualStop) {
+                    "interrupted"
+                } else {
+                    "runtime_restart_interrupted"
+                }
+        }), "outgoing process must persist the expected abort reason");
         id
     };
     let after_exit = restart_status_slots(home.path(), &thread_id).await?;
+    let ordinary = serde_json::to_string(&restart)?;
+    assert_eq!(after_exit, (Some(ordinary.clone()), Some(ordinary)));
+    let restart = if historical {
+        let legacy = ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        };
+        let db = state::StateRuntime::init(home.path().to_path_buf(), "mock_provider".into()).await?;
+        assert!(db.set_thread_status(protocol::ThreadId::from_string(&thread_id)?, Some(&legacy)).await?);
+        legacy
+    } else {
+        restart
+    };
     eprintln!("after process exit: {after_exit:?}");
     let mut second = McpProcess::new(home.path()).await?;
     second.initialize().await?;
@@ -490,12 +530,16 @@ async fn restart_waiting_thread_across_processes(
         ).await??,
     )?;
     let after_list = restart_status_slots(home.path(), &thread_id).await?;
-    assert_eq!(listed.restart_recovery_thread_ids.as_deref(), Some(std::slice::from_ref(&thread_id)));
+    let expected_ids = if matches!(exit, RestartExit::ManualStop) {
+        &[][..]
+    } else {
+        std::slice::from_ref(&thread_id)
+    };
+    assert_eq!(listed.restart_recovery_thread_ids.as_deref(), Some(expected_ids));
     eprintln!("after first list: {after_list:?}");
     if subscription_wait {
         let expected = serde_json::to_string(&restart)?;
         let expected = (Some(expected.clone()), Some(expected));
-        assert_eq!(after_exit, expected, "old process exit");
         assert_eq!(after_list, expected, "first list DB slots");
         assert_eq!(
             listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,

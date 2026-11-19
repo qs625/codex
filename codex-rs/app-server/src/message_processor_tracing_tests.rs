@@ -374,7 +374,7 @@ fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
     ).await;
     assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
     let restart = ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        result: ThreadLifecycleFinalStatus::Interrupted,
     };
     assert_eq!(watch.loaded_status_for_thread(&id_string).await, restart);
     processor.shutdown_runtime().await.expect("runtime shutdown");

@@ -215,7 +215,7 @@ fn terminal_status_preserving_restart(
     if matches!(
         watch_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         }
     ) && matches!(
         status,
@@ -292,7 +292,7 @@ fn runtime_teardown_thread_lifecycle_status(
         ) if matches!(
             watch_status,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
             }
         ) =>
         {
@@ -599,7 +599,7 @@ impl ThreadRequestProcessor {
                 watch
                     .note_turn_interrupted(
                         &id.to_string(),
-                        ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                        ThreadLifecycleFinalStatus::Interrupted,
                     )
                     .await;
                 Ok(())
@@ -2586,14 +2586,16 @@ mod tests {
 
     #[test]
     fn runtime_teardown_preserves_restart_during_passive_waits() {
-        let restart = ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-        };
         for (runtime, reason) in [
             (ThreadRuntimeStatus::IdleWaitChild, ThreadLifecycleWaitReason::Child),
             (ThreadRuntimeStatus::IdleWaitCommand, ThreadLifecycleWaitReason::Command),
             (ThreadRuntimeStatus::IdleWaitEventSubscription, ThreadLifecycleWaitReason::EventSubscription),
         ] {
+            for result in [
+                ThreadLifecycleFinalStatus::Interrupted,
+                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            ] {
+            let restart = ThreadLifecycleStatus::Final { result };
             assert_eq!(
                 runtime_teardown_thread_lifecycle_status(
                     Some(&AgentStatus::Interrupted),
@@ -2607,6 +2609,7 @@ mod tests {
                 runtime_teardown_thread_lifecycle_status(Some(&error), restart.clone(), Some(runtime)),
                 thread_lifecycle_status_from_agent_status(&error),
             );
+            }
             assert_eq!(
                 runtime_teardown_thread_lifecycle_status(None, ThreadLifecycleStatus::completed(None), Some(runtime)),
                 ThreadLifecycleStatus::Waiting { reason },

@@ -302,9 +302,10 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             .await??,
         )?;
         assert!(
-            loaded.data.is_empty(),
-            "runtime threads must be removed before Prepared is returned"
+            loaded.data.contains(&thread.id),
+            "prepare leaves thread teardown to transport shutdown"
         );
+        assert!(timeout(DEFAULT_READ_TIMEOUT, mcp.close_stdin_and_wait_for_exit()).await??.success());
 
         (thread.id, completed_id)
     };
@@ -318,7 +319,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     assert_eq!(
         stored.thread_status,
         Some(ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         }),
     );
     let completed = state_db
@@ -365,7 +366,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             matches!(
                 thread.lifecycle_status,
                 ThreadLifecycleStatus::Final {
-                    result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                    result: ThreadLifecycleFinalStatus::Interrupted
                 }
             )
         })

@@ -2282,7 +2282,7 @@ impl ThreadServiceState {
                 }
             }
             let interrupted = protocol::protocol::ThreadLifecycleStatus::Final {
-                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
             };
             #[cfg(test)]
             if self
