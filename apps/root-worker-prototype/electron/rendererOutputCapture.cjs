@@ -8,6 +8,10 @@ const { randomUUID } = require("node:crypto");
 const PREFIX = "[morpheus] stream-output ";
 const LIMIT_RECORDS = 256;
 const LIMIT_BYTES = 40 * 1024;
+const MAX_PENDING_ITEMS = 32;
+const MAX_BATCH_DELTAS = 32;
+const truncationLine = '{"operation":"stream_output","boundary":"capture_truncated"}\n';
+const truncationBytes = Buffer.byteLength(truncationLine);
 const boundaries = new Set(["delta_ingress", "completion_ingress", "visible_layout_commit"]);
 
 async function createRendererOutputCapture(home, io = fs) {
@@ -35,7 +39,54 @@ async function createRendererOutputCapture(home, io = fs) {
   let writeFailed = false;
   let writer;
   let pending = Promise.resolve();
+  const batches = new Map();
+  function enqueue(line, close = false) {
+    const first = records++ === 0;
+    bytes += Buffer.byteLength(line);
+    pending = pending.then(async () => {
+      if (writeFailed) return;
+      if (first) writer = await io.open(file, "ax", 0o600);
+      await writer.writeFile(line);
+      if (close) await writer.close();
+    }).catch(async () => {
+      failed = true;
+      writeFailed = true;
+      batches.clear();
+      await writer?.close().catch(() => {});
+    });
+  }
+  function append(record) {
+    if (failed) return;
+    const line = JSON.stringify(record) + "\n";
+    if (records >= LIMIT_RECORDS - 1 || bytes + Buffer.byteLength(line) > LIMIT_BYTES - truncationBytes) {
+      failed = true;
+      batches.clear();
+      enqueue(truncationLine, true);
+      return;
+    }
+    enqueue(line);
+  }
+  function flush(key) {
+    const batch = batches.get(key);
+    if (!batch) return;
+    batches.delete(key);
+    append(batch);
+  }
   return (contents, entryUrl) => {
+    const webContentsId = contents.id;
+    let documentOrdinal = 0;
+    const flushContents = () => {
+      for (const [key, batch] of batches) {
+        if (batch.webContentsId === webContentsId) flush(key);
+      }
+    };
+    contents.once("destroyed", flushContents);
+    contents.on("did-frame-navigate", (_event, _url, _code, _status, isMainFrame) => {
+      if (isMainFrame) {
+        flushContents();
+        documentOrdinal++;
+      }
+    });
     contents.on("console-message", (details) => {
       if (failed || records >= LIMIT_RECORDS || typeof details.message !== "string" ||
         details.message.length > 512 || !details.message.startsWith(PREFIX)) return;
@@ -54,33 +105,42 @@ async function createRendererOutputCapture(home, io = fs) {
           value.textLength > 0x1fffffe8 ||
           !Number.isFinite(value.monotonicMs) || value.monotonicMs < 0 ||
           value.monotonicMs > Number.MAX_SAFE_INTEGER) return;
-        const line = JSON.stringify({
-          webContentsId: contents.id,
+        const record = {
+          webContentsId,
+          documentOrdinal,
           operation: value.operation,
           boundary: value.boundary,
           itemId: value.itemId,
           textLength: value.textLength,
           monotonicMs: value.monotonicMs,
-        }) + "\n";
-        const size = Buffer.byteLength(line);
-        if (bytes + size > LIMIT_BYTES) {
-          failed = true;
-          pending = pending.then(() => writer?.close()).catch(() => {});
+        };
+        const key = `${record.webContentsId}:${record.itemId}`;
+        if (record.boundary !== "delta_ingress") {
+          flush(key);
+          append(record);
           return;
         }
-        const first = records++ === 0;
-        bytes += size;
-        const capped = records === LIMIT_RECORDS;
-        pending = pending.then(async () => {
-          if (writeFailed) return;
-          if (first) writer = await io.open(file, "ax", 0o600);
-          await writer.writeFile(line);
-          if (capped) await writer.close();
-        }).catch(async () => {
-          failed = true;
-          writeFailed = true;
-          await writer?.close().catch(() => {});
-        });
+        let batch = batches.get(key);
+        if (batch && record.monotonicMs < batch.lastMonotonicMs) {
+          flush(key);
+          batch = undefined;
+        }
+        if (!batch) {
+          if (batches.size >= MAX_PENDING_ITEMS) flush(batches.keys().next().value);
+          if (failed) return;
+          batch = {
+            webContentsId, documentOrdinal, operation: record.operation,
+            boundary: "delta_batch", itemId: record.itemId, deltaCount: 0,
+            textLength: 0, firstMonotonicMs: record.monotonicMs,
+            lastMonotonicMs: record.monotonicMs, maxInterDeltaMs: 0,
+          };
+          batches.set(key, batch);
+        }
+        batch.deltaCount++;
+        batch.textLength += record.textLength;
+        batch.maxInterDeltaMs = Math.max(batch.maxInterDeltaMs, record.monotonicMs - batch.lastMonotonicMs);
+        batch.lastMonotonicMs = record.monotonicMs;
+        if (batch.deltaCount >= MAX_BATCH_DELTAS) flush(key);
       } catch {
         // Malformed or stale renderer diagnostics must not affect the window.
       }
