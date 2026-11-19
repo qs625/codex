@@ -15,17 +15,19 @@ const restartInterrupted = {
   result: { type: "runtimeRestartInterrupted" },
 };
 
-test("waiting recovery requires explicit provenance and respects live and ephemeral vetoes", () => {
+test("explicit recovery decisions take precedence over display status", () => {
   const lifecycleStatus = { type: "waiting", reason: "eventSubscription" };
   const confirmed = { id: "root", lifecycleStatus, restartRecoveryEligible: true };
   const veto = { ...confirmed, restartRecoveryEligible: false };
   const threads = [
     { id: "ordinary", lifecycleStatus },
-    { ...confirmed, id: "ephemeral", ephemeral: true },
-    { ...confirmed, id: "active", lifecycleStatus: { type: "active" } },
+    { id: "ephemeral", ephemeral: true, lifecycleStatus: restartInterrupted },
+    { ...veto, id: "active", lifecycleStatus: { type: "active" } },
     confirmed,
   ];
   assert.deepEqual(pickAutoResumeCandidates(threads), [confirmed]);
+  const displayMismatch = { ...confirmed, lifecycleStatus: { type: "active" } };
+  assert.deepEqual(pickAutoResumeCandidates([displayMismatch]), [displayMismatch]);
   assert.deepEqual(pickAutoResumeCandidates([confirmed, veto]), []);
   assert.deepEqual(pickAutoResumeCandidates([veto, confirmed]), []);
 });
