@@ -927,6 +927,9 @@ impl RolloutRecorder {
             if trimmed.is_empty() {
                 continue;
             }
+            if is_canonical_prepared_recovery_usage_event(trimmed) {
+                continue;
+            }
             // Envelope errors require the old parser's DOM fallback, including
             // its last-key behavior for duplicate fields.
             if let Ok(envelope) = serde_json::from_str::<PreparedRecoveryEnvelope>(trimmed)
@@ -1116,6 +1119,33 @@ struct PreparedRecoveryEnvelope {
     item_type: String,
     #[serde(rename = "payload")]
     _payload: serde::de::IgnoredAny,
+}
+
+fn is_canonical_prepared_recovery_usage_event(text: &str) -> bool {
+    let Some(after_timestamp_key) = text.as_bytes().strip_prefix(b"{\"timestamp\":\"") else {
+        return false;
+    };
+    let Some(timestamp_end) = after_timestamp_key
+        .iter()
+        .take(65)
+        .position(|byte| matches!(byte, b'"' | b'\\'))
+    else {
+        return false;
+    };
+    if !after_timestamp_key[timestamp_end..]
+        .starts_with(b"\",\"type\":\"event_msg\",\"payload\":{\"type\":\"thread_context_usage_updated\",")
+    {
+        return false;
+    }
+    // The prefix only selects a parser. A successful typed parse of this exact
+    // variant needs neither the envelope scan nor the legacy filter.
+    matches!(
+        serde_json::from_str::<RolloutLine>(text),
+        Ok(RolloutLine {
+            item: RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadContextUsageUpdated(_)),
+            ..
+        })
+    )
 }
 
 fn is_prepared_recovery_item(item: &RolloutItem) -> bool {

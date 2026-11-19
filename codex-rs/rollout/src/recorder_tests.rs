@@ -326,6 +326,31 @@ async fn prepared_recovery_fold_matches_full_fold_selected_items() -> std::io::R
 }
 
 #[tokio::test]
+async fn prepared_recovery_usage_shortcut_requires_a_valid_typed_event() -> std::io::Result<()> {
+    let valid = concat!(
+        r#"{"timestamp":"ts","type":"event_msg","payload":{"type":"thread_context_usage_updated","usage":{"totalBytes":9223372036854775807,"#,
+        r#""categories":{"compact":0,"skillsMetadata":0,"concreteSkills":0,"toolsMetadata":0,"toolCalls":0,"userMessages":0,"llmMessages":0,"reasoning":0},"#,
+        r#""loadedSkills":{"loadedCount":0,"skills":[]}},"unknown":"雪"}}"#,
+    );
+    assert!(is_canonical_prepared_recovery_usage_event(valid));
+    for line in [
+        format!("{valid} garbage"),
+        valid.replace("9223372036854775807", "9223372036854775808"),
+        valid.replace("\"usage\":", "\"usage\":null,\"usage\":"),
+        valid.replace("\"usage\":", "\"missing_usage\":"),
+        valid.replace("\"timestamp\":", "\"timestamp\":false,\"timestamp\":"),
+        valid.replace("\"type\":\"event_msg\"", "\"type\":\"compacted\",\"type\":\"event_msg\""),
+        valid.replace("\"payload\":", "\"payload\":false,\"payload\":"),
+        valid.replace("\"usage\":", "\"type\":\"item_completed\",\"usage\":"),
+        valid.replace("\"ts\"", &format!("\"{}\"", "雪".repeat(22))),
+        valid.replace(",\"payload\":", ", \"payload\":"),
+    ] {
+        assert!(!is_canonical_prepared_recovery_usage_event(&line), "{line}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepared_recovery_fold_preserves_file_errors_before_callbacks() -> std::io::Result<()> {
     let home = TempDir::new()?;
     let path = home.path().join("segment.jsonl");
