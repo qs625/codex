@@ -778,7 +778,7 @@ impl ThreadRequestProcessor {
                 }
             }
         } else {
-            let source_thread = match self
+            let mut source_thread = match self
                 .read_stored_thread_for_resume(
                     &thread_id,
                     path.as_ref(),
@@ -828,7 +828,7 @@ impl ThreadRequestProcessor {
                 self.outgoing.send_error(request_id, error).await;
                 return Ok(());
             }
-            match self.stored_thread_to_initial_history(&source_thread).await {
+            match self.take_stored_thread_initial_history(&mut source_thread).await {
                 Ok(thread_history) => (thread_history, Some(source_thread)),
                 Err(error) => {
                     self.outgoing.send_error(request_id, error).await;
@@ -1780,15 +1780,15 @@ impl ThreadRequestProcessor {
             .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))
     }
 
-    pub(super) async fn stored_thread_to_initial_history(
+    pub(super) async fn take_stored_thread_initial_history(
         &self,
-        stored_thread: &StoredThread,
+        stored_thread: &mut StoredThread,
     ) -> Result<InitialHistory, JSONRPCErrorError> {
         let thread_id = stored_thread.thread_id;
         let history = stored_thread
             .history
-            .as_ref()
-            .map(|history| history.items.clone())
+            .take()
+            .map(|history| history.items)
             .ok_or_else(|| {
                 internal_error(format!(
                     "thread {thread_id} did not include persisted history"
