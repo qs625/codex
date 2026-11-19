@@ -815,9 +815,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 
         // Construct the input that we will send to the model.
         let sampling_request_input: Vec<ResponseItem> = {
-            sess.clone_history()
-                .await
-                .for_prompt(&turn_context.model_info.input_modalities)
+            codex_context_manager::ContextManager::project_prompt_items(
+                sess.clone_prompt_history_items().await,
+                &turn_context.model_info.input_modalities,
+            )
         };
 
         let sampling_request_input_messages = sampling_request_input
@@ -2460,9 +2461,10 @@ async fn run_sampling_request_inner(
         let mut prompt_input = if let Some(input) = initial_input.take() {
             input
         } else {
-            sess.clone_history()
-                .await
-                .for_prompt(&turn_context.model_info.input_modalities)
+            codex_context_manager::ContextManager::project_prompt_items(
+                sess.clone_prompt_history_items().await,
+                &turn_context.model_info.input_modalities,
+            )
         };
         prompt_input.extend(checkpoint_recovery_context.iter().cloned());
         let prompt = build_prompt(PromptBuildParams {
