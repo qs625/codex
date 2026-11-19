@@ -8,6 +8,7 @@ const {
   buildMacAppPackagePlan,
   packageMacRuntimeCapsule,
   requireLocalMacPackager,
+  offlineElectronArgs,
 } = require("./package-mac-app.cjs");
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
@@ -36,7 +37,9 @@ function packageMacCapsule({
     throw new Error("macOS Runtime Capsule packaging requires codesign and must run on macOS.");
   }
   const plan = buildMacAppPackagePlan({ cwd });
+  const electronZipDir = env.MORPHEUS_ELECTRON_ZIP_DIR;
   if (packageRuntimeCapsule === packageMacRuntimeCapsule) requireLocalMacPackager(plan, fsOps);
+  offlineElectronArgs(plan, electronZipDir, fsOps);
   for (const target of [
     plan.payloadStagingDir,
     plan.seedStagingDir,
@@ -49,7 +52,7 @@ function packageMacCapsule({
   );
   let keepSeedStaging = false;
   try {
-    const { manifest, sourceCommit } = packageRuntimeCapsule(plan);
+    const { manifest, sourceCommit } = packageRuntimeCapsule(plan, { electronZipDir });
     const resolvedActivationId =
       normalizedActivationId ?? defaultActivationId(manifest.releaseId, now());
     const incomingRoot = path.join(stateRoot, "incoming", resolvedActivationId);

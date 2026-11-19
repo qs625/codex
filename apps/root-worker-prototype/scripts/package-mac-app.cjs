@@ -248,13 +248,19 @@ function hashDiagnosticBinary(file, fsOps = fs) {
   if (fsOps.realpathSync(file) !== file || !fsOps.statSync(file).isFile()) {
     throw new Error("Diagnostic binary must be a regular native resource");
   }
+  return hashFile(file, fsOps, (buffer, count) => {
+    if (count < 32 || buffer.readUInt32LE(0) !== 0xfeedfacf ||
+        buffer.readUInt32LE(12) !== 2) throw new Error("Diagnostic binary is not native Mach-O");
+  });
+}
+
+function hashFile(file, fsOps, validateFirstBlock = () => {}) {
   const fd = fsOps.openSync(file, "r");
   const hash = crypto.createHash("sha256");
   const buffer = Buffer.alloc(64 * 1024);
   try {
     let count = fsOps.readSync(fd, buffer, 0, buffer.length, null);
-    if (count < 32 || buffer.readUInt32LE(0) !== 0xfeedfacf ||
-        buffer.readUInt32LE(12) !== 2) throw new Error("Diagnostic binary is not native Mach-O");
+    validateFirstBlock(buffer, count);
     do {
       hash.update(buffer.subarray(0, count));
       count = fsOps.readSync(fd, buffer, 0, buffer.length, null);
@@ -380,12 +386,49 @@ function requireLocalMacPackager(plan, fsOps = fs) {
   return packagerCli;
 }
 
+function offlineElectronArgs(plan, zipDir, fsOps = fs) {
+  if (zipDir === undefined) return [];
+  if (typeof zipDir !== "string" || !path.isAbsolute(zipDir)) {
+    throw new Error("MORPHEUS_ELECTRON_ZIP_DIR must be an absolute directory path");
+  }
+  const directory = fsOps.realpathSync(zipDir);
+  const directoryStat = fsOps.lstatSync(directory);
+  const uid = process.getuid();
+  if (!directoryStat.isDirectory() || directoryStat.uid !== uid || (directoryStat.mode & 0o022) !== 0) {
+    throw new Error("Offline Electron ZIP directory must be owned and not group- or world-writable");
+  }
+  const relative = path.relative(fsOps.realpathSync(plan.sourceAppDir), directory);
+  if (relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`))) {
+    throw new Error("Offline Electron ZIP directory must be outside the packaged app");
+  }
+  const metadata = path.dirname(require.resolve("electron/package.json", { paths: [plan.sourceAppDir] }));
+  const metadataRelative = path.relative(fsOps.realpathSync(plan.repoRoot), fsOps.realpathSync(metadata));
+  if (path.isAbsolute(metadataRelative) || metadataRelative === ".." || metadataRelative.startsWith(`..${path.sep}`)) {
+    throw new Error("Offline Electron metadata must come from the workspace");
+  }
+  const version = JSON.parse(fsOps.readFileSync(path.join(metadata, "package.json"), "utf8")).version;
+  // Offline mode uses the workspace-locked Electron release. Re-pin with the lock.
+  if (version !== "37.10.3") throw new Error("Offline Electron requires workspace-locked version 37.10.3");
+  const filename = `electron-v${version}-darwin-arm64.zip`;
+  const checksums = JSON.parse(fsOps.readFileSync(path.join(metadata, "checksums.json"), "utf8"));
+  const expected = checksums[filename];
+  const archive = path.join(directory, filename);
+  const archiveStat = fsOps.lstatSync(archive);
+  if (!/^[a-f0-9]{64}$/.test(expected) || !archiveStat.isFile() ||
+      archiveStat.uid !== uid || (archiveStat.mode & 0o022) !== 0 || archiveStat.nlink !== 1 ||
+      hashFile(archive, fsOps) !== expected) {
+    throw new Error(`Invalid offline Electron ZIP: ${archive}`);
+  }
+  return [`--electron-version=${version}`, `--electron-zip-dir=${directory}`];
+}
+
 function packageMacRuntimeCapsule(
   plan,
   {
     captureCommand = capture,
     fsOps = fs,
     runCommand = run,
+    electronZipDir,
   } = {},
 ) {
   const packagerCli = requireLocalMacPackager(plan, fsOps);
@@ -416,6 +459,7 @@ function packageMacRuntimeCapsule(
         defaultConfigResourceDir: plan.defaultConfigResourceDir,
         computerUseHelperResourceDir: plan.computerUseHelperResourceDir,
       }),
+      ...offlineElectronArgs(plan, electronZipDir, fsOps),
     ],
     { cwd: plan.sourceAppDir },
   );
@@ -507,4 +551,5 @@ module.exports = {
   prepareMacAppResources,
   prepareSeedCapsule,
   requireLocalMacPackager,
+  offlineElectronArgs,
 };

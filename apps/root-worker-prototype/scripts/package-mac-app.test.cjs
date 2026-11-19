@@ -26,9 +26,78 @@ const {
   finalizeMacRuntimeBundle,
   packageMacApp,
   packageMacRuntimeCapsule,
+  offlineElectronArgs,
   prepareSeedCapsule,
 } = require("./package-mac-app.cjs");
 const { packageMacCapsule } = require("./package-mac-capsule.cjs");
+
+test("optional offline Electron rejects absent or wrong ZIP before staging and pins valid argv", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "offline-electron-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cwd = path.resolve(__dirname, "..");
+  const plan = buildMacAppPackagePlan({ cwd });
+  const filename = "electron-v37.10.3-darwin-arm64.zip";
+  const zip = path.join(dir, filename);
+  const data = Buffer.alloc(70001, 42);
+  const digest = require("node:crypto").createHash("sha256").update(data).digest("hex");
+  const pkg = require("electron/package.json");
+  assert.equal(pkg.version, "37.10.3");
+  const fsOps = {
+    ...fs,
+    readFileSync(file, ...args) {
+      if (path.basename(file) === "checksums.json") return JSON.stringify({ [filename]: digest });
+      return fs.readFileSync(file, ...args);
+    },
+    rmSync() { assert.fail("invalid offline input must fail before staging mutation"); },
+  };
+  const badCapsule = () => packageMacCapsule({ cwd, env: { MORPHEUS_ELECTRON_ZIP_DIR: dir },
+    fsOps, platform: "darwin", packageRuntimeCapsule() { assert.fail("must not package"); } });
+  assert.deepEqual(offlineElectronArgs(plan, undefined, {}), []);
+  assert.throws(badCapsule, /ENOENT/);
+  fs.writeFileSync(zip, "wrong");
+  assert.throws(badCapsule, /Invalid offline Electron ZIP/);
+  fs.writeFileSync(zip, data);
+  const offlineArgs = [
+    "--electron-version=37.10.3", `--electron-zip-dir=${fs.realpathSync(dir)}`,
+  ];
+  fs.chmodSync(dir, 0o775);
+  assert.throws(badCapsule, /must be owned and not group- or world-writable/);
+  fs.chmodSync(dir, 0o755);
+  const original = `${zip}.original`;
+  fs.renameSync(zip, original);
+  fs.symlinkSync(original, zip);
+  assert.throws(badCapsule, /Invalid offline Electron ZIP/);
+  fs.unlinkSync(zip);
+  fs.renameSync(original, zip);
+
+  const stopped = new Error("stop at Packager");
+  const stubFs = { ...fsOps, statSync: () => ({ isFile: () => true }),
+    rmSync() {}, mkdirSync() {}, copyFileSync() {}, chmodSync() {}, writeFileSync() {} };
+  for (const selected of [undefined, dir]) {
+    assert.throws(() => packageMacRuntimeCapsule(plan, {
+      fsOps: stubFs, electronZipDir: selected,
+      runCommand(command, args, options) {
+        if (command !== process.execPath) return;
+        assert.equal(options.cwd, cwd);
+        assert.deepEqual(args.slice(1), [
+          ...buildElectronPackagerArgs({ ...plan, cwd }),
+          ...(selected ? offlineArgs : []),
+        ]);
+        throw stopped;
+      },
+    }), (error) => error === stopped);
+  }
+  assert.throws(() => packageMacCapsule({
+    cwd, platform: "darwin", env: { MORPHEUS_ELECTRON_ZIP_DIR: dir }, fsOps: stubFs,
+    packageRuntimeCapsule(runtimePlan, options) {
+      fs.writeFileSync(zip, "changed after preflight");
+      return packageMacRuntimeCapsule(runtimePlan, {
+        ...options, fsOps: stubFs,
+        runCommand(command) { assert.notEqual(command, process.execPath); },
+      });
+    },
+  }), /Invalid offline Electron ZIP/);
+});
 
 test("both macOS wrappers preserve existing outputs when Packager is absent", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "missing-mac-packager-"));
