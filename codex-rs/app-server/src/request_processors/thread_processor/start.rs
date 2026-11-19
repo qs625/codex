@@ -1672,6 +1672,16 @@ impl ThreadRequestProcessor {
         stored_thread: &StoredThread,
         thread_id: ThreadId,
     ) -> Option<ThreadLifecycleStatus> {
+        // Restoring a subscription does not consume a pending restart recovery.
+        // The next ordinary turn owns the transition back to active/waiting.
+        if matches!(
+            stored_thread.thread_status,
+            Some(ThreadLifecycleStatus::Final {
+                result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            })
+        ) {
+            return stored_thread.thread_status.clone();
+        }
         let has_active_subscriptions = match self
             .thread_store
             .read_thread_subscriptions(thread_id, /*include_archived*/ true)

@@ -755,6 +755,11 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
             reason: ThreadLifecycleWaitReason::Command,
         };
     }
+    if let Some(status @ ThreadLifecycleStatus::Final {
+        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    }) = runtime.final_status.as_ref() {
+        return status.clone();
+    }
     if runtime.pending_event_subscription_count > 0 || runtime.post_turn_wait_event_subscription {
         return ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::EventSubscription,
@@ -1755,6 +1760,59 @@ mod tests {
                 .await
                 .is_err(),
             "loaded-cache NotLoaded should not be persisted as thread_status"
+        );
+    }
+
+    #[tokio::test]
+    async fn passive_subscription_restore_preserves_restart_until_new_turn() {
+        let manager = ThreadWatchManager::new();
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        manager.note_turn_interrupted(
+            INTERACTIVE_THREAD_ID,
+            ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        ).await;
+        manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 1).await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            },
+        );
+        manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 0).await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            },
+        );
+        manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 1).await;
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+        manager.note_turn_completed(
+            INTERACTIVE_THREAD_ID, None, None, false, false, true,
+        ).await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription,
+            },
+        );
+        manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 0).await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::completed(None),
+        );
+        manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 1).await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription,
+            },
         );
     }
 

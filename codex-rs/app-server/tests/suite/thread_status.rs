@@ -48,7 +48,22 @@ const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_input() -> Result<()> {
     let home = TempDir::new()?;
     let (_release, blocked) = tokio::sync::oneshot::channel();
+    let schedule_args = serde_json::to_string(&json!({
+        "schedule": { "kind": "once_after", "delay_ms": 3_600_000u64 }
+    }))?;
     let (server, _completions) = start_streaming_sse_server(vec![
+        vec![StreamingSseChunk {
+            gate: None,
+            body: responses::sse(vec![
+                responses::ev_response_created("subscription"),
+                responses::ev_function_call("call-schedule", "schedule_subscribe", &schedule_args),
+                responses::ev_completed("subscription"),
+            ]),
+        }],
+        vec![StreamingSseChunk {
+            gate: None,
+            body: create_final_assistant_message_sse_response("scheduled")?,
+        }],
         vec![
             StreamingSseChunk {
                 gate: None,
@@ -90,6 +105,20 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
         let request = first.send_turn_start_request(TurnStartParams {
             thread_id: id.clone(),
             input: vec![V2UserInput::Text {
+                text: "persist a subscription".into(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        }).await?;
+        let _: TurnStartResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        timeout(DEFAULT_READ_TIMEOUT,
+            first.read_stream_until_notification_message("turn/completed"),
+        ).await??;
+        let request = first.send_turn_start_request(TurnStartParams {
+            thread_id: id.clone(),
+            input: vec![V2UserInput::Text {
                 text: "work before restart".into(),
                 text_elements: Vec::new(),
             }],
@@ -99,7 +128,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
             first.read_stream_until_response_message(RequestId::Integer(request)).await?,
         )?;
         // Observe actual model dispatch before preparing, without a paid provider.
-        timeout(DEFAULT_READ_TIMEOUT, server.wait_for_request_count(1)).await?;
+        timeout(DEFAULT_READ_TIMEOUT, server.wait_for_request_count(3)).await?;
         for runtime_restart in [Some(app_server_protocol::RuntimeRestartPrepareParams {}), None] {
             let request = first.send_client_lifecycle_shutdown_request(
                 ClientLifecycleShutdownParams {
@@ -116,8 +145,39 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
         }
         id
     };
+    let persisted = state::StateRuntime::init(
+        home.path().to_path_buf(), "mock_provider".into(),
+    ).await?;
+    assert_eq!(
+        persisted.get_thread(protocol::ThreadId::from_string(&thread_id)?)
+            .await?.unwrap().thread_status,
+        Some(ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }),
+        "old process teardown must retain restart despite the passive subscription",
+    );
+    drop(persisted);
     let mut second = McpProcess::new(home.path()).await?;
     second.initialize().await?;
+    // Force the same loaded-state path used by startup subscription restoration
+    // before asking for the bootstrap metadata-only candidate snapshot.
+    let request = second.send_thread_read_request(ThreadReadParams {
+        thread_id: thread_id.clone(),
+        include_turns: false,
+    }).await?;
+    let read: ThreadReadResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    assert_eq!(read.thread.active_subscription_items.as_ref().map(Vec::len), Some(1));
+    assert_eq!(
+        read.thread.lifecycle_status,
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        },
+        "early loaded read must retain restart before the bootstrap list",
+    );
     let request = second.send_thread_list_request(ThreadListParams {
         use_state_db_only: true,
         model_providers: Some(Vec::new()),
@@ -158,7 +218,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
         DEFAULT_READ_TIMEOUT,
         second.read_stream_until_notification_message("turn/completed"),
     ).await??;
-    assert_eq!(server.requests().await.len(), 2, "one original and one recovery input");
+    assert_eq!(server.requests().await.len(), 4, "subscription tool roundtrip, original and recovery input");
     let request = second.send_thread_list_request(ThreadListParams {
         use_state_db_only: true,
         model_providers: Some(Vec::new()),
@@ -178,10 +238,10 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
     )?;
     assert!(matches!(
         listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
-        ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Completed { .. },
+        ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::EventSubscription,
         },
-    ), "completed recovery input must no longer be a restart candidate");
+    ), "recovery input must restore subscription waiting and no longer be a restart candidate");
     Ok(())
 }
 
@@ -1133,45 +1193,10 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
         .context("timed out waiting for second app-server initialize")?
         .context("second app-server initialize failed")?;
 
-    let initial_list_id = second_mcp
-        .send_thread_list_request(ThreadListParams {
-            cursor: None,
-            limit: Some(10),
-            sort_key: None,
-            sort_direction: None,
-            model_providers: Some(Vec::new()),
-            source_kinds: None,
-            archived: None,
-            cwd: None,
-            use_state_db_only: true,
-            search_term: None,
-        })
-        .await?;
-    let initial_list_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        second_mcp.read_stream_until_response_message(RequestId::Integer(initial_list_id)),
-    )
-    .await
-    .context("timed out waiting for initial restarted thread/list response")?
-    .context("initial restarted thread/list response read failed")?;
-    let ThreadListResponse {
-        data: initial_threads,
-        ..
-    } = to_response(initial_list_resp)?;
-    let initial_lifecycle = initial_threads
-        .into_iter()
-        .find(|thread| thread.id == thread_id)
-        .map(|thread| thread.lifecycle_status);
-    assert_eq!(
-        initial_lifecycle,
-        Some(ThreadLifecycleStatus::Waiting {
-            reason: ThreadLifecycleWaitReason::EventSubscription,
-        }),
-        "restart metadata list must preserve unfinished lifecycle before recovery/load"
-    );
-
+    // Initialization does not await the background subscription restore. Use
+    // its existing loaded + metadata Waiting fact before checking the outcome.
     let deadline = tokio::time::Instant::now() + DEFAULT_READ_TIMEOUT;
-    loop {
+    let restored_lifecycle = loop {
         let loaded_list_id = second_mcp
             .send_thread_loaded_list_request(ThreadLoadedListParams::default())
             .await?;
@@ -1218,7 +1243,7 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
                     reason: ThreadLifecycleWaitReason::EventSubscription,
                 })
         {
-            break;
+            break lifecycle_status;
         }
         if tokio::time::Instant::now() >= deadline {
             let read_id = second_mcp
@@ -1249,7 +1274,13 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
             );
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    };
+    assert_eq!(
+        restored_lifecycle,
+        Some(ThreadLifecycleStatus::Waiting {
+            reason: ThreadLifecycleWaitReason::EventSubscription,
+        }),
+    );
 
     Ok(())
 }
