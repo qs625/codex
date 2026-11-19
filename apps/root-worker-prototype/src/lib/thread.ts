@@ -2647,6 +2647,9 @@ function normalizeCompactionDisplayItems(items: ThreadItem[]) {
       compactionIds.add(item.id);
     }
   }
+  if (compactionIds.size === 0) {
+    return items;
+  }
   const summaryItemsByCompactionId = new Map<
     string,
     Extract<ThreadItem, { type: "agentMessage" }>
