@@ -990,6 +990,19 @@ impl RolloutRecorder {
     }
 
     pub async fn load_rollout_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
+        Self::load_rollout_snapshot_inner(path, false).await
+    }
+
+    /// Keep the normal metadata summary, the first session cwd and the latest
+    /// run config event. These items are not sufficient for replay.
+    pub async fn load_loaded_resume_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
+        Self::load_rollout_snapshot_inner(path, true).await
+    }
+
+    async fn load_rollout_snapshot_inner(
+        path: &Path,
+        loaded_resume_only: bool,
+    ) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
         } else {
@@ -1008,9 +1021,21 @@ impl RolloutRecorder {
         let mut summary = HeadSummaryAccumulator::default();
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
+        let mut last_run_config = None;
         for line in text.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() {
+                continue;
+            }
+            // Continue to parse the normal summary/identity prefix. After it,
+            // only session metadata (if still missing) and events can matter.
+            if loaded_resume_only
+                && !summary.wants_more()
+                && leading_significant_seen
+                && thread_id.is_some()
+                && let Ok(envelope) = serde_json::from_str::<PreparedRecoveryEnvelope>(trimmed)
+                && envelope.item_type != "event_msg"
+            {
                 continue;
             }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
@@ -1043,6 +1068,22 @@ impl RolloutRecorder {
             let Some(rollout_line) = parsed.after_legacy_filter() else {
                 continue;
             };
+            if loaded_resume_only {
+                match rollout_line {
+                    Ok(line) => match line.item {
+                        RolloutItem::SessionMeta(meta) if thread_id.is_none() => {
+                            thread_id = Some(meta.meta.id);
+                            items.push(RolloutItem::SessionMeta(meta));
+                        }
+                        item @ RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRunConfigUpdated(_)) => {
+                            last_run_config = Some(item);
+                        }
+                        _ => {}
+                    },
+                    Err(_) => parse_errors = parse_errors.saturating_add(1),
+                }
+                continue;
+            }
             match rollout_line {
                 Ok(rollout_line) => match rollout_line.item {
                     RolloutItem::SessionMeta(session_meta_line) => {
@@ -1073,6 +1114,7 @@ impl RolloutRecorder {
             }
         }
 
+        items.extend(last_run_config);
         tracing::debug!(
             "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
             items.len(),

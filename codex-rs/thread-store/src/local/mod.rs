@@ -312,6 +312,13 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(async move { read_thread::read_thread(self, params).await })
     }
 
+    fn read_loaded_resume_thread(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, Option<StoredThread>> {
+        Box::pin(read_thread::read_loaded_resume_thread(self, thread_id))
+    }
+
     fn read_thread_by_rollout_path(
         &self,
         params: ReadThreadByRolloutPathParams,

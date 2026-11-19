@@ -1141,6 +1141,39 @@ async fn feedback_rollout_path_reads_native_and_external_live_threads() -> anyho
 }
 
 #[tokio::test]
+async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Result<()> {
+    use thread_service_api::{LiveThreadListenerRuntime, LiveThreadTurnRuntime};
+    let temp = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth = AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let manager = test_thread_service_manager(
+        &config, auth, thread_store_from_config(&config, None), None,
+        TEST_INSTALLATION_ID.into(),
+    );
+    let original = manager.start_thread(config.clone()).await?;
+    let mut replacement_config = config.clone();
+    replacement_config.cwd = temp.path().join("replacement").abs();
+    std::fs::create_dir_all(&replacement_config.cwd)?;
+    let replacement = manager.start_thread(replacement_config).await?;
+    let id = original.thread_id;
+    let owner = manager.live_thread_listener_handle(id).await?.unwrap();
+    let settings = crate::session::tests::hold_settings_update_for_test(&original.thread.codex.session).await;
+    let mut applying = std::pin::pin!(manager.apply_live_thread_persisted_resume_metadata(
+        id, Some(owner), Arc::new(config.clone()), config.cwd.clone(), None, None,
+    ));
+    assert!(futures::poll!(&mut applying).is_pending());
+    manager.state.threads.write().await.insert(id, replacement.thread.clone());
+    drop(settings);
+    assert!(matches!(applying.await, Err(CodexErr::ThreadNotFound(found)) if found == id));
+    original.thread.shutdown_and_wait().await?;
+    replacement.thread.shutdown_and_wait().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn presentation_identity_matches_native_external_and_missing_display() -> anyhow::Result<()> {
     use thread_service_api::LiveThreadPresentationRuntime;
     use thread_service_api::LiveThreadHistoryRuntime;

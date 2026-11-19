@@ -78,6 +78,16 @@ pub trait ThreadStore: Any + Send + Sync {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
 
+    /// Optional live-writer read for configuration repair only. History in
+    /// the result contains only the session cwd and latest run-config event,
+    /// and must never be used to materialize a session.
+    fn read_loaded_resume_thread(
+        &self,
+        _thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, Option<StoredThread>> {
+        Box::pin(async { None })
+    }
+
     /// Whether the most recent durable turn ended in a runtime restart abort.
     /// Stores without verified local provenance decline eligibility.
     fn latest_turn_was_interrupted_for_runtime_restart(

@@ -167,12 +167,49 @@ async fn rollout_parser_matches_original_dom_corpus() -> std::io::Result<()> {
         assert_eq!(serde_json::to_value(&actual.session_meta_line)?,
             serde_json::to_value(&expected.session_meta_line)?, "leading meta case {index}");
         assert_eq!(actual.thread_item, expected.thread_item, "summary case {index}");
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        assert_eq!(projected.thread_id, expected.thread_id, "projected identity {index}");
+        assert_eq!(projected.thread_item, expected.thread_item, "projected summary {index}");
+        assert_eq!(
+            serde_json::to_value(&projected.session_meta_line)?,
+            serde_json::to_value(&expected.session_meta_line)?,
+            "projected leading meta {index}",
+        );
         let folded = RolloutRecorder::fold_rollout_items(&path, Vec::new(), |items, item| {
             items.push(item);
         }).await?;
         assert_eq!(serde_json::to_value(&folded)?, serde_json::to_value(&expected.items)?,
             "full-typed fold corpus case {index}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn loaded_resume_snapshot_preserves_first_cwd_and_last_run_config() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("resume.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = |cwd: &str| serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": cwd, "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    }).to_string();
+    let config = |model: &str| serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "thread_run_config_updated",
+            "runConfig": {"model": model, "modelProvider": "mock_provider",
+                "reasoningEffort": null, "serviceTier": null}}
+    }).to_string();
+    let mut lines = vec![meta("/first"), config("old")];
+    lines.extend(std::iter::repeat_n(config("intermediate"), 220));
+    lines.push(meta("/wrong"));
+    lines.push(config("latest").replacen("\"type\":\"event_msg\"", "\"type\":\"response_item\",\"type\":\"event_msg\"", 1));
+    fs::write(&path, lines.join("\n"))?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    assert_eq!(projected.items.len(), 2);
+    assert!(matches!(&projected.items[0], RolloutItem::SessionMeta(meta) if meta.meta.cwd == Path::new("/first")));
+    assert!(matches!(&projected.items[1], RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRunConfigUpdated(event)) if event.run_config.model == "latest"));
     Ok(())
 }
 
