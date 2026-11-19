@@ -1541,6 +1541,19 @@ test("tool group open overrides retain live cells without rewriting user choices
     resolveToolCellOpen(liveCells.get("new-cell")!, retained),
     false,
   );
+  const before = liveCells.get("expanded-cell")!;
+  const replacement = { ...before, entries: [entries[1]] };
+  const indexed = new Map(
+    [...liveCells.values(), replacement].map((cell, index) => [
+      cell.id, { cell, index },
+    ] as const),
+  );
+  assert.equal(indexed.get(before.id)?.cell, replacement);
+  assert.equal(retainLiveToolCellOpenOverrides(retained, indexed), retained);
+  indexed.delete(before.id);
+  assert.deepEqual([...retainLiveToolCellOpenOverrides(retained, indexed)], [
+    ["collapsed-cell", false],
+  ]);
 });
 
 test("conversation changes reset only local tool group open overrides", () => {

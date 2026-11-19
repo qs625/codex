@@ -99,7 +99,7 @@ export function updateToolCellOpenOverrides(
 
 export function retainLiveToolCellOpenOverrides(
   current: ReadonlyMap<string, boolean>,
-  cellsById: ReadonlyMap<string, ConversationCell>,
+  cellsById: Pick<ReadonlyMap<string, unknown>, "has">,
 ): Map<string, boolean> {
   const next = new Map(
     Array.from(current).filter(([cellId]) => cellsById.has(cellId)),
@@ -376,18 +376,23 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     [],
   );
 
+  const indexedCellsById = useMemo(
+    () =>
+      new Map(cells.map((cell, index) => [cell.id, { cell, index }] as const)),
+    [cells],
+  );
+
   useEffect(() => {
-    const cellsById = new Map(cells.map((cell) => [cell.id, cell]));
     let removedMeasuredHeights = false;
 
     for (const cellId of measuredHeightsRef.current.keys()) {
-      if (!cellsById.has(cellId)) {
+      if (!indexedCellsById.has(cellId)) {
         measuredHeightsRef.current.delete(cellId);
         removedMeasuredHeights = true;
       }
     }
     for (const cellId of measuredCellIdsRef.current.keys()) {
-      if (!cellsById.has(cellId)) {
+      if (!indexedCellsById.has(cellId)) {
         measuredCellIdsRef.current.delete(cellId);
         removedMeasuredHeights = true;
       }
@@ -398,18 +403,13 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     }
 
     setToolCellOpenOverrides((current) =>
-      retainLiveToolCellOpenOverrides(current, cellsById),
+      retainLiveToolCellOpenOverrides(current, indexedCellsById),
     );
-  }, [cells]);
+  }, [indexedCellsById]);
 
   const layout = useMemo(
     () => buildConversationVirtualLayout(cells, measuredHeightsRef.current),
     [cells, heightVersion],
-  );
-  const indexedCellsById = useMemo(
-    () =>
-      new Map(cells.map((cell, index) => [cell.id, { cell, index }] as const)),
-    [cells],
   );
   layoutRef.current = layout;
   const diagnosticConversationKeyRef = useRef(conversationKey);
