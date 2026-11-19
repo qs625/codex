@@ -230,6 +230,133 @@ async fn rollout_fold_preserves_read_failure_atomicity_and_line_semantics() -> s
     Ok(())
 }
 
+#[tokio::test]
+async fn prepared_recovery_fold_matches_full_fold_selected_items() -> std::io::Result<()> {
+    use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
+    use protocol::protocol::{InitContextSnapshot, ItemCompletedEvent};
+
+    let home = TempDir::new()?;
+    let wrap = |item| serde_json::to_string(&RolloutLine {
+        timestamp: "ts".to_string(),
+        item,
+    }).unwrap();
+    let injected = |id: &str, kind| {
+        let context = InjectedContextItem {
+            id: id.to_string(),
+            kind: Some(kind),
+            injection_reason: None,
+            title: "Prepared".to_string(),
+            preview: "fixture".to_string(),
+            sections: Vec::new(),
+        };
+        wrap(RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: "turn".to_string(),
+            item: TurnItem::InjectedContext(context),
+            completed_at_ms: 1,
+        })))
+    };
+    let first = injected("initial", InjectedContextKind::Initialization);
+    // Different initialization IDs must survive: they terminate sibling search.
+    let other = injected("other", InjectedContextKind::Initialization);
+    let boundary = injected("boundary", InjectedContextKind::CompactionBoundary);
+    let mut context = compact_turn_context_item("turn");
+    context.init_context_snapshot = Some(InitContextSnapshot {
+        developer_sections: vec!["large irrelevant context ".repeat(8192)],
+        contextual_user_sections: vec!["user context ".repeat(8192)],
+        prepared_display_item: None,
+        assembly: None,
+    });
+    let large_context = wrap(RolloutItem::TurnContext(context));
+    let malformed_context = large_context.replace("\"developer_sections\":[", "\"developer_sections\":false,\"ignored\":[");
+    let compacted = r#"{"timestamp":"ts","type":"compacted","payload":{"message":"summary","replacement_history":[{"type":"ghost_snapshot","ghost":true},{"type":"future_response"}]}}"#.to_string();
+    let duplicate_timestamp = first.replacen(
+        "\"timestamp\":", "\"timestamp\":false,\"timestamp\":", 1);
+    let related_last = first.replacen(
+        "\"type\":\"event_msg\"", "\"type\":\"turn_context\",\"type\":\"event_msg\"", 1);
+    let unrelated_last = first.replacen(
+        "\"type\":\"event_msg\"", "\"type\":\"event_msg\",\"type\":\"turn_context\"", 1);
+    let duplicate_payload = first.replacen(
+        "\"payload\":", "\"payload\":false,\"payload\":", 1);
+    let corpus = [
+        vec![large_context, first.clone(), compacted, other.clone(), boundary.clone()],
+        vec![malformed_context, duplicate_timestamp, related_last, unrelated_last, duplicate_payload],
+        vec![
+            "{bad".to_string(),
+            format!("{first} trailing"),
+            r#"{"timestamp":"ts","type":"turn_context","payload":{"broken":[}}"#.to_string(),
+            r#"{"timestamp":"ts","type":"future_variant","payload":{}}"#.to_string(),
+            r#"{"timestamp":"ts","type":"response_item","payload":{"type":"ghost_snapshot"}}"#.to_string(),
+            r#"{"timestamp":"ts","type":"event_msg","payload":{"type":"item_completed","item":false}}"#.to_string(),
+            r#"{"timestamp":"ts","type":"compacted","payload":{"message":false}}"#.to_string(),
+            "null".to_string(),
+            other,
+        ],
+        vec![
+            r#"{"timestamp":"ts","type":"future_variant","payload":{"nested":[null,true,123]}}"#.to_string(),
+        ],
+    ];
+    let mut expected_all = Vec::new();
+    let mut actual_all = Vec::new();
+    for (index, lines) in corpus.into_iter().enumerate() {
+        let path = home.path().join(format!("segment-{index}.jsonl"));
+        fs::write(&path, format!(" \r\n{}\r\n", lines.join("\n")))?;
+        let expected = RolloutRecorder::fold_rollout_items(&path, Vec::new(), |items, item| {
+            if matches!(&item, RolloutItem::Compacted(_))
+                || matches!(&item, RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(&event.item, TurnItem::InjectedContext(_)))
+            {
+                items.push(item);
+            }
+        }).await?;
+        let actual = RolloutRecorder::fold_prepared_recovery_items(
+            &path, Vec::new(), |items, item| items.push(item),
+        ).await?;
+        assert_eq!(serde_json::to_value(&actual)?, serde_json::to_value(&expected)?,
+            "selected items in segment {index}");
+        if index == 0 {
+            assert_eq!(actual.len(), 4, "retain all injected contexts and compacted");
+        }
+        expected_all.extend(expected);
+        actual_all.extend(actual);
+    }
+    assert_eq!(serde_json::to_value(actual_all)?, serde_json::to_value(expected_all)?,
+        "caller-controlled segment order");
+    Ok(())
+}
+
+#[tokio::test]
+async fn prepared_recovery_fold_preserves_file_errors_before_callbacks() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("segment.jsonl");
+    let good = r#"{"timestamp":"ts","type":"compacted","payload":{"message":"summary"}}"#;
+    let mut bad_tail = good.as_bytes().to_vec();
+    bad_tail.extend_from_slice(b"\n\xff");
+    for bytes in [Vec::new(), b" \r\n\t".to_vec(), bad_tail] {
+        fs::write(&path, bytes)?;
+        let expected = RolloutRecorder::fold_rollout_items(&path, (), |_, _| {}).await.unwrap_err();
+        let calls = std::cell::Cell::new(0);
+        let actual = RolloutRecorder::fold_prepared_recovery_items(&path, (), |_, _| {
+            calls.set(calls.get() + 1);
+        }).await.unwrap_err();
+        assert_eq!(actual.kind(), expected.kind());
+        assert_eq!(actual.to_string(), expected.to_string());
+        assert_eq!(calls.get(), 0);
+    }
+    fs::remove_file(&path)?;
+    let old = RolloutRecorder::fold_rollout_items(&path, (), |_, _| {}).await.unwrap_err();
+    let new = RolloutRecorder::fold_prepared_recovery_items(&path, (), |_, _| {}).await.unwrap_err();
+    assert_eq!(old.kind(), new.kind());
+    let container = home.path().join("container");
+    fs::create_dir(&container)?;
+    fs::write(layout::directory_base_segment_path(&container), good)?;
+    let actual = RolloutRecorder::fold_prepared_recovery_items(
+        &container, Vec::new(), |items, item| items.push(item),
+    ).await?;
+    assert_eq!(actual.len(), 1, "directory resolution matches existing reader");
+    Ok(())
+}
+
 fn compact_turn_context_item(turn_id: &str) -> TurnContextItem {
     TurnContextItem {
         turn_id: Some(turn_id.to_string()),

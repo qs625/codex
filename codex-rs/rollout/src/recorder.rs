@@ -871,17 +871,7 @@ impl RolloutRecorder {
         mut state: S,
         mut fold: impl FnMut(&mut S, RolloutItem),
     ) -> std::io::Result<S> {
-        let path = if path.is_dir() {
-            resolve_current_segment_path(path).await?
-        } else {
-            path.to_path_buf()
-        };
-        let path = path.as_path();
-        trace!("Resuming rollout from {path:?}");
-        let text = tokio::fs::read_to_string(path).await?;
-        if text.trim().is_empty() {
-            return Err(IoError::other("empty session file"));
-        }
+        let text = read_fold_segment(path).await?;
         let mut accepted_count = 0usize;
         let mut parse_errors = 0usize;
         let mut thread_id = None;
@@ -919,6 +909,43 @@ impl RolloutRecorder {
             "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
             accepted_count, thread_id, parse_errors,
         );
+        Ok(state)
+    }
+
+    /// Read one complete segment for prepared-context recovery, retaining only
+    /// injected-context completion events and compaction boundaries. All other
+    /// payloads are syntax-checked without constructing their typed history.
+    /// Callers retain responsibility for lineage order and canonical validation.
+    pub async fn fold_prepared_recovery_items<S>(
+        path: &Path,
+        mut state: S,
+        mut fold: impl FnMut(&mut S, RolloutItem),
+    ) -> std::io::Result<S> {
+        let text = read_fold_segment(path).await?;
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            // Envelope errors require the old parser's DOM fallback, including
+            // its last-key behavior for duplicate fields.
+            if let Ok(envelope) = serde_json::from_str::<PreparedRecoveryEnvelope>(trimmed)
+                && envelope.item_type != "event_msg"
+                && envelope.item_type != "compacted"
+            {
+                continue;
+            }
+            match parse_rollout_line_before_legacy_filter(trimmed) {
+                Ok(parsed) => match parsed.after_legacy_filter() {
+                    Some(Ok(line)) if is_prepared_recovery_item(&line.item) => {
+                        fold(&mut state, line.item);
+                    }
+                    Some(Err(err)) => trace!("failed to parse rollout line: {err}"),
+                    _ => {}
+                },
+                Err(err) => warn!("failed to parse line as JSON: {line:?}, error: {err}"),
+            }
+        }
         Ok(state)
     }
 
@@ -1065,6 +1092,39 @@ impl RolloutRecorder {
         };
         Ok(())
     }
+}
+
+async fn read_fold_segment(path: &Path) -> std::io::Result<String> {
+    let path = if path.is_dir() {
+        resolve_current_segment_path(path).await?
+    } else {
+        path.to_path_buf()
+    };
+    trace!("Resuming rollout from {path:?}");
+    let text = tokio::fs::read_to_string(path).await?;
+    if text.trim().is_empty() {
+        return Err(IoError::other("empty session file"));
+    }
+    Ok(text)
+}
+
+#[derive(serde::Deserialize)]
+struct PreparedRecoveryEnvelope {
+    #[serde(rename = "timestamp")]
+    _timestamp: String,
+    #[serde(rename = "type")]
+    item_type: String,
+    #[serde(rename = "payload")]
+    _payload: serde::de::IgnoredAny,
+}
+
+fn is_prepared_recovery_item(item: &RolloutItem) -> bool {
+    matches!(item, RolloutItem::Compacted(_))
+        || matches!(
+            item,
+            RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(event))
+                if matches!(&event.item, protocol::items::TurnItem::InjectedContext(_))
+        )
 }
 
 // Public summary/leading metadata must observe the typed result before the
