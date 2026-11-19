@@ -575,21 +575,22 @@ impl Session {
                 watch::channel(false);
 
             let (mailbox, mailbox_rx) = Mailbox::new();
-            let initial_live_items = match live_thread_init.as_ref() {
-                Some(live_thread) => live_thread
-                    .load_history(/*include_archived*/ false)
-                    .await
-                    .map(|history| history.items)
-                    .unwrap_or_default(),
-                None => Vec::new(),
-            };
             let display_rollout_items = match &initial_history {
                 InitialHistory::Resumed(history) => history.history.clone(),
-                InitialHistory::Forked(items) => initial_live_items
-                    .into_iter()
-                    .chain(items.iter().cloned())
-                    .collect(),
-                InitialHistory::New | InitialHistory::Cleared => initial_live_items,
+                history => {
+                    let mut items = match live_thread_init.as_ref() {
+                        Some(live_thread) => live_thread
+                            .load_history(/*include_archived*/ false)
+                            .await
+                            .map(|history| history.items)
+                            .unwrap_or_default(),
+                        None => Vec::new(),
+                    };
+                    if let InitialHistory::Forked(forked_items) = history {
+                        items.extend(forked_items.iter().cloned());
+                    }
+                    items
+                }
             };
             let now = Utc::now().timestamp();
             let stored_presentation = match live_thread_init.as_ref() {
