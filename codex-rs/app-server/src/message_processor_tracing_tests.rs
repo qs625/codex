@@ -927,12 +927,27 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             let snapshot_reads = reads.iter().filter(|event| event.name.ends_with("(full snapshot)")).count();
             assert_eq!(reads.len(), [3, 2, 1][index]);
             assert_eq!(snapshot_reads, [2, 2, 1][index]);
+            let metadata_scans: Vec<_> = spans.iter()
+                .filter(|span| span.span_context.trace_id() == remote.trace_id)
+                .flat_map(|span| span.events.iter())
+                .filter(|event| event.name == "resume session metadata scan")
+                .collect();
+            assert_eq!(metadata_scans.len(), usize::from(index == 0));
+            let metadata_scan: BTreeMap<_, _> = metadata_scans.iter()
+                .flat_map(|event| event.attributes.iter())
+                .map(|field| (field.key.as_str(), field.value.to_string()))
+                .collect();
+            if index == 0 {
+                assert!(metadata_scan["skipped_other_types"].parse::<usize>()? > 0);
+                assert!(metadata_scan["typed_decode_attempts"].parse::<usize>()? > 0);
+            }
             let current_bytes = std::fs::metadata(&path)?.len();
             eprintln!("thread_read_phase_baseline {}", serde_json::json!({
                 "iteration": index, "include_turns": include_turns,
                 "rollout_bytes": bytes, "fields": fields,
                 "snapshot_loader_reads": snapshot_reads,
                 "counted_rollout_scans": reads.len(),
+                "resume_metadata_scan": metadata_scan,
                 // This synthetic fixture only appends. Cold resume may append
                 // during the request; don't invent exact per-read byte counts.
                 "snapshot_logical_bytes_lower": snapshot_reads as u64 * input_bytes_before,
