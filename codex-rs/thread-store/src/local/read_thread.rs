@@ -40,11 +40,54 @@ pub(super) async fn read_thread(
     if params.include_history
         && let Ok(rollout_path) = live_writer::rollout_path(store, thread_id).await
     {
-        let live_thread =
-            read_thread_by_rollout_path(store, rollout_path, params.include_archived, true).await?;
-        return Ok(overlay_sqlite_metadata_on_live_history(store, live_thread).await);
+        return read_live_writer_history(store, rollout_path, params.include_archived).await;
     }
+    read_thread_after_writer_miss(store, params).await
+}
 
+pub(super) async fn read_for_known_live_lifecycle(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+) {
+    if let Ok(path) = live_writer::rollout_path(store, thread_id).await {
+        if store
+            .state_db
+            .as_ref()
+            .is_some_and(|db| !db.can_omit_discarded_live_history_overlays())
+        {
+            let _ = read_live_writer_history(store, path, true).await;
+        }
+        return;
+    }
+    let _ = read_thread_after_writer_miss(
+        store,
+        ReadThreadParams {
+            thread_id,
+            include_archived: true,
+            include_history: true,
+        },
+    )
+    .await;
+}
+
+async fn read_live_writer_history(
+    store: &LocalThreadStore,
+    path: std::path::PathBuf,
+    include_archived: bool,
+) -> ThreadStoreResult<StoredThread> {
+    #[cfg(test)]
+    store
+        .live_writer_history_reads
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let thread = read_thread_by_rollout_path(store, path, include_archived, true).await?;
+    Ok(overlay_sqlite_metadata_on_live_history(store, thread).await)
+}
+
+async fn read_thread_after_writer_miss(
+    store: &LocalThreadStore,
+    params: ReadThreadParams,
+) -> ThreadStoreResult<StoredThread> {
+    let thread_id = params.thread_id;
     if let Some(mut metadata) = read_sqlite_metadata(store, thread_id).await
         && (params.include_archived
             || (metadata.archived_at.is_none()
@@ -610,6 +653,29 @@ mod tests {
     use crate::local::test_support::write_directory_session_file;
     use crate::local::test_support::write_session_file;
     use crate::local::test_support::write_session_file_with_fork;
+
+    #[tokio::test]
+    async fn known_live_lifecycle_writer_miss_repairs_missing_metadata() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(942);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("thread id");
+        let path = write_session_file(home.path(), "2025-01-03T12-00-00", uuid)
+            .expect("session file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        assert!(runtime.get_thread(thread_id).await.expect("lookup").is_none());
+        store.read_for_known_live_lifecycle(thread_id).await;
+        assert_eq!(
+            runtime.get_thread(thread_id).await.expect("lookup").expect("repaired row").rollout_path,
+            path,
+        );
+    }
 
     #[tokio::test]
     async fn verified_sqlite_history_uses_leading_significant_session_meta() {

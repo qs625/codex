@@ -2565,6 +2565,10 @@ impl ThreadServiceState {
         Ok(subtree_thread_ids)
     }
 
+    pub(crate) async fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) {
+        self.thread_store.read_for_known_live_lifecycle(thread_id).await;
+    }
+
     pub(crate) async fn read_stored_thread(
         &self,
         params: ReadThreadParams,

@@ -60,6 +60,8 @@ pub struct LocalThreadStore {
     fail_next_title_index_updates: Arc<Mutex<usize>>,
     #[cfg(test)]
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
     state_db: Option<StateDbHandle>,
 }
 
@@ -104,6 +106,8 @@ impl LocalThreadStore {
             fail_next_title_index_updates: Arc::new(Mutex::new(0)),
             #[cfg(test)]
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             state_db,
         }
     }
@@ -310,6 +314,10 @@ impl ThreadStore for LocalThreadStore {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move { read_thread::read_thread(self, params).await })
+    }
+
+    fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) -> ThreadStoreFuture<'_, ()> {
+        Box::pin(read_thread::read_for_known_live_lifecycle(self, thread_id))
     }
 
     fn read_loaded_resume_thread(
@@ -1098,6 +1106,20 @@ mod tests {
                 item,
                 RolloutItem::EventMsg(EventMsg::UserMessage(event)) if event.message == "external history item"
             )
+        }));
+        let reads = &store.live_writer_history_reads;
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        store.read_for_known_live_lifecycle(thread_id).await;
+        assert_eq!(reads.load(ordering), 0);
+        let explicit = store.read_thread(ReadThreadParams {
+            thread_id,
+            include_archived: true,
+            include_history: true,
+        }).await.expect("explicit read");
+        assert_eq!(reads.load(ordering), 1);
+        assert!(explicit.history.expect("history").items.iter().any(|item| {
+            matches!(item, RolloutItem::EventMsg(EventMsg::UserMessage(event))
+                if event.message == "external history item")
         }));
     }
 

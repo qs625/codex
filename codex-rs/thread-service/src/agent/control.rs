@@ -5316,13 +5316,19 @@ impl AgentControl {
             return normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs::default());
         };
         let snapshot = state.live_thread_activity_snapshot(thread_id).await;
+        let persisted_final_agent_status = if snapshot.status.is_some() {
+            state.read_for_known_live_lifecycle(thread_id).await;
+            None
+        } else {
+            self.persisted_final_agent_status(thread_id).await
+        };
         normalized_thread_lifecycle_from_inputs(ThreadLifecycleInputs {
             manager_available: true,
             active_event_subscription_count: snapshot.active_event_subscription_count,
             thread_found: snapshot.status.is_some(),
             has_active_turn: snapshot.has_active_turn,
             live_agent_status: snapshot.status,
-            persisted_final_agent_status: self.persisted_final_agent_status(thread_id).await,
+            persisted_final_agent_status,
         })
     }
 

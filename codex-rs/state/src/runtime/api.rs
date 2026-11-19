@@ -45,6 +45,10 @@ use std::path::Path;
 use std::path::PathBuf;
 
 impl ThreadStateRuntime for StateRuntime {
+    fn can_omit_discarded_live_history_overlays(&self) -> bool {
+        true
+    }
+
     fn get_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, Option<ThreadMetadata>> {
         Box::pin(async move { StateRuntime::get_thread(self, thread_id).await })
     }

@@ -78,6 +78,20 @@ pub trait ThreadStore: Any + Send + Sync {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
 
+    /// Preserve read effects when lifecycle already has a live status.
+    /// Only stores that can rule out repair and backend side effects may skip the read.
+    fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) -> ThreadStoreFuture<'_, ()> {
+        Box::pin(async move {
+            let _ = self
+                .read_thread(ReadThreadParams {
+                    thread_id,
+                    include_archived: true,
+                    include_history: true,
+                })
+                .await;
+        })
+    }
+
     /// Optional live-writer read for configuration repair only. History in
     /// the result contains only the session cwd and latest run-config event,
     /// and must never be used to materialize a session.

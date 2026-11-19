@@ -48,6 +48,12 @@ pub type StateApiFuture<'a, T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> 
 /// this as a narrow runtime boundary, not as permission to depend on the full
 /// state database implementation.
 pub trait ThreadStateRuntime: Send + Sync {
+    /// Whether a discarded live-writer history read may omit its `get_thread`
+    /// and `get_thread_skills` overlays without losing backend effects.
+    fn can_omit_discarded_live_history_overlays(&self) -> bool {
+        false
+    }
+
     fn get_thread(&self, thread_id: ThreadId) -> StateApiFuture<'_, Option<ThreadMetadata>>;
 
     fn insert_thread_if_absent(&self, metadata: ThreadMetadata) -> StateApiFuture<'_, bool>;
