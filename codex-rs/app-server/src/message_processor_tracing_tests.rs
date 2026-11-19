@@ -927,8 +927,8 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                 })
                 .count();
             assert!(snapshot_reads > 0, "measurement must observe actual fixture snapshot reads");
-            assert_eq!(snapshot_reads, [4, 2, 1][index],
-                "provider classification must not re-read the persisted source");
+            assert_eq!(snapshot_reads, [3, 2, 1][index],
+                "native resume must reuse the supplied display history");
             let current_bytes = std::fs::metadata(&path)?.len();
             eprintln!("thread_read_phase_baseline {}", serde_json::json!({
                 "iteration": index, "include_turns": include_turns,
