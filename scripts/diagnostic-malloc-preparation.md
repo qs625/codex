@@ -6,7 +6,30 @@ thread protocol, allocator, or durable state changes are involved.
 
 ## Capsule and symbols
 
-`package-mac-app.cjs --diagnostic-profiling` selects exactly the existing Cargo
+`package-mac-app.cjs --diagnostic-malloc` creates an opt-in diagnostic Capsule
+using ordinary release by default. Its own fixed resource pin names only
+`bin/app-server` and its final SHA256. Nested binaries are deep-signed first;
+the pin is written next, the outer payload is shallow re-signed without changing
+nested executables, deep verification and unchanged binary hash are required,
+then the Capsule manifest includes the pin and signed payload. This avoids a
+hash/signature cycle. The pin has exact Capsule-required mode 0644; "read-only"
+means runtime only reads it and signing/manifest protect it, not filesystem mode
+0444. Ordinary Capsules reject any leftover pin.
+
+Installed AppServerClient reads only the fixed resource in its own
+process.resourcesPath, supplied by the verified selected Capsule. Invalid,
+symlinked, escaping or hash-mismatched pins fail closed. Environment pins cannot
+override a Capsule pin. It never reads a user config or changes Launcher policy.
+Selecting the diagnostic Capsule enables MSL for that artifact's lifetime;
+normal handoff back to an ordinary Capsule removes the pin and disables it.
+The two environment variables below remain manual dev-only inputs; Launcher
+env_clear does not forward them into an installed payload.
+
+Root `.cargo/config.toml` already configures ordinary release line tables,
+strip=none and packed dSYM. An exact sealed dSYM may suffice; do not require
+profiling based on Cargo.toml's strip default or on a full-DWARF check not run.
+Prefer exact existing symbols or a normal release build and its matching dSYM.
+`package-mac-app.cjs --diagnostic-profiling` optionally selects the existing Cargo
 `profiling` profile and `codex-rs/target/profiling/app-server`; no argument keeps
 the existing release command/path. The runtime launcher stays release. This
 entrypoint builds a complete Capsule and is for PM in canonical only. Owner
@@ -35,7 +58,7 @@ deletion to make space. Abort if the budget cannot be supported.
 
 ## Explicit launch input
 
-Only PM sets ephemeral process environment:
+For manual development only, PM may set ephemeral process environment:
 
 - `MORPHEUS_DIAGNOSTIC_MALLOC_BINARY`: absolute real path to final native binary.
 - `MORPHEUS_DIAGNOSTIC_MALLOC_SHA256`: lowercase SHA256 of that exact binary.

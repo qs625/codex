@@ -383,6 +383,7 @@ class AppServerClient extends EventEmitter {
       warn: console.warn,
     });
     const launch = await resolveAppServerLaunch(process.env, {
+      resourcesPath: currentResourcesPath(),
       morpheusHome,
       randomToken: () => crypto.randomBytes(32).toString("base64url"),
       writeTokenFile,
@@ -760,8 +761,13 @@ function prepareAppServerWorkspace(env, options = {}) {
 
 async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
   const customCommand = baseEnv.APP_SERVER_CMD ?? baseEnv.CODEX_APP_SERVER_CMD;
-  const diagnosticFile = baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY;
-  const diagnosticHash = baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256;
+  const capsulePin = readCapsuleDiagnosticPin(options.resourcesPath);
+  const diagnosticFile = capsulePin?.file ?? baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY;
+  const diagnosticHash = capsulePin?.sha256 ?? baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256;
+  if (capsulePin && (baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY ||
+      baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256)) {
+    throw new Error("Capsule diagnostic pin cannot be overridden by environment");
+  }
   if (diagnosticFile || diagnosticHash) {
     if (customCommand) {
       throw new Error("Diagnostic malloc launch cannot use a custom app-server command");
@@ -794,6 +800,38 @@ async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
     mobileConnection: mobileLaunch.info,
     mobileConnectionEnv: captureMobileConnectionEnv(baseEnv),
   };
+}
+
+function readCapsuleDiagnosticPin(resourcesPath) {
+  if (!resourcesPath) return null;
+  const file = path.join(resourcesPath, "morpheus-diagnostic-malloc.json");
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > 1024) throw new Error("Invalid Capsule diagnostic pin");
+    const buffer = Buffer.alloc(stat.size);
+    if (fs.readSync(fd, buffer, 0, buffer.length, 0) !== buffer.length) {
+      throw new Error("Incomplete Capsule diagnostic pin");
+    }
+    const pin = JSON.parse(buffer.toString("utf8"));
+    if (Object.keys(pin).sort().join(",") !== "binary,sha256" ||
+        pin.binary !== "bin/app-server" || !/^[a-f0-9]{64}$/.test(pin.sha256)) {
+      throw new Error("Invalid Capsule diagnostic pin");
+    }
+    const binary = path.join(resourcesPath, "bin", "app-server");
+    // Only the current payload's own fixed native resource, never an arbitrary path.
+    if (fs.realpathSync(resourcesPath) !== resourcesPath ||
+        fs.realpathSync(binary) !== binary) throw new Error("Escaping Capsule diagnostic binary");
+    return { file: binary, sha256: pin.sha256 };
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function validateDiagnosticExecutable(file, expectedHash) {

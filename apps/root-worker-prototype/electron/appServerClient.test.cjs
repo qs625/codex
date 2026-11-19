@@ -90,6 +90,33 @@ test("diagnostic start uses actual three-argument direct spawn and preserves std
     "--ws-auth", "capability-token", "--ws-token-file", path.join(home, "token file"),
   ]);
   assert.equal(mobile.mobileConnection.enabled, true);
+  const resources = path.join(home, "Resources");
+  fs.mkdirSync(path.join(resources, "bin"), { recursive: true });
+  fs.copyFileSync(file, path.join(resources, "bin", "app-server"));
+  const pinPath = path.join(resources, "morpheus-diagnostic-malloc.json");
+  const pinned = { binary: "bin/app-server",
+    sha256: changes.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256 };
+  fs.writeFileSync(pinPath, JSON.stringify(pinned));
+  const installed = await resolveAppServerLaunch({ ROOT_WORKER_MOBILE_LISTEN: "off" },
+    { resourcesPath: resources });
+  assert.equal(installed.diagnostic.file, path.join(resources, "bin", "app-server"));
+  assert.deepEqual(installed.diagnostic.args, ["--listen", "stdio://"]);
+  await assert.rejects(resolveAppServerLaunch(changes, { resourcesPath: resources }),
+    /cannot be overridden/);
+  for (const invalid of [
+    { ...pinned, binary: "../app-server" },
+    { ...pinned, binary: "/tmp/app-server" },
+    { ...pinned, sha256: "0".repeat(64) },
+  ]) {
+    fs.writeFileSync(pinPath, JSON.stringify(invalid));
+    await assert.rejects(resolveAppServerLaunch({}, { resourcesPath: resources }));
+  }
+  fs.unlinkSync(pinPath);
+  fs.symlinkSync(file, pinPath);
+  await assert.rejects(resolveAppServerLaunch({}, { resourcesPath: resources }));
+  fs.unlinkSync(pinPath);
+  assert.equal((await resolveAppServerLaunch({ ROOT_WORKER_MOBILE_LISTEN: "off" },
+    { resourcesPath: resources })).diagnostic, undefined);
   await assert.rejects(resolveAppServerLaunch({
     ...changes, MORPHEUS_DIAGNOSTIC_MALLOC_SHA256: "0".repeat(64),
   }), /hash mismatch/);
