@@ -11,26 +11,32 @@ export function readClientPerformanceEnabled(): boolean {
 export const CLIENT_PERFORMANCE_ENABLED = readClientPerformanceEnabled();
 
 // Per renderer load. Once exhausted, subsequent records are omitted.
+const captureOutput = typeof window !== "undefined" &&
+  window.location.protocol === "file:" &&
+  new URLSearchParams(window.location.search).get("rendererOutputTrace") === "1";
+export const CLIENT_OUTPUT_TRACE_ENABLED = CLIENT_PERFORMANCE_ENABLED || captureOutput;
 let remainingOutputRecords = 256;
-const outputItems = CLIENT_PERFORMANCE_ENABLED ? new Set<string>() : null;
+const outputItems = CLIENT_OUTPUT_TRACE_ENABLED ? new Set<string>() : null;
 
 export function traceClientOutput(
   boundary: "delta_ingress" | "completion_ingress" | "visible_layout_commit",
   itemId: string,
   textLength: number,
 ): void {
-  if (!CLIENT_PERFORMANCE_ENABLED || remainingOutputRecords === 0) return;
+  if (!CLIENT_OUTPUT_TRACE_ENABLED || remainingOutputRecords === 0) return;
   if (boundary === "delta_ingress") outputItems?.add(itemId);
   else if (!outputItems?.has(itemId)) return;
   remainingOutputRecords--;
   try {
-    console.info("[morpheus] client-performance", {
+    const record = {
       operation: "stream_output",
       boundary,
       itemId: itemId.slice(0, 128),
       textLength,
       monotonicMs: performance.now(),
-    });
+    };
+    if (captureOutput) console.info(`[morpheus] stream-output ${JSON.stringify(record)}`);
+    else console.info("[morpheus] client-performance", record);
   } catch { /* Diagnostics must not interrupt the user operation. */ }
 }
 

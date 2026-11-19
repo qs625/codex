@@ -1,6 +1,7 @@
 const path = require("node:path");
 const nodeFs = require("node:fs");
 const fs = require("node:fs/promises");
+const { createRendererOutputCapture } = require("./rendererOutputCapture.cjs");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
@@ -644,7 +645,15 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+let rendererOutputCapture;
+function getRendererOutputCapture() {
+  return rendererOutputCapture ??= isDev
+    ? Promise.resolve(null)
+    : createRendererOutputCapture(resolvePrototypeMorpheusHome());
+}
+
 async function createWindow({ browserSnapshot = null, background = false } = {}) {
+  const captureOutput = await getRendererOutputCapture();
   const { window, rootContents } = createApplicationWindow({
     BaseWindow, WebContentsView,
     getPanel: candidate => browserPanelsByWindowId.get(candidate.id),
@@ -673,6 +682,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     },
   });
   adaptApplicationMenu(Menu, BaseWindow);
+  captureOutput?.(rootContents, pathToFileURL(builtRendererPath()).href);
 
   const rendererRecovery = createRendererCrashRecoveryController({
     recoveryBudget: getRendererRecoveryBudget(),
@@ -965,6 +975,7 @@ async function loadRendererEntry(
   }
   const query = {
     rendererGeneration: String(generation),
+    ...(await getRendererOutputCapture() ? { rendererOutputTrace: "1" } : {}),
     ...(safeMode ? { rendererRecovery: "safe" } : {}),
     ...(!safeMode && typeof crashedThreadId === "string"
       ? { rendererRetryThreadId: crashedThreadId.slice(0, 240) }
@@ -4557,7 +4568,9 @@ function reloadWindowRenderer(window) {
     webContents.on("did-fail-load", handleFail);
     try {
       if (!isDev) {
-        void webContents.loadFile(builtRendererPath()).catch((error) => {
+        void getRendererOutputCapture().then((capture) => webContents.loadFile(
+          builtRendererPath(), capture ? { query: { rendererOutputTrace: "1" } } : undefined,
+        )).catch((error) => {
           cleanup();
           reject(error);
         });
