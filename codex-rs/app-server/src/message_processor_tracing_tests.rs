@@ -912,11 +912,9 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             }
             assert!(fields["total_to_handler_complete_ms"].parse::<f64>()?
                 >= fields["handler_ms"].parse::<f64>()?);
-            // The existing recorder event is emitted once at entry to the
-            // actual snapshot loader. Count only this RPC trace and fixture
-            // path, not background reads or an inferred store-call count.
+            // Count full snapshot loads and narrow scans in this RPC trace.
             let path_text = path.to_string_lossy();
-            let snapshot_reads = spans.iter()
+            let reads: Vec<_> = spans.iter()
                 .filter(|span| span.span_context.trace_id() == remote.trace_id)
                 .flat_map(|span| span.events.iter())
                 .filter(|event| {
@@ -925,15 +923,16 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                     event.name.contains("Resuming rollout from")
                         && event.name.contains(path_text.as_ref())
                 })
-                .count();
-            assert!(snapshot_reads > 0, "measurement must observe actual fixture snapshot reads");
-            assert_eq!(snapshot_reads, [3, 2, 1][index],
-                "native resume must reuse the supplied display history");
+                .collect();
+            let snapshot_reads = reads.iter().filter(|event| event.name.ends_with("(full snapshot)")).count();
+            assert_eq!(reads.len(), [3, 2, 1][index]);
+            assert_eq!(snapshot_reads, [2, 2, 1][index]);
             let current_bytes = std::fs::metadata(&path)?.len();
             eprintln!("thread_read_phase_baseline {}", serde_json::json!({
                 "iteration": index, "include_turns": include_turns,
                 "rollout_bytes": bytes, "fields": fields,
                 "snapshot_loader_reads": snapshot_reads,
+                "counted_rollout_scans": reads.len(),
                 // This synthetic fixture only appends. Cold resume may append
                 // during the request; don't invent exact per-read byte counts.
                 "snapshot_logical_bytes_lower": snapshot_reads as u64 * input_bytes_before,

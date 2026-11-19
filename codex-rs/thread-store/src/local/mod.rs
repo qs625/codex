@@ -1127,6 +1127,18 @@ mod tests {
             .expect("head rollout path");
         assert_ne!(head_path, initial_path);
 
+        let mut meta = rollout::read_session_meta_line(&head_path)
+            .await
+            .expect("head metadata");
+        meta.meta.subscriptions = Some(Vec::new());
+        rollout::append_rollout_item_to_path(&head_path, &RolloutItem::SessionMeta(meta))
+            .await
+            .expect("append head subscriptions");
+        assert_eq!(
+            store.read_thread_subscriptions(thread_id, false).await.unwrap(),
+            Some(Vec::new())
+        );
+
         store
             .append_items(AppendThreadItemsParams {
                 thread_id,
