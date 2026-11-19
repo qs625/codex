@@ -1289,6 +1289,10 @@ impl ThreadService {
                 .await?;
         }
         let materialized_cwd = options.config.cwd.to_path_buf();
+        // Ephemeral roots already carry identity in their session configuration
+        // and registry; they intentionally have no durable LiveThread handle.
+        let persist_root_metadata = !options.config.ephemeral
+            && (agent_metadata.is_some() || root_thread_mode.is_some());
         let new_thread = Box::pin(self.state.spawn_thread_with_source(
             options.config,
             options.initial_history,
@@ -1311,7 +1315,7 @@ impl ThreadService {
         if let Some(agent_metadata) = agent_metadata.as_mut() {
             agent_metadata.agent_id = Some(new_thread.thread_id);
         }
-        if agent_metadata.is_some() || root_thread_mode.is_some() {
+        if persist_root_metadata {
             if let Err(err) = new_thread
                 .thread
                 .update_thread_metadata(

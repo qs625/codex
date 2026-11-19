@@ -1,5 +1,11 @@
 use super::turn_context::TurnEnvironment;
 use super::*;
+
+pub(crate) async fn root_mode_for_startup_test(
+    session: &Session,
+) -> Option<protocol::protocol::RootThreadMode> {
+    session.state.lock().await.session_configuration.root_thread_mode
+}
 use crate::config::CONFIG_TOML_FILE;
 use crate::config::ConfigBuilder;
 use crate::config::test_config;

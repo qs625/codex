@@ -1,3 +1,39 @@
+mod ephemeral_startup_projection_tests {
+    #[test]
+    fn ephemeral_startup_projection_keeps_memory_root_identity_without_rollout() {
+        let cwd = codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(
+            std::env::temp_dir(),
+        ).expect("absolute temp path");
+        let snapshot = thread_service_api::ThreadConfigSnapshot {
+            model: "offline-test-model".into(),
+            model_provider_id: "offline-test-provider".into(),
+            service_tier: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+            permission_profile: protocol::models::PermissionProfile::Disabled,
+            active_permission_profile: None,
+            cwd: cwd.clone(),
+            workspace_roots: Vec::new(),
+            ephemeral: true,
+            reasoning_effort: None,
+            personality: None,
+            session_source: protocol::protocol::SessionSource::VSCode,
+            root_agent_path: Some("/ephemeral_root".into()),
+            root_agent_role: Some("test-role".into()),
+            thread_source: Some(protocol::protocol::ThreadSource::User),
+        };
+        let thread = super::super::thread_processor::build_thread_from_snapshot(
+            protocol::ThreadId::new(), "test-session".into(), &snapshot, None,
+        );
+        let value = serde_json::to_value(thread).expect("startup thread projection");
+        assert_eq!(value["ephemeral"], true);
+        assert_eq!(value["agentPath"], "/ephemeral_root");
+        assert_eq!(value["agentRole"], "test-role");
+        assert_eq!(value["cwd"], serde_json::to_value(cwd).expect("cwd"));
+        assert!(value["path"].is_null());
+    }
+}
+
 mod thread_list_cwd_filter_tests {
     use super::super::normalize_thread_list_cwd_filters;
     use app_server_protocol::ThreadListCwdFilter;

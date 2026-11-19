@@ -979,6 +979,21 @@ fn test_thread_service_manager_with_api_runtime(
     installation_id: String,
     api_runtime_factory: SharedApiRuntimeFactory,
 ) -> ThreadService {
+    test_thread_service_manager_with_startup_factory(
+        config, auth_manager, thread_store, state_db, installation_id,
+        api_runtime_factory, Arc::new(thread_store::DefaultLiveThreadFactory),
+    )
+}
+
+fn test_thread_service_manager_with_startup_factory(
+    config: &Config,
+    auth_manager: Arc<AuthManager>,
+    thread_store: Arc<dyn ThreadStore>,
+    state_db: Option<StateDbHandle>,
+    installation_id: String,
+    api_runtime_factory: SharedApiRuntimeFactory,
+    live_thread_factory: Arc<dyn LiveThreadFactory>,
+) -> ThreadService {
     crate::test_support::set_thread_service_test_mode(/*enabled*/ true);
     let mut config = config.clone();
     config.model_providers.insert(
@@ -997,7 +1012,7 @@ fn test_thread_service_manager_with_api_runtime(
         /*analytics_events_client*/ None,
         thread_store,
         state_db,
-        Arc::new(thread_store::DefaultLiveThreadFactory),
+        live_thread_factory,
         installation_id,
         /*attestation_provider*/ None,
         crate::test_support::model_provider_factory_for_tests(),
@@ -1706,6 +1721,278 @@ args = ["dev", "cd /tmp && true"]
     assert!(dev_position < local_position);
     assert!(!environment_context.contains("\n  <cwd>"));
     assert!(!environment_context.contains("\n  <shell>"));
+}
+
+#[tokio::test]
+async fn ephemeral_root_start_preserves_default_identity_without_persistence() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("ephemeral-project").abs();
+    config.ephemeral = true;
+    // Static model metadata plus disabled API runtime: no model/network request.
+    config.model_catalog = Some(model_service::bundled_models_response().expect("bundled models"));
+    std::fs::create_dir_all(&config.codex_home).expect("create home");
+    std::fs::create_dir_all(&config.cwd).expect("create cwd");
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        thread_store_from_config(&config, None),
+        None,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let started = manager.start_thread_with_options(StartThreadOptions {
+        config: config.clone(),
+        initial_history: InitialHistory::New,
+        session_source: Some(SessionSource::VSCode),
+        agent_metadata: None,
+        thread_source: Some(ThreadSource::User),
+        dynamic_tools: Vec::new(),
+        persist_extended_history: false,
+        metrics_service_name: None,
+        parent_trace: None,
+        environments: Vec::new(),
+    }).await.unwrap_or_else(|err| panic!("ephemeral root startup failed: {err}"));
+    let snapshot = started.thread.config_snapshot().await;
+    let expected_path = root_agent_path_from_cwd(config.cwd.as_path()).expect("root path");
+    assert_eq!(snapshot.root_agent_path.as_deref(), Some(expected_path.as_str()));
+    assert_eq!(snapshot.cwd, config.cwd);
+    assert!(snapshot.ephemeral);
+    assert_eq!(
+        manager.agent_control().get_agent_metadata(started.thread_id)
+            .and_then(|metadata| metadata.agent_path),
+        Some(expected_path),
+    );
+    assert!(started.session_configured.rollout_path.is_none());
+    assert!(started.thread.rollout_path().is_none());
+    assert!(started.thread.state_db().is_none());
+    assert!(started.thread.codex.session.live_thread().is_none());
+    assert!(!config.codex_home.join("sessions").exists());
+    assert_eq!(crate::session::tests::root_mode_for_startup_test(
+        &started.thread.codex.session).await, None);
+    manager.state.shutdown_live_thread(started.thread_id).await.expect("shutdown");
+}
+
+#[derive(Default)]
+struct StartupPersistenceProbe {
+    creates: std::sync::atomic::AtomicUsize,
+    created_ids: std::sync::Mutex<Vec<ThreadId>>,
+    updates: std::sync::atomic::AtomicUsize,
+    shutdowns: std::sync::atomic::AtomicUsize,
+    fail_update: AtomicBool,
+}
+
+struct StartupProbeFactory(Arc<StartupPersistenceProbe>);
+struct StartupProbeHandle {
+    inner: thread_store_api::SharedLiveThread,
+    probe: Arc<StartupPersistenceProbe>,
+}
+
+impl LiveThreadFactory for StartupProbeFactory {
+    fn create(
+        &self, store: Arc<dyn ThreadStore>, params: thread_store_api::CreateThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<thread_store_api::SharedLiveThread>> {
+        Box::pin(async move {
+            self.0.creates.fetch_add(1, Ordering::SeqCst);
+            self.0.created_ids.lock().expect("probe lock").push(params.thread_id);
+            let inner = thread_store::DefaultLiveThreadFactory.create(store, params).await?;
+            Ok(Arc::new(StartupProbeHandle { inner, probe: self.0.clone() })
+                as thread_store_api::SharedLiveThread)
+        })
+    }
+
+    fn resume(
+        &self, store: Arc<dyn ThreadStore>, params: thread_store_api::ResumeThreadParams,
+    ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<thread_store_api::SharedLiveThread>> {
+        Box::pin(async move {
+            thread_store::DefaultLiveThreadFactory.resume(store, params).await
+        })
+    }
+}
+
+impl thread_store_api::LiveThreadHandle for StartupProbeHandle {
+    fn append_items<'a>(&'a self, items: &'a [RolloutItem])
+        -> thread_store_api::ThreadStoreFuture<'a, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.append_items(items)
+    }
+    fn persist(&self) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.persist()
+    }
+    fn flush(&self) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.flush()
+    }
+    fn shutdown(&self) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        Box::pin(async move {
+            self.inner.shutdown().await?;
+            self.probe.shutdowns.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+    }
+    fn discard(&self) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.discard()
+    }
+    fn load_history(&self, include_archived: bool)
+        -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<thread_store_api::StoredThreadHistory>> {
+        self.inner.load_history(include_archived)
+    }
+    fn read_thread(&self, include_archived: bool, include_history: bool)
+        -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<thread_store_api::StoredThread>> {
+        self.inner.read_thread(include_archived, include_history)
+    }
+    fn update_memory_mode(&self, mode: protocol::protocol::ThreadMemoryMode, include_archived: bool)
+        -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
+        self.inner.update_memory_mode(mode, include_archived)
+    }
+    fn update_metadata(&self, patch: thread_store_api::ThreadMetadataPatch, include_archived: bool)
+        -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<thread_store_api::StoredThread>> {
+        Box::pin(async move {
+            self.probe.updates.fetch_add(1, Ordering::SeqCst);
+            if self.probe.fail_update.swap(false, Ordering::SeqCst) {
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected startup metadata failure".to_string(),
+                });
+            }
+            self.inner.update_metadata(patch, include_archived).await
+        })
+    }
+    fn set_title_if_absent(&self, title: String, include_archived: bool)
+        -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<thread_store_api::ThreadTitleUpdate>> {
+        self.inner.set_title_if_absent(title, include_archived)
+    }
+    fn local_rollout_path(&self)
+        -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<Option<std::path::PathBuf>>> {
+        self.inner.local_rollout_path()
+    }
+}
+
+#[tokio::test]
+async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factory() {
+    use protocol::protocol::RootThreadMode;
+    for (mode, explicit_path) in [
+        (None, Some("/explicit_root")),
+        (Some(RootThreadMode::Chat), Some("/chat_root")),
+        (Some(RootThreadMode::Project), Some("/project_root")),
+        (Some(RootThreadMode::Project), None),
+    ] {
+        let temp_dir = tempdir().expect("tempdir");
+        let mut config = test_config().await;
+        config.codex_home = temp_dir.path().join("codex-home").abs();
+        config.cwd = temp_dir.path().join("workspace").abs();
+        config.ephemeral = true;
+        config.model_catalog = Some(model_service::bundled_models_response().expect("models"));
+        std::fs::create_dir_all(&config.codex_home).expect("home");
+        std::fs::create_dir_all(&config.cwd).expect("cwd");
+        let probe = Arc::new(StartupPersistenceProbe::default());
+        let manager = test_thread_service_manager_with_startup_factory(
+            &config, AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+            thread_store_from_config(&config, None), None, TEST_INSTALLATION_ID.to_string(),
+            Arc::new(DisabledApiRuntimeFactory), Arc::new(StartupProbeFactory(probe.clone())),
+        );
+        let expected_path = if mode == Some(RootThreadMode::Chat) {
+            Some(thread_service_api::new_chat_root_agent_path())
+        } else {
+            explicit_path.map(|p| AgentPath::try_from(p).expect("path"))
+        };
+        let metadata = expected_path.clone().map(|path| AgentMetadata {
+            agent_path: Some(path), agent_role: Some("test-role".into()), ..Default::default()
+        });
+        let options = || StartThreadOptions {
+            config: config.clone(), initial_history: InitialHistory::New,
+            session_source: Some(SessionSource::VSCode), agent_metadata: metadata.clone(),
+            thread_source: Some(ThreadSource::User), dynamic_tools: Vec::new(),
+            persist_extended_history: false, metrics_service_name: None,
+            parent_trace: None, environments: Vec::new(),
+        };
+        let started = manager.start_thread_with_options_and_root_mode(options(), mode)
+            .await.unwrap_or_else(|err| panic!("mode {mode:?}: {err}"));
+        let snapshot = started.thread.config_snapshot().await;
+        assert!(snapshot.ephemeral);
+        assert_eq!(snapshot.root_agent_path, expected_path.as_ref().map(ToString::to_string));
+        assert_eq!(snapshot.root_agent_role.as_deref(), explicit_path.map(|_| "test-role"));
+        assert_eq!(snapshot.cwd, config.cwd);
+        assert_eq!(crate::session::tests::root_mode_for_startup_test(
+            &started.thread.codex.session).await, mode);
+        let registered = manager.agent_control().get_agent_metadata(started.thread_id);
+        assert_eq!(registered.as_ref().and_then(|m| m.agent_path.clone()), expected_path);
+        assert_eq!(registered.and_then(|m| m.agent_role), explicit_path.map(|_| "test-role".into()));
+        assert!(started.session_configured.rollout_path.is_none());
+        assert!(started.thread.rollout_path().is_none());
+        assert!(started.thread.state_db().is_none());
+        assert!(started.thread.codex.session.live_thread().is_none());
+        assert!(!config.codex_home.join("sessions").exists());
+        assert_eq!(probe.creates.load(Ordering::SeqCst), 0);
+        assert_eq!(probe.updates.load(Ordering::SeqCst), 0);
+        if explicit_path.is_some() {
+            let error = manager.start_thread_with_options_and_root_mode(options(), mode)
+                .await.err().expect("same root path must still conflict");
+            assert!(error.to_string().contains("already exists"));
+            assert_eq!(manager.list_thread_ids().await.len(), 1);
+        }
+        manager.state.shutdown_live_thread(started.thread_id).await.expect("shutdown");
+    }
+}
+
+#[tokio::test]
+async fn persistent_root_start_checks_metadata_write_and_releases_failed_reservation() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = temp_dir.path().join("workspace").abs();
+    config.model_catalog = Some(model_service::bundled_models_response().expect("models"));
+    std::fs::create_dir_all(&config.codex_home).expect("home");
+    std::fs::create_dir_all(&config.cwd).expect("cwd");
+    let store = thread_store_from_config(&config, None);
+    let probe = Arc::new(StartupPersistenceProbe::default());
+    probe.fail_update.store(true, Ordering::SeqCst);
+    let manager = test_thread_service_manager_with_startup_factory(
+        &config, AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        store.clone(), None, TEST_INSTALLATION_ID.to_string(),
+        Arc::new(DisabledApiRuntimeFactory), Arc::new(StartupProbeFactory(probe.clone())),
+    );
+    let path = AgentPath::try_from("/persistent_root").expect("path");
+    let options = |agent_path: AgentPath| StartThreadOptions {
+        config: config.clone(), initial_history: InitialHistory::New,
+        session_source: Some(SessionSource::VSCode),
+        agent_metadata: Some(AgentMetadata {
+            agent_path: Some(agent_path), agent_role: Some("test-role".into()),
+            ..Default::default()
+        }),
+        thread_source: Some(ThreadSource::User), dynamic_tools: Vec::new(),
+        persist_extended_history: false, metrics_service_name: None,
+        parent_trace: None, environments: Vec::new(),
+    };
+    let mode = Some(protocol::protocol::RootThreadMode::Project);
+    let error = manager.start_thread_with_options_and_root_mode(options(path.clone()), mode)
+        .await.err().expect("metadata failure must be checked");
+    assert!(error.to_string().contains("failed to persist root agent metadata"));
+    assert!(error.to_string().contains("injected startup metadata failure"));
+    assert!(manager.list_thread_ids().await.is_empty());
+    assert_eq!(probe.updates.load(Ordering::SeqCst), 1);
+    assert_eq!(probe.shutdowns.load(Ordering::SeqCst), 1);
+    let failed_id = probe.created_ids.lock().expect("probe lock")[0];
+    assert!(manager.agent_control().get_agent_metadata(failed_id).is_none());
+    // The reservation must be reusable even though the failed spawn had an ID.
+    let reservation = manager.agent_control().reserve_root_scope_agent_path(&path)
+        .expect("failed root reservation must be released");
+    drop(reservation);
+    // A failed persistent create can leave durable metadata; use a new path for
+    // the healthy control, rather than assuming rollback deletes stored facts.
+    let healthy_path = AgentPath::try_from("/persistent_healthy").expect("path");
+    let started = manager.start_thread_with_options_and_root_mode(options(healthy_path.clone()), mode)
+        .await.expect("healthy persistent write");
+    assert_eq!(probe.updates.load(Ordering::SeqCst), 2);
+    started.thread.flush_rollout().await.expect("flush persistent metadata");
+    let stored = store.read_thread(ReadThreadParams {
+        thread_id: started.thread_id, include_archived: true, include_history: false,
+    }).await.expect("read actual stored thread");
+    assert_eq!(stored.agent_path.as_deref(), Some(healthy_path.as_str()));
+    assert_eq!(stored.agent_role.as_deref(), Some("test-role"));
+    assert_eq!(stored.root_thread_mode, mode);
+    assert_eq!(stored.cwd, config.cwd.to_path_buf());
+    assert!(started.session_configured.rollout_path.is_some());
+    assert_eq!(manager.agent_control().get_agent_metadata(started.thread_id)
+        .and_then(|m| m.agent_path), Some(healthy_path));
+    manager.state.shutdown_live_thread(started.thread_id).await.expect("shutdown");
 }
 
 #[tokio::test]
