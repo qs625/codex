@@ -1,11 +1,56 @@
 use super::*;
 use codex_file_system::LOCAL_FS;
 use model_service::model_info::ensure_artifact_publishing_instructions;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+// Process-local so an admission remains observable across unload/reload.
+// This is only a change detector for the opt-in recovery snapshot.
+pub(crate) static NATIVE_ADMISSION_REVISION: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Debug)]
+pub(crate) struct QueuedSubmission {
+    pub(crate) submission: Submission,
+    pub(crate) admission: Option<SubmissionAdmission>,
+}
+
+#[derive(Debug)]
+pub(crate) struct SubmissionAdmission(Arc<AtomicUsize>);
+
+pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
+
+impl Drop for SubmissionReceiver {
+    fn drop(&mut self) {
+        self.0.close();
+        while self.0.try_recv().is_ok() {}
+    }
+}
+
+impl Drop for SubmissionAdmission {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl QueuedSubmission {
+    pub(crate) fn new(submission: Submission, session: &Session) -> Self {
+        let admission = matches!(
+            &submission.op,
+            Op::UserInput { .. } | Op::UserInputWithTurnContext { .. } | Op::UserTurn { .. }
+        )
+        .then(|| {
+            let count = Arc::clone(&session.native_submissions_in_handoff);
+            count.fetch_add(1, Ordering::AcqRel);
+            NATIVE_ADMISSION_REVISION.fetch_add(1, Ordering::AcqRel);
+            SubmissionAdmission(count)
+        });
+        Self { submission, admission }
+    }
+}
 
 /// The high-level interface to the Codex system.
 /// It operates as a queue pair where you send submissions and receive events.
 pub struct Codex {
-    pub(crate) tx_sub: Sender<Submission>,
+    pub(crate) tx_sub: Sender<QueuedSubmission>,
     pub(crate) rx_event: Receiver<Event>,
     // Last known status of the agent.
     pub(crate) agent_status: watch::Receiver<AgentStatus>,
@@ -476,8 +521,9 @@ impl Codex {
 
         // This task will run until Op::Shutdown is received.
         let session_for_loop = Arc::clone(&session);
+        let receiver = SubmissionReceiver(rx_sub);
         let session_loop_handle = tokio::spawn(async move {
-            submission_loop(session_for_loop, config, rx_sub)
+            submission_loop(session_for_loop, config, receiver)
                 .instrument(info_span!("session_loop", thread_id = %thread_id))
                 .await;
         });
@@ -519,7 +565,7 @@ impl Codex {
             sub.trace = current_span_w3c_trace_context();
         }
         self.tx_sub
-            .send(sub)
+            .send(QueuedSubmission::new(sub, &self.session))
             .await
             .map_err(|_| CodexErr::InternalAgentDied)?;
         Ok(())

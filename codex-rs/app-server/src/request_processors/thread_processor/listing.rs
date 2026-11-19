@@ -9,6 +9,7 @@ use app_server_protocol::ThreadStatusChangedNotification;
 use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
 use futures::StreamExt;
+use futures::FutureExt;
 use std::collections::HashSet;
 use std::future::Future;
 
@@ -204,32 +205,65 @@ impl ThreadRequestProcessor {
             for thread in &data {
                 use app_server_protocol::ThreadLifecycleFinalStatus;
                 let decision = async {
-                if thread.ephemeral {
-                    return "ephemeral";
-                }
-                match &thread.lifecycle_status {
-                    ThreadLifecycleStatus::Waiting { .. } | ThreadLifecycleStatus::Final {
-                        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
-                            | ThreadLifecycleFinalStatus::Interrupted,
-                    } => {}
-                    _ => return "lifecycle",
-                }
-                let Ok(thread_id) = ThreadId::from_string(&thread.id) else { return "invalid_id" };
-                let is_restart = self.thread_store
-                    .latest_turn_was_interrupted_for_runtime_restart(thread_id)
-                    .await;
-                if !is_restart {
-                    return "provenance";
-                }
+                    if thread.ephemeral {
+                        return "ephemeral";
+                    }
+                    match &thread.lifecycle_status {
+                        ThreadLifecycleStatus::Active { .. }
+                        | ThreadLifecycleStatus::Waiting { .. }
+                        | ThreadLifecycleStatus::Final {
+                            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                                | ThreadLifecycleFinalStatus::Interrupted,
+                        } => {}
+                        _ => return "lifecycle",
+                    }
+                    let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
+                        return "invalid_id";
+                    };
                     let _transition = self.thread_watch_manager
                         .lock_status_transition(thread.id.clone()).await;
+                    let admission_revision = self.live_thread_inspection.native_admission_revision();
+                    let native_veto = || match self.live_thread_inspection
+                        .has_live_turn_or_pending_input(thread_id)
+                        .now_or_never()
+                    {
+                        Some(false) => None,
+                        Some(true) => Some("active_turn"),
+                        None => Some("owner_busy"),
+                    };
+                    // Reject already admitted native work before reading the
+                    // durable boundary, and sample it again at publication.
+                    if let Some(decision) = native_veto() {
+                        return decision;
+                    }
+                    // The transition guard serializes watch publication,
+                    // lifecycle persistence and watch removal for this row.
+                    // Bound disk lookup/scan time while holding it.
+                    match tokio::time::timeout(
+                        std::time::Duration::from_millis(250),
+                        self.thread_store.latest_turn_was_interrupted_for_runtime_restart(thread_id),
+                    ).await {
+                        Ok(true) => {}
+                        Ok(false) => return "provenance",
+                        Err(_) => return "provenance_busy",
+                    }
                     let status = self.thread_watch_manager.loaded_status_for_thread(&thread.id).await;
                     if !matches!(status, ThreadLifecycleStatus::NotLoaded)
                         && status != thread.lifecycle_status {
                         return "watch_mismatch";
                     }
-                    if self.active_in_progress_turn_snapshot(thread_id).await.is_some() {
+                    if self.active_in_progress_turn_snapshot(thread_id).await
+                        .is_some_and(|turn| turn.started_at.is_some())
+                    {
                         return "active_turn";
+                    }
+                    // Sample native work at the end, without waiting on owner
+                    // locks. A subsequent admission is outside this snapshot.
+                    if let Some(decision) = native_veto() {
+                        return decision;
+                    }
+                    if admission_revision != self.live_thread_inspection.native_admission_revision() {
+                        return "admission_changed";
                     }
                     ids.push(thread.id.clone());
                     "eligible"

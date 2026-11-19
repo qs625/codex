@@ -98,6 +98,7 @@ pub struct Session {
     pub(crate) runtime_restart_interruption:
         watch::Sender<Option<(String, Result<RuntimeRestartTurnCompletion, String>)>>,
     pub(crate) runtime_restart_operation_settled: watch::Sender<Option<String>>,
+    pub(crate) native_submissions_in_handoff: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) preferred_terminal_size:
         std::sync::Mutex<Option<thread_service_api::PreferredTerminalSize>>,
     pub(super) mailbox: Mailbox,

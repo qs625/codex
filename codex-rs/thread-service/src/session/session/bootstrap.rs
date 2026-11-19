@@ -678,6 +678,7 @@ impl Session {
                 display_presentation: Mutex::new(display_presentation),
                 runtime_restart_interruption: tokio::sync::watch::channel(None).0,
                 runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
+                native_submissions_in_handoff: Arc::default(),
                 scheduler: Mutex::new(()),
                 code_mode_continuations: Mutex::new(Default::default()),
                 code_mode_shutdown_tasks: Mutex::new(Vec::new()),

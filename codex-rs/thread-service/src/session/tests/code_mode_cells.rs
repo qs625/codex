@@ -33,11 +33,14 @@ async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
         session.idle_pending_input.lock().await.push(idle_input.clone());
         let (sender, receiver) = async_channel::bounded(1);
         if shutdown_op {
-            sender.send(Submission { id: "ephemeral-shutdown".into(), op: Op::Shutdown, trace: None })
+            sender.send(QueuedSubmission::new(
+                Submission { id: "ephemeral-shutdown".into(), op: Op::Shutdown, trace: None },
+                &session,
+            ))
                 .await.unwrap();
         }
         drop(sender);
-        submission_loop(session.clone(), origin.config.clone(), receiver).await;
+        submission_loop(session.clone(), origin.config.clone(), SubmissionReceiver(receiver)).await;
         assert!(session.active_turn.lock().await.is_none());
         assert!(session.code_mode_shutdown_tasks.lock().await.is_empty());
         assert_eq!(*session.idle_pending_input.lock().await, vec![active_input, idle_input]);

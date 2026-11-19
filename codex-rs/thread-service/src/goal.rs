@@ -969,17 +969,8 @@ impl Session {
         Ok(state_db.get_thread_goal(self.conversation_id).await?)
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "post-turn state selection must atomically drain mailbox input under the scheduler lock"
-    )]
     pub(crate) async fn thread_post_turn_state(&self) -> ThreadPostTurnState {
-        let has_pending_turn_input = {
-            let _scheduler = self.scheduler.lock().await;
-            self.sync_mailbox_pending_buffer().await;
-            self.active_turn.lock().await.is_some() || self.has_pending_turn_input_locked().await
-        };
-        if has_pending_turn_input {
+        if self.has_active_turn_or_pending_input().await {
             return select_thread_post_turn_state(ThreadPostTurnInputs {
                 has_pending_turn_input: true,
                 ..ThreadPostTurnInputs::default()
@@ -1019,6 +1010,33 @@ impl Session {
             | state_api::ThreadGoalStatus::Paused
             | state_api::ThreadGoalStatus::BudgetLimited => self.thread_idle_or_completion().await,
         }
+    }
+
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "active and pending input are sampled together under the scheduler lock"
+    )]
+    pub(crate) async fn has_active_turn_or_pending_input(&self) -> bool {
+        let _scheduler = self.scheduler.lock().await;
+        self.has_active_turn_or_pending_input_locked().await
+    }
+
+    async fn has_active_turn_or_pending_input_locked(&self) -> bool {
+        self.sync_mailbox_pending_buffer().await;
+        self.active_turn.lock().await.is_some() || self.has_pending_turn_input_locked().await
+    }
+
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the scheduler cannot register a dequeued submission between activity and handoff samples"
+    )]
+    pub(crate) async fn has_native_turn_or_pending_input(&self) -> bool {
+        let in_handoff = || {
+            self.native_submissions_in_handoff
+                .load(std::sync::atomic::Ordering::Acquire) != 0
+        };
+        let _scheduler = self.scheduler.lock().await;
+        in_handoff() || self.has_active_turn_or_pending_input_locked().await || in_handoff()
     }
 
     async fn thread_idle_or_completion(&self) -> ThreadPostTurnState {

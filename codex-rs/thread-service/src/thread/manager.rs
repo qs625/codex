@@ -2173,9 +2173,10 @@ impl ThreadServiceState {
                     // No cancellation point separates accepted delivery from registration.
                     let mut accepted = self.restart_prepare_gate.accepted_operations.lock().await;
                     let operation_id = uuid::Uuid::now_v7().to_string();
-                    match thread.codex.tx_sub.try_send(protocol::protocol::Submission {
-                        id: operation_id.clone(), op, trace: None,
-                    }) {
+                    match thread.codex.tx_sub.try_send(crate::session::QueuedSubmission::new(
+                        protocol::protocol::Submission { id: operation_id.clone(), op, trace: None },
+                        &thread.codex.session,
+                    )) {
                         Ok(()) => {
                             accepted.insert(thread_id, (Arc::clone(&thread), operation_id));
                             Ok(())
@@ -3730,6 +3731,17 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
 }
 
 impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
+    fn native_admission_revision(&self) -> usize {
+        crate::session::NATIVE_ADMISSION_REVISION.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn has_live_turn_or_pending_input(&self, thread_id: ThreadId) -> thread_service_api::ThreadServiceFuture<'_, bool> {
+        Box::pin(async move {
+            let Ok(thread) = self.get_thread(thread_id).await else { return false };
+            thread.codex.session.has_native_turn_or_pending_input().await
+        })
+    }
+
     fn list_live_thread_ids<'a>(
         &'a self,
     ) -> thread_service_api::ThreadServiceFuture<'a, Vec<ThreadId>> {
@@ -4168,6 +4180,11 @@ delegate_thread_service_state_runtime! {
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadInspectionRuntime {
+        fn native_admission_revision() -> usize;
+
+        fn has_live_turn_or_pending_input(thread_id: ThreadId)
+            -> thread_service_api::ThreadServiceFuture<'_, bool>;
+
         fn list_live_thread_ids()
             -> thread_service_api::ThreadServiceFuture<'_, Vec<ThreadId>>;
 

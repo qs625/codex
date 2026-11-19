@@ -433,6 +433,15 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
 /// thread owner. Consumers should use this trait when they only need feature
 /// flags, configuration, or the loaded live thread set.
 pub trait LiveThreadInspectionRuntime: Send + Sync {
+    /// A process-local change detector that survives removal of a live thread.
+    fn native_admission_revision(&self) -> usize {
+        0
+    }
+
+    fn has_live_turn_or_pending_input(&self, _thread_id: ThreadId) -> ThreadServiceFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+
     fn list_live_thread_ids<'a>(&'a self) -> ThreadServiceFuture<'a, Vec<ThreadId>>;
 
     fn is_live_thread_loaded<'a>(&'a self, thread_id: ThreadId) -> ThreadServiceFuture<'a, bool>;

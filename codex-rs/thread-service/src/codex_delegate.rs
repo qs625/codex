@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_channel::Receiver;
 use async_channel::Sender;
 use codex_analytics_api::GuardianApprovalRequestSource;
 use codex_approval_service_api::GuardianReviewDispatch;
@@ -37,6 +36,8 @@ use crate::session::Codex;
 use crate::session::CodexSpawnArgs;
 use crate::session::CodexSpawnOk;
 use crate::session::SUBMISSION_CHANNEL_CAPACITY;
+use crate::session::QueuedSubmission;
+use crate::session::SubmissionReceiver;
 use crate::session::emit_subagent_session_started;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
@@ -177,6 +178,7 @@ pub(crate) async fn run_codex_thread_interactive(
 
     // Forward ops from the caller to the sub-agent.
     let codex_for_ops = Arc::clone(&codex);
+    let rx_ops = SubmissionReceiver(rx_ops);
     tokio::spawn(async move {
         forward_ops(codex_for_ops, rx_ops, cancel_token_ops).await;
     });
@@ -246,11 +248,11 @@ pub(crate) async fn run_codex_thread_one_shot(
             let _ = tx_bridge.send(event).await;
             if should_shutdown {
                 let _ = ops_tx
-                    .send(Submission {
+                    .send(QueuedSubmission::new(Submission {
                         id: "shutdown".to_string(),
                         op: Op::Shutdown {},
                         trace: None,
-                    })
+                    }, &io_for_bridge.session))
                     .await;
                 child_cancel.cancel();
                 break;
@@ -450,15 +452,17 @@ async fn forward_event_or_shutdown(
 /// Forward ops from a caller to a sub-agent, respecting cancellation.
 async fn forward_ops(
     codex: Arc<Codex>,
-    rx_ops: Receiver<Submission>,
+    rx_ops: SubmissionReceiver,
     cancel_token_ops: CancellationToken,
 ) {
     loop {
-        let submission = match rx_ops.recv().or_cancel(&cancel_token_ops).await {
+        let QueuedSubmission { submission, admission: _admission } = match rx_ops.0.recv().or_cancel(&cancel_token_ops).await {
             Ok(Ok(submission)) => submission,
             Ok(Err(_)) | Err(_) => break,
         };
-        let _ = codex.submit_with_id(submission).await;
+        if codex.submit_with_id(submission).or_cancel(&cancel_token_ops).await.is_err() {
+            break;
+        }
     }
 }
 
