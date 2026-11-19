@@ -2479,8 +2479,11 @@ function dedupeCompactionDisplayPairsAcrossTurns(turns: Turn[]) {
     string,
     Extract<ThreadItem, { type: "agentMessage" }>
   >();
+  let allDense = true;
   turns.forEach((turn, turnIndex) => {
+    let visitedItems = 0;
     turn.items.forEach((item, itemIndex) => {
+      visitedItems += 1;
       if (item.type === "contextCompaction") {
         latestMarkerPositions.set(item.id, { turnIndex, itemIndex });
       } else if (item.type === "agentMessage") {
@@ -2499,7 +2502,13 @@ function dedupeCompactionDisplayPairsAcrossTurns(turns: Turn[]) {
         }
       }
     });
+    allDense &&= visitedItems === turn.items.length;
   });
+
+  // Without a marker the second pass only copies unchanged item references.
+  if (allDense && latestMarkerPositions.size === 0) {
+    return turns;
+  }
 
   let changed = false;
   const dedupedTurns = turns.map((turn, turnIndex) => {
