@@ -205,6 +205,21 @@ fn scan_index_from_end_for_each<F>(
 where
     F: FnMut(&SessionIndexEntry) -> std::io::Result<Option<SessionIndexEntry>>,
 {
+    scan_jsonl_from_end(path, |line| {
+        let Ok(line) = std::str::from_utf8(line) else {
+            return Ok(None);
+        };
+        match serde_json::from_str::<SessionIndexEntry>(line.trim()) {
+            Ok(entry) => visit_entry(&entry),
+            Err(_) => Ok(None),
+        }
+    })
+}
+
+pub(crate) fn scan_jsonl_from_end<T>(
+    path: &Path,
+    mut visit_line: impl FnMut(&[u8]) -> std::io::Result<Option<T>>,
+) -> std::io::Result<Option<T>> {
     let mut file = File::open(path)?;
     let mut remaining = file.metadata()?.len();
     let mut line_rev: Vec<u8> = Vec::new();
@@ -219,7 +234,7 @@ where
 
         for &byte in buf[..read_size].iter().rev() {
             if byte == b'\n' {
-                if let Some(entry) = parse_line_from_rev(&mut line_rev, &mut visit_entry)? {
+                if let Some(entry) = visit_line_from_rev(&mut line_rev, &mut visit_line)? {
                     return Ok(Some(entry));
                 }
                 continue;
@@ -228,39 +243,74 @@ where
         }
     }
 
-    if let Some(entry) = parse_line_from_rev(&mut line_rev, &mut visit_entry)? {
+    if let Some(entry) = visit_line_from_rev(&mut line_rev, &mut visit_line)? {
         return Ok(Some(entry));
     }
 
     Ok(None)
 }
 
-fn parse_line_from_rev<F>(
+/// Returns whether the most recent turn boundary is a confirmed runtime
+/// restart abort. Reads the rollout backwards to that boundary.
+pub fn latest_turn_was_interrupted_for_runtime_restart(path: &Path) -> std::io::Result<bool> {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        #[serde(rename = "type")]
+        kind: String,
+        payload: Option<Event>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Event {
+        #[serde(rename = "type")]
+        kind: Option<String>,
+        reason: Option<serde_json::Value>,
+        turn_id: Option<serde_json::Value>,
+    }
+    // Only parse payload headers for event records. Other record payloads may
+    // have a different shape and can contain large model or tool output.
+    #[derive(serde::Deserialize)]
+    struct Header {
+        #[serde(rename = "type")]
+        kind: String,
+    }
+    scan_jsonl_from_end(path, |line| {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            return Ok(None);
+        }
+        let Ok(header) = serde_json::from_slice::<Header>(line) else {
+            return Ok(Some(false));
+        };
+        if header.kind != "event_msg" {
+            return Ok(None);
+        }
+        let Ok(Record { kind, payload: Some(event) }) = serde_json::from_slice::<Record>(line) else {
+            return Ok(Some(false));
+        };
+        debug_assert_eq!(kind, "event_msg");
+        match event.kind.as_deref() {
+            Some("turn_aborted") => Ok(Some(
+                event.reason.as_ref().and_then(serde_json::Value::as_str)
+                    == Some("runtime_restart_interrupted")
+                    && event.turn_id.as_ref().and_then(serde_json::Value::as_str)
+                        .is_some_and(|id| !id.is_empty()),
+            )),
+            Some("task_started" | "turn_started" | "task_complete" | "turn_complete" | "thread_rolled_back") | None => Ok(Some(false)),
+            Some(_) => Ok(None),
+        }
+    }).map(Option::unwrap_or_default)
+}
+
+fn visit_line_from_rev<T>(
     line_rev: &mut Vec<u8>,
-    visit_entry: &mut F,
-) -> std::io::Result<Option<SessionIndexEntry>>
-where
-    F: FnMut(&SessionIndexEntry) -> std::io::Result<Option<SessionIndexEntry>>,
-{
+    visit_line: &mut impl FnMut(&[u8]) -> std::io::Result<Option<T>>,
+) -> std::io::Result<Option<T>> {
     if line_rev.is_empty() {
         return Ok(None);
     }
     line_rev.reverse();
-    let line = std::mem::take(line_rev);
-    let Ok(mut line) = String::from_utf8(line) else {
-        return Ok(None);
-    };
-    if line.ends_with('\r') {
-        line.pop();
-    }
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    let Ok(entry) = serde_json::from_str::<SessionIndexEntry>(trimmed) else {
-        return Ok(None);
-    };
-    visit_entry(&entry)
+    let result = visit_line(line_rev);
+    line_rev.clear();
+    result
 }
 
 #[cfg(test)]
