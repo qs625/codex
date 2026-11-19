@@ -21,6 +21,7 @@ use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
 use app_server_protocol::UserInput;
 use app_test_support::create_mock_responses_server_repeating_assistant;
+use app_test_support::create_final_assistant_message_sse_response;
 use app_test_support::create_fake_rollout_with_text_elements;
 use app_test_support::write_mock_responses_config_toml;
 use codex_analytics::AppServerRpcTransport;
@@ -286,6 +287,191 @@ fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
     )
 }
 
+#[test]
+fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
+    run_current_thread_test_with_stack("restart-cancelled-listener", async {
+    use app_server_protocol::{ThreadLifecycleFinalStatus, ThreadLifecycleStatus};
+    use core_test_support::streaming_sse::{StreamingSseChunk, start_streaming_sse_server};
+
+    let (_release, gate) = tokio::sync::oneshot::channel();
+    let (server, _) = start_streaming_sse_server(vec![vec![StreamingSseChunk {
+        gate: Some(gate),
+        body: create_final_assistant_message_sse_response("not completed")?,
+    }]]).await;
+    let home = TempDir::new()?;
+    let config = Arc::new(build_test_config(home.path(), server.uri()).await?);
+    let db = state::StateRuntime::init(home.path().to_path_buf(), "mock_provider".into()).await?;
+    let (processor, mut outgoing) =
+        build_test_processor_with_state_db(config, Some(db.clone())).await;
+    let session = Arc::new(ConnectionSessionState::new());
+    let requests = [
+        ClientRequest::Initialize {
+            request_id: RequestId::Integer(1),
+            params: InitializeParams {
+                client_info: ClientInfo {
+                    name: "codex-app-server-tests".into(),
+                    title: None,
+                    version: "test".into(),
+                },
+                capabilities: Some(InitializeCapabilities {
+                    experimental_api: true,
+                    ..Default::default()
+                }),
+            },
+        },
+        ClientRequest::ThreadStart {
+            request_id: RequestId::Integer(2),
+            params: ThreadStartParams {
+                ephemeral: Some(false),
+                ..Default::default()
+            },
+        },
+    ];
+    let mut thread = None;
+    for request in requests {
+        let is_initialize = matches!(&request, ClientRequest::Initialize { .. });
+        processor.process_request(
+            TEST_CONNECTION_ID,
+            request_from_client_request(request),
+            &AppServerTransport::Stdio,
+            session.clone(),
+        ).await;
+        if is_initialize {
+            let _: InitializeResponse = read_response(&mut outgoing, 1).await;
+            processor.connection_initialized(TEST_CONNECTION_ID, false, false).await;
+        } else {
+            let started: ThreadStartResponse = read_response(&mut outgoing, 2).await;
+            thread = Some(started.thread.id);
+        }
+    }
+    let id_string = thread.unwrap();
+    processor.process_request(
+        TEST_CONNECTION_ID,
+        request_from_client_request(ClientRequest::TurnStart {
+            request_id: RequestId::Integer(3),
+            params: TurnStartParams {
+                thread_id: id_string.clone(),
+                input: vec![UserInput::Text {
+                    text: "blocked fake provider turn".into(),
+                    text_elements: Vec::new(),
+                }],
+                ..Default::default()
+            },
+        }),
+        &AppServerTransport::Stdio,
+        session,
+    ).await;
+    let _: TurnStartResponse = read_response(&mut outgoing, 3).await;
+    tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, server.wait_for_request_count(1)).await?;
+    let watch = processor.thread_processor.watch_manager_for_tests();
+    processor.clear_all_thread_listeners().await;
+    // The listener cannot consume the forthcoming abort. Seed its pre-abort
+    // owner fact explicitly; the real runtime turn above is still active.
+    watch.note_turn_started(&id_string).await;
+    while outgoing.try_recv().is_ok() {}
+    let report = processor.thread_processor.shutdown_for_runtime_restart(
+        thread_service_api::RuntimeRestartPrepareRequest {},
+    ).await;
+    assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
+    let restart = ThreadLifecycleStatus::Final {
+        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    };
+    assert_eq!(watch.loaded_status_for_thread(&id_string).await, restart);
+    processor.shutdown_threads().await;
+    let id = protocol::ThreadId::from_string(&id_string)?;
+    assert_eq!(db.get_thread(id).await?.unwrap().thread_status, Some(restart));
+    server.shutdown().await;
+    Ok(())
+    })
+}
+
+#[test]
+fn restart_emitter_serializes_old_projection_before_new_turn() -> Result<()> {
+    run_current_thread_test_with_stack("restart-emitter-serialization", async {
+    use app_server_protocol::{ThreadLifecycleFinalStatus, ThreadLifecycleStatus};
+    use sqlx::Connection;
+
+    let home = TempDir::new()?;
+    let config = Arc::new(build_test_config(home.path(), "http://127.0.0.1:1").await?);
+    let db = state::StateRuntime::init(home.path().to_path_buf(), "mock_provider".into()).await?;
+    let stamp = "2026-01-05T12-00-00";
+    let id_string = create_fake_rollout_with_text_elements(
+        home.path(), stamp, "2026-01-05T12:00:00Z",
+        "restart serialization fixture", Vec::new(), Some("mock_provider"), None,
+    )?;
+    let id = protocol::ThreadId::from_string(&id_string)?;
+    let metadata = state::ThreadMetadataBuilder::new(
+        id,
+        app_test_support::rollout_path(home.path(), stamp, &id_string),
+        chrono::Utc::now(),
+        SessionSource::Cli,
+    )
+    .build("mock_provider");
+    db.upsert_thread(&metadata).await?;
+    assert!(db.get_thread(id).await?.is_some());
+    let (processor, mut outgoing) =
+        build_test_processor_with_state_db(config, Some(db.clone())).await;
+    let watch = processor.thread_processor.watch_manager_for_tests();
+    watch.note_turn_started(&id.to_string()).await;
+    watch
+        .note_turn_interrupted(
+            &id.to_string(),
+            ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        )
+        .await;
+    while outgoing.try_recv().is_ok() {}
+    let restart = ThreadLifecycleStatus::Final {
+        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    };
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(state::state_db_path(home.path()));
+    let mut writer = sqlx::SqliteConnection::connect_with(&options).await?;
+    sqlx::query("BEGIN IMMEDIATE").execute(&mut writer).await?;
+
+    let mut old_projection = Box::pin(
+        processor
+            .thread_processor
+            .emit_thread_status_changed_notification_to_connections(
+                id,
+                Some(protocol::protocol::AgentStatus::Interrupted),
+                &[],
+            ),
+    );
+    // The uncontended watch/runtime reads complete synchronously; the DB writer
+    // is held above. No notification backpressure exists in this fixture.
+    std::future::poll_fn(|cx| {
+        assert!(Future::poll(old_projection.as_mut(), cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    let id_string = id.to_string();
+    let mut new_turn = Box::pin(watch.note_turn_started(&id_string));
+    std::future::poll_fn(|cx| {
+        assert!(Future::poll(new_turn.as_mut(), cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    let while_blocked = watch.loaded_status_for_thread(&id_string).await;
+    // Release before asserting so a failed regression cannot strand a writer.
+    sqlx::query("ROLLBACK").execute(&mut writer).await?;
+    assert_eq!(while_blocked, restart);
+    old_projection.await;
+    new_turn.await;
+    let active = ThreadLifecycleStatus::Active {
+        active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running],
+    };
+    assert_eq!(db.get_thread(id).await?.unwrap().thread_status, Some(active.clone()));
+    let (status, last_run): (String, String) =
+        sqlx::query_as("SELECT thread_status, last_run_status FROM threads WHERE id = ?")
+            .bind(id_string)
+            .fetch_one(&mut writer)
+            .await?;
+    assert_eq!(serde_json::from_str::<ThreadLifecycleStatus>(&status)?, active);
+    assert_eq!(last_run, status);
+    Ok(())
+    })
+}
+
 async fn build_test_config(codex_home: &Path, server_uri: &str) -> Result<Config> {
     write_mock_responses_config_toml(
         codex_home,
@@ -305,6 +491,16 @@ async fn build_test_config(codex_home: &Path, server_uri: &str) -> Result<Config
 
 async fn build_test_processor(
     config: Arc<Config>,
+) -> (
+    Arc<MessageProcessor>,
+    mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+) {
+    build_test_processor_with_state_db(config, None).await
+}
+
+async fn build_test_processor_with_state_db(
+    config: Arc<Config>,
+    state_db: Option<rollout::StateDbHandle>,
 ) -> (
     Arc<MessageProcessor>,
     mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
@@ -336,7 +532,7 @@ async fn build_test_processor(
         environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
         feedback: CodexFeedback::new(),
         log_db: None,
-        state_db: None,
+        state_db,
         config_warnings: Vec::new(),
         session_source: SessionSource::VSCode,
         auth_manager,

@@ -684,8 +684,10 @@ async fn runtime_restart_completed_snapshot_is_flushed_without_duplicate_termina
             completion.changed().await?;
         }
         let path = thread.thread.rollout_path().unwrap();
-        let report = manager.shutdown_for_runtime_restart(
-            thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        let observer: thread_service_api::RuntimeRestartInterruptionObserver =
+            Arc::new(|_| Box::pin(async { panic!("completed turn must not publish interruption") }));
+        let report = manager.shutdown_for_runtime_restart_with_observer(
+            thread_service_api::RuntimeRestartPrepareRequest {}, Some(observer)).await;
         assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
         assert_eq!(manager.list_thread_ids().await, vec![thread.thread_id]);
         let history = RolloutRecorder::get_rollout_history(&path).await?;
@@ -4107,8 +4109,18 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
         );
     }
 
+    let (observed_tx, mut observed_rx) = tokio::sync::mpsc::channel(2);
+    let observer: thread_service_api::RuntimeRestartInterruptionObserver = Arc::new(move |id| {
+        let observed_tx = observed_tx.clone();
+        Box::pin(async move {
+            observed_tx.send(id).await.map_err(|error| error.to_string())
+        })
+    });
     let report = manager
-        .shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {})
+        .shutdown_for_runtime_restart_with_observer(
+            thread_service_api::RuntimeRestartPrepareRequest {},
+            Some(observer),
+        )
         .await;
 
     assert_eq!(
@@ -4117,6 +4129,14 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
     );
     assert_eq!(manager.list_thread_ids().await.len(), 2,
         "prepare preserves live sessions and writers until the Host exits");
+    let mut observed = vec![
+        observed_rx.try_recv().expect("first confirmed interruption published before return"),
+        observed_rx.try_recv().expect("second confirmed interruption published before return"),
+    ];
+    observed.sort_by_key(ToString::to_string);
+    let mut expected_ids = expected.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+    expected_ids.sort_by_key(ToString::to_string);
+    assert_eq!(observed, expected_ids);
     for (thread_id, _) in expected {
         let stored = state_db_runtime
             .get_thread(thread_id)
@@ -4153,6 +4173,39 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
 }
 
 #[tokio::test]
+async fn runtime_restart_failed_ack_never_publishes_interruption() -> anyhow::Result<()> {
+    use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
+    for failure in [
+        RetractionPersistenceFailure::RestartAppend,
+        RetractionPersistenceFailure::RestartFlush,
+    ] {
+        let config = test_config().await;
+        let store = Arc::new(RetractionFailingThreadStore::new(failure));
+        let manager = test_thread_service_manager(
+            &config,
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            store,
+            None,
+            TEST_INSTALLATION_ID.to_string(),
+        );
+        let thread = manager.start_thread(config).await?;
+        let context = thread.thread.codex.session
+            .new_default_turn_with_sub_id("failed-interruption".into()).await;
+        thread.thread.codex.session
+            .start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
+        let observer: thread_service_api::RuntimeRestartInterruptionObserver =
+            Arc::new(|_| Box::pin(async { panic!("failed ack must not publish interruption") }));
+        let report = manager.shutdown_for_runtime_restart_with_observer(
+            thread_service_api::RuntimeRestartPrepareRequest {},
+            Some(observer),
+        ).await;
+        assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Blocked);
+        manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn runtime_restart_projection_failure_does_not_replace_canonical_authority() -> anyhow::Result<()> {
     let config = test_config().await;
     let state_db = init_state_db(&config).await;
@@ -4166,10 +4219,31 @@ async fn runtime_restart_projection_failure_does_not_replace_canonical_authority
     let context = thread.thread.codex.session.new_default_turn_with_sub_id("projection-failure".into()).await;
     thread.thread.codex.session.start_task(context, Vec::new(), RuntimeRestartBlockingTask).await;
     manager.state.restart_prepare_gate.fail_status_persistence_once.store(true, Ordering::Release);
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observer: thread_service_api::RuntimeRestartInterruptionObserver = {
+        let calls = calls.clone();
+        Arc::new(move |_| {
+            let calls = calls.clone();
+            Box::pin(async move {
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err("publication failed once".to_string())
+                } else {
+                    Ok(())
+                }
+            })
+        })
+    };
+    let blocked = manager.shutdown_for_runtime_restart_with_observer(
+        thread_service_api::RuntimeRestartPrepareRequest {}, Some(observer.clone())).await;
+    assert_eq!(blocked.status, thread_service_api::RuntimeRestartPrepareStatus::Blocked);
+    assert!(blocked.reason.unwrap().contains("publication failed once"));
     for _ in 0..2 {
-        let report = manager.shutdown_for_runtime_restart(thread_service_api::RuntimeRestartPrepareRequest {}).await;
+        let report = manager.shutdown_for_runtime_restart_with_observer(
+            thread_service_api::RuntimeRestartPrepareRequest {}, Some(observer.clone())).await;
         assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
     }
+    assert_eq!(calls.load(Ordering::SeqCst), 2,
+        "retry publishes before optional projection failure; settled prepare is idempotent");
     assert_eq!(manager.captured_ops().iter().filter(|(_, op)| matches!(op, Op::RuntimeRestartPrepare { .. })).count(), 1);
     let history = RolloutRecorder::get_rollout_history(&thread.thread.rollout_path().unwrap()).await?;
     let mut aborts = 0;

@@ -45,6 +45,147 @@ use tokio::time::timeout;
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_input() -> Result<()> {
+    let home = TempDir::new()?;
+    let (_release, blocked) = tokio::sync::oneshot::channel();
+    let (server, _completions) = start_streaming_sse_server(vec![
+        vec![
+            StreamingSseChunk {
+                gate: None,
+                body: responses::sse(vec![responses::ev_response_created("before-restart")]),
+            },
+            StreamingSseChunk {
+                gate: Some(blocked),
+                body: create_final_assistant_message_sse_response("must be interrupted")?,
+            },
+        ],
+        vec![StreamingSseChunk {
+            gate: None,
+            body: create_final_assistant_message_sse_response("recovered")?,
+        }],
+    ])
+    .await;
+    create_config_toml(home.path(), &server.uri())?;
+    let thread_id = {
+        let mut first = McpProcess::new(home.path()).await?;
+        first.initialize_with_client_info(ClientInfo {
+            name: "root_worker_prototype_electron".into(),
+            title: None,
+            version: "test".into(),
+        }).await?;
+        let request = first.send_client_lifecycle_register_request(
+            ClientLifecycleRegisterParams { host_id: "restart-regression".into() },
+        ).await?;
+        let _: ClientLifecycleRegisterResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        let request = first.send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".into()),
+            ..Default::default()
+        }).await?;
+        let started: ThreadStartResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        let id = started.thread.id;
+        let request = first.send_turn_start_request(TurnStartParams {
+            thread_id: id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "work before restart".into(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        }).await?;
+        let _: TurnStartResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        // Observe actual model dispatch before preparing, without a paid provider.
+        timeout(DEFAULT_READ_TIMEOUT, server.wait_for_request_count(1)).await?;
+        for runtime_restart in [Some(app_server_protocol::RuntimeRestartPrepareParams {}), None] {
+            let request = first.send_client_lifecycle_shutdown_request(
+                ClientLifecycleShutdownParams {
+                    reason: Some("restart regression".into()),
+                    runtime_restart,
+                },
+            ).await?;
+            let response: ClientLifecycleShutdownResponse = to_response(
+                timeout(DEFAULT_READ_TIMEOUT,
+                    first.read_stream_until_response_message(RequestId::Integer(request)),
+                ).await??,
+            )?;
+            assert!(response.shutdown);
+        }
+        id
+    };
+    let mut second = McpProcess::new(home.path()).await?;
+    second.initialize().await?;
+    let request = second.send_thread_list_request(ThreadListParams {
+        use_state_db_only: true,
+        model_providers: Some(Vec::new()),
+        cursor: None,
+        limit: Some(10),
+        sort_key: None,
+        sort_direction: None,
+        source_kinds: None,
+        archived: None,
+        cwd: None,
+        search_term: None,
+    }).await?;
+    let listed: ThreadListResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    assert_eq!(
+        listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        },
+    );
+    let request = second.send_turn_start_request(TurnStartParams {
+        thread_id: thread_id.clone(),
+        input: vec![V2UserInput::Text {
+            text: "normal recovery input".into(),
+            text_elements: Vec::new(),
+        }],
+        ..Default::default()
+    }).await?;
+    let _: TurnStartResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        second.read_stream_until_notification_message("turn/completed"),
+    ).await??;
+    assert_eq!(server.requests().await.len(), 2, "one original and one recovery input");
+    let request = second.send_thread_list_request(ThreadListParams {
+        use_state_db_only: true,
+        model_providers: Some(Vec::new()),
+        cursor: None,
+        limit: Some(10),
+        sort_key: None,
+        sort_direction: None,
+        source_kinds: None,
+        archived: None,
+        cwd: None,
+        search_term: None,
+    }).await?;
+    let listed: ThreadListResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    assert!(matches!(
+        listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::Completed { .. },
+        },
+    ), "completed recovery input must no longer be a restart candidate");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
     let codex_home = TempDir::new()?;
     let responses = vec![create_final_assistant_message_sse_response("done")?];

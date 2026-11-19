@@ -741,6 +741,12 @@ where
 /// Boxed future returned by thread domain service APIs.
 pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Process-local barrier for an already durable, turn-matched interruption.
+/// This is not serialized or retained as recovery state.
+pub type RuntimeRestartInterruptionObserver = Arc<
+    dyn Fn(ThreadId) -> ThreadServiceFuture<'static, Result<(), String>> + Send + Sync,
+>;
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct RuntimeRestartPrepareRequest {}
 
@@ -769,6 +775,7 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
     fn shutdown_for_runtime_restart<'a>(
         &'a self,
         _request: RuntimeRestartPrepareRequest,
+        _observer: Option<RuntimeRestartInterruptionObserver>,
     ) -> ThreadServiceFuture<'a, RuntimeRestartPrepareReport> {
         Box::pin(async {
             RuntimeRestartPrepareReport {
