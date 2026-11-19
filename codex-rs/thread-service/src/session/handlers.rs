@@ -2,15 +2,16 @@ use crate::realtime_conversation::handle_audio as handle_realtime_conversation_a
 use crate::realtime_conversation::handle_close as handle_realtime_conversation_close;
 use crate::realtime_conversation::handle_start as handle_realtime_conversation_start;
 use crate::realtime_conversation::handle_text as handle_realtime_conversation_text;
-use async_channel::Receiver;
 use codex_otel::set_parent_from_w3c_trace_context;
 use protocol::protocol::Submission;
 use tracing::Instrument;
 use tracing::debug_span;
 use tracing::info_span;
 
+use crate::session::QueuedSubmission;
 use crate::session::SessionSettingsUpdate;
 use crate::session::SteerInputError;
+use crate::session::SubmissionReceiver;
 use crate::session::session::Session;
 
 use crate::PendingInputItem;
@@ -765,11 +766,11 @@ pub async fn review(
 pub(super) async fn submission_loop(
     sess: Arc<Session>,
     config: Arc<Config>,
-    rx_sub: Receiver<Submission>,
+    rx_sub: SubmissionReceiver,
 ) {
     // To break out of this loop, send Op::Shutdown.
     let mut shutdown_received = false;
-    while let Ok(sub) = rx_sub.recv().await {
+    while let Ok(QueuedSubmission { submission: sub, admission: _admission }) = rx_sub.0.recv().await {
         debug!(?sub, "Submission");
         let dispatch_span = submission_dispatch_span(&sub);
         let should_exit = async {
@@ -1023,6 +1024,7 @@ pub(super) async fn submission_loop(
             break;
         }
     }
+    drop(rx_sub);
     // If the submission loop exits because the channel closed without an
     // explicit shutdown op, still run session teardown.
     if !shutdown_received {

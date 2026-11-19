@@ -286,6 +286,12 @@ async fn restart_prepare_then_teardown_recovers_legacy_waiting_projection() -> R
     restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::LegacyWaiting, false).await
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn restart_prepare_then_teardown_recovers_stale_active_projection() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::StaleActive, false).await
+}
+
 #[tokio::test]
 async fn restart_prepare_then_teardown_recovers_legacy_subscription_waiting_projection() -> Result<()> {
     restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::EventSubscription, RestartExit::LegacyWaiting, false).await
@@ -312,6 +318,7 @@ enum RestartExit {
     Eof,
     ManualStop,
     LegacyWaiting,
+    StaleActive,
     #[cfg(unix)]
     Sigterm,
 }
@@ -480,7 +487,7 @@ async fn restart_waiting_thread_across_processes(
         eprintln!("after prepare response: {:?}", restart_status_slots(home.path(), &id).await?);
         }
         match exit {
-            RestartExit::Eof | RestartExit::ManualStop | RestartExit::LegacyWaiting => {
+            RestartExit::Eof | RestartExit::ManualStop | RestartExit::LegacyWaiting | RestartExit::StaleActive => {
                 assert!(timeout(DEFAULT_READ_TIMEOUT, first.close_stdin_and_wait_for_exit()).await??.success());
             }
             #[cfg(unix)]
@@ -509,10 +516,12 @@ async fn restart_waiting_thread_across_processes(
     let after_exit = restart_status_slots(home.path(), &thread_id).await?;
     let ordinary = serde_json::to_string(&restart)?;
     assert_eq!(after_exit, (Some(ordinary.clone()), Some(ordinary)));
-    let restart = if historical || matches!(exit, RestartExit::LegacyWaiting | RestartExit::ManualStop) {
+    let restart = if historical || matches!(exit, RestartExit::LegacyWaiting | RestartExit::ManualStop | RestartExit::StaleActive) {
         let legacy = if historical { ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-        } } else { waiting.clone() };
+        } } else if matches!(exit, RestartExit::StaleActive) {
+            ThreadLifecycleStatus::Active { active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running] }
+        } else { waiting.clone() };
         let db = state::StateRuntime::init(home.path().to_path_buf(), "mock_provider".into()).await?;
         assert!(db.set_thread_status(protocol::ThreadId::from_string(&thread_id)?, Some(&legacy)).await?);
         let serialized = serde_json::to_string(&legacy)?;
@@ -563,7 +572,7 @@ async fn restart_waiting_thread_across_processes(
             return Ok(());
         }
     }
-    if !matches!(exit, RestartExit::LegacyWaiting) {
+    if !matches!(exit, RestartExit::LegacyWaiting | RestartExit::StaleActive) {
     let before_read = restart_status_slots(home.path(), &thread_id).await?;
     eprintln!("before first read: {before_read:?}");
     let request = second.send_thread_read_request(ThreadReadParams {
@@ -594,12 +603,12 @@ async fn restart_waiting_thread_across_processes(
         restart,
     );
     }
-    if matches!(exit, RestartExit::LegacyWaiting) {
-        let serialized = serde_json::to_string(&waiting)?;
+    if matches!(exit, RestartExit::LegacyWaiting | RestartExit::StaleActive) {
+        let serialized = serde_json::to_string(&restart)?;
         assert_eq!(after_list, (Some(serialized.clone()), Some(serialized)));
         assert_eq!(
             listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
-            waiting,
+            restart,
         );
     }
     let request = second.send_turn_start_request(TurnStartParams {

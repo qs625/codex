@@ -97,7 +97,7 @@ async fn forward_events_cancelled_while_send_blocked_shuts_down_delegate() {
     assert_eq!("full", received.id);
     let mut ops = Vec::new();
     while let Ok(sub) = rx_sub.try_recv() {
-        ops.push(sub.op);
+        ops.push(sub.submission.op);
     }
     assert!(
         ops.iter().any(|op| matches!(op, Op::Interrupt)),
@@ -124,7 +124,7 @@ async fn forward_ops_preserves_submission_trace_context() {
     });
     let (tx_ops, rx_ops) = bounded(1);
     let cancel = CancellationToken::new();
-    let forward = tokio::spawn(forward_ops(Arc::clone(&codex), rx_ops, cancel));
+    let forward = tokio::spawn(forward_ops(Arc::clone(&codex), SubmissionReceiver(rx_ops), cancel));
 
     let submission = Submission {
         id: "sub-1".to_string(),
@@ -136,13 +136,13 @@ async fn forward_ops_preserves_submission_trace_context() {
             tracestate: Some("vendor=state".to_string()),
         }),
     };
-    tx_ops.send(submission.clone()).await.unwrap();
+    tx_ops.send(QueuedSubmission::new(submission.clone(), &codex.session)).await.unwrap();
     drop(tx_ops);
 
     let forwarded = timeout(Duration::from_secs(1), rx_sub.recv())
         .await
         .expect("forward_ops hung")
-        .expect("forwarded submission missing");
+        .expect("forwarded submission missing").submission;
     assert_eq!(submission.id, forwarded.id);
     assert_eq!(submission.op, forwarded.op);
     assert_eq!(submission.trace, forwarded.trace);
@@ -264,7 +264,7 @@ async fn handle_request_permissions_uses_tool_call_id_for_round_trip() {
     let submission = timeout(Duration::from_secs(1), rx_sub.recv())
         .await
         .expect("request_permissions response timed out")
-        .expect("request_permissions response missing");
+        .expect("request_permissions response missing").submission;
     assert_eq!(
         submission.op,
         Op::RequestPermissionsResponse {
@@ -377,7 +377,7 @@ async fn handle_exec_approval_uses_call_id_for_guardian_review_and_approval_id_f
     let submission = timeout(Duration::from_secs(2), rx_sub.recv())
         .await
         .expect("exec approval response timed out")
-        .expect("exec approval response missing");
+        .expect("exec approval response missing").submission;
     assert_eq!(
         submission.op,
         Op::ExecApproval {

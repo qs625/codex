@@ -500,6 +500,92 @@ Reload developer instructions v1.
 }
 
 #[tokio::test]
+async fn native_submission_veto_survives_queue_and_dequeue_and_releases_on_drop() {
+    let (session, _) = make_session_and_context().await;
+    let (tx_sub, rx_sub) = async_channel::bounded(1);
+    let (_tx_event, rx_event) = async_channel::unbounded();
+    let (_status, agent_status) = watch::channel(AgentStatus::PendingInit);
+    let codex = Codex {
+        tx_sub,
+        rx_event,
+        agent_status,
+        session: Arc::new(session),
+        session_loop_termination: completed_session_loop_termination(),
+    };
+    let receiver = SubmissionReceiver(rx_sub);
+    let input = || Op::UserInput {
+        items: Vec::new(),
+        environments: None,
+        final_output_json_schema: None,
+        responsesapi_client_metadata: None,
+    };
+    assert!(!codex.session.has_native_turn_or_pending_input().await);
+    codex.submit(input()).await.unwrap();
+    assert!(codex.session.has_native_turn_or_pending_input().await);
+    let mut blocked = Box::pin(codex.submit(input()));
+    assert!(futures::poll!(&mut blocked).is_pending());
+    drop(blocked);
+    let dequeued = receiver.0.recv().await.unwrap();
+    assert!(receiver.0.is_empty());
+    assert!(codex.session.has_native_turn_or_pending_input().await);
+    drop(dequeued);
+    assert!(!codex.session.has_native_turn_or_pending_input().await);
+    codex.submit(input()).await.unwrap();
+    drop(receiver);
+    assert!(codex.tx_sub.is_closed());
+    assert!(!codex.session.has_native_turn_or_pending_input().await);
+    assert!(codex.submit(input()).await.is_err());
+    assert!(!codex.session.has_native_turn_or_pending_input().await);
+}
+
+#[tokio::test]
+async fn native_submission_veto_releases_on_loop_shutdown_and_abort() {
+    for abort in [false, true] {
+        let (session, context, _events) = make_session_and_context_with_rx().await;
+        let (sender, receiver) = async_channel::bounded(2);
+        let receiver = SubmissionReceiver(receiver);
+        if !abort {
+            sender.send(QueuedSubmission::new(Submission {
+                id: "shutdown".into(), op: Op::Shutdown, trace: None,
+            }, &session)).await.unwrap();
+        }
+        sender.send(QueuedSubmission::new(Submission {
+            id: "buffered-user-input".into(),
+            op: Op::UserInput {
+                items: Vec::new(), environments: None, final_output_json_schema: None,
+                responsesapi_client_metadata: None,
+            },
+            trace: None,
+        }, &session)).await.unwrap();
+        assert!(session.has_native_turn_or_pending_input().await);
+        if abort {
+            let _settings = hold_settings_update_for_test(&session).await;
+            let task = tokio::spawn(submission_loop(
+                Arc::clone(&session),
+                Arc::clone(&context.config),
+                receiver,
+            ));
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while !sender.is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            }).await.expect("handler must dequeue before it waits for settings");
+            assert!(session.has_native_turn_or_pending_input().await);
+            task.abort();
+            assert!(task.await.unwrap_err().is_cancelled());
+        } else {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                submission_loop(Arc::clone(&session), Arc::clone(&context.config), receiver),
+            ).await.expect("shutdown must settle");
+        }
+        assert!(sender.is_closed());
+        assert!(sender.is_empty());
+        assert!(!session.has_native_turn_or_pending_input().await);
+    }
+}
+
+#[tokio::test]
 async fn submit_with_id_captures_current_span_trace_context() {
     let (session, _turn_context) = make_session_and_context().await;
     let (tx_sub, rx_sub) = async_channel::bounded(1);
@@ -541,7 +627,7 @@ async fn submit_with_id_captures_current_span_trace_context() {
     .instrument(request_span)
     .await;
 
-    let submitted = rx_sub.recv().await.expect("submission");
+    let submitted = rx_sub.recv().await.expect("submission").submission;
     assert_eq!(submitted.trace, Some(expected_trace));
 }
 
@@ -1156,7 +1242,7 @@ async fn submission_loop_channel_close_emits_thread_stop_lifecycle() {
     let (tx_sub, rx_sub) = async_channel::bounded(1);
     drop(tx_sub);
     let session = Arc::new(session);
-    submission_loop(session, Arc::clone(&turn_context.config), rx_sub).await;
+    submission_loop(session, Arc::clone(&turn_context.config), SubmissionReceiver(rx_sub)).await;
 
     assert_eq!(1, calls.load(std::sync::atomic::Ordering::SeqCst));
 }
@@ -1238,7 +1324,7 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
 
     let (tx_sub, rx_sub) = async_channel::bounded(1);
     drop(tx_sub);
-    submission_loop(Arc::clone(&session), session.get_config().await, rx_sub).await;
+    submission_loop(Arc::clone(&session), session.get_config().await, SubmissionReceiver(rx_sub)).await;
 
     assert_eq!(
         vec!["turn_abort", "thread_stop"],
@@ -1258,7 +1344,7 @@ async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn
         let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::Completed(None));
         let loop_session = Arc::clone(&session);
         let loop_handle = tokio::spawn(async move {
-            submission_loop(loop_session, Arc::clone(&turn_context.config), rx_sub).await;
+            submission_loop(loop_session, Arc::clone(&turn_context.config), SubmissionReceiver(rx_sub)).await;
         });
         let codex = Codex {
             tx_sub,
@@ -1384,11 +1470,11 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
     }
     let (tx, receiver) = async_channel::bounded(1);
     if shutdown_op {
-        tx.send(Submission {
+        tx.send(QueuedSubmission::new(Submission {
             id: "shutdown".to_string(),
             op: Op::Shutdown,
             trace: None,
-        })
+        }, &session))
         .await
         .unwrap();
     }
@@ -1396,7 +1482,7 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
     submission_loop(
         Arc::clone(&session),
         Arc::clone(&turn_context.config),
-        receiver,
+        SubmissionReceiver(receiver),
     )
     .await;
     let observed = calls.lock().unwrap().clone();
@@ -1456,7 +1542,8 @@ async fn shutdown_and_wait_allows_multiple_waiters() {
     let (_tx_event, rx_event) = async_channel::unbounded();
     let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::PendingInit);
     let session_loop_handle = tokio::spawn(async move {
-        let shutdown: Submission = rx_sub.recv().await.expect("shutdown submission");
+        let queued: QueuedSubmission = rx_sub.recv().await.expect("shutdown submission");
+        let shutdown = queued.submission;
         assert_eq!(shutdown.op, Op::Shutdown);
         tokio::time::sleep(StdDuration::from_millis(50)).await;
     });
@@ -1534,7 +1621,7 @@ async fn shutdown_and_wait_shuts_down_cached_guardian_subagent() {
     let (_parent_status_tx, parent_agent_status) = watch::channel(AgentStatus::PendingInit);
     let parent_session_for_loop = Arc::clone(&parent_session);
     let parent_session_loop_handle = tokio::spawn(async move {
-        submission_loop(parent_session_for_loop, parent_config, parent_rx_sub).await;
+        submission_loop(parent_session_for_loop, parent_config, SubmissionReceiver(parent_rx_sub)).await;
     });
     let parent_codex = Codex {
         tx_sub: parent_tx_sub,
@@ -1550,10 +1637,11 @@ async fn shutdown_and_wait_shuts_down_cached_guardian_subagent() {
     let (_child_status_tx, child_agent_status) = watch::channel(AgentStatus::PendingInit);
     let (child_shutdown_tx, child_shutdown_rx) = tokio::sync::oneshot::channel();
     let child_session_loop_handle = tokio::spawn(async move {
-        let shutdown: Submission = child_rx_sub
+        let queued: QueuedSubmission = child_rx_sub
             .recv()
             .await
             .expect("child shutdown submission");
+        let shutdown = queued.submission;
         assert_eq!(shutdown.op, Op::Shutdown);
         child_shutdown_tx
             .send(())
@@ -1629,7 +1717,7 @@ async fn shutdown_and_wait_shuts_down_tracked_ephemeral_guardian_review() {
     let (_parent_status_tx, parent_agent_status) = watch::channel(AgentStatus::PendingInit);
     let parent_session_for_loop = Arc::clone(&parent_session);
     let parent_session_loop_handle = tokio::spawn(async move {
-        submission_loop(parent_session_for_loop, parent_config, parent_rx_sub).await;
+        submission_loop(parent_session_for_loop, parent_config, SubmissionReceiver(parent_rx_sub)).await;
     });
     let parent_codex = Codex {
         tx_sub: parent_tx_sub,
@@ -1645,10 +1733,11 @@ async fn shutdown_and_wait_shuts_down_tracked_ephemeral_guardian_review() {
     let (_child_status_tx, child_agent_status) = watch::channel(AgentStatus::PendingInit);
     let (child_shutdown_tx, child_shutdown_rx) = tokio::sync::oneshot::channel();
     let child_session_loop_handle = tokio::spawn(async move {
-        let shutdown: Submission = child_rx_sub
+        let queued: QueuedSubmission = child_rx_sub
             .recv()
             .await
             .expect("child shutdown submission");
+        let shutdown = queued.submission;
         assert_eq!(shutdown.op, Op::Shutdown);
         child_shutdown_tx
             .send(())
@@ -2053,6 +2142,7 @@ where
         display_presentation: Mutex::new(Default::default()),
         runtime_restart_interruption: tokio::sync::watch::channel(None).0,
         runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
+        native_submissions_in_handoff: Arc::default(),
         scheduler: Mutex::new(()),
         code_mode_continuations: Mutex::new(Default::default()),
         code_mode_shutdown_tasks: Mutex::new(Vec::new()),

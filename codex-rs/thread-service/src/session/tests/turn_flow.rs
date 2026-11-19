@@ -646,18 +646,18 @@ async fn normal_shutdown_retries_real_writer_shutdown_failure_after_durable_ack(
         let (tx, input) = async_channel::bounded(4);
         let loop_session = session.clone();
         let handle = tokio::spawn(async move {
-            submission_loop(loop_session, context.config.clone(), input).await;
+            submission_loop(loop_session, context.config.clone(), SubmissionReceiver(input)).await;
         });
         struct AbortLoop(tokio::task::AbortHandle);
         impl Drop for AbortLoop {
             fn drop(&mut self) { self.0.abort(); }
         }
         let _cleanup = AbortLoop(handle.abort_handle());
-        tx.send(protocol::protocol::Submission {
+        tx.send(QueuedSubmission::new(protocol::protocol::Submission {
             id: "first-shutdown".into(),
             op: Op::Shutdown,
             trace: None,
-        }).await.unwrap();
+        }, &session)).await.unwrap();
         loop {
             let event = rx.recv().await.unwrap();
             if matches!(event.msg, EventMsg::Error(ref error)
@@ -669,11 +669,11 @@ async fn normal_shutdown_retries_real_writer_shutdown_failure_after_durable_ack(
         assert!(matches!(session.runtime_restart_interruption.borrow().as_ref(),
             Some((turn, Ok(crate::session::session::RuntimeRestartTurnCompletion::Interrupted)))
                 if turn == &turn_id));
-        tx.send(protocol::protocol::Submission {
+        tx.send(QueuedSubmission::new(protocol::protocol::Submission {
             id: "second-shutdown".into(),
             op: Op::Shutdown,
             trace: None,
-        }).await.unwrap();
+        }, &session)).await.unwrap();
         handle.await.unwrap();
     }).await.expect("bounded writer shutdown retry");
 }
@@ -1852,16 +1852,16 @@ async fn submission_loop_settles_startup_prewarm_on_shutdown_and_eof() {
             let (_cleanup, dropped) = install_session_owning_startup_prewarm(&session).await;
             let (tx, input) = async_channel::bounded(1);
             if explicit_shutdown {
-                tx.send(protocol::protocol::Submission {
+                tx.send(QueuedSubmission::new(protocol::protocol::Submission {
                     id: "prewarm-shutdown".into(),
                     op: Op::Shutdown,
                     trace: None,
-                }).await.unwrap();
+                }, &session)).await.unwrap();
             }
             drop(tx);
             let config = context.config.clone();
             drop(context);
-            submission_loop(session, config, input).await;
+            submission_loop(session, config, SubmissionReceiver(input)).await;
             assert!(weak.upgrade().is_none(), "submission loop retained Session");
             dropped.await.expect("submission teardown joined prewarm");
         }

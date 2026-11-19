@@ -92,10 +92,10 @@ async fn runtime_restart_cancelled_prepare_tracks_accepted_and_retries_rejected_
             responsesapi_client_metadata: None,
         }).await?;
         while !second.thread.codex.tx_sub.is_empty() { tokio::task::yield_now().await; }
-        while second.thread.codex.tx_sub.try_send(protocol::protocol::Submission {
+        while second.thread.codex.tx_sub.try_send(crate::session::QueuedSubmission::new(protocol::protocol::Submission {
             id: uuid::Uuid::now_v7().to_string(),
             op: Op::RuntimeRestartPrepare { turn_id: "unrelated-queue-entry".into() }, trace: None,
-        }).is_ok() {}
+        }, &second.thread.codex.session)).is_ok() {}
 
         // Cancellation after snapshotting, before submission, has no send side effect.
         let registration = manager.state.restart_prepare_gate.accepted_operations.lock().await;
