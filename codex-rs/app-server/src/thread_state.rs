@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::Weak;
 use thread_service_api::ThreadConfigSnapshot;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
@@ -589,9 +590,22 @@ pub(crate) enum HostLifecycleRegistrationError {
 #[derive(Clone, Default)]
 pub(crate) struct ThreadStateManager {
     state: Arc<Mutex<ThreadStateManagerInner>>,
+    startup_resume_locks: Arc<Mutex<HashMap<ThreadId, Weak<Mutex<bool>>>>>,
 }
 
 impl ThreadStateManager {
+    pub(crate) async fn startup_resume_lock(&self, thread_id: ThreadId) -> Arc<Mutex<bool>> {
+        let mut locks = self.startup_resume_locks.lock().await;
+        if locks.len() >= 1024 {
+            locks.retain(|_, lock| lock.strong_count() != 0);
+        }
+        if let Some(lock) = locks.get(&thread_id).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(Mutex::new(false));
+        locks.insert(thread_id, Arc::downgrade(&lock));
+        lock
+    }
     pub(crate) fn new() -> Self {
         Self::default()
     }

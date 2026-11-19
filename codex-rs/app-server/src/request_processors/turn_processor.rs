@@ -670,14 +670,40 @@ impl TurnRequestProcessor {
             ExternalThreadInputRoute::NativeRequired => {}
         }
 
-        self.ensure_persisted_native_thread_loaded(
-            thread_id,
-            self.request_trace_context(&request_id).await,
-        )
-        .await
-        .inspect_err(|error| {
-            self.track_error_response(&request_id, error, /*error_type*/ None);
-        })?;
+        let resume_lock = self.thread_state_manager.startup_resume_lock(thread_id).await;
+        let (mut resume_guard, waited) = match resume_lock.try_lock() {
+            Ok(guard) => (guard, false),
+            Err(_) => (
+                tokio::time::timeout(std::time::Duration::from_secs(10), resume_lock.lock())
+                    .await
+                    .map_err(|_| invalid_request("timed out waiting for thread resume"))?,
+                true,
+            ),
+        };
+        if waited {
+            let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+            if *resume_guard
+                || thread_state
+                    .lock()
+                    .await
+                    .active_in_progress_turn_snapshot()
+                    .is_some_and(|turn| turn.started_at.is_some())
+            {
+                return Err(invalid_request("a turn started while waiting for thread resume"));
+            }
+        }
+        if !waited || !self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
+            self.ensure_persisted_native_thread_loaded(
+                thread_id,
+                self.request_trace_context(&request_id).await,
+            )
+            .await
+            .inspect_err(|error| {
+                self.track_error_response(&request_id, error, /*error_type*/ None);
+            })?;
+        } else if self.pending_thread_unloads.lock().await.contains(&thread_id) {
+            return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
+        }
         self.set_app_server_client_info(
             thread_id,
             app_server_client_name,
@@ -922,6 +948,10 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, &error, /*error_type*/ None);
                 error
             })?;
+        // The runtime can acknowledge submission before publishing turn/started.
+        // Joined callers must see the admitted input even in that interval.
+        *resume_guard = true;
+        drop(resume_guard);
         if turn_has_input {
             let config_snapshot = self
                 .live_thread_inspection
