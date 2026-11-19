@@ -47,7 +47,7 @@ test("capture accepts only opted-in root frame records and caps private output",
   }
   await drain();
   assert.deepEqual(await fs.readdir(directory), ["renderer-output-trace.flag"]);
-  for (let i = 0; i < 300; i++) log(contents, { textLength: i });
+  for (let i = 0; i < 300; i++) log(contents, { boundary: "visible_layout_commit", textLength: i });
   await drain();
   const name = (await fs.readdir(directory)).find((name) => name.endsWith(".jsonl"));
   const file = path.join(directory, name);
@@ -56,20 +56,77 @@ test("capture accepts only opted-in root frame records and caps private output",
   assert.ok(Buffer.byteLength(body) <= 40 * 1024);
   const lines = body.trimEnd().split("\n").map(JSON.parse);
   assert.equal(lines.length, 256);
-  assert.deepEqual(lines.map((record) => record.textLength), Array.from({ length: 256 }, (_, i) => i));
+  assert.deepEqual(lines.slice(0, -1).map((record) => record.textLength), Array.from({ length: 255 }, (_, i) => i));
+  assert.equal(lines.at(-1).boundary, "capture_truncated");
   assert.equal(lines[0].webContentsId, 42);
 
   const byteCapture = await createRendererOutputCapture(home);
   const byteRoot = root();
   const byteDrain = byteCapture(byteRoot, entry);
-  for (let i = 0; i < 300; i++) log(byteRoot, { itemId: "x".repeat(128) });
+  for (let i = 0; i < 300; i++) log(byteRoot, { itemId: "x".repeat(128), boundary: "completion_ingress" });
   await byteDrain();
   const byteName = (await fs.readdir(directory)).find((candidate) => candidate.endsWith(".jsonl") && candidate !== name);
   const byteBody = await fs.readFile(path.join(directory, byteName), "utf8");
   const byteLines = byteBody.trimEnd().split("\n");
   assert.ok(byteLines.length > 0 && byteLines.length < 256);
   assert.ok(Buffer.byteLength(byteBody) <= 40 * 1024);
-  assert.ok(Buffer.byteLength(byteBody) + Buffer.byteLength(byteLines[0] + "\n") > 40 * 1024);
+  assert.equal(JSON.parse(byteLines.at(-1)).boundary, "capture_truncated");
+});
+
+test("batches retain burst and slow arrival timing across interleaved items", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "renderer-batches-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const directory = path.join(home, "diagnostics");
+  await fs.mkdir(directory);
+  await fs.writeFile(path.join(directory, "renderer-output-trace.flag"), "1");
+  const contents = root();
+  const drain = (await createRendererOutputCapture(home))(contents, entry);
+  log(contents, { monotonicMs: 1 });
+  log(contents, { itemId: "incomplete", monotonicMs: 2 });
+  log(contents, { monotonicMs: 1.5 });
+  log(contents, { monotonicMs: 200 });
+  log(contents, { boundary: "visible_layout_commit", textLength: 36, monotonicMs: 213 });
+  log(contents, { boundary: "completion_ingress", textLength: 36, monotonicMs: 230 });
+  contents.emit("destroyed");
+  await drain();
+  const name = (await fs.readdir(directory)).find((name) => name.endsWith(".jsonl"));
+  const rows = (await fs.readFile(path.join(directory, name), "utf8")).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(rows.map((x) => x.boundary), ["delta_batch", "visible_layout_commit", "completion_ingress", "delta_batch"]);
+  assert.deepEqual(rows[0], {
+    webContentsId: 42, documentOrdinal: 0, operation: "stream_output", boundary: "delta_batch",
+    itemId: "msg_test", textLength: 36, deltaCount: 3,
+    firstMonotonicMs: 1, lastMonotonicMs: 200, maxInterDeltaMs: 198.5,
+  });
+  assert.equal(rows[3].itemId, "incomplete");
+  assert.equal(rows[3].deltaCount, 1);
+});
+
+test("document navigation separates reused item IDs while same-document navigation does not", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "renderer-navigation-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const directory = path.join(home, "diagnostics");
+  await fs.mkdir(directory);
+  await fs.writeFile(path.join(directory, "renderer-output-trace.flag"), "1");
+  const contents = root();
+  const drain = (await createRendererOutputCapture(home))(contents, entry);
+  log(contents, { monotonicMs: 10 });
+  contents.emit("did-navigate-in-page", {}, entry, true);
+  log(contents, { monotonicMs: 11 });
+  contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+  log(contents, { monotonicMs: 11.5 });
+  contents.emit("did-frame-navigate", {}, entry, 200, "OK", true);
+  log(contents, { monotonicMs: 12 });
+  log(contents, { boundary: "visible_layout_commit", monotonicMs: 15 });
+  log(contents, { monotonicMs: 16 });
+  Object.defineProperty(contents, "id", { get() { throw new Error("destroyed"); } });
+  contents.emit("destroyed");
+  await drain();
+  const name = (await fs.readdir(directory)).find((name) => name.endsWith(".jsonl"));
+  const rows = (await fs.readFile(path.join(directory, name), "utf8")).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(rows.map((r) => [r.documentOrdinal, r.boundary, r.deltaCount]), [
+    [0, "delta_batch", 3], [1, "delta_batch", 1],
+    [1, "visible_layout_commit", undefined], [1, "delta_batch", 1],
+  ]);
 });
 
 test("a writer failure stops capture without escaping the console listener", async () => {
@@ -87,7 +144,7 @@ test("a writer failure stops capture without escaping the console listener", asy
   const contents = root();
   const drain = attach(contents, entry);
   log(contents);
-  log(contents);
+  log(contents, { boundary: "visible_layout_commit" });
   await drain();
   log(contents);
   await drain();
