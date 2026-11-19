@@ -197,6 +197,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
         "early loaded read must retain restart before the bootstrap list",
     );
     let request = second.send_thread_list_request(ThreadListParams {
+        include_restart_recovery: None,
         use_state_db_only: true,
         model_providers: Some(Vec::new()),
         cursor: None,
@@ -238,6 +239,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
     ).await??;
     assert_eq!(server.requests().await.len(), 4, "subscription tool roundtrip, original and recovery input");
     let request = second.send_thread_list_request(ThreadListParams {
+        include_restart_recovery: None,
         use_state_db_only: true,
         model_providers: Some(Vec::new()),
         cursor: None,
@@ -470,6 +472,7 @@ async fn restart_waiting_thread_across_processes(
     second.initialize().await?;
     eprintln!("after initialize: {:?}", restart_status_slots(home.path(), &thread_id).await?);
     let request = second.send_thread_list_request(ThreadListParams {
+        include_restart_recovery: Some(true),
         use_state_db_only: true,
         model_providers: Some(Vec::new()),
         cursor: None,
@@ -487,6 +490,7 @@ async fn restart_waiting_thread_across_processes(
         ).await??,
     )?;
     let after_list = restart_status_slots(home.path(), &thread_id).await?;
+    assert_eq!(listed.restart_recovery_thread_ids.as_deref(), Some(std::slice::from_ref(&thread_id)));
     eprintln!("after first list: {after_list:?}");
     if subscription_wait {
         let expected = serde_json::to_string(&restart)?;
@@ -547,6 +551,7 @@ async fn restart_waiting_thread_across_processes(
     ).await??;
     assert_eq!(server.requests().await.len(), if child_wait { 5 } else { 4 }, "wait tool roundtrip, original and recovery input");
     let request = second.send_thread_list_request(ThreadListParams {
+        include_restart_recovery: None,
         use_state_db_only: true,
         model_providers: Some(Vec::new()),
         cursor: None,
@@ -794,6 +799,7 @@ async fn new_turn_reopens_persisted_final_status_and_returns_to_final() -> Resul
 
         let active_list_id = mcp
             .send_thread_list_request(ThreadListParams {
+                include_restart_recovery: None,
                 cursor: None,
                 limit: Some(10),
                 sort_key: None,
@@ -841,6 +847,7 @@ async fn new_turn_reopens_persisted_final_status_and_returns_to_final() -> Resul
 
     let list_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1537,6 +1544,7 @@ async fn startup_restores_waiting_subscription_thread() -> Result<()> {
 
         let list_id = second_mcp
             .send_thread_list_request(ThreadListParams {
+                include_restart_recovery: None,
                 cursor: None,
                 limit: Some(10),
                 sort_key: None,

@@ -81,6 +81,7 @@ const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
 
 fn thread_list_params(use_state_db_only: bool) -> ThreadListParams {
     ThreadListParams {
+        include_restart_recovery: None,
         cursor: None,
         limit: None,
         sort_key: None,
@@ -1092,6 +1093,7 @@ async fn thread_start_external_root_accepts_common_params_and_persists_agent_pat
 
     let list_req_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: None,
             sort_key: None,
@@ -1563,6 +1565,7 @@ async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Res
 
     let list_req_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: None,
             sort_key: None,
@@ -1609,6 +1612,7 @@ async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Res
 
     let resumed_list_req_id = reloaded_mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: None,
             sort_key: None,

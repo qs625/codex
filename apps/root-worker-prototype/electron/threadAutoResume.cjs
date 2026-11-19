@@ -57,19 +57,28 @@ function pickAutoResumeCandidates(threads = []) {
       continue;
     }
     const current = representatives.get(thread.id);
-    if (!current || (thread.updatedAt ?? 0) > (current.updatedAt ?? 0)) {
+    const timestamp = thread.updatedAt ?? 0;
+    const currentTimestamp = current?.updatedAt ?? 0;
+    if (!current || timestamp > currentTimestamp ||
+        (timestamp === currentTimestamp && !isRecoveryCandidate(thread))) {
       representatives.set(thread.id, thread);
     }
   }
   return [...representatives.values()]
-    .filter(
-      (thread) =>
-        !thread.ephemeral &&
-        isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus),
-    )
+    .filter(isRecoveryCandidate)
     .sort(
       (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0),
     );
+}
+
+function isRecoveryCandidate(thread) {
+  const status = thread.lifecycleStatus;
+  if (thread.ephemeral || status?.type !== "final") return false;
+  if (thread.restartRecoveryEligible === undefined) {
+    return isAutoResumeTargetLifecycleStatus(status);
+  }
+  return thread.restartRecoveryEligible === true
+    && ["interrupted", "runtimeRestartInterrupted"].includes(status.result?.type);
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {

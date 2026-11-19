@@ -5,6 +5,10 @@ import type { Thread } from "./Thread";
 
 export type ThreadListResponse = { data: Array<Thread>,
 /**
+ * Recovery candidates on this page, present only when requested.
+ */
+restartRecoveryThreadIds?: Array<string>,
+/**
  * Opaque cursor to pass to the next call to continue after the last item.
  * if None, there are no more items to return.
  */

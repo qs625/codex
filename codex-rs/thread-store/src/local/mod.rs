@@ -298,6 +298,13 @@ impl ThreadStore for LocalThreadStore {
         })
     }
 
+    fn latest_turn_was_interrupted_for_runtime_restart(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, bool> {
+        Box::pin(read_thread::latest_restart_interruption(self, thread_id))
+    }
+
     fn read_thread(
         &self,
         params: ReadThreadParams,

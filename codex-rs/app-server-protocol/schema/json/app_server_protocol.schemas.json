@@ -21032,6 +21032,13 @@
           ],
           "description": "Optional cwd filter or filters; when set, only threads whose session cwd exactly matches one of these paths are returned."
         },
+        "includeRestartRecovery": {
+          "description": "Include recovery candidates derived from the latest durable turn boundary.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "limit": {
           "description": "Optional page size; defaults to a reasonable server-side value.",
           "format": "uint32",
@@ -21117,6 +21124,16 @@
           "description": "Opaque cursor to pass to the next call to continue after the last item. if None, there are no more items to return.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "restartRecoveryThreadIds": {
+          "description": "Recovery candidates on this page, present only when requested.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         }

@@ -78,6 +78,15 @@ pub trait ThreadStore: Any + Send + Sync {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
 
+    /// Whether the most recent durable turn ended in a runtime restart abort.
+    /// Stores without verified local provenance decline eligibility.
+    fn latest_turn_was_interrupted_for_runtime_restart(
+        &self,
+        _thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+
     /// Reads a rollout-backed thread by path when the store supports path-addressed lookups.
     ///
     /// Deprecated: new callers should use [`ThreadStore::read_thread`] instead.

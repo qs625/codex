@@ -5072,6 +5072,16 @@
         "string",
         "null"
       ]
+    },
+    "restartRecoveryThreadIds": {
+      "description": "Recovery candidates on this page, present only when requested.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     }
   },
   "required": [

@@ -164,6 +164,7 @@ async fn start_follow_up_turn(mcp: &mut McpProcess, thread_id: String, text: &st
 
 fn default_thread_list_params() -> ThreadListParams {
     ThreadListParams {
+        include_restart_recovery: None,
         cursor: None,
         limit: None,
         sort_key: None,
@@ -758,6 +759,7 @@ async fn external_agent_config_import_huge_session_first_follow_up_uses_one_mode
 
     let request_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: None,
             sort_key: None,

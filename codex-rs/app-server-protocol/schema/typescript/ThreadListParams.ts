@@ -49,6 +49,10 @@ cwd?: string | Array<string> | null,
  */
 useStateDbOnly?: boolean,
 /**
+ * Include recovery candidates derived from the latest durable turn boundary.
+ */
+includeRestartRecovery?: boolean,
+/**
  * Optional substring filter for the extracted thread title.
  */
 searchTerm?: string | null, };

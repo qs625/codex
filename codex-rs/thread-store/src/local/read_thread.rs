@@ -197,6 +197,36 @@ fn resolve_requested_rollout_path(
     })
 }
 
+pub(super) async fn latest_restart_interruption(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+) -> bool {
+    let state_db = store.state_db().await;
+    let Ok(Some(path)) = find_thread_path_by_id_str(
+        store.config.codex_home.as_path(),
+        &thread_id.to_string(),
+        state_db.as_deref(),
+    )
+    .await
+    else {
+        return false;
+    };
+    let Ok(head) = rollout::resolve_current_segment_path_for_recovery(&path).await else {
+        return false;
+    };
+    if !read_session_meta_line(&head)
+        .await
+        .is_ok_and(|line| line.meta.id == thread_id)
+    {
+        return false;
+    }
+    tokio::task::spawn_blocking(move || {
+        rollout::latest_turn_was_interrupted_for_runtime_restart(&head)
+    })
+    .await
+    .is_ok_and(|result| result.unwrap_or(false))
+}
+
 async fn resolve_rollout_path(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
@@ -511,6 +541,35 @@ fn thread_skills_from_items(items: &[RolloutItem]) -> Vec<ThreadSkill> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn restart_provenance_rejects_missing_head() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), None);
+        let thread_id = ThreadId::new();
+        let day = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).unwrap();
+        let name = format!("rollout-2025-01-03T12-00-00-{thread_id}.jsonl");
+        let base = day.join(&name);
+        let metadata = serde_json::json!({
+            "timestamp": "2025-01-03T12:00:00Z", "type": "session_meta",
+            "payload": {"id": thread_id, "timestamp": "2025-01-03T12:00:00Z",
+                "cwd": home.path(), "originator": "test", "cli_version": "test", "source": "cli"}
+        });
+        let abort = serde_json::json!({
+            "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
+            "payload": {"type": "turn_aborted", "turn_id": "old", "reason": "runtime_restart_interrupted"}
+        });
+        std::fs::write(&base, format!("{metadata}\n{abort}\n")).unwrap();
+        assert!(super::latest_restart_interruption(&store, thread_id).await);
+        let manifest = serde_json::json!({
+            "version": 1, "thread_id": thread_id, "head": "missing.jsonl",
+            "segments": [name, "missing.jsonl"], "updated_at": "2025-01-03T12:02:00Z"
+        });
+        std::fs::write(rollout::segment_manifest_path_for_rollout(&base), manifest.to_string())
+            .unwrap();
+        assert!(!super::latest_restart_interruption(&store, thread_id).await);
+    }
+
     use std::io::Write;
     use std::path::PathBuf;
 
