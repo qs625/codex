@@ -1033,7 +1033,7 @@ impl RolloutRecorder {
                 && !summary.wants_more()
                 && leading_significant_seen
                 && thread_id.is_some()
-                && let Ok(envelope) = serde_json::from_str::<PreparedRecoveryEnvelope>(trimmed)
+                && let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed)
                 && envelope.item_type != "event_msg"
             {
                 continue;
