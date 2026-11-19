@@ -78,6 +78,26 @@ pub trait ThreadStore: Any + Send + Sync {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
 
+    /// Reads the ordered durable events used by restart history projection.
+    /// The default keeps the ordinary history read and its backend effects.
+    fn read_restart_history(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThreadHistory>> {
+        Box::pin(async move {
+            self.read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await?
+            .history
+            .ok_or_else(|| crate::ThreadStoreError::Internal {
+                message: format!("thread store did not return history for thread {thread_id}"),
+            })
+        })
+    }
+
     /// Preserve read effects when lifecycle already has a live status.
     /// Only stores that can rule out repair and backend side effects may skip the read.
     fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) -> ThreadStoreFuture<'_, ()> {

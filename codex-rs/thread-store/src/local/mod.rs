@@ -320,6 +320,13 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(read_thread::read_for_known_live_lifecycle(self, thread_id))
     }
 
+    fn read_restart_history(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThreadHistory>> {
+        Box::pin(read_thread::read_restart_history(self, thread_id))
+    }
+
     fn read_loaded_resume_thread(
         &self,
         thread_id: ThreadId,
@@ -1117,10 +1124,19 @@ mod tests {
             include_history: true,
         }).await.expect("explicit read");
         assert_eq!(reads.load(ordering), 1);
-        assert!(explicit.history.expect("history").items.iter().any(|item| {
+        let explicit = explicit.history.expect("history");
+        assert!(explicit.items.iter().any(|item| {
             matches!(item, RolloutItem::EventMsg(EventMsg::UserMessage(event))
                 if event.message == "external history item")
         }));
+        assert!(explicit.items.iter().any(|item| matches!(item, RolloutItem::SessionMeta(_))));
+        let selected = store.read_restart_history(thread_id).await.expect("restart history");
+        assert_eq!(
+            serde_json::to_value(selected.items).unwrap(),
+            serde_json::to_value(explicit.items.into_iter()
+                .filter(|item| matches!(item, RolloutItem::EventMsg(_)))
+                .collect::<Vec<_>>()).unwrap(),
+        );
     }
 
     #[tokio::test]
