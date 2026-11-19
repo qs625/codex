@@ -515,7 +515,7 @@ fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearc
 
 fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
     let tool_name = tool.canonical_tool_name();
-    let namespace_name = tool_name.namespace.as_ref()?;
+    tool_name.namespace.as_ref()?;
     let conversion = if deferred {
         mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool)
     } else {
@@ -549,18 +549,21 @@ fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
         .unwrap_or_default();
 
     Some(ToolSpec::Namespace(ResponsesApiNamespace {
-        name: namespace_name.clone(),
+        name: tool_name.namespace?,
         description,
         tools: vec![ResponsesApiNamespaceTool::Function(function)],
     }))
 }
 
 fn build_mcp_search_text(info: &ToolInfo) -> String {
-    let tool_name = info.canonical_tool_name();
     let description = info.tool.description.as_deref().unwrap_or_default();
     format!(
-        "{} {} {} {}",
-        info.server_name, tool_name, info.tool.name, description
+        "{} {}{} {} {}",
+        info.server_name,
+        info.callable_namespace,
+        info.callable_name,
+        info.tool.name,
+        description
     )
 }
 

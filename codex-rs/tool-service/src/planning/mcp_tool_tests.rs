@@ -22,28 +22,44 @@ fn mcp_tool(name: &str, description: &str, input_schema: serde_json::Value) -> M
 
 #[test]
 fn parse_mcp_tool_inserts_empty_properties() {
-    let tool = mcp_tool(
-        "no_props",
-        "No properties",
-        serde_json::json!({
-            "type": "object"
-        }),
-    );
+    for input_schema in [
+        serde_json::json!({"type": "object"}),
+        serde_json::json!({"type": "object", "properties": null}),
+    ] {
+        let tool = mcp_tool("no_props", "No properties", input_schema.clone());
 
+        assert_eq!(
+            parse_mcp_tool(&tool).expect("parse MCP tool"),
+            ToolDefinition {
+                name: "no_props".to_string(),
+                description: "No properties".to_string(),
+                input_schema: JsonSchema::object(
+                    BTreeMap::new(),
+                    /*required*/ None,
+                    /*additional_properties*/ None
+                ),
+                output_schema: Some(mcp_call_tool_result_output_schema(serde_json::json!({}))),
+                defer_loading: false,
+            }
+        );
+        assert_eq!(tool.input_schema, input_schema);
+    }
+}
+
+#[test]
+fn parse_mcp_tool_preserves_borrowed_schema_during_sanitization() {
+    let input_schema = serde_json::json!({
+        "type": "object",
+        "properties": {"state": {"type": "string", "const": "ready"}},
+        "required": ["state"],
+    });
+    let tool = mcp_tool("state", "State", input_schema.clone());
+    let parsed = parse_mcp_tool(&tool).expect("parse populated MCP schema");
     assert_eq!(
-        parse_mcp_tool(&tool).expect("parse MCP tool"),
-        ToolDefinition {
-            name: "no_props".to_string(),
-            description: "No properties".to_string(),
-            input_schema: JsonSchema::object(
-                BTreeMap::new(),
-                /*required*/ None,
-                /*additional_properties*/ None
-            ),
-            output_schema: Some(mcp_call_tool_result_output_schema(serde_json::json!({}))),
-            defer_loading: false,
-        }
+        serde_json::to_value(parsed.input_schema).unwrap()["properties"]["state"]["enum"],
+        serde_json::json!(["ready"]),
     );
+    assert_eq!(tool.input_schema, input_schema);
 }
 
 #[test]
