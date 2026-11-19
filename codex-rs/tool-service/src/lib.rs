@@ -214,19 +214,44 @@ impl ToolService {
             .config
             .request_user_input_available_modes
             .clone();
-        let dynamic_tools = tool_request.params.dynamic_tools.to_vec();
-        let discoverable_tools = tool_request
-            .params
-            .discoverable_tools
-            .map(<[tool_service_api::DiscoverableTool]>::to_vec);
-        let mcp_tools = tool_request
-            .params
-            .mcp_tools
-            .map(<[mcp_types::ToolInfo]>::to_vec);
-        let deferred_mcp_tools = tool_request
-            .params
-            .deferred_mcp_tools
-            .map(<[mcp_types::ToolInfo]>::to_vec);
+        let dynamic_tools = if matches!(
+            domain,
+            domains::ToolDomain::Discovery | domains::ToolDomain::Function
+        ) {
+            tool_request.params.dynamic_tools.to_vec()
+        } else {
+            Vec::new()
+        };
+        let discoverable_tools = if matches!(domain, domains::ToolDomain::Discovery) {
+            tool_request
+                .params
+                .discoverable_tools
+                .map(<[tool_service_api::DiscoverableTool]>::to_vec)
+        } else {
+            None
+        };
+        let mcp_tools = if matches!(
+            domain,
+            domains::ToolDomain::Discovery | domains::ToolDomain::Mcp
+        ) {
+            tool_request
+                .params
+                .mcp_tools
+                .map(<[mcp_types::ToolInfo]>::to_vec)
+        } else {
+            None
+        };
+        let deferred_mcp_tools = if matches!(
+            domain,
+            domains::ToolDomain::Discovery | domains::ToolDomain::Mcp
+        ) {
+            tool_request
+                .params
+                .deferred_mcp_tools
+                .map(<[mcp_types::ToolInfo]>::to_vec)
+        } else {
+            None
+        };
         let cancellation_token = request.cancellation_token;
         let attempt_context = request.attempt_context;
         let tracker = request.tracker;
@@ -424,5 +449,128 @@ impl ToolService {
 
             Ok(ToolCallOutcome::ReturnToModel(result))
         })
+    }
+}
+
+#[cfg(test)]
+mod dispatch_inventory_tests {
+    use super::*;
+    use serde_json::json;
+    use tool_service_api::ToolPayload;
+
+    #[tokio::test]
+    async fn consumers_keep_complete_owned_inventory_snapshots_and_empty_presence() {
+        let (session, turn, runtime) =
+            thread_service::test_support::make_session_and_context_with_native_runtime(
+                None,
+                |_| {},
+            )
+            .await;
+        let agent: Arc<dyn AgentToolRuntime> = runtime.clone();
+        let workflow: Arc<dyn codex_workflow::WorkflowThreadRuntime> = runtime;
+        let approvals = Arc::new(approval_service::ApprovalService);
+        let service = ToolService::new(
+            approvals.clone(),
+            Arc::new(command_service::CommandService::new()),
+            Arc::new(goal_service::GoalService),
+            Arc::new(mcp_service::McpService::new(approvals)),
+            Arc::new(permissions_service::PermissionsService),
+            Arc::new(codex_workflow::WorkflowService::new(
+                turn.config.codex_home.clone(),
+                Arc::downgrade(&workflow),
+            )),
+            Arc::downgrade(&agent),
+        );
+        let mut spec =
+            thread_service::test_support::code_mode_tool_spec_request(&session, &turn);
+        spec.params.mcp_tools = None;
+        spec.params.deferred_mcp_tools = None;
+        let absent = domains::mcp::specs(&ToolService::typed_request(spec.clone())).len();
+        spec.params.mcp_tools = Some(&[]);
+        assert_eq!(
+            domains::mcp::specs(&ToolService::typed_request(spec.clone())).len(),
+            absent + 3,
+        );
+        for deferred in [false, true] {
+            for index in 0..2 {
+                let mut inventory = (0..2)
+                    .map(|i| mcp_types::ToolInfo {
+                        server_name: "inventory-test".into(),
+                        supports_parallel_tool_calls: false,
+                        server_origin: None,
+                        callable_name: format!("tool_{i}"),
+                        callable_namespace: "inventory_test".into(),
+                        namespace_description: None,
+                        tool: mcp_types::McpTool::new(
+                            format!("tool_{i}"),
+                            "inventory snapshot test",
+                            json!({"type":"object","properties":{}}),
+                        ),
+                        connector_id: None,
+                        connector_name: None,
+                        plugin_display_names: Vec::new(),
+                    })
+                    .collect::<Vec<_>>();
+                let mut request = spec.clone();
+                request.params.mcp_tools = Some(if deferred { &[] } else { &inventory });
+                request.params.deferred_mcp_tools =
+                    Some(if deferred { &inventory } else { &[] });
+                let future = service.dispatch_tool_inner(dispatch_request(
+                    request,
+                    inventory[index].canonical_tool_name(),
+                    ToolPayload::Custom { input: "{}".into() },
+                ));
+                inventory.clear();
+                assert!(matches!(
+                    future.await,
+                    Err(FunctionCallError::RespondToModel(message))
+                        if message == "mcp handler received unsupported payload"
+                ));
+            }
+        }
+        for index in 0..2 {
+            let mut dynamic = (0..2)
+                .map(|i| protocol::dynamic_tools::DynamicToolSpec {
+                    name: format!("dynamic_inventory_{i}"),
+                    description: "inventory snapshot test".into(),
+                    input_schema: json!({"type":"object","properties":{}}),
+                    defer_loading: false,
+                    namespace: None,
+                })
+                .collect::<Vec<_>>();
+            let name = tool_service_api::ToolName::new(None, dynamic[index].name.clone());
+            let mut request = spec.clone();
+            request.params.dynamic_tools = &dynamic;
+            let future = service.dispatch_tool_inner(dispatch_request(
+                request,
+                name,
+                ToolPayload::Function { arguments: "{".into() },
+            ));
+            dynamic.clear();
+            assert!(matches!(future.await, Err(FunctionCallError::RespondToModel(_))));
+        }
+    }
+
+    fn dispatch_request(
+        tool: ToolSpecRequest<'_>,
+        tool_name: tool_service_api::ToolName,
+        payload: ToolPayload,
+    ) -> ToolDispatchRequest<'_> {
+        ToolDispatchRequest {
+            tool,
+            attempt_context: model_service_api::unavailable_model_attempt_context(),
+            cancellation_token: tokio_util::sync::CancellationToken::new(),
+            tracker: Arc::new(tokio::sync::Mutex::new(
+                thread_service_api::TurnDiffTracker::new(),
+            )),
+            call: tool_service_api::ToolCall {
+                call_id: "inventory-snapshot".into(),
+                tool_name,
+                payload,
+            },
+            display_item_id: "inventory-snapshot".into(),
+            source: tool_service_api::ToolCallSource::Direct,
+            code_mode_host: None,
+        }
     }
 }
