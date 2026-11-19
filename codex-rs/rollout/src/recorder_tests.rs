@@ -2486,13 +2486,20 @@ async fn list_threads_search_repairs_stale_state_db_hits_before_returning() -> s
     builder.model_provider = Some(config.model_provider_id.clone());
     builder.cwd = home.path().to_path_buf();
     let mut metadata = builder.build(config.model_provider_id.as_str());
-    metadata.title = "needle stale title".to_string();
-    metadata.first_user_message = Some("stale first user".to_string());
+    // Model a repairable legacy first-message fallback, not an initialized title.
+    metadata.title = "needle stale first user".to_string();
+    metadata.first_user_message = Some(metadata.title.clone());
     metadata.preview = metadata.first_user_message.clone();
     runtime
         .upsert_thread(&metadata)
         .await
         .expect("state db upsert should succeed");
+    let stale_metadata = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("state db lookup should succeed")
+        .expect("stale thread should exist");
+    assert!(!stale_metadata.title_initialized);
 
     let stale_state_db_only_page = RolloutRecorder::list_threads_from_state_db(
         Some(runtime.clone()),
@@ -2541,6 +2548,16 @@ async fn list_threads_search_repairs_stale_state_db_hits_before_returning() -> s
     )
     .await?;
     assert_eq!(repaired_state_db_only_page.items.len(), 0);
+    let repaired_metadata = runtime
+        .get_thread(thread_id)
+        .await
+        .expect("state db lookup should succeed")
+        .expect("repaired thread should exist");
+    assert_eq!(
+        repaired_metadata.first_user_message.as_deref(),
+        Some("Hello from user")
+    );
+    assert_eq!(repaired_metadata.preview.as_deref(), Some("Hello from user"));
     Ok(())
 }
 
