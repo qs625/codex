@@ -255,6 +255,11 @@ impl ContextManager {
         &self.items
     }
 
+    /// Consume this manager and return its raw items in history order.
+    pub fn into_raw_items(self) -> Vec<ResponseItem> {
+        self.items
+    }
+
     /// Backing capacity of the raw owner, without projection or traversal.
     pub fn raw_items_capacity(&self) -> usize {
         self.items.capacity()
