@@ -211,23 +211,8 @@ mod tests {
 
     #[test]
     fn borrowed_display_append_preserves_order_and_only_omits_configured_replay() {
-        let ordinary = RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
-            protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
-        ));
-        let full = serde_json::json!({
-            "type": "session_configured",
-            "session_id": "67e55044-10b1-426f-9247-bb680e5fe0c7",
-            "thread_id": "67e55044-10b1-426f-9247-bb680e5fe0c8",
-            "forked_from_id": "67e55044-10b1-426f-9247-bb680e5fe0c9",
-            "thread_name": "resumed",
-            "model": "test-model",
-            "model_provider_id": "test-provider",
-            "approval_policy": "never",
-            "permission_profile": protocol::models::PermissionProfile::read_only(),
-            "cwd": std::env::current_dir().unwrap(),
-            "initial_messages": [{"type": "thread_rolled_back", "num_turns": 2}],
-        });
-        let configured: EventMsg = serde_json::from_value(full).unwrap();
+        let configured = configured_event();
+        let ordinary = rollback_item(1);
         let mut expected = serde_json::to_value(&configured).unwrap();
         assert!(expected.as_object_mut().unwrap().remove("initial_messages").is_some());
         let input = [RolloutItem::EventMsg(configured), ordinary.clone()];
@@ -256,6 +241,107 @@ mod tests {
                 if matches!(event.initial_messages.as_deref(),
                     Some([EventMsg::ThreadRolledBack(rollback)]) if rollback.num_turns == 2)
         ));
+    }
+
+    fn rollback_item(num_turns: u32) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns },
+        ))
+    }
+
+    fn configured_event() -> EventMsg {
+        let full = serde_json::json!({
+            "type": "session_configured",
+            "session_id": "67e55044-10b1-426f-9247-bb680e5fe0c7",
+            "thread_id": "67e55044-10b1-426f-9247-bb680e5fe0c8",
+            "forked_from_id": "67e55044-10b1-426f-9247-bb680e5fe0c9",
+            "thread_name": "resumed",
+            "model": "test-model",
+            "model_provider_id": "test-provider",
+            "approval_policy": "never",
+            "permission_profile": protocol::models::PermissionProfile::read_only(),
+            "cwd": std::env::current_dir().unwrap(),
+            "initial_messages": [{"type": "thread_rolled_back", "num_turns": 2}],
+        });
+        serde_json::from_value(full).unwrap()
+    }
+
+    #[test]
+    fn packed_resumed_prefix_uses_one_small_append_tail() {
+        const COUNT: u32 = 19_996;
+        let mut items = Vec::with_capacity(COUNT as usize);
+        items.extend((0..COUNT).map(rollback_item));
+        assert_eq!(items.capacity(), items.len());
+        let mut display = DisplayRolloutItems::from_resumed(items);
+        let before = display.container_capacity_bytes();
+        let configured = RolloutItem::EventMsg(configured_event());
+        display.extend_from_slice(&[configured]);
+        let after_single = display.container_capacity_bytes();
+        assert!(after_single <= before + 16 * std::mem::size_of::<RolloutItem>());
+        for i in COUNT..COUNT + 32 {
+            display.extend(vec![rollback_item(i)]);
+        }
+        let batch: Vec<_> = (COUNT + 32..COUNT + 64).map(rollback_item).collect();
+        display.extend_from_slice(&batch);
+        let after_batch = display.container_capacity_bytes();
+        assert!(after_batch <= before + 256 * std::mem::size_of::<RolloutItem>());
+        assert_eq!(display.groups.len(), 2);
+        let snapshot = display.to_vec();
+        assert!(matches!(&snapshot[COUNT as usize],
+            RolloutItem::EventMsg(EventMsg::SessionConfigured(event))
+                if event.initial_messages.is_none()));
+        assert_eq!(snapshot.len(), COUNT as usize + 65);
+        for (i, item) in snapshot.iter().filter(|item| !matches!(
+            item, RolloutItem::EventMsg(EventMsg::SessionConfigured(_))
+        )).enumerate() {
+            assert!(matches!(item, RolloutItem::EventMsg(EventMsg::ThreadRolledBack(event))
+                if event.num_turns as usize == i));
+        }
+        println!("packed resume capacity bytes: before={before} singleton={after_single} batch={after_batch}");
+    }
+
+    #[test]
+    fn resumed_prefix_preserves_retain_insert_and_checkpoint_order() {
+        let initial = vec![rollback_item(1), RolloutItem::ResponseItem(response("prefix"))];
+        let mut display = DisplayRolloutItems::from_resumed(initial.clone());
+        let mut reference = DisplayRolloutItems::from(initial);
+        let checkpoint = checkpoint(Some(vec![response("post")]));
+        for view in [&mut display, &mut reference] {
+            view.extend(vec![rollback_item(2)]);
+            view.insert(2, rollback_item(3));
+            view.retain_events(|item| !matches!(item,
+                RolloutItem::EventMsg(EventMsg::ThreadRolledBack(event)) if event.num_turns < 3));
+            view.append_checkpoint(&checkpoint);
+            view.insert(4, rollback_item(4));
+            view.extend(vec![rollback_item(5)]);
+        }
+        assert_items(&display.to_vec(), &reference.to_vec());
+        assert_eq!(display.materializations(), reference.materializations());
+    }
+
+    #[test]
+    fn resumed_prefix_boundary_uses_tail_and_interior_insert_matches_plain_growth() {
+        let packed = || (0..8).map(rollback_item).collect::<Vec<_>>();
+        let capacity = packed().capacity();
+        let mut boundary = DisplayRolloutItems::from_resumed(packed());
+        boundary.insert(8, rollback_item(9));
+        boundary.insert(8, rollback_item(8));
+        assert_items(&boundary.to_vec(), &(0..10).map(rollback_item).collect::<Vec<_>>());
+        assert!(matches!(&boundary.groups[0], Group::ResumedPrefix(items) if items.capacity() == capacity));
+        boundary.retain_events(|item| matches!(item, RolloutItem::EventMsg(
+            EventMsg::ThreadRolledBack(event)) if event.num_turns >= 8));
+        boundary.insert(0, rollback_item(7));
+        assert_items(&boundary.to_vec(), &(7..10).map(rollback_item).collect::<Vec<_>>());
+        assert!(matches!(&boundary.groups[0], Group::ResumedPrefix(items) if items.is_empty() && items.capacity() == capacity));
+
+        let mut interior = DisplayRolloutItems::from_resumed(packed());
+        let mut plain = DisplayRolloutItems::from(packed());
+        // Canonical event installs use this same positional insertion API.
+        for display in [&mut interior, &mut plain] {
+            display.insert(3, rollback_item(9));
+        }
+        assert_eq!(interior.container_capacity_bytes(), plain.container_capacity_bytes());
+        assert_items(&interior.to_vec(), &plain.to_vec());
     }
 
     async fn projection_fixture() -> (RolloutItem, RolloutItem) {
@@ -578,6 +664,8 @@ mod tests {
 
 enum Group {
     Items(Vec<RolloutItem>),
+    // Bootstrap's packed resume history is not an append target.
+    ResumedPrefix(Vec<RolloutItem>),
     Checkpoint {
         compacted: RolloutItem,
         suffix: Vec<RolloutItem>,
@@ -602,7 +690,7 @@ impl DisplayItemRef<'_> {
 impl Group {
     fn parts(&self) -> (&[RolloutItem], &[ResponseItem], &[RolloutItem]) {
         match self {
-            Self::Items(items) => (items, &[], &[]),
+            Self::Items(items) | Self::ResumedPrefix(items) => (items, &[], &[]),
             Self::Checkpoint { compacted, suffix } => {
                 let RolloutItem::Compacted(item) = compacted else {
                     unreachable!()
@@ -641,6 +729,15 @@ impl From<Vec<RolloutItem>> for DisplayRolloutItems {
 }
 
 impl DisplayRolloutItems {
+    pub(super) fn from_resumed(items: Vec<RolloutItem>) -> Self {
+        let mut display = Self::from(items);
+        if let Some(group @ Group::Items(_)) = display.groups.first_mut() {
+            let Group::Items(items) = group else { unreachable!() };
+            *group = Group::ResumedPrefix(std::mem::take(items));
+        }
+        display
+    }
+
     pub(super) fn capacity_sample(&mut self) -> Option<super::payload_capacity_probe::Sample> {
         use super::payload_capacity_probe as probe;
         if !probe::claim(&mut self.capacity_sample_attempted, || !self.groups.is_empty(), false) {
@@ -655,7 +752,9 @@ impl DisplayRolloutItems {
         for slot in 0..sample.roots_selected {
             let group = &self.groups[probe::index(self.groups.len(), sample.roots_selected, slot)];
             sample.root(|walker| match group {
-                Group::Items(items) => walker.vector(items, |walker, item| walker.rollout(item)),
+                Group::Items(items) | Group::ResumedPrefix(items) => {
+                    walker.vector(items, |walker, item| walker.rollout(item));
+                }
                 Group::Checkpoint { compacted, suffix } => {
                     walker.rollout(compacted);
                     walker.vector(suffix, |walker, item| walker.rollout(item));
@@ -769,7 +868,7 @@ impl DisplayRolloutItems {
     pub(crate) fn retain_events(&mut self, mut keep: impl FnMut(&RolloutItem) -> bool) {
         for group in &mut self.groups {
             let items = match group {
-                Group::Items(items) => items,
+                Group::Items(items) | Group::ResumedPrefix(items) => items,
                 Group::Checkpoint { suffix, .. } => suffix,
             };
             items.retain(|item| !matches!(item, RolloutItem::EventMsg(_)) || keep(item));
@@ -784,7 +883,7 @@ impl DisplayRolloutItems {
         let mut candidate_seen = false;
         for group in &mut self.groups {
             let items = match group {
-                Group::Items(items) => items,
+                Group::Items(items) | Group::ResumedPrefix(items) => items,
                 Group::Checkpoint { suffix, .. } => suffix,
             };
             items.retain_mut(|item| {
@@ -811,12 +910,14 @@ impl DisplayRolloutItems {
     pub(crate) fn insert(&mut self, mut index: usize, item: RolloutItem) {
         for group_index in 0..self.groups.len() {
             let len = self.groups[group_index].len();
-            if index > len {
+            if index > len
+                || (index == len && matches!(&self.groups[group_index], Group::ResumedPrefix(_)))
+            {
                 index -= len;
                 continue;
             }
             match &mut self.groups[group_index] {
-                Group::Items(items) => items.insert(index, item),
+                Group::Items(items) | Group::ResumedPrefix(items) => items.insert(index, item),
                 Group::Checkpoint { compacted, suffix } => {
                     let RolloutItem::Compacted(compact) = compacted else {
                         unreachable!()
@@ -870,7 +971,9 @@ impl DisplayRolloutItems {
                 .groups
                 .iter()
                 .map(|group| match group {
-                    Group::Items(items) => items.capacity() * std::mem::size_of::<RolloutItem>(),
+                    Group::Items(items) | Group::ResumedPrefix(items) => {
+                        items.capacity() * std::mem::size_of::<RolloutItem>()
+                    }
                     Group::Checkpoint { suffix, .. } => {
                         suffix.capacity() * std::mem::size_of::<RolloutItem>()
                     }

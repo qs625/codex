@@ -674,7 +674,11 @@ impl Session {
                 code_mode_output_wake: Mutex::new(None),
                 code_mode_output_wake_cancellation: tokio_util::sync::CancellationToken::new(),
                 code_mode_output_commit: Mutex::new(Default::default()),
-                display_rollout_items: Mutex::new(display_rollout_items.into()),
+                display_rollout_items: Mutex::new(if matches!(&initial_history, InitialHistory::Resumed(_)) {
+                    crate::session::display_history::DisplayRolloutItems::from_resumed(display_rollout_items)
+                } else {
+                    display_rollout_items.into()
+                }),
                 display_presentation: Mutex::new(display_presentation),
                 runtime_restart_interruption: tokio::sync::watch::channel(None).0,
                 runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
