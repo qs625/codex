@@ -72,14 +72,10 @@ function pickAutoResumeCandidates(threads = []) {
 }
 
 function isRecoveryCandidate(thread) {
-  const status = thread.lifecycleStatus;
-  if (thread.ephemeral) return false;
-  if (thread.restartRecoveryEligible === undefined) {
-    return isAutoResumeTargetLifecycleStatus(status);
+  if (thread.restartRecoveryEligible !== undefined) {
+    return thread.restartRecoveryEligible === true;
   }
-  return thread.restartRecoveryEligible === true
-    && (status?.type === "waiting" || (status?.type === "final"
-      && ["interrupted", "runtimeRestartInterrupted"].includes(status.result?.type)));
+  return !thread.ephemeral && isAutoResumeTargetLifecycleStatus(thread.lifecycleStatus);
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {
