@@ -488,6 +488,22 @@ impl MessageProcessor {
                 )
                 .with_terminal_type(user_agent())
             });
+        let diagnostics = config.codex_home.join("diagnostics");
+        let marker = |name| {
+            std::fs::symlink_metadata(diagnostics.join(name))
+                .is_ok_and(|metadata| metadata.is_dir())
+        };
+        let delay = match (
+            marker("loaded-thread-count"),
+            marker("loaded-thread-count-after-38m"),
+        ) {
+            (true, false) => Some(Duration::ZERO),
+            (false, true) => Some(Duration::from_secs(38 * 60)),
+            _ => None,
+        };
+        if let Some(delay) = delay {
+            thread_service.start_native_registry_count_diagnostic(delay);
+        }
         host_lifecycle_runtime.attach_thread_service(Arc::downgrade(&thread_service));
         let workflow_service = workflow_service_slot
             .into_inner()
