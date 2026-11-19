@@ -31,7 +31,7 @@ async fn load_prepared_recovery_segment<S>(
             stats.set((reads + 1, total + bytes));
         });
     }
-    rollout::RolloutRecorder::fold_rollout_items(path, state, fold).await
+    rollout::RolloutRecorder::fold_prepared_recovery_items(path, state, fold).await
 }
 
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
