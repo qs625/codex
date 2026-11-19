@@ -17,6 +17,7 @@ import {
   beginClientOperation, clientPhaseStart, endClientPhase, finishClientOperation,
   isCurrentClientRead, isClientOperationCommit,
   CLIENT_OUTPUT_TRACE_ENABLED, traceClientOutput,
+  outputSummary, outputWitness, type OutputWitness,
   type ClientPerformanceOperation,
 } from "./lib/clientPerformance";
 
@@ -810,6 +811,7 @@ function App() {
   }
 
   useLayoutEffect(() => {
+    outputSummary?.selection(selectedThreadId);
     if (selectedThreadIdRef.current !== selectedThreadId) {
       selectedThreadGenerationRef.current += 1;
       shouldStickConversationToBottomRef.current = true;
@@ -1536,6 +1538,26 @@ function App() {
     );
   }
 
+  function readOutputItem(thread: Thread, turnId: string, itemId: string) {
+    const item = thread.turns.find((turn) => turn.id === turnId)?.items.find((candidate) => candidate.id === itemId);
+    return item?.type === "agentMessage" ? item as typeof item & { [outputWitness]?: OutputWitness } : null;
+  }
+  function tagOutputItem(thread: Thread, turnId: string, itemId: string, witness: OutputWitness): Thread {
+    const item = readOutputItem(thread, turnId, itemId);
+    if (!item) return thread;
+    return { ...thread, turns: thread.turns.map((turn) => turn.id !== turnId ? turn : {
+      ...turn, items: turn.items.map((candidate) => candidate !== item ? candidate : { ...item, [outputWitness]: witness }),
+    }) };
+  }
+  const observedOutputId = outputSummary?.active();
+  const observedItem = observedOutputId && selectedThread?.id === observedOutputId.threadId
+    ? readOutputItem(selectedThread, observedOutputId.turnId, observedOutputId.itemId)
+    : null;
+  const observedOutput = observedItem?.[outputWitness];
+  useLayoutEffect(() => {
+    if (observedOutput) outputSummary?.observe(observedOutput);
+  }, [observedOutput]);
+
   function replaceThreadWithPending(current: Thread[], thread: Thread, measurement: ClientPerformanceOperation | null = null) {
     const started = clientPhaseStart(measurement);
     const existing =
@@ -1905,6 +1927,7 @@ function App() {
         return;
       }
       markThreadLoaded(threadId);
+      outputSummary?.invalidate(threadId);
       threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
       if (measurement) {
         finishClientOperation(clientOperationRef.current, "superseded");
@@ -2641,6 +2664,7 @@ function App() {
           setError(payload.status.lifecycle?.reason?.trim() ? lifecycleFailure : { messageKey: "runtimeFailed" });
         }
         if (!payload.status.connected) {
+          outputSummary?.invalidate();
           clearAllThreadUnsubscribeTimers();
           subscribedThreadIdsRef.current.clear();
           return;
@@ -2677,6 +2701,7 @@ function App() {
       switch (method) {
         case "thread/started": {
           const thread = (params as { thread: Thread }).thread;
+          outputSummary?.invalidate(thread.id);
           markThreadLive(thread.id);
           setThreads((current) => upsertThreadWithPending(current, thread));
           if (isSubagentThread(thread)) {
@@ -2746,6 +2771,7 @@ function App() {
         case "thread/name/updated":
         case "thread/archived":
         case "thread/closed": {
+          if (method !== "thread/name/updated") outputSummary?.invalidate((params as { threadId: string }).threadId);
           if (method === "thread/name/updated") {
             const notification = params as {
               threadId: string;
@@ -2819,6 +2845,7 @@ function App() {
           break;
         }
         case "error": {
+          outputSummary?.invalidate();
           const notification = params as AppServerErrorNotification;
           const message =
             notification.error?.message ?? "App-server reported an error.";
@@ -2829,6 +2856,9 @@ function App() {
         case "turn/started":
         case "turn/completed": {
           const notification = params as { threadId: string; turn: Turn };
+          if (method === "turn/completed" && notification.turn.status !== "completed") {
+            outputSummary?.invalidate(notification.threadId, notification.turn.id);
+          }
           markThreadLive(notification.threadId);
           clearThreadApprovalRequests(notification.threadId);
           if (
@@ -2861,13 +2891,22 @@ function App() {
             notification.item.type === "agentMessage") {
             traceClientOutput("completion_ingress", notification.item.id, notification.item.text.length);
           }
+          const id = { threadId: notification.threadId, turnId: notification.turnId, itemId: notification.item.id };
+          const item = notification.item;
+          if (method === "item/started") outputSummary?.checkStart(id);
+          else outputSummary?.checkIdentity(id, item.type === "agentMessage");
+          const start = method === "item/started" && item.type === "agentMessage" &&
+            item.text === "" && notification.threadId === selectedThreadIdRef.current &&
+            loadedThreadIdsRef.current.has(notification.threadId) ? outputSummary?.start(id) : null;
+          const terminal = method === "item/completed" && item.type === "agentMessage" &&
+            outputSummary?.complete(id, item.text.length);
           for (const threadId of getThreadItemNotificationTargetThreadIds(
             notification.threadId,
             notification.item,
           )) {
             markThreadLive(threadId);
             updateInitializedThreadLocally(threadId, (thread) => {
-              return updateThreadItemNotification(
+              const next = updateThreadItemNotification(
                 thread,
                 method,
                 notification.turnId,
@@ -2882,6 +2921,15 @@ function App() {
                     ),
                 },
               );
+              if (threadId !== id.threadId || (!start && !terminal)) return next;
+              const previous = readOutputItem(thread, id.turnId, id.itemId);
+              if (start) return previous ? next : tagOutputItem(next, id.turnId, id.itemId, start);
+              const witness = previous?.[outputWitness];
+              if (!witness || item.type !== "agentMessage") return next;
+              const reconciled = previous.text !== item.text;
+              return tagOutputItem(next, id.turnId, id.itemId, {
+                ...witness, revision: witness.revision + Number(reconciled), terminal: true, reconciled,
+              });
             });
           }
           convergeSelectedThreadAfterCompaction({
@@ -2897,6 +2945,7 @@ function App() {
             turnId: string;
             itemIds: string[];
           };
+          outputSummary?.invalidate(notification.threadId, notification.turnId, notification.itemIds);
           markThreadLive(notification.threadId);
           updateInitializedThreadLocally(notification.threadId, (thread) =>
             retractThreadItems(
@@ -2918,15 +2967,26 @@ function App() {
             notification.delta.length > 0) {
             traceClientOutput("delta_ingress", notification.itemId, notification.delta.length);
           }
+          const sequence = outputSummary?.ingress(notification, notification.delta.length);
           markThreadLive(notification.threadId);
-          updateInitializedThreadLocally(notification.threadId, (thread) =>
-            appendAgentDelta(
+          updateInitializedThreadLocally(notification.threadId, (thread) => {
+            const next = appendAgentDelta(
               thread,
               notification.turnId,
               notification.itemId,
               notification.delta,
-            ),
-          );
+            );
+            if (!sequence) return next;
+            const before = readOutputItem(thread, notification.turnId, notification.itemId);
+            const after = readOutputItem(next, notification.turnId, notification.itemId);
+            const witness = before?.[outputWitness];
+            if (!witness || !before || !after || before === after ||
+              after.text !== before.text + notification.delta) return next;
+            return tagOutputItem(next, notification.turnId, notification.itemId, {
+              ...witness, revision: sequence, count: witness.count + 1,
+              length: witness.length + notification.delta.length,
+            });
+          });
           break;
         }
         case "item/commandExecution/outputDelta": {

@@ -3,7 +3,52 @@ import { createRoot } from "react-dom/client";
 import { ConversationVirtualList } from "../components/ConversationVirtualList";
 import type { ConversationCell, ConversationEntry } from "../types";
 import "../styles.css";
-import { traceClientOutput } from "../lib/clientPerformance";
+import { createOutputSummary, OutputWitnessContext, outputWitness, traceClientOutput, type OutputWitness } from "../lib/clientPerformance";
+
+function SummaryFixture() {
+  const [sample] = useState(() => createOutputSummary());
+  const [output, setOutput] = useState<{ witness: OutputWitness; text: string } | null>(null);
+  const [rendered, setRendered] = useState<typeof output>(null);
+  const [hidden, setHidden] = useState(false);
+  const id = { threadId: "fixture", turnId: "turn", itemId: "summary-item" };
+  const ref = useRef<HTMLDivElement>(null);
+  const cells: ConversationCell[] = rendered ? [{ id: id.itemId, kind: "message",
+    entries: [Object.assign(entry(id.itemId, "message"), { text: rendered.text, [outputWitness]: rendered.witness })] }] : [];
+  useLayoutEffect(() => { if (output) sample.observe(output.witness); }, [output, sample]);
+  return <>
+    <button onClick={() => {
+      const start = sample.start(id)!;
+      sample.ingress(id, 256);
+      sample.ingress(id, 256);
+      const next = { witness: { ...start, revision: 2, count: 2, length: 512 }, text: "old ".repeat(127) + "old." };
+      setOutput(next);
+      setRendered(next);
+    }}>Summary start</button>
+    <button onClick={() => setHidden(true)}>Summary hide</button>
+    <button onClick={() => setHidden(false)}>Summary reveal</button>
+    <button onClick={() => setRendered(output)}>Summary commit replacement</button>
+    <button onClick={() => {
+      if (!output) return;
+      sample.complete(id, 512);
+      setOutput({ ...output, witness: { ...output.witness, terminal: true } });
+    }}>Summary unchanged</button>
+    <button onClick={() => {
+      if (!output) return;
+      sample.complete(id, 512);
+      setOutput({ text: output.text,
+        witness: { ...output.witness, revision: 3, terminal: true, reconciled: true } });
+    }}>Summary replace</button>
+    <div className="conversation-panel" style={{ height: 440 }} hidden={hidden}>
+      <div ref={ref} className="conversation-scroll">
+        <OutputWitnessContext.Provider value={sample}>
+          <ConversationVirtualList cells={cells} conversationKey="summary" containerRef={ref}
+            focusedItem={null} onOpenLocalFile={() => {}} onOpenArtifactUrl={() => {}}
+            searchCurrentCellId={null} searchMatchCellIds={new Set()} />
+        </OutputWitnessContext.Provider>
+      </div>
+    </div>
+  </>;
+}
 
 function entry(id: string, kind: ConversationEntry["kind"] = "tool"): ConversationEntry {
   return {
@@ -103,4 +148,6 @@ function Harness() {
 }
 
 document.body.style.minWidth = "0";
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(
+  new URLSearchParams(location.search).has("summary") ? <SummaryFixture /> : <Harness />,
+);

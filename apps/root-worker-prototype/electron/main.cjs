@@ -787,7 +787,7 @@ async function createWindow({ browserSnapshot = null, background = false } = {})
     void restoreBrowserWindowTabs(window, browserSnapshot);
   }
   try {
-    await loadRendererEntry(window, { generation: 1, safeMode: false });
+    await loadRendererEntry(window, { generation: 1, safeMode: false, initialPrimary: !background });
   } catch (error) {
     await rendererRecovery.handleFatal({
       reason: error instanceof Error ? error.message : String(error),
@@ -971,14 +971,15 @@ function cancelBrowserQuitAfterBeforeUnload() {
 
 async function loadRendererEntry(
   window,
-  { generation = 1, safeMode = false, crashedThreadId = null } = {},
+  { generation = 1, safeMode = false, crashedThreadId = null, initialPrimary = false } = {},
 ) {
   if (window.isDestroyed()) {
     throw new Error("Renderer window is destroyed");
   }
+  const captureMode = (await getRendererOutputCapture())?.entryMode(rootContentsForWindow(window), initialPrimary);
   const query = {
     rendererGeneration: String(generation),
-    ...(await getRendererOutputCapture() ? { rendererOutputTrace: "1" } : {}),
+    ...(captureMode ? { rendererOutputTrace: captureMode } : {}),
     ...(safeMode ? { rendererRecovery: "safe" } : {}),
     ...(!safeMode && typeof crashedThreadId === "string"
       ? { rendererRetryThreadId: crashedThreadId.slice(0, 240) }
@@ -4571,9 +4572,12 @@ function reloadWindowRenderer(window) {
     webContents.on("did-fail-load", handleFail);
     try {
       if (!isDev) {
-        void getRendererOutputCapture().then((capture) => webContents.loadFile(
-          builtRendererPath(), capture ? { query: { rendererOutputTrace: "1" } } : undefined,
-        )).catch((error) => {
+        void getRendererOutputCapture().then((capture) => {
+          const mode = capture?.entryMode(webContents, false);
+          return webContents.loadFile(
+            builtRendererPath(), mode ? { query: { rendererOutputTrace: mode } } : undefined,
+          );
+        }).catch((error) => {
           cleanup();
           reject(error);
         });

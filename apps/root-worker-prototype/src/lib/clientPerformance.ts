@@ -1,3 +1,5 @@
+import { createContext } from "react";
+
 // Renderer-local, opt-in diagnostics. Reload after changing the exact-byte flag.
 export const CLIENT_PERFORMANCE_KEY = "morpheus:client-performance";
 export function readClientPerformanceEnabled(): boolean {
@@ -14,7 +16,131 @@ export const CLIENT_PERFORMANCE_ENABLED = readClientPerformanceEnabled();
 const captureOutput = typeof window !== "undefined" &&
   window.location.protocol === "file:" &&
   new URLSearchParams(window.location.search).get("rendererOutputTrace") === "1";
-export const CLIENT_OUTPUT_TRACE_ENABLED = CLIENT_PERFORMANCE_ENABLED || captureOutput;
+const captureSummary = typeof window !== "undefined" && window.location.protocol === "file:" &&
+  new URLSearchParams(window.location.search).get("rendererOutputTrace") === "2";
+export const CLIENT_OUTPUT_TRACE_ENABLED = !captureSummary && (CLIENT_PERFORMANCE_ENABLED || captureOutput);
+
+type Point = [length: number, ms: number];
+type Identity = { threadId: string; turnId: string; itemId: string };
+export const outputWitness = Symbol("renderer output witness");
+export type OutputWitness = {
+  identity: Identity;
+  revision: number;
+  count: number;
+  length: number;
+  terminal: boolean;
+  reconciled: boolean;
+};
+export const OutputWitnessContext = createContext<ReturnType<typeof createOutputSummary> | null>(null);
+const thresholds = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768];
+type Reason = "complete" | "interrupted" | "continuity" | "reconciled" | "missing_completion" | "missing_layout";
+
+export function createOutputSummary(now = () => performance.now(), emit: (value: object) => void = (value) => {
+  console.info(`[morpheus] stream-summary ${JSON.stringify(value)}`);
+}, schedule = (fn: () => void, ms: number) => setTimeout(fn, ms)) {
+  let identity: Identity | null = null;
+  let started = 0;
+  let done = false;
+  let ingressCount = 0, ingressLength = 0;
+  let firstIngress: number | null = null, lastIngress: number | null = null;
+  let completion: Point | null = null, terminal: OutputWitness | null = null;
+  let applied: OutputWitness | null = null;
+  let firstLayout: Point | null = null, lastLayout: Point | null = null;
+  let layoutRevision: number | null = null;
+  const checkpoints: [Point | null, Point | null][] = thresholds.map(() => [null, null]);
+  const matches = (id: Identity) => !done && identity?.threadId === id.threadId &&
+    identity.turnId === id.turnId && identity.itemId === id.itemId;
+  function checkIdentity(id: Identity, compatible = true) {
+    if (!done && identity?.itemId === id.itemId && (!matches(id) || !compatible)) finish("continuity");
+    return matches(id);
+  }
+  const clock = () => now() - started;
+  const prefix = (point: Point, column: 0 | 1) => {
+    thresholds.forEach((threshold, i) => {
+      if (point[0] >= threshold && !checkpoints[i]![column]) checkpoints[i]![column] = point;
+    });
+  };
+  function finish(reason: Reason) {
+    if (!identity || done) return;
+    done = true;
+    const sourceComplete = (reason === "complete" || reason === "missing_layout") && !!terminal &&
+      !terminal.reconciled && terminal.count === ingressCount && terminal.length === ingressLength;
+    const finalLayout = reason !== "interrupted" && completion && terminal && layoutRevision === terminal.revision &&
+      lastLayout?.[0] === completion[0] ? lastLayout : null;
+    try {
+      emit({ reason, sourceComplete, finalCommitObserved: finalLayout !== null, ingressCount, ingressLength,
+        appliedCount: applied?.count ?? 0, appliedLength: applied?.length ?? 0,
+        firstIngress, lastIngress, completion, firstLayout, lastLayout, finalLayout, checkpoints });
+    } catch { /* Diagnostics must not interrupt the user operation. */ }
+  }
+  function expired() {
+    if (done) return true;
+    const ms = clock();
+    if (completion && (ms >= completion[1] + 5000 || ms >= 600000)) {
+      finish(terminal?.reconciled ? "reconciled" : terminal ? "missing_layout" : "continuity");
+    } else if (ms >= 600000) finish("missing_completion");
+    return done;
+  }
+  function finalizeReady() {
+    if (terminal && layoutRevision === terminal.revision && lastLayout?.[0] === completion?.[0]) {
+      finish(terminal.reconciled ? "reconciled" :
+        terminal.count === ingressCount && terminal.length === ingressLength ? "complete" : "continuity");
+    }
+  }
+  return {
+    start(id: Identity) {
+      if (matches(id)) { finish("continuity"); return null; }
+      if (identity) return null;
+      identity = id;
+      started = now();
+      schedule(expired, 600000);
+      return { identity, revision: 0, count: 0, length: 0, terminal: false, reconciled: false };
+    },
+    checkStart(id: Identity) {
+      checkIdentity(id, false);
+    },
+    checkIdentity,
+    ingress(id: Identity, length: number) {
+      if (!checkIdentity(id) || expired() || !length) return null;
+      if (completion) { finish("continuity"); return null; }
+      firstIngress ??= clock();
+      lastIngress = clock();
+      ingressCount++;
+      ingressLength += length;
+      prefix([ingressLength, lastIngress], 0);
+      return ingressCount;
+    },
+    complete(id: Identity, length: number) {
+      if (!checkIdentity(id) || expired()) return false;
+      if (completion) { finish("continuity"); return false; }
+      completion = [length, clock()];
+      schedule(expired, 5000);
+      return true;
+    },
+    observe(witness: OutputWitness, visibleLength?: number) {
+      if (!matches(witness.identity) || expired()) return;
+      if (!applied || applied.count <= witness.count) applied = witness;
+      if (witness.terminal) terminal = witness;
+      if (visibleLength !== undefined && visibleLength > 0 && layoutRevision !== witness.revision) {
+        const observation: Point = [visibleLength, clock()];
+        firstLayout ??= observation;
+        lastLayout = observation;
+        layoutRevision = witness.revision;
+        prefix(observation, 1);
+      }
+      finalizeReady();
+    },
+    selection(threadId: string | null) {
+      if (identity && identity.threadId !== threadId) finish("interrupted");
+    },
+    invalidate(threadId?: string, turnId?: string, itemIds?: string[]) {
+      if (identity && (!threadId || identity.threadId === threadId) &&
+        (!turnId || identity.turnId === turnId) && (!itemIds || itemIds.includes(identity.itemId))) finish("interrupted");
+    },
+    active: () => done ? null : identity,
+  };
+}
+export const outputSummary = captureSummary ? createOutputSummary() : null;
 let remainingOutputRecords = 256;
 const outputItems = CLIENT_OUTPUT_TRACE_ENABLED ? new Set<string>() : null;
 
@@ -61,7 +187,7 @@ export function beginClientOperation(
   kind: ClientPerformanceOperation["kind"],
   threadId: string | null,
   requestId: number | null = null,
-  enabled = CLIENT_PERFORMANCE_ENABLED || captureOutput,
+  enabled = CLIENT_PERFORMANCE_ENABLED || captureOutput || captureSummary,
 ): ClientPerformanceOperation | null {
   if (!enabled) return null;
   return {
@@ -111,7 +237,7 @@ export function finishClientOperation(
   // Explicit projection, never spread arbitrary data into the diagnostic sink.
   // A layout effect is a React commit boundary, and rAF is a callback, not paint.
   try {
-    if (captureOutput && boundary === "react_layout_commit" &&
+    if ((captureOutput || captureSummary) && boundary === "react_layout_commit" &&
       (operation.kind === "switch" || operation.kind === "snapshot")) {
       console.info(`[morpheus] client-layout ${JSON.stringify({
         operation: operation.kind, elapsedMs: performance.now() - operation.started,
@@ -120,7 +246,7 @@ export function finishClientOperation(
         cellCount: operation.cellCount,
       })}`);
     }
-    if (!CLIENT_PERFORMANCE_ENABLED && captureOutput) return;
+    if (!CLIENT_PERFORMANCE_ENABLED && (captureOutput || captureSummary)) return;
     console.info("[morpheus] client-performance", {
       operation: operation.kind, boundary,
       threadId: operation.threadId?.slice(0, 128) ?? null,

@@ -7,6 +7,46 @@ const test = require("node:test");
 const { createRendererOutputCapture } = require("./rendererOutputCapture.cjs");
 
 const entry = "file:///app/dist/index.html";
+test("mode 2 reserves one summary after ordinary exhaustion", async () => {
+  const lines = [];
+  const capture = await createRendererOutputCapture("/fixture", {
+    async open(_file, flags) {
+      if (flags === "ax") return { async writeFile(line) { lines.push(line); }, async close() {} };
+      return { async stat() { return { isFile: () => true, size: 1 }; },
+        async read(buf) { buf[0] = 50; return { bytesRead: 1 }; }, async close() {} };
+    },
+  });
+  const primary = root(), other = root();
+  const drain = capture(primary, entry);
+  capture(other, entry);
+  assert.equal(capture.entryMode(primary, true), "2");
+  assert.equal(capture.entryMode(other, true), undefined);
+  for (const contents of [primary, other]) {
+    contents.mainFrame.url = `${entry}?rendererOutputTrace=2`;
+    contents.emit("did-frame-navigate", {}, "", 0, "", true);
+  }
+  for (let i = 0; i < 300; i++) capture.recordThreadRead();
+  const checkpoints = Array.from({ length: 8 }, () => [[32768, 1], [32768, 2]]);
+  const summary = { reason: "complete", sourceComplete: true, finalCommitObserved: true,
+    ingressCount: 1, ingressLength: 32768, appliedCount: 1, appliedLength: 32768,
+    firstIngress: 1, lastIngress: 1, completion: [32768, 3],
+    firstLayout: [32768, 2], lastLayout: [32768, 2], finalLayout: [32768, 2], checkpoints };
+  function send(contents, value, frame = contents.mainFrame) {
+    contents.emit("console-message", { frame, message: "[morpheus] stream-summary " + JSON.stringify(value) });
+  }
+  send(other, summary);
+  send(primary, summary, { ...primary.mainFrame });
+  send(primary, { ...summary, text: "x".repeat(3000) });
+  send(primary, { ...summary, extra: true });
+  await drain();
+  assert.equal(lines.length, 255);
+  send(primary, summary);
+  send(primary, summary);
+  await drain();
+  assert.equal(lines.length, 256);
+  assert.equal(JSON.parse(lines.at(-1)).boundary, "item_summary");
+  assert.ok(Buffer.byteLength(lines.join("")) <= 40 * 1024);
+});
 const root = () => Object.assign(new EventEmitter(), {
   id: 42, mainFrame: { url: `${entry}?rendererOutputTrace=1` },
 });

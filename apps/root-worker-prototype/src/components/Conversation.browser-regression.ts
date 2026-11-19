@@ -10,6 +10,47 @@ import { createServer, type ViteDevServer } from "vite";
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 const browserExecutable = resolveBrowserExecutable();
 
+test("summary observes the coalesced layout and rejects a hidden replacement revision", { timeout: 30_000 }, async () => {
+  const server = await createServer({ root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+  let browser: Browser | null = null;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+    for (const mode of ["unchanged", "hidden", "replacement"]) {
+      const page = await browser.newPage();
+      const prefix = "[morpheus] stream-summary ";
+      const summaries: string[] = [];
+      page.on("console", (event) => { if (event.text().startsWith(prefix)) summaries.push(event.text()); });
+      await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/conversationLayoutHarness.html?summary`);
+      await page.getByRole("button", { name: "Summary start" }).click();
+      await page.locator(".markdown-content").waitFor();
+      if (mode === "hidden") await page.getByRole("button", { name: "Summary hide" }).click();
+      const message = page.waitForEvent("console", { predicate: (event) => event.text().startsWith(prefix), timeout: 8000 });
+      await page.getByRole("button", { name: mode === "unchanged" ? "Summary unchanged" : "Summary replace" }).click();
+      if (mode === "replacement") {
+        await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+        assert.equal(summaries.length, 0, "visible stale row shares text but not the terminal revision");
+        await page.getByRole("button", { name: "Summary commit replacement" }).click();
+      }
+      const row = JSON.parse((await message).text().slice(prefix.length));
+      assert.equal(row.sourceComplete, mode === "unchanged");
+      assert.equal(row.finalCommitObserved, mode !== "hidden");
+      assert.equal(row.ingressCount, 2);
+      assert.deepEqual(row.checkpoints[0][1], row.checkpoints[1][1]);
+      if (mode === "unchanged") {
+        assert.ok(row.finalLayout[1] <= row.completion[1]);
+        assert.equal(row.finalLayout[0], 512);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("output diagnostics pair fixture ingress with visible layout commits", { timeout: 30_000 }, async () => {
   const server = await createServer({ root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
   let browser: Browser | null = null;

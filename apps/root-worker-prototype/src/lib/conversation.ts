@@ -1,5 +1,5 @@
 import "../i18n/catalogs/conversation";
-import type { ClientPerformanceOperation } from "./clientPerformance";
+import { outputWitness, type ClientPerformanceOperation, type OutputWitness } from "./clientPerformance";
 import { formatNumber, getTranslator } from "../i18n";
 import type {
   ConversationArtifactSource,
@@ -680,6 +680,7 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "agentMessage") {
+    const witness = (item as typeof item & { [outputWitness]?: OutputWitness })[outputWitness];
     return [
       {
         id: item.id,
@@ -687,6 +688,7 @@ function buildConversationItemEntries(
         author,
         role: "agent" as const,
         text: item.text || "…",
+        ...(witness ? { [outputWitness]: witness } : {}),
         timestamp,
         attachments: [],
       },

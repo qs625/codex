@@ -4,13 +4,14 @@ import { useI18n } from "../i18n/react";
 import { getTranslator } from "../i18n";
 import {
   memo,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { canTraceClientOutput, traceClientOutput } from "../lib/clientPerformance";
+import { canTraceClientOutput, traceClientOutput, OutputWitnessContext, outputSummary, outputWitness, type OutputWitness } from "../lib/clientPerformance";
 
 import {
   MarkdownContent,
@@ -554,6 +555,7 @@ function renderMessageEntryContent(
       </section>
     );
   }
+  const witness = (entry as typeof entry & { [outputWitness]?: OutputWitness })[outputWitness];
   return (
     <>
       <MarkdownContent
@@ -561,19 +563,23 @@ function renderMessageEntryContent(
         {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
         {...(onOpenUserLink ? { onOpenUserLink } : {})}
       />
-      {entry.role === "agent" && canTraceClientOutput(entry.id) && (
-        <OutputCommitMarker itemId={entry.id} textLength={entry.text.length} />
+      {entry.role === "agent" && (witness || canTraceClientOutput(entry.id)) && (
+        <OutputCommitMarker itemId={entry.id} textLength={entry.text.length} witness={witness} />
       )}
       <ConversationAttachments entry={entry} />
     </>
   );
 }
 
-function OutputCommitMarker({ itemId, textLength }: { itemId: string; textLength: number }) {
+function OutputCommitMarker({ itemId, textLength, witness }: { itemId: string; textLength: number; witness?: OutputWitness | undefined }) {
+  const summary = useContext(OutputWitnessContext) ?? outputSummary;
   const marker = useRef<HTMLSpanElement>(null);
   const lastLength = useRef<number | null>(null);
+  const lastRevision = useRef<number | null>(null);
   useLayoutEffect(() => {
-    if (!canTraceClientOutput(itemId) || lastLength.current === textLength) return;
+    const observed = witness?.identity.itemId === itemId ? witness : null;
+    if (observed ? lastRevision.current === observed.revision :
+      !canTraceClientOutput(itemId) || lastLength.current === textLength) return;
     const markdown = marker.current?.previousElementSibling;
     if (document.visibilityState !== "visible" || !markdown?.isConnected ||
       !markdown.matches(".markdown-content")) return;
@@ -598,7 +604,10 @@ function OutputCommitMarker({ itemId, textLength }: { itemId: string; textLength
           rect.left < window.innerWidth && rect.top < window.innerHeight &&
           markdown.contains(document.elementFromPoint(x, y))) {
           lastLength.current = textLength;
-          traceClientOutput("visible_layout_commit", itemId, textLength);
+          if (observed) {
+            lastRevision.current = observed.revision;
+            summary?.observe(observed, textLength);
+          } else traceClientOutput("visible_layout_commit", itemId, textLength);
           return;
         }
       }
