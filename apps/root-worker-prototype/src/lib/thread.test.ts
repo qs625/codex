@@ -475,6 +475,91 @@ test("compaction public delta path retains rejection of sparse item arrays", () 
     { ...makeThread(), turns: [sparse] }, "new", "message", "delta"), TypeError);
 });
 
+test("appendAgentDelta compaction batch retains last synthetic active state and history order", () => {
+  const subscription = [makeUserMessage("latest-subscription", "latest")];
+  const commands = [makeCommandExecution({ id: "latest-command" })];
+  const history = makeTurn("history", [makeAgentMessage("history-item", "history")]);
+  const active = makeTurn("active", [makeAgentMessage("stream", "start")]);
+  const thread = {
+    ...makeThread(),
+    turns: [
+      makeTurn("active-subscriptions", [makeUserMessage("old-subscription", "old")]),
+      history,
+      makeTurn("active-commands", [makeCommandExecution({ id: "old-command" })]),
+      makeTurn("active-subscriptions", subscription),
+      active,
+      makeTurn("active-commands", commands),
+    ],
+  };
+  const updated = appendAgentDelta(thread, "active", "stream", " more");
+  assert.deepEqual(updated.turns.map((turn) => turn.id), ["history", "active"]);
+  assert.equal(updated.turns[0], history);
+  assert.equal(updated.activeSubscriptionItems, subscription);
+  assert.deepEqual(updated.activeCommandItems, commands);
+  assert.deepEqual(thread.turns.map((turn) => turn.id), [
+    "active-subscriptions", "history", "active-commands",
+    "active-subscriptions", "active", "active-commands",
+  ]);
+});
+
+test("appendAgentDelta compaction batch preserves last empty synthetic state", () => {
+  const emptySubscription: ThreadItem[] = [];
+  const emptyCommands: ThreadItem[] = [];
+  const thread = {
+    ...makeThread(),
+    activeSubscriptionItems: [makeUserMessage("fallback", "fallback")],
+    activeCommandItems: [makeCommandExecution()],
+    turns: [
+      makeTurn("active-subscriptions", emptySubscription),
+      makeTurn("active-commands", emptyCommands),
+      makeTurn("active", [makeAgentMessage("stream", "start")]),
+    ],
+  };
+  const updated = appendAgentDelta(thread, "active", "stream", "");
+  assert.equal(updated.activeSubscriptionItems, emptySubscription);
+  assert.deepEqual(updated.activeCommandItems, emptyCommands);
+  assert.deepEqual(updated.turns.map((turn) => turn.id), ["active"]);
+});
+
+test("appendAgentDelta target item copy preserves unrelated identities and sparse flattening", () => {
+  const unrelated = makeUserMessage("user", "unchanged");
+  const items = Array<ThreadItem>(1);
+  items.push(unrelated, makeAgentMessage("stream", "start"));
+  const thread = { ...makeThread(), turns: [makeTurn("active", items)] };
+  const updated = appendAgentDelta(thread, "active", "stream", " more");
+  assert.equal(updated.turns[0]!.items.length, 2);
+  assert.equal(updated.turns[0]!.items[0], unrelated);
+  const streamed = updated.turns[0]!.items[1]!;
+  assert.ok(streamed.type === "agentMessage");
+  assert.equal(streamed.text, "start more");
+  assert.equal(items.length, 3);
+  assert.equal(0 in items, false);
+});
+
+test("compaction batch last nullish synthetic items restore original fallback", () => {
+  for (const items of [null, undefined]) {
+    const subscription = [makeUserMessage("fallback", "fallback")];
+    const commands = [makeCommandExecution({ id: "fallback-command" })];
+    const active = makeTurn("active", [makeAgentMessage("stream", "start")]);
+    const thread = {
+      ...makeThread(),
+      activeSubscriptionItems: subscription,
+      activeCommandItems: commands,
+      turns: [
+        makeTurn("active-subscriptions", [makeUserMessage("previous", "previous")]),
+        makeTurn("active-commands", [makeCommandExecution({ id: "previous-command" })]),
+        makeTurn("active-subscriptions", items as unknown as ThreadItem[]),
+        makeTurn("active-commands", items as unknown as ThreadItem[]),
+        active,
+      ],
+    };
+    const updated = updateThreadTurnLifecycle(thread, active);
+    assert.equal(updated.activeSubscriptionItems, subscription);
+    assert.deepEqual(updated.activeCommandItems, commands);
+    assert.deepEqual(updated.turns.map((turn) => turn.id), ["active"]);
+  }
+});
+
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 type CommandNotificationItem = Extract<
   ThreadItem,
