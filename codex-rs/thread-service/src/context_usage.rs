@@ -5,6 +5,19 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadSkill;
 
+pub(crate) fn set_compact_budget_observation(
+    usage: &mut ThreadContextUsage,
+    tokens: i64,
+    context_window: Option<i64>,
+) {
+    let window = context_window.filter(|window| *window > 0);
+    usage.budget_tokens = window.map(|_| tokens.max(0));
+    usage.budget_context_window = window;
+    usage.budget_used_percent = window.map(|window|
+        ((i128::from(tokens.max(0)) * 100) / i128::from(window)).clamp(0, 100) as i64
+    );
+}
+
 pub(crate) fn prepared_tool_metadata_bytes(tools: &[serde_json::Value]) -> Option<i64> {
     if tools.is_empty() {
         return Some(0);

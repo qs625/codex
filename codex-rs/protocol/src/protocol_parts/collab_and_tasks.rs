@@ -416,6 +416,14 @@ pub struct ThreadContextUsageToolBreakdown {
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "protocol/")]
 pub struct ThreadContextUsage {
+    /// The backend compact estimate and model capacity from one live snapshot.
+    /// Capacity is the denominator, not the auto-compact trigger threshold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub budget_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub budget_context_window: Option<i64>,
     /// Whether reasoning composition was estimated with a current prepared
     /// provider projection and observable payload. Absent legacy data is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -205,7 +205,6 @@ impl Drop for WsStream {
 
 const X_CODEX_TURN_STATE_HEADER: &str = "x-codex-turn-state";
 const X_MODELS_ETAG_HEADER: &str = "x-models-etag";
-const X_REASONING_INCLUDED_HEADER: &str = "x-reasoning-included";
 const OPENAI_MODEL_HEADER: &str = "openai-model";
 const WEBSOCKET_CONNECTION_LIMIT_REACHED_CODE: &str = "websocket_connection_limit_reached";
 const WEBSOCKET_CONNECTION_LIMIT_REACHED_MESSAGE: &str = "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.";
@@ -214,7 +213,7 @@ pub struct ResponsesWebsocketConnection {
     wire_route: Option<crate::phase_trace::WireRoute>,
     stream: Arc<Mutex<Option<WsStream>>>,
     idle_timeout: Duration,
-    server_reasoning_included: bool,
+    server_reasoning_included: Option<bool>,
     models_etag: Option<String>,
     server_model: Option<String>,
     telemetry: Option<Arc<dyn WebsocketTelemetry>>,
@@ -238,7 +237,7 @@ impl ResponsesWebsocketConnection {
         stream: WsStream,
         wire_route: Option<crate::phase_trace::WireRoute>,
         idle_timeout: Duration,
-        server_reasoning_included: bool,
+        server_reasoning_included: Option<bool>,
         models_etag: Option<String>,
         server_model: Option<String>,
         telemetry: Option<Arc<dyn WebsocketTelemetry>>,
@@ -408,9 +407,9 @@ impl ResponsesWebsocketConnection {
                 if let Some(etag) = models_etag {
                     let _ = delivery.send(tx_event.send(Ok(ResponseEvent::ModelsEtag(etag)))).await;
                 }
-                if server_reasoning_included {
+                if let Some(included) = server_reasoning_included {
                     let _ = delivery.send(tx_event
-                        .send(Ok(ResponseEvent::ServerReasoningIncluded(true))))
+                        .send(Ok(ResponseEvent::ServerReasoningIncluded(included))))
                         .await;
                 }
                 let phase = crate::ProviderPhase::start_attempt("ws_reader", context, connection_reused);
@@ -563,7 +562,7 @@ impl ResponsesWebsocketClient {
         Ok(ResponsesWebsocketProbe {
             url: ws_url.to_string(),
             status,
-            reasoning_included,
+            reasoning_included: reasoning_included.unwrap_or(false),
             models_etag_present: models_etag.is_some(),
             server_model_present: server_model.is_some(),
             immediate_close,
@@ -629,7 +628,7 @@ async fn connect_websocket(
     url: Url,
     headers: HeaderMap,
     turn_state: Option<Arc<OnceLock<String>>>,
-) -> Result<(WsStream, StatusCode, bool, Option<String>, Option<String>, Option<crate::phase_trace::WireRoute>), ApiError> {
+) -> Result<(WsStream, StatusCode, Option<bool>, Option<String>, Option<String>, Option<crate::phase_trace::WireRoute>), ApiError> {
     ensure_rustls_crypto_provider();
     info!("connecting to websocket: {url}");
 
@@ -665,7 +664,7 @@ async fn connect_websocket(
         }
     };
 
-    let reasoning_included = response.headers().contains_key(X_REASONING_INCLUDED_HEADER);
+    let reasoning_included = crate::responses_sse::parse_reasoning_included_header(response.headers());
     let models_etag = response
         .headers()
         .get(X_MODELS_ETAG_HEADER)
@@ -1277,7 +1276,7 @@ mod tests {
             wire_route: None,
             stream: Arc::new(Mutex::new(None)),
             idle_timeout: Duration::from_millis(5),
-            server_reasoning_included: false,
+            server_reasoning_included: None,
             models_etag: None,
             server_model: None,
             telemetry: None,

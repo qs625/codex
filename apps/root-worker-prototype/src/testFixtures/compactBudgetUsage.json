@@ -1,0 +1,17 @@
+{
+  "totalBytes": 0,
+  "budgetUsedPercent": 51,
+  "budgetTokens": 242375,
+  "budgetContextWindow": 475000,
+  "categories": {
+    "compact": 0,
+    "skillsMetadata": 0,
+    "concreteSkills": 0,
+    "toolsMetadata": 0,
+    "toolCalls": 0,
+    "userMessages": 0,
+    "llmMessages": 0,
+    "reasoning": 0
+  },
+  "loadedSkills": { "loadedCount": 0, "totalCount": null, "skills": [] }
+}
