@@ -2,6 +2,169 @@
 //! replacement sequence until a caller requests a complete owned snapshot.
 use protocol::models::ResponseItem;
 use protocol::protocol::RolloutItem;
+use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
+use protocol::protocol::{EventMsg, InitContextSnapshot, InjectedContextEnvelope, TurnContextItem};
+use std::collections::HashMap;
+
+fn injected_context(item: &RolloutItem) -> Option<&InjectedContextItem> {
+    match item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            TurnItem::InjectedContext(context) => Some(context),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn can_project(snapshot: &InitContextSnapshot, canonical: &InjectedContextItem) -> bool {
+    let (Some(prepared), Some(assembly)) =
+        (&snapshot.prepared_display_item, &snapshot.assembly)
+    else {
+        return false;
+    };
+    // Empty payloads are also the result of projection. Never reinterpret their
+    // remaining metadata as proof, or repeatedly compare already projected data.
+    if prepared.sections.is_empty() || canonical.id.is_empty() {
+        return false;
+    }
+    let reason = match &canonical.kind {
+        Some(InjectedContextKind::Initialization) => "initialization",
+        Some(InjectedContextKind::CompactionBoundary) => "compaction",
+        _ => return false,
+    };
+    canonical.injection_reason.as_deref() == Some(reason)
+        && prepared.id == canonical.id
+        && assembly.id == prepared.id
+        && assembly.injection_reason == prepared.injection_reason
+        && prepared == canonical
+        && assembly.sections == prepared.sections
+}
+
+fn valid_batch_context(context: &InjectedContextItem) -> bool {
+    context.sections.iter().enumerate().all(|(index, section)| {
+            section.id.as_deref() == Some(format!("{}:{index}", context.id).as_str())
+                && section.order == Some(index as u32)
+                && (section.kind != "tools"
+                    || super::events_history::canonical_tools_section_is_self_consistent(
+                        &context.id, index, section,
+                        if context.kind == Some(InjectedContextKind::CompactionBoundary) {
+                            "compactionBoundary"
+                        } else { "initialContext" },
+                    ))
+        })
+        && context.sections.iter().filter(|section| section.kind == "tools").count() <= 1
+}
+
+fn clear_snapshot_payload(snapshot: &mut InitContextSnapshot) {
+    snapshot.developer_sections = Vec::new();
+    snapshot.contextual_user_sections = Vec::new();
+    if let Some(prepared) = &mut snapshot.prepared_display_item {
+        prepared.sections = Vec::new();
+    }
+    if let Some(assembly) = &mut snapshot.assembly {
+        assembly.sections = Vec::new();
+    }
+}
+
+fn project_owned(item: &mut RolloutItem, canonical: &InjectedContextItem) {
+    if let RolloutItem::TurnContext(context) = item
+        && context.turn_id.as_deref().is_some_and(|id| !id.is_empty())
+        && let Some(snapshot) = &mut context.init_context_snapshot
+        && can_project(snapshot, canonical)
+    {
+        clear_snapshot_payload(snapshot);
+    }
+}
+
+// Operation-local evidence for an initially empty container. Appends to an
+// existing container cannot prove the absence of older conflicting events from
+// the new batch alone; those use the explicit canonical installation boundary.
+fn batch_facts(items: &[RolloutItem]) -> HashMap<String, Option<&InjectedContextItem>> {
+    let mut facts = HashMap::new();
+    if items.iter().any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ItemRetracted(_)))) {
+        return facts;
+    }
+    for item in items {
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item {
+            let context = injected_context(item).filter(|context| valid_batch_context(context));
+            facts.entry(event.item.id()).and_modify(|selected| {
+                if *selected != context {
+                    *selected = None;
+                }
+            }).or_insert(context);
+        }
+    }
+    facts
+}
+
+fn batch_canonical<'a>(
+    item: &RolloutItem,
+    facts: &HashMap<String, Option<&'a InjectedContextItem>>,
+) -> Option<&'a InjectedContextItem> {
+    let RolloutItem::TurnContext(context) = item else { return None };
+    if context.turn_id.as_deref().is_none_or(str::is_empty) { return None; }
+    let snapshot = context.init_context_snapshot.as_ref()?;
+    let prepared = snapshot.prepared_display_item.as_ref()?;
+    let canonical = facts.get(prepared.id.as_str()).copied().flatten()?;
+    can_project(snapshot, canonical).then_some(canonical)
+}
+
+fn clone_projected_context(context: &TurnContextItem) -> TurnContextItem {
+    let snapshot = context.init_context_snapshot.as_ref().expect("proved snapshot");
+    let prepared = snapshot.prepared_display_item.as_ref().expect("proved prepared");
+    let assembly = snapshot.assembly.as_ref().expect("proved assembly");
+    TurnContextItem {
+        turn_id: context.turn_id.clone(),
+        trace_id: context.trace_id.clone(),
+        cwd: context.cwd.clone(),
+        current_date: context.current_date.clone(),
+        timezone: context.timezone.clone(),
+        approval_policy: context.approval_policy.clone(),
+        sandbox_policy: context.sandbox_policy.clone(),
+        permission_profile: context.permission_profile.clone(),
+        network: context.network.clone(),
+        file_system_sandbox_policy: context.file_system_sandbox_policy.clone(),
+        model: context.model.clone(),
+        personality: context.personality.clone(),
+        collaboration_mode: context.collaboration_mode.clone(),
+        realtime_active: context.realtime_active,
+        effort: context.effort,
+        summary: context.summary,
+        user_instructions: context.user_instructions.clone(),
+        developer_instructions: context.developer_instructions.clone(),
+        init_context_snapshot: Some(InitContextSnapshot {
+            prepared_display_item: Some(InjectedContextItem {
+                id: prepared.id.clone(),
+                kind: prepared.kind.clone(),
+                injection_reason: prepared.injection_reason.clone(),
+                title: prepared.title.clone(),
+                preview: prepared.preview.clone(),
+                sections: Vec::new(),
+            }),
+            assembly: Some(InjectedContextEnvelope {
+                id: assembly.id.clone(),
+                injection_reason: assembly.injection_reason.clone(),
+                sections: Vec::new(),
+            }),
+            ..Default::default()
+        }),
+        final_output_json_schema: context.final_output_json_schema.clone(),
+        truncation_policy: context.truncation_policy,
+    }
+}
+
+fn clone_batch_item(
+    item: &RolloutItem,
+    facts: &HashMap<String, Option<&InjectedContextItem>>,
+) -> RolloutItem {
+    if batch_canonical(item, facts).is_some()
+        && let RolloutItem::TurnContext(context) = item
+    {
+        RolloutItem::TurnContext(clone_projected_context(context))
+    } else {
+        item.clone()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct DisplayRolloutItems {
@@ -17,6 +180,225 @@ pub(crate) struct DisplayRolloutItems {
 mod tests {
     use super::*;
     use protocol::protocol::CompactedItem;
+
+    async fn projection_fixture() -> (RolloutItem, RolloutItem) {
+        let (_, turn) = crate::session::tests::make_session_and_context().await;
+        let mut context = turn.to_turn_context_item();
+        let tools = serde_json::json!([{
+            "type": "function", "name": "large",
+            "parameters": {"type": "object", "description": "schema ".repeat(4096)}
+        }]);
+        let prepared = InjectedContextItem {
+            id: "canonical".into(),
+            kind: Some(InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".into()),
+            title: "Initialization".into(),
+            preview: "Tools".into(),
+            sections: vec![serde_json::from_value(serde_json::json!({
+                "id": "canonical:0", "kind": "tools", "channel": "developer",
+                "placement": "initialContext", "order": 0, "label": "Tools",
+                "text": serde_json::to_string_pretty(&tools).unwrap(),
+                "structured": {"type": "tools", "tools":
+                    crate::session::events_history::tool_facts(tools.as_array().unwrap())}
+            })).unwrap()],
+        };
+        context.init_context_snapshot = Some(InitContextSnapshot {
+            developer_sections: vec!["developer payload".repeat(1024)],
+            contextual_user_sections: vec!["contextual payload".repeat(1024)],
+            prepared_display_item: Some(prepared.clone()),
+            assembly: Some(InjectedContextEnvelope {
+                id: prepared.id.clone(),
+                injection_reason: prepared.injection_reason.clone(),
+                sections: prepared.sections.clone(),
+            }),
+        });
+        let event = RolloutItem::EventMsg(EventMsg::ItemCompleted(
+            protocol::protocol::ItemCompletedEvent {
+                thread_id: protocol::ThreadId::new(),
+                turn_id: "initial-turn".into(),
+                item: TurnItem::InjectedContext(prepared),
+                completed_at_ms: 1,
+            },
+        ));
+        (RolloutItem::TurnContext(context), event)
+    }
+
+    fn assert_projected(item: &RolloutItem) {
+        let RolloutItem::TurnContext(context) = item else { panic!("context") };
+        let snapshot = context.init_context_snapshot.as_ref().unwrap();
+        assert_eq!(snapshot.developer_sections.capacity(), 0);
+        assert_eq!(snapshot.contextual_user_sections.capacity(), 0);
+        assert_eq!(snapshot.prepared_display_item.as_ref().unwrap().sections.capacity(), 0);
+        assert_eq!(snapshot.assembly.as_ref().unwrap().sections.capacity(), 0);
+        assert_eq!(snapshot.prepared_display_item.as_ref().unwrap().id, "canonical");
+        assert_eq!(snapshot.assembly.as_ref().unwrap().id, "canonical");
+    }
+
+    #[tokio::test]
+    async fn projection_cold_owned_and_borrowed_preserve_source_and_metadata() {
+        let (context, event) = projection_fixture().await;
+        let input = vec![context, event];
+        let source = serde_json::to_value(&input).unwrap();
+        let cold = DisplayRolloutItems::from(input.clone());
+        let mut borrowed = DisplayRolloutItems::default();
+        borrowed.extend_from_slice(&input);
+        assert_projected(cold.stored_at(0).unwrap());
+        assert_items(&cold.to_vec(), &borrowed.to_vec());
+        assert_eq!(serde_json::to_value(&input).unwrap(), source);
+        assert_items(&[cold.stored_at(1).unwrap().clone()], &[input[1].clone()]);
+        let mut expected = input[0].clone();
+        if let RolloutItem::TurnContext(context) = &mut expected {
+            clear_snapshot_payload(context.init_context_snapshot.as_mut().unwrap());
+        }
+        assert_items(&[cold.stored_at(0).unwrap().clone()], &[expected]);
+    }
+
+    #[tokio::test]
+    async fn projection_canonical_install_bounds_ordinary_retention_without_touching_history() {
+        let (context, canonical) = projection_fixture().await;
+        let mut display = DisplayRolloutItems::from(vec![canonical.clone()]);
+        for index in 0..12 {
+            let mut ordinary = context.clone();
+            let RolloutItem::TurnContext(turn) = &mut ordinary else { unreachable!() };
+            turn.turn_id = Some(format!("turn-{index}"));
+            let id = turn.turn_id.clone().unwrap();
+            display.extend_from_slice(&[ordinary.clone()]);
+            display.retain_for_canonical_install(&canonical, Some(&id));
+            display.extend(vec![canonical.clone()]);
+            let retained = display.stored_items().filter(|item| matches!(item, RolloutItem::TurnContext(_)));
+            for item in retained {
+                assert_projected(item);
+            }
+            let RolloutItem::TurnContext(source) = ordinary else { unreachable!() };
+            assert!(!source.init_context_snapshot.unwrap().prepared_display_item.unwrap().sections.is_empty());
+        }
+        assert_eq!(display.stored_items().filter(|item| injected_context(item).is_some()).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn projection_preserves_legacy_missing_conflicting_and_invalid_snapshots() {
+        let (context, canonical) = projection_fixture().await;
+        for variant in 0..5 {
+            let mut context = context.clone();
+            let RolloutItem::TurnContext(turn) = &mut context else { unreachable!() };
+            let snapshot = turn.init_context_snapshot.as_mut().unwrap();
+            match variant {
+                0 => snapshot.prepared_display_item = None,
+                1 => snapshot.assembly.as_mut().unwrap().id = "mismatch".into(),
+                2 => snapshot.prepared_display_item.as_mut().unwrap().preview = "conflict".into(),
+                3 => snapshot.prepared_display_item.as_mut().unwrap().id.clear(),
+                _ => {}
+            }
+            let mut input = vec![context.clone()];
+            if variant != 4 { input.push(canonical.clone()); }
+            let display = DisplayRolloutItems::from(input);
+            assert_items(&[display.stored_at(0).unwrap().clone()], &[context]);
+        }
+        let mut conflict = canonical.clone();
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut conflict
+            && let TurnItem::InjectedContext(context) = &mut event.item
+        {
+            context.preview = "different".into();
+        }
+        let display = DisplayRolloutItems::from(vec![context.clone(), canonical, conflict]);
+        assert_items(&[display.stored_at(0).unwrap().clone()], &[context]);
+    }
+
+    #[tokio::test]
+    async fn projection_checkpoint_insert_late_events_and_retractions_keep_evidence_boundaries() {
+        let (context, canonical) = projection_fixture().await;
+        let mut items = checkpoint(Some(vec![response("summary")]));
+        items.extend([context.clone(), canonical.clone()]);
+        let mut checkpoint_display = DisplayRolloutItems::default();
+        checkpoint_display.append_checkpoint(&items);
+        assert_projected(checkpoint_display.stored_at(2).unwrap());
+        let mut late = DisplayRolloutItems::from(vec![context.clone()]);
+        late.extend(vec![canonical.clone()]);
+        assert_items(&[late.stored_at(0).unwrap().clone()], &[context.clone()]);
+        // An insertion without a confirmed witness never rewrites its source.
+        late.insert(0, context.clone());
+        assert_items(&[late.stored_at(0).unwrap().clone()], &[context.clone()]);
+        let retracted = RolloutItem::EventMsg(EventMsg::ItemRetracted(
+            protocol::protocol::ItemRetractedEvent {
+                thread_id: protocol::ThreadId::new(), turn_id: "initial-turn".into(),
+                item_ids: vec!["canonical".into()],
+            },
+        ));
+        let guarded = DisplayRolloutItems::from(vec![context.clone(), canonical, retracted]);
+        assert_items(&[guarded.stored_at(0).unwrap().clone()], &[context]);
+    }
+
+    #[tokio::test]
+    async fn projection_nonempty_compact_waits_for_its_own_confirmed_boundary() {
+        let (mut context, mut canonical) = projection_fixture().await;
+        let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut canonical else { unreachable!() };
+        let TurnItem::InjectedContext(boundary) = &mut event.item else { unreachable!() };
+        boundary.kind = Some(InjectedContextKind::CompactionBoundary);
+        boundary.injection_reason = Some("compaction".into());
+        boundary.sections[0].placement = Some("compactionBoundary".into());
+        let RolloutItem::TurnContext(turn) = &mut context else { unreachable!() };
+        turn.turn_id = Some("compact-turn".into());
+        let snapshot = turn.init_context_snapshot.as_mut().unwrap();
+        snapshot.prepared_display_item = Some(boundary.clone());
+        snapshot.assembly = Some(InjectedContextEnvelope {
+            id: boundary.id.clone(), injection_reason: boundary.injection_reason.clone(),
+            sections: boundary.sections.clone(),
+        });
+        let mut display = DisplayRolloutItems::from(vec![RolloutItem::ResponseItem(response("old"))]);
+        let mut items = checkpoint(Some(vec![response("compacted")]));
+        items.extend([context.clone(), canonical.clone()]);
+        display.append_checkpoint(&items);
+        assert_items(&[display.stored_at(3).unwrap().clone()], &[context]);
+        let mut expected = display.to_vec();
+        if let RolloutItem::TurnContext(context) = &mut expected[3] {
+            clear_snapshot_payload(context.init_context_snapshot.as_mut().unwrap());
+        }
+        display.retain_for_canonical_install(&canonical, Some("compact-turn"));
+        display.extend(vec![canonical]);
+        assert_projected(display.stored_at(3).unwrap());
+        assert_items(&display.to_vec(), &expected);
+    }
+
+    #[tokio::test]
+    async fn projection_keeps_invalid_batch_metadata_and_only_checks_one_current_turn() {
+        let (context, canonical) = projection_fixture().await;
+        for invalid in 0..3 {
+            let mut event = canonical.clone();
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut event
+                && let TurnItem::InjectedContext(context) = &mut event.item
+            {
+                match invalid {
+                    0 => context.sections[0].order = Some(9),
+                    1 => context.sections[0].id = Some("bad".into()),
+                    _ => context.sections[0].structured = None,
+                }
+            }
+            let mut same_invalid = context.clone();
+            let RolloutItem::TurnContext(turn) = &mut same_invalid else { unreachable!() };
+            let snapshot = turn.init_context_snapshot.as_mut().unwrap();
+            let invalid_context = injected_context(&event).unwrap();
+            snapshot.prepared_display_item = Some(invalid_context.clone());
+            snapshot.assembly.as_mut().unwrap().sections = invalid_context.sections.clone();
+            let display = DisplayRolloutItems::from(vec![same_invalid.clone(), event]);
+            assert_items(&[display.stored_at(0).unwrap().clone()], &[same_invalid]);
+        }
+        let mut non_injected = canonical.clone();
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut non_injected {
+            event.item = TurnItem::Plan(protocol::items::PlanItem {
+                id: "canonical".into(), text: "collision".into(),
+            });
+        }
+        let display = DisplayRolloutItems::from(vec![context.clone(), canonical.clone(), non_injected]);
+        assert_items(&[display.stored_at(0).unwrap().clone()], &[context.clone()]);
+
+        let mut mismatch = context.clone();
+        let RolloutItem::TurnContext(turn) = &mut mismatch else { unreachable!() };
+        let id = turn.turn_id.clone().unwrap();
+        turn.init_context_snapshot.as_mut().unwrap().assembly.as_mut().unwrap().id = "bad".into();
+        let mut display = DisplayRolloutItems::from(vec![mismatch.clone(), context.clone()]);
+        display.retain_for_canonical_install(&canonical, Some(&id));
+        assert_items(&display.to_vec(), &[mismatch, context]);
+    }
 
     fn assert_items(actual: &[RolloutItem], expected: &[RolloutItem]) {
         assert_eq!(
@@ -229,10 +611,25 @@ impl DisplayRolloutItems {
         self.iter().map(DisplayItemRef::owned).collect()
     }
 
-    pub(crate) fn extend(&mut self, items: Vec<RolloutItem>) {
+    pub(crate) fn extend(&mut self, mut items: Vec<RolloutItem>) {
         if items.is_empty() {
             return;
         }
+        if self.groups.is_empty() {
+            let facts = batch_facts(&items);
+            let project = items.iter().map(|item| batch_canonical(item, &facts).is_some())
+                .collect::<Vec<_>>();
+            for (item, project) in items.iter_mut().zip(project) {
+                if project && let RolloutItem::TurnContext(context) = item {
+                    clear_snapshot_payload(context.init_context_snapshot.as_mut().expect("proved snapshot"));
+                }
+            }
+        }
+        self.append_owned_items(items);
+    }
+
+    fn append_owned_items(&mut self, items: Vec<RolloutItem>) {
+        if items.is_empty() { return; }
         if let Some(Group::Items(tail)) = self.groups.last_mut() {
             tail.extend(items);
         } else {
@@ -241,7 +638,13 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn extend_from_slice(&mut self, items: &[RolloutItem]) {
-        self.extend(items.to_vec());
+        if !self.groups.is_empty() {
+            self.extend(items.to_vec());
+            return;
+        }
+        let facts = batch_facts(items);
+        let items = items.iter().map(|item| clone_batch_item(item, &facts)).collect();
+        self.append_owned_items(items);
     }
 
     pub(crate) fn append_checkpoint(&mut self, items: &[RolloutItem]) {
@@ -269,9 +672,15 @@ impl DisplayRolloutItems {
             self.extend_from_slice(items);
             return;
         }
+        let suffix = if self.groups.is_empty() {
+            let facts = batch_facts(items);
+            suffix.iter().map(|item| clone_batch_item(item, &facts)).collect()
+        } else {
+            suffix.to_vec()
+        };
         self.groups.push(Group::Checkpoint {
             compacted: items[0].clone(),
-            suffix: suffix.to_vec(),
+            suffix,
         });
     }
 
@@ -284,6 +693,31 @@ impl DisplayRolloutItems {
                 Group::Checkpoint { suffix, .. } => suffix,
             };
             items.retain(|item| !matches!(item, RolloutItem::EventMsg(_)) || keep(item));
+        }
+    }
+
+    /// Called only while installing this already validated, flushed canonical
+    /// event under the same display lock. Reuse the existing variant-removal
+    /// traversal; never scan history just to recover projection evidence.
+    pub(super) fn retain_for_canonical_install(&mut self, canonical: &RolloutItem, turn_id: Option<&str>) {
+        let Some(context) = injected_context(canonical) else { return };
+        let mut candidate_seen = false;
+        for group in &mut self.groups {
+            let items = match group {
+                Group::Items(items) => items,
+                Group::Checkpoint { suffix, .. } => suffix,
+            };
+            items.retain_mut(|item| {
+                if let RolloutItem::TurnContext(turn) = item
+                    && turn_id.is_some()
+                    && turn.turn_id.as_deref() == turn_id
+                    && !candidate_seen
+                {
+                    candidate_seen = true;
+                    project_owned(item, context);
+                }
+                injected_context(item).is_none_or(|existing| existing.id != context.id)
+            });
         }
     }
 
