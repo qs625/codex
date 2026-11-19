@@ -5,21 +5,24 @@ use serde_json::Value as JsonValue;
 use serde_json::json;
 
 pub fn parse_mcp_tool(tool: &McpTool) -> Result<ToolDefinition, serde_json::Error> {
-    let mut serialized_input_schema = tool.input_schema.clone();
-
     // OpenAI models mandate the "properties" field in the schema. Some MCP
     // servers omit it (or set it to null), so we insert an empty object to
     // match the behavior of the Agents SDK.
-    if let serde_json::Value::Object(obj) = &mut serialized_input_schema
+    let normalized_input_schema = if let JsonValue::Object(obj) = &tool.input_schema
         && obj.get("properties").is_none_or(serde_json::Value::is_null)
     {
+        let mut obj = obj.clone();
         obj.insert(
             "properties".to_string(),
             serde_json::Value::Object(serde_json::Map::new()),
         );
-    }
+        Some(JsonValue::Object(obj))
+    } else {
+        None
+    };
 
-    let input_schema = parse_tool_input_schema(&serialized_input_schema)?;
+    let input_schema =
+        parse_tool_input_schema(normalized_input_schema.as_ref().unwrap_or(&tool.input_schema))?;
     let structured_content_schema = tool
         .output_schema
         .clone()

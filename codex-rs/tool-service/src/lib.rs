@@ -206,14 +206,21 @@ impl ToolService {
         let mcp_service_api = Arc::clone(&self.mcp_service_api);
         let permissions_api = Arc::clone(&self.permissions_api);
         let host_lifecycle_runtime = self.host_lifecycle_runtime();
-        let current_agent_path = tool_request.current_agent_path.clone();
+        let current_agent_path = if matches!(domain, domains::ToolDomain::HostLifecycle) {
+            tool_request.current_agent_path.clone()
+        } else {
+            None
+        };
         let session = Arc::clone(&tool_request.session);
         let approval_session = Arc::clone(&tool_request.approval_session);
         let turn = Arc::clone(&tool_request.turn);
-        let request_user_input_available_modes = tool_request
-            .config
-            .request_user_input_available_modes
-            .clone();
+        let request_user_input_available_modes = if matches!(domain, domains::ToolDomain::Function)
+            && request.call.tool_name.name == "request_user_input"
+        {
+            tool_request.config.request_user_input_available_modes.clone()
+        } else {
+            Vec::new()
+        };
         let dynamic_tools = if matches!(
             domain,
             domains::ToolDomain::Discovery | domains::ToolDomain::Function
