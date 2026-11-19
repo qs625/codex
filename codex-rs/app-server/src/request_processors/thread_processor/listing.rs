@@ -196,34 +196,51 @@ impl ThreadRequestProcessor {
             .project_listed_threads(stored_threads, use_state_db_only)
             .await;
         let restart_recovery_thread_ids = if include_restart_recovery == Some(true) {
+            let marker_count = data.iter().filter(|thread| {
+                thread.agent_path.as_deref() == Some("/self")
+                    || thread.name.as_deref() == Some("/self")
+            }).count();
             let mut ids = Vec::new();
             for thread in &data {
                 use app_server_protocol::ThreadLifecycleFinalStatus;
+                let decision = async {
                 if thread.ephemeral {
-                    continue;
+                    return "ephemeral";
                 }
                 match &thread.lifecycle_status {
                     ThreadLifecycleStatus::Waiting { .. } | ThreadLifecycleStatus::Final {
                         result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
                             | ThreadLifecycleFinalStatus::Interrupted,
                     } => {}
-                    _ => continue,
+                    _ => return "lifecycle",
                 }
-                let Ok(thread_id) = ThreadId::from_string(&thread.id) else { continue };
+                let Ok(thread_id) = ThreadId::from_string(&thread.id) else { return "invalid_id" };
                 let is_restart = self.thread_store
                     .latest_turn_was_interrupted_for_runtime_restart(thread_id)
                     .await;
-                if is_restart {
+                if !is_restart {
+                    return "provenance";
+                }
                     let _transition = self.thread_watch_manager
                         .lock_status_transition(thread.id.clone()).await;
                     let status = self.thread_watch_manager.loaded_status_for_thread(&thread.id).await;
-                    if (matches!(status, ThreadLifecycleStatus::NotLoaded)
-                        || status == thread.lifecycle_status)
-                        && self.active_in_progress_turn_snapshot(thread_id).await.is_none()
-                    {
-                        ids.push(thread.id.clone());
+                    if !matches!(status, ThreadLifecycleStatus::NotLoaded)
+                        && status != thread.lifecycle_status {
+                        return "watch_mismatch";
                     }
+                    if self.active_in_progress_turn_snapshot(thread_id).await.is_some() {
+                        return "active_turn";
+                    }
+                    ids.push(thread.id.clone());
+                    "eligible"
+                }.await;
+                if marker_count == 1 && (thread.agent_path.as_deref() == Some("/self")
+                    || thread.name.as_deref() == Some("/self")) {
+                    tracing::warn!(target: "app_server.restart_recovery", marker_count, decision, "self_marker");
                 }
+            }
+            if marker_count > 1 {
+                tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
             }
             Some(ids)
         } else {
