@@ -1496,7 +1496,7 @@ async fn recorder_copies_latest_session_meta_to_compact_segment() -> std::io::Re
     let initial_path = recorder.rollout_path();
     recorder.persist().await?;
 
-    let mut latest_meta = read_latest_session_meta_line(&initial_path).await?;
+    let mut latest_meta = read_latest_session_meta_line(&initial_path, false).await?;
     latest_meta.meta.memory_mode = Some("disabled".to_string());
     append_rollout_item_to_path(&initial_path, &RolloutItem::SessionMeta(latest_meta)).await?;
 
@@ -1510,7 +1510,7 @@ async fn recorder_copies_latest_session_meta_to_compact_segment() -> std::io::Re
     recorder.flush().await?;
 
     let head_path = recorder.rollout_path();
-    let head_meta = read_latest_session_meta_line(&head_path).await?;
+    let head_meta = read_latest_session_meta_line(&head_path, false).await?;
     assert_eq!(head_meta.meta.id, thread_id);
     assert_eq!(head_meta.meta.memory_mode.as_deref(), Some("disabled"));
 

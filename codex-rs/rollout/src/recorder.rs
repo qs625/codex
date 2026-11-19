@@ -1146,11 +1146,11 @@ async fn read_fold_segment(path: &Path) -> std::io::Result<String> {
 }
 
 #[derive(serde::Deserialize)]
-struct RolloutEnvelope {
+pub(crate) struct RolloutEnvelope {
     #[serde(rename = "timestamp")]
     _timestamp: String,
     #[serde(rename = "type")]
-    item_type: String,
+    pub(crate) item_type: String,
     #[serde(rename = "payload")]
     _payload: serde::de::IgnoredAny,
 }
