@@ -2429,6 +2429,20 @@
     },
     "ThreadContextUsage": {
       "properties": {
+        "budgetContextWindow": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "budgetTokens": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "budgetUsedPercent": {
           "format": "int64",
           "type": [

@@ -459,28 +459,17 @@ fn build_thread_context_usage_inner(
     ]
     .into_iter()
     .fold(0i64, i64::saturating_add);
-    let budget_used_percent = history.token_info().and_then(|info| {
-        info.model_context_window.and_then(|window| {
-            if window <= 0 {
-                None
-            } else {
-                Some(
-                    info.total_token_usage
-                        .total_tokens
-                        .saturating_mul(100)
-                        .saturating_div(window)
-                        .clamp(0, 100),
-                )
-            }
-        })
-    });
     ThreadContextUsage {
+        budget_tokens: None,
+        budget_context_window: None,
         reasoning_bytes_known: Some(reasoning_bytes_known),
         tools_metadata_source: history.registered_tool_metadata_bytes().map(|_| {
             protocol::protocol::ToolsMetadataSource::RegisteredTools
         }),
         total_bytes,
-        budget_used_percent,
+        // Composition alone cannot establish a compact budget. The session
+        // owner fills this from the same coverage-aware estimator as compact.
+        budget_used_percent: None,
         categories,
         loaded_skills: skills
             .into_loaded_skills(skill_detection.and_then(|context| context.total_count)),

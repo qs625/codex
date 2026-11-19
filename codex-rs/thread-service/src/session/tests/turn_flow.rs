@@ -7566,10 +7566,13 @@ async fn thread_context_usage_recomputes_after_resume_without_persisted_snapshot
         .context_usage
         .expect("context usage");
 
+    assert_eq!(session.state.lock().await.server_reasoning_coverage(), None);
+    assert_eq!(usage.budget_tokens, Some(35));
+    assert_eq!(usage.budget_context_window, Some(1_000));
+    assert_eq!(usage.budget_used_percent, Some(3));
     assert!(usage.total_bytes > 0);
     assert!(usage.categories.user_messages > 0);
     assert!(usage.categories.llm_messages > 0);
-    assert_eq!(usage.budget_used_percent, Some(37));
 }
 
 #[tokio::test]
@@ -7944,12 +7947,26 @@ async fn record_token_usage_info_pairs_coverage_only_with_successful_usage() {
         assert!(state.server_reasoning_included());
         assert_eq!(state.token_info().unwrap().last_token_usage.total_tokens, 100);
     }
-    // A subsequent successful attempt without a header retains the legacy
-    // excluded compatibility policy.
+    // A successful attempt without evidence commits unknown coverage with its
+    // baseline; a later no-usage completion cannot overwrite that observation.
     session.record_token_usage_info(&turn_context, Some(&usage), None).await;
     assert!(!session.state.lock().await.server_reasoning_included());
+    assert_eq!(session.state.lock().await.server_reasoning_coverage(), None);
     session.record_token_usage_info(&turn_context, None, Some(true)).await;
     assert!(!session.state.lock().await.server_reasoning_included());
+    assert_eq!(session.state.lock().await.server_reasoning_coverage(), None);
+    session.record_token_usage_info(&turn_context, Some(&usage), Some(false)).await;
+    assert_eq!(session.state.lock().await.server_reasoning_coverage(), Some(false));
+    let estimate = session.compact_token_usage_estimate(&turn_context).await;
+    let snapshot = session.usage_snapshot(
+        thread_service_api::LiveThreadContextUsageMode::Include,
+    ).await;
+    let context = snapshot.context_usage.unwrap();
+    let window = turn_context.model_context_window().unwrap();
+    assert_eq!(context.budget_tokens, Some(estimate.total_tokens));
+    assert_eq!(context.budget_context_window, Some(window));
+    assert_eq!(context.budget_used_percent,
+        Some(estimate.total_tokens.saturating_mul(100) / window));
 }
 
 #[tokio::test]

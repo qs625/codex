@@ -1655,6 +1655,7 @@ fn trace_auto_compact_trigger(
         added_history_estimated_tokens = usage.added_history_tokens,
         added_reasoning_tokens = usage.added_reasoning_tokens,
         server_reasoning_included = usage.server_reasoning_included,
+        server_reasoning_coverage = ?usage.server_reasoning_coverage,
         model_needs_follow_up = follow_up.map(|(model, _)| model),
         has_pending_input = follow_up.map(|(_, pending)| pending),
         needs_follow_up = follow_up.map(|(model, pending)| model || pending),
@@ -1744,6 +1745,7 @@ mod compact_trigger_trace_tests {
             added_history_tokens: 190_000,
             added_reasoning_tokens: 10_000,
             server_reasoning_included: false,
+            server_reasoning_coverage: None,
         };
         trace_auto_compact_trigger(
             &sess, &tc, CompactTriggerBoundary::PreTurn, &usage, None, None, None, None,

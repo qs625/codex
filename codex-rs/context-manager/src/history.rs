@@ -77,6 +77,7 @@ pub struct TokenUsageEstimate {
     pub added_history_tokens: i64,
     pub added_reasoning_tokens: i64,
     pub server_reasoning_included: bool,
+    pub server_reasoning_coverage: Option<bool>,
 }
 
 #[cfg(test)]
@@ -536,6 +537,19 @@ impl ContextManager {
         server_reasoning_included: bool,
         retain_reasoning: bool,
     ) -> TokenUsageEstimate {
+        self.token_usage_estimate_for_model_input_with_coverage(
+            Some(server_reasoning_included), retain_reasoning,
+        )
+    }
+
+    /// Coverage belongs to the last successful API usage. Missing coverage does
+    /// not establish that historical opaque reasoning was excluded from it.
+    pub fn token_usage_estimate_for_model_input_with_coverage(
+        &self,
+        reasoning_coverage: Option<bool>,
+        retain_reasoning: bool,
+    ) -> TokenUsageEstimate {
+        let server_reasoning_included = reasoning_coverage == Some(true);
         let last_api_usage = self
             .token_info
             .as_ref()
@@ -551,7 +565,7 @@ impl ContextManager {
             .fold(0i64, i64::saturating_add);
         let reasoning_end = self.items.iter().rposition(is_user_turn_boundary)
             .unwrap_or(0).min(start);
-        let added_reasoning_tokens = if server_reasoning_included
+        let added_reasoning_tokens = if reasoning_coverage != Some(false)
             || self.last_usage_is_local_projection
             || !retain_reasoning
         {
@@ -578,6 +592,7 @@ impl ContextManager {
             added_history_tokens: items_after_last_model_generated_tokens,
             added_reasoning_tokens,
             server_reasoning_included,
+            server_reasoning_coverage: reasoning_coverage,
         }
     }
 

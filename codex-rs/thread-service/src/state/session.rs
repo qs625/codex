@@ -24,7 +24,7 @@ pub(crate) struct SessionState {
     pub(crate) capacity_sample_attempted: bool,
     compact_window_start: Option<usize>,
     pub(crate) latest_rate_limits: Option<RateLimitSnapshot>,
-    pub(crate) server_reasoning_included: bool,
+    pub(crate) server_reasoning_included: Option<bool>,
     pub(crate) dependency_env: HashMap<String, String>,
     pub(crate) mcp_dependency_prompted: HashSet<String>,
     /// Settings used by the latest regular user turn, used for turn-to-turn
@@ -57,7 +57,7 @@ impl SessionState {
             capacity_sample_attempted: false,
             compact_window_start: None,
             latest_rate_limits: None,
-            server_reasoning_included: false,
+            server_reasoning_included: None,
             dependency_env: HashMap::new(),
             mcp_dependency_prompted: HashSet::new(),
             previous_turn_settings: None,
@@ -202,11 +202,28 @@ impl SessionState {
     }
 
     pub(crate) fn set_server_reasoning_included(&mut self, included: bool) {
+        self.server_reasoning_included = Some(included);
+    }
+
+    pub(crate) fn set_server_reasoning_coverage(&mut self, included: Option<bool>) {
         self.server_reasoning_included = included;
     }
 
-    pub(crate) fn server_reasoning_included(&self) -> bool {
+    pub(crate) fn server_reasoning_coverage(&self) -> Option<bool> {
         self.server_reasoning_included
+    }
+
+    pub(crate) fn compact_token_usage_estimate(
+        &self,
+        retain_reasoning: bool,
+    ) -> codex_context_manager::TokenUsageEstimate {
+        self.history.token_usage_estimate_for_model_input_with_coverage(
+            self.server_reasoning_coverage(), retain_reasoning,
+        )
+    }
+
+    pub(crate) fn server_reasoning_included(&self) -> bool {
+        self.server_reasoning_included.unwrap_or(false)
     }
 
     pub(crate) fn record_mcp_dependency_prompted<I>(&mut self, names: I)

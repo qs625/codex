@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { buildComposerContextUsage, buildContextUsageAnalysis } from "./contextUsage";
 import type { Thread } from "../types";
@@ -785,7 +786,7 @@ test("keeps aggregate tool fallback when backend tool breakdown has no usage", (
   );
 });
 
-test("uses selected model context window override for budget display", () => {
+test("server context window takes precedence over the picker fallback", () => {
   const thread = makeThread([]);
   thread.tokenUsage = {
     total: {
@@ -812,8 +813,48 @@ test("uses selected model context window override for budget display", () => {
   );
 
   assert.equal(analysis.hasBudgetData, true);
-  assert.equal(analysis.budgetUsedPercent, 18);
-  assert.equal(analysis.contextWindowTokens, 100000);
+  assert.equal(analysis.budgetUsedPercent, 9);
+  assert.equal(analysis.contextWindowTokens, 200000);
+  thread.tokenUsage.modelContextWindow = null;
+  const fallback = buildContextUsageAnalysis(thread, 0, 100000);
+  assert.equal(fallback.budgetUsedPercent, 18);
+  assert.equal(fallback.contextWindowTokens, 100000);
+});
+
+test("Rust-serialized compact observation drives percent, count and window together", () => {
+  const thread = makeThread([]);
+  thread.tokenUsage = {
+    total: { totalTokens: 9000000, inputTokens: 0, cachedInputTokens: 0,
+      outputTokens: 0, reasoningOutputTokens: 0 },
+    last: { totalTokens: 241249, inputTokens: 240867, cachedInputTokens: 0,
+      outputTokens: 382, reasoningOutputTokens: 0 },
+    modelContextWindow: 475000,
+  };
+  thread.contextUsage = JSON.parse(readFileSync(
+    new URL("../testFixtures/compactBudgetUsage.json", import.meta.url), "utf8",
+  ));
+  const analysis = buildContextUsageAnalysis(thread, 0, 872000);
+  const composer = buildComposerContextUsage(thread, 872000);
+  assert.equal(analysis.usedTokens, 242375);
+  assert.equal(analysis.contextWindowTokens, 475000);
+  assert.equal(analysis.budgetUsedPercent, 51);
+  assert.equal(composer.usedTokens, analysis.usedTokens);
+  assert.equal(composer.windowTokens, analysis.contextWindowTokens);
+  assert.equal(composer.percent, analysis.budgetUsedPercent);
+  assert.equal(thread.tokenUsage.last.totalTokens, 241249, "API billing remains untouched");
+  for (const invalid of [0, -1, null, undefined, NaN, Infinity]) {
+    thread.contextUsage!.budgetContextWindow = invalid;
+    const fallback = buildComposerContextUsage(thread, 872000);
+    assert.equal(fallback.usedTokens, 241249);
+    assert.equal(fallback.windowTokens, 475000);
+  }
+  thread.contextUsage!.budgetContextWindow = 475000;
+  thread.contextUsage!.budgetTokens = 0;
+  thread.contextUsage!.budgetUsedPercent = 0;
+  assert.equal(buildComposerContextUsage(thread).usedTokens, 0);
+  assert.equal(buildComposerContextUsage(thread).percent, 0);
+  thread.contextUsage!.budgetTokens = null;
+  assert.equal(buildComposerContextUsage(thread).usedTokens, 241249);
 });
 
 test("uses last token usage instead of cumulative token usage for budget percent", () => {

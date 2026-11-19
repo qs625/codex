@@ -1790,6 +1790,8 @@ async fn thread_read_effective_usage_without_prior_resume_or_notification_oracle
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    budget_tokens: None,
+                    budget_context_window: None,
                     reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
@@ -1881,6 +1883,8 @@ async fn thread_read_effective_usage_without_prior_resume_or_notification_oracle
     assert_eq!(
         context_usage,
         app_server_protocol::ThreadContextUsage {
+            budget_tokens: None,
+            budget_context_window: None,
             reasoning_bytes_known: Some(false),
             tools_metadata_source: Some("registeredTools".into()),
             total_bytes: expected_user_bytes + 13,
@@ -1930,6 +1934,8 @@ async fn thread_read_recomputes_context_usage_preserving_registered_definitions_
         "payload": serde_json::to_value(EventMsg::ThreadContextUsageUpdated(
             ThreadContextUsageUpdatedEvent {
                 usage: ThreadContextUsage {
+                    budget_tokens: None,
+                    budget_context_window: None,
                     reasoning_bytes_known: None,
                     tools_metadata_source: Some(protocol::protocol::ToolsMetadataSource::RegisteredTools),
                     total_bytes: 123456,
