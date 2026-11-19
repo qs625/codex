@@ -507,7 +507,7 @@ async fn openai_catalog_requests_use_validated_compatibility_version() {
 
     assert_eq!(
         endpoint.requested_versions(),
-        vec![Some("0.159.1".to_string())]
+        vec![Some("0.169.0".to_string())]
     );
 }
 
@@ -899,7 +899,7 @@ async fn refresh_available_models_refetches_when_cache_stale() {
 }
 
 #[tokio::test]
-async fn refresh_available_models_refetches_when_0_155_catalog_is_cached() {
+async fn refresh_available_models_refetches_when_0_159_catalog_is_cached() {
     let initial_models = vec![remote_model("old", "Old", /*priority*/ 1)];
     let codex_home = tempdir().expect("temp dir");
     let updated_models = vec![remote_model("new", "New", /*priority*/ 2)];
@@ -914,7 +914,7 @@ async fn refresh_available_models_refetches_when_0_155_catalog_is_cached() {
     manager
         .cache_manager
         .mutate_cache_for_test(|cache| {
-            cache.client_version = Some("0.155.0".to_string());
+            cache.client_version = Some("0.159.1".to_string());
         })
         .await
         .expect("cache mutation succeeds");
@@ -927,7 +927,7 @@ async fn refresh_available_models_refetches_when_0_155_catalog_is_cached() {
     assert_eq!(
         endpoint.fetch_count(),
         2,
-        "the 0.155 catalog must be refetched under the 0.159.1 contract"
+        "the 0.159.1 catalog must be refetched under the 0.169.0 contract"
     );
     assert_eq!(
         endpoint.requested_versions(),
@@ -940,7 +940,7 @@ async fn refresh_available_models_refetches_when_0_155_catalog_is_cached() {
 }
 
 #[tokio::test]
-async fn offline_refresh_rejects_0_155_catalog_without_fetching() {
+async fn offline_refresh_rejects_0_159_catalog_without_fetching() {
     let cached_models = vec![remote_model("legacy", "Legacy", /*priority*/ 1)];
     let codex_home = tempdir().expect("temp dir");
     let writer_endpoint = TestModelsEndpoint::new(vec![cached_models]);
@@ -953,7 +953,7 @@ async fn offline_refresh_rejects_0_155_catalog_without_fetching() {
     writer
         .cache_manager
         .mutate_cache_for_test(|cache| {
-            cache.client_version = Some("0.155.0".to_string());
+            cache.client_version = Some("0.159.1".to_string());
         })
         .await
         .expect("cache mutation succeeds");
