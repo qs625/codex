@@ -10,6 +10,7 @@ use crate::request_processors::thread_processor::merge_persisted_resume_metadata
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
 use crate::request_processors::thread_processor::persist_reconciled_thread_run_config;
 use crate::request_processors::thread_processor::restore_persisted_display_turns_from_rollout_items;
+use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
 use crate::request_processors::thread_processor::stored_thread_root_agent_metadata_with_persisted;
 use crate::request_processors::thread_processor::stored_thread_session_source_with_agent_metadata;
 use crate::request_processors::thread_processor::thread_processor_new_thread;
@@ -1064,7 +1065,7 @@ impl TurnRequestProcessor {
         &self,
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
-        stored_thread: thread_store_api::StoredThread,
+        mut stored_thread: thread_store_api::StoredThread,
         expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
     ) -> Result<bool, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
@@ -1100,8 +1101,8 @@ impl TurnRequestProcessor {
             conversation_id: thread_id,
             history: stored_thread
                 .history
-                .as_ref()
-                .map(|history| history.items.clone())
+                .take()
+                .map(|history| history.items)
                 .ok_or_else(|| {
                     internal_error(format!(
                         "thread {thread_id} did not include persisted history"
@@ -1197,6 +1198,10 @@ impl TurnRequestProcessor {
         if projected {
             return Ok(false);
         }
+        let display_input = match &thread_history {
+            InitialHistory::Resumed(history) => compact_native_turn_resume_display_input(&history.history),
+            _ => unreachable!("native turn restore always uses resumed history"),
+        };
         let new_thread = self
             .native_thread_creation
             .resume_thread_with_history_and_source(
@@ -1228,12 +1233,7 @@ impl TurnRequestProcessor {
             &config_snapshot,
             session_configured.rollout_path,
         );
-        if let Some(history) = stored_thread.history.as_ref() {
-            restore_persisted_display_turns_from_rollout_items(
-                &mut loaded_thread,
-                history.items.as_slice(),
-            );
-        }
+        restore_persisted_display_turns_from_rollout_items(&mut loaded_thread, &display_input);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,

@@ -29,6 +29,41 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
         .apply(thread);
 }
 
+/// Display replay needs each context's position and turn ID, including an
+/// absent ID (the row still clears a pending compact summary echo).
+/// These rows are only for the display builder; runtime receives the originals.
+pub(crate) fn compact_native_turn_resume_display_input(items: &[RolloutItem]) -> Vec<RolloutItem> {
+    items.iter().map(|item| match item {
+        RolloutItem::TurnContext(context) => {
+            use protocol::protocol::{AskForApproval, SandboxPolicy, TurnContextItem};
+            RolloutItem::TurnContext(TurnContextItem {
+                turn_id: context.turn_id.clone(),
+                trace_id: None,
+                cwd: Default::default(),
+                current_date: None,
+                timezone: None,
+                approval_policy: AskForApproval::Never,
+                sandbox_policy: SandboxPolicy::DangerFullAccess,
+                permission_profile: None,
+                network: None,
+                file_system_sandbox_policy: None,
+                model: String::new(),
+                personality: None,
+                collaboration_mode: None,
+                realtime_active: None,
+                effort: None,
+                summary: protocol::config_types::ReasoningSummary::Auto,
+                user_instructions: None,
+                developer_instructions: None,
+                init_context_snapshot: None,
+                final_output_json_schema: None,
+                truncation_policy: None,
+            })
+        }
+        other => other.clone(),
+    }).collect()
+}
+
 pub(super) struct PersistedDisplayProjection {
     persisted_turns: Vec<Turn>,
     history_compaction_count: u32,
@@ -3069,6 +3104,21 @@ mod restore_persisted_injected_context_turns_tests {
                 completed_at_ms: 1,
             })),
         ];
+
+        for id in [None, Some(String::new()), Some(turn_id.to_string())] {
+            let mut original = rollout_items.clone();
+            let RolloutItem::TurnContext(context) = &mut original[1] else {
+                panic!("expected context after compact summary");
+            };
+            context.turn_id = id;
+            context.developer_instructions = Some("model-only context".repeat(128));
+            let compact = compact_native_turn_resume_display_input(&original);
+            let mut expected = thread.clone();
+            let mut actual = thread.clone();
+            restore_persisted_display_turns_from_rollout_items(&mut expected, &original);
+            restore_persisted_display_turns_from_rollout_items(&mut actual, &compact);
+            assert_eq!(actual, expected);
+        }
 
         restore_persisted_display_turns_from_rollout_items(&mut thread, &rollout_items);
         prune_turns_to_latest_compaction_boundary(&mut thread.turns);
