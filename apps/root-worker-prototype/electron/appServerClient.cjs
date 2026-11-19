@@ -510,6 +510,9 @@ class AppServerClient extends EventEmitter {
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.write({ id, method, params });
+      if (method === "thread/read" && this.onThreadReadSent) {
+        try { this.onThreadReadSent(); } catch { /* Diagnostics must not affect requests. */ }
+      }
     });
   }
 

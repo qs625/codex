@@ -6,6 +6,8 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
 const PREFIX = "[morpheus] stream-output ";
+const CLIENT_PREFIX = "[morpheus] client-layout ";
+const layoutFields = ["elapsedMs", "mergeNormalizeMs", "projectionMs", "turnCount", "turnItemCount", "cellCount"];
 const LIMIT_RECORDS = 256;
 const LIMIT_BYTES = 40 * 1024;
 const MAX_PENDING_ITEMS = 32;
@@ -72,7 +74,8 @@ async function createRendererOutputCapture(home, io = fs) {
     batches.delete(key);
     append(batch);
   }
-  return (contents, entryUrl) => {
+  let threadReads = 0;
+  const attach = (contents, entryUrl) => {
     const webContentsId = contents.id;
     let documentOrdinal = 0;
     const flushContents = () => {
@@ -89,7 +92,10 @@ async function createRendererOutputCapture(home, io = fs) {
     });
     contents.on("console-message", (details) => {
       if (failed || records >= LIMIT_RECORDS || typeof details.message !== "string" ||
-        details.message.length > 512 || !details.message.startsWith(PREFIX)) return;
+        details.message.length > 512) return;
+      const prefix = details.message.startsWith(PREFIX) ? PREFIX :
+        details.message.startsWith(CLIENT_PREFIX) ? CLIENT_PREFIX : null;
+      if (!prefix) return;
       try {
         if (!details.frame || details.frame !== contents.mainFrame) return;
         const url = new URL(details.frame.url);
@@ -97,7 +103,18 @@ async function createRendererOutputCapture(home, io = fs) {
         url.search = "";
         url.hash = "";
         if (url.href !== entryUrl) return;
-        const value = JSON.parse(details.message.slice(PREFIX.length));
+        const value = JSON.parse(details.message.slice(prefix.length));
+        if (prefix === CLIENT_PREFIX) {
+          if (!value || !["switch", "snapshot"].includes(value.operation) ||
+            Object.keys(value).length !== layoutFields.length + 1 ||
+            !layoutFields.every((key) => Object.hasOwn(value, key) &&
+              (value[key] === null || (Number.isFinite(value[key]) && value[key] >= 0)))) return;
+          append({
+            operation: value.operation, boundary: "react_layout_commit", threadReads,
+            ...Object.fromEntries(layoutFields.map((key) => [key, value[key]])),
+          });
+          return;
+        }
         if (!value || Object.keys(value).length !== 5 || value.operation !== "stream_output" ||
           !boundaries.has(value.boundary) || typeof value.itemId !== "string" ||
           !/^[A-Za-z0-9_-]{1,128}$/.test(value.itemId) ||
@@ -147,6 +164,10 @@ async function createRendererOutputCapture(home, io = fs) {
     });
     return () => pending;
   };
+  attach.recordThreadRead = () => {
+    if (!failed) append({ operation: "thread_read_count", threadReads: ++threadReads });
+  };
+  return attach;
 }
 
 module.exports = { createRendererOutputCapture };

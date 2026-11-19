@@ -129,6 +129,42 @@ test("document navigation separates reused item IDs while same-document navigati
   ]);
 });
 
+test("capture records outbound fast reads and allowlisted layout metrics only", async (t) => {
+  const { AppServerClient } = require("./appServerClient.cjs");
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "renderer-layout-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const directory = path.join(home, "diagnostics");
+  await fs.mkdir(directory);
+  const client = new AppServerClient({ autoStart: false });
+  client.write = ({ id }) => client.handleMessage({ id, result: {} });
+  assert.equal(await createRendererOutputCapture(home), null);
+  await client.sendRequest("thread/read", { threadId: "private" });
+  assert.deepEqual(await fs.readdir(directory), []);
+  await fs.writeFile(path.join(directory, "renderer-output-trace.flag"), "1");
+  const capture = await createRendererOutputCapture(home);
+  client.onThreadReadSent = capture.recordThreadRead;
+  const contents = root();
+  const drain = capture(contents, entry);
+  await client.sendRequest("thread/read", { threadId: "private" });
+  await client.sendRequest("thread/list", {});
+  const layout = {
+    operation: "switch", elapsedMs: 8, mergeNormalizeMs: null,
+    projectionMs: 2, turnCount: 4, turnItemCount: 8, cellCount: 8,
+  };
+  for (const value of [{ ...layout, threadId: "private" }, { ...layout, elapsedMs: "8" }, layout]) {
+    contents.emit("console-message", {
+      frame: contents.mainFrame, message: "[morpheus] client-layout " + JSON.stringify(value),
+    });
+  }
+  await drain();
+  const name = (await fs.readdir(directory)).find((name) => name.endsWith(".jsonl"));
+  const rows = (await fs.readFile(path.join(directory, name), "utf8")).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(rows, [
+    { operation: "thread_read_count", threadReads: 1 },
+    { ...layout, boundary: "react_layout_commit", threadReads: 1 },
+  ]);
+});
+
 test("a writer failure stops capture without escaping the console listener", async () => {
   let attempts = 0;
   const attach = await createRendererOutputCapture("/fixture", {

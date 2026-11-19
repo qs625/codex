@@ -61,7 +61,7 @@ export function beginClientOperation(
   kind: ClientPerformanceOperation["kind"],
   threadId: string | null,
   requestId: number | null = null,
-  enabled = CLIENT_PERFORMANCE_ENABLED,
+  enabled = CLIENT_PERFORMANCE_ENABLED || captureOutput,
 ): ClientPerformanceOperation | null {
   if (!enabled) return null;
   return {
@@ -111,6 +111,16 @@ export function finishClientOperation(
   // Explicit projection, never spread arbitrary data into the diagnostic sink.
   // A layout effect is a React commit boundary, and rAF is a callback, not paint.
   try {
+    if (captureOutput && boundary === "react_layout_commit" &&
+      (operation.kind === "switch" || operation.kind === "snapshot")) {
+      console.info(`[morpheus] client-layout ${JSON.stringify({
+        operation: operation.kind, elapsedMs: performance.now() - operation.started,
+        mergeNormalizeMs: operation.mergeNormalizeMs, projectionMs: operation.projectionMs,
+        turnCount: operation.turnCount, turnItemCount: operation.turnItemCount,
+        cellCount: operation.cellCount,
+      })}`);
+    }
+    if (!CLIENT_PERFORMANCE_ENABLED && captureOutput) return;
     console.info("[morpheus] client-performance", {
       operation: operation.kind, boundary,
       threadId: operation.threadId?.slice(0, 128) ?? null,

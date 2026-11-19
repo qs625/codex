@@ -649,7 +649,10 @@ let rendererOutputCapture;
 function getRendererOutputCapture() {
   return rendererOutputCapture ??= isDev
     ? Promise.resolve(null)
-    : createRendererOutputCapture(resolvePrototypeMorpheusHome());
+    : createRendererOutputCapture(resolvePrototypeMorpheusHome()).then((capture) => {
+        appServerClient.onThreadReadSent = capture?.recordThreadRead;
+        return capture;
+      });
 }
 
 async function createWindow({ browserSnapshot = null, background = false } = {}) {
