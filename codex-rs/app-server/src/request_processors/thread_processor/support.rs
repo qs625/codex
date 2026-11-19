@@ -402,13 +402,23 @@ fn thread_stats_from_rollout_items_and_path(
     items: &[RolloutItem],
     rollout_path: Option<&Path>,
 ) -> ThreadStats {
-    let history_count = items
+    thread_stats_from_compaction_count(persisted_compaction_count(items), rollout_path)
+}
+
+pub(super) fn persisted_compaction_count(items: &[RolloutItem]) -> u32 {
+    items
         .iter()
         .filter(|item| {
             matches!(*item, RolloutItem::Compacted(_))
                 && is_persisted_rollout_item(item, EventPersistenceMode::Limited)
         })
-        .count() as u32;
+        .count() as u32
+}
+
+pub(super) fn thread_stats_from_compaction_count(
+    history_count: u32,
+    rollout_path: Option<&Path>,
+) -> ThreadStats {
     let manifest_count = rollout_path
         .and_then(rollout::segmented_compaction_count_for_rollout_path)
         .unwrap_or(0);
