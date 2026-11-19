@@ -203,7 +203,7 @@ impl ThreadRequestProcessor {
                     continue;
                 }
                 match &thread.lifecycle_status {
-                    ThreadLifecycleStatus::Final {
+                    ThreadLifecycleStatus::Waiting { .. } | ThreadLifecycleStatus::Final {
                         result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
                             | ThreadLifecycleFinalStatus::Interrupted,
                     } => {}

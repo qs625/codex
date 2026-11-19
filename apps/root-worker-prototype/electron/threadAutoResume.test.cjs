@@ -15,6 +15,21 @@ const restartInterrupted = {
   result: { type: "runtimeRestartInterrupted" },
 };
 
+test("waiting recovery requires explicit provenance and respects live and ephemeral vetoes", () => {
+  const lifecycleStatus = { type: "waiting", reason: "eventSubscription" };
+  const confirmed = { id: "root", lifecycleStatus, restartRecoveryEligible: true };
+  const veto = { ...confirmed, restartRecoveryEligible: false };
+  const threads = [
+    { id: "ordinary", lifecycleStatus },
+    { ...confirmed, id: "ephemeral", ephemeral: true },
+    { ...confirmed, id: "active", lifecycleStatus: { type: "active" } },
+    confirmed,
+  ];
+  assert.deepEqual(pickAutoResumeCandidates(threads), [confirmed]);
+  assert.deepEqual(pickAutoResumeCandidates([confirmed, veto]), []);
+  assert.deepEqual(pickAutoResumeCandidates([veto, confirmed]), []);
+});
+
 test("startup provenance gates ordinary interruptions and supersedes legacy status", () => {
   const interrupted = { type: "final", result: { type: "interrupted" } };
   const threads = [

@@ -345,6 +345,9 @@ fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
         }
     }
     let id_string = thread.unwrap();
+    let thread_id = protocol::ThreadId::from_string(&id_string)?;
+    let resume_lock = processor.thread_state_manager.startup_resume_lock(thread_id).await;
+    let restore_guard = resume_lock.lock().await;
     processor.process_request(
         TEST_CONNECTION_ID,
         request_from_client_request(ClientRequest::TurnStart {
@@ -361,8 +364,16 @@ fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
         &AppServerTransport::Stdio,
         session,
     ).await;
+    tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+        while Arc::strong_count(&resume_lock) == 1 {
+            tokio::task::yield_now().await;
+        }
+    }).await?;
+    assert!(server.requests().await.is_empty());
+    drop(restore_guard);
     let _: TurnStartResponse = read_response(&mut outgoing, 3).await;
     tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, server.wait_for_request_count(1)).await?;
+    assert_eq!(server.requests().await.len(), 1);
     let watch = processor.thread_processor.watch_manager_for_tests();
     processor.thread_processor.clear_all_thread_listeners().await;
     // The listener cannot consume the forthcoming abort. Seed its pre-abort

@@ -1660,6 +1660,11 @@ impl ThreadRequestProcessor {
             thread_ids,
             STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY,
             |thread_id| async move {
+                let lock = self.thread_state_manager.startup_resume_lock(thread_id).await;
+                let _resume = lock.lock().await;
+                if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
+                    return (thread_id, Ok(None));
+                }
                 let result = self
                     .ensure_persisted_native_thread_loaded(thread_id, /*parent_trace*/ None)
                     .await;
