@@ -304,6 +304,12 @@ impl From<CoreThreadContextUsageToolBreakdown> for ThreadContextUsageToolBreakdo
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadContextUsage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+    pub budget_tokens: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+    pub budget_context_window: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(optional))]
     pub reasoning_bytes_known: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -322,6 +328,8 @@ pub struct ThreadContextUsage {
 impl From<CoreThreadContextUsage> for ThreadContextUsage {
     fn from(value: CoreThreadContextUsage) -> Self {
         Self {
+            budget_tokens: value.budget_tokens,
+            budget_context_window: value.budget_context_window,
             reasoning_bytes_known: value.reasoning_bytes_known,
             tools_metadata_source: value.tools_metadata_source.map(|_| "registeredTools".to_string()),
             total_bytes: value.total_bytes,
@@ -792,6 +800,8 @@ mod context_usage_knownness_tests {
         });
         for known in [None, Some(false), Some(true)] {
             let mut core: CoreThreadContextUsage = serde_json::from_value(legacy.clone()).unwrap();
+            assert_eq!(core.budget_tokens, None);
+            assert_eq!(core.budget_context_window, None);
             assert_eq!(core.reasoning_bytes_known, None);
             core.reasoning_bytes_known = known;
             let dto = ThreadContextUsage::from(core);
@@ -801,5 +811,24 @@ mod context_usage_knownness_tests {
             let restored: ThreadContextUsage = serde_json::from_value(json).unwrap();
             assert_eq!(restored, dto);
         }
+    }
+
+    #[test]
+    fn backend_compact_budget_serializes_exact_snapshot_without_rewriting_api_usage() {
+        let mut core: CoreThreadContextUsage = serde_json::from_str(include_str!(
+            "../../../../apps/root-worker-prototype/src/testFixtures/compactBudgetUsage.json"
+        )).unwrap();
+        let dto = ThreadContextUsage::from(core.clone());
+        let wire = serde_json::to_value(dto).unwrap();
+        assert_eq!(wire["budgetTokens"], 242375);
+        assert_eq!(wire["budgetContextWindow"], 475000);
+        assert_eq!(wire["budgetUsedPercent"], 51);
+        let restored: CoreThreadContextUsage = serde_json::from_value(wire).unwrap();
+        assert_eq!(restored, core);
+        core.budget_tokens = None;
+        core.budget_context_window = None;
+        let legacy = serde_json::to_value(ThreadContextUsage::from(core)).unwrap();
+        assert!(legacy.get("budgetTokens").is_none());
+        assert!(legacy.get("budgetContextWindow").is_none());
     }
 }

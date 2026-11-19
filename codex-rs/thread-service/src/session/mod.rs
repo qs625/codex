@@ -1387,7 +1387,10 @@ impl Session {
 
     pub(crate) async fn get_total_token_usage(&self) -> i64 {
         let state = self.state.lock().await;
-        state.get_total_token_usage(state.server_reasoning_included())
+        state.compact_token_usage_estimate(matches!(
+            state.session_configuration.provider.wire_api,
+            model_service_api::WireApi::Responses
+        )).total_tokens
     }
 
     pub(crate) async fn compact_token_usage_estimate(&self, turn_context: &TurnContext) -> codex_context_manager::TokenUsageEstimate {
@@ -1396,10 +1399,7 @@ impl Session {
             turn_context.provider.info().wire_api,
             model_service_api::WireApi::Responses
         );
-        state.history.token_usage_estimate_for_model_input(
-            state.server_reasoning_included(),
-            retain_reasoning,
-        )
+        state.compact_token_usage_estimate(retain_reasoning)
     }
 
     pub(crate) async fn total_token_usage(&self) -> Option<TokenUsage> {
@@ -1430,11 +1430,21 @@ impl Session {
             }
         };
         let context_usage = include_context_usage.then(|| {
-            build_thread_context_usage_from_history(
+            let mut usage = build_thread_context_usage_from_history(
                 &state.history,
                 &state.thread_skills(),
                 state.compact_replacement_history_len(),
-            )
+            );
+            let retain_reasoning = matches!(
+                state.session_configuration.provider.wire_api,
+                model_service_api::WireApi::Responses
+            );
+            let estimate = state.compact_token_usage_estimate(retain_reasoning);
+            crate::context_usage::set_compact_budget_observation(
+                &mut usage, estimate.total_tokens,
+                token_usage.as_ref().and_then(|info| info.model_context_window),
+            );
+            usage
         });
         let snapshot = thread_service_api::LiveThreadUsageSnapshot {
             cache_usage: Some(self.cache_usage

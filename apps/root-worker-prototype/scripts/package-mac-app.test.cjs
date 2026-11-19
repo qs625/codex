@@ -28,6 +28,72 @@ const {
   prepareSeedCapsule,
 } = require("./package-mac-app.cjs");
 
+test("Capsule app-server profile pairs fixed cargo arguments and artifact directory", () => {
+  for (const profile of [undefined, "release", "profiling"]) {
+    const plan = buildMacAppPackagePlan({ cwd: "/repo/apps/root-worker-prototype",
+      ...(profile ? { appServerProfile: profile } : {}) });
+    const selected = profile ?? "release";
+    assert.equal(plan.appServerBinaryPath, `/repo/codex-rs/target/${selected}/app-server`);
+    const sentinel = new Error("stop before packaging");
+    let cargoArgs;
+    assert.throws(() => packageMacRuntimeCapsule(plan, {
+      runCommand(command, args) {
+        if (command === "pnpm") return;
+        cargoArgs = args;
+        throw sentinel;
+      },
+    }), (error) => error === sentinel);
+    assert.deepEqual(cargoArgs, [
+      "build", "--manifest-path", "/repo/codex-rs/Cargo.toml",
+      "-p", "app-server", "--bin", "app-server",
+      ...(selected === "profiling" ? ["--profile", "profiling"] : ["--release"]),
+    ]);
+  }
+  assert.throws(() => buildMacAppPackagePlan({ appServerProfile: "debug" }), /release or profiling/);
+});
+
+test("Capsule-local malloc pin hashes final deep-signed binary before outer seal and manifest", (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "capsule-pin-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const crypto = require("node:crypto");
+  const plan = buildMacAppPackagePlan({ cwd: path.join(root, "apps", "root-worker-prototype"),
+    diagnosticMalloc: true });
+  assert.equal(plan.appServerProfile, "release");
+  const resources = path.join(plan.payloadBundlePath, "Contents", "Resources");
+  const native = path.join(resources, "bin", "app-server");
+  fs.mkdirSync(path.dirname(native), { recursive: true });
+  const bytes = Buffer.alloc(64);
+  bytes.writeUInt32LE(0xfeedfacf, 0);
+  bytes.writeUInt32LE(2, 12);
+  fs.writeFileSync(native, bytes, { mode: 0o755 });
+  const payloadExecutable = path.join(plan.payloadBundlePath, "Contents", "MacOS", "Root Worker Runtime");
+  fs.mkdirSync(path.dirname(payloadExecutable), { recursive: true });
+  fs.writeFileSync(payloadExecutable, bytes, { mode: 0o755 });
+  const commands = [];
+  const manifest = prepareSeedCapsule(plan, { runCommand(command, args) {
+    commands.push(args);
+    const staged = path.join(plan.seedPayloadPath, "Contents", "Resources");
+    const pin = path.join(staged, "morpheus-diagnostic-malloc.json");
+    if (args.includes("--force") && args.includes("--deep")) {
+      assert.equal(fs.existsSync(pin), false);
+      // Model deep-sign mutating nested executable bytes before the hash.
+      fs.appendFileSync(path.join(staged, "bin", "app-server"), "signed");
+    }
+    if (args.includes("--force") && !args.includes("--deep") &&
+        args.at(-1) === plan.seedPayloadPath) assert.equal(fs.existsSync(pin), true);
+  } });
+  const staged = path.join(plan.seedPayloadPath, "Contents", "Resources");
+  const pin = JSON.parse(fs.readFileSync(path.join(staged, "morpheus-diagnostic-malloc.json")));
+  assert.equal(fs.statSync(path.join(staged, "morpheus-diagnostic-malloc.json")).mode & 0o777, 0o644);
+  assert.equal(pin.binary, "bin/app-server");
+  assert.equal(pin.sha256, crypto.createHash("sha256")
+    .update(fs.readFileSync(path.join(staged, "bin", "app-server"))).digest("hex"));
+  assert.ok(manifest.entries.some((entry) => entry.path.endsWith("/morpheus-diagnostic-malloc.json")));
+  assert.ok(commands.some((args) => args.includes("--force") && !args.includes("--deep") &&
+    args.at(-1) === plan.seedPayloadPath));
+  assert.equal(buildMacAppPackagePlan().diagnosticMalloc, false);
+});
+
 function runChecked(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,

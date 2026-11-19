@@ -383,20 +383,33 @@ class AppServerClient extends EventEmitter {
       warn: console.warn,
     });
     const launch = await resolveAppServerLaunch(process.env, {
+      resourcesPath: currentResourcesPath(),
       morpheusHome,
       randomToken: () => crypto.randomBytes(32).toString("base64url"),
       writeTokenFile,
       checkListenAvailable: canBindWebSocketListenUrl,
     });
-    const command = launch.command;
     this.mobileConnection = launch.mobileConnection;
     this.mobileConnectionRefreshEnv = launch.mobileConnectionEnv ?? {};
-    this.child = this.spawnProcess(command, {
+    const spawnOptions = {
       cwd: appServerCwd,
       env,
       shell: true,
       stdio: "pipe",
-    });
+    };
+    if (launch.diagnostic) {
+      delete env.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY;
+      delete env.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256;
+      delete env.MallocStackLoggingNoCompact;
+      delete env.MallocStackLoggingDirectory;
+      env.MallocStackLogging = "1";
+      this.child = this.spawnProcess(launch.diagnostic.file, launch.diagnostic.args, {
+        ...spawnOptions,
+        shell: false,
+      });
+    } else {
+      this.child = this.spawnProcess(launch.command, spawnOptions);
+    }
 
     const child = this.child;
 
@@ -748,6 +761,19 @@ function prepareAppServerWorkspace(env, options = {}) {
 
 async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
   const customCommand = baseEnv.APP_SERVER_CMD ?? baseEnv.CODEX_APP_SERVER_CMD;
+  const capsulePin = readCapsuleDiagnosticPin(options.resourcesPath);
+  const diagnosticFile = capsulePin?.file ?? baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY;
+  const diagnosticHash = capsulePin?.sha256 ?? baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256;
+  if (capsulePin && (baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY ||
+      baseEnv.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256)) {
+    throw new Error("Capsule diagnostic pin cannot be overridden by environment");
+  }
+  if (diagnosticFile || diagnosticHash) {
+    if (customCommand) {
+      throw new Error("Diagnostic malloc launch cannot use a custom app-server command");
+    }
+    validateDiagnosticExecutable(diagnosticFile, diagnosticHash);
+  }
   if (customCommand) {
     return {
       command: customCommand,
@@ -761,6 +787,12 @@ async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
   }
   const mobileLaunch = await buildMobileConnectionLaunch(baseEnv, options);
   return {
+    ...(diagnosticFile ? {
+      diagnostic: {
+        file: diagnosticFile,
+        args: buildAppServerArgs(mobileLaunch),
+      },
+    } : {}),
     command: buildDefaultAppServerCommand({
       appServerBinary: resolveDefaultAppServerBinary(options),
       mobileLaunch,
@@ -768,6 +800,78 @@ async function resolveAppServerLaunch(baseEnv = process.env, options = {}) {
     mobileConnection: mobileLaunch.info,
     mobileConnectionEnv: captureMobileConnectionEnv(baseEnv),
   };
+}
+
+function readCapsuleDiagnosticPin(resourcesPath) {
+  if (!resourcesPath) return null;
+  const file = path.join(resourcesPath, "morpheus-diagnostic-malloc.json");
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > 1024) throw new Error("Invalid Capsule diagnostic pin");
+    const buffer = Buffer.alloc(stat.size);
+    if (fs.readSync(fd, buffer, 0, buffer.length, 0) !== buffer.length) {
+      throw new Error("Incomplete Capsule diagnostic pin");
+    }
+    const pin = JSON.parse(buffer.toString("utf8"));
+    if (Object.keys(pin).sort().join(",") !== "binary,sha256" ||
+        pin.binary !== "bin/app-server" || !/^[a-f0-9]{64}$/.test(pin.sha256)) {
+      throw new Error("Invalid Capsule diagnostic pin");
+    }
+    const binary = path.join(resourcesPath, "bin", "app-server");
+    // Only the current payload's own fixed native resource, never an arbitrary path.
+    if (fs.realpathSync(resourcesPath) !== resourcesPath ||
+        fs.realpathSync(binary) !== binary) throw new Error("Escaping Capsule diagnostic binary");
+    return { file: binary, sha256: pin.sha256 };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function validateDiagnosticExecutable(file, expectedHash) {
+  if (process.platform !== "darwin" || !file || !path.isAbsolute(file) ||
+      !/^[a-f0-9]{64}$/.test(expectedHash ?? "") ||
+      fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) {
+    throw new Error("Diagnostic malloc launch requires a pinned native macOS executable");
+  }
+  fs.accessSync(file, fs.constants.X_OK);
+  const fd = fs.openSync(file, "r");
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.alloc(64 * 1024);
+  try {
+    const count = fs.readSync(fd, buffer, 0, buffer.length, null);
+    // Thin 64-bit Mach-O only; scripts, shell wrappers and fat launchers fail closed.
+    if (count < 32 || buffer.readUInt32LE(0) !== 0xfeedfacf ||
+        buffer.readUInt32LE(12) !== 2) {
+      throw new Error("Diagnostic malloc executable must be a thin native Mach-O");
+    }
+    hash.update(buffer.subarray(0, count));
+    for (let n; (n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0;) {
+      hash.update(buffer.subarray(0, n));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (hash.digest("hex") !== expectedHash) {
+    throw new Error("Diagnostic malloc executable hash mismatch");
+  }
+}
+
+function buildAppServerArgs(mobileLaunch) {
+  return [
+    "--listen", "stdio://",
+    ...(mobileLaunch.enabled ? [
+      "--mobile-listen", mobileLaunch.listenUrl,
+      "--ws-auth", "capability-token",
+      "--ws-token-file", mobileLaunch.tokenFile,
+    ] : []),
+  ];
 }
 
 function buildDefaultAppServerCommand({ appServerBinary, mobileLaunch }) {

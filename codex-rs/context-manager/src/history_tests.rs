@@ -1,6 +1,51 @@
 use super::*;
 
 #[test]
+fn compact_coverage_uses_last_successful_baseline_and_preserves_explicit_exclusion() {
+    let reasoning = ResponseItem::Reasoning {
+        id: "opaque".into(), summary: vec![], content: None,
+        encrypted_content: Some("x".repeat(900)),
+    };
+    let user = user_input_text_msg("next turn");
+    let mut history = create_history_with_items(vec![reasoning.clone(), user]);
+    let old_reasoning = estimate_item_token_count(&reasoning);
+    for baseline in [100, 200, 300] {
+        let call_id = format!("local-{baseline}");
+        let call = ResponseItem::FunctionCall {
+            id: None, namespace: None, name: "tool".into(), arguments: "{}".into(), call_id: call_id.clone(),
+        };
+        let local = ResponseItem::FunctionCallOutput {
+            call_id, output: FunctionCallOutputPayload::from_text("local tool result".into()),
+        };
+        history.record_items([&call], TruncationPolicy::Tokens(10000));
+        history.update_token_info(&TokenUsage { total_tokens: baseline, ..Default::default() }, Some(1000));
+        history.record_items([&local], TruncationPolicy::Tokens(10000));
+        for coverage in [None, Some(true), Some(false)] {
+            let usage = history.token_usage_estimate_for_model_input_with_coverage(coverage, true);
+            let compensation = if coverage == Some(false) { old_reasoning } else { 0 };
+            assert_eq!(usage.added_reasoning_tokens, compensation);
+            assert_eq!(usage.total_tokens, baseline + estimate_item_token_count(&local) + compensation);
+            assert_eq!(usage.server_reasoning_coverage, coverage);
+        }
+        assert_eq!(history.token_usage_estimate_for_model_input_with_coverage(Some(false), false)
+            .added_reasoning_tokens, 0);
+    }
+    // A compact replacement is a local projection, never an API baseline with
+    // proved excluded reasoning. Old compensation must not survive it.
+    history.replace(vec![user_input_text_msg("compact summary")]);
+    history.set_recomputed_token_info(TokenUsageInfo {
+        total_token_usage: TokenUsage::default(),
+        last_token_usage: TokenUsage { total_tokens: 40, ..Default::default() },
+        model_context_window: Some(1000),
+    });
+    for coverage in [None, Some(true), Some(false)] {
+        let usage = history.token_usage_estimate_for_model_input_with_coverage(coverage, true);
+        assert_eq!(usage.total_tokens, 40);
+        assert_eq!(usage.added_reasoning_tokens, 0);
+    }
+}
+
+#[test]
 fn local_usage_keeps_reasoning_origin_after_boundary_invalidation() {
     let reasoning = ResponseItem::Reasoning {
         id: "r".into(),

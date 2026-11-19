@@ -22,6 +22,110 @@ const {
 } = require("./appServerClient.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
 
+test("diagnostic launch rejects command wrappers and incomplete pins", async () => {
+  await assert.rejects(resolveAppServerLaunch({
+    APP_SERVER_CMD: "launcher --app-server",
+    MORPHEUS_DIAGNOSTIC_MALLOC_BINARY: "/tmp/app-server",
+    MORPHEUS_DIAGNOSTIC_MALLOC_SHA256: "a".repeat(64),
+  }), /custom app-server command/);
+  await assert.rejects(resolveAppServerLaunch({
+    MORPHEUS_DIAGNOSTIC_MALLOC_BINARY: "/tmp/app-server",
+  }), /pinned native/);
+});
+
+test("diagnostic start uses actual three-argument direct spawn and preserves stdio args", async (t) => {
+  if (process.platform !== "darwin") return t.skip("Mach-O boundary");
+  const crypto = require("node:crypto");
+  const { PassThrough } = require("node:stream");
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "diag-spawn-")));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, "app-server");
+  // Synthetic Mach-O is never executed: the real start() boundary is intercepted.
+  const header = Buffer.alloc(32);
+  header.writeUInt32LE(0xfeedfacf, 0);
+  header.writeUInt32LE(2, 12);
+  fs.writeFileSync(file, header, { mode: 0o700 });
+  const changes = {
+    MORPHEUS_HOME: home,
+    MORPHEUS_DIAGNOSTIC_MALLOC_BINARY: file,
+    MORPHEUS_DIAGNOSTIC_MALLOC_SHA256: crypto.createHash("sha256").update(header).digest("hex"),
+    ROOT_WORKER_MOBILE_LISTEN: "off",
+    APP_SERVER_CMD: undefined,
+    CODEX_APP_SERVER_CMD: undefined,
+  };
+  const previous = Object.fromEntries(Object.keys(changes).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  let invocation;
+  const parentLogging = process.env.MallocStackLogging;
+  const client = new AppServerClient({ autoStart: false, spawnProcess: (...args) => {
+    invocation = args;
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    return child;
+  } });
+  client.initialize = async () => {};
+  client.startMobileConnectionRefresh = () => {};
+  await client.start();
+  assert.equal(invocation.length, 3);
+  assert.equal(invocation[0], file);
+  assert.deepEqual(invocation[1], ["--listen", "stdio://"]);
+  assert.equal(invocation[2].shell, false);
+  assert.equal(invocation[2].env.MallocStackLogging, "1");
+  assert.equal(invocation[2].env.MORPHEUS_DIAGNOSTIC_MALLOC_BINARY, undefined);
+  assert.equal(process.env.MallocStackLogging, parentLogging);
+  const mobile = await resolveAppServerLaunch({
+    ...changes, ROOT_WORKER_MOBILE_LISTEN: "ws://127.0.0.1:8910",
+    ROOT_WORKER_MOBILE_TOKEN: "private-token",
+  }, { morpheusHome: home, tokenFile: path.join(home, "token file") });
+  assert.deepEqual(mobile.diagnostic.args, [
+    "--listen", "stdio://", "--mobile-listen", "ws://127.0.0.1:8910",
+    "--ws-auth", "capability-token", "--ws-token-file", path.join(home, "token file"),
+  ]);
+  assert.equal(mobile.mobileConnection.enabled, true);
+  const resources = path.join(home, "Resources");
+  fs.mkdirSync(path.join(resources, "bin"), { recursive: true });
+  fs.copyFileSync(file, path.join(resources, "bin", "app-server"));
+  const pinPath = path.join(resources, "morpheus-diagnostic-malloc.json");
+  const pinned = { binary: "bin/app-server",
+    sha256: changes.MORPHEUS_DIAGNOSTIC_MALLOC_SHA256 };
+  fs.writeFileSync(pinPath, JSON.stringify(pinned));
+  const installed = await resolveAppServerLaunch({ ROOT_WORKER_MOBILE_LISTEN: "off" },
+    { resourcesPath: resources });
+  assert.equal(installed.diagnostic.file, path.join(resources, "bin", "app-server"));
+  assert.deepEqual(installed.diagnostic.args, ["--listen", "stdio://"]);
+  await assert.rejects(resolveAppServerLaunch(changes, { resourcesPath: resources }),
+    /cannot be overridden/);
+  for (const invalid of [
+    { ...pinned, binary: "../app-server" },
+    { ...pinned, binary: "/tmp/app-server" },
+    { ...pinned, sha256: "0".repeat(64) },
+  ]) {
+    fs.writeFileSync(pinPath, JSON.stringify(invalid));
+    await assert.rejects(resolveAppServerLaunch({}, { resourcesPath: resources }));
+  }
+  fs.unlinkSync(pinPath);
+  fs.symlinkSync(file, pinPath);
+  await assert.rejects(resolveAppServerLaunch({}, { resourcesPath: resources }));
+  fs.unlinkSync(pinPath);
+  assert.equal((await resolveAppServerLaunch({ ROOT_WORKER_MOBILE_LISTEN: "off" },
+    { resourcesPath: resources })).diagnostic, undefined);
+  await assert.rejects(resolveAppServerLaunch({
+    ...changes, MORPHEUS_DIAGNOSTIC_MALLOC_SHA256: "0".repeat(64),
+  }), /hash mismatch/);
+  const ordinary = await resolveAppServerLaunch({ ROOT_WORKER_MOBILE_LISTEN: "off" });
+  assert.equal(ordinary.diagnostic, undefined);
+  fs.writeFileSync(file, "#!/bin/sh\nexec app-server\n");
+  await assert.rejects(resolveAppServerLaunch(changes), /thin native Mach-O/);
+});
+
 function computerUseHelperInfoPlist(bundleId = "com.openai.root-worker-prototype.computer-use.dev") {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">

@@ -5209,9 +5209,9 @@ impl Session {
                 let mut state = self.state.lock().await;
                 state
                     .update_token_info_from_usage(token_usage, turn_context.model_context_window());
-                // Missing coverage is unknown; preserve the legacy excluded
-                // compatibility policy only when committing successful usage.
-                state.set_server_reasoning_included(reasoning_included.unwrap_or(false));
+                // Bind even unknown coverage to this successful usage; a failed
+                // attempt or completion without usage must not replace it.
+                state.set_server_reasoning_coverage(reasoning_included);
                 state.token_info()
             };
             if let Some(token_info) = token_info.as_ref() {
@@ -5325,12 +5325,21 @@ impl Session {
             state.history.set_reasoning_content_replay(
                 turn_context.prepared_model_provider_request.capabilities.replay_reasoning_content,
             );
-            build_thread_context_usage(
+            let mut usage = build_thread_context_usage(
                 &state.history,
                 turn_context,
                 &state.thread_skills(),
                 state.compact_replacement_history_len(),
-            )
+            );
+            let retain_reasoning = matches!(
+                turn_context.provider.info().wire_api,
+                model_service_api::WireApi::Responses
+            );
+            let estimate = state.compact_token_usage_estimate(retain_reasoning);
+            crate::context_usage::set_compact_budget_observation(
+                &mut usage, estimate.total_tokens, turn_context.model_context_window(),
+            );
+            usage
         };
         self.send_event(
             turn_context,

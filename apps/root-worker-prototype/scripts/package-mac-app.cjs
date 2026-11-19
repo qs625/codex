@@ -1,6 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { resolveCargoCommand } = require("../electron/environment.cjs");
@@ -36,7 +37,13 @@ function buildMacAppPackagePlan({
   appName = APP_NAME,
   distDirName = DIST_DIR_NAME,
   resourceStagingDirName = RESOURCE_STAGING_DIR_NAME,
+  appServerProfile = "release",
+  diagnosticMalloc = false,
 } = {}) {
+  if (!["release", "profiling"].includes(appServerProfile)) {
+    throw new Error("appServerProfile must be release or profiling");
+  }
+  if (typeof diagnosticMalloc !== "boolean") throw new Error("diagnosticMalloc must be boolean");
   const repoRoot = path.resolve(cwd, "..", "..");
   const codexRsDir = path.join(repoRoot, "codex-rs");
   const resourceStagingDir = path.join(cwd, resourceStagingDirName);
@@ -58,12 +65,14 @@ function buildMacAppPackagePlan({
     ...PAYLOAD_RELATIVE_PATH.split(path.sep),
   );
   return {
+    appServerProfile,
+    diagnosticMalloc,
     appBundleInfoPlistPath: path.join(appBundlePath, "Contents", "Info.plist"),
     appBundlePath,
     appServerBinaryPath: path.join(
       codexRsDir,
       "target",
-      "release",
+      appServerProfile,
       "app-server",
     ),
     binResourceDir: path.join(resourceStagingDir, "bin"),
@@ -205,6 +214,27 @@ function prepareSeedCapsule(
     cwd: plan.sourceAppDir,
     runCommand,
   });
+  if (plan.diagnosticMalloc) {
+    // Deep-sign every nested executable first. Then hash the final app-server,
+    // seal the pin with a shallow outer signature, and never re-sign its binary.
+    const resources = path.join(plan.seedPayloadPath, "Contents", "Resources");
+    const binary = path.join(resources, "bin", "app-server");
+    const digest = hashDiagnosticBinary(binary, fsOps);
+    fsOps.writeFileSync(path.join(resources, "morpheus-diagnostic-malloc.json"),
+      `${JSON.stringify({ binary: "bin/app-server", sha256: digest })}\n`,
+      { flag: "wx", mode: 0o644 });
+    fsOps.chmodSync(path.join(resources, "morpheus-diagnostic-malloc.json"), 0o644);
+    runCommand("codesign", ["--force", "--sign", "-", plan.seedPayloadPath],
+      { cwd: plan.sourceAppDir });
+    runCommand("codesign", ["--verify", "--deep", "--strict", plan.seedPayloadPath],
+      { cwd: plan.sourceAppDir });
+    if (hashDiagnosticBinary(binary, fsOps) !== digest) {
+      throw new Error("Diagnostic app-server changed after pin signing");
+    }
+  } else if (fsOps.existsSync(path.join(plan.seedPayloadPath, "Contents", "Resources",
+    "morpheus-diagnostic-malloc.json"))) {
+    throw new Error("Ordinary Capsule must not contain a diagnostic pin");
+  }
   return createRuntimeCapsule(plan.seedStagingDir, {
     arch: "arm64",
     executable: PAYLOAD_EXECUTABLE_RELATIVE_PATH.split(path.sep).join("/"),
@@ -212,6 +242,25 @@ function prepareSeedCapsule(
     os: "darwin",
     fsOps,
   });
+}
+
+function hashDiagnosticBinary(file, fsOps = fs) {
+  if (fsOps.realpathSync(file) !== file || !fsOps.statSync(file).isFile()) {
+    throw new Error("Diagnostic binary must be a regular native resource");
+  }
+  const fd = fsOps.openSync(file, "r");
+  const hash = crypto.createHash("sha256");
+  const buffer = Buffer.alloc(64 * 1024);
+  try {
+    let count = fsOps.readSync(fd, buffer, 0, buffer.length, null);
+    if (count < 32 || buffer.readUInt32LE(0) !== 0xfeedfacf ||
+        buffer.readUInt32LE(12) !== 2) throw new Error("Diagnostic binary is not native Mach-O");
+    do {
+      hash.update(buffer.subarray(0, count));
+      count = fsOps.readSync(fd, buffer, 0, buffer.length, null);
+    } while (count);
+  } finally { fsOps.closeSync(fd); }
+  return hash.digest("hex");
 }
 
 function buildLauncher(plan, seedReleaseId, { runCommand = run } = {}) {
@@ -341,7 +390,7 @@ function packageMacRuntimeCapsule(
       "app-server",
       "--bin",
       "app-server",
-      "--release",
+      ...(plan.appServerProfile === "profiling" ? ["--profile", "profiling"] : ["--release"]),
     ],
     { cwd: plan.repoRoot },
   );
@@ -373,11 +422,12 @@ function packageMacRuntimeCapsule(
   return { manifest, sourceCommit };
 }
 
-function packageMacApp({ cwd = process.cwd(), platform = process.platform } = {}) {
+function packageMacApp({ cwd = process.cwd(), platform = process.platform, appServerProfile = "release",
+  diagnosticMalloc = false } = {}) {
   if (platform !== "darwin") {
     throw new Error("macOS app packaging requires codesign and must run on macOS.");
   }
-  const plan = buildMacAppPackagePlan({ cwd });
+  const plan = buildMacAppPackagePlan({ cwd, appServerProfile, diagnosticMalloc });
   for (const target of [
     plan.distDir,
     plan.payloadStagingDir,
@@ -419,7 +469,15 @@ function run(command, args, options = {}) {
 }
 
 if (require.main === module) {
-  packageMacApp();
+  const args = process.argv.slice(2);
+  if (new Set(args).size !== args.length ||
+      args.some((arg) => !["--diagnostic-profiling", "--diagnostic-malloc"].includes(arg))) {
+    throw new Error("Only --diagnostic-profiling and --diagnostic-malloc are supported");
+  }
+  packageMacApp({
+    appServerProfile: args.includes("--diagnostic-profiling") ? "profiling" : "release",
+    diagnosticMalloc: args.includes("--diagnostic-malloc"),
+  });
 }
 
 module.exports = {

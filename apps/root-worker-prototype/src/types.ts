@@ -492,6 +492,8 @@ type ThreadContextUsageToolBreakdown = {
 };
 
 export type ThreadContextUsage = {
+  budgetTokens?: number | null;
+  budgetContextWindow?: number | null;
   reasoningBytesKnown?: boolean;
   toolsMetadataSource?: "registeredTools";
   totalBytes: number;

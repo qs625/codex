@@ -422,6 +422,144 @@ function makeCompactItem(id: string, summary?: string): ThreadItem {
   };
 }
 
+test("compaction no-marker delta preserves dense history and orphan legacy summaries", () => {
+  const orphan = makeAgentMessage("orphan:summary", "first");
+  const repeatedOrphan = makeAgentMessage("orphan:summary", "second");
+  const history = makeTurn("history", [
+    makeAgentMessage("ordinary", "unchanged"), orphan, repeatedOrphan,
+  ]);
+  const empty = makeTurn("empty", []);
+  const active = makeTurn("active", [makeAgentMessage("stream", "hello")]);
+  const thread = { ...makeThread(), turns: [history, empty, active] };
+
+  const updated = appendAgentDelta(thread, "active", "stream", " world");
+  assert.equal(updated.turns[0], history);
+  assert.equal(updated.turns[1], empty);
+  assert.equal(updated.turns[0]!.items[1], orphan);
+  assert.equal(updated.turns[0]!.items[2], repeatedOrphan);
+  const streamed = updated.turns[2]!.items[0]!;
+  const original = active.items[0]!;
+  assert.ok(streamed.type === "agentMessage" && original.type === "agentMessage");
+  assert.equal(streamed.text, "hello world");
+  assert.equal(original.text, "hello");
+});
+
+test("compaction delta retains cross-turn marker deduplication and summary placement", () => {
+  const marker = makeCompactItem("compact");
+  const summary = makeAgentMessage("compact:summary", "summary");
+  const thread = {
+    ...makeThread(),
+    turns: [
+      makeTurn("old", [marker]),
+      makeTurn("latest", [marker]),
+      makeTurn("legacy", [summary]),
+    ],
+  };
+  const updated = appendAgentDelta(thread, "latest", "compact:summary", " plus");
+  const markers = updated.turns.flatMap((turn) =>
+    turn.items.filter((item) => item.type === "contextCompaction"));
+  assert.equal(markers.length, 1);
+  const markerTurn = updated.turns.find((turn) =>
+    turn.items.some((item) => item.type === "contextCompaction"))!;
+  assert.equal(markerTurn.id, "latest");
+  assert.deepEqual(markerTurn.items.map((item) => item.id), ["compact", "compact:summary"]);
+  assert.ok(updated.turns.every((turn) =>
+    turn === markerTurn || turn.items.every((item) => item.id !== "compact:summary")));
+});
+
+test("compaction public delta path retains rejection of sparse item arrays", () => {
+  // Wire JSON arrays are dense. The public normalizer already rejects holes;
+  // the private no-marker shortcut must not become a hole-normalization policy.
+  const sparse = makeTurn("sparse", Array<ThreadItem>(1));
+  assert.throws(() => appendAgentDelta(
+    { ...makeThread(), turns: [sparse] }, "new", "message", "delta"), TypeError);
+});
+
+test("appendAgentDelta compaction batch retains last synthetic active state and history order", () => {
+  const subscription = [makeUserMessage("latest-subscription", "latest")];
+  const commands = [makeCommandExecution({ id: "latest-command" })];
+  const history = makeTurn("history", [makeAgentMessage("history-item", "history")]);
+  const active = makeTurn("active", [makeAgentMessage("stream", "start")]);
+  const thread = {
+    ...makeThread(),
+    turns: [
+      makeTurn("active-subscriptions", [makeUserMessage("old-subscription", "old")]),
+      history,
+      makeTurn("active-commands", [makeCommandExecution({ id: "old-command" })]),
+      makeTurn("active-subscriptions", subscription),
+      active,
+      makeTurn("active-commands", commands),
+    ],
+  };
+  const updated = appendAgentDelta(thread, "active", "stream", " more");
+  assert.deepEqual(updated.turns.map((turn) => turn.id), ["history", "active"]);
+  assert.equal(updated.turns[0], history);
+  assert.equal(updated.activeSubscriptionItems, subscription);
+  assert.deepEqual(updated.activeCommandItems, commands);
+  assert.deepEqual(thread.turns.map((turn) => turn.id), [
+    "active-subscriptions", "history", "active-commands",
+    "active-subscriptions", "active", "active-commands",
+  ]);
+});
+
+test("appendAgentDelta compaction batch preserves last empty synthetic state", () => {
+  const emptySubscription: ThreadItem[] = [];
+  const emptyCommands: ThreadItem[] = [];
+  const thread = {
+    ...makeThread(),
+    activeSubscriptionItems: [makeUserMessage("fallback", "fallback")],
+    activeCommandItems: [makeCommandExecution()],
+    turns: [
+      makeTurn("active-subscriptions", emptySubscription),
+      makeTurn("active-commands", emptyCommands),
+      makeTurn("active", [makeAgentMessage("stream", "start")]),
+    ],
+  };
+  const updated = appendAgentDelta(thread, "active", "stream", "");
+  assert.equal(updated.activeSubscriptionItems, emptySubscription);
+  assert.deepEqual(updated.activeCommandItems, emptyCommands);
+  assert.deepEqual(updated.turns.map((turn) => turn.id), ["active"]);
+});
+
+test("appendAgentDelta target item copy preserves unrelated identities and sparse flattening", () => {
+  const unrelated = makeUserMessage("user", "unchanged");
+  const items = Array<ThreadItem>(1);
+  items.push(unrelated, makeAgentMessage("stream", "start"));
+  const thread = { ...makeThread(), turns: [makeTurn("active", items)] };
+  const updated = appendAgentDelta(thread, "active", "stream", " more");
+  assert.equal(updated.turns[0]!.items.length, 2);
+  assert.equal(updated.turns[0]!.items[0], unrelated);
+  const streamed = updated.turns[0]!.items[1]!;
+  assert.ok(streamed.type === "agentMessage");
+  assert.equal(streamed.text, "start more");
+  assert.equal(items.length, 3);
+  assert.equal(0 in items, false);
+});
+
+test("compaction batch last nullish synthetic items restore original fallback", () => {
+  for (const items of [null, undefined]) {
+    const subscription = [makeUserMessage("fallback", "fallback")];
+    const commands = [makeCommandExecution({ id: "fallback-command" })];
+    const active = makeTurn("active", [makeAgentMessage("stream", "start")]);
+    const thread = {
+      ...makeThread(),
+      activeSubscriptionItems: subscription,
+      activeCommandItems: commands,
+      turns: [
+        makeTurn("active-subscriptions", [makeUserMessage("previous", "previous")]),
+        makeTurn("active-commands", [makeCommandExecution({ id: "previous-command" })]),
+        makeTurn("active-subscriptions", items as unknown as ThreadItem[]),
+        makeTurn("active-commands", items as unknown as ThreadItem[]),
+        active,
+      ],
+    };
+    const updated = updateThreadTurnLifecycle(thread, active);
+    assert.equal(updated.activeSubscriptionItems, subscription);
+    assert.deepEqual(updated.activeCommandItems, commands);
+    assert.deepEqual(updated.turns.map((turn) => turn.id), ["active"]);
+  }
+});
+
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 type CommandNotificationItem = Extract<
   ThreadItem,

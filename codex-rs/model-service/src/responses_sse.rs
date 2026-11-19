@@ -32,6 +32,34 @@ use transport_client::StreamResponse;
 use crate::transport_telemetry::summarize_sse_poll;
 
 const X_REASONING_INCLUDED_HEADER: &str = "x-reasoning-included";
+pub(crate) fn parse_reasoning_included_header(headers: &http::HeaderMap) -> Option<bool> {
+    let value = headers.get(X_REASONING_INCLUDED_HEADER)?.to_str().ok()?;
+    match value.trim().to_ascii_lowercase().as_str() {
+        // Preserve the legacy empty opt-in header, but do not misread explicit
+        // false as true merely because a header exists.
+        "" | "true" | "1" => Some(true),
+        "false" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod reasoning_coverage_tests {
+    use super::parse_reasoning_included_header;
+
+    #[test]
+    fn reasoning_coverage_distinguishes_absence_false_and_legacy_opt_in() {
+        let mut headers = http::HeaderMap::new();
+        assert_eq!(parse_reasoning_included_header(&headers), None);
+        for (value, expected) in [
+            ("true", Some(true)), ("1", Some(true)), ("", Some(true)),
+            ("false", Some(false)), ("0", Some(false)), ("unknown", None),
+        ] {
+            headers.insert("x-reasoning-included", http::HeaderValue::from_static(value));
+            assert_eq!(parse_reasoning_included_header(&headers), expected);
+        }
+    }
+}
 const OPENAI_MODEL_HEADER: &str = "openai-model";
 const REQUEST_ID_HEADER: &str = "x-request-id";
 const TRUSTED_ACCESS_FOR_CYBER_VERIFICATION: &str = "trusted_access_for_cyber";
@@ -90,10 +118,7 @@ pub(crate) fn spawn_response_stream(
         .get(OPENAI_MODEL_HEADER)
         .and_then(|value| value.to_str().ok())
         .map(ToString::to_string);
-    let reasoning_included = stream_response
-        .headers
-        .get(X_REASONING_INCLUDED_HEADER)
-        .is_some();
+    let reasoning_included = parse_reasoning_included_header(&stream_response.headers);
     let upstream_request_id = stream_response
         .headers
         .get(REQUEST_ID_HEADER)
@@ -124,9 +149,9 @@ pub(crate) fn spawn_response_stream(
         if let Some(etag) = models_etag {
             let _ = delivery.send(tx_event.send(Ok(ResponseEvent::ModelsEtag(etag)))).await;
         }
-        if reasoning_included {
+        if let Some(included) = reasoning_included {
             let _ = delivery.send(tx_event
-                .send(Ok(ResponseEvent::ServerReasoningIncluded(true))))
+                .send(Ok(ResponseEvent::ServerReasoningIncluded(included))))
                 .await;
         }
         process_sse(

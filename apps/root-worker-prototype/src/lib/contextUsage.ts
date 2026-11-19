@@ -363,11 +363,12 @@ export function buildComposerContextUsage(
 ) {
   const tokenUsage = thread?.threadUsage?.tokenUsage ?? thread?.tokenUsage;
   const contextUsage = thread?.threadUsage?.contextUsage ?? thread?.contextUsage;
-  const last = tokenUsage?.last.totalTokens;
-  const window = contextWindowTokensFromTokenUsage(tokenUsage, modelContextWindowOverride);
+  const budget = backendBudget(contextUsage);
+  const last = budget?.tokens ?? tokenUsage?.last.totalTokens;
+  const window = budget?.window ?? contextWindowTokensFromTokenUsage(tokenUsage, modelContextWindowOverride);
   const validCounts = typeof last === "number" && Number.isFinite(last) && last >= 0 &&
     typeof window === "number" && Number.isFinite(window) && window > 0;
-  const rawPercent = validCounts ? last / window * 100 : null;
+  const rawPercent = budget?.percent ?? (validCounts ? last / window * 100 : null);
   const percent = rawPercent != null && Number.isFinite(rawPercent) ? rawPercent : null;
   const known = percent != null;
   const raw = contextUsage ? projectedCategoryUnits(contextUsage) : null;
@@ -397,6 +398,7 @@ function buildBackendContextUsageAnalysis(
   modelContextWindowOverride?: number | null,
 ): ContextUsageAnalysis {
   const contextUsage = snapshot.contextUsage;
+  const budget = backendBudget(contextUsage);
   const loadedConcreteSkills = mergeLoadedSkills(
     snapshot.skillLoads,
     contextUsage,
@@ -411,9 +413,9 @@ function buildBackendContextUsageAnalysis(
   const totalUsedTokens = categoryDistributionTokensFromTokenUsage(
     snapshot.tokenUsage,
   );
-  const lastUsedTokens = usedTokensFromTokenUsage(snapshot.tokenUsage) ?? 0;
+  const lastUsedTokens = budget?.tokens ?? usedTokensFromTokenUsage(snapshot.tokenUsage) ?? 0;
   const contextWindowTokens =
-    contextWindowTokensFromTokenUsage(
+    budget?.window ?? contextWindowTokensFromTokenUsage(
       snapshot.tokenUsage,
       modelContextWindowOverride,
     ) ?? 0;
@@ -441,16 +443,16 @@ function buildBackendContextUsageAnalysis(
       );
 
   return {
-    hasBudgetData: hasContextWindow(
+    hasBudgetData: budget != null || hasContextWindow(
       snapshot.tokenUsage,
       modelContextWindowOverride,
     ),
-    budgetUsedPercent: budgetPercentFromTokenUsage(
+    budgetUsedPercent: budget?.percent ?? budgetPercentFromTokenUsage(
       snapshot.tokenUsage,
       modelContextWindowOverride,
     ),
-    usedTokens: usedTokensFromTokenUsage(snapshot.tokenUsage),
-    contextWindowTokens: contextWindowTokensFromTokenUsage(
+    usedTokens: budget?.tokens ?? usedTokensFromTokenUsage(snapshot.tokenUsage),
+    contextWindowTokens: budget?.window ?? contextWindowTokensFromTokenUsage(
       snapshot.tokenUsage,
       modelContextWindowOverride,
     ),
@@ -762,13 +764,26 @@ function categoryDistributionTokensFromTokenUsage(
   return totalTokens > 0 ? totalTokens : 0;
 }
 
+function backendBudget(contextUsage: ThreadContextUsage | null | undefined) {
+  const tokens = contextUsage?.budgetTokens;
+  const window = contextUsage?.budgetContextWindow;
+  const percent = contextUsage?.budgetUsedPercent;
+  if (typeof tokens !== "number" || !Number.isSafeInteger(tokens) || tokens < 0 ||
+      typeof window !== "number" || !Number.isSafeInteger(window) || window <= 0 ||
+      typeof percent !== "number" || !Number.isFinite(percent) ||
+      percent !== Math.min(100, Math.max(0, Math.floor(tokens * 100 / window)))) {
+    return null;
+  }
+  return { tokens, window, percent };
+}
+
 function contextWindowTokensFromTokenUsage(
   tokenUsage: ThreadTokenUsage | null | undefined,
   modelContextWindowOverride?: number | null,
 ) {
-  if (modelContextWindowOverride && modelContextWindowOverride > 0) {
-    return modelContextWindowOverride;
-  }
   const modelContextWindow = tokenUsage?.modelContextWindow ?? 0;
-  return modelContextWindow > 0 ? modelContextWindow : null;
+  if (Number.isFinite(modelContextWindow) && modelContextWindow > 0) return modelContextWindow;
+  return typeof modelContextWindowOverride === "number" &&
+    Number.isFinite(modelContextWindowOverride) && modelContextWindowOverride > 0
+    ? modelContextWindowOverride : null;
 }
