@@ -1446,7 +1446,7 @@ mod probe_lease_tests {
             headers
                 .get(http::header::USER_AGENT)
                 .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| value.contains("/0.159.1 "))
+                .is_some_and(|value| value.contains("/0.169.0-alpha.11.1 "))
         );
         assert_eq!(
             headers.get("chatgpt-account-id"),
