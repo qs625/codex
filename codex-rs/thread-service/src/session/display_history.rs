@@ -4,6 +4,7 @@ use protocol::models::ResponseItem;
 use protocol::protocol::RolloutItem;
 use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
 use protocol::protocol::{EventMsg, InitContextSnapshot, InjectedContextEnvelope, TurnContextItem};
+use protocol::protocol::SessionConfiguredEvent;
 use std::collections::HashMap;
 
 fn injected_context(item: &RolloutItem) -> Option<&InjectedContextItem> {
@@ -153,6 +154,33 @@ fn clone_projected_context(context: &TurnContextItem) -> TurnContextItem {
     }
 }
 
+fn clone_for_display(item: &RolloutItem) -> RolloutItem {
+    let RolloutItem::EventMsg(EventMsg::SessionConfigured(event)) = item else {
+        return item.clone();
+    };
+    // The live display uses the top-level rollout events for history. Keep the
+    // configured row and its metadata without duplicating the replay payload.
+    RolloutItem::EventMsg(EventMsg::SessionConfigured(SessionConfiguredEvent {
+        session_id: event.session_id,
+        thread_id: event.thread_id,
+        forked_from_id: event.forked_from_id,
+        thread_source: event.thread_source,
+        thread_name: event.thread_name.clone(),
+        model: event.model.clone(),
+        model_provider_id: event.model_provider_id.clone(),
+        service_tier: event.service_tier.clone(),
+        approval_policy: event.approval_policy,
+        approvals_reviewer: event.approvals_reviewer,
+        permission_profile: event.permission_profile.clone(),
+        active_permission_profile: event.active_permission_profile.clone(),
+        cwd: event.cwd.clone(),
+        reasoning_effort: event.reasoning_effort,
+        initial_messages: None,
+        network_proxy: event.network_proxy.clone(),
+        rollout_path: event.rollout_path.clone(),
+    }))
+}
+
 fn clone_batch_item(
     item: &RolloutItem,
     facts: &HashMap<String, Option<&InjectedContextItem>>,
@@ -180,6 +208,55 @@ pub(crate) struct DisplayRolloutItems {
 mod tests {
     use super::*;
     use protocol::protocol::CompactedItem;
+
+    #[test]
+    fn borrowed_display_append_preserves_order_and_only_omits_configured_replay() {
+        let ordinary = RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+        ));
+        let full = serde_json::json!({
+            "type": "session_configured",
+            "session_id": "67e55044-10b1-426f-9247-bb680e5fe0c7",
+            "thread_id": "67e55044-10b1-426f-9247-bb680e5fe0c8",
+            "forked_from_id": "67e55044-10b1-426f-9247-bb680e5fe0c9",
+            "thread_name": "resumed",
+            "model": "test-model",
+            "model_provider_id": "test-provider",
+            "approval_policy": "never",
+            "permission_profile": protocol::models::PermissionProfile::read_only(),
+            "cwd": std::env::current_dir().unwrap(),
+            "initial_messages": [{"type": "thread_rolled_back", "num_turns": 2}],
+        });
+        let configured: EventMsg = serde_json::from_value(full).unwrap();
+        let mut expected = serde_json::to_value(&configured).unwrap();
+        assert!(expected.as_object_mut().unwrap().remove("initial_messages").is_some());
+        let input = [RolloutItem::EventMsg(configured), ordinary.clone()];
+        let ordinary_wire = serde_json::to_value([&ordinary]).unwrap();
+        for preseed in [false, true] {
+            let mut display = DisplayRolloutItems::default();
+            if preseed {
+                display.extend(vec![ordinary.clone()]);
+            }
+            display.extend_from_slice(&input);
+            let snapshot = display.to_vec();
+            let index = usize::from(preseed);
+            assert_eq!(snapshot.len(), index + 2);
+            if preseed {
+                assert_eq!(serde_json::to_value(&snapshot[..1]).unwrap(), ordinary_wire);
+            }
+            let RolloutItem::EventMsg(stored) = &snapshot[index] else {
+                panic!("expected configured event");
+            };
+            assert_eq!(serde_json::to_value(stored).unwrap(), expected);
+            assert_eq!(serde_json::to_value(&snapshot[index + 1..]).unwrap(), ordinary_wire);
+        }
+        assert!(matches!(
+            &input[0],
+            RolloutItem::EventMsg(EventMsg::SessionConfigured(event))
+                if matches!(event.initial_messages.as_deref(),
+                    Some([EventMsg::ThreadRolledBack(rollback)]) if rollback.num_turns == 2)
+        ));
+    }
 
     async fn projection_fixture() -> (RolloutItem, RolloutItem) {
         let (_, turn) = crate::session::tests::make_session_and_context().await;
@@ -639,11 +716,14 @@ impl DisplayRolloutItems {
 
     pub(crate) fn extend_from_slice(&mut self, items: &[RolloutItem]) {
         if !self.groups.is_empty() {
-            self.extend(items.to_vec());
+            self.extend(items.iter().map(clone_for_display).collect());
             return;
         }
         let facts = batch_facts(items);
-        let items = items.iter().map(|item| clone_batch_item(item, &facts)).collect();
+        let items = items.iter().map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::SessionConfigured(_)) => clone_for_display(item),
+            _ => clone_batch_item(item, &facts),
+        }).collect();
         self.append_owned_items(items);
     }
 
