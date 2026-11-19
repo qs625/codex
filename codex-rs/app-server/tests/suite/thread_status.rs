@@ -38,11 +38,29 @@ use app_test_support::to_response;
 use core_test_support::responses;
 use core_test_support::streaming_sse::StreamingSseChunk;
 use core_test_support::streaming_sse::start_streaming_sse_server;
+use core_test_support::streaming_sse::start_streaming_sse_server_with_request_order;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+async fn restart_status_slots(
+    home: &std::path::Path,
+    id: &str,
+) -> Result<(Option<String>, Option<String>)> {
+    use sqlx::Connection;
+    let mut db = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(home.join(state::STATE_DB_FILENAME))
+            .read_only(true),
+    )
+    .await?;
+    Ok(sqlx::query_as("SELECT thread_status, last_run_status FROM threads WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut db)
+        .await?)
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_input() -> Result<()> {
@@ -242,6 +260,313 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
             reason: ThreadLifecycleWaitReason::EventSubscription,
         },
     ), "recovery input must restore subscription waiting and no longer be a restart candidate");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_prepare_then_teardown_preserves_subscription_wait_candidate() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::EventSubscription, RestartExit::Eof).await
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_prepare_then_teardown_preserves_command_wait_candidate() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Eof).await
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_prepare_then_teardown_preserves_command_wait_candidate_on_sigterm() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Sigterm).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restart_prepare_then_teardown_preserves_child_wait_candidate() -> Result<()> {
+    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Child, RestartExit::Eof).await
+}
+
+enum RestartExit {
+    Eof,
+    #[cfg(unix)]
+    Sigterm,
+}
+
+async fn restart_waiting_thread_across_processes(
+    reason: ThreadLifecycleWaitReason,
+    exit: RestartExit,
+) -> Result<()> {
+    let home = TempDir::new()?;
+    let (_release, blocked) = tokio::sync::oneshot::channel();
+    let schedule_args = serde_json::to_string(&json!({
+        "schedule": { "kind": "once_after", "delay_ms": 3_600_000u64 }
+    }))?;
+    let command_args = serde_json::to_string(&json!({
+        "cmd": "exec sleep 30", "yield_time_ms": 100,
+    }))?;
+    let (tool, args) = match reason {
+        ThreadLifecycleWaitReason::EventSubscription => ("schedule_subscribe", schedule_args),
+        ThreadLifecycleWaitReason::Command => ("exec_command", command_args),
+        ThreadLifecycleWaitReason::Child => (
+            "spawn_agent",
+            json!({"task_name": "restart_child", "message": "restart-stage-child-probe"}).to_string(),
+        ),
+    };
+    let waiting = ThreadLifecycleStatus::Waiting { reason };
+    let subscription_wait = matches!(waiting, ThreadLifecycleStatus::Waiting {
+        reason: ThreadLifecycleWaitReason::EventSubscription,
+    });
+    let restart = ThreadLifecycleStatus::Final {
+        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+    };
+    let child_wait = matches!(waiting, ThreadLifecycleStatus::Waiting {
+        reason: ThreadLifecycleWaitReason::Child,
+    });
+    let mut streams = vec![
+        vec![StreamingSseChunk {
+            gate: None,
+            body: responses::sse(vec![
+                responses::ev_response_created("subscription"),
+                responses::ev_function_call("call-wait-tool", tool, &args),
+                responses::ev_completed("subscription"),
+            ]),
+        }],
+        vec![StreamingSseChunk {
+            gate: None,
+            body: create_final_assistant_message_sse_response("scheduled")?,
+        }],
+        vec![
+            StreamingSseChunk {
+                gate: None,
+                body: responses::sse(vec![responses::ev_response_created("before-restart")]),
+            },
+            StreamingSseChunk {
+                gate: Some(blocked),
+                body: create_final_assistant_message_sse_response("must be interrupted")?,
+            },
+        ],
+        vec![StreamingSseChunk {
+            gate: None,
+            body: create_final_assistant_message_sse_response("recovered")?,
+        }],
+    ];
+    let (_release_child, blocked_child) = tokio::sync::oneshot::channel();
+    if child_wait {
+        streams.insert(1, vec![StreamingSseChunk {
+            gate: Some(blocked_child),
+            body: create_final_assistant_message_sse_response("child completed")?,
+        }]);
+    }
+    let (server, _completions) = start_streaming_sse_server_with_request_order(streams, move |body, queued| {
+        // After spawn, the child dispatch and parent tool continuation may race.
+        // Only the child input contains the probe without the spawn call id.
+        if child_wait && queued == 4
+            && body.windows(b"call-wait-tool".len()).any(|value| value == b"call-wait-tool")
+        {
+            1
+        } else {
+            0
+        }
+    })
+    .await;
+    create_config_toml(home.path(), &server.uri())?;
+    let thread_id = {
+        let mut first = McpProcess::new(home.path()).await?;
+        first.initialize_with_client_info(ClientInfo {
+            name: "root_worker_prototype_electron".into(),
+            title: None,
+            version: "test".into(),
+        }).await?;
+        let request = first.send_client_lifecycle_register_request(
+            ClientLifecycleRegisterParams { host_id: "restart-regression".into() },
+        ).await?;
+        let _: ClientLifecycleRegisterResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        let request = first.send_thread_start_request(ThreadStartParams {
+            model: Some("mock-model".into()),
+            approval_policy: Some(app_server_protocol::AskForApproval::Never),
+            ..Default::default()
+        }).await?;
+        let started: ThreadStartResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        let id = started.thread.id;
+        let request = first.send_turn_start_request(TurnStartParams {
+            thread_id: id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "establish a passive wait".into(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        }).await?;
+        let _: TurnStartResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        timeout(DEFAULT_READ_TIMEOUT,
+            first.read_stream_until_notification_message("turn/completed"),
+        ).await??;
+        timeout(DEFAULT_READ_TIMEOUT, async {
+            let expected = serde_json::to_string(&waiting)?;
+            loop {
+                let (current, last_run) = restart_status_slots(home.path(), &id).await?;
+                if current.as_deref() == Some(expected.as_str()) && current == last_run {
+                    return Ok::<_, anyhow::Error>(());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.context("initial ordinary wait did not reach both DB slots")??;
+        let request = first.send_turn_start_request(TurnStartParams {
+            thread_id: id.clone(),
+            input: vec![V2UserInput::Text {
+                text: "work before restart".into(),
+                text_elements: Vec::new(),
+            }],
+            ..Default::default()
+        }).await?;
+        let _: TurnStartResponse = to_response(
+            first.read_stream_until_response_message(RequestId::Integer(request)).await?,
+        )?;
+        // Observe actual model dispatch before preparing, without a paid provider.
+        timeout(DEFAULT_READ_TIMEOUT, server.wait_for_request_count(if child_wait { 4 } else { 3 })).await?;
+        let request = first.send_client_lifecycle_shutdown_request(
+            ClientLifecycleShutdownParams {
+                reason: Some("restart regression".into()),
+                runtime_restart: Some(app_server_protocol::RuntimeRestartPrepareParams {}),
+            },
+        ).await?;
+        let response: ClientLifecycleShutdownResponse = to_response(
+            timeout(DEFAULT_READ_TIMEOUT,
+                first.read_stream_until_response_message(RequestId::Integer(request)),
+            ).await??,
+        )?;
+        assert!(response.shutdown);
+        eprintln!("after prepare response: {:?}", restart_status_slots(home.path(), &id).await?);
+        match exit {
+            RestartExit::Eof => {
+                assert!(timeout(DEFAULT_READ_TIMEOUT, first.close_stdin_and_wait_for_exit()).await??.success());
+            }
+            #[cfg(unix)]
+            RestartExit::Sigterm => {
+                use std::os::unix::process::ExitStatusExt;
+                let status = timeout(DEFAULT_READ_TIMEOUT, first.terminate_and_wait_for_exit()).await??;
+                assert_eq!(status.signal(), Some(15), "single-stdio child exit: {status}");
+            }
+        }
+        let rollout_path = started.thread.path.context("durable root rollout path")?;
+        let rollout = std::fs::read_to_string(rollout_path)?;
+        assert!(rollout.lines().any(|line| {
+            let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+                return false;
+            };
+            record["type"] == "event_msg"
+                && record["payload"]["type"] == "turn_aborted"
+                && record["payload"]["reason"] == "runtime_restart_interrupted"
+        }), "outgoing process must persist the canonical restart abort");
+        id
+    };
+    let after_exit = restart_status_slots(home.path(), &thread_id).await?;
+    eprintln!("after process exit: {after_exit:?}");
+    let mut second = McpProcess::new(home.path()).await?;
+    second.initialize().await?;
+    eprintln!("after initialize: {:?}", restart_status_slots(home.path(), &thread_id).await?);
+    let request = second.send_thread_list_request(ThreadListParams {
+        use_state_db_only: true,
+        model_providers: Some(Vec::new()),
+        cursor: None,
+        limit: Some(10),
+        sort_key: None,
+        sort_direction: None,
+        source_kinds: None,
+        archived: None,
+        cwd: None,
+        search_term: None,
+    }).await?;
+    let listed: ThreadListResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    let after_list = restart_status_slots(home.path(), &thread_id).await?;
+    eprintln!("after first list: {after_list:?}");
+    if subscription_wait {
+        let expected = serde_json::to_string(&restart)?;
+        let expected = (Some(expected.clone()), Some(expected));
+        assert_eq!(after_exit, expected, "old process exit");
+        assert_eq!(after_list, expected, "first list DB slots");
+        assert_eq!(
+            listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
+            restart,
+        );
+        return Ok(());
+    }
+    let before_read = restart_status_slots(home.path(), &thread_id).await?;
+    eprintln!("before first read: {before_read:?}");
+    let request = second.send_thread_read_request(ThreadReadParams {
+        thread_id: thread_id.clone(),
+        include_turns: false,
+    }).await?;
+    let read_response = timeout(DEFAULT_READ_TIMEOUT,
+        second.read_stream_until_response_or_error_message(RequestId::Integer(request)),
+    ).await??;
+    let after_read = restart_status_slots(home.path(), &thread_id).await?;
+    eprintln!("after first read: {after_read:?}");
+    let expected = serde_json::to_string(&restart)?;
+    let expected = (Some(expected.clone()), Some(expected));
+    assert_eq!(after_exit, expected, "old process exit");
+    assert_eq!(after_list, expected, "first list DB slots");
+    assert_eq!(before_read, expected, "before first read");
+    assert_eq!(after_read, expected, "after first read");
+    assert_eq!(
+        listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status,
+        restart,
+    );
+    let read: ThreadReadResponse = match read_response {
+        JSONRPCMessage::Response(response) => to_response(response)?,
+        other => anyhow::bail!("first read returned {other:?}"),
+    };
+    assert_eq!(
+        read.thread.lifecycle_status,
+        restart,
+    );
+    let request = second.send_turn_start_request(TurnStartParams {
+        thread_id: thread_id.clone(),
+        input: vec![V2UserInput::Text {
+            text: "normal recovery input".into(),
+            text_elements: Vec::new(),
+        }],
+        ..Default::default()
+    }).await?;
+    let _: TurnStartResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    timeout(
+        DEFAULT_READ_TIMEOUT,
+        second.read_stream_until_notification_message("turn/completed"),
+    ).await??;
+    assert_eq!(server.requests().await.len(), if child_wait { 5 } else { 4 }, "wait tool roundtrip, original and recovery input");
+    let request = second.send_thread_list_request(ThreadListParams {
+        use_state_db_only: true,
+        model_providers: Some(Vec::new()),
+        cursor: None,
+        limit: Some(10),
+        sort_key: None,
+        sort_direction: None,
+        source_kinds: None,
+        archived: None,
+        cwd: None,
+        search_term: None,
+    }).await?;
+    let listed: ThreadListResponse = to_response(
+        timeout(DEFAULT_READ_TIMEOUT,
+            second.read_stream_until_response_message(RequestId::Integer(request)),
+        ).await??,
+    )?;
+    let status = &listed.data.iter().find(|thread| thread.id == thread_id).unwrap().lifecycle_status;
+    assert!(matches!(status, ThreadLifecycleStatus::Final {
+        result: ThreadLifecycleFinalStatus::Completed { .. },
+    }));
     Ok(())
 }
 

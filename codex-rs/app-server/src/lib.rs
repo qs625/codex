@@ -1156,8 +1156,9 @@ pub async fn run_main_with_transport_options(
                         .map(|connection_state| connection_state.session.rpc_gate.shutdown()),
                 )
                 .await;
-                processor.drain_background_tasks().await;
-                processor.shutdown_threads().await;
+                if let Err(error) = processor.shutdown_runtime().await {
+                    warn!("runtime shutdown task failed: {error}");
+                }
             }
             info!("processor task exited (channel closed)");
         }

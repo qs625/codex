@@ -59,6 +59,7 @@ class AppServerClient extends EventEmitter {
     this.privateEnvironment = { ...(options.privateEnvironment ?? {}) };
     this.environmentOptions = { ...(options.environmentOptions ?? {}) };
     this.child = null;
+    this.childStop = null;
     this.pending = new Map();
     this.nextRequestId = 1;
     this.hostInstanceId = options.hostInstanceId ?? crypto.randomUUID();
@@ -165,18 +166,13 @@ class AppServerClient extends EventEmitter {
   }
 
   async stopForRestart(reason) {
-    return this.stopChildProcess({
-      reason,
-      pendingMessage: `app-server restarting: ${reason}`,
-      timeoutMs: 5_000,
-      forceKill: true,
-    });
+    return this.stop(reason, `app-server restarting: ${reason}`);
   }
 
-  async stop(reason = "app-server stop requested") {
+  async stop(reason = "app-server stop requested", pendingMessage = `app-server stopping: ${reason}`) {
     return this.stopChildProcess({
       reason,
-      pendingMessage: `app-server stopping: ${reason}`,
+      pendingMessage,
       timeoutMs: 5_000,
       forceKill: true,
     });
@@ -237,12 +233,7 @@ class AppServerClient extends EventEmitter {
     if (!response.ok) {
       return response;
     }
-    const stopped = await this.stopChildProcess({
-      reason,
-      pendingMessage: `app-server completing graceful shutdown: ${reason}`,
-      timeoutMs: 5_000,
-      forceKill: true,
-    });
+    const stopped = await this.stop(reason, `app-server completing graceful shutdown: ${reason}`);
     return {
       ...response,
       ...stopped,
@@ -256,7 +247,6 @@ class AppServerClient extends EventEmitter {
     pendingMessage,
     timeoutMs = 5_000,
     forceKill = true,
-    sendTerminate = true,
   } = {}) {
     const child = this.child;
     this.stopMobileConnectionRefresh();
@@ -267,21 +257,40 @@ class AppServerClient extends EventEmitter {
       }
       return { ok: true };
     }
-    return await new Promise((resolve) => {
+    if (this.childStop?.child === child) {
+      return this.childStop.promise;
+    }
+    const promise = Promise.resolve().then(() => new Promise((resolve) => {
       let settled = false;
       let forced = false;
+      let terminationSent = false;
       const finish = (result = { ok: true }) => {
         if (settled) {
           return;
         }
         settled = true;
+        clearTimeout(terminateTimeout);
         clearTimeout(timeout);
         clearTimeout(forceTimeout);
+        child.removeListener("exit", onExit);
+        child.stdin?.removeListener?.("error", terminate);
         if (result.ok && this.child === child) {
           this.child = null;
         }
         resolve(result);
       };
+      const terminate = () => {
+        clearTimeout(terminateTimeout);
+        if (settled || terminationSent || typeof child.kill !== "function") {
+          return;
+        }
+        terminationSent = true;
+        if (child.kill() === false) {
+          finish({ ok: false, reason: "Failed to stop app-server process" });
+        }
+      };
+      const terminateTimeout = setTimeout(terminate, timeoutMs);
+      terminateTimeout.unref?.();
       const timeout = setTimeout(
         () => {
           if (!forceKill || typeof child.kill !== "function") {
@@ -299,7 +308,7 @@ class AppServerClient extends EventEmitter {
             });
           }
         },
-        timeoutMs,
+        timeoutMs * 2,
       );
       timeout.unref?.();
       const forceTimeout = setTimeout(
@@ -308,18 +317,30 @@ class AppServerClient extends EventEmitter {
             ok: false,
             reason: "Timed out waiting for force-stopped app-server process",
           }),
-        timeoutMs + 1_000,
+        timeoutMs * 2 + 1_000,
       );
       forceTimeout.unref?.();
-      child.once("exit", () => finish({ ok: true, forced }));
-      if (
-        sendTerminate &&
-        typeof child.kill === "function" &&
-        child.kill() === false
-      ) {
-        finish({ ok: false, reason: "Failed to stop app-server process" });
+      const onExit = () => finish({ ok: true, forced });
+      child.once("exit", onExit);
+      if (!isAppServerChildRunning(child)) {
+        onExit();
+        return;
       }
+      if (typeof child.stdin?.end === "function" && !child.stdin.destroyed) {
+        child.stdin.once?.("error", terminate);
+        try {
+          child.stdin.end();
+        } catch {
+          terminate();
+        }
+      } else {
+        terminate();
+      }
+    })).finally(() => {
+      if (this.childStop?.promise === promise) this.childStop = null;
     });
+    this.childStop = { child, promise };
+    return promise;
   }
 
   rejectPendingRequests(error) {
@@ -417,6 +438,8 @@ class AppServerClient extends EventEmitter {
       process.stderr.write(chunk);
     });
 
+    // The stream can report EPIPE after the process has emitted exit.
+    child.stdin?.on?.("error", () => {});
     child.on("exit", (code, signal) => {
       if (this.child === child) {
         this.child = null;

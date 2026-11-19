@@ -143,6 +143,23 @@ async fn prewarm_app_server_binary(program: &Path) -> anyhow::Result<()> {
 }
 
 impl McpProcess {
+    pub async fn close_stdin_and_wait_for_exit(&mut self) -> anyhow::Result<std::process::ExitStatus> {
+        self.stdin.take();
+        Ok(self.process.wait().await?)
+    }
+
+    #[cfg(unix)]
+    pub async fn terminate_and_wait_for_exit(&mut self) -> anyhow::Result<std::process::ExitStatus> {
+        let pid = self.process.id().context("app-server child must be running")?;
+        let status = Command::new("kill")
+            .arg("-TERM")
+            .arg(pid.to_string())
+            .status()
+            .await?;
+        anyhow::ensure!(status.success(), "could not send SIGTERM to app-server");
+        Ok(self.process.wait().await?)
+    }
+
     pub async fn new(codex_home: &Path) -> anyhow::Result<Self> {
         Self::new_with_env_and_args(codex_home, &[], &[DISABLE_PLUGIN_STARTUP_TASKS_ARG]).await
     }
