@@ -64,6 +64,38 @@ struct TestTracing {
     provider: SdkTracerProvider,
 }
 
+struct TurnAckCapture;
+
+static TURN_ACK_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
+    std::sync::Mutex::new(Vec::new());
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        if event.metadata().target() != "app_server.performance" || !event.is_root() {
+            return;
+        }
+        #[derive(Default)]
+        struct Fields(BTreeMap<String, String>);
+        impl tracing::field::Visit for Fields {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                self.0.insert(field.name().into(), format!("{value:?}"));
+            }
+            fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                self.0.insert(field.name().into(), value.into());
+            }
+        }
+        let mut fields = Fields::default();
+        event.record(&mut fields);
+        if fields.0.get("event").is_some_and(|value| value == "turn_start_completed") {
+            TURN_ACK_EVENTS.lock().unwrap().push(fields.0);
+        }
+    }
+}
+
 struct RemoteTrace {
     trace_id: TraceId,
     parent_span_id: SpanId,
@@ -97,7 +129,9 @@ fn init_test_tracing() -> &'static TestTracing {
         let tracer = provider.tracer("codex-app-server-message-processor-tests");
         global::set_text_map_propagator(TraceContextPropagator::new());
         let subscriber =
-            tracing_subscriber::registry().with(tracing_opentelemetry::layer().with_tracer(tracer));
+            tracing_subscriber::registry()
+                .with(tracing_opentelemetry::layer().with_tracer(tracer))
+                .with(TurnAckCapture);
         tracing::subscriber::set_global_default(subscriber)
             .expect("global tracing subscriber should only be installed once");
         TestTracing { exporter, provider }
@@ -1191,6 +1225,9 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
         "turn_start_jsonrpc_span_parents_core_turn_spans",
         async move {
             let mut harness = TracingHarness::new().await?;
+            Arc::get_mut(&mut harness.processor)
+                .expect("test harness owns processor")
+                .turn_ack_test_budget = Some(std::sync::atomic::AtomicUsize::new(1));
             let thread_start_response =
                 harness.start_thread(/*request_id*/ 2, /*trace*/ None).await;
             let thread_id = thread_start_response.thread.id.clone();
@@ -1260,6 +1297,12 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
                 Some(turn_start_response.turn.id.as_str())
             );
             assert_span_descends_from(&spans, core_turn_span, server_request_span);
+            let ack = TURN_ACK_EVENTS.lock().unwrap().pop().expect("parentless ACK event");
+            assert_eq!(ack["handler_failed"], "false");
+            assert!(matches!(ack["turn_path"].as_str(), "loaded_projected" | "loaded_full"));
+            assert!(ack["queue_wait_ms"].parse::<f64>()? >= 0.0);
+            assert!(ack["handler_ms"].parse::<f64>()? > 0.0);
+            assert!(!ack.contains_key("thread_id"));
             harness.shutdown().await;
 
             Ok(())

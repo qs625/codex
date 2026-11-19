@@ -237,6 +237,8 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
 }
 
 pub(crate) struct MessageProcessor {
+    #[cfg(test)]
+    turn_ack_test_budget: Option<std::sync::atomic::AtomicUsize>,
     outgoing: Arc<OutgoingMessageSender>,
     account_processor: AccountRequestProcessor,
     apps_processor: AppsRequestProcessor,
@@ -679,6 +681,8 @@ impl MessageProcessor {
 
         Self {
             outgoing,
+            #[cfg(test)]
+            turn_ack_test_budget: None,
             account_processor,
             apps_processor,
             catalog_processor,
@@ -1070,7 +1074,19 @@ impl MessageProcessor {
         );
 
         let serialization_scope = codex_request.serialization_scope();
+        static TURN_ACK_BUDGET: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(256);
+        let turn_ack_budget = model_service::ProviderPhase::enabled().then_some(&TURN_ACK_BUDGET);
+        #[cfg(test)]
+        let turn_ack_budget = self.turn_ack_test_budget.as_ref().or(turn_ack_budget);
+        let measure_turn_ack = matches!(&codex_request, ClientRequest::TurnStart { .. })
+            && turn_ack_budget.is_some_and(|budget| budget.fetch_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |remaining| remaining.checked_sub(1),
+            ).is_ok());
         let measured_method = match &codex_request {
+            ClientRequest::TurnStart { .. } if measure_turn_ack => Some("turn/start"),
             ClientRequest::ThreadRead { .. } => Some("thread/read"),
             ClientRequest::AgentDelete { .. } => Some("agent/delete"),
             ClientRequest::ThreadArchive { .. } => Some("thread/archive"),
@@ -1098,6 +1114,7 @@ impl MessageProcessor {
                     .map(|_| std::time::Instant::now());
                 let queue_wait = queued_at.map(|start| start.elapsed()).unwrap_or_default();
                 let processor_for_request = Arc::clone(&processor);
+                let mut turn_path = "unclassified";
                 let result = processor_for_request
                     .handle_initialized_client_request(
                         connection_request_id,
@@ -1106,6 +1123,7 @@ impl MessageProcessor {
                         app_server_client_name,
                         client_version,
                         queue_wait,
+                        &mut turn_path,
                     )
                     .await;
                 let failed = result.as_ref().copied().unwrap_or(true);
@@ -1117,7 +1135,16 @@ impl MessageProcessor {
                 if let (Some(method), Some(started)) = (measured_method, handler_started) {
                     let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
                     let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
-                    if handler_ms + queue_wait_ms >= 200.0 {
+                    if measure_turn_ack {
+                        tracing::warn!(
+                            target: "app_server.performance",
+                            parent: None,
+                            event = "turn_start_completed", rpc_method = "turn/start",
+                            turn_path, queue_wait_ms, handler_ms, handler_failed = failed,
+                            total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
+                            "turn start handler and response enqueue attempt"
+                        );
+                    } else if handler_ms + queue_wait_ms >= 200.0 {
                         tracing::warn!(
                             target: "app_server.performance",
                             event = "thread_request_completed", rpc_method = method,
@@ -1162,6 +1189,7 @@ impl MessageProcessor {
         app_server_client_name: Option<String>,
         client_version: Option<String>,
         queue_wait: Duration,
+        turn_path: &mut &'static str,
     ) -> Result<bool, JSONRPCErrorError> {
         let connection_id = connection_request_id.connection_id;
         let request_id = ConnectionRequestId {
@@ -1618,6 +1646,7 @@ impl MessageProcessor {
                         params,
                         app_server_client_name.clone(),
                         client_version.clone(),
+                        turn_path,
                     )
                     .await
             }

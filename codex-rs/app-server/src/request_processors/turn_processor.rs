@@ -147,12 +147,14 @@ impl TurnRequestProcessor {
         params: TurnStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        turn_path: &mut &'static str,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         self.turn_start_inner(
             request_id,
             params,
             app_server_client_name,
             app_server_client_version,
+            turn_path,
         )
         .await
         .map(|response| Some(response.into()))
@@ -606,6 +608,7 @@ impl TurnRequestProcessor {
         params: TurnStartParams,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
+        turn_path: &mut &'static str,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
             self.track_error_response(
@@ -629,6 +632,7 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })? {
             ExternalThreadInputRoute::LiveExternal { .. } => {
+                *turn_path = "live_external";
                 return self
                     .external_root_turn_start_inner(
                         &request_id,
@@ -658,6 +662,7 @@ impl TurnRequestProcessor {
                     .inspect_err(|error| {
                         self.track_error_response(&request_id, error, /*error_type*/ None);
                     })?;
+                *turn_path = "persisted_external";
                 return self
                     .external_root_turn_start_inner(
                         &request_id,
@@ -693,7 +698,7 @@ impl TurnRequestProcessor {
             }
         }
         if !waited || !self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
-            self.ensure_persisted_native_thread_loaded(
+            *turn_path = self.ensure_persisted_native_thread_loaded(
                 thread_id,
                 self.request_trace_context(&request_id).await,
             )
@@ -701,8 +706,11 @@ impl TurnRequestProcessor {
             .inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
-        } else if self.pending_thread_unloads.lock().await.contains(&thread_id) {
-            return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
+        } else {
+            if self.pending_thread_unloads.lock().await.contains(&thread_id) {
+                return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
+            }
+            *turn_path = "joined_loaded";
         }
         self.set_app_server_client_info(
             thread_id,
@@ -1009,7 +1017,7 @@ impl TurnRequestProcessor {
         &self,
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
-    ) -> Result<(), JSONRPCErrorError> {
+    ) -> Result<&'static str, JSONRPCErrorError> {
         if self
             .pending_thread_unloads
             .lock()
@@ -1028,7 +1036,7 @@ impl TurnRequestProcessor {
         };
         if let (Some(stored_thread), Some(owner)) = (projected, live_before) {
             match self.repair_or_resume_native_thread(thread_id, parent_trace.clone(), stored_thread, Some(owner.clone())).await {
-                Ok(true) => return Ok(()),
+                Ok(true) => return Ok("loaded_projected"),
                 Ok(false) => {}
                 Err(error) => {
                     if self.live_thread_listener.live_thread_listener_handle(thread_id).await
@@ -1048,8 +1056,8 @@ impl TurnRequestProcessor {
             })
             .await
             .map_err(thread_store_resume_read_error)?;
-        self.repair_or_resume_native_thread(thread_id, parent_trace, stored_thread, None).await?;
-        Ok(())
+        let repaired_loaded = self.repair_or_resume_native_thread(thread_id, parent_trace, stored_thread, None).await?;
+        Ok(if repaired_loaded { "loaded_full" } else { "cold_full" })
     }
 
     async fn repair_or_resume_native_thread(
@@ -1237,7 +1245,7 @@ impl TurnRequestProcessor {
                 stored_thread.thread_status.clone(),
             )
             .await;
-        Ok(true)
+        Ok(false)
     }
 
     async fn ensure_persisted_external_thread_loaded(
