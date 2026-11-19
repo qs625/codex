@@ -391,17 +391,6 @@ async fn read_thread_with_history_from_rollout_path(
     Ok(thread)
 }
 
-async fn load_history_items(
-    path: &std::path::Path,
-) -> ThreadStoreResult<Vec<protocol::protocol::RolloutItem>> {
-    let (items, _, _) = RolloutRecorder::load_rollout_items(path)
-        .await
-        .map_err(|err| ThreadStoreError::Internal {
-            message: format!("failed to load thread history {}: {err}", path.display()),
-        })?;
-    Ok(items)
-}
-
 pub(super) async fn read_thread_subscriptions(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
@@ -428,14 +417,11 @@ pub(super) async fn read_thread_subscriptions(
 pub(super) async fn latest_thread_subscriptions_from_rollout_path(
     path: &std::path::Path,
 ) -> ThreadStoreResult<Option<Vec<PersistedSubscription>>> {
-    let items = load_history_items(path).await?;
-    Ok(items.iter().rev().find_map(|item| match item {
-        RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.clone(),
-        RolloutItem::TurnContext(_)
-        | RolloutItem::ResponseItem(_)
-        | RolloutItem::Compacted(_)
-        | RolloutItem::EventMsg(_) => None,
-    }))
+    RolloutRecorder::latest_subscriptions(path)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to load thread history {}: {err}", path.display()),
+        })
 }
 
 async fn stored_thread_from_session_meta(

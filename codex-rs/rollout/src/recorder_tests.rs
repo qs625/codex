@@ -231,6 +231,47 @@ async fn rollout_fold_preserves_read_failure_atomicity_and_line_semantics() -> s
 }
 
 #[tokio::test]
+async fn subscription_projection_matches_snapshot() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("subscriptions.jsonl");
+    let mut meta = serde_json::json!({
+        "timestamp": "ts", "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": "ts", "cwd": ".", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    });
+    let missing = meta.to_string();
+    let subscriptions = vec![protocol::subscriptions::PersistedSubscription::Schedule {
+        subscription_id: "fixture".into(),
+        schedule: protocol::subscriptions::ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        label: None,
+        message: None,
+    }];
+    meta["payload"]["subscriptions"] = serde_json::json!(subscriptions);
+    let active = meta.to_string();
+    meta["payload"]["subscriptions"] = serde_json::json!([]);
+    let empty = meta.to_string().replace(
+        "\"type\":\"session_meta\"",
+        "\"type\":\"response_item\",\"type\":\"session_meta\"",
+    );
+    for (lines, expected) in [
+        (vec![missing.as_str(), "{malformed"], None),
+        (vec![&active, &missing], Some(subscriptions)),
+        (vec![&active, &empty, "{malformed", &missing], Some(Vec::new())),
+    ] {
+        tokio::fs::write(&path, lines.join("\n")).await?;
+        let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        let full = full.items.into_iter().rev().find_map(|item| match item {
+            RolloutItem::SessionMeta(meta) => meta.meta.subscriptions,
+            _ => None,
+        });
+        assert_eq!(full, expected);
+        assert_eq!(RolloutRecorder::latest_subscriptions(&path).await?, expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepared_recovery_fold_matches_full_fold_selected_items() -> std::io::Result<()> {
     use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
     use protocol::protocol::{InitContextSnapshot, ItemCompletedEvent};

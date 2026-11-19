@@ -1461,6 +1461,11 @@ mod tests {
         .expect("archived legacy snapshot should be written");
         let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
 
+        assert_eq!(store.read_thread_subscriptions(archived_id, false).await.unwrap(), None);
+        assert_eq!(
+            store.read_thread_subscriptions(archived_id, true).await.unwrap(),
+            Some(subscriptions)
+        );
         assert_eq!(
             store
                 .list_thread_ids_with_active_subscriptions()
