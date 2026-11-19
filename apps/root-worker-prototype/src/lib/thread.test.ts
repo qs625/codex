@@ -422,6 +422,59 @@ function makeCompactItem(id: string, summary?: string): ThreadItem {
   };
 }
 
+test("compaction no-marker delta preserves dense history and orphan legacy summaries", () => {
+  const orphan = makeAgentMessage("orphan:summary", "first");
+  const repeatedOrphan = makeAgentMessage("orphan:summary", "second");
+  const history = makeTurn("history", [
+    makeAgentMessage("ordinary", "unchanged"), orphan, repeatedOrphan,
+  ]);
+  const empty = makeTurn("empty", []);
+  const active = makeTurn("active", [makeAgentMessage("stream", "hello")]);
+  const thread = { ...makeThread(), turns: [history, empty, active] };
+
+  const updated = appendAgentDelta(thread, "active", "stream", " world");
+  assert.equal(updated.turns[0], history);
+  assert.equal(updated.turns[1], empty);
+  assert.equal(updated.turns[0]!.items[1], orphan);
+  assert.equal(updated.turns[0]!.items[2], repeatedOrphan);
+  const streamed = updated.turns[2]!.items[0]!;
+  const original = active.items[0]!;
+  assert.ok(streamed.type === "agentMessage" && original.type === "agentMessage");
+  assert.equal(streamed.text, "hello world");
+  assert.equal(original.text, "hello");
+});
+
+test("compaction delta retains cross-turn marker deduplication and summary placement", () => {
+  const marker = makeCompactItem("compact");
+  const summary = makeAgentMessage("compact:summary", "summary");
+  const thread = {
+    ...makeThread(),
+    turns: [
+      makeTurn("old", [marker]),
+      makeTurn("latest", [marker]),
+      makeTurn("legacy", [summary]),
+    ],
+  };
+  const updated = appendAgentDelta(thread, "latest", "compact:summary", " plus");
+  const markers = updated.turns.flatMap((turn) =>
+    turn.items.filter((item) => item.type === "contextCompaction"));
+  assert.equal(markers.length, 1);
+  const markerTurn = updated.turns.find((turn) =>
+    turn.items.some((item) => item.type === "contextCompaction"))!;
+  assert.equal(markerTurn.id, "latest");
+  assert.deepEqual(markerTurn.items.map((item) => item.id), ["compact", "compact:summary"]);
+  assert.ok(updated.turns.every((turn) =>
+    turn === markerTurn || turn.items.every((item) => item.id !== "compact:summary")));
+});
+
+test("compaction public delta path retains rejection of sparse item arrays", () => {
+  // Wire JSON arrays are dense. The public normalizer already rejects holes;
+  // the private no-marker shortcut must not become a hole-normalization policy.
+  const sparse = makeTurn("sparse", Array<ThreadItem>(1));
+  assert.throws(() => appendAgentDelta(
+    { ...makeThread(), turns: [sparse] }, "new", "message", "delta"), TypeError);
+});
+
 type CommandExecutionItem = Extract<ThreadItem, { type: "commandExecution" }>;
 type CommandNotificationItem = Extract<
   ThreadItem,
