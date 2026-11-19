@@ -1373,10 +1373,8 @@ export function appendAgentDelta(
 ) {
   const targetTurnId =
     compactionTurnIdForSummaryItemId(thread, itemId) ?? turnId;
-  if (
-    threadHasCompactItem(thread) &&
-    !thread.turns.some((turn) => turn.id === targetTurnId)
-  ) {
+  const hasTargetTurn = thread.turns.some((turn) => turn.id === targetTurnId);
+  if (!hasTargetTurn && threadHasCompactItem(thread)) {
     return thread;
   }
   const appendDelta = (item: Extract<ThreadItem, { type: "agentMessage" }>) => {
@@ -1385,29 +1383,34 @@ export function appendAgentDelta(
       text: item.text + delta,
     });
   };
-  const turns = thread.turns.some((turn) => turn.id === targetTurnId)
+  const turns = hasTargetTurn
     ? thread.turns.map((turn) => {
         if (turn.id !== targetTurnId) {
           return turn;
         }
         const hasItem = turn.items.some((item) => item.id === itemId);
-        const items = hasItem
-          ? turn.items.flatMap((item) => {
-              if (item.id !== itemId || item.type !== "agentMessage") {
-                return [item];
-              }
-              return [appendDelta(item)];
-            })
-          : [
-              ...turn.items,
-              markStreamingAgentMessage({
-                type: "agentMessage",
-                id: itemId,
-                text: delta,
-                phase: null,
-                memoryCitation: null,
-              } satisfies ThreadItem),
-            ];
+        let items: ThreadItem[];
+        if (hasItem) {
+          items = [];
+          turn.items.forEach((item) => {
+            items.push(
+              item.id === itemId && item.type === "agentMessage"
+                ? appendDelta(item)
+                : item,
+            );
+          });
+        } else {
+          items = [
+            ...turn.items,
+            markStreamingAgentMessage({
+              type: "agentMessage",
+              id: itemId,
+              text: delta,
+              phase: null,
+              memoryCitation: null,
+            } satisfies ThreadItem),
+          ];
+        }
         return { ...turn, items };
       })
     : [
@@ -2436,26 +2439,24 @@ function allocationSafeValuesEqual(left: unknown, right: unknown): boolean {
 }
 
 function normalizeThreadCompactionState(thread: Thread): Thread {
-  const latestActiveSubscriptionTurn = thread.turns
-    .filter(isActiveSubscriptionsTurn)
-    .at(-1);
-  const activeSubscriptionItems =
-    latestActiveSubscriptionTurn?.items ?? thread.activeSubscriptionItems;
-  const latestActiveCommandTurn = thread.turns
-    .filter(isActiveCommandsTurn)
-    .at(-1);
-  const rawActiveCommandItems =
-    latestActiveCommandTurn?.items ?? thread.activeCommandItems;
+  let activeSubscriptionItems = thread.activeSubscriptionItems;
+  let rawActiveCommandItems = thread.activeCommandItems;
+  let turns: Turn[] = [];
+  thread.turns.forEach((turn) => {
+    if (isActiveSubscriptionsTurn(turn)) {
+      activeSubscriptionItems = turn.items ?? thread.activeSubscriptionItems;
+      return;
+    }
+    if (isActiveCommandsTurn(turn)) {
+      rawActiveCommandItems = turn.items ?? thread.activeCommandItems;
+      return;
+    }
+    const items = normalizeCompactionDisplayItems(turn.items);
+    turns.push(items === turn.items ? turn : { ...turn, items });
+  });
   const activeCommandItems = rawActiveCommandItems
     ? dropLegacyOrphanCommandOutputPlaceholders(rawActiveCommandItems)
     : rawActiveCommandItems;
-  let turns = thread.turns
-    .filter((turn) => !isActiveSubscriptionsTurn(turn))
-    .filter((turn) => !isActiveCommandsTurn(turn))
-    .map((turn) => {
-      const items = normalizeCompactionDisplayItems(turn.items);
-      return items === turn.items ? turn : { ...turn, items };
-    });
   turns = dedupeCompactionDisplayPairsAcrossTurns(turns);
 
   if (
@@ -2640,11 +2641,12 @@ function normalizeTurnSnapshot(turn: Turn): Turn {
 }
 
 function normalizeCompactionDisplayItems(items: ThreadItem[]) {
-  const compactionIds = new Set(
-    items.flatMap((item) =>
-      item.type === "contextCompaction" ? [item.id] : [],
-    ),
-  );
+  const compactionIds = new Set<string>();
+  for (const item of items) {
+    if (item.type === "contextCompaction") {
+      compactionIds.add(item.id);
+    }
+  }
   const summaryItemsByCompactionId = new Map<
     string,
     Extract<ThreadItem, { type: "agentMessage" }>
