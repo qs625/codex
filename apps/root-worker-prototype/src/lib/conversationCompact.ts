@@ -4,14 +4,10 @@ export function buildConversationCells(
   entries: ConversationEntry[],
   previousCells?: ConversationCell[] | null,
 ): ConversationCell[] {
-  const cells = buildConversationCellsForSegment(entries);
-  return reuseConversationCells(cells, previousCells);
-}
-
-function buildConversationCellsForSegment(
-  entries: ConversationEntry[],
-): ConversationCell[] {
   const cells: ConversationCell[] = [];
+  const previousCellsByKey = previousCells && new Map(
+    previousCells.map((cell) => [`${cell.kind}:${cell.id}`, cell]),
+  );
   const compactSummaryEntryIds = new Set(
     entries.flatMap((entry) =>
       entry.kind === "compact" ? [`${entry.id}:summary`] : [],
@@ -26,87 +22,46 @@ function buildConversationCellsForSegment(
       continue;
     }
 
-    if (entry.kind === "compact") {
-      cells.push({
-        id: entry.id,
-        kind: "compact",
-        entries: [entry],
-      });
-      entryIndex += 1;
-      continue;
-    }
-
-    const nextCellEntries = [entry];
+    let end = entryIndex + 1;
     while (
-      entryIndex + nextCellEntries.length < entries.length &&
+      entry.kind !== "compact" &&
+      end < entries.length &&
       shouldMergeConversationEntry(
-        {
-          id: nextCellEntries[0]?.id ?? entry.id,
-          kind: nextCellEntries[0]?.kind ?? entry.kind,
-          entries: nextCellEntries,
-        },
-        entries[entryIndex + nextCellEntries.length]!,
+        entry.kind,
+        entries[end - 1]!,
+        entries[end]!,
         compactSummaryEntryIds,
       )
     ) {
-      nextCellEntries.push(entries[entryIndex + nextCellEntries.length]!);
+      end += 1;
     }
 
-    cells.push({
-      id: nextCellEntries[0]?.id ?? entry.id,
-      kind: nextCellEntries[0]?.kind ?? entry.kind,
-      entries: nextCellEntries,
+    const existingCell = previousCellsByKey?.get(`${entry.kind}:${entry.id}`);
+    const canReuse =
+      existingCell &&
+      existingCell.entries.length === end - entryIndex &&
+      existingCell.entries.every(
+        (previousEntry, offset) => previousEntry === entries[entryIndex + offset],
+      );
+    cells.push(canReuse ? existingCell : {
+      id: entry.id,
+      kind: entry.kind,
+      entries: entries.slice(entryIndex, end),
     });
-
-    entryIndex += nextCellEntries.length;
+    entryIndex = end;
   }
-
   return cells;
 }
 
-function reuseConversationCells(
-  cells: ConversationCell[],
-  previousCells?: ConversationCell[] | null,
-): ConversationCell[] {
-  if (!previousCells) {
-    return cells;
-  }
-
-  const previousCellsByKey = new Map(
-    previousCells.map((cell) => [conversationCellReuseKey(cell), cell]),
-  );
-
-  return cells.map((cell) => {
-    const existingCell = previousCellsByKey.get(conversationCellReuseKey(cell));
-    if (
-      existingCell &&
-      existingCell.entries.length === cell.entries.length &&
-      existingCell.entries.every(
-        (entry, entryIndex) => entry === cell.entries[entryIndex],
-      )
-    ) {
-      return existingCell;
-    }
-    return cell;
-  });
-}
-
-function conversationCellReuseKey(cell: ConversationCell) {
-  return `${cell.kind}:${cell.id}`;
-}
-
 function shouldMergeConversationEntry(
-  cell: ConversationCell,
+  kind: ConversationCell["kind"],
+  previousEntry: ConversationEntry,
   nextEntry: ConversationEntry,
   compactSummaryEntryIds: ReadonlySet<string>,
 ) {
-  const previousEntry = cell.entries.at(-1);
-  if (!previousEntry) {
-    return false;
-  }
   if (previousEntry.fileChange || nextEntry.fileChange) {
     return (
-      cell.kind === "tool" &&
+      kind === "tool" &&
       nextEntry.kind === "tool" &&
       Boolean(previousEntry.fileChange && nextEntry.fileChange) &&
       previousEntry.turnId !== undefined &&
@@ -118,11 +73,11 @@ function shouldMergeConversationEntry(
     return false;
   }
 
-  if (cell.kind === "artifact" || nextEntry.kind === "artifact") {
+  if (kind === "artifact" || nextEntry.kind === "artifact") {
     return false;
   }
 
-  if (cell.kind === "tool" && nextEntry.kind === "tool") {
+  if (kind === "tool" && nextEntry.kind === "tool") {
     if (previousEntry.turnId !== nextEntry.turnId) {
       return false;
     }
@@ -145,7 +100,7 @@ function shouldMergeConversationEntry(
   }
 
   if (
-    cell.kind === "message" &&
+    kind === "message" &&
     nextEntry.kind === "message" &&
     previousEntry.role === "agent" &&
     nextEntry.role === "agent"
