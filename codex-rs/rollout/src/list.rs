@@ -1304,6 +1304,12 @@ pub async fn read_head_for_summary(path: &Path) -> io::Result<Vec<serde_json::Va
         if trimmed.is_empty() {
             continue;
         }
+        if let Ok(envelope) =
+            serde_json::from_str::<crate::recorder::RolloutEnvelope>(trimmed)
+            && !matches!(envelope.item_type.as_str(), "session_meta" | "response_item")
+        {
+            continue;
+        }
         if let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) {
             match rollout_line.item {
                 RolloutItem::SessionMeta(session_meta_line) => {
