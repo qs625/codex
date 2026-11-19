@@ -146,6 +146,7 @@ fn thread_start_with_non_local_thread_store_does_not_create_local_persistence() 
             .request(ClientRequest::ThreadList {
                 request_id: RequestId::Integer(3),
                 params: ThreadListParams {
+                    include_restart_recovery: None,
                     cursor: None,
                     limit: Some(10),
                     sort_key: None,

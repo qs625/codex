@@ -176,6 +176,7 @@ impl AppServerClient {
         let request = ClientRequest::ThreadList {
             request_id: request_id.clone(),
             params: ThreadListParams {
+                include_restart_recovery: None,
                 cursor,
                 limit: None,
                 sort_key: None,

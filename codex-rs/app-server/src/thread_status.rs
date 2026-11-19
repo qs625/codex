@@ -283,6 +283,7 @@ impl ThreadWatchManager {
                         Some(ThreadLifecycleStatus::Final {
                             result: ThreadLifecycleFinalStatus::Completed { .. }
                                 | ThreadLifecycleFinalStatus::Errored { .. }
+                                | ThreadLifecycleFinalStatus::Interrupted
                                 | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
                         })
                     ));
@@ -756,7 +757,7 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
         };
     }
     if let Some(status @ ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
     }) = runtime.final_status.as_ref() {
         return status.clone();
     }

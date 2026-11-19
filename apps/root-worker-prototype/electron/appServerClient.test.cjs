@@ -994,6 +994,54 @@ test("app-server client graceful shutdown stops the owned child after sealing", 
   assert.equal(client.child, null);
 });
 
+test("quit and prepared restart close stdin and wait for the same child exit event", async () => {
+  for (const restart of [false, true]) {
+    const child = new EventEmitter();
+    child.pid = 11;
+    child.exitCode = null;
+    let closeStdin;
+    const stdinClosed = new Promise((resolve) => { closeStdin = resolve; });
+    const calls = [];
+    child.stdin = new EventEmitter();
+    child.stdin.end = () => {
+      calls.push("eof");
+      closeStdin();
+    };
+    child.kill = () => {
+      assert.fail("a child exiting on EOF should not receive a signal");
+    };
+    const client = new AppServerClient({ autoStart: false });
+    client.child = child;
+    client.request = async (method, params) => {
+      assert.equal(method, "client/lifecycle/shutdown");
+      assert.deepEqual(params.runtimeRestart, {});
+      calls.push("prepare");
+      return { shutdown: true, runtimeRestart: { status: "prepared" } };
+    };
+    let settled = false;
+    const stop = (restart
+      ? client.gracefulShutdown("restart", { runtimeRestart: {} })
+      : client.stop("quit")
+    ).then((result) => {
+      settled = true;
+      return result;
+    });
+    await stdinClosed;
+    const concurrentStop = client.stop("same child");
+    assert.deepEqual(calls, restart ? ["prepare", "eof"] : ["eof"]);
+    assert.equal(settled, false);
+    assert.equal(client.child, child);
+    child.exitCode = 0;
+    child.emit("exit", 0, null);
+    assert.equal((await stop).ok, true);
+    assert.deepEqual(await concurrentStop, { ok: true, forced: false });
+    assert.deepEqual(calls, restart ? ["prepare", "eof"] : ["eof"]);
+    assert.equal(child.listenerCount("exit"), 0);
+    assert.equal(child.stdin.listenerCount("error"), 0);
+    assert.equal(client.child, null);
+  }
+});
+
 test("ordinary graceful shutdown still skips when no child is running", async () => {
   const client = new AppServerClient({ autoStart: false });
 
@@ -1243,6 +1291,10 @@ test("app-server client force kills owned child when graceful stop times out", a
   const child = new EventEmitter();
   child.pid = 11;
   child.exitCode = null;
+  child.stdin = new EventEmitter();
+  child.stdin.end = () => {
+    child.stdin.emit("error", new Error("broken pipe"));
+  };
   const signals = [];
   child.kill = (signal = "SIGTERM") => {
     signals.push(signal);

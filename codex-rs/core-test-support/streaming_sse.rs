@@ -59,6 +59,14 @@ impl StreamingSseServer {
 pub async fn start_streaming_sse_server(
     responses: Vec<Vec<StreamingSseChunk>>,
 ) -> (StreamingSseServer, Vec<oneshot::Receiver<i64>>) {
+    start_streaming_sse_server_with_request_order(responses, |_, _| 0).await
+}
+
+/// Select a queued response by its current queue index when requests may race.
+pub async fn start_streaming_sse_server_with_request_order(
+    responses: Vec<Vec<StreamingSseChunk>>,
+    select: impl Fn(&[u8], usize) -> usize + Send + Sync + 'static,
+) -> (StreamingSseServer, Vec<oneshot::Receiver<i64>>) {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind streaming SSE server");
@@ -83,6 +91,7 @@ pub async fn start_streaming_sse_server(
     let request_notify_for_task = Arc::clone(&request_notify);
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
 
+    let select = Arc::new(select);
     let task = tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -90,6 +99,7 @@ pub async fn start_streaming_sse_server(
                 accept_res = listener.accept() => {
                     let (mut stream, _) = accept_res.expect("accept streaming SSE connection");
                     let state = Arc::clone(&state);
+                    let select = Arc::clone(&select);
                     let requests = Arc::clone(&requests_for_task);
                     let request_notify = Arc::clone(&request_notify_for_task);
                     tokio::spawn(async move {
@@ -126,9 +136,10 @@ pub async fn start_streaming_sse_server(
                                     return;
                                 }
                             };
+                            let response = take_stream(&state, |len| select(&body, len)).await;
                             requests.lock().await.push(body);
                             request_notify.notify_one();
-                            let Some((chunks, completion)) = take_next_stream(&state).await else {
+                            let Some((chunks, completion)) = response else {
                                 let _ = write_http_response(&mut stream, /*status*/ 500, "no responses queued", "text/plain").await;
                                 return;
                             };
@@ -177,13 +188,22 @@ struct StreamingSseState {
     completions: VecDeque<oneshot::Sender<i64>>,
 }
 
+async fn take_stream(
+    state: &TokioMutex<StreamingSseState>,
+    select: impl FnOnce(usize) -> usize,
+) -> Option<(Vec<StreamingSseChunk>, oneshot::Sender<i64>)> {
+    let mut guard = state.lock().await;
+    let index = select(guard.responses.len());
+    let chunks = guard.responses.remove(index)?;
+    let completion = guard.completions.remove(index)?;
+    Some((chunks, completion))
+}
+
+#[cfg(test)]
 async fn take_next_stream(
     state: &TokioMutex<StreamingSseState>,
 ) -> Option<(Vec<StreamingSseChunk>, oneshot::Sender<i64>)> {
-    let mut guard = state.lock().await;
-    let chunks = guard.responses.pop_front()?;
-    let completion = guard.completions.pop_front()?;
-    Some((chunks, completion))
+    take_stream(state, |_| 0).await
 }
 
 async fn read_http_request(stream: &mut tokio::net::TcpStream) -> (String, Vec<u8>) {

@@ -349,6 +349,7 @@ async fn list_threads_with_state_db_only(
 ) -> Result<Vec<app_server_protocol::Thread>> {
     let list_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: None,
             sort_key: None,
@@ -2391,6 +2392,7 @@ fn thread_list_includes_store_thread_without_rollout_path() -> Result<()> {
             .request(ClientRequest::ThreadList {
                 request_id: RequestId::Integer(1),
                 params: ThreadListParams {
+                    include_restart_recovery: None,
                     cursor: None,
                     limit: Some(10),
                     sort_key: None,
@@ -2691,6 +2693,7 @@ fn thread_read_and_list_project_external_root_terminal_facts_without_live_runtim
             .request(ClientRequest::ThreadList {
                 request_id: RequestId::Integer(5),
                 params: ThreadListParams {
+                    include_restart_recovery: None,
                     cursor: None,
                     limit: Some(10),
                     sort_key: None,
@@ -3158,6 +3161,7 @@ fn external_root_persisted_subscription_restart_stays_readonly() -> Result<()> {
             .request(ClientRequest::ThreadList {
                 request_id: RequestId::Integer(1),
                 params: ThreadListParams {
+                    include_restart_recovery: None,
                     cursor: None,
                     limit: Some(10),
                     sort_key: None,
@@ -3664,6 +3668,7 @@ async fn thread_name_set_is_reflected_in_read_list_and_resume() -> Result<()> {
     // List should also surface the name.
     let list_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(50),
             sort_key: None,

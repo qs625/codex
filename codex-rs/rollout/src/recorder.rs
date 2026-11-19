@@ -1756,6 +1756,15 @@ fn load_segment_manifest_for_path(path: &Path) -> std::io::Result<Option<Segment
 }
 
 pub async fn resolve_current_segment_path(path: &Path) -> std::io::Result<PathBuf> {
+    resolve_current_segment_path_inner(path, false).await
+}
+
+/// Resolve the current segment without falling back to an older segment.
+pub async fn resolve_current_segment_path_for_recovery(path: &Path) -> std::io::Result<PathBuf> {
+    resolve_current_segment_path_inner(path, true).await
+}
+
+async fn resolve_current_segment_path_inner(path: &Path, require_head: bool) -> std::io::Result<PathBuf> {
     let manifest_path = segment_manifest_path_for_rollout(path);
     let Some(manifest) = load_segment_manifest_for_path(path)? else {
         if path.is_dir() {
@@ -1773,6 +1782,8 @@ pub async fn resolve_current_segment_path(path: &Path) -> std::io::Result<PathBu
     let head = base_dir.join(manifest.head);
     if tokio::fs::try_exists(head.as_path()).await.unwrap_or(false) {
         Ok(head)
+    } else if require_head {
+        Err(IoError::new(std::io::ErrorKind::NotFound, "rollout head is missing"))
     } else {
         Ok(path.to_path_buf())
     }

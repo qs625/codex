@@ -632,6 +632,7 @@ async fn lookup_session_target_by_name_with_app_server(
     loop {
         let response = app_server
             .thread_list(ThreadListParams {
+                include_restart_recovery: None,
                 cursor: cursor.clone(),
                 limit: Some(100),
                 sort_key: Some(AppServerThreadSortKey::UpdatedAt),
@@ -720,6 +721,7 @@ fn latest_session_lookup_params(
     include_non_interactive: bool,
 ) -> ThreadListParams {
     ThreadListParams {
+        include_restart_recovery: None,
         cursor: None,
         limit: Some(1),
         sort_key: Some(AppServerThreadSortKey::UpdatedAt),

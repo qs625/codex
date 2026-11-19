@@ -302,9 +302,10 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             .await??,
         )?;
         assert!(
-            loaded.data.is_empty(),
-            "runtime threads must be removed before Prepared is returned"
+            loaded.data.contains(&thread.id),
+            "prepare leaves thread teardown to transport shutdown"
         );
+        assert!(timeout(DEFAULT_READ_TIMEOUT, mcp.close_stdin_and_wait_for_exit()).await??.success());
 
         (thread.id, completed_id)
     };
@@ -318,7 +319,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     assert_eq!(
         stored.thread_status,
         Some(ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         }),
     );
     let completed = state_db
@@ -338,6 +339,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
     let list_request = restarted
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             limit: Some(100),
             cursor: None,
             sort_key: None,
@@ -364,7 +366,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             matches!(
                 thread.lifecycle_status,
                 ThreadLifecycleStatus::Final {
-                    result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                    result: ThreadLifecycleFinalStatus::Interrupted
                 }
             )
         })
@@ -469,6 +471,7 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
     timeout(DEFAULT_READ_TIMEOUT, cold.initialize()).await??;
     let list_request = cold
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(100),
             sort_key: None,

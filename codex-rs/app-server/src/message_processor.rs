@@ -101,6 +101,7 @@ use thread_service::ThreadAuthRuntimes;
 use thread_service::ThreadService;
 use thread_service::config::Config;
 use tokio::sync::Mutex;
+use tokio::sync::OnceCell;
 use tokio::sync::Semaphore;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
@@ -260,6 +261,7 @@ pub(crate) struct MessageProcessor {
     workflow_processor: WorkflowRequestProcessor,
     thread_state_manager: ThreadStateManager,
     request_serialization_queues: RequestSerializationQueues,
+    runtime_shutdown: OnceCell<futures::future::Shared<futures::future::BoxFuture<'static, Result<(), String>>>>,
 }
 
 #[derive(Debug)]
@@ -700,6 +702,7 @@ impl MessageProcessor {
             workflow_processor,
             thread_state_manager,
             request_serialization_queues: RequestSerializationQueues::default(),
+            runtime_shutdown: OnceCell::new(),
         }
     }
 
@@ -933,20 +936,29 @@ impl MessageProcessor {
             .await;
     }
 
-    pub(crate) async fn drain_background_tasks(&self) {
-        self.thread_processor.drain_background_tasks().await;
-    }
-
     pub(crate) async fn cancel_active_login(&self) {
         self.account_processor.cancel_active_login().await;
     }
 
-    pub(crate) async fn clear_all_thread_listeners(&self) {
-        self.thread_processor.clear_all_thread_listeners().await;
-    }
+    pub(crate) async fn shutdown_runtime(&self) -> Result<(), String> {
+        use futures::FutureExt;
 
-    pub(crate) async fn shutdown_threads(&self) {
-        self.thread_processor.shutdown_threads().await;
+        // The transport drains in-flight RPCs before calling this. A Host
+        // shutdown RPC may already have completed the same cleanup.
+        let shutdown = self.runtime_shutdown
+            .get_or_init(|| async {
+                let processor = self.thread_processor.clone();
+                let task = tokio::spawn(async move {
+                    processor.clear_all_thread_listeners().await;
+                    processor.drain_background_tasks().await;
+                    processor.shutdown_threads().await;
+                });
+                async move { task.await.map_err(|error| error.to_string()) }
+                .boxed()
+                .shared()
+            })
+            .await;
+        shutdown.clone().await
     }
 
     pub(crate) async fn connection_closed(
@@ -1240,9 +1252,7 @@ impl MessageProcessor {
                         }
                         Some(runtime_restart_prepare_report(report))
                     } else {
-                        self.clear_all_thread_listeners().await;
-                        self.drain_background_tasks().await;
-                        self.shutdown_threads().await;
+                        self.shutdown_runtime().await.map_err(crate::error_code::internal_error)?;
                         None
                     };
                     let shutdown = runtime_restart.as_ref().is_none_or(|report| {

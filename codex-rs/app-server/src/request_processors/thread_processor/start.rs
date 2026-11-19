@@ -1694,7 +1694,8 @@ impl ThreadRequestProcessor {
         if matches!(
             stored_thread.thread_status,
             Some(ThreadLifecycleStatus::Final {
-                result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
+                    | app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
             })
         ) {
             return stored_thread.thread_status.clone();

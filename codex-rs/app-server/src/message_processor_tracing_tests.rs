@@ -166,8 +166,8 @@ impl TracingHarness {
     }
 
     async fn shutdown(self) {
-        self.processor.shutdown_threads().await;
-        self.processor.drain_background_tasks().await;
+        self.processor.thread_processor.shutdown_threads().await;
+        self.processor.thread_processor.drain_background_tasks().await;
     }
 
     async fn request<T>(&mut self, request: ClientRequest, trace: Option<W3cTraceContext>) -> T
@@ -364,7 +364,7 @@ fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
     let _: TurnStartResponse = read_response(&mut outgoing, 3).await;
     tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, server.wait_for_request_count(1)).await?;
     let watch = processor.thread_processor.watch_manager_for_tests();
-    processor.clear_all_thread_listeners().await;
+    processor.thread_processor.clear_all_thread_listeners().await;
     // The listener cannot consume the forthcoming abort. Seed its pre-abort
     // owner fact explicitly; the real runtime turn above is still active.
     watch.note_turn_started(&id_string).await;
@@ -374,10 +374,10 @@ fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
     ).await;
     assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
     let restart = ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        result: ThreadLifecycleFinalStatus::Interrupted,
     };
     assert_eq!(watch.loaded_status_for_thread(&id_string).await, restart);
-    processor.shutdown_threads().await;
+    processor.shutdown_runtime().await.expect("runtime shutdown");
     let id = protocol::ThreadId::from_string(&id_string)?;
     assert_eq!(db.get_thread(id).await?.unwrap().thread_status, Some(restart));
     server.shutdown().await;

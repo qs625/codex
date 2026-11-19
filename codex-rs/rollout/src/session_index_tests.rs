@@ -231,6 +231,20 @@ fn scan_index_returns_none_when_entry_missing() -> std::io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn scan_index_accepts_unicode_whitespace() -> std::io::Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    let entry = SessionIndexEntry {
+        id: ThreadId::new(),
+        thread_name: "trimmed".to_string(),
+        updated_at: "2024-01-01T00:00:00Z".to_string(),
+    };
+    std::fs::write(file.path(), format!("\u{2003}{}\u{2003}\n", serde_json::to_string(&entry)?))?;
+    let found = scan_index_from_end_by_id(file.path(), &entry.id)?;
+    assert_eq!(found.map(|value| value.thread_name), Some(entry.thread_name));
+    Ok(())
+}
+
 #[tokio::test]
 async fn find_thread_names_by_ids_prefers_latest_entry() -> std::io::Result<()> {
     let temp = TempDir::new()?;
@@ -310,5 +324,30 @@ fn scan_index_finds_latest_match_among_mixed_entries() -> std::io::Result<()> {
 
     let found_other_by_id = scan_index_from_end_by_id(&path, &id_other)?;
     assert_eq!(found_other_by_id, Some(expected_other));
+    Ok(())
+}
+#[test]
+fn latest_restart_abort_stops_at_the_latest_turn_boundary() -> std::io::Result<()> {
+    use std::io::Write;
+
+    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"runtime_restart_interrupted"}}"#;
+    let mut file = tempfile::NamedTempFile::new()?;
+    writeln!(file, "{ABORT}")?;
+    writeln!(file, r#"{{"type":"response_item","payload":"{}"}}"#, "x".repeat(super::READ_CHUNK_SIZE * 2))?;
+    assert!(super::latest_turn_was_interrupted_for_runtime_restart(file.path())?);
+    for boundary in [
+        r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"new"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"task_complete","turn_id":"new"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_started","turn_id":"new"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_complete","turn_id":"new"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"new","reason":"interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"thread_rolled_back"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"runtime_restart_interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"task_started""#,
+    ] {
+        let mut file = tempfile::NamedTempFile::new()?;
+        writeln!(file, "{ABORT}\n{boundary}")?;
+        assert!(!super::latest_turn_was_interrupted_for_runtime_restart(file.path())?, "{boundary}");
+    }
     Ok(())
 }

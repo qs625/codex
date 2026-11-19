@@ -577,7 +577,7 @@ async fn runtime_restart_pending_owned_host_future_is_dropped_without_self_wait(
                 *thread == id && matches!(op, Op::RuntimeRestartPrepare { .. })));
             let stored = state_db.as_ref().unwrap().get_thread(id).await?.unwrap();
             assert_eq!(stored.thread_status, Some(protocol::protocol::ThreadLifecycleStatus::Final {
-                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
             }));
         }
         assert_eq!(manager.list_thread_ids().await.len(), 2);
@@ -4145,7 +4145,7 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
         assert_eq!(
             stored.thread_status,
             Some(protocol::protocol::ThreadLifecycleStatus::Final {
-                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
             }),
         );
     }
@@ -4164,7 +4164,7 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
         assert_eq!(
             stored.thread_status,
             Some(protocol::protocol::ThreadLifecycleStatus::Final {
-                result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
             }),
         );
     }

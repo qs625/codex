@@ -990,6 +990,10 @@ pub struct ThreadListParams {
     /// behavior.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub use_state_db_only: bool,
+    /// Include recovery candidates derived from the latest durable turn boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub include_restart_recovery: Option<bool>,
     /// Optional substring filter for the extracted thread title.
     #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
     pub search_term: Option<String>,
@@ -1046,6 +1050,10 @@ pub enum SortDirection {
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ThreadListResponse {
     pub data: Vec<Thread>,
+    /// Recovery candidates on this page, present only when requested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional))]
+    pub restart_recovery_thread_ids: Option<Vec<String>>,
     /// Opaque cursor to pass to the next call to continue after the last item.
     /// if None, there are no more items to return.
     pub next_cursor: Option<String>,

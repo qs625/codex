@@ -15,6 +15,20 @@ const restartInterrupted = {
   result: { type: "runtimeRestartInterrupted" },
 };
 
+test("startup provenance gates ordinary interruptions and supersedes legacy status", () => {
+  const interrupted = { type: "final", result: { type: "interrupted" } };
+  const threads = [
+    { id: "manual", lifecycleStatus: interrupted },
+    { id: "confirmed", lifecycleStatus: interrupted, restartRecoveryEligible: true },
+    { id: "legacy", lifecycleStatus: restartInterrupted },
+    { id: "stale", lifecycleStatus: restartInterrupted, restartRecoveryEligible: false },
+    { id: "advanced", updatedAt: 10, lifecycleStatus: interrupted, restartRecoveryEligible: true },
+    { id: "advanced", updatedAt: 10, lifecycleStatus: { type: "active" }, restartRecoveryEligible: false },
+  ];
+  assert.deepEqual(pickAutoResumeCandidates(threads).map((thread) => thread.id), ["confirmed", "legacy"]);
+  assert.deepEqual(pickAutoResumeCandidates(threads.toReversed()).map((thread) => thread.id), ["legacy", "confirmed"]);
+});
+
 test("only restart-specific interrupted lifecycle is eligible", () => {
   assert.equal(isAutoResumeTargetLifecycleStatus(restartInterrupted), true);
   assert.equal(

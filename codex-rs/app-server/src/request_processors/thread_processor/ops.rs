@@ -215,7 +215,7 @@ fn terminal_status_preserving_restart(
     if matches!(
         watch_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         }
     ) && matches!(
         status,
@@ -285,22 +285,30 @@ fn runtime_teardown_thread_lifecycle_status(
         Some(ThreadRuntimeStatus::Active) => ThreadLifecycleStatus::Active {
             active_flags: vec![ThreadLifecycleActiveFlag::Running],
         },
+        Some(
+            ThreadRuntimeStatus::IdleWaitChild
+            | ThreadRuntimeStatus::IdleWaitCommand
+            | ThreadRuntimeStatus::IdleWaitEventSubscription,
+        ) if matches!(
+            watch_status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            }
+        ) =>
+        {
+            // These post-turn waits carry no new turn. Keep the confirmed
+            // interruption unless the live runtime has reported a real error.
+            match live_agent_status {
+                Some(status @ AgentStatus::Errored(_)) => thread_lifecycle_status_from_agent_status(status),
+                _ => watch_status,
+            }
+        }
         Some(ThreadRuntimeStatus::IdleWaitCommand) => ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::Command,
         },
         Some(ThreadRuntimeStatus::IdleWaitChild) => ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::Child,
         },
-        Some(ThreadRuntimeStatus::IdleWaitEventSubscription)
-            if matches!(
-                watch_status,
-                ThreadLifecycleStatus::Final {
-                    result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-                }
-            ) && !matches!(live_agent_status, Some(AgentStatus::Errored(_))) =>
-        {
-            watch_status
-        }
         Some(ThreadRuntimeStatus::IdleWaitEventSubscription) => ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::EventSubscription,
         },
@@ -591,7 +599,7 @@ impl ThreadRequestProcessor {
                 watch
                     .note_turn_interrupted(
                         &id.to_string(),
-                        ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                        ThreadLifecycleFinalStatus::Interrupted,
                     )
                     .await;
                 Ok(())
@@ -2577,20 +2585,36 @@ mod tests {
     }
 
     #[test]
-    fn runtime_teardown_preserves_restart_during_passive_subscription_wait() {
-        let restart = ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-        };
-        assert_eq!(
-            runtime_teardown_thread_lifecycle_status(
-                Some(&AgentStatus::Interrupted),
+    fn runtime_teardown_preserves_restart_during_passive_waits() {
+        for (runtime, reason) in [
+            (ThreadRuntimeStatus::IdleWaitChild, ThreadLifecycleWaitReason::Child),
+            (ThreadRuntimeStatus::IdleWaitCommand, ThreadLifecycleWaitReason::Command),
+            (ThreadRuntimeStatus::IdleWaitEventSubscription, ThreadLifecycleWaitReason::EventSubscription),
+        ] {
+            for result in [
+                ThreadLifecycleFinalStatus::Interrupted,
+                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            ] {
+            let restart = ThreadLifecycleStatus::Final { result };
+            assert_eq!(
+                runtime_teardown_thread_lifecycle_status(
+                    Some(&AgentStatus::Interrupted),
+                    restart.clone(),
+                    Some(runtime),
+                ),
                 restart,
-                Some(ThreadRuntimeStatus::IdleWaitEventSubscription),
-            ),
-            ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-            },
-        );
+            );
+            let error = AgentStatus::Errored("real failure".into());
+            assert_eq!(
+                runtime_teardown_thread_lifecycle_status(Some(&error), restart.clone(), Some(runtime)),
+                thread_lifecycle_status_from_agent_status(&error),
+            );
+            }
+            assert_eq!(
+                runtime_teardown_thread_lifecycle_status(None, ThreadLifecycleStatus::completed(None), Some(runtime)),
+                ThreadLifecycleStatus::Waiting { reason },
+            );
+        }
         assert_eq!(
             runtime_teardown_thread_lifecycle_status(
                 Some(&AgentStatus::Completed(None)),
@@ -2607,7 +2631,9 @@ mod tests {
     fn runtime_teardown_persists_active_runtime_as_recoverable_active() {
         let lifecycle_status = runtime_teardown_thread_lifecycle_status(
             Some(&AgentStatus::Running),
-            ThreadLifecycleStatus::completed(None),
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            },
             Some(ThreadRuntimeStatus::Active),
         );
 

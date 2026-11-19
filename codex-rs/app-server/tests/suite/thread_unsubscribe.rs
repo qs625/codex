@@ -634,6 +634,7 @@ async fn read_thread(
 async fn list_threads(mcp: &mut McpProcess) -> Result<Vec<app_server_protocol::Thread>> {
     let list_id = mcp
         .send_thread_list_request(ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,

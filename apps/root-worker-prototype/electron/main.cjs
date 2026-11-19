@@ -4640,7 +4640,9 @@ async function sendAutoResumeInput(thread, text) {
 }
 
 async function listThreads() {
-  const threads = await listAllThreads(appServerClient, normalizeThread);
+  const threads = await listAllThreads(appServerClient, normalizeThread, {
+    includeRestartRecovery: true,
+  });
   recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "begin");
   try {
     const project = await ensureSelfProjectForCurrentApp();

@@ -880,6 +880,7 @@ async fn start_thread_with_cwd_and_agent_type(
 
 fn thread_list_params(limit: Option<u32>) -> ThreadListParams {
     ThreadListParams {
+        include_restart_recovery: None,
         cursor: None,
         limit,
         sort_key: None,

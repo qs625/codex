@@ -91,6 +91,7 @@ async fn list_threads_with_sort(
 ) -> Result<ThreadListResponse> {
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor,
             limit,
             sort_key,
@@ -339,6 +340,7 @@ async fn thread_list_state_db_only_overlays_live_running_status() -> Result<()> 
 
     let list_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -890,6 +892,7 @@ async fn thread_list_respects_cwd_filters() -> Result<()> {
     let mut mcp = init_mcp(codex_home.path()).await?;
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1001,6 +1004,7 @@ sqlite = true
     let mut mcp = init_mcp(codex_home.path()).await?;
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1061,6 +1065,7 @@ sqlite = true
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1115,6 +1120,7 @@ sqlite = true
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1141,6 +1147,7 @@ sqlite = true
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1175,6 +1182,7 @@ sqlite = true
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1205,6 +1213,7 @@ sqlite = true
     );
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1234,6 +1243,7 @@ sqlite = true
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -1274,6 +1284,7 @@ sqlite = true
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: None,
             limit: Some(10),
             sort_key: None,
@@ -2066,6 +2077,7 @@ async fn thread_list_backwards_cursor_can_seed_forward_delta_sync() -> Result<()
     } = {
         let request_id = mcp
             .send_thread_list_request(app_server_protocol::ThreadListParams {
+                include_restart_recovery: None,
                 cursor: None,
                 limit: Some(1),
                 sort_key: Some(ThreadSortKey::UpdatedAt),
@@ -2108,6 +2120,7 @@ async fn thread_list_backwards_cursor_can_seed_forward_delta_sync() -> Result<()
     } = {
         let request_id = mcp
             .send_thread_list_request(app_server_protocol::ThreadListParams {
+                include_restart_recovery: None,
                 cursor: Some(backwards_cursor),
                 limit: Some(10),
                 sort_key: Some(ThreadSortKey::UpdatedAt),
@@ -2346,6 +2359,7 @@ async fn thread_list_invalid_cursor_returns_error() -> Result<()> {
 
     let request_id = mcp
         .send_thread_list_request(app_server_protocol::ThreadListParams {
+            include_restart_recovery: None,
             cursor: Some("not-a-cursor".to_string()),
             limit: Some(2),
             sort_key: None,

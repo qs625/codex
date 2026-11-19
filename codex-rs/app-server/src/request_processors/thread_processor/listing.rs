@@ -159,6 +159,7 @@ impl ThreadRequestProcessor {
             archived,
             cwd,
             use_state_db_only,
+            include_restart_recovery,
             search_term,
         } = params;
         let cwd_filters = normalize_thread_list_cwd_filters(cwd)?;
@@ -194,8 +195,43 @@ impl ThreadRequestProcessor {
         let data = self
             .project_listed_threads(stored_threads, use_state_db_only)
             .await;
+        let restart_recovery_thread_ids = if include_restart_recovery == Some(true) {
+            let mut ids = Vec::new();
+            for thread in &data {
+                use app_server_protocol::ThreadLifecycleFinalStatus;
+                if thread.ephemeral {
+                    continue;
+                }
+                match &thread.lifecycle_status {
+                    ThreadLifecycleStatus::Final {
+                        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                            | ThreadLifecycleFinalStatus::Interrupted,
+                    } => {}
+                    _ => continue,
+                }
+                let Ok(thread_id) = ThreadId::from_string(&thread.id) else { continue };
+                let is_restart = self.thread_store
+                    .latest_turn_was_interrupted_for_runtime_restart(thread_id)
+                    .await;
+                if is_restart {
+                    let _transition = self.thread_watch_manager
+                        .lock_status_transition(thread.id.clone()).await;
+                    let status = self.thread_watch_manager.loaded_status_for_thread(&thread.id).await;
+                    if (matches!(status, ThreadLifecycleStatus::NotLoaded)
+                        || status == thread.lifecycle_status)
+                        && self.active_in_progress_turn_snapshot(thread_id).await.is_none()
+                    {
+                        ids.push(thread.id.clone());
+                    }
+                }
+            }
+            Some(ids)
+        } else {
+            None
+        };
         Ok(ThreadListResponse {
             data,
+            restart_recovery_thread_ids,
             next_cursor,
             backwards_cursor,
         })
@@ -1456,7 +1492,8 @@ fn live_thread_lifecycle_overlay_from_facts(
                 && matches!(
                     outcome,
                     ThreadLifecycleStatus::Final {
-                        result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                        result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
+                            | app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
                     }
                 )
                 && !matches!(live_agent_status, Some(AgentStatus::Errored(_)))
