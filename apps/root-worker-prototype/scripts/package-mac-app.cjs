@@ -371,6 +371,15 @@ function finalizeMacRuntimeBundle(
   return manifest;
 }
 
+function requireLocalMacPackager(plan, fsOps = fs) {
+  const packagerCli = path.join(plan.repoRoot, "tools", "macos-packager", "node_modules",
+    "@electron", "packager", "bin", "electron-packager.mjs");
+  if (!fsOps.statSync(packagerCli, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error("Local macOS Packager is missing. From the repo root, run: pnpm --dir tools/macos-packager --ignore-workspace install --frozen-lockfile --ignore-scripts");
+  }
+  return packagerCli;
+}
+
 function packageMacRuntimeCapsule(
   plan,
   {
@@ -379,6 +388,7 @@ function packageMacRuntimeCapsule(
     runCommand = run,
   } = {},
 ) {
+  const packagerCli = requireLocalMacPackager(plan, fsOps);
   runCommand("pnpm", ["build"], { cwd: plan.sourceAppDir });
   runCommand(
     resolveCargoCommand(),
@@ -396,10 +406,9 @@ function packageMacRuntimeCapsule(
   );
   prepareMacAppResources(plan, { fsOps, runCommand });
   runCommand(
-    "pnpm",
+    process.execPath,
     [
-      "dlx",
-      "@electron/packager",
+      packagerCli,
       ...buildElectronPackagerArgs({
         cwd: plan.sourceAppDir,
         payloadStagingDir: plan.payloadStagingDir,
@@ -428,6 +437,7 @@ function packageMacApp({ cwd = process.cwd(), platform = process.platform, appSe
     throw new Error("macOS app packaging requires codesign and must run on macOS.");
   }
   const plan = buildMacAppPackagePlan({ cwd, appServerProfile, diagnosticMalloc });
+  requireLocalMacPackager(plan);
   for (const target of [
     plan.distDir,
     plan.payloadStagingDir,
@@ -496,4 +506,5 @@ module.exports = {
   packageMacRuntimeCapsule,
   prepareMacAppResources,
   prepareSeedCapsule,
+  requireLocalMacPackager,
 };

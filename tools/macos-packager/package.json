@@ -1,0 +1,8 @@
+{
+  "name": "morpheus-packaging-tools",
+  "private": true,
+  "devDependencies": {
+    "@electron/packager": "20.3.0"
+  },
+  "packageManager": "pnpm@10.33.0"
+}

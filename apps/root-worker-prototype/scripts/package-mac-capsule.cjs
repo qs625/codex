@@ -7,6 +7,7 @@ const { spawnSync } = require("node:child_process");
 const {
   buildMacAppPackagePlan,
   packageMacRuntimeCapsule,
+  requireLocalMacPackager,
 } = require("./package-mac-app.cjs");
 const {
   COMPUTER_USE_HELPER_APP_RELATIVE_PATH,
@@ -35,6 +36,7 @@ function packageMacCapsule({
     throw new Error("macOS Runtime Capsule packaging requires codesign and must run on macOS.");
   }
   const plan = buildMacAppPackagePlan({ cwd });
+  if (packageRuntimeCapsule === packageMacRuntimeCapsule) requireLocalMacPackager(plan, fsOps);
   for (const target of [
     plan.payloadStagingDir,
     plan.seedStagingDir,

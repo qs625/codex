@@ -24,9 +24,27 @@ const {
   buildLauncher,
   buildMacAppPackagePlan,
   finalizeMacRuntimeBundle,
+  packageMacApp,
   packageMacRuntimeCapsule,
   prepareSeedCapsule,
 } = require("./package-mac-app.cjs");
+const { packageMacCapsule } = require("./package-mac-capsule.cjs");
+
+test("both macOS wrappers preserve existing outputs when Packager is absent", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "missing-mac-packager-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cwd = path.join(root, "apps", "root-worker-prototype");
+  const plan = buildMacAppPackagePlan({ cwd });
+  const outputs = [plan.distDir, plan.payloadStagingDir, plan.seedStagingDir, plan.resourceStagingDir];
+  for (const dir of outputs) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "prior-output"), "keep");
+  }
+  for (const entry of [packageMacApp, packageMacCapsule]) {
+    assert.throws(() => entry({ cwd, platform: "darwin" }), /Local macOS Packager is missing/);
+    for (const dir of outputs) assert.equal(fs.readFileSync(path.join(dir, "prior-output"), "utf8"), "keep");
+  }
+});
 
 test("Capsule app-server profile pairs fixed cargo arguments and artifact directory", () => {
   for (const profile of [undefined, "release", "profiling"]) {
@@ -37,6 +55,7 @@ test("Capsule app-server profile pairs fixed cargo arguments and artifact direct
     const sentinel = new Error("stop before packaging");
     let cargoArgs;
     assert.throws(() => packageMacRuntimeCapsule(plan, {
+      fsOps: { statSync: () => ({ isFile: () => true }) },
       runCommand(command, args) {
         if (command === "pnpm") return;
         cargoArgs = args;
@@ -50,6 +69,17 @@ test("Capsule app-server profile pairs fixed cargo arguments and artifact direct
     ]);
   }
   assert.throws(() => buildMacAppPackagePlan({ appServerProfile: "debug" }), /release or profiling/);
+});
+
+test("missing isolated Packager fails before any command can launch", () => {
+  const plan = buildMacAppPackagePlan({ cwd: "/fixture/apps/root-worker-prototype" });
+  assert.throws(() => packageMacRuntimeCapsule(plan, {
+    fsOps: { statSync(file) {
+      assert.equal(file, "/fixture/tools/macos-packager/node_modules/@electron/packager/bin/electron-packager.mjs");
+      return undefined;
+    } },
+    runCommand() { assert.fail("must fail before running any command"); },
+  }), /Local macOS Packager is missing/);
 });
 
 test("Capsule-local malloc pin hashes final deep-signed binary before outer seal and manifest", (t) => {
@@ -384,7 +414,7 @@ test("full mac packaging reuses the Runtime Capsule stage before Launcher packag
   const capsuleCall = source.indexOf("packageMacRuntimeCapsule(plan)", fullPackageStart);
   const launcherCall = source.indexOf("buildLauncher(plan, manifest.releaseId)", fullPackageStart);
   const dmgReference = source.indexOf("create-mac-dmg", fullPackageStart);
-  const packagerCall = source.indexOf("@electron/packager", runtimePackageStart);
+  const packagerCall = source.indexOf("packagerCli,", runtimePackageStart);
   const iconInstallCall = source.indexOf("installPayloadAppIcon(plan", runtimePackageStart);
   const seedPrepareCall = source.indexOf("prepareSeedCapsule(plan", runtimePackageStart);
 
