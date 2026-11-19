@@ -238,6 +238,18 @@ impl ContextManager {
         self.items
     }
 
+    /// Normalize an owned snapshot of the history items for model input.
+    pub fn project_prompt_items(
+        items: Vec<ResponseItem>,
+        input_modalities: &[InputModality],
+    ) -> Vec<ResponseItem> {
+        Self {
+            items,
+            ..Self::default()
+        }
+        .for_prompt(input_modalities)
+    }
+
     /// Returns raw items in the history.
     pub fn raw_items(&self) -> &[ResponseItem] {
         &self.items

@@ -600,9 +600,17 @@ fn for_prompt_moves_retained_text_around_quarantined_transaction() {
     );
     let original_ptr = input_text_ptr(&history.raw_items()[0]);
 
+    let mut reference = reference_context_item();
+    reference.developer_instructions = Some("reference only".repeat(32 * 1024));
+    history.set_reference_context_item(Some(reference));
+    let projected = ContextManager::project_prompt_items(
+        history.raw_items().to_vec(),
+        &default_input_modalities(),
+    );
     let prompt = history.for_prompt(&default_input_modalities());
 
     assert_eq!(prompt, vec![retained, marker]);
+    assert_eq!(projected, prompt);
     assert_eq!(input_text_ptr(&prompt[0]), original_ptr);
 }
 

@@ -4547,6 +4547,11 @@ impl Session {
         state.clone_history()
     }
 
+    pub(crate) async fn clone_prompt_history_items(&self) -> Vec<ResponseItem> {
+        let state = self.state.lock().await;
+        state.history.raw_items().to_vec()
+    }
+
     pub(crate) async fn history_len(&self) -> usize {
         let state = self.state.lock().await;
         state.history_len()
