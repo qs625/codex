@@ -127,7 +127,7 @@ fn tool_fact(tool: &serde_json::Value, namespace: Option<String>) -> InitContext
     }
 }
 
-fn canonical_tools_section_is_self_consistent(
+pub(super) fn canonical_tools_section_is_self_consistent(
     context_id: &str,
     section_index: usize,
     section: &InjectedContextSection,
@@ -515,6 +515,51 @@ mod init_context_tool_fact_tests {
     }
 
     #[tokio::test]
+    async fn display_projection_ordinary_turns_preserve_durable_and_reference_payload() {
+        let (mut session, mut turn) = crate::session::tests::make_session_and_context().await;
+        let path = crate::session::tests::attach_thread_persistence(&mut session).await;
+        session.record_initial_context_and_set_reference_context_item(&turn).await;
+        let tools = vec![serde_json::json!({
+            "type": "function", "name": "retained",
+            "parameters": {"type": "object", "description": "schema ".repeat(1024)}
+        })];
+        let cancellation = CancellationToken::new();
+        session.persist_initial_tools_before_dispatch(&turn, &tools, &cancellation).await.unwrap();
+        for index in 0..3 {
+            turn.sub_id = format!("ordinary-{index}");
+            session.record_context_updates_and_set_reference_context_item(&turn).await;
+            let before = session.reference_context_item().await.unwrap();
+            session.persist_initial_tools_before_dispatch(&turn, &tools, &cancellation).await.unwrap();
+            let after = session.reference_context_item().await.unwrap();
+            assert_eq!(serde_json::to_value(&before).unwrap(), serde_json::to_value(&after).unwrap());
+            let snapshot = after.init_context_snapshot.as_ref().unwrap();
+            assert!(!snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
+            assert!(!snapshot.assembly.as_ref().unwrap().sections.is_empty());
+            let display = session.live_display_snapshot().await;
+            let projected = display.items.iter().find_map(|item| match item {
+                RolloutItem::TurnContext(context) if context.turn_id.as_deref() == Some(&turn.sub_id) => Some(context),
+                _ => None,
+            }).unwrap();
+            let snapshot = projected.init_context_snapshot.as_ref().unwrap();
+            assert_eq!(snapshot.prepared_display_item.as_ref().unwrap().sections.capacity(), 0);
+            assert_eq!(snapshot.assembly.as_ref().unwrap().sections.capacity(), 0);
+            assert_eq!(projected.user_instructions, after.user_instructions);
+            assert_eq!(projected.developer_instructions, after.developer_instructions);
+        }
+        session.flush_rollout().await.unwrap();
+        let durable = rollout::RolloutRecorder::load_rollout_items(&path).await.unwrap().0;
+        for item in durable.iter().filter(|item| matches!(item, RolloutItem::TurnContext(_))) {
+            let RolloutItem::TurnContext(context) = item else { unreachable!() };
+            let snapshot = context.init_context_snapshot.as_ref().unwrap();
+            assert!(!snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
+            assert!(!snapshot.assembly.as_ref().unwrap().sections.is_empty());
+        }
+        let cold = crate::session::display_history::DisplayRolloutItems::from(durable);
+        assert!(cold.stored_items().any(|item| matches!(item, RolloutItem::TurnContext(context)
+            if context.turn_id.as_deref() == Some("ordinary-2"))));
+    }
+
+    #[tokio::test]
     async fn grouped_checkpoint_canonicalization_preserves_first_envelope_and_expanded_position() {
         let (session, _) = crate::session::tests::make_session_and_context().await;
         let response = ResponseItem::Message {
@@ -537,7 +582,7 @@ mod init_context_tool_fact_tests {
             completed_context("canonical", InjectedContextKind::Initialization, "variant"),
         ]).await;
         let replacement = completed_context("canonical", InjectedContextKind::Initialization, "new");
-        assert!(session.install_canonical_prepared_display_fact("canonical", &replacement).await);
+        assert!(session.install_canonical_prepared_display_fact("canonical", &replacement, None).await);
         assert!(session.prepared_display_fact("canonical").await.unwrap().is_some());
         let display = session.display_rollout_items.lock().await;
         assert_eq!(display.materializations(), (0, 0));
@@ -4361,7 +4406,11 @@ impl Session {
         &self,
         expected_id: &str,
         item: &RolloutItem,
+        projection_turn_id: Option<&str>,
     ) -> bool {
+        if completed_injected_context_id(item) != Some(expected_id) {
+            return false;
+        }
         let mut display_items = self.display_rollout_items.lock().await;
         let first_index = display_items
             .iter()
@@ -4383,8 +4432,7 @@ impl Session {
                 Some(preserved)
             })
             .unwrap_or_else(|| item.clone());
-        display_items
-            .retain_events(|existing| completed_injected_context_id(existing) != Some(expected_id));
+        display_items.retain_for_canonical_install(item, projection_turn_id);
         if let Some(index) = first_index {
             let insert_index = index.min(display_items.len());
             display_items.insert(insert_index, canonical_item);
@@ -4961,7 +5009,7 @@ impl Session {
                     state.set_reference_context_item(Some(reference_context_item));
                 }
                 let had_live_fact = self
-                    .install_canonical_prepared_display_fact(&item_id, &display_fact.item)
+                    .install_canonical_prepared_display_fact(&item_id, &display_fact.item, Some(&turn_context.sub_id))
                     .await;
                 if !had_live_fact
                     && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
@@ -4981,7 +5029,7 @@ impl Session {
                         .expect("sibling compaction fact is injected context")
                         .to_string();
                     let had_live_boundary = self
-                        .install_canonical_prepared_display_fact(&boundary_id, &boundary_fact.item)
+                        .install_canonical_prepared_display_fact(&boundary_id, &boundary_fact.item, Some(&turn_context.sub_id))
                         .await;
                     if !had_live_boundary
                         && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
@@ -5053,7 +5101,7 @@ impl Session {
                 ))
             })?;
         retry_dispatch_durability(cancellation_token, || live_thread.flush()).await?;
-        self.install_canonical_prepared_display_fact(&item_id, &rollout_item)
+        self.install_canonical_prepared_display_fact(&item_id, &rollout_item, Some(&turn_context.sub_id))
             .await;
         if let Some(reference_context_item) = reference_context_item {
             let mut state = self.state.lock().await;
@@ -5138,7 +5186,7 @@ impl Session {
                 }
             }
             let had_live_fact = self
-                .install_canonical_prepared_display_fact(&item_id, &display_fact.item)
+                .install_canonical_prepared_display_fact(&item_id, &display_fact.item, Some(&turn_context.sub_id))
                 .await;
             if !had_live_fact
                 && let RolloutItem::EventMsg(completed @ EventMsg::ItemCompleted(_)) =
