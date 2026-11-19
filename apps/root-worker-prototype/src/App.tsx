@@ -16,6 +16,7 @@ import {
 import {
   beginClientOperation, clientPhaseStart, endClientPhase, finishClientOperation,
   isCurrentClientRead, isClientOperationCommit,
+  CLIENT_PERFORMANCE_ENABLED, traceClientOutput,
   type ClientPerformanceOperation,
 } from "./lib/clientPerformance";
 
@@ -2856,6 +2857,10 @@ function App() {
             startedAtMs?: number | null;
             completedAtMs?: number | null;
           };
+          if (CLIENT_PERFORMANCE_ENABLED && notification.threadId === selectedThreadIdRef.current &&
+            notification.item.type === "agentMessage") {
+            traceClientOutput("completion_ingress", notification.item.id, notification.item.text.length);
+          }
           for (const threadId of getThreadItemNotificationTargetThreadIds(
             notification.threadId,
             notification.item,
@@ -2909,6 +2914,10 @@ function App() {
             itemId: string;
             delta: string;
           };
+          if (CLIENT_PERFORMANCE_ENABLED && notification.threadId === selectedThreadIdRef.current &&
+            notification.delta.length > 0) {
+            traceClientOutput("delta_ingress", notification.itemId, notification.delta.length);
+          }
           markThreadLive(notification.threadId);
           updateInitializedThreadLocally(notification.threadId, (thread) =>
             appendAgentDelta(

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ConversationVirtualList } from "../components/ConversationVirtualList";
 import type { ConversationCell, ConversationEntry } from "../types";
 import "../styles.css";
+import { traceClientOutput } from "../lib/clientPerformance";
 
 function entry(id: string, kind: ConversationEntry["kind"] = "tool"): ConversationEntry {
   return {
@@ -49,6 +50,19 @@ function Harness() {
     <style>{`.measurement-pair .tool-v3-list:not([hidden]) { min-height: 1200px; }`}</style>
     <button onClick={() => loadPair(true)}>Load pair reused ids</button>
     <button onClick={() => loadPair(false)}>Load pair new ids</button>
+    <button onClick={() => {
+      traceClientOutput("delta_ingress", "fixture-stream", 5);
+      setThread("stream-fixture");
+      setCells([{ id: "fixture-stream", kind: "message",
+        entries: [{ ...entry("fixture-stream", "message"), text: "Hello" }] }]);
+    }}>Start fixture stream</button>
+    <button onClick={() => {
+      traceClientOutput("delta_ingress", "fixture-stream", 1);
+      traceClientOutput("delta_ingress", "fixture-stream", 5);
+      traceClientOutput("completion_ingress", "fixture-stream", 11);
+      setCells([{ id: "fixture-stream", kind: "message",
+        entries: [{ ...entry("fixture-stream", "message"), text: "Hello world" }] }]);
+    }}>Finish fixture stream</button>
     <button onClick={() => {
       setThread("collapsed-history");
       setCells(Array.from({ length: 20 }, (_, index) => ({
