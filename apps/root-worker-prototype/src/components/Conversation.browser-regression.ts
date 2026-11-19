@@ -10,6 +10,51 @@ import { createServer, type ViteDevServer } from "vite";
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 const browserExecutable = resolveBrowserExecutable();
 
+test("output diagnostics pair fixture ingress with visible layout commits", { timeout: 30_000 }, async () => {
+  const server = await createServer({ root: appRoot, logLevel: "silent", server: { host: "127.0.0.1", port: 0 } });
+  let browser: Browser | null = null;
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address !== "string");
+    browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+    for (const enabled of [false, true]) {
+      const page = await browser.newPage();
+      const records: Array<{ boundary: string; itemId: string; textLength: number; monotonicMs: number }> = [];
+      const pending: Array<Promise<(typeof records)[number] & { operation: string }>> = [];
+      page.on("console", (message) => {
+        if (message.text().startsWith("[morpheus] client-performance")) {
+          const payload = message.args()[1];
+          if (payload) pending.push(payload.jsonValue());
+        }
+      });
+      if (enabled) await page.addInitScript(() => localStorage.setItem("morpheus:client-performance", "1"));
+      await page.goto(`http://127.0.0.1:${address.port}/src/testFixtures/conversationLayoutHarness.html`);
+      await page.getByRole("button", { name: "Start fixture stream" }).click();
+      await page.getByText("Hello", { exact: true }).waitFor({ state: "visible" });
+      await page.getByRole("button", { name: "Finish fixture stream" }).click();
+      await page.getByText("Hello world", { exact: true }).waitFor({ state: "visible" });
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      records.push(...(await Promise.all(pending)).filter((record) => record.operation === "stream_output"));
+      if (enabled) {
+        assert.ok(records.every((record) => record.itemId === "fixture-stream"));
+        assert.deepEqual(records.map(({ boundary, textLength }) => [boundary, textLength]), [
+          ["delta_ingress", 5], ["visible_layout_commit", 5],
+          ["delta_ingress", 1], ["delta_ingress", 5],
+          ["completion_ingress", 11], ["visible_layout_commit", 11],
+        ]);
+        console.info("Fixture output correlation", JSON.stringify(records));
+      } else {
+        assert.deepEqual(records, []);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});
+
 test("continuous patch group uses real rows, independent recorded targets, and stable expansion", { timeout: 45_000 }, async () => {
   let server: ViteDevServer | null = null;
   let browser: Browser | null = null;

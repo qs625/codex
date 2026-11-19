@@ -6,8 +6,11 @@ import {
   memo,
   useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
+import { canTraceClientOutput, traceClientOutput } from "../lib/clientPerformance";
 
 import {
   MarkdownContent,
@@ -558,9 +561,50 @@ function renderMessageEntryContent(
         {...(onOpenLocalFile ? { onOpenLocalFile } : {})}
         {...(onOpenUserLink ? { onOpenUserLink } : {})}
       />
+      {entry.role === "agent" && canTraceClientOutput(entry.id) && (
+        <OutputCommitMarker itemId={entry.id} textLength={entry.text.length} />
+      )}
       <ConversationAttachments entry={entry} />
     </>
   );
+}
+
+function OutputCommitMarker({ itemId, textLength }: { itemId: string; textLength: number }) {
+  const marker = useRef<HTMLSpanElement>(null);
+  const lastLength = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!canTraceClientOutput(itemId) || lastLength.current === textLength) return;
+    const markdown = marker.current?.previousElementSibling;
+    if (document.visibilityState !== "visible" || !markdown?.isConnected ||
+      !markdown.matches(".markdown-content")) return;
+    if (markdown.checkVisibility) {
+      if (!markdown.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
+    } else {
+      for (let element: Element | null = markdown; element; element = element.parentElement) {
+        const style = getComputedStyle(element);
+        if (style.visibility !== "visible" || Number(style.opacity) === 0 ||
+          style.display === "none" || style.contentVisibility === "hidden") return;
+      }
+    }
+    const walker = document.createTreeWalker(markdown, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        const x = (Math.max(0, rect.left) + Math.min(window.innerWidth, rect.right)) / 2;
+        const y = (Math.max(0, rect.top) + Math.min(window.innerHeight, rect.bottom)) / 2;
+        if (rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 &&
+          rect.left < window.innerWidth && rect.top < window.innerHeight &&
+          markdown.contains(document.elementFromPoint(x, y))) {
+          lastLength.current = textLength;
+          traceClientOutput("visible_layout_commit", itemId, textLength);
+          return;
+        }
+      }
+    }
+  });
+  return <span ref={marker} hidden />;
 }
 
 export const EventRow = memo(function EventRow({

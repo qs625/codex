@@ -10,6 +10,34 @@ export function readClientPerformanceEnabled(): boolean {
 }
 export const CLIENT_PERFORMANCE_ENABLED = readClientPerformanceEnabled();
 
+// Per renderer load. Once exhausted, subsequent records are omitted.
+let remainingOutputRecords = 256;
+const outputItems = CLIENT_PERFORMANCE_ENABLED ? new Set<string>() : null;
+
+export function traceClientOutput(
+  boundary: "delta_ingress" | "completion_ingress" | "visible_layout_commit",
+  itemId: string,
+  textLength: number,
+): void {
+  if (!CLIENT_PERFORMANCE_ENABLED || remainingOutputRecords === 0) return;
+  if (boundary === "delta_ingress") outputItems?.add(itemId);
+  else if (!outputItems?.has(itemId)) return;
+  remainingOutputRecords--;
+  try {
+    console.info("[morpheus] client-performance", {
+      operation: "stream_output",
+      boundary,
+      itemId: itemId.slice(0, 128),
+      textLength,
+      monotonicMs: performance.now(),
+    });
+  } catch { /* Diagnostics must not interrupt the user operation. */ }
+}
+
+export function canTraceClientOutput(itemId: string): boolean {
+  return remainingOutputRecords > 0 && outputItems?.has(itemId) === true;
+}
+
 export type ClientPerformanceOperation = {
   kind: "switch" | "snapshot" | "hidden_restore";
   threadId: string | null;
