@@ -9594,6 +9594,13 @@
             "image"
           ],
           "type": "string"
+        },
+        {
+          "description": "Audio input capability advertised by the remote model catalog.",
+          "enum": [
+            "audio"
+          ],
+          "type": "string"
         }
       ]
     },

@@ -84,6 +84,8 @@ pub enum InputModality {
     Text,
     /// Image attachments included in user turns.
     Image,
+    /// Audio input capability advertised by the remote model catalog.
+    Audio,
 }
 
 /// Backward-compatible default when `input_modalities` is omitted on the wire.
@@ -876,6 +878,30 @@ mod tests {
         assert!(!model.supports_image_detail_original);
         assert_eq!(model.web_search_tool_type, WebSearchToolType::Text);
         assert!(!model.supports_search_tool);
+    }
+
+    #[test]
+    fn models_response_accepts_audio_metadata_without_dropping_catalog_models() {
+        let legacy = test_model(/*spec*/ None);
+        let mut audio = serde_json::to_value(&legacy).expect("model fixture");
+        audio["slug"] = serde_json::json!("audio-capable-model");
+        audio["input_modalities"] = serde_json::json!(["text", "image", "audio"]);
+        let response: ModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": [audio, legacy]
+        }))
+        .expect("catalog with audio metadata must remain usable");
+
+        assert_eq!(response.models.len(), 2);
+        assert_eq!(
+            response.models[0].input_modalities,
+            vec![InputModality::Text, InputModality::Image, InputModality::Audio]
+        );
+        assert_eq!(response.models[1].input_modalities, default_input_modalities());
+        assert_eq!(
+            serde_json::to_value(&response.models[0].input_modalities).expect("modalities"),
+            serde_json::json!(["text", "image", "audio"])
+        );
+        assert!(serde_json::from_value::<InputModality>(serde_json::json!("unknown")).is_err());
     }
 
     #[test]
