@@ -1451,6 +1451,18 @@ fn live_thread_lifecycle_overlay_from_facts(
             )
         }
         Some(thread_service_api::ThreadRuntimeStatus::IdleWaitEventSubscription) => {
+            let outcome = prefer_durable_outcome_status(stored_status, watch_status);
+            if !has_active_turn
+                && matches!(
+                    outcome,
+                    ThreadLifecycleStatus::Final {
+                        result: app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                    }
+                )
+                && !matches!(live_agent_status, Some(AgentStatus::Errored(_)))
+            {
+                return LiveThreadLifecycleOverlay::new(outcome, false, true);
+            }
             LiveThreadLifecycleOverlay::new(
                 ThreadLifecycleStatus::Waiting {
                     reason: ThreadLifecycleWaitReason::EventSubscription,

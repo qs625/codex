@@ -291,6 +291,16 @@ fn runtime_teardown_thread_lifecycle_status(
         Some(ThreadRuntimeStatus::IdleWaitChild) => ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::Child,
         },
+        Some(ThreadRuntimeStatus::IdleWaitEventSubscription)
+            if matches!(
+                watch_status,
+                ThreadLifecycleStatus::Final {
+                    result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                }
+            ) && !matches!(live_agent_status, Some(AgentStatus::Errored(_))) =>
+        {
+            watch_status
+        }
         Some(ThreadRuntimeStatus::IdleWaitEventSubscription) => ThreadLifecycleStatus::Waiting {
             reason: ThreadLifecycleWaitReason::EventSubscription,
         },
@@ -2562,6 +2572,33 @@ mod tests {
             ),
             ThreadLifecycleStatus::Waiting {
                 reason: ThreadLifecycleWaitReason::Child,
+            },
+        );
+    }
+
+    #[test]
+    fn runtime_teardown_preserves_restart_during_passive_subscription_wait() {
+        let restart = ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        };
+        assert_eq!(
+            runtime_teardown_thread_lifecycle_status(
+                Some(&AgentStatus::Interrupted),
+                restart,
+                Some(ThreadRuntimeStatus::IdleWaitEventSubscription),
+            ),
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            },
+        );
+        assert_eq!(
+            runtime_teardown_thread_lifecycle_status(
+                Some(&AgentStatus::Completed(None)),
+                ThreadLifecycleStatus::completed(None),
+                Some(ThreadRuntimeStatus::IdleWaitEventSubscription),
+            ),
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription,
             },
         );
     }
