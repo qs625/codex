@@ -399,11 +399,7 @@ impl ThreadRequestProcessor {
                 Some(items) => Some(items),
                 None => {
                     let phase_started = std::time::Instant::now();
-                    let history_result = if auto_resume_skipped_for_unknown_agent_role {
-                        read_thread_history_items(self.thread_store.as_ref(), thread_uuid).await
-                    } else {
-                        self.thread_store.read_restart_history(thread_uuid).await.map(|history| history.items)
-                    };
+                    let history_result = read_thread_history_items(self.thread_store.as_ref(), thread_uuid).await;
                     timings.persisted_history = Some(phase_started.elapsed());
                     Some(history_result
                         .map_err(|err| {

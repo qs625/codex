@@ -990,27 +990,18 @@ impl RolloutRecorder {
     }
 
     pub async fn load_rollout_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
-        Self::load_rollout_snapshot_inner(path, false, |_| true).await
-    }
-
-    /// Decode the full snapshot, retaining only selected items in its history.
-    pub async fn load_rollout_snapshot_retaining(
-        path: &Path,
-        retain: fn(&RolloutItem) -> bool,
-    ) -> std::io::Result<RolloutSnapshot> {
-        Self::load_rollout_snapshot_inner(path, false, retain).await
+        Self::load_rollout_snapshot_inner(path, false).await
     }
 
     /// Keep the normal metadata summary, the first session cwd and the latest
     /// run config event. These items are not sufficient for replay.
     pub async fn load_loaded_resume_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
-        Self::load_rollout_snapshot_inner(path, true, |_| true).await
+        Self::load_rollout_snapshot_inner(path, true).await
     }
 
     async fn load_rollout_snapshot_inner(
         path: &Path,
         loaded_resume_only: bool,
-        retain: fn(&RolloutItem) -> bool,
     ) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
@@ -1028,7 +1019,6 @@ impl RolloutRecorder {
         let mut thread_id: Option<ThreadId> = None;
         let mut parse_errors = 0usize;
         let mut summary = HeadSummaryAccumulator::default();
-        let mut accepted_count = 0usize;
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
         let mut last_run_config = None;
@@ -1095,17 +1085,28 @@ impl RolloutRecorder {
                 continue;
             }
             match rollout_line {
-                Ok(rollout_line) => {
-                    if thread_id.is_none()
-                        && let RolloutItem::SessionMeta(meta) = &rollout_line.item
-                    {
-                        thread_id = Some(meta.meta.id);
+                Ok(rollout_line) => match rollout_line.item {
+                    RolloutItem::SessionMeta(session_meta_line) => {
+                        // Use the FIRST SessionMeta encountered in the file as the canonical
+                        // thread id and main session information. Keep all items intact.
+                        if thread_id.is_none() {
+                            thread_id = Some(session_meta_line.meta.id);
+                        }
+                        items.push(RolloutItem::SessionMeta(session_meta_line));
                     }
-                    accepted_count += 1;
-                    if retain(&rollout_line.item) {
-                        items.push(rollout_line.item);
+                    RolloutItem::ResponseItem(item) => {
+                        items.push(RolloutItem::ResponseItem(item));
                     }
-                }
+                    RolloutItem::Compacted(item) => {
+                        items.push(RolloutItem::Compacted(item));
+                    }
+                    RolloutItem::TurnContext(item) => {
+                        items.push(RolloutItem::TurnContext(item));
+                    }
+                    RolloutItem::EventMsg(_ev) => {
+                        items.push(RolloutItem::EventMsg(_ev));
+                    }
+                },
                 Err(e) => {
                     trace!("failed to parse rollout line: {e}");
                     parse_errors = parse_errors.saturating_add(1);
@@ -1114,12 +1115,9 @@ impl RolloutRecorder {
         }
 
         items.extend(last_run_config);
-        if loaded_resume_only {
-            accepted_count = items.len();
-        }
         tracing::debug!(
             "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
-            accepted_count,
+            items.len(),
             thread_id,
             parse_errors,
         );

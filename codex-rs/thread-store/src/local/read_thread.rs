@@ -40,7 +40,7 @@ pub(super) async fn read_thread(
     if params.include_history
         && let Ok(rollout_path) = live_writer::rollout_path(store, thread_id).await
     {
-        return read_live_writer_history(store, rollout_path, params.include_archived, None).await;
+        return read_live_writer_history(store, rollout_path, params.include_archived).await;
     }
     read_thread_after_writer_miss(store, params).await
 }
@@ -55,7 +55,7 @@ pub(super) async fn read_for_known_live_lifecycle(
             .as_ref()
             .is_some_and(|db| !db.can_omit_discarded_live_history_overlays())
         {
-            let _ = read_live_writer_history(store, path, true, None).await;
+            let _ = read_live_writer_history(store, path, true).await;
         }
         return;
     }
@@ -70,40 +70,16 @@ pub(super) async fn read_for_known_live_lifecycle(
     .await;
 }
 
-pub(super) async fn read_restart_history(
-    store: &LocalThreadStore,
-    thread_id: protocol::ThreadId,
-) -> ThreadStoreResult<StoredThreadHistory> {
-    let thread = if let Ok(path) = live_writer::rollout_path(store, thread_id).await {
-        // Keep every event, including skill updates used by the summary fallback.
-        read_live_writer_history(store, path, true, Some(|item| {
-            matches!(item, RolloutItem::EventMsg(_))
-        }))
-        .await?
-    } else {
-        read_thread_after_writer_miss(store, ReadThreadParams {
-            thread_id,
-            include_archived: true,
-            include_history: true,
-        })
-        .await?
-    };
-    thread.history.ok_or_else(|| ThreadStoreError::Internal {
-        message: format!("thread store did not return history for thread {thread_id}"),
-    })
-}
-
 async fn read_live_writer_history(
     store: &LocalThreadStore,
     path: std::path::PathBuf,
     include_archived: bool,
-    retain: Option<fn(&RolloutItem) -> bool>,
 ) -> ThreadStoreResult<StoredThread> {
     #[cfg(test)]
     store
         .live_writer_history_reads
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let thread = read_thread_by_rollout_path_inner(store, path, include_archived, true, retain).await?;
+    let thread = read_thread_by_rollout_path(store, path, include_archived, true).await?;
     Ok(overlay_sqlite_metadata_on_live_history(store, thread).await)
 }
 
@@ -252,16 +228,6 @@ pub(super) async fn read_thread_by_rollout_path(
     include_archived: bool,
     include_history: bool,
 ) -> ThreadStoreResult<StoredThread> {
-    read_thread_by_rollout_path_inner(store, rollout_path, include_archived, include_history, None).await
-}
-
-async fn read_thread_by_rollout_path_inner(
-    store: &LocalThreadStore,
-    rollout_path: std::path::PathBuf,
-    include_archived: bool,
-    include_history: bool,
-    retain: Option<fn(&RolloutItem) -> bool>,
-) -> ThreadStoreResult<StoredThread> {
     let path = resolve_requested_rollout_path(store, rollout_path)?;
     let path = resolve_current_segment_path(path.as_path())
         .await
@@ -269,7 +235,7 @@ async fn read_thread_by_rollout_path_inner(
             message: format!("failed to resolve rollout path `{}`: {err}", path.display()),
         })?;
     let mut thread = if include_history {
-        read_thread_with_history_from_rollout_path_retaining(store, path, retain).await?
+        read_thread_with_history_from_rollout_path(store, path).await?
     } else {
         read_thread_from_rollout_path(store, path).await?
     };
@@ -438,18 +404,8 @@ async fn read_thread_with_history_from_rollout_path(
     store: &LocalThreadStore,
     path: std::path::PathBuf,
 ) -> ThreadStoreResult<StoredThread> {
-    read_thread_with_history_from_rollout_path_retaining(store, path, None).await
-}
-
-async fn read_thread_with_history_from_rollout_path_retaining(
-    store: &LocalThreadStore,
-    path: std::path::PathBuf,
-    retain: Option<fn(&RolloutItem) -> bool>,
-) -> ThreadStoreResult<StoredThread> {
-    let snapshot = match retain {
-        Some(retain) => RolloutRecorder::load_rollout_snapshot_retaining(&path, retain).await,
-        None => RolloutRecorder::load_rollout_snapshot(&path).await,
-    }
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path())
+        .await
         .map_err(|err| ThreadStoreError::Internal {
             message: format!("failed to load thread history {}: {err}", path.display()),
         })?;
