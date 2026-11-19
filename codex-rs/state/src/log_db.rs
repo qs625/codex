@@ -242,40 +242,40 @@ struct SpanFieldVisitor {
 }
 
 impl SpanFieldVisitor {
-    fn record_field(&mut self, field: &Field, value: String) {
+    fn record_field(&mut self, field: &Field, value: impl FnOnce() -> String) {
         if field.name() == "thread_id" && self.thread_id.is_none() {
-            self.thread_id = Some(value);
+            self.thread_id = Some(value());
         }
     }
 }
 
 impl Visit for SpanFieldVisitor {
     fn record_i64(&mut self, field: &Field, value: i64) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_bool(&mut self, field: &Field, value: bool) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_f64(&mut self, field: &Field, value: f64) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.record_field(field, format!("{value:?}"));
+        self.record_field(field, || format!("{value:?}"));
     }
 }
 
@@ -408,43 +408,42 @@ struct MessageVisitor {
 }
 
 impl MessageVisitor {
-    fn record_field(&mut self, field: &Field, value: String) {
-        if field.name() == "message" && self.message.is_none() {
-            self.message = Some(value.clone());
-        }
-        if field.name() == "thread_id" && self.thread_id.is_none() {
-            self.thread_id = Some(value);
+    fn record_field(&mut self, field: &Field, value: impl FnOnce() -> String) {
+        match field.name() {
+            "message" if self.message.is_none() => self.message = Some(value()),
+            "thread_id" if self.thread_id.is_none() => self.thread_id = Some(value()),
+            _ => {}
         }
     }
 }
 
 impl Visit for MessageVisitor {
     fn record_i64(&mut self, field: &Field, value: i64) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_u64(&mut self, field: &Field, value: u64) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_bool(&mut self, field: &Field, value: bool) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_f64(&mut self, field: &Field, value: f64) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
-        self.record_field(field, value.to_string());
+        self.record_field(field, || value.to_string());
     }
 
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.record_field(field, format!("{value:?}"));
+        self.record_field(field, || format!("{value:?}"));
     }
 }
 
@@ -462,6 +461,67 @@ mod tests {
     use tracing_subscriber::util::SubscriberInitExt;
 
     use super::*;
+
+    #[test]
+    fn visitors_only_format_unrecorded_supported_fields() {
+        struct Probe(std::cell::Cell<usize>);
+        impl std::fmt::Debug for Probe {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.set(self.0.get() + 1);
+                f.write_str("formatted")
+            }
+        }
+        impl std::fmt::Display for Probe {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                std::fmt::Debug::fmt(self, f)
+            }
+        }
+        impl std::error::Error for Probe {}
+
+        let _guard = tracing_subscriber::registry().set_default();
+        let span = tracing::info_span!(
+            "visitor-test",
+            message = tracing::field::Empty,
+            thread_id = tracing::field::Empty,
+            ignored = tracing::field::Empty,
+        );
+        let fields = span.metadata().expect("enabled span").fields();
+        let message = fields.field("message").unwrap();
+        let thread_id = fields.field("thread_id").unwrap();
+        let ignored = fields.field("ignored").unwrap();
+        let probe = Probe(std::cell::Cell::new(0));
+
+        let mut visitor = MessageVisitor::default();
+        visitor.record_debug(&ignored, &probe);
+        visitor.record_error(&ignored, &probe);
+        assert_eq!(probe.0.get(), 0);
+        visitor.record_debug(&message, &probe);
+        visitor.record_debug(&message, &probe);
+        visitor.record_error(&message, &probe);
+        visitor.record_u64(&thread_id, 42);
+        visitor.record_debug(&thread_id, &probe);
+        assert_eq!(probe.0.get(), 1);
+        assert_eq!(visitor.message.as_deref(), Some("formatted"));
+        assert_eq!(visitor.thread_id.as_deref(), Some("42"));
+
+        let mut visitor = SpanFieldVisitor::default();
+        visitor.record_debug(&message, &probe);
+        visitor.record_error(&ignored, &probe);
+        assert_eq!(probe.0.get(), 1);
+        visitor.record_error(&thread_id, &probe);
+        visitor.record_debug(&thread_id, &probe);
+        visitor.record_str(&thread_id, "later");
+        assert_eq!(probe.0.get(), 2);
+        assert_eq!(visitor.thread_id.as_deref(), Some("formatted"));
+
+        let mut visitor = MessageVisitor::default();
+        visitor.record_str(&message, "literal");
+        visitor.record_i64(&message, -1);
+        visitor.record_bool(&thread_id, true);
+        visitor.record_f64(&thread_id, 2.5);
+        assert_eq!(visitor.message.as_deref(), Some("literal"));
+        assert_eq!(visitor.thread_id.as_deref(), Some("true"));
+    }
 
     fn temp_codex_home() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("codex-state-log-db-{}", Uuid::new_v4()))
