@@ -429,6 +429,45 @@ impl Drop for ResumedThreadMaterializationReservation<'_> {
 }
 
 impl ThreadService {
+    /// Sample native registry cardinality for a single, bounded diagnostic window.
+    /// The caller owns opt-in. Only the first invocation per process samples.
+    pub fn start_native_registry_count_diagnostic(&self, delay: Duration) {
+        const INTERVAL: Duration = Duration::from_secs(15);
+        const LAST_SAMPLE: u32 = 20;
+        static STARTED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        if STARTED.set(()).is_err() {
+            return;
+        }
+        let registry = Arc::downgrade(&self.state.threads);
+        let started = tokio::time::Instant::now();
+        tokio::spawn(async move {
+            if !delay.is_zero() {
+                tokio::time::sleep_until(started + delay).await;
+            }
+            for sample_index in 0..=LAST_SAMPLE {
+                if sample_index != 0 {
+                    tokio::time::sleep(INTERVAL).await;
+                }
+                let Some(registry) = registry.upgrade() else {
+                    break;
+                };
+                let native_registry_count = registry.try_read().ok().map(|entries| entries.len());
+                drop(registry);
+                tracing::warn!(
+                    target: "app_server.performance",
+                    parent: None,
+                    event = "native_registry_count",
+                    sample_index,
+                    elapsed_ms = started.elapsed().as_millis() as u64,
+                    native_registry_count,
+                    registry_busy = native_registry_count.is_none(),
+                    final_sample = sample_index == LAST_SAMPLE,
+                    "bounded native thread registry sample"
+                );
+            }
+        });
+    }
+
     pub async fn update_live_thread_preferred_terminal_size(
         &self,
         thread_id: ThreadId,
