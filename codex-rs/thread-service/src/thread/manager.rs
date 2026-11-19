@@ -1731,6 +1731,16 @@ impl ThreadService {
             .await
     }
 
+    pub async fn shutdown_for_runtime_restart_with_observer(
+        &self,
+        request: thread_service_api::RuntimeRestartPrepareRequest,
+        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
+    ) -> thread_service_api::RuntimeRestartPrepareReport {
+        let (report, _restart_shutdown_permit) =
+            self.state.prepare_runtime_restart(request, observer).await;
+        report
+    }
+
     /// Failure recovery belongs to the live Host request, not to preparation.
     /// No session was torn down: settle only writes preparation actually started,
     /// release admission, then submit one new error input to the original thread.
@@ -1812,7 +1822,7 @@ impl ThreadService {
         _timeout: Duration,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
         let (report, _restart_shutdown_permit) =
-            self.state.prepare_runtime_restart(request).await;
+            self.state.prepare_runtime_restart(request, None).await;
         report
     }
 
@@ -2008,13 +2018,14 @@ impl ThreadServiceState {
         request: thread_service_api::RuntimeRestartPrepareRequest,
         _timeout: Duration,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let (report, _restart_shutdown_permit) = self.prepare_runtime_restart(request).await;
+        let (report, _restart_shutdown_permit) = self.prepare_runtime_restart(request, None).await;
         report
     }
 
     async fn prepare_runtime_restart(
         &self,
         _request: thread_service_api::RuntimeRestartPrepareRequest,
+        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
     ) -> (
         thread_service_api::RuntimeRestartPrepareReport,
         Option<RuntimeRestartPermit>,
@@ -2260,6 +2271,15 @@ impl ThreadServiceState {
                 warn!(%thread_id, %turn_id, "active turn ended without a durable runtime restart interruption");
                 failures.push(format!("terminal persistence stage: thread {thread_id} has no matching interruption"));
                 continue;
+            }
+            if let Some(observer) = &observer {
+                match tokio::time::timeout_at(deadline, observer(thread_id)).await {
+                    Ok(Ok(())) => {}
+                    result => {
+                        failures.push(format!("watch publication stage: thread {thread_id}: {result:?}"));
+                        continue;
+                    }
+                }
             }
             let interrupted = protocol::protocol::ThreadLifecycleStatus::Final {
                 result: protocol::protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
@@ -3416,9 +3436,13 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
     fn shutdown_for_runtime_restart<'a>(
         &'a self,
         request: thread_service_api::RuntimeRestartPrepareRequest,
+        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
     ) -> thread_service_api::ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport>
     {
-        Box::pin(self.shutdown_for_runtime_restart_with_timeout(request, Duration::from_secs(10)))
+        Box::pin(async move {
+            let (report, _permit) = self.prepare_runtime_restart(request, observer).await;
+            report
+        })
     }
 
     fn shutdown_all_threads_bounded<'a>(

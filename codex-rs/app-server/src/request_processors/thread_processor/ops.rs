@@ -206,6 +206,26 @@ pub(super) fn thread_lifecycle_status_from_agent_status(
     }
 }
 
+fn terminal_status_preserving_restart(
+    status: &AgentStatus,
+    watch_status: &ThreadLifecycleStatus,
+) -> ThreadLifecycleStatus {
+    // Generic shutdown signals describe the same teardown, but carry less
+    // information than the acknowledged runtime-restart outcome.
+    if matches!(
+        watch_status,
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }
+    ) && matches!(
+        status,
+        AgentStatus::Interrupted | AgentStatus::Shutdown | AgentStatus::NotFound
+    ) {
+        return watch_status.clone();
+    }
+    thread_lifecycle_status_from_agent_status(status)
+}
+
 fn thread_status_changed_lifecycle_status(
     authoritative_status: Option<&AgentStatus>,
     live_agent_status: Option<&AgentStatus>,
@@ -224,10 +244,10 @@ fn thread_status_changed_lifecycle_status(
         return watch_status;
     }
     if let Some(status) = authoritative_status.filter(|status| is_strong_terminal_status(status)) {
-        return thread_lifecycle_status_from_agent_status(status);
+        return terminal_status_preserving_restart(status, &watch_status);
     }
     if let Some(status) = live_agent_status.filter(|status| is_strong_terminal_status(status)) {
-        return thread_lifecycle_status_from_agent_status(status);
+        return terminal_status_preserving_restart(status, &watch_status);
     }
 
     let has_in_progress_turn =
@@ -252,7 +272,7 @@ fn thread_status_changed_lifecycle_status(
 
     authoritative_status
         .or(live_agent_status)
-        .map(thread_lifecycle_status_from_agent_status)
+        .map(|status| terminal_status_preserving_restart(status, &resolved_watch_status))
         .unwrap_or(resolved_watch_status)
 }
 
@@ -285,7 +305,7 @@ fn runtime_teardown_thread_lifecycle_status(
                         | AgentStatus::NotFound
                 )
             }) {
-                return thread_lifecycle_status_from_agent_status(status);
+                return terminal_status_preserving_restart(status, &watch_status);
             }
             thread_status_changed_lifecycle_status(
                 None,
@@ -554,14 +574,31 @@ impl ThreadRequestProcessor {
         &self,
         request: thread_service_api::RuntimeRestartPrepareRequest,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
+        let watch = self.thread_watch_manager.clone();
+        let observer: thread_service_api::RuntimeRestartInterruptionObserver = Arc::new(move |id| {
+            let watch = watch.clone();
+            Box::pin(async move {
+                watch
+                    .note_turn_interrupted(
+                        &id.to_string(),
+                        ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                    )
+                    .await;
+                Ok(())
+            })
+        });
         self.thread_lifecycle_runtime
-            .shutdown_for_runtime_restart(request)
+            .shutdown_for_runtime_restart(request, Some(observer))
             .await
     }
 
     async fn persist_runtime_teardown_thread_statuses(&self) {
         for thread_id in self.live_thread_inspection.list_live_thread_ids().await {
             let thread_id_string = thread_id.to_string();
+            let _transition_guard = self
+                .thread_watch_manager
+                .lock_status_transition(thread_id_string.clone())
+                .await;
             let watch_status = self
                 .thread_watch_manager
                 .loaded_status_for_thread(&thread_id_string)
@@ -872,6 +909,10 @@ impl ThreadRequestProcessor {
         connection_ids: &[ConnectionId],
     ) {
         let thread_id_string = thread_id.to_string();
+        let _transition_guard = self
+            .thread_watch_manager
+            .lock_status_transition(thread_id_string.clone())
+            .await;
         let watch_status = self
             .thread_watch_manager
             .loaded_status_for_thread(&thread_id_string)
@@ -2431,6 +2472,97 @@ mod tests {
             ThreadLifecycleStatus::Final {
                 result: ThreadLifecycleFinalStatus::Shutdown,
             }
+        );
+    }
+
+    #[test]
+    fn runtime_restart_outcome_survives_generic_terminal_notifications() {
+        let restart = ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        };
+        for status in [
+            AgentStatus::Interrupted,
+            AgentStatus::Shutdown,
+            AgentStatus::NotFound,
+        ] {
+            assert_eq!(
+                thread_status_changed_lifecycle_status(
+                    Some(&status),
+                    None,
+                    restart.clone(),
+                    false,
+                ),
+                restart,
+            );
+            assert_eq!(
+                thread_status_changed_lifecycle_status(
+                    None,
+                    Some(&status),
+                    restart.clone(),
+                    false,
+                ),
+                restart,
+            );
+            for runtime_status in [Some(ThreadRuntimeStatus::Complete), None] {
+                assert_eq!(
+                    runtime_teardown_thread_lifecycle_status(
+                        Some(&status),
+                        restart.clone(),
+                        runtime_status,
+                    ),
+                    restart,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn runtime_restart_outcome_allows_new_terminal_and_runtime_facts() {
+        let restart = ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        };
+        for status in [
+            AgentStatus::Completed(Some("done".to_string())),
+            AgentStatus::Errored("failed".to_string()),
+        ] {
+            let expected = thread_lifecycle_status_from_agent_status(&status);
+            assert_eq!(
+                thread_status_changed_lifecycle_status(
+                    Some(&status),
+                    None,
+                    restart.clone(),
+                    false,
+                ),
+                expected,
+            );
+            assert_eq!(
+                runtime_teardown_thread_lifecycle_status(
+                    Some(&status),
+                    restart.clone(),
+                    Some(ThreadRuntimeStatus::Complete),
+                ),
+                expected,
+            );
+        }
+        assert_eq!(
+            runtime_teardown_thread_lifecycle_status(
+                Some(&AgentStatus::Running),
+                restart.clone(),
+                Some(ThreadRuntimeStatus::Active),
+            ),
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+        assert_eq!(
+            runtime_teardown_thread_lifecycle_status(
+                Some(&AgentStatus::Running),
+                restart,
+                Some(ThreadRuntimeStatus::IdleWaitChild),
+            ),
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Child,
+            },
         );
     }
 

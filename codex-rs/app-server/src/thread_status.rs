@@ -347,6 +347,13 @@ impl ThreadWatchManager {
         .await;
     }
 
+    pub(crate) async fn lock_status_transition(
+        &self,
+        thread_id: String,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        self.transition_lock(thread_id).await.lock_owned().await
+    }
+
     async fn transition_lock(&self, thread_id: String) -> Arc<Mutex<()>> {
         const MAX_RETAINED_TRANSITION_LOCK_KEYS: usize = 1024;
 
@@ -1748,6 +1755,90 @@ mod tests {
                 .await
                 .is_err(),
             "loaded-cache NotLoaded should not be persisted as thread_status"
+        );
+    }
+
+    #[tokio::test]
+    async fn external_restart_projection_cannot_overtake_new_turn_persistence() {
+        let (outgoing_tx, _outgoing_rx) = mpsc::channel(32);
+        let (persisted_tx, mut persisted_rx) = mpsc::channel(32);
+        let persist_status: PersistThreadStatusFn = Arc::new(move |thread_id, status| {
+            let persisted_tx = persisted_tx.clone();
+            Box::pin(async move {
+                persisted_tx.send((thread_id, status)).await.unwrap();
+            })
+        });
+        let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
+            Arc::new(OutgoingMessageSender::new(
+                outgoing_tx,
+                codex_analytics::AnalyticsEventsClient::disabled(),
+            )),
+            Some(persist_status.clone()),
+        );
+        manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
+        let _ = recv_persisted_status(&mut persisted_rx).await;
+        manager
+            .note_thread_shutdown(
+                INTERACTIVE_THREAD_ID,
+                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            )
+            .await;
+        let (_, restart) = recv_persisted_status(&mut persisted_rx).await;
+        assert!(matches!(
+            restart,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            }
+        ));
+
+        // The ops projection owns this same guard from snapshot through write.
+        let projection_guard = manager
+            .lock_status_transition(INTERACTIVE_THREAD_ID.to_string())
+            .await;
+        let old_snapshot = manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await;
+        let (waiting_tx, waiting_rx) = tokio::sync::oneshot::channel();
+        let next_turn = {
+            let manager = manager.clone();
+            tokio::spawn(async move {
+                let mut transition =
+                    Box::pin(manager.note_turn_started(INTERACTIVE_THREAD_ID));
+                std::future::poll_fn(|cx| {
+                    assert!(std::future::Future::poll(transition.as_mut(), cx).is_pending());
+                    std::task::Poll::Ready(())
+                })
+                .await;
+                waiting_tx.send(()).unwrap();
+                transition.await;
+            })
+        };
+        waiting_rx.await.unwrap();
+        assert!(
+            persisted_rx.try_recv().is_err(),
+            "new turn must not persist ahead of the old projection"
+        );
+        persist_status(
+            ThreadId::from_string(INTERACTIVE_THREAD_ID).unwrap(),
+            old_snapshot,
+        )
+        .await;
+        assert_eq!(recv_persisted_status(&mut persisted_rx).await.1, restart);
+        drop(projection_guard);
+        next_turn.await.unwrap();
+        let active = recv_persisted_status(&mut persisted_rx).await.1;
+        assert_eq!(
+            active,
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+
+        // A later projection starts from the new owner fact, never the old restart.
+        let _projection_guard = manager
+            .lock_status_transition(INTERACTIVE_THREAD_ID.to_string())
+            .await;
+        assert_eq!(
+            manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
+            active,
         );
     }
 

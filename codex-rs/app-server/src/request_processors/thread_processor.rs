@@ -809,6 +809,11 @@ pub(crate) struct ThreadRequestProcessor {
 }
 
 impl ThreadRequestProcessor {
+    #[cfg(test)]
+    pub(crate) fn watch_manager_for_tests(&self) -> ThreadWatchManager {
+        self.thread_watch_manager.clone()
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         thread_service: Arc<ThreadService>,
