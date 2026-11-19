@@ -1020,6 +1020,25 @@ impl TurnRequestProcessor {
                 "thread {thread_id} is closing; retry after the thread is closed"
             )));
         }
+        let live_before = self.live_thread_listener.live_thread_listener_handle(thread_id).await.ok().flatten();
+        let projected = if live_before.is_some() {
+            self.thread_store.read_loaded_resume_thread(thread_id).await
+        } else {
+            None
+        };
+        if let (Some(stored_thread), Some(owner)) = (projected, live_before) {
+            match self.repair_or_resume_native_thread(thread_id, parent_trace.clone(), stored_thread, Some(owner.clone())).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => {}
+                Err(error) => {
+                    if self.live_thread_listener.live_thread_listener_handle(thread_id).await
+                        .ok().flatten().is_some_and(|current| Arc::ptr_eq(&owner, &current))
+                    {
+                        return Err(error);
+                    }
+                }
+            }
+        }
         let stored_thread = self
             .thread_store
             .read_thread(StoreReadThreadParams {
@@ -1029,6 +1048,27 @@ impl TurnRequestProcessor {
             })
             .await
             .map_err(thread_store_resume_read_error)?;
+        self.repair_or_resume_native_thread(thread_id, parent_trace, stored_thread, None).await?;
+        Ok(())
+    }
+
+    async fn repair_or_resume_native_thread(
+        &self,
+        thread_id: ThreadId,
+        parent_trace: Option<W3cTraceContext>,
+        stored_thread: thread_store_api::StoredThread,
+        expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+    ) -> Result<bool, JSONRPCErrorError> {
+        let projected = expected_owner.is_some();
+        if self.pending_thread_unloads.lock().await.contains(&thread_id) {
+            return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
+        }
+        if let Some(expected) = expected_owner.as_ref()
+            && !self.live_thread_listener.live_thread_listener_handle(thread_id).await
+                .ok().flatten().is_some_and(|current| Arc::ptr_eq(expected, &current))
+        {
+            return Ok(false);
+        }
         if stored_thread.archived_at.is_some() {
             return Err(invalid_request(format!("thread {thread_id} is archived")));
         }
@@ -1080,14 +1120,21 @@ impl TurnRequestProcessor {
                 &thread_history,
             );
             if reconciled {
+                if projected {
+                    // Leave durable reconciliation to the full read path.
+                    return Ok(false);
+                }
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
             }
         }
 
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
-            Some(self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id)
-                .await.map_err(|err| internal_error(format!("failed to read live config for thread {thread_id}: {err}")))?)
+            match self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id).await {
+                Ok(snapshot) => Some(snapshot),
+                Err(CodexErr::ThreadNotFound(_)) if projected => return Ok(false),
+                Err(err) => return Err(internal_error(format!("failed to read live config for thread {thread_id}: {err}"))),
+            }
         } else {
             None
         };
@@ -1108,9 +1155,10 @@ impl TurnRequestProcessor {
             .is_live_thread_loaded(thread_id)
             .await
         {
-            self.live_thread_turn
+            let repaired = self.live_thread_turn
                 .apply_live_thread_persisted_resume_metadata(
                     thread_id,
+                    expected_owner,
                     Arc::new(config),
                     stored_cwd,
                     persisted_metadata
@@ -1122,7 +1170,11 @@ impl TurnRequestProcessor {
                         .and_then(|metadata| metadata.agent_role.clone())
                         .or_else(|| stored_thread.agent_role.clone()),
                 )
-                .await
+                .await;
+            if projected && matches!(repaired, Err(CodexErr::ThreadNotFound(_))) {
+                return Ok(false);
+            }
+            repaired
                 .map_err(|err| match err {
                     CodexErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
@@ -1132,7 +1184,10 @@ impl TurnRequestProcessor {
                         "failed to repair live thread resume metadata: {err}"
                     )),
                 })?;
-            return Ok(());
+            return Ok(true);
+        }
+        if projected {
+            return Ok(false);
         }
         let new_thread = self
             .native_thread_creation
@@ -1182,7 +1237,7 @@ impl TurnRequestProcessor {
                 stored_thread.thread_status.clone(),
             )
             .await;
-        Ok(())
+        Ok(true)
     }
 
     async fn ensure_persisted_external_thread_loaded(

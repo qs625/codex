@@ -109,6 +109,30 @@ pub(super) async fn read_thread(
     Ok(thread)
 }
 
+pub(super) async fn read_loaded_resume_thread(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+) -> Option<StoredThread> {
+    let path = live_writer::rollout_path(store, thread_id).await.ok()?;
+    let path = resolve_requested_rollout_path(store, path).ok()?;
+    let path = resolve_current_segment_path(&path).await.ok()?;
+    let snapshot = RolloutRecorder::load_loaded_resume_snapshot(&path).await.ok()?;
+    if snapshot.session_meta_line.as_ref()?.meta.id != thread_id {
+        return None;
+    }
+    // Summary fallback may need skills from full items. Leave it to the
+    // ordinary reader when this snapshot cannot supply the normal summary.
+    snapshot.thread_item.as_ref()?;
+    let mut thread = stored_thread_from_snapshot(store, path, snapshot).await.ok()?;
+    if thread.thread_id != thread_id {
+        return None;
+    }
+    if let Some(metadata) = read_sqlite_metadata(store, thread_id).await {
+        apply_sqlite_metadata_overlay_to_rollout_thread(&mut thread, metadata);
+    }
+    Some(overlay_sqlite_metadata_on_live_history(store, thread).await)
+}
+
 async fn overlay_sqlite_metadata_on_live_history(
     store: &LocalThreadStore,
     live_thread: StoredThread,
@@ -342,6 +366,14 @@ async fn read_thread_with_history_from_rollout_path(
         .map_err(|err| ThreadStoreError::Internal {
             message: format!("failed to load thread history {}: {err}", path.display()),
         })?;
+    stored_thread_from_snapshot(store, path, snapshot).await
+}
+
+async fn stored_thread_from_snapshot(
+    store: &LocalThreadStore,
+    path: std::path::PathBuf,
+    snapshot: rollout::RolloutSnapshot,
+) -> ThreadStoreResult<StoredThread> {
     let archived = rollout_path_is_archived(store.config.codex_home.as_path(), path.as_path());
     let mut thread =
         match snapshot.thread_item {

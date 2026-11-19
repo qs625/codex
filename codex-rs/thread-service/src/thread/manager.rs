@@ -3706,6 +3706,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
     fn apply_live_thread_persisted_resume_metadata<'a>(
         &'a self,
         thread_id: ThreadId,
+        expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
         resume_config: thread_service_api::LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
@@ -3713,15 +3714,28 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
-            thread_service_api::LiveThreadHandle::apply_persisted_resume_metadata(
+            if let Some(expected) = expected_owner.as_ref() {
+                let current: Arc<dyn thread_service_api::LiveThreadListenerHandle> = thread.clone();
+                if !Arc::ptr_eq(expected, &current) {
+                    return Err(CodexErr::ThreadNotFound(thread_id));
+                }
+            }
+            let result = thread_service_api::LiveThreadHandle::apply_persisted_resume_metadata(
                 thread.as_ref(),
                 resume_config,
                 cwd,
                 root_agent_path,
                 root_agent_role,
             )
-            .await
-            .map_err(|err| {
+            .await;
+            if let Some(expected) = expected_owner.as_ref() {
+                let current: Arc<dyn thread_service_api::LiveThreadListenerHandle> =
+                    self.get_thread(thread_id).await?;
+                if !Arc::ptr_eq(expected, &current) {
+                    return Err(CodexErr::ThreadNotFound(thread_id));
+                }
+            }
+            result.map_err(|err| {
                 CodexErr::InvalidRequest(format!(
                     "failed to apply persisted resume metadata: {err}"
                 ))
@@ -4170,6 +4184,7 @@ delegate_thread_service_state_runtime! {
 
         fn apply_live_thread_persisted_resume_metadata(
             thread_id: ThreadId,
+            expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
             resume_config: thread_service_api::LiveThreadResumeConfig,
             cwd: AbsolutePathBuf,
             root_agent_path: Option<String>,

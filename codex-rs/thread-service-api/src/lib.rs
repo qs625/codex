@@ -420,6 +420,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
     fn apply_live_thread_persisted_resume_metadata<'a>(
         &'a self,
         thread_id: ThreadId,
+        expected_owner: Option<Arc<dyn LiveThreadListenerHandle>>,
         resume_config: LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
