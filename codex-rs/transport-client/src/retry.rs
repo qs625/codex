@@ -7,8 +7,8 @@ use transport_client_types::Request;
 use transport_client_types::RetryPolicy;
 use transport_client_types::TransportError;
 
-const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(30);
-const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(2);
+const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(120);
+const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(10);
 
 fn rate_limit_backoff(attempt: u64, base_delay: Duration, max_delay: Duration) -> Duration {
     // Bound the exponent for the supported provider schedules, including
@@ -315,15 +315,15 @@ mod tests {
             ));
             assert_eq!(calls.load(Ordering::SeqCst), 5);
             assert!(
-                (Duration::from_secs(27)..=Duration::from_secs(33)).contains(&started.elapsed())
+                (Duration::from_secs(135)..=Duration::from_secs(165)).contains(&started.elapsed())
             );
         }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn default_429_schedule_is_two_four_eight_sixteen_thirty() {
+    async fn default_429_schedule_is_ten_twenty_forty_eighty_one_twenty() {
         let sends = std::cell::RefCell::new(Vec::new());
-        let result: Result<(), _> = run_with_retry(policy(true, 5), request, |_, _| {
+        let result: Result<(), _> = run_with_retry(policy(true, 6), request, |_, _| {
             sends.borrow_mut().push(tokio::time::Instant::now());
             async { Err(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
         })
@@ -336,13 +336,13 @@ mod tests {
             })
         ));
         let sends = sends.into_inner();
-        assert_eq!(sends.len(), 6);
+        assert_eq!(sends.len(), 7);
         let waits = sends
             .windows(2)
             .map(|pair| pair[1] - pair[0])
             .collect::<Vec<_>>();
-        assert_eq!(waits.len(), 5);
-        for (index, nominal_secs) in [2, 4, 8, 16].into_iter().enumerate() {
+        assert_eq!(waits.len(), 6);
+        for (index, nominal_secs) in [10, 20, 40, 80].into_iter().enumerate() {
             let nominal = Duration::from_secs(nominal_secs);
             let lower = nominal.mul_f64(0.9);
             let upper = nominal.mul_f64(1.1) + Duration::from_millis(1);
@@ -352,20 +352,17 @@ mod tests {
                 waits[index]
             );
         }
-        assert!(
-            (Duration::from_millis(28_800)..=MAX_RATE_LIMIT_DELAY).contains(&waits[4]),
-            "capped wait was {:?}",
-            waits[4]
-        );
-        assert_eq!(MAX_RATE_LIMIT_DELAY, Duration::from_secs(30));
+        assert_eq!(waits[4], MAX_RATE_LIMIT_DELAY);
+        assert_eq!(waits[5], MAX_RATE_LIMIT_DELAY);
+        assert_eq!(MAX_RATE_LIMIT_DELAY, Duration::from_secs(120));
     }
 
     #[test]
     fn fallback_caps_each_wait_even_for_extreme_attempt_numbers() {
-        for attempt in [6, 7, 100, u32::MAX as u64 + 1, u64::MAX] {
+        for attempt in [5, 6, 7, 100, u32::MAX as u64 + 1, u64::MAX] {
             let delay = rate_limit_backoff(attempt, RATE_LIMIT_BASE_DELAY, MAX_RATE_LIMIT_DELAY);
             assert!(delay <= MAX_RATE_LIMIT_DELAY);
-            if attempt >= 7 {
+            if attempt >= 5 {
                 assert_eq!(delay, MAX_RATE_LIMIT_DELAY);
             }
         }
@@ -472,11 +469,11 @@ mod tests {
             assert!(pair[1] - pair[0] <= MAX_RATE_LIMIT_DELAY);
         }
         assert_eq!(sends[7] - sends[6], MAX_RATE_LIMIT_DELAY);
-        // Waits are 2s, 4s, 8s, 16s, then three capped 30s waits.
-        // The first five jitter by +/-10%; the last two are exact caps.
-        // Worst case is 1.8 + 3.6 + 7.2 + 14.4 + 28.8 + 30 + 30 = 115.8s.
+        // Waits are 10s, 20s, 40s, 80s, then three capped 120s waits.
+        // The first four jitter by +/-10%; the last three are exact caps.
+        // Worst case is 9 + 18 + 36 + 72 + 120 + 120 + 120 = 495s.
         assert!(
-            (Duration::from_millis(115_800)..=Duration::from_millis(123_010))
+            (Duration::from_millis(495_000)..=Duration::from_millis(525_010))
                 .contains(&(sends[7] - sends[0]))
         );
     }
