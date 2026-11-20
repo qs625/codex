@@ -2861,3 +2861,42 @@ fast-forwarded to it, dev2 stays on its own WIP base `1fcaa2dd9`.
   ≥15% repeatable view reduction with byte-identical read responses; report
   anything judged not worth changing.
 - Disk 107GiB free; shared cargo fork target, serial builds.
+
+### dev2 merged: settings commit fencing (2026-11-21)
+
+`5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
+`cf82c976c`. Turn start now applies settings under `settings_update_lock` and
+builds the per-turn snapshot outside it, with a two-counter fence:
+`settings_revision` bumps inside the same `state.lock()` critical section as the
+config assignment, `settings_commit_revision` publishes after the in-lock side
+effects, and `settings_snapshot_is_current` requires assignment unchanged,
+commit == assignment, and commit unchanged. Conflicts retry unlocked twice,
+then fall back to building under the lock.
+
+- Every `session_configuration` writer joined the protocol: compact and rollout
+  reconstruction take `settings_update_lock` at entry before
+  `state.lock()`; the three `Arc::ptr_eq` miss branches publish a commit so no
+  path is left permanently "assigned but uncommitted"; `thread_name` no longer
+  bumps (presentation-only).
+- MCP policy sync left the shared build path so a discarded unlocked attempt
+  cannot rewrite shared MCP approval state; it now runs only on the published
+  build, the locked fallback, and `new_default_turn_with_sub_id`
+  (compact/rollback/goal/prewarm/tasks).
+- `load_agent_role_for_next_turn` registers root agent metadata before writing
+  fields, so a registration failure no longer leaves "config changed, revision
+  unchanged".
+- Owner-measured on the production-scale fixture: `apply_persisted_resume_metadata`
+  lock wait 169–183ms → 0.0012–0.0018ms.
+- Merge conflict in `state/session.rs` was structural only (canonical had
+  `record_prepared`, branch still `record_items`); resolved keeping canonical
+  history API plus the two-counter methods. Re-verified on the merged tree:
+  8/8 targeted tests pass, `cargo build -p app-server --bin app-server` ok,
+  `thread-service` build ok.
+- Known residual (accepted, non-blocking): between the currency check and the
+  MCP sync on the unlocked path there are two awaits, so a concurrent settings
+  update can complete and be briefly overwritten by the older snapshot's MCP
+  policy. The turn itself is self-consistent and the next build corrects it.
+  Repeated contention still falls back to a full locked build.
+- `r301-reviewed-products-for-baseline` stash was found dropped from the shared
+  stash stack; owner located commit e3f94acb and restored it with
+  `git stash store`. Verified: stash@{0} hash matches, 4 worktrees unpolluted.
