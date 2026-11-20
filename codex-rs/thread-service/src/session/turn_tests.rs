@@ -457,6 +457,7 @@ async fn plan_mode_uses_contributed_turn_item_for_last_agent_message() {
         /*sampling_attempt_id*/ "test-attempt",
         /*assistant_message_display_id*/ None,
         /*suppress_assistant_message_display*/ false,
+        /*compact_summary_display_usable*/ true,
         &mut HashSet::new(),
         &mut true,
     )

@@ -37,6 +37,11 @@ fn compact_summary_rejects_ascii_special_token_markers() {
 }
 
 #[test]
+fn compact_summary_rejects_standalone_closing_tool_token() {
+    assert!(!compact_summary_is_usable("<|/tool_call|>"));
+}
+
+#[test]
 fn compact_summary_accepts_normal_section_summary() {
     let text = "## Current Goal\nShip the compact guard.\n\n## Next Steps\nAdd focused tests.";
 
@@ -86,6 +91,20 @@ fn assert_no_contaminated_agent_message(items: &[RolloutItem]) {
     }
 }
 
+fn assert_no_contaminated_summary_delta(items: &[RolloutItem]) {
+    for item in items {
+        if let RolloutItem::EventMsg(EventMsg::AgentMessageContentDelta(event)) = item
+            && !compact_summary_is_usable(&event.delta)
+        {
+            assert!(
+                !event.delta.contains("<｜｜") && !event.delta.contains("<|"),
+                "contaminated summary delta was displayed: {}",
+                event.delta
+            );
+        }
+    }
+}
+
 struct CompactFallbackTurnClient {
     request_count: Arc<AtomicUsize>,
     http_request_count: Arc<AtomicUsize>,
@@ -95,6 +114,7 @@ struct CompactFallbackTurnClient {
     invalid_model_input: bool,
     implicit_fallback_on_first_request: bool,
     compact_summary: Option<String>,
+    stream_compact_summary: bool,
 }
 
 impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
@@ -149,6 +169,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         let invalid_model_input = self.invalid_model_input;
         let http_request_count = Arc::clone(&self.http_request_count);
         let compact_summary = self.compact_summary.clone();
+        let stream_compact_summary = self.stream_compact_summary;
         Box::pin(async move {
             if invalid_model_input {
                 return Err(model_service_api::ModelRequestError::from_codex_err(
@@ -183,10 +204,32 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
                 let item = ResponseItem::Message {
                     id: Some("compact-summary".to_string()),
                     role: "assistant".to_string(),
-                    content: vec![ContentItem::OutputText { text: summary }],
+                    content: vec![ContentItem::OutputText {
+                        text: if stream_compact_summary {
+                            String::new()
+                        } else {
+                            summary.clone()
+                        },
+                    }],
                     phase: None,
                 };
-                events.push(model_service_api::ModelResponseEvent::ItemDone { item });
+                events.push(model_service_api::ModelResponseEvent::ItemAdded { item });
+                if stream_compact_summary {
+                    for delta in summary.chars() {
+                        events.push(model_service_api::ModelResponseEvent::OutputTextDelta {
+                            delta: delta.to_string(),
+                        });
+                    }
+                } else {
+                    events.push(model_service_api::ModelResponseEvent::ItemDone {
+                        item: ResponseItem::Message {
+                            id: Some("compact-summary".to_string()),
+                            role: "assistant".to_string(),
+                            content: vec![ContentItem::OutputText { text: summary }],
+                            phase: None,
+                        },
+                    });
+                }
             }
             events.push(model_service_api::ModelResponseEvent::Completed {
                 response_id: "compact-response".to_string(),
@@ -272,6 +315,7 @@ fn compact_fallback_client(
             invalid_model_input,
             implicit_fallback_on_first_request: false,
             compact_summary: None,
+            stream_compact_summary: false,
         },
         request_count,
         http_request_count,
@@ -527,6 +571,9 @@ async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
 #[tokio::test]
 async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
     client.compact_summary = Some(CONTAMINATED_COMPACT_SUMMARY.to_string());
@@ -552,6 +599,7 @@ async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
     });
     assert_eq!(display_summary.as_deref(), Some(DEFAULT_COMPACTED_MESSAGE));
     assert_no_contaminated_agent_message(&snapshot.items);
+    assert_no_contaminated_summary_delta(&snapshot.items);
 
     let history = session
         .live_thread()
@@ -595,6 +643,35 @@ async fn isolated_compact_falls_back_when_summary_contains_tool_markers() {
     assert_eq!(result, DEFAULT_COMPACTED_MESSAGE);
     let snapshot = session.live_display_snapshot().await;
     assert_no_contaminated_agent_message(&snapshot.items);
+    assert_no_contaminated_summary_delta(&snapshot.items);
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert!(failures.stream_errors.is_empty());
+    assert!(failures.retracted_item_ids.is_empty());
+}
+
+#[tokio::test]
+async fn isolated_compact_falls_back_when_streamed_summary_contains_tool_markers() {
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    let (mut client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.compact_summary = Some(CONTAMINATED_COMPACT_SUMMARY.to_string());
+    client.stream_compact_summary = true;
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+    )
+    .await
+    .expect("staged compact should fall back instead of failing");
+
+    assert_eq!(result, DEFAULT_COMPACTED_MESSAGE);
+    let snapshot = session.live_display_snapshot().await;
+    assert_no_contaminated_agent_message(&snapshot.items);
+    assert_no_contaminated_summary_delta(&snapshot.items);
     let failures = drain_visible_compact_failures(&rx);
     assert!(failures.errors.is_empty());
     assert!(failures.stream_errors.is_empty());

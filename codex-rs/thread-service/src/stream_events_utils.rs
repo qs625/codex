@@ -232,6 +232,7 @@ pub(crate) struct HandleOutputCtx {
     pub sampling_attempt_id: String,
     pub assistant_message_display_id: Option<String>,
     pub suppress_assistant_message_display: bool,
+    pub compact_summary_display_usable: bool,
     pub attempt_context: model_service_api::SharedModelAttemptInvocationContext,
 }
 
@@ -467,6 +468,11 @@ pub(crate) async fn handle_output_item_done_observed(
                     {
                         continue;
                     }
+                    if !ctx.compact_summary_display_usable
+                        && matches!(turn_item, TurnItem::AgentMessage(_))
+                    {
+                        replace_compact_summary_display_text(&mut turn_item);
+                    }
                     project_model_stream_item_display_id(&mut turn_item, &ctx.sampling_attempt_id);
                     project_assistant_message_display_id(
                         &mut turn_item,
@@ -482,6 +488,11 @@ pub(crate) async fn handle_output_item_done_observed(
                     };
                     if should_emit_started {
                         let mut started_item = turn_item.clone();
+                        if !ctx.compact_summary_display_usable
+                            && let TurnItem::AgentMessage(message) = &mut started_item
+                        {
+                            message.content.clear();
+                        }
                         if let TurnItem::ImageGeneration(item) = &mut started_item {
                             item.status = "in_progress".to_string();
                             item.revised_prompt = None;
@@ -638,6 +649,14 @@ async fn local_model_context_quarantine_reference(
 fn same_turn_item_display_slot(active: &TurnItem, completed: &TurnItem) -> bool {
     active.id() == completed.id()
         && std::mem::discriminant(active) == std::mem::discriminant(completed)
+}
+
+pub(crate) fn replace_compact_summary_display_text(turn_item: &mut TurnItem) {
+    if let TurnItem::AgentMessage(message) = turn_item {
+        message.content = vec![protocol::items::AgentMessageContent::Text {
+            text: crate::compact::DEFAULT_COMPACTED_MESSAGE.to_string(),
+        }];
+    }
 }
 
 pub(crate) async fn handle_non_tool_response_item(
