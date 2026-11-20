@@ -3005,3 +3005,45 @@ before the build finished. Release artifacts and the previous Capsule were kept.
 Measurement discipline now required for end-to-end numbers: state whether
 cargo/rustc was running during the sample, or wait for quiescence. Rounds where
 the build itself was the load source must say so explicitly.
+
+### Round 2 dispatch (2026-11-21, from installed 04e2f045 evidence)
+
+Re-parsed the installed log DB after the restart. The picture changed from the
+pre-fix baseline:
+
+- `thread/read` projected=true (n=11): handler p50 423ms, view p50 120ms,
+  auto_resume p50 164ms, persisted_history p50 49ms.
+- projected=false rows are all from 2026-11-20 and older (latest 18:27), i.e.
+  **no new full-restore declines** after the reconcile + projected fixes.
+- `turn/start` is 100% `loaded_projected` (n=12): handler p50 368ms, p90 414ms,
+  max 454ms; queue_wait p50 0ms, max 20ms.
+
+So the remaining user-facing cost on send is our own handler time, not
+queueing — and that handler has no sub-phase instrumentation at all. Three
+tranches dispatched from canonical `c0d3185e7` (all three checkouts
+fast-forwarded to it first):
+
+1. dev1 — instrument turn/start sub-phases (opt-in, off by default): lock wait,
+   `SessionConfiguration::apply` clone+plan, `resolve_turn_environments`,
+   contributors/shell/proxy/MCP side effects, commit bump,
+   `build_fresh_per_turn_config`, `get_model_info`, `list_models`, plugin agent
+   roles, skill roots, `skills_for_config`, `build_hooks_for_config`,
+   `make_turn_context`, git enrichment, spawn_task→return. Then fix the largest
+   item (target ≥20%). Must not weaken the assignment/commit fence, must not
+   reintroduce MCP sync into discarded builds, must not add a config-hash cache
+   (APFS directory mtime does not track SKILL.md content).
+2. dev2 — `run_config` column split: `ThreadMetadataPatch.run_config` currently
+   overwrites model/provider/effort (`update_thread_metadata.rs:305-320`), which
+   is exactly why `persist_reconciled_thread_run_config` gives up and repairs
+   only the model columns, leaving the DB `run_config` stale forever. Needs an
+   explicit "don't derive" mode with default behavior unchanged, plus a
+   documented precedence rule when a patch carries both run_config and model.
+3. dev3 — `to_vec()` Arc COW: the deep clone is 44.7–64.8ms of a ~134ms view.
+   Root cause is `project_legacy_init_context(&mut [RolloutItem])` needing
+   mutation. Mandated first step: measure how many TurnContexts actually need
+   the legacy upgrade on a real archive; if it is ~0, Arc + `make_mut` gives
+   zero-copy on the common path. If most items need upgrading, stop and report
+   instead of shipping a no-op.
+
+All three briefs require an explicit statement of whether cargo/rustc was
+running during any end-to-end measurement.
