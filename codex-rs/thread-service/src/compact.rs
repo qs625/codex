@@ -931,11 +931,16 @@ async fn run_isolated_compact_sampling_inner(
                 {
                     assistant_output = text;
                     if !summary_started {
+                        let started_text = if compact_summary_is_usable(&assistant_output) {
+                            assistant_output.clone()
+                        } else {
+                            String::new()
+                        };
                         emit_compact_summary_started(
                             sess,
                             turn_context,
                             summary_display_id,
-                            assistant_output.clone(),
+                            started_text,
                         )
                         .await;
                         summary_started = true;
@@ -963,6 +968,9 @@ async fn run_isolated_compact_sampling_inner(
                         )
                         .await;
                         summary_started = true;
+                    }
+                    if !compact_summary_is_usable(&assistant_output) {
+                        assistant_output = DEFAULT_COMPACTED_MESSAGE.to_string();
                     }
                     if !summary_completed {
                         emit_compact_summary_completed(
@@ -1076,15 +1084,49 @@ fn compact_summary_is_usable(text: &str) -> bool {
     if text.trim().is_empty() {
         return false;
     }
-    if contains_delimited_marker(text, "<｜｜", "｜｜>") {
+    if text.contains("<｜｜") {
         return false;
     }
-    !contains_delimited_marker(text, "<|", "|>")
+    !contains_ascii_special_token(text)
 }
 
-fn contains_delimited_marker(text: &str, open: &str, close: &str) -> bool {
-    text.find(open)
-        .is_some_and(|open_index| text[open_index + open.len()..].contains(close))
+const ASCII_SPECIAL_TOKEN_PREFIXES: &[&str] = &[
+    "tool",
+    "endoftext",
+    "channel",
+    "start_header_id",
+    "end_header_id",
+    "eot_id",
+    "fim_",
+    "file_separator",
+    "begin_of_text",
+    "end_of_text",
+    "im_start",
+    "im_end",
+];
+
+fn contains_ascii_special_token(text: &str) -> bool {
+    let mut remaining = text;
+    while let Some(open_index) = remaining.find("<|") {
+        let after_open = &remaining[open_index + 2..];
+        let Some(close_index) = after_open.find("|>") else {
+            return false;
+        };
+        let token = &after_open[..close_index];
+        let token_shaped = !token.is_empty()
+            && token.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'_' | b'.' | b'/' | b':' | b'-')
+            });
+        let known_token = ASCII_SPECIAL_TOKEN_PREFIXES
+            .iter()
+            .any(|prefix| token.starts_with(prefix));
+        if token_shaped && known_token {
+            return true;
+        }
+        remaining = &after_open[close_index + 2..];
+    }
+    false
 }
 
 fn compact_summary_turn_item(id: &str, text: String) -> TurnItem {
