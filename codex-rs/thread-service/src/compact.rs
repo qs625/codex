@@ -555,11 +555,15 @@ async fn run_compact_task_inner_impl(
     let history_snapshot = sess.clone_history().await;
     let history_items = history_snapshot.raw_items();
     let compacted_message = isolated_compacted_message
-        .or(sampled_compacted_message)
-        .unwrap_or_else(|| {
+        .filter(|message| compact_summary_is_usable(message))
+        .or_else(|| {
+            sampled_compacted_message.filter(|message| compact_summary_is_usable(message))
+        })
+        .or_else(|| {
             compact_turn_final_output(history_items, turn_context.compact_prompt())
-                .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string())
-        });
+                .filter(|message| compact_summary_is_usable(message))
+        })
+        .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string());
 
     if let PostCompactHookOutcome::Stopped =
         run_post_compact_hooks(sess.as_ref(), turn_context.as_ref(), trigger).await
@@ -1010,10 +1014,10 @@ async fn run_isolated_compact_sampling_inner(
                 if sess.enabled(Feature::ResponsesWebsocketResponseProcessed) {
                     client_session.send_response_processed(&response_id).await;
                 }
-                let compacted_message = if assistant_output.is_empty() {
-                    DEFAULT_COMPACTED_MESSAGE.to_string()
-                } else {
+                let compacted_message = if compact_summary_is_usable(&assistant_output) {
                     assistant_output
+                } else {
+                    DEFAULT_COMPACTED_MESSAGE.to_string()
                 };
                 if !summary_started {
                     emit_compact_summary_started(
@@ -1066,6 +1070,21 @@ fn response_item_is_projectable_compact_summary(item: &ResponseItem) -> bool {
             if role == "assistant"
                 && !matches!(phase, Some(protocol::models::MessagePhase::Commentary))
     )
+}
+
+fn compact_summary_is_usable(text: &str) -> bool {
+    if text.trim().is_empty() {
+        return false;
+    }
+    if contains_delimited_marker(text, "<｜｜", "｜｜>") {
+        return false;
+    }
+    !contains_delimited_marker(text, "<|", "|>")
+}
+
+fn contains_delimited_marker(text: &str, open: &str, close: &str) -> bool {
+    text.find(open)
+        .is_some_and(|open_index| text[open_index + open.len()..].contains(close))
 }
 
 fn compact_summary_turn_item(id: &str, text: String) -> TurnItem {

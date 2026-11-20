@@ -20,6 +20,40 @@ fn compact_follow_up_uses_latest_canonical_assistant_message() {
     assert_eq!(latest.as_deref(), Some("final summary"));
 }
 
+const CONTAMINATED_COMPACT_SUMMARY: &str = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"exec_command\">\n<｜｜DSML｜｜ parameter name=\"cmd\">ls</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>";
+
+#[test]
+fn compact_summary_rejects_full_width_tool_markers() {
+    assert!(!compact_summary_is_usable(CONTAMINATED_COMPACT_SUMMARY));
+}
+
+#[test]
+fn compact_summary_rejects_ascii_special_token_markers() {
+    assert!(!compact_summary_is_usable(
+        "## Current Goal\n<|tool_call|>exec_command<|/tool_call|>"
+    ));
+}
+
+#[test]
+fn compact_summary_accepts_normal_section_summary() {
+    let text = "## Current Goal\nShip the compact guard.\n\n## Next Steps\nAdd focused tests.";
+
+    assert!(compact_summary_is_usable(text));
+}
+
+#[test]
+fn compact_summary_accepts_custom_section_names() {
+    let text = "## 我的结构\n保留自定义 compact prompt 的输出。\n\n## 后续\n无需固定 section 名。";
+
+    assert!(compact_summary_is_usable(text));
+}
+
+#[test]
+fn compact_summary_rejects_blank_text() {
+    assert!(!compact_summary_is_usable(""));
+    assert!(!compact_summary_is_usable(" \n\t "));
+}
+
 struct CompactFallbackTurnClient {
     request_count: Arc<AtomicUsize>,
     http_request_count: Arc<AtomicUsize>,
@@ -28,6 +62,7 @@ struct CompactFallbackTurnClient {
     http_failures_remaining: Arc<AtomicUsize>,
     invalid_model_input: bool,
     implicit_fallback_on_first_request: bool,
+    compact_summary: Option<String>,
 }
 
 impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
@@ -81,6 +116,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         let http_failures_remaining = Arc::clone(&self.http_failures_remaining);
         let invalid_model_input = self.invalid_model_input;
         let http_request_count = Arc::clone(&self.http_request_count);
+        let compact_summary = self.compact_summary.clone();
         Box::pin(async move {
             if invalid_model_input {
                 return Err(model_service_api::ModelRequestError::from_codex_err(
@@ -110,14 +146,27 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
                     "http disconnected",
                 ));
             }
-            Ok(Box::pin(futures::stream::iter(vec![Ok(
-                model_service_api::ModelResponseEvent::Completed {
-                    response_id: "compact-response".to_string(),
-                    source_usage: Default::default(),
-                    token_usage: None,
-                    end_turn: Some(true),
-                },
-            )])) as model_service_api::ModelResponseStream)
+            let mut events = Vec::new();
+            if let Some(summary) = compact_summary {
+                let item = ResponseItem::Message {
+                    id: Some("compact-summary".to_string()),
+                    role: "assistant".to_string(),
+                    content: vec![ContentItem::OutputText { text: summary }],
+                    phase: None,
+                };
+                events.push(model_service_api::ModelResponseEvent::ItemDone { item });
+            }
+            events.push(model_service_api::ModelResponseEvent::Completed {
+                response_id: "compact-response".to_string(),
+                source_usage: Default::default(),
+                token_usage: None,
+                end_turn: Some(true),
+            });
+            let events = events
+                .into_iter()
+                .map(Ok::<_, model_service_api::ModelRequestError>);
+            Ok(Box::pin(futures::stream::iter(events))
+                as model_service_api::ModelResponseStream)
         })
     }
 
@@ -190,6 +239,7 @@ fn compact_fallback_client(
             http_failures_remaining: Arc::new(AtomicUsize::new(http_failures)),
             invalid_model_input,
             implicit_fallback_on_first_request: false,
+            compact_summary: None,
         },
         request_count,
         http_request_count,
@@ -440,6 +490,59 @@ async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
                 )
             })
     );
+}
+
+#[tokio::test]
+async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    let (mut client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.compact_summary = Some(CONTAMINATED_COMPACT_SUMMARY.to_string());
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Manual,
+        Vec::new(),
+        client,
+    )
+    .await
+    .expect("compact should fall back instead of failing");
+
+    assert_eq!(result, DEFAULT_COMPACTED_MESSAGE);
+    let snapshot = session.live_display_snapshot().await;
+    let persisted_summary = snapshot.items.iter().rev().find_map(|item| match item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            TurnItem::ContextCompaction(compaction) => compaction.summary.clone(),
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(persisted_summary.as_deref(), Some(DEFAULT_COMPACTED_MESSAGE));
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert!(failures.stream_errors.is_empty());
+    assert!(failures.retracted_item_ids.is_empty());
+}
+
+#[tokio::test]
+async fn isolated_compact_falls_back_when_summary_contains_tool_markers() {
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let (mut client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.compact_summary = Some(CONTAMINATED_COMPACT_SUMMARY.to_string());
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+    )
+    .await
+    .expect("staged compact should fall back instead of failing");
+
+    assert_eq!(result, DEFAULT_COMPACTED_MESSAGE);
 }
 
 #[tokio::test]
