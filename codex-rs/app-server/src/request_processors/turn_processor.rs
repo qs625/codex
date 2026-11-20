@@ -38,6 +38,141 @@ use thread_service_api::LiveThreadTurnRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 
+/// Opt-in handler phase timing for `turn/start`.
+///
+/// Gated by the existing provider-phase marker so a normal install pays only a
+/// few `Instant::now()` calls and emits no events. Every lap is recorded even
+/// when the request fails, so a slow error path is attributable too.
+#[derive(Default)]
+struct TurnStartPhases {
+    enabled: bool,
+    lap: Option<std::time::Instant>,
+    // Only set after the request's thread id passes validation, so an invalid
+    // `threadId` can never reach the performance log.
+    thread_id: Option<String>,
+    resume: ResumePhases,
+    route: Option<std::time::Duration>,
+    resume_lock: Option<std::time::Duration>,
+    resume_load: Option<std::time::Duration>,
+    client_info: Option<std::time::Duration>,
+    prepare: Option<std::time::Duration>,
+    snapshot: Option<std::time::Duration>,
+    validate_overrides: Option<std::time::Duration>,
+    listener: Option<std::time::Duration>,
+    submit: Option<std::time::Duration>,
+    post_submit: Option<std::time::Duration>,
+}
+
+#[derive(Default)]
+struct ResumePhases {
+    // `projected_repair` and `full_repair` cover a whole
+    // `repair_or_resume_native_thread` call; the `*_ms` fields marked from
+    // inside that call are nested sub-laps, not siblings to sum with it.
+    lap: Option<std::time::Instant>,
+    live_handle: Option<std::time::Duration>,
+    projected_read: Option<std::time::Duration>,
+    projected_repair: Option<std::time::Duration>,
+    full_read: Option<std::time::Duration>,
+    full_repair: Option<std::time::Duration>,
+    state_db: Option<std::time::Duration>,
+    live_config: Option<std::time::Duration>,
+    merge: Option<std::time::Duration>,
+    persist: Option<std::time::Duration>,
+    refresh_snapshot: Option<std::time::Duration>,
+    load_config: Option<std::time::Duration>,
+    apply_metadata: Option<std::time::Duration>,
+}
+
+fn take_lap(lap: &mut Option<std::time::Instant>) -> Option<std::time::Duration> {
+    let started = (*lap)?;
+    let now = std::time::Instant::now();
+    *lap = Some(now);
+    Some(now.duration_since(started))
+}
+
+fn mark(lap: &mut Option<std::time::Instant>, slot: &mut Option<std::time::Duration>) {
+    *slot = take_lap(lap);
+}
+
+impl TurnStartPhases {
+    fn start() -> Self {
+        let enabled = model_service::ProviderPhase::enabled();
+        Self {
+            enabled,
+            lap: enabled.then(std::time::Instant::now),
+            ..Self::default()
+        }
+    }
+
+    fn emit(&self, turn_path: &str, ok: bool) {
+        if !self.enabled {
+            return;
+        }
+        let thread_id = self.thread_id.as_deref();
+        let ms = |value: Option<std::time::Duration>| {
+            value.map(|duration| duration.as_secs_f64() * 1000.0)
+        };
+        tracing::warn!(
+            target: "app_server.performance",
+            event = "turn_start_phases", rpc_method = "turn/start",
+            thread_id, turn_path, ok,
+            route_ms = ms(self.route),
+            resume_lock_ms = ms(self.resume_lock),
+            resume_load_ms = ms(self.resume_load),
+            client_info_ms = ms(self.client_info),
+            prepare_ms = ms(self.prepare),
+            snapshot_ms = ms(self.snapshot),
+            validate_overrides_ms = ms(self.validate_overrides),
+            listener_ms = ms(self.listener),
+            submit_ms = ms(self.submit),
+            post_submit_ms = ms(self.post_submit),
+            resume_live_handle_ms = ms(self.resume.live_handle),
+            resume_projected_read_ms = ms(self.resume.projected_read),
+            resume_projected_repair_ms = ms(self.resume.projected_repair),
+            resume_full_read_ms = ms(self.resume.full_read),
+            resume_full_repair_ms = ms(self.resume.full_repair),
+            resume_state_db_ms = ms(self.resume.state_db),
+            resume_live_config_ms = ms(self.resume.live_config),
+            resume_merge_ms = ms(self.resume.merge),
+            resume_persist_ms = ms(self.resume.persist),
+            resume_refresh_snapshot_ms = ms(self.resume.refresh_snapshot),
+            resume_load_config_ms = ms(self.resume.load_config),
+            resume_apply_metadata_ms = ms(self.resume.apply_metadata),
+            "turn start handler phase timing"
+        );
+    }
+}
+
+impl ResumePhases {
+    fn begin(&mut self, enabled: bool) {
+        if enabled && self.lap.is_none() {
+            self.lap = Some(std::time::Instant::now());
+        }
+    }
+}
+
+/// Emits the phase event for every outcome, including handler errors.
+fn finish_turn_start<T>(
+    phases: TurnStartPhases,
+    turn_path: &str,
+    result: Result<T, JSONRPCErrorError>,
+) -> Result<T, JSONRPCErrorError> {
+    phases.emit(turn_path, result.is_ok());
+    result
+}
+
+/// Parses the request thread id and only then exposes it to the phase log, so
+/// an invalid `threadId` can never be recorded.
+fn parse_turn_start_thread_id(
+    phases: &mut TurnStartPhases,
+    raw: &str,
+) -> Result<ThreadId, JSONRPCErrorError> {
+    let thread_id = ThreadId::from_string(raw)
+        .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+    phases.thread_id = Some(thread_id.to_string());
+    Ok(thread_id)
+}
+
 #[derive(Clone)]
 pub(crate) struct TurnRequestProcessor {
     auth_manager: Arc<AuthManager>,
@@ -151,15 +286,18 @@ impl TurnRequestProcessor {
         app_server_client_version: Option<String>,
         turn_path: &mut &'static str,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.turn_start_inner(
-            request_id,
-            params,
-            app_server_client_name,
-            app_server_client_version,
-            turn_path,
-        )
-        .await
-        .map(|response| Some(response.into()))
+        let mut phases = TurnStartPhases::start();
+        let result = self
+            .turn_start_inner(
+                request_id,
+                params,
+                app_server_client_name,
+                app_server_client_version,
+                turn_path,
+                &mut phases,
+            )
+            .await;
+        finish_turn_start(phases, *turn_path, result).map(|response| Some(response.into()))
     }
 
     pub(crate) async fn thread_client_recovery_record(
@@ -611,6 +749,7 @@ impl TurnRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
         turn_path: &mut &'static str,
+        phases: &mut TurnStartPhases,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
             self.track_error_response(
@@ -620,19 +759,20 @@ impl TurnRequestProcessor {
             );
             return Err(error);
         }
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))
-            .inspect_err(|error| {
+        let thread_id =
+            parse_turn_start_thread_id(phases, &params.thread_id).inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
-        match self
+        let input_route = self
             .external_thread_runtime
             .external_thread_input_route(thread_id)
             .await
             .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))
             .inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
-            })? {
+            })?;
+        mark(&mut phases.lap, &mut phases.route);
+        match input_route {
             ExternalThreadInputRoute::LiveExternal { .. } => {
                 *turn_path = "live_external";
                 return self
@@ -699,10 +839,12 @@ impl TurnRequestProcessor {
                 return Err(invalid_request("a turn started while waiting for thread resume"));
             }
         }
+        mark(&mut phases.lap, &mut phases.resume_lock);
         if !waited || !self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
             *turn_path = self.ensure_persisted_native_thread_loaded(
                 thread_id,
                 self.request_trace_context(&request_id).await,
+                phases,
             )
             .await
             .inspect_err(|error| {
@@ -714,6 +856,7 @@ impl TurnRequestProcessor {
             }
             *turn_path = "joined_loaded";
         }
+        mark(&mut phases.lap, &mut phases.resume_load);
         self.set_app_server_client_info(
             thread_id,
             app_server_client_name,
@@ -723,6 +866,7 @@ impl TurnRequestProcessor {
         .inspect_err(|error| {
             self.track_error_response(&request_id, error, /*error_type*/ None);
         })?;
+        mark(&mut phases.lap, &mut phases.client_info);
 
         let collaboration_mode = params
             .collaboration_mode
@@ -738,6 +882,7 @@ impl TurnRequestProcessor {
             .collect();
         let turn_has_input = !mapped_items.is_empty();
         let runtime_workspace_roots_request = params.runtime_workspace_roots.clone();
+        mark(&mut phases.lap, &mut phases.prepare);
         let snapshot = if params.permissions.is_some() || runtime_workspace_roots_request.is_some()
         {
             Some(
@@ -755,6 +900,7 @@ impl TurnRequestProcessor {
         } else {
             None
         };
+        mark(&mut phases.lap, &mut phases.snapshot);
 
         let has_any_overrides = params.cwd.is_some()
             || runtime_workspace_roots_request.is_some()
@@ -894,6 +1040,7 @@ impl TurnRequestProcessor {
                     }
                 })?;
         }
+        mark(&mut phases.lap, &mut phases.validate_overrides);
 
         // Lazy restore must consume the new turn's lifecycle events as well as
         // load its history. Attach before submit so even a fast completion can
@@ -907,6 +1054,7 @@ impl TurnRequestProcessor {
                 return Err(invalid_request("connection closed before turn start"));
             }
         }
+        mark(&mut phases.lap, &mut phases.listener);
 
         // Start the turn by submitting the user input. Return its submission id as turn_id.
         let turn_op = if has_any_overrides {
@@ -958,6 +1106,7 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, &error, /*error_type*/ None);
                 error
             })?;
+        mark(&mut phases.lap, &mut phases.submit);
         // The runtime can acknowledge submission before publishing turn/started.
         // Joined callers must see the admitted input even in that interval.
         *resume_guard = true;
@@ -1010,6 +1159,7 @@ impl TurnRequestProcessor {
         self.outgoing
             .record_request_turn_id(&request_id, &turn_id)
             .await;
+        mark(&mut phases.lap, &mut phases.post_submit);
         Ok(TurnStartResponse {
             turn: Self::build_in_progress_turn(turn_id),
         })
@@ -1019,7 +1169,9 @@ impl TurnRequestProcessor {
         &self,
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
+        phases: &mut TurnStartPhases,
     ) -> Result<&'static str, JSONRPCErrorError> {
+        phases.resume.begin(phases.enabled);
         if self
             .pending_thread_unloads
             .lock()
@@ -1031,13 +1183,25 @@ impl TurnRequestProcessor {
             )));
         }
         let live_before = self.live_thread_listener.live_thread_listener_handle(thread_id).await.ok().flatten();
+        mark(&mut phases.resume.lap, &mut phases.resume.live_handle);
         let projected = if live_before.is_some() {
             self.thread_store.read_loaded_resume_thread(thread_id).await
         } else {
             None
         };
+        mark(&mut phases.resume.lap, &mut phases.resume.projected_read);
         if let (Some(stored_thread), Some(owner)) = (projected, live_before) {
-            match self.repair_or_resume_native_thread(thread_id, parent_trace.clone(), stored_thread, Some(owner.clone())).await {
+            let repaired = self
+                .repair_or_resume_native_thread(
+                    thread_id,
+                    parent_trace.clone(),
+                    stored_thread,
+                    Some(owner.clone()),
+                    phases,
+                )
+                .await;
+            mark(&mut phases.resume.lap, &mut phases.resume.projected_repair);
+            match repaired {
                 Ok(true) => return Ok("loaded_projected"),
                 Ok(false) => {}
                 Err(error) => {
@@ -1058,7 +1222,11 @@ impl TurnRequestProcessor {
             })
             .await
             .map_err(thread_store_resume_read_error)?;
-        let repaired_loaded = self.repair_or_resume_native_thread(thread_id, parent_trace, stored_thread, None).await?;
+        mark(&mut phases.resume.lap, &mut phases.resume.full_read);
+        let repaired_loaded = self
+            .repair_or_resume_native_thread(thread_id, parent_trace, stored_thread, None, phases)
+            .await?;
+        mark(&mut phases.resume.lap, &mut phases.resume.full_repair);
         Ok(if repaired_loaded { "loaded_full" } else { "cold_full" })
     }
 
@@ -1068,6 +1236,7 @@ impl TurnRequestProcessor {
         parent_trace: Option<W3cTraceContext>,
         mut stored_thread: thread_store_api::StoredThread,
         expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+        phases: &mut TurnStartPhases,
     ) -> Result<bool, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
         if self.pending_thread_unloads.lock().await.contains(&thread_id) {
@@ -1086,6 +1255,7 @@ impl TurnRequestProcessor {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
             None => None,
         };
+        mark(&mut phases.resume.lap, &mut phases.resume.state_db);
         let repair_cwd = persisted_metadata
             .as_ref()
             .map(|metadata| metadata.cwd.as_path())
@@ -1133,6 +1303,7 @@ impl TurnRequestProcessor {
                     .live_thread_inspection
                     .live_thread_config_snapshot(thread_id)
                     .await;
+                mark(&mut phases.resume.lap, &mut phases.resume.live_config);
                 // The thread unloaded after the owner check. Do not trust the
                 // stale projection; let the caller fall back to the full read.
                 let Some(live_config) = projected_resume_live_config(live_config, thread_id)?
@@ -1153,10 +1324,14 @@ impl TurnRequestProcessor {
                     &thread_history,
                 )
             };
-            if reconciled {
-                persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
-                    .await?;
-            }
+            mark(&mut phases.resume.lap, &mut phases.resume.merge);
+            let persisted = if reconciled {
+                persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata).await
+            } else {
+                Ok(())
+            };
+            mark(&mut phases.resume.lap, &mut phases.resume.persist);
+            persisted?;
         }
 
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
@@ -1168,6 +1343,7 @@ impl TurnRequestProcessor {
         } else {
             None
         };
+        mark(&mut phases.resume.lap, &mut phases.resume.refresh_snapshot);
         let config = load_resume_config_for_agent_role_with_live_layers(
             &self.config_manager,
             request_overrides,
@@ -1180,6 +1356,7 @@ impl TurnRequestProcessor {
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;
+        mark(&mut phases.resume.lap, &mut phases.resume.load_config);
         if self
             .live_thread_inspection
             .is_live_thread_loaded(thread_id)
@@ -1201,6 +1378,7 @@ impl TurnRequestProcessor {
                         .or_else(|| stored_thread.agent_role.clone()),
                 )
                 .await;
+            mark(&mut phases.resume.lap, &mut phases.resume.apply_metadata);
             if projected && matches!(repaired, Err(CodexErr::ThreadNotFound(_))) {
                 return Ok(false);
             }
@@ -2130,6 +2308,141 @@ mod tests {
             text: value.to_string(),
             text_elements: Vec::new(),
         }
+    }
+
+    #[derive(Default, Clone)]
+    struct CapturedEvents(std::sync::Arc<std::sync::Mutex<Vec<CapturedEvent>>>);
+
+    struct CapturedEvent {
+        fields: std::collections::BTreeMap<String, String>,
+    }
+
+    impl CapturedEvents {
+        fn phase_events(&self) -> Vec<CapturedEvent> {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for CapturedEvents {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() != "app_server.performance" {
+                return;
+            }
+            #[derive(Default)]
+            struct Fields(std::collections::BTreeMap<String, String>);
+            impl tracing::field::Visit for Fields {
+                fn record_debug(
+                    &mut self,
+                    field: &tracing::field::Field,
+                    value: &dyn std::fmt::Debug,
+                ) {
+                    self.0.insert(field.name().into(), format!("{value:?}"));
+                }
+                fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                    self.0.insert(field.name().into(), value.to_string());
+                }
+            }
+            let mut fields = Fields::default();
+            event.record(&mut fields);
+            if fields.0.get("event").map(String::as_str) == Some("turn_start_phases") {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(CapturedEvent { fields: fields.0 });
+            }
+        }
+    }
+
+    fn capture_events<T>(run: impl FnOnce() -> T) -> (T, Vec<CapturedEvent>) {
+        use tracing_subscriber::layer::SubscriberExt;
+        let captured = CapturedEvents::default();
+        let subscriber = tracing_subscriber::registry().with(captured.clone());
+        let value = tracing::subscriber::with_default(subscriber, run);
+        (value, captured.phase_events())
+    }
+
+    #[test]
+    fn turn_start_phase_timing_is_silent_when_the_gate_is_off() {
+        let mut phases = super::TurnStartPhases::default();
+        assert!(!phases.enabled);
+        assert!(
+            super::take_lap(&mut phases.lap).is_none(),
+            "a disabled timer must not record laps"
+        );
+        super::mark(&mut phases.lap, &mut phases.route);
+        assert!(phases.route.is_none());
+
+        let (result, events) =
+            capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
+        assert!(result.is_ok());
+        assert!(events.is_empty(), "the disabled gate must emit no events");
+    }
+
+    #[test]
+    fn turn_start_phase_timing_emits_one_attributed_event_when_enabled() {
+        let mut phases = super::TurnStartPhases {
+            enabled: true,
+            lap: Some(std::time::Instant::now()),
+            thread_id: Some("thread-1".to_string()),
+            ..Default::default()
+        };
+        phases.resume.begin(/*enabled*/ true);
+        super::mark(&mut phases.lap, &mut phases.resume_lock);
+        super::mark(&mut phases.resume.lap, &mut phases.resume.projected_read);
+
+        let (_, events) =
+            capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].fields["event"], "turn_start_phases");
+        assert_eq!(events[0].fields["rpc_method"], "turn/start");
+        assert_eq!(events[0].fields["turn_path"], "loaded_projected");
+        assert_eq!(events[0].fields["thread_id"], "thread-1");
+        assert_eq!(events[0].fields["ok"], "true");
+    }
+
+    #[test]
+    fn turn_start_phase_timing_still_emits_when_the_handler_fails() {
+        let phases = super::TurnStartPhases {
+            enabled: true,
+            lap: Some(std::time::Instant::now()),
+            thread_id: Some("thread-1".to_string()),
+            ..Default::default()
+        };
+
+        let (result, events) = capture_events(|| {
+            super::finish_turn_start::<()>(
+                phases,
+                "unclassified",
+                Err(super::invalid_request("boom")),
+            )
+        });
+        assert!(result.is_err(), "the handler error must still propagate");
+        assert_eq!(events.len(), 1, "failed requests must stay attributable");
+        assert_eq!(events[0].fields["ok"], "false");
+    }
+
+    #[test]
+    fn turn_start_phase_timing_never_logs_an_unvalidated_thread_id() {
+        let mut phases = super::TurnStartPhases {
+            enabled: true,
+            lap: Some(std::time::Instant::now()),
+            ..Default::default()
+        };
+
+        let (parsed, events) = capture_events(|| {
+            let parsed = super::parse_turn_start_thread_id(&mut phases, "not-a-thread-id");
+            super::finish_turn_start::<()>(phases, "unclassified", parsed.map(|_| ()))
+        });
+        assert!(parsed.is_err(), "an invalid thread id must be rejected");
+        assert_eq!(events.len(), 1);
+        assert!(
+            !events[0].fields.contains_key("thread_id"),
+            "an invalid thread id must not reach the performance log"
+        );
     }
 
     #[test]
