@@ -1606,16 +1606,43 @@ impl ThreadRequestProcessor {
         );
         let thread_history = InitialHistory::Resumed(thread_history);
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
-            let reconciled = merge_persisted_resume_metadata_from_history(
-                &mut request_overrides,
-                &mut typesafe_overrides,
-                persisted_metadata,
-                &thread_history,
-            );
+            // A projected read only has the head-only snapshot, which drops
+            // `turn_context` and therefore cannot tell whether a run config was
+            // superseded. Cold restores keep full history and reconcile from it.
+            let reconciled = if projected {
+                let live_config = match self
+                    .live_thread_inspection
+                    .live_thread_config_snapshot(thread_id)
+                    .await
+                {
+                    Ok(live_config) => live_config,
+                    // The thread unloaded after the owner check; the caller
+                    // falls back to the full read, which re-reads persisted
+                    // history instead of trusting a stale live projection.
+                    Err(CodexErr::ThreadNotFound(_)) => {
+                        return Ok(NativeResumeOutcome::Declined);
+                    }
+                    Err(err) => {
+                        return Err(internal_error(format!(
+                            "failed to read live config for thread {thread_id}: {err}"
+                        )));
+                    }
+                };
+                merge_persisted_resume_metadata_from_live_config(
+                    &mut request_overrides,
+                    &mut typesafe_overrides,
+                    persisted_metadata,
+                    &live_config,
+                )
+            } else {
+                merge_persisted_resume_metadata_from_history(
+                    &mut request_overrides,
+                    &mut typesafe_overrides,
+                    persisted_metadata,
+                    &thread_history,
+                )
+            };
             if reconciled {
-                if projected {
-                    return Ok(NativeResumeOutcome::Declined);
-                }
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
             }

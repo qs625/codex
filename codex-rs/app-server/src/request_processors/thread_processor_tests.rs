@@ -635,6 +635,305 @@ mod thread_processor_behavior_tests {
         }
     }
 
+    fn turn_context_item(model: &str, effort: Option<ReasoningEffort>) -> RolloutItem {
+        RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: None,
+            trace_id: None,
+            cwd: test_path_buf("/tmp/rollout.jsonl").abs().to_path_buf(),
+            current_date: None,
+            timezone: None,
+            approval_policy: AskForApproval::Never,
+            sandbox_policy: SandboxPolicy::new_read_only_policy(),
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: model.to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: None,
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
+    #[test]
+    fn cold_history_keeps_turn_context_model_after_superseded_run_config() {
+        let thread_id = ThreadId::new();
+        let stale_run_config = ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        };
+        // The explicit set happened before later turns switched model; the last
+        // turn_context is the newest model fact.
+        let history = InitialHistory::Resumed(protocol::protocol::ResumedHistory {
+            conversation_id: thread_id,
+            history: vec![
+                run_config_event(stale_run_config.clone()),
+                turn_context_item("DeepSeek-V4.1-Flash", Some(ReasoningEffort::Low)),
+            ],
+            rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
+        });
+        let mut metadata = metadata_with_run_config(thread_id, stale_run_config.clone());
+        metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
+        metadata.model_provider = "traex".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        let reconciled = merge_persisted_resume_metadata_from_history(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &history,
+        );
+
+        assert!(
+            !reconciled,
+            "a superseded run config must not rewrite the correct projection"
+        );
+        assert_eq!(metadata.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
+        assert_eq!(metadata.model_provider, "traex");
+        assert_eq!(typesafe_overrides.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
+        assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("traex"));
+    }
+
+    #[test]
+    fn cold_history_still_converges_to_run_config_when_it_is_the_last_fact() {
+        let thread_id = ThreadId::new();
+        let run_config = ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        };
+        let history = InitialHistory::Resumed(protocol::protocol::ResumedHistory {
+            conversation_id: thread_id,
+            history: vec![
+                turn_context_item("older-model", Some(ReasoningEffort::High)),
+                run_config_event(run_config.clone()),
+            ],
+            rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
+        });
+        let mut metadata = metadata_with_run_config(thread_id, run_config.clone());
+        metadata.model = Some("older-model".to_string());
+        metadata.model_provider = "openai".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::High);
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        let reconciled = merge_persisted_resume_metadata_from_history(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &history,
+        );
+
+        assert!(reconciled, "a run config that is the last fact must converge");
+        assert_eq!(metadata.model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(metadata.model_provider, "deepseek");
+        assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::Low));
+    }
+
+    #[test]
+    fn projected_read_reconciles_from_live_config_not_head_only_snapshot() {
+        let thread_id = ThreadId::new();
+        let stale_run_config = ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        };
+        // Head-only snapshots keep the run config but drop turn_context, so the
+        // live config is the only source that can tell the run config is stale.
+        let mut metadata = metadata_with_run_config(thread_id, stale_run_config);
+        metadata.model = Some("deepseek-flash".to_string());
+        metadata.model_provider = "deepseek".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let live_config = ThreadConfigSnapshot {
+            model: "DeepSeek-V4.1-Flash".to_string(),
+            model_provider_id: "traex".to_string(),
+            service_tier: None,
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        let reconciled = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+
+        assert!(reconciled, "drifted metadata must converge to the live session");
+        assert_eq!(metadata.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
+        assert_eq!(metadata.model_provider, "traex");
+        assert_eq!(
+            typesafe_overrides.model.as_deref(),
+            Some("DeepSeek-V4.1-Flash"),
+            "the live config must seed the resume override, not the stale run config"
+        );
+        assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("traex"));
+    }
+
+    #[test]
+    fn projected_read_is_a_no_op_when_metadata_already_matches_live_config() {
+        let thread_id = ThreadId::new();
+        let mut metadata = metadata_with_run_config(
+            thread_id,
+            ThreadRunConfig {
+                model: "DeepSeek-V4.1-Flash".to_string(),
+                model_provider: "traex".to_string(),
+                reasoning_effort: Some(ReasoningEffort::Low),
+                service_tier: None,
+            },
+        );
+        metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
+        metadata.model_provider = "traex".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let live_config = ThreadConfigSnapshot {
+            model: "DeepSeek-V4.1-Flash".to_string(),
+            model_provider_id: "traex".to_string(),
+            service_tier: None,
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        let reconciled = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+
+        assert!(!reconciled, "a steady-state read must not write to the database");
+    }
+
+    #[tokio::test]
+    async fn head_only_snapshot_never_rewrites_model_from_a_superseded_run_config()
+    -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let path = home.path().join("rollout.jsonl");
+        let thread_id = ThreadId::from_string("019e62fa-2c20-77c3-b942-858ef2a52137")?;
+        let timestamp = "2026-11-20T10:00:00Z";
+        let run_config = ThreadRunConfig {
+            model: "deepseek-flash".to_string(),
+            model_provider: "deepseek".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        };
+        let lines = [
+            serde_json::json!({
+                "timestamp": timestamp, "type": "session_meta",
+                "payload": {"id": thread_id, "timestamp": timestamp, "cwd": home.path(),
+                    "originator": "fixture", "cli_version": "fixture", "source": "cli",
+                    "model_provider": "traex"}
+            }),
+            serde_json::json!({
+                "timestamp": timestamp, "type": "event_msg",
+                "payload": {"type": "thread_run_config_updated", "runConfig": run_config}
+            }),
+            serde_json::json!({
+                "timestamp": timestamp, "type": "turn_context",
+                "payload": {"cwd": home.path(), "approval_policy": "never",
+                    "sandbox_policy": {"type": "danger-full-access"},
+                    "model": "DeepSeek-V4.1-Flash", "effort": "low"}
+            }),
+        ];
+        std::fs::write(
+            &path,
+            lines
+                .iter()
+                .map(serde_json::Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )?;
+
+        // The projected read only sees this snapshot. It must not treat the
+        // older run config as the newest model fact.
+        let snapshot = rollout::RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        assert!(
+            snapshot
+                .items
+                .iter()
+                .all(|item| !matches!(item, RolloutItem::TurnContext(_))),
+            "head-only snapshots intentionally drop turn_context"
+        );
+        let head_history = InitialHistory::Resumed(protocol::protocol::ResumedHistory {
+            conversation_id: thread_id,
+            history: snapshot.items,
+            rollout_path: Some(path.clone()),
+        });
+        // Reconciling head-only items would read the superseded run config as
+        // the newest fact, so the projected path must not use them.
+        assert_eq!(
+            last_model_fact(&head_history.get_rollout_items())
+                .map(|fact| fact.model),
+            Some("deepseek-flash".to_string()),
+            "head-only facts cannot distinguish a superseded run config"
+        );
+
+        // The projected path reconciles from the live config instead.
+        let mut projected_metadata =
+            metadata_with_run_config(thread_id, run_config.clone());
+        projected_metadata.model = Some("deepseek-flash".to_string());
+        projected_metadata.model_provider = "deepseek".to_string();
+        projected_metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let live_config = ThreadConfigSnapshot {
+            model: "DeepSeek-V4.1-Flash".to_string(),
+            model_provider_id: "traex".to_string(),
+            service_tier: None,
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        let reconciled = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut projected_metadata,
+            &live_config,
+        );
+        assert!(reconciled);
+        assert_eq!(
+            projected_metadata.model.as_deref(),
+            Some("DeepSeek-V4.1-Flash")
+        );
+        assert_eq!(projected_metadata.model_provider, "traex");
+        Ok(())
+    }
+
+    fn live_config_snapshot_fixture() -> ThreadConfigSnapshot {
+        ThreadConfigSnapshot {
+            model: "fixture-model".to_string(),
+            model_provider_id: "fixture-provider".to_string(),
+            service_tier: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
+            permission_profile: protocol::models::PermissionProfile::Disabled,
+            active_permission_profile: None,
+            cwd: test_path_buf("/tmp/rollout.jsonl").abs(),
+            workspace_roots: Vec::new(),
+            ephemeral: false,
+            reasoning_effort: None,
+            personality: None,
+            session_source: protocol::protocol::SessionSource::Cli,
+            root_agent_path: None,
+            root_agent_role: None,
+            thread_source: None,
+        }
+    }
+
     #[test]
     fn resume_config_cwd_falls_back_to_persisted_metadata_cwd() {
         let thread_id =

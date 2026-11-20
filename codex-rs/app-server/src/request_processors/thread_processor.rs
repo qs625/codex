@@ -504,6 +504,10 @@ pub(super) fn merge_persisted_resume_metadata_from_history(
         InitialHistory::Resumed(resumed) => resumed.history.as_slice(),
         InitialHistory::Forked(items) => items.as_slice(),
     };
+    // Callers such as `thread/resume` may pass an explicit model selection.
+    // History reconciliation must not override a caller's explicit choice.
+    let caller_selected_model =
+        has_model_resume_override(request_overrides.as_ref(), typesafe_overrides);
     let latest_run_config = latest_thread_run_config(rollout_items);
     let run_config_changed = latest_run_config
         .as_ref()
@@ -511,9 +515,59 @@ pub(super) fn merge_persisted_resume_metadata_from_history(
     if let Some(run_config) = latest_run_config {
         persisted_metadata.run_config = Some(run_config);
     }
+    // Order matters: stale-projection repair compares the resume request
+    // against the pre-reconcile projection, so it must run before reconcile
+    // rewrites the model columns.
     merge_persisted_resume_metadata(request_overrides, typesafe_overrides, persisted_metadata);
-    let projection_changed = reconcile_thread_metadata_with_run_config(persisted_metadata);
-    run_config_changed || projection_changed
+    let projection_changed =
+        reconcile_thread_metadata_with_last_model_fact(persisted_metadata, rollout_items);
+    // `merge_persisted_resume_metadata` still prefers the run config for the
+    // model trio. A `turn_context` as the newest fact means later turns
+    // superseded that run config, so the reconciled projection wins instead.
+    let superseded_by_turn_context = last_model_fact(rollout_items)
+        .is_some_and(|fact| fact.model_provider.is_none());
+    if !caller_selected_model && superseded_by_turn_context {
+        seed_model_overrides_from_reconciled_metadata(
+            request_overrides,
+            typesafe_overrides,
+            persisted_metadata,
+        );
+    }
+    // A superseded run config is kept in memory as the recorded explicit set,
+    // but writing it back would rewrite the model columns with the stale value.
+    let persistable_run_config_change =
+        run_config_changed && run_config_matches_projection(persisted_metadata);
+    persistable_run_config_change || projection_changed
+}
+
+/// Reconcile persisted metadata against a loaded thread's live run config.
+///
+/// The projected read only has the head-only rollout snapshot, which keeps the
+/// last run config but drops `turn_context`. That snapshot cannot tell whether
+/// a later `turn_context` superseded the run config, so deriving model facts
+/// from it would guess. A loaded thread's own config snapshot is the newest
+/// state of this rollout, so it is the only trustworthy source on this path.
+///
+/// Returns whether persisted metadata needed a durable correction. Unless the
+/// caller passed an explicit model selection, the model trio of the resume
+/// overrides is seeded from the live config: the caller goes on to apply them
+/// to that same live session, so leaving them empty would replay config-file
+/// defaults over the thread's own run configuration.
+pub(super) fn merge_persisted_resume_metadata_from_live_config(
+    request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: &mut ConfigOverrides,
+    persisted_metadata: &mut ThreadMetadata,
+    live_config: &ThreadConfigSnapshot,
+) -> bool {
+    let caller_selected_model =
+        has_model_resume_override(request_overrides.as_ref(), typesafe_overrides);
+    merge_persisted_resume_metadata(request_overrides, typesafe_overrides, persisted_metadata);
+    let projection_changed =
+        reconcile_thread_metadata_with_live_config(persisted_metadata, live_config);
+    if !caller_selected_model {
+        seed_model_overrides_from_live_config(request_overrides, typesafe_overrides, live_config);
+    }
+    projection_changed
 }
 
 pub(super) fn latest_thread_run_config(
@@ -607,35 +661,176 @@ fn resume_request_replays_stale_model_projection(
             .is_none_or(|service_tier| service_tier == &run_config.service_tier)
 }
 
-fn reconcile_thread_metadata_with_run_config(metadata: &mut ThreadMetadata) -> bool {
-    let Some(run_config) = metadata.run_config.as_ref() else {
+/// The last durable model fact in a rollout.
+///
+/// `thread_metadata_sync` writes `model` for both `TurnContext` and
+/// `ThreadRunConfigUpdated`, so file order decides which is newest. A run
+/// config only records an explicit `thread/runConfig/set`; later turns keep
+/// writing `turn_context`, which makes the run config stale. Reconciliation
+/// must therefore follow the same last-fact rule instead of preferring the
+/// run config.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct LastModelFact {
+    pub(super) model: String,
+    /// `turn_context` carries no provider, so a provider is only known when
+    /// the newest fact is a run config.
+    pub(super) model_provider: Option<String>,
+    pub(super) reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
+}
+
+pub(super) fn last_model_fact(items: &[RolloutItem]) -> Option<LastModelFact> {
+    items.iter().rev().find_map(|item| match item {
+        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => Some(LastModelFact {
+            model: event.run_config.model.clone(),
+            model_provider: Some(event.run_config.model_provider.clone()),
+            reasoning_effort: event.run_config.reasoning_effort,
+        }),
+        RolloutItem::TurnContext(turn_context) => Some(LastModelFact {
+            model: turn_context.model.clone(),
+            model_provider: None,
+            reasoning_effort: turn_context.effort,
+        }),
+        _ => None,
+    })
+}
+
+fn reconcile_thread_metadata_with_last_model_fact(
+    metadata: &mut ThreadMetadata,
+    items: &[RolloutItem],
+) -> bool {
+    let Some(fact) = last_model_fact(items) else {
         return false;
     };
-    let changed = metadata.model.as_deref() != Some(run_config.model.as_str())
-        || metadata.model_provider != run_config.model_provider
-        || metadata.reasoning_effort != run_config.reasoning_effort;
-    if changed {
-        metadata.model = Some(run_config.model.clone());
-        metadata.model_provider = run_config.model_provider.clone();
-        metadata.reasoning_effort = run_config.reasoning_effort;
+    let model_changed = metadata.model.as_deref() != Some(fact.model.as_str());
+    let provider_changed = fact
+        .model_provider
+        .as_ref()
+        .is_some_and(|provider| metadata.model_provider != *provider);
+    let reasoning_changed = fact.reasoning_effort != metadata.reasoning_effort;
+    if model_changed {
+        metadata.model = Some(fact.model);
     }
-    changed
+    if let Some(model_provider) = fact.model_provider {
+        metadata.model_provider = model_provider;
+    }
+    if reasoning_changed {
+        metadata.reasoning_effort = fact.reasoning_effort;
+    }
+    model_changed || provider_changed || reasoning_changed
+}
+
+/// Apply a loaded thread's live run config to persisted metadata.
+///
+/// The live session is the durable writer for these columns
+/// (`thread_metadata_sync` writes them as items are appended), so it is newer
+/// than any read-time projection. This path never invents a model fact: it
+/// only copies what the live thread already owns.
+fn reconcile_thread_metadata_with_live_config(
+    metadata: &mut ThreadMetadata,
+    live_config: &ThreadConfigSnapshot,
+) -> bool {
+    let model_changed = metadata.model.as_deref() != Some(live_config.model.as_str());
+    let provider_changed = metadata.model_provider != live_config.model_provider_id;
+    let reasoning_changed = metadata.reasoning_effort != live_config.reasoning_effort;
+    if model_changed {
+        metadata.model = Some(live_config.model.clone());
+    }
+    if provider_changed {
+        metadata.model_provider = live_config.model_provider_id.clone();
+    }
+    if reasoning_changed {
+        metadata.reasoning_effort = live_config.reasoning_effort;
+    }
+    model_changed || provider_changed || reasoning_changed
+}
+
+/// Overwrite the model trio of resume overrides from reconciled metadata.
+///
+/// A run config only records an explicit `thread/runConfig/set`, so it can be
+/// older than later `turn_context` facts. The reconciled projection is the
+/// newest fact, so it supplies model, provider and effort.
+fn seed_model_overrides_from_reconciled_metadata(
+    request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: &mut ConfigOverrides,
+    persisted_metadata: &ThreadMetadata,
+) {
+    typesafe_overrides.model = persisted_metadata.model.clone();
+    typesafe_overrides.model_provider = Some(persisted_metadata.model_provider.clone());
+    set_override_reasoning_effort(
+        request_overrides,
+        persisted_metadata.reasoning_effort,
+    );
+}
+
+/// Overwrite the model trio of resume overrides from a loaded thread's config.
+///
+/// The caller applies the resulting config back to that same live session, so
+/// the live values are the only ones that cannot regress it.
+fn seed_model_overrides_from_live_config(
+    request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: &mut ConfigOverrides,
+    live_config: &ThreadConfigSnapshot,
+) {
+    typesafe_overrides.model = Some(live_config.model.clone());
+    typesafe_overrides.model_provider = Some(live_config.model_provider_id.clone());
+    typesafe_overrides.service_tier = Some(live_config.service_tier.clone());
+    set_override_reasoning_effort(request_overrides, live_config.reasoning_effort);
+}
+
+fn set_override_reasoning_effort(
+    request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
+    reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
+) {
+    request_overrides.get_or_insert_with(HashMap::new).insert(
+        "model_reasoning_effort".to_string(),
+        reasoning_effort
+            .map(|effort| serde_json::Value::String(effort.to_string()))
+            .unwrap_or(serde_json::Value::Null),
+    );
+}
+
+/// Whether the stored run config still describes the projected model facts.
+fn run_config_matches_projection(metadata: &ThreadMetadata) -> bool {
+    metadata.run_config.as_ref().is_some_and(|run_config| {
+        metadata.model.as_deref() == Some(run_config.model.as_str())
+            && metadata.model_provider == run_config.model_provider
+            && metadata.reasoning_effort == run_config.reasoning_effort
+    })
 }
 
 pub(super) async fn persist_reconciled_thread_run_config(
     thread_store: &Arc<dyn ThreadStore>,
     metadata: &ThreadMetadata,
 ) -> Result<(), JSONRPCErrorError> {
-    let Some(run_config) = metadata.run_config.clone() else {
-        return Ok(());
+    // The store derives model/provider/effort from a run config patch, so a
+    // stale run config would undo the last model fact observed in the rollout.
+    // Only write the atomic run config when it agrees with the reconciled
+    // projection; otherwise keep the run config untouched and repair just the
+    // projected columns.
+    let run_config = metadata
+        .run_config
+        .clone()
+        .filter(|_| run_config_matches_projection(metadata));
+    let patch = if run_config.is_some() {
+        StoreThreadMetadataPatch {
+            run_config,
+            ..Default::default()
+        }
+    } else {
+        StoreThreadMetadataPatch {
+            model: metadata.model.clone(),
+            model_provider: Some(metadata.model_provider.clone()),
+            reasoning_effort: metadata.reasoning_effort,
+            ..Default::default()
+        }
     };
+    if patch.run_config.is_none() && patch.model.is_none() {
+        return Ok(());
+    }
     thread_store
         .update_thread_metadata(thread_store::UpdateThreadMetadataParams {
             thread_id: metadata.id,
-            patch: StoreThreadMetadataPatch {
-                run_config: Some(run_config),
-                ..Default::default()
-            },
+            patch,
             include_archived: true,
         })
         .await
