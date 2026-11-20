@@ -2960,6 +2960,12 @@ measure its byte length (15.9MB serialized per read).
   macOS `/private/tmp` vs `/tmp`, reproduces on baseline).
 - Next candidate (explicitly out of this tranche): `DisplayRolloutItems` Arc
   snapshot, which requires changing the `thread-service-api` field type.
+  dev3 pre-grepped `live_thread_display_snapshot` consumers for the future
+  brief (re-verify each at brief time): `bespoke_event_handling.rs:922`,
+  `thread_processor/start.rs:1287`, `listing.rs:1007 / 1161 / 1202`,
+  `thread_lifecycle.rs:1461`, and the `mcp_refresh.rs` test double. Note that
+  `listing.rs:1161 / 1202` are the thread/turns/list history loads: they share
+  the snapshot type but do not go through the view path.
 
 ### Capsule 04e2f045 installed (2026-11-21)
 
@@ -2981,3 +2987,21 @@ warnings and analytics-context drops.
 Housekeeping: `debug/incremental` (24G, regenerable) was removed when free space
 hit 49GiB; free space went 49GiB → 71GiB before the Capsule build and 69GiB
 before the build finished. Release artifacts and the previous Capsule were kept.
+
+### Backlog candidates confirmed by owners (2026-11-21)
+
+- `run_config` column split (dev1): the projected path should be able to write
+  only the `run_config` column without deriving model/provider/effort. Today the
+  store's run_config patch overwrites all three columns, which is why the
+  projected path no longer repairs the DB `run_config`. dev1 will first confirm
+  the store patch semantics before changing anything; no cross-layer schema
+  expansion.
+- `to_vec` / Arc COW (dev3): see the consumer list above.
+- MCP policy window (dev2): two awaits between the currency check and the MCP
+  sync can let a concurrent settings commit be briefly overwritten by the older
+  snapshot's policy. Self-corrects on the next build; handle together with any
+  MCP-policy tranche.
+
+Measurement discipline now required for end-to-end numbers: state whether
+cargo/rustc was running during the sample, or wait for quiescence. Rounds where
+the build itself was the load source must say so explicitly.
