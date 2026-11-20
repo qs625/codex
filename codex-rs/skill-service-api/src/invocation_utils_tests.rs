@@ -327,6 +327,63 @@ fn collect_reference_files_skips_broken_symlinks() {
     )
     .expect("symlink");
 
+    let canonical_references = canonicalize_if_exists(
+        &AbsolutePathBuf::try_from(references.clone()).expect("abs references"),
+    );
+    let actual = collect_reference_file_set(&references);
+    assert!(
+        actual.contains(&canonical_references.join("kept.md")),
+        "broken symlinks must not drop regular siblings"
+    );
+    assert!(
+        !actual.contains(&canonical_references.join("broken.md")),
+        "broken symlinks must not be indexed"
+    );
+    assert_eq!(
+        actual,
+        legacy_collect_reference_files(&references)
+            .into_iter()
+            .collect::<HashSet<_>>()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_reference_files_keeps_literal_tilde_file_name() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let references = tempdir.path().join("references");
+    fs::create_dir_all(&references).expect("mkdirs");
+    fs::write(references.join("~"), "literal tilde").expect("write");
+
+    let canonical_references = canonicalize_if_exists(
+        &AbsolutePathBuf::try_from(references.clone()).expect("abs references"),
+    );
+    let literal_tilde =
+        AbsolutePathBuf::try_from(canonical_references.as_path().join("~")).expect("tilde path");
+    let actual = collect_reference_file_set(&references);
+    assert!(
+        actual.contains(&literal_tilde),
+        "a literal ~ file name must stay under the reference directory"
+    );
+    assert_eq!(
+        actual,
+        legacy_collect_reference_files(&references)
+            .into_iter()
+            .collect::<HashSet<_>>()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_reference_files_matches_legacy_for_relative_targets() {
+    use std::os::unix::fs::symlink;
+
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let references = tempdir.path().join("references");
+    fs::create_dir_all(references.join("nested")).expect("mkdirs");
+    fs::write(references.join("nested").join("target.md"), "target").expect("write");
+    symlink("nested/target.md", references.join("relative-link.md")).expect("symlink file");
+
     assert_eq!(
         collect_reference_file_set(&references),
         legacy_collect_reference_files(&references)

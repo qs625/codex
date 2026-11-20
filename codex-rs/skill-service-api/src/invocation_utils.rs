@@ -197,11 +197,11 @@ fn collect_reference_files(path: &Path) -> Vec<AbsolutePathBuf> {
         let is_file = file_type
             .as_ref()
             .map_or_else(|| path.is_file(), std::fs::FileType::is_file);
-
-        if file_type
+        let is_symlink = file_type
             .as_ref()
-            .is_some_and(std::fs::FileType::is_symlink)
-        {
+            .map_or_else(|| path.is_symlink(), std::fs::FileType::is_symlink);
+
+        if is_symlink {
             let target = AbsolutePathBuf::try_from(path.clone())
                 .ok()
                 .map(|path| canonicalize_if_exists(&path));
@@ -225,10 +225,10 @@ fn collect_reference_files(path: &Path) -> Vec<AbsolutePathBuf> {
         if is_dir {
             files.extend(collect_reference_files(path.as_path()));
         } else if is_file && let Ok(path) = AbsolutePathBuf::try_from(path) {
-            files.push(match &canonical_dir {
-                Some(dir) => dir.join(&file_name),
-                None => canonicalize_if_exists(&path),
-            });
+            let resolved = canonical_dir
+                .as_ref()
+                .and_then(|dir| AbsolutePathBuf::try_from(dir.as_path().join(&file_name)).ok());
+            files.push(resolved.unwrap_or_else(|| canonicalize_if_exists(&path)));
         }
     }
 
