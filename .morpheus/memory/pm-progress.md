@@ -2717,3 +2717,49 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
 - [First batch and installed recovery failure](pm-progress-archive/2026-11-19-first-batch-and-installed-recovery-failure.md)
 - [Allocation/diagnostic preparation](pm-progress-archive/2026-11-19-allocation-and-diagnostic-preparation.md)
 - [Index](pm-progress-archive/index.md)
+
+- Installed-log attribution (2026-11-20 late): parsed all 77 persisted
+  `thread_read_completed` rows from `~/.morpheus/logs_2.sqlite`. Real
+  distribution is far worse than the small sample: handler p50 910ms, 34/77
+  over 1s, max 7692ms; auto_resume p50 498ms, p90 3536ms, max 7317ms;
+  persisted_history max 487ms; view p50 94ms, p90 442ms, max 701ms.
+  `queue_wait_ms` p50 is 0.057ms, so the 2277ms first-read queue was a
+  restart artifact, not a general problem.
+- Grouped by `projected_resume_applied` (25/75 rows carry the field):
+  projected=true auto_resume p50 183ms / max 416ms; projected=false p50
+  1855ms / max 7317ms. Same 66MB thread 01a1f83b: projected reads 141/160ms,
+  non-projected read 7281ms. The >1s class is the cold full-restore fallback.
+- dev3 lock hypothesis was disproven by timeline: the turn/start on that
+  thread finished at ts=1795170250 while the slow read's auto_resume window
+  was ts≈1795170296–1795170304; queue_wait 0.015ms. dev2 later measured the
+  projected-path lock wait directly, so both findings are compatible.
+- Root cause of the reconcile loop (PM, verified in state DB + rollout):
+  `01a1f83b` state has model=DeepSeek-V4.1-Flash while run_config.model=
+  deepseek-flash. In the rollout, run_config appears once and is *older* than
+  the last turn_context (32 turn_contexts, 1 run_config; run_config before the
+  final turn_context). The user switched provider deepseek→traex, and only
+  turn_context records later turns. `reconcile_thread_metadata_with_run_config`
+  treats run_config as sole truth, so every read marks reconciled=true,
+  Declined on the projected path (→ 66MB full restore), and would write the
+  stale value back on the cold path. Of 6 rollouts that contain a run_config,
+  5 have turn_context last — i.e. stale run_config is the common case, not an
+  edge case. 394/400 scanned rollouts have no run_config at all.
+- dev2 measured auto_resume internals with production-scale fixtures: on the
+  projected path the read's own work is only 3.4–4.1ms; the other 169–183ms is
+  `settings_update_lock` wait. The lock is held by `user_input_or_turn_inner`
+  across `new_turn_with_sub_id_locked` → `new_turn_from_configuration` →
+  `skills_for_config`, a cold build of 171–198ms. Deleting all references/
+  dirs drops `build_implicit_skill_path_indexes` 120–139ms → 2.8–3.1ms and
+  hold time to 31–59ms, closing the causal chain. Scale alone is not the
+  cause: 600K skills + 31M plugins with no concurrency still reads in ~7ms.
+  `apply_persisted_resume_metadata` clearing caches every time re-pays this.
+- dev3 measured view: `to_vec()` is only 19.5–33.3ms (6–11%), turns projection
+  is 0.1–0.8ms net (earlier 58ms was a wrong-input artifact), context_usage
+  rebuild is 27.9–34.0ms. The 679ms outlier is mostly state-lock wait inside
+  `live_thread_snapshot()` plus `active_in_progress_turn_snapshot()` cloning a
+  whole in-progress turn when callers only need `.is_some()`.
+- Verified `has_active_turn()` is exactly equivalent to
+  `active_in_progress_turn_snapshot().is_some()`: snapshot returns Some
+  whenever current_turn exists, and None otherwise.
+- Disk: free space hit 6GB after three parallel cargo runs. Removed canonical
+  `target/debug/incremental` (15G, regenerable); free is back to 19GB.
