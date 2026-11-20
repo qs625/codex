@@ -2689,6 +2689,30 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
   Post-restart only a recovery turn was observed, so no new turn_start_completed
   sample exists yet; the 133–318ms ACK claim for the skills fix is measured at
   the loader level, not yet re-confirmed end-to-end in the installed app.
+- Installed 429 evidence before the retune (logical_request_id=4): ordinals 1→5
+  at 22:26:10/12/16/24/38, i.e. 2/4/8/14s waits matching the 2/4/8/16 schedule.
+  So retries were already firing; the user still saw 429 because the budget
+  ran out after 4 retries (~30s total). Retuned per user instruction to
+  10/20/40/80/120s with a 2-minute cap; DEFAULT_REQUEST_MAX_RETRIES raised
+  4→5 so the 120s rung is reachable (4 retries would top out at 80s).
+  Shared budget also raises 5xx/transport retries; explicit provider overrides
+  and ark's 480s cap / 60s floor are unchanged.
+- Compact stream guard merged as 9fed07313 (6 commits, +515/−63). Key point:
+  the leak was on the ordinary sampling path in turn.rs, not compact.rs, so the
+  guard is gated on assistant_message_display_id being present and non-compact
+  turns never enter it. 32-byte constant holdback covers per-character,
+  single-slash and multi-slash token splits; no "emit then retract" path.
+  Verified: compact_summary 11P, falls_back 1P, isolated 2P,
+  stream_events_utils 17P.
+- Skills references prune merged (da8d6b49b + test-only 799488d84). Real loader:
+  ~/.agents/skills 127.22ms → 7.6–11.1ms; skill-set FNV hashes identical across
+  all three roots (36/3/51 skills). Only a directory that itself holds a
+  non-symlink SKILL.md prunes its direct `references/` child; non-skill dirs and
+  symlinked references still recurse. skill-service 58P.
+- Capsule 382dfb88 installed from 18c808328; entrypoint executable, adhoc
+  signature, app-server running from the new artifact. Post-restart only the
+  recovery turn had run, so the new 10s-first backoff has not yet been observed
+  against a real 429.
 
 - [First batch and installed recovery failure](pm-progress-archive/2026-11-19-first-batch-and-installed-recovery-failure.md)
 - [Allocation/diagnostic preparation](pm-progress-archive/2026-11-19-allocation-and-diagnostic-preparation.md)
