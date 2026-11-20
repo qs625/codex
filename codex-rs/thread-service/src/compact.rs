@@ -1188,7 +1188,13 @@ fn summary_stream_safe_prefix_len(text: &str) -> usize {
     if let Some(open_index) = text.rfind("<|")
         && !text[open_index + 2..].contains("|>")
         && text.len() - open_index <= MAX_ASCII_TOKEN_HOLDBACK
-        && ascii_token_could_still_match(&text[open_index + 2..])
+        && {
+            let tail = &text[open_index + 2..];
+            ascii_token_could_still_match(tail)
+                || tail
+                    .strip_suffix('|')
+                    .is_some_and(ascii_token_could_still_match)
+        }
     {
         return open_index;
     }
@@ -1198,6 +1204,10 @@ fn summary_stream_safe_prefix_len(text: &str) -> usize {
 const MAX_ASCII_TOKEN_HOLDBACK: usize = 32;
 
 fn ascii_token_could_still_match(token_prefix: &str) -> bool {
+    if token_prefix == "/" {
+        return true;
+    }
+    let token_prefix = token_prefix.trim_start_matches('/');
     !token_prefix.is_empty()
         && token_prefix.bytes().all(|byte| {
             byte.is_ascii_alphanumeric()
@@ -1205,7 +1215,9 @@ fn ascii_token_could_still_match(token_prefix: &str) -> bool {
         })
         && ASCII_SPECIAL_TOKEN_PREFIXES
             .iter()
-            .any(|prefix| prefix.starts_with(token_prefix))
+            .any(|prefix| {
+                prefix.starts_with(token_prefix) || token_prefix.starts_with(prefix)
+            })
 }
 
 async fn emit_compact_summary_delta(

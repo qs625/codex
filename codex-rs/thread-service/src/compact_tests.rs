@@ -106,6 +106,24 @@ fn compact_summary_stream_guard_releases_non_token_marker() {
     assert!(!guard.is_suppressed());
 }
 
+#[test]
+fn compact_summary_stream_guard_holds_bytewise_ascii_tool_tokens() {
+    for token in ["<|tool_call|>", "<|/tool_call|>"] {
+        let mut guard = CompactSummaryStreamGuard::default();
+        let mut emitted = String::new();
+        for character in token.chars() {
+            emitted.push_str(&guard.push(&character.to_string()));
+        }
+
+        assert!(
+            !emitted.contains("<|tool") && !emitted.contains("<|/tool"),
+            "leaked from {token}: {emitted}"
+        );
+        assert!(guard.is_suppressed(), "{token}");
+        assert_eq!(guard.flush_pending(), "", "{token}");
+    }
+}
+
 fn assert_no_contaminated_agent_message(items: &[RolloutItem]) {
     for item in items {
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
