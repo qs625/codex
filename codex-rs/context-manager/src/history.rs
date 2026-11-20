@@ -858,9 +858,7 @@ pub fn estimate_response_item_model_visible_bytes(item: &ResponseItem) -> i64 {
             encrypted_content: Some(content),
         } => i64::try_from(estimate_reasoning_length(content.len())).unwrap_or(i64::MAX),
         item => {
-            let raw = serde_json::to_string(item)
-                .map(|serialized| i64::try_from(serialized.len()).unwrap_or(i64::MAX))
-                .unwrap_or_default();
+            let raw = serialized_json_len(item);
             let (payload_bytes, replacement_bytes) = image_data_url_estimate_adjustment(item);
             if payload_bytes == 0 || replacement_bytes == 0 {
                 raw
@@ -872,6 +870,32 @@ pub fn estimate_response_item_model_visible_bytes(item: &ResponseItem) -> i64 {
                     .saturating_add(replacement_bytes)
             }
         }
+    }
+}
+
+/// Length of the item's compact JSON encoding without allocating it.
+///
+/// This must stay byte-identical to `serde_json::to_string(item).len()`; the
+/// same serializer writes into a counting sink, and any error yields 0 exactly
+/// as the previous `unwrap_or_default` path did.
+fn serialized_json_len(item: &ResponseItem) -> i64 {
+    struct CountBytes(u64);
+
+    impl std::io::Write for CountBytes {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(buf.len() as u64);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut counter = CountBytes(0);
+    match serde_json::to_writer(&mut counter, item) {
+        Ok(()) => i64::try_from(counter.0).unwrap_or(i64::MAX),
+        Err(_) => 0,
     }
 }
 
