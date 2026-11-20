@@ -312,6 +312,24 @@ impl ThreadStore for InMemoryThreadStore {
         })
     }
 
+    fn read_restart_history_items(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Vec<RolloutItem>>> {
+        Box::pin(async move {
+            let state = self.state.lock().await;
+            let items = state
+                .histories
+                .get(&thread_id)
+                .ok_or(ThreadStoreError::ThreadNotFound { thread_id })?;
+            Ok(items
+                .iter()
+                .filter(|item| rollout::is_restart_history_item(item))
+                .cloned()
+                .collect())
+        })
+    }
+
     fn read_thread(
         &self,
         params: ReadThreadParams,

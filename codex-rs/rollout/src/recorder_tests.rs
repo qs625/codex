@@ -2713,3 +2713,75 @@ async fn resume_candidate_matches_cwd_reads_latest_turn_context() -> std::io::Re
     );
     Ok(())
 }
+
+fn restart_history_projection(items: &[RolloutItem]) -> Vec<String> {
+    items
+        .iter()
+        .map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::UserMessage(event)) => {
+                format!("user_message:{}", event.message)
+            }
+            RolloutItem::EventMsg(EventMsg::TurnStarted(event)) => {
+                format!("turn_started:{}", event.turn_id)
+            }
+            RolloutItem::EventMsg(EventMsg::TurnAborted(event)) => {
+                format!("turn_aborted:{:?}:{:?}", event.turn_id, event.reason)
+            }
+            RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_)) => {
+                "thread_run_config_updated".to_string()
+            }
+            other => format!("unexpected:{other:?}"),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn restart_history_items_keep_only_needed_events_in_order() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let lines = [
+        r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{"cwd":"."}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[]}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:04Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-2","reason":"interrupted"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:06Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"runtime_restart_interrupted"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:07Z","type":"event_msg","payload":{"type":"thread_run_config_updated","runConfig":{"model":"latest","modelProvider":"openai","reasoningEffort":null,"serviceTier":null}}}"#,
+    ];
+    fs::write(&path, lines.join("\n") + "\n")?;
+
+    let items = RolloutRecorder::load_restart_history_items(&path).await?;
+    assert_eq!(
+        restart_history_projection(&items),
+        vec![
+            "user_message:first".to_string(),
+            "turn_started:turn-1".to_string(),
+            "turn_aborted:Some(\"turn-1\"):RuntimeRestartInterrupted".to_string(),
+            "thread_run_config_updated".to_string(),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_items_tolerate_malformed_lines() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let lines = [
+        r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"first"}}"#,
+        r#"{not valid json"#,
+        r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
+    ];
+    fs::write(&path, lines.join("\n") + "\n")?;
+
+    let items = RolloutRecorder::load_restart_history_items(&path).await?;
+    assert_eq!(
+        restart_history_projection(&items),
+        vec![
+            "user_message:first".to_string(),
+            "turn_started:turn-1".to_string(),
+        ]
+    );
+    Ok(())
+}

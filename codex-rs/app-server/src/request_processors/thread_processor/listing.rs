@@ -399,7 +399,20 @@ impl ThreadRequestProcessor {
                 Some(items) => Some(items),
                 None => {
                     let phase_started = std::time::Instant::now();
-                    let history_result = read_thread_history_items(self.thread_store.as_ref(), thread_uuid).await;
+                    // The live branch only needs restart history and the latest
+                    // run config. Read those directly so a large rollout's
+                    // turn_context/response_item payloads are never parsed.
+                    let history_result = match self
+                        .thread_store
+                        .read_restart_history_items(thread_uuid)
+                        .await
+                    {
+                        Ok(items) => Ok(items),
+                        Err(ThreadStoreError::Unsupported { .. }) => {
+                            read_thread_history_items(self.thread_store.as_ref(), thread_uuid).await
+                        }
+                        Err(err) => Err(err),
+                    };
                     timings.persisted_history = Some(phase_started.elapsed());
                     Some(history_result
                         .map_err(|err| {

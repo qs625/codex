@@ -927,6 +927,7 @@ impl RolloutRecorder {
             path,
             state,
             |kind| matches!(kind, "event_msg" | "compacted"),
+            None,
             is_prepared_recovery_item,
             fold,
         )
@@ -940,6 +941,7 @@ impl RolloutRecorder {
             path,
             None,
             |kind| kind == "session_meta",
+            None,
             |item| matches!(item, RolloutItem::SessionMeta(_)),
             |latest, item| {
                 if let RolloutItem::SessionMeta(meta) = item
@@ -952,10 +954,27 @@ impl RolloutRecorder {
         .await
     }
 
+    /// Read one segment keeping only events needed to rebuild runtime-restart
+    /// history and the latest durable run config. Other payloads are
+    /// syntax-checked without constructing their typed history, and the
+    /// returned items preserve file order.
+    pub async fn load_restart_history_items(path: &Path) -> std::io::Result<Vec<RolloutItem>> {
+        Self::fold_selected_rollout_items(
+            path,
+            Vec::new(),
+            |kind| kind == "event_msg",
+            Some(&is_restart_history_event_type),
+            is_restart_history_item,
+            |items, item| items.push(item),
+        )
+        .await
+    }
+
     async fn fold_selected_rollout_items<S>(
         path: &Path,
         mut state: S,
         select_type: impl Fn(&str) -> bool,
+        select_payload_type: Option<&(dyn Fn(&str) -> bool + Sync)>,
         select_item: impl Fn(&RolloutItem) -> bool,
         mut fold: impl FnMut(&mut S, RolloutItem),
     ) -> std::io::Result<S> {
@@ -970,10 +989,15 @@ impl RolloutRecorder {
             }
             // Envelope errors require the old parser's DOM fallback, including
             // its last-key behavior for duplicate fields.
-            if let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed)
-                && !select_type(&envelope.item_type)
-            {
-                continue;
+            if let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed) {
+                if !select_type(&envelope.item_type) {
+                    continue;
+                }
+                if let Some(select_payload_type) = select_payload_type
+                    && !RolloutEnvelope::payload_type_matches(trimmed, select_payload_type)
+                {
+                    continue;
+                }
             }
             match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => match parsed.after_legacy_filter() {
@@ -1224,6 +1248,33 @@ pub(crate) struct RolloutEnvelope {
     _payload: serde::de::IgnoredAny,
 }
 
+/// Envelope with only the payload discriminator decoded, used by callers that
+/// keep a narrow set of event types. `payload` is re-parsed by the normal
+/// parser only after this cheap check passes.
+#[derive(serde::Deserialize)]
+struct RolloutEnvelopePayloadType {
+    #[serde(rename = "payload")]
+    payload: PayloadTypeProbe,
+}
+
+#[derive(serde::Deserialize)]
+struct PayloadTypeProbe {
+    #[serde(rename = "type")]
+    payload_type: String,
+}
+
+impl RolloutEnvelope {
+    /// Returns `false` only when the payload discriminator is present and
+    /// rejected. A missing or non-string discriminator falls back to the
+    /// normal parser so unusual legacy shapes keep their old behavior.
+    fn payload_type_matches(line: &str, select: &(dyn Fn(&str) -> bool + Sync)) -> bool {
+        let Ok(probe) = serde_json::from_str::<RolloutEnvelopePayloadType>(line) else {
+            return true;
+        };
+        select(&probe.payload.payload_type)
+    }
+}
+
 fn is_canonical_prepared_recovery_usage_event(text: &str) -> bool {
     let Some(after_timestamp_key) = text.as_bytes().strip_prefix(b"{\"timestamp\":\"") else {
         return false;
@@ -1258,6 +1309,37 @@ fn is_prepared_recovery_item(item: &RolloutItem) -> bool {
             RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(event))
                 if matches!(&event.item, protocol::items::TurnItem::InjectedContext(_))
         )
+}
+
+/// Payload discriminators kept by `load_restart_history_items`.
+///
+/// `TurnStarted` serializes as `task_started` and accepts `turn_started` as a
+/// legacy alias, so both spellings must survive the cheap pre-filter.
+fn is_restart_history_event_type(event_type: &str) -> bool {
+    matches!(
+        event_type,
+        "task_started"
+            | "turn_started"
+            | "user_message"
+            | "turn_aborted"
+            | "thread_run_config_updated"
+    )
+}
+
+/// Whether `item` belongs in the narrow runtime-restart history projection.
+pub fn is_restart_history_item(item: &RolloutItem) -> bool {
+    matches!(
+        item,
+        RolloutItem::EventMsg(
+            protocol::protocol::EventMsg::TurnStarted(_)
+                | protocol::protocol::EventMsg::UserMessage(_)
+                | protocol::protocol::EventMsg::ThreadRunConfigUpdated(_)
+                | protocol::protocol::EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
+                    reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
+                    ..
+                })
+        )
+    )
 }
 
 // Public summary/leading metadata must observe the typed result before the

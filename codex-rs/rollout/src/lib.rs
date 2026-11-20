@@ -63,6 +63,7 @@ pub use recorder::RolloutRecorder;
 pub use recorder::RolloutRecorderParams;
 pub use recorder::RolloutSnapshot;
 pub use recorder::append_rollout_item_to_path;
+pub use recorder::is_restart_history_item;
 pub use recorder::resolve_current_segment_path;
 pub use recorder::resolve_current_segment_path_for_recovery;
 pub use recorder::segment_manifest_path_for_rollout;
