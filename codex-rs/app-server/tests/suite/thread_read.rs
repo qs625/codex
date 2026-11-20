@@ -772,6 +772,146 @@ async fn thread_read_returns_summary_without_turns() -> Result<()> {
     Ok(())
 }
 
+/// A cold read must not resurrect a run config that later turns superseded.
+///
+/// The run config records an explicit `thread/runConfig/set`; subsequent turns
+/// keep appending `turn_context`. Reconciling against the run config alone used
+/// to rewrite the newer, correct model back to that stale value.
+#[tokio::test]
+async fn thread_read_keeps_newest_model_fact_over_superseded_run_config() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri())?;
+    // The run config names a different provider; it must exist so the read can
+    // load config without failing on an unknown provider.
+    let config_toml = codex_home.path().join("config.toml");
+    let mut config = std::fs::read_to_string(&config_toml)?;
+    config.push_str(&format!(
+        r#"
+model_options = [
+  {{ model = "DeepSeek-V4.1-Flash", provider = "traex" }},
+  {{ model = "deepseek-flash", provider = "deepseek" }},
+]
+
+[model_providers.deepseek]
+name = "DeepSeek"
+base_url = "{}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+
+[model_providers.traex]
+name = "TRAE"
+base_url = "{}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+"#,
+        server.uri(),
+        server.uri()
+    ));
+    std::fs::write(&config_toml, config)?;
+
+    let filename_ts = "2025-01-05T12-00-00";
+    let meta_rfc3339 = "2025-01-05T12:00:00Z";
+    let conversation_id = create_fake_rollout_with_text_elements(
+        codex_home.path(),
+        filename_ts,
+        meta_rfc3339,
+        "Saved user message",
+        Vec::new(),
+        Some("mock_provider"),
+        /*git_info*/ None,
+    )?;
+    let stale_run_config = protocol::protocol::ThreadRunConfig {
+        model: "deepseek-flash".to_string(),
+        model_provider: "deepseek".to_string(),
+        reasoning_effort: Some(ReasoningEffort::Low),
+        service_tier: None,
+    };
+    let mut newer_turn_context = turn_context_item("DeepSeek-V4.1-Flash");
+    newer_turn_context.effort = Some(ReasoningEffort::Low);
+    append_rollout_items(
+        codex_home.path(),
+        filename_ts,
+        &conversation_id,
+        "2025-01-05T12:00:01Z",
+        [
+            RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                protocol::protocol::ThreadRunConfigUpdatedEvent {
+                    run_config: stale_run_config.clone(),
+                },
+            )),
+            RolloutItem::TurnContext(newer_turn_context),
+        ],
+    )?;
+
+    let thread_uuid = protocol::ThreadId::from_string(&conversation_id)?;
+    let state_db =
+        StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
+    let mut metadata = ThreadMetadataBuilder::new(
+        thread_uuid,
+        rollout_path(codex_home.path(), filename_ts, &conversation_id),
+        chrono::DateTime::parse_from_rfc3339(meta_rfc3339)?.with_timezone(&chrono::Utc),
+        ProtocolSessionSource::Cli,
+    )
+    .build("mock_provider");
+    // The projection already reflects the newest turn, as `thread_metadata_sync`
+    // would have written it while the thread was live.
+    metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
+    // `turn_context` carries no provider, so this column keeps the last known
+    // provider, exactly as the live metadata sync would leave it.
+    metadata.model_provider = "deepseek".to_string();
+    metadata.reasoning_effort = Some(ReasoningEffort::Low);
+    metadata.run_config = Some(stale_run_config);
+    metadata.cwd = PathBuf::from("/");
+    state_db.upsert_thread(&metadata).await?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+    let thread = read_thread(&mut mcp, &conversation_id, /*include_turns*/ false).await?;
+    assert_eq!(thread.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
+
+    let persisted = state_db
+        .get_thread(thread_uuid)
+        .await?
+        .expect("thread metadata should remain durable");
+    assert_eq!(
+        persisted.model.as_deref(),
+        Some("DeepSeek-V4.1-Flash"),
+        "thread/read must not rewrite the model from a superseded run config"
+    );
+    // `turn_context` carries no provider, so the run config's provider stays.
+    assert_eq!(persisted.model_provider, "deepseek");
+    Ok(())
+}
+
+fn turn_context_item(model: &str) -> protocol::protocol::TurnContextItem {
+    protocol::protocol::TurnContextItem {
+        turn_id: None,
+        trace_id: None,
+        cwd: PathBuf::from("/"),
+        current_date: None,
+        timezone: None,
+        approval_policy: AskForApproval::Never,
+        sandbox_policy: SandboxPolicy::new_read_only_policy(),
+        permission_profile: None,
+        network: None,
+        file_system_sandbox_policy: None,
+        model: model.to_string(),
+        personality: None,
+        collaboration_mode: None,
+        realtime_active: None,
+        effort: None,
+        summary: protocol::config_types::ReasoningSummary::Auto,
+        user_instructions: None,
+        developer_instructions: None,
+        init_context_snapshot: None,
+        final_output_json_schema: None,
+        truncation_policy: None,
+    }
+}
+
 #[tokio::test]
 async fn thread_read_preserves_cold_persisted_active_status_over_completed_history() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
