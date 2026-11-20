@@ -1977,6 +1977,43 @@ async fn symlinked_skill_file_does_not_prune_references() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
+async fn symlinked_references_dir_is_still_traversed() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let shared = tempfile::tempdir().expect("tempdir");
+    let shared_skill_path = write_skill_at(shared.path(), "demo", "linked-ref-skill", "from link");
+
+    let skills_root = codex_home.path().join("skills");
+    write_skill_at(&skills_root, "skill-a", "skill-a", "top");
+    symlink_dir(shared.path(), &skills_root.join("skill-a/references"));
+
+    let cfg = make_config(&codex_home).await;
+    let outcome = load_skills_for_test(&cfg).await;
+
+    assert!(
+        outcome.errors.is_empty(),
+        "unexpected errors: {:?}",
+        outcome.errors
+    );
+    let mut names: Vec<(String, AbsolutePathBuf)> = outcome
+        .skills
+        .iter()
+        .map(|skill| (skill.name.clone(), skill.path_to_skills_md.clone()))
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            ("linked-ref-skill".to_string(), normalized(&shared_skill_path)),
+            (
+                "skill-a".to_string(),
+                normalized(&skills_root.join("skill-a").join(SKILLS_FILENAME))
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn skill_roots_include_admin_with_lowest_priority() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let cfg = make_config(&codex_home).await;
