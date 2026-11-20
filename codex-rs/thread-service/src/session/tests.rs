@@ -1,5 +1,6 @@
 use super::turn_context::TurnEnvironment;
 use super::*;
+use crate::session::session::UnlockedTurnBuildHook;
 
 pub(crate) async fn root_mode_for_startup_test(
     session: &Session,

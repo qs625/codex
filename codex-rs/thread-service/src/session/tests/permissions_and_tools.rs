@@ -2150,6 +2150,8 @@ where
         code_mode_shutdown_tasks: Mutex::new(Vec::new()),
         force_wait_command_for_tests: std::sync::atomic::AtomicBool::new(false),
         goal_continuation_before_launch_hook: Mutex::new(None),
+        unlocked_turn_build_hook: Mutex::new(None),
+        mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
         goal_runtime: codex_agent_runtime::GoalRuntimeState::new(),
         guardian_review_session: crate::session::session::approval_review_session_impl::GuardianReviewSessionManager::default(),
         services,

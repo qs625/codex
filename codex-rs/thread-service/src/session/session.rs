@@ -64,6 +64,15 @@ pub(crate) struct GoalContinuationBeforeLaunchHook {
     pub(crate) allow_missing_restart_permit: bool,
 }
 
+/// Test-only rendezvous for the unlocked turn-build phase.
+#[cfg(test)]
+pub(crate) struct UnlockedTurnBuildHook {
+    /// Signalled once per parked unlocked build attempt.
+    pub(crate) entered: Arc<tokio::sync::Semaphore>,
+    /// Released by the test to let a parked attempt continue.
+    pub(crate) release: Arc<tokio::sync::Semaphore>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RuntimeRestartTurnCompletion {
     Interrupted,
@@ -122,6 +131,14 @@ pub struct Session {
     #[cfg(test)]
     pub(crate) goal_continuation_before_launch_hook:
         Mutex<Option<Arc<GoalContinuationBeforeLaunchHook>>>,
+    /// Test-only rendezvous used to hold turn start inside its unlocked build
+    /// phase so tests can deterministically interleave a settings mutation.
+    #[cfg(test)]
+    pub(crate) unlocked_turn_build_hook: Mutex<Option<Arc<UnlockedTurnBuildHook>>>,
+    /// Test-only count of shared MCP policy writes, used to prove that a
+    /// discarded (superseded) turn attempt does not mutate MCP state.
+    #[cfg(test)]
+    pub(crate) mcp_policy_sync_count: std::sync::atomic::AtomicUsize,
     pub(crate) goal_runtime: GoalRuntimeState,
     pub(crate) guardian_review_session: approval_review_session_impl::GuardianReviewSessionManager,
     pub(crate) services: SessionServices,

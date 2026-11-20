@@ -1599,6 +1599,10 @@ impl Session {
             .reconstruct_history_from_rollout(turn_context, rollout_items)
             .await;
         let previous_turn_settings = reconstructed_rollout.previous_turn_settings.clone();
+        // Reconstruction rewrites instructions outside turn start, so it joins
+        // the settings commit protocol to avoid publishing a commit revision on
+        // behalf of an in-flight settings mutation.
+        let _settings_update_guard = self.settings_update_lock.lock().await;
         {
             let mut state = self.state.lock().await;
             state.replace_history_with_compact_window_start(
@@ -1623,8 +1627,13 @@ impl Session {
                     state.session_configuration.developer_instructions =
                         reference_context_item.developer_instructions;
                 }
+                // Reconstruction writes configuration and performs no further
+                // unlocked side effects, so assignment and commit advance together.
+                state.bump_settings_revision();
+                state.bump_settings_commit_revision();
             }
         }
+        drop(_settings_update_guard);
         self.set_previous_turn_settings(previous_turn_settings.clone())
             .await;
         previous_turn_settings
@@ -1764,6 +1773,7 @@ impl Session {
             let codex_home = updated.codex_home.clone();
             let session_source = updated.session_source.clone();
             state.session_configuration = updated;
+            state.bump_settings_revision();
             (
                 previous_config,
                 new_config,
@@ -1786,6 +1796,8 @@ impl Session {
             self.refresh_managed_network_proxy_for_current_permission_profile()
                 .await;
         }
+        self.sync_mcp_policy_for_committed_settings().await;
+        self.bump_settings_revision_after_commit().await;
 
         Ok(())
     }
@@ -1796,6 +1808,35 @@ impl Session {
     ) -> ConstraintResult<()> {
         let state = self.state.lock().await;
         state.session_configuration.apply(updates).map(|_| ())
+    }
+
+    /// Publishes a settings commit after all of its in-lock side effects
+    /// (hooks, proxy, shell snapshot, caches) have completed.
+    ///
+    /// Turn start reads this revision before publishing a turn built outside
+    /// `settings_update_lock`; bumping here (rather than at the field
+    /// assignment) guarantees a concurrently built turn never observes a new
+    /// configuration paired with stale hooks or proxy state.
+    async fn bump_settings_revision_after_commit(&self) {
+        let mut state = self.state.lock().await;
+        state.bump_settings_commit_revision();
+    }
+
+    /// Mirrors the committed session approval policy and permission profile onto
+    /// the session-scoped MCP runtime so elicitations follow the new settings
+    /// even before the next turn is built.
+    async fn sync_mcp_policy_for_committed_settings(&self) {
+        let (approval_policy, permission_profile) = {
+            let state = self.state.lock().await;
+            let configuration = &state.session_configuration;
+            (
+                configuration.approval_policy.clone(),
+                configuration.permission_profile(),
+            )
+        };
+        let mcp_connection_manager = self.services.mcp_connection_manager.read().await;
+        mcp_connection_manager.set_approval_policy(&approval_policy);
+        mcp_connection_manager.set_permission_profile(permission_profile);
     }
 
     pub(crate) async fn apply_persisted_resume_metadata(
@@ -1925,6 +1966,7 @@ impl Session {
             let session_source = next_configuration.session_source.clone();
             let new_config = Self::build_effective_session_config(&next_configuration);
             state.session_configuration = next_configuration;
+            state.bump_settings_revision();
             (
                 previous_config,
                 new_config,
@@ -1967,6 +2009,15 @@ impl Session {
                 .hooks
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
+            drop(state);
+            self.sync_mcp_policy_for_committed_settings().await;
+            self.bump_settings_revision_after_commit().await;
+        } else {
+            // A newer mutation superseded this one while hooks were building;
+            // it owns the published hooks. Still publish this mutation's commit
+            // so the session never stays permanently "assigned but uncommitted".
+            drop(state);
+            self.bump_settings_revision_after_commit().await;
         }
         Ok(())
     }
@@ -2067,6 +2118,7 @@ impl Session {
             }
             let config = Arc::new(config);
             state.session_configuration.original_config_do_not_use = Arc::clone(&config);
+            state.bump_settings_revision();
             let new_config = notify_config_contributors
                 .then(|| Self::build_effective_session_config(&state.session_configuration));
             (previous_config, new_config, config)
@@ -2094,6 +2146,15 @@ impl Session {
                 .hooks
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
+            drop(state);
+            self.sync_mcp_policy_for_committed_settings().await;
+            self.bump_settings_revision_after_commit().await;
+        } else {
+            // A newer mutation superseded this one while hooks were building;
+            // it owns the published hooks. Still publish this mutation's commit
+            // so the session never stays permanently "assigned but uncommitted".
+            drop(state);
+            self.bump_settings_revision_after_commit().await;
         }
     }
 
@@ -2157,11 +2218,14 @@ impl Session {
                 .model_provider
                 .clone();
             state.session_configuration.original_config_do_not_use = Arc::new(original_config);
+            state.bump_settings_revision();
             let new_config = notify_config_contributors
                 .then(|| Self::build_effective_session_config(&state.session_configuration));
             (previous_config, new_config)
         };
         self.emit_config_changed_contributors(previous_config.as_ref(), new_config.as_ref());
+        self.sync_mcp_policy_for_committed_settings().await;
+        self.bump_settings_revision_after_commit().await;
         Ok(())
     }
 
@@ -2203,6 +2267,33 @@ impl Session {
             let mut state = self.state.lock().await;
             let previous_config =
                 Self::build_effective_session_config(&state.session_configuration);
+            // Register agent metadata before any configuration field is written,
+            // so a registration failure cannot leave the session with changed
+            // settings but an un-bumped revision.
+            let mut root_agent_metadata = state
+                .session_configuration
+                .root_agent_metadata
+                .clone()
+                .or_else(|| {
+                    self.services
+                        .agent_control
+                        .get_agent_metadata(self.conversation_id)
+                })
+                .unwrap_or_else(|| AgentMetadata {
+                    agent_id: Some(self.conversation_id),
+                    agent_path: Some(self.current_agent_path_for_turn(turn)),
+                    ..Default::default()
+                });
+            root_agent_metadata.agent_id = Some(self.conversation_id);
+            if root_agent_metadata.agent_path.is_none() {
+                root_agent_metadata.agent_path = Some(self.current_agent_path_for_turn(turn));
+            }
+            root_agent_metadata.agent_role = Some(agent_role.clone());
+            self.services
+                .agent_control
+                .register_root_scope_agent_metadata(root_agent_metadata.clone())
+                .map_err(|err| err.to_string())?;
+
             state.session_configuration.provider = next_config.model_provider.clone();
             state.session_configuration.collaboration_mode = state
                 .session_configuration
@@ -2234,30 +2325,8 @@ impl Session {
             let config = Arc::new(next_config);
             state.session_configuration.original_config_do_not_use = Arc::clone(&config);
 
-            let mut root_agent_metadata = state
-                .session_configuration
-                .root_agent_metadata
-                .clone()
-                .or_else(|| {
-                    self.services
-                        .agent_control
-                        .get_agent_metadata(self.conversation_id)
-                })
-                .unwrap_or_else(|| AgentMetadata {
-                    agent_id: Some(self.conversation_id),
-                    agent_path: Some(self.current_agent_path_for_turn(turn)),
-                    ..Default::default()
-                });
-            root_agent_metadata.agent_id = Some(self.conversation_id);
-            if root_agent_metadata.agent_path.is_none() {
-                root_agent_metadata.agent_path = Some(self.current_agent_path_for_turn(turn));
-            }
-            root_agent_metadata.agent_role = Some(agent_role.clone());
-            self.services
-                .agent_control
-                .register_root_scope_agent_metadata(root_agent_metadata.clone())
-                .map_err(|err| err.to_string())?;
             state.session_configuration.root_agent_metadata = Some(root_agent_metadata);
+            state.bump_settings_revision();
 
             let new_config = Self::build_effective_session_config(&state.session_configuration);
             (previous_config, new_config, config)
@@ -2283,6 +2352,15 @@ impl Session {
                 .hooks
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
+            drop(state);
+            self.sync_mcp_policy_for_committed_settings().await;
+            self.bump_settings_revision_after_commit().await;
+        } else {
+            // A newer mutation superseded this one while hooks were building;
+            // it owns the published hooks. Still publish this mutation's commit
+            // so the session never stays permanently "assigned but uncommitted".
+            drop(state);
+            self.bump_settings_revision_after_commit().await;
         }
 
         Ok(thread_service_api::ThreadAgentRoleLoadResult {

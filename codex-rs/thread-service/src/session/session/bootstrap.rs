@@ -692,6 +692,10 @@ impl Session {
                 force_wait_command_for_tests: AtomicBool::new(false),
                 #[cfg(test)]
                 goal_continuation_before_launch_hook: Mutex::new(None),
+                #[cfg(test)]
+                unlocked_turn_build_hook: Mutex::new(None),
+                #[cfg(test)]
+                mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
                 goal_runtime: GoalRuntimeState::new(),
                 guardian_review_session: GuardianReviewSessionManager::default(),
                 services,

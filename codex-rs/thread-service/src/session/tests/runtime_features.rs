@@ -2374,6 +2374,635 @@ async fn failed_run_config_append_releases_concurrent_turn_with_old_configuratio
     assert_blocking_run_config_append_serializes_turn(/*fail_append*/ true).await;
 }
 
+fn install_unlocked_turn_build_hook(
+    session: &Session,
+) -> (Arc<Semaphore>, Arc<Semaphore>) {
+    let entered = Arc::new(Semaphore::new(0));
+    let release = Arc::new(Semaphore::new(0));
+    *session
+        .unlocked_turn_build_hook
+        .try_lock()
+        .expect("hook lock") = Some(Arc::new(UnlockedTurnBuildHook {
+        entered: Arc::clone(&entered),
+        release: Arc::clone(&release),
+    }));
+    (entered, release)
+}
+
+async fn wait_hook_entered(entered: &Semaphore) {
+    entered
+        .acquire()
+        .await
+        .expect("build hook should remain open")
+        .forget();
+}
+
+fn release_hook(release: &Semaphore) {
+    release.add_permits(1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unlocked_turn_build_does_not_block_resume_metadata() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        handlers::user_input_or_turn_inner(
+            &turn_session,
+            "unlocked-build-turn".to_string(),
+            user_input_with_current_turn_context("while building"),
+            /*mirror_user_text_to_realtime*/ None,
+        )
+        .await;
+    });
+    // The turn has applied its settings and released the lock; it is now parked
+    // inside the unlocked build phase.
+    wait_hook_entered(entered.as_ref()).await;
+    assert!(
+        !turn.is_finished(),
+        "turn must still be inside the unlocked build phase"
+    );
+    assert!(
+        session.settings_update_lock.try_lock().is_ok(),
+        "settings_update_lock must be free while the turn builds outside the lock"
+    );
+
+    let config = session.get_config().await;
+    let resume = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        session.apply_persisted_resume_metadata(
+            (*config).clone(),
+            config.cwd.clone(),
+            None,
+            None,
+        ),
+    )
+    .await
+    .expect("resume metadata must not wait on the unlocked turn build");
+    resume.expect("resume metadata applies");
+
+    release_hook(release.as_ref());
+    tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish; a hang means the build never left the unlocked phase")
+        .expect("turn task should join");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turn_rebuilds_from_authoritative_config_when_settings_change_mid_build() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let before = session.thread_config_snapshot().await;
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
+        ReasoningEffortConfig::Low
+    } else {
+        ReasoningEffortConfig::High
+    };
+    let mode = {
+        let state = session.state.lock().await;
+        state.session_configuration.collaboration_mode.mode
+    };
+
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        let snapshot = {
+            let _guard = turn_session.settings_update_lock.lock().await;
+            turn_session
+                .apply_turn_settings_locked(
+                    "raced-build-turn".to_string(),
+                    &SessionSettingsUpdate::default(),
+                )
+                .await
+                .expect("turn settings apply")
+        };
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+    wait_hook_entered(entered.as_ref()).await;
+
+    // A concurrent settings mutation lands after the turn captured its snapshot
+    // but before it publishes the turn.
+    session
+        .update_settings(SessionSettingsUpdate {
+            collaboration_mode: Some(CollaborationMode {
+                mode,
+                settings: Settings {
+                    model: before.model.clone(),
+                    reasoning_effort: Some(requested_effort),
+                    developer_instructions: None,
+                },
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("concurrent settings update applies");
+
+    release_hook(release.as_ref());
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+    assert_eq!(
+        turn_context.reasoning_effort,
+        Some(requested_effort),
+        "published turn must use the concurrently applied settings, not the stale snapshot"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let before_model = session.thread_config_snapshot().await.model;
+    let resumed_model = if before_model == "gpt-5.2-codex" {
+        "gpt-5.1-codex".to_string()
+    } else {
+        "gpt-5.2-codex".to_string()
+    };
+    assert_ne!(before_model, resumed_model, "test needs a distinct model");
+
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        let snapshot = {
+            let _guard = turn_session.settings_update_lock.lock().await;
+            turn_session
+                .apply_turn_settings_locked(
+                    "resume-raced-turn".to_string(),
+                    &SessionSettingsUpdate::default(),
+                )
+                .await
+                .expect("turn settings apply")
+        };
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+    wait_hook_entered(entered.as_ref()).await;
+
+    let mut resume_config = (*session.get_config().await).clone();
+    resume_config.model = Some(resumed_model.clone());
+    session
+        .apply_persisted_resume_metadata(
+            resume_config.clone(),
+            resume_config.cwd.clone(),
+            None,
+            None,
+        )
+        .await
+        .expect("resume metadata applies");
+
+    release_hook(release.as_ref());
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+    assert_eq!(
+        turn_context.model_info.slug, resumed_model,
+        "turn built across a resume-metadata model change must use the new model"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turn_never_publishes_stale_snapshot_under_repeated_contention() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let before = session.thread_config_snapshot().await;
+    let mode = {
+        let state = session.state.lock().await;
+        state.session_configuration.collaboration_mode.mode
+    };
+
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        let snapshot = {
+            let _guard = turn_session.settings_update_lock.lock().await;
+            turn_session
+                .apply_turn_settings_locked(
+                    "repeat-contention-turn".to_string(),
+                    &SessionSettingsUpdate::default(),
+                )
+                .await
+                .expect("turn settings apply")
+        };
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+
+    // Contend on every unlocked attempt: two unlocked builds plus the locked
+    // fallback must each see a newer settings revision.
+    let mut expected_effort = before.reasoning_effort;
+    for _ in 0..2 {
+        wait_hook_entered(entered.as_ref()).await;
+        expected_effort = if expected_effort == Some(ReasoningEffortConfig::High) {
+            Some(ReasoningEffortConfig::Low)
+        } else {
+            Some(ReasoningEffortConfig::High)
+        };
+        session
+            .update_settings(SessionSettingsUpdate {
+                collaboration_mode: Some(CollaborationMode {
+                    mode,
+                    settings: Settings {
+                        model: before.model.clone(),
+                        reasoning_effort: expected_effort,
+                        developer_instructions: None,
+                    },
+                }),
+                ..Default::default()
+            })
+            .await
+            .expect("concurrent settings update applies");
+        release_hook(release.as_ref());
+    }
+
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+    assert_eq!(
+        turn_context.reasoning_effort, expected_effort,
+        "a turn must never publish a snapshot superseded by repeated settings changes"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn conflict_rebuild_preserves_turn_local_environments() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let base = session.thread_config_snapshot().await;
+    let mode = {
+        let state = session.state.lock().await;
+        state.session_configuration.collaboration_mode.mode
+    };
+    let turn_cwd = base.cwd.join("turn-local-dir");
+    std::fs::create_dir_all(turn_cwd.as_path()).expect("create turn-local dir");
+    let turn_local_environments = Some(vec![TurnEnvironmentSelection {
+        environment_id: exec_server_api::LOCAL_ENVIRONMENT_ID.to_string(),
+        cwd: turn_cwd.clone(),
+    }]);
+
+    let turn_session = Arc::clone(&session);
+    let turn_local_for_task = turn_local_environments.clone();
+    let turn = tokio::spawn(async move {
+        let snapshot = {
+            let _guard = turn_session.settings_update_lock.lock().await;
+            turn_session
+                .apply_turn_settings_locked(
+                    "turn-local-env".to_string(),
+                    &SessionSettingsUpdate {
+                        environments: turn_local_for_task,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .expect("turn settings apply")
+        };
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+
+    wait_hook_entered(entered.as_ref()).await;
+    session
+        .update_settings(SessionSettingsUpdate {
+            collaboration_mode: Some(CollaborationMode {
+                mode,
+                settings: Settings {
+                    model: base.model.clone(),
+                    reasoning_effort: base.reasoning_effort,
+                    developer_instructions: None,
+                },
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("concurrent settings update applies");
+    release_hook(release.as_ref());
+
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+    let primary = turn_context
+        .environments
+        .primary()
+        .expect("turn should keep its turn-local environment");
+    assert_eq!(
+        primary.cwd, turn_cwd,
+        "conflict rebuild must not replace a turn-local environment with sticky session state"
+    );
+}
+
+async fn apply_compact_with_user_instructions(session: &Session, user_instructions: &str) {
+    session
+        .replace_compacted_history_with_context_fact(
+            Vec::new(),
+            Vec::new(),
+            None,
+            CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: Some(Vec::new()),
+                visible_replacement_history_len: None,
+            },
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id: session.conversation_id,
+                turn_id: "compact-turn".to_string(),
+                item: TurnItem::InjectedContext(protocol::items::InjectedContextItem {
+                    id: "compact-init".to_string(),
+                    kind: None,
+                    injection_reason: Some("compaction".to_string()),
+                    title: "compaction".to_string(),
+                    preview: String::new(),
+                    sections: Vec::new(),
+                }),
+                completed_at_ms: 0,
+            })),
+            Some(user_instructions.to_string()),
+        )
+        .await
+        .expect("compact context fact applies");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compact_publishes_commit_revision_so_next_turn_builds_unlocked_once() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let compacted_instructions = "instructions after compaction";
+
+    apply_compact_with_user_instructions(session.as_ref(), compacted_instructions).await;
+    let (revision, commit_revision) = {
+        let state = session.state.lock().await;
+        (state.settings_revision, state.settings_commit_revision)
+    };
+    assert_eq!(
+        commit_revision, revision,
+        "compact must leave no assigned-but-uncommitted settings revision"
+    );
+
+    let snapshot = {
+        let _guard = session.settings_update_lock.lock().await;
+        session
+            .apply_turn_settings_locked(
+                "post-compact-turn".to_string(),
+                &SessionSettingsUpdate::default(),
+            )
+            .await
+            .expect("turn settings apply")
+    };
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+
+    wait_hook_entered(entered.as_ref()).await;
+    release_hook(release.as_ref());
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+
+    // Only one permit was released, so a second unlocked attempt would hang;
+    // reaching this point proves the first attempt published.
+    assert_eq!(
+        entered.available_permits(),
+        0,
+        "turn build must not retry after a compact-committed session"
+    );
+    assert_eq!(
+        turn_context.user_instructions.as_deref(),
+        Some(compacted_instructions),
+        "turn after compact must use the compacted user instructions"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compact_interleaved_with_settings_update_never_publishes_stale_snapshot() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let before = session.thread_config_snapshot().await;
+    let mode = {
+        let state = session.state.lock().await;
+        state.session_configuration.collaboration_mode.mode
+    };
+    let requested_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
+        ReasoningEffortConfig::Low
+    } else {
+        ReasoningEffortConfig::High
+    };
+
+    let snapshot = {
+        let _guard = session.settings_update_lock.lock().await;
+        session
+            .apply_turn_settings_locked(
+                "compact-raced-turn".to_string(),
+                &SessionSettingsUpdate::default(),
+            )
+            .await
+            .expect("turn settings apply")
+    };
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+
+    wait_hook_entered(entered.as_ref()).await;
+    apply_compact_with_user_instructions(session.as_ref(), "raced compact instructions").await;
+    session
+        .update_settings(SessionSettingsUpdate {
+            collaboration_mode: Some(CollaborationMode {
+                mode,
+                settings: Settings {
+                    model: before.model.clone(),
+                    reasoning_effort: Some(requested_effort),
+                    developer_instructions: None,
+                },
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("concurrent settings update applies");
+    release_hook(release.as_ref());
+
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+    assert_eq!(
+        turn_context.reasoning_effort,
+        Some(requested_effort),
+        "a turn racing a compact plus settings update must publish the newest settings"
+    );
+    assert_eq!(
+        turn_context.user_instructions.as_deref(),
+        Some("raced compact instructions"),
+        "a turn racing a compact must publish the compacted instructions"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn discarded_turn_attempt_does_not_rewrite_mcp_policy() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let (entered, release) = install_unlocked_turn_build_hook(&session);
+    let session = Arc::new(session);
+    let before = session.thread_config_snapshot().await;
+    let mode = {
+        let state = session.state.lock().await;
+        state.session_configuration.collaboration_mode.mode
+    };
+
+    let snapshot = {
+        let _guard = session.settings_update_lock.lock().await;
+        session
+            .apply_turn_settings_locked(
+                "discarded-attempt-turn".to_string(),
+                &SessionSettingsUpdate::default(),
+            )
+            .await
+            .expect("turn settings apply")
+    };
+    let turn_session = Arc::clone(&session);
+    let turn = tokio::spawn(async move {
+        turn_session
+            .build_turn_from_snapshot(snapshot, /*final_output_json_schema*/ None)
+            .await
+            .expect("turn build should succeed")
+    });
+
+    // Park the first (soon-to-be-discarded) attempt, then supersede it.
+    wait_hook_entered(entered.as_ref()).await;
+    let newest_effort = if before.reasoning_effort == Some(ReasoningEffortConfig::High) {
+        ReasoningEffortConfig::Low
+    } else {
+        ReasoningEffortConfig::High
+    };
+    session
+        .update_settings(SessionSettingsUpdate {
+            collaboration_mode: Some(CollaborationMode {
+                mode,
+                settings: Settings {
+                    model: before.model.clone(),
+                    reasoning_effort: Some(newest_effort),
+                    developer_instructions: None,
+                },
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("concurrent settings update applies");
+
+    let syncs_before_resume = session
+        .mcp_policy_sync_count
+        .load(std::sync::atomic::Ordering::SeqCst);
+    release_hook(release.as_ref());
+    let turn_context = tokio::time::timeout(std::time::Duration::from_secs(10), turn)
+        .await
+        .expect("turn task must finish within the timeout")
+        .expect("turn task should join");
+    assert_eq!(turn_context.reasoning_effort, Some(newest_effort));
+
+    // Exactly one MCP sync for the published build: the superseded attempt must
+    // not have written shared MCP state while it was parked.
+    assert_eq!(
+        session
+            .mcp_policy_sync_count
+            .load(std::sync::atomic::Ordering::SeqCst),
+        syncs_before_resume + 1,
+        "a discarded attempt must not sync MCP policy; only the published build may"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compact_during_settings_side_effects_does_not_forge_commit() {
+    let (mut session, _) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+
+    // Simulate a settings mutation that holds the settings lock and has
+    // assigned its configuration but not yet finished its in-lock side effects.
+    let settings_guard = session.settings_update_lock.lock().await;
+    {
+        let mut state = session.state.lock().await;
+        state.session_configuration.user_instructions =
+            UserInstructionsAssembly::restored(Some("in-flight".to_string()), None);
+        state.bump_settings_revision();
+    }
+    let (assigned, committed_before) = {
+        let state = session.state.lock().await;
+        (state.settings_revision, state.settings_commit_revision)
+    };
+    assert_ne!(
+        assigned, committed_before,
+        "fixture must start in the assigned-but-uncommitted state"
+    );
+
+    // A compact landing inside that window must not publish the commit for the
+    // in-flight mutation; otherwise turn start would accept stale hooks.
+    //
+    // The handle is cloned so the task keeps running after the timeout: if
+    // compact were allowed to commit, it would already have forged the commit
+    // revision by the time the timeout fires.
+    let compact = tokio::spawn({
+        let session = Arc::clone(&session);
+        async move { apply_compact_with_user_instructions(session.as_ref(), "compact").await }
+    });
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), compact)
+            .await
+            .is_err(),
+        "compact must wait for settings_update_lock instead of forging a commit"
+    );
+    let (revision, commit_revision) = {
+        let state = session.state.lock().await;
+        (state.settings_revision, state.settings_commit_revision)
+    };
+    assert_ne!(
+        commit_revision, revision,
+        "compact must not advance the commit revision while a settings mutation is mid-commit"
+    );
+
+    // Release the in-flight mutation by completing its commit; the waiting
+    // compact then lands on a fully committed state.
+    session.bump_settings_revision_after_commit().await;
+    drop(settings_guard);
+    apply_compact_with_user_instructions(session.as_ref(), "compact").await;
+    let (revision, commit_revision) = {
+        let state = session.state.lock().await;
+        (state.settings_revision, state.settings_commit_revision)
+    };
+    assert_eq!(
+        commit_revision, revision,
+        "after the in-flight commit completes, compact leaves a fully committed state"
+    );
+}
+
 // todo: use online model info
 pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
     let (tx_event, _rx_event) = async_channel::unbounded();
@@ -2707,6 +3336,8 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         code_mode_shutdown_tasks: Mutex::new(Vec::new()),
         force_wait_command_for_tests: std::sync::atomic::AtomicBool::new(false),
         goal_continuation_before_launch_hook: Mutex::new(None),
+        unlocked_turn_build_hook: Mutex::new(None),
+        mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
         goal_runtime: codex_agent_runtime::GoalRuntimeState::new(),
         guardian_review_session: crate::session::session::approval_review_session_impl::GuardianReviewSessionManager::default(),
         services,

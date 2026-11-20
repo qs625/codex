@@ -133,20 +133,47 @@ pub(super) async fn user_input_or_turn_inner(
     mirror_user_text_to_realtime: Option<()>,
 ) {
     let (items, responsesapi_client_metadata, current_context) = {
-        let _settings_update_guard = sess.settings_update_lock.lock().await;
-        let current_collaboration_mode = {
-            let state = sess.state.lock().await;
-            state.session_configuration.collaboration_mode.clone()
+        // Only the settings mutation and its ordered side effects run under
+        // `settings_update_lock`. The expensive per-turn snapshot work below
+        // runs unlocked so a concurrent `thread/read` resume does not queue
+        // behind it.
+        let (submission, snapshot) = {
+            let _settings_update_guard = sess.settings_update_lock.lock().await;
+            let current_collaboration_mode = {
+                let state = sess.state.lock().await;
+                state.session_configuration.collaboration_mode.clone()
+            };
+            let Some(submission) = user_turn_submission_from_op(op, &current_collaboration_mode)
+            else {
+                unreachable!()
+            };
+            match sess
+                .apply_turn_settings_locked(sub_id.clone(), &submission.updates)
+                .await
+            {
+                Ok(snapshot) => (submission, snapshot),
+                Err(_) => {
+                    // apply_turn_settings_locked already emits the error event.
+                    return;
+                }
+            }
         };
-        let Some(submission) = user_turn_submission_from_op(op, &current_collaboration_mode) else {
-            unreachable!()
-        };
-        let Ok(current_context) = sess
-            .new_turn_with_sub_id_locked(sub_id.clone(), submission.updates)
+        let current_context = match sess
+            .build_turn_from_snapshot(snapshot, submission.updates.final_output_json_schema)
             .await
-        else {
-            // new_turn_with_sub_id_locked already emits the error event.
-            return;
+        {
+            Ok(current_context) => current_context,
+            Err(err) => {
+                sess.send_event_raw(Event {
+                    id: sub_id.clone(),
+                    msg: EventMsg::Error(ErrorEvent {
+                        message: err.to_string(),
+                        codex_error_info: Some(CodexErrorInfo::BadRequest),
+                    }),
+                })
+                .await;
+                return;
+            }
         };
         (
             submission.items,
