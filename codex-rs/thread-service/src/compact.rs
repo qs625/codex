@@ -1106,13 +1106,11 @@ fn response_item_is_projectable_compact_summary(item: &ResponseItem) -> bool {
 }
 
 pub(crate) fn compact_summary_is_usable(text: &str) -> bool {
-    if text.trim().is_empty() {
-        return false;
-    }
-    if text.contains("<｜｜") {
-        return false;
-    }
-    !contains_ascii_special_token(text)
+    !text.trim().is_empty() && !compact_summary_contains_tool_marker(text)
+}
+
+fn compact_summary_contains_tool_marker(text: &str) -> bool {
+    text.contains("<｜｜") || contains_ascii_special_token(text)
 }
 
 #[derive(Default)]
@@ -1127,7 +1125,7 @@ impl CompactSummaryStreamGuard {
             return String::new();
         }
         self.pending.push_str(delta);
-        if !compact_summary_is_usable(&self.pending) {
+        if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
             self.suppress();
             return String::new();
         }
@@ -1153,7 +1151,7 @@ impl CompactSummaryStreamGuard {
             return codex_turn_items::ParsedAssistantTextDelta::default();
         }
         self.pending.push_str(&parsed.visible_text);
-        if !compact_summary_is_usable(&self.pending) {
+        if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
             self.suppress();
             return codex_turn_items::ParsedAssistantTextDelta::default();
         }
@@ -1182,10 +1180,15 @@ impl CompactSummaryStreamGuard {
 }
 
 fn summary_stream_safe_prefix_len(text: &str) -> usize {
-    for marker_prefix in ["<｜｜", "<｜", "<|"] {
+    for marker_prefix in ["<｜", "<|", "<"] {
         if text.ends_with(marker_prefix) {
             return text.len() - marker_prefix.len();
         }
+    }
+    if let Some(open_index) = text.rfind("<|")
+        && !text[open_index + 2..].contains("|>")
+    {
+        return open_index;
     }
     text.len()
 }

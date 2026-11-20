@@ -75,6 +75,21 @@ fn compact_summary_rejects_blank_text() {
     assert!(!compact_summary_is_usable(" \n\t "));
 }
 
+#[test]
+fn compact_summary_stream_guard_holds_split_markers_and_whitespace() {
+    let mut guard = CompactSummaryStreamGuard::default();
+    let mut emitted = String::new();
+    emitted.push_str(&guard.push("## Goal\n"));
+    emitted.push_str(&guard.push(" "));
+    assert!(!guard.is_suppressed(), "plain whitespace must not suppress");
+    for chunk in ["<", "｜", "｜", "D", "S", "M", "L", "｜", "｜", " ", "calls>"] {
+        emitted.push_str(&guard.push(chunk));
+    }
+    assert!(!emitted.contains("<｜｜"), "emitted text: {emitted}");
+    assert!(guard.is_suppressed());
+    assert_eq!(guard.flush_pending(), "");
+}
+
 fn assert_no_contaminated_agent_message(items: &[RolloutItem]) {
     for item in items {
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
