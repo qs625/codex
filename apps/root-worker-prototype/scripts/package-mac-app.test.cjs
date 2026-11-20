@@ -442,7 +442,11 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     payloadMain,
-    /const window = await activateCurrentPayloadWindow\(\);\s*resolvePayloadStartupReady\(\);/,
+    /await appServerClient\.ready\(\);\s*const window = await restoreBrowserStartupWindows\(\);\s*resolvePayloadStartupReady\(\);/,
+  );
+  assert.match(
+    payloadMain,
+    /function requestPayloadWindowActivation\(\) \{\s*return payloadStartupReady\.then\(\(\) =>\s*fatalPayloadExitRequested \? null : activateCurrentPayloadWindow\(\)\);/,
   );
   assert.doesNotMatch(
     payloadMain,
