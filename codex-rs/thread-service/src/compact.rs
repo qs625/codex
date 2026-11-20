@@ -1187,10 +1187,36 @@ fn summary_stream_safe_prefix_len(text: &str) -> usize {
     }
     if let Some(open_index) = text.rfind("<|")
         && !text[open_index + 2..].contains("|>")
+        && text.len() - open_index <= MAX_ASCII_TOKEN_HOLDBACK
+        && {
+            let tail = &text[open_index + 2..];
+            ascii_token_could_still_match(tail)
+                || tail
+                    .strip_suffix('|')
+                    .is_some_and(ascii_token_could_still_match)
+        }
     {
         return open_index;
     }
     text.len()
+}
+
+const MAX_ASCII_TOKEN_HOLDBACK: usize = 32;
+
+fn ascii_token_could_still_match(token_prefix: &str) -> bool {
+    let token_prefix = token_prefix.trim_start_matches('/');
+    if token_prefix.is_empty() {
+        return true;
+    }
+    token_prefix.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'_' | b'.' | b'/' | b':' | b'-')
+        })
+        && ASCII_SPECIAL_TOKEN_PREFIXES
+            .iter()
+            .any(|prefix| {
+                prefix.starts_with(token_prefix) || token_prefix.starts_with(prefix)
+            })
 }
 
 async fn emit_compact_summary_delta(
@@ -1232,22 +1258,21 @@ fn contains_ascii_special_token(text: &str) -> bool {
     let mut remaining = text;
     while let Some(open_index) = remaining.find("<|") {
         let after_open = &remaining[open_index + 2..];
-        let Some(close_index) = after_open.find("|>") else {
-            return false;
-        };
-        let token = &after_open[..close_index];
-        let token_shaped = !token.is_empty()
-            && token.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric()
-                    || matches!(byte, b'_' | b'.' | b'/' | b':' | b'-')
-            });
-        let known_token = ASCII_SPECIAL_TOKEN_PREFIXES
-            .iter()
-            .any(|prefix| token.trim_start_matches('/').starts_with(prefix));
-        if token_shaped && known_token {
-            return true;
+        if let Some(close_index) = after_open.find("|>") {
+            let token = &after_open[..close_index];
+            let token_shaped = !token.is_empty()
+                && token.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'_' | b'.' | b'/' | b':' | b'-')
+                });
+            let known_token = ASCII_SPECIAL_TOKEN_PREFIXES
+                .iter()
+                .any(|prefix| token.trim_start_matches('/').starts_with(prefix));
+            if token_shaped && known_token {
+                return true;
+            }
         }
-        remaining = &after_open[close_index + 2..];
+        remaining = after_open;
     }
     false
 }
