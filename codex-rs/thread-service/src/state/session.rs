@@ -10,7 +10,6 @@ use crate::session::PreviousTurnSettings;
 use crate::session::session::SessionConfiguration;
 use crate::session_startup_prewarm::SessionStartupPrewarmHandle;
 use codex_context_manager::ContextManager;
-use codex_utils_output_truncation::TruncationPolicy;
 use protocol::protocol::RateLimitSnapshot;
 use protocol::protocol::ThreadSkill;
 use protocol::protocol::TokenUsage;
@@ -71,12 +70,11 @@ impl SessionState {
     }
 
     // History helpers
-    pub(crate) fn record_items<I>(&mut self, items: I, policy: TruncationPolicy)
+    pub(crate) fn record_prepared<I>(&mut self, prepared: I)
     where
-        I: IntoIterator,
-        I::Item: std::ops::Deref<Target = ResponseItem>,
+        I: IntoIterator<Item = ResponseItem>,
     {
-        self.history.record_items(items, policy);
+        self.history.record_prepared(prepared);
     }
 
     pub(crate) fn previous_turn_settings(&self) -> Option<PreviousTurnSettings> {

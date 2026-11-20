@@ -2692,3 +2692,185 @@ fn text_only_items_unchanged() {
 
     assert_eq!(estimated, raw_len);
 }
+
+fn two_phase_fixture() -> Vec<ResponseItem> {
+    let system = ResponseItem::Message {
+        id: None,
+        role: "system".to_string(),
+        content: vec![ContentItem::OutputText {
+            text: "ignored system".to_string(),
+        }],
+        phase: None,
+    };
+    let long_output = "truncate me\n".repeat(4_000);
+    let truncated_call_output = ResponseItem::FunctionCallOutput {
+        call_id: "call-truncated".to_string(),
+        output: FunctionCallOutputPayload {
+            body: FunctionCallOutputBody::Text(long_output),
+            success: Some(true),
+        },
+    };
+    let truncated_custom_output = ResponseItem::CustomToolCallOutput {
+        call_id: "custom-truncated".to_string(),
+        name: Some("tool".to_string()),
+        output: FunctionCallOutputPayload::from_text("custom truncate me\n".repeat(4_000)),
+    };
+    let truncated_content_items = ResponseItem::FunctionCallOutput {
+        call_id: "call-content-items".to_string(),
+        output: FunctionCallOutputPayload {
+            body: FunctionCallOutputBody::ContentItems(vec![
+                FunctionCallOutputContentItem::InputText {
+                    text: "content item text\n".repeat(4_000),
+                },
+                FunctionCallOutputContentItem::InputText {
+                    text: "second content item\n".repeat(4_000),
+                },
+            ]),
+            success: Some(true),
+        },
+    };
+    vec![
+        system,
+        user_msg("first"),
+        reasoning_msg("thinking"),
+        ResponseItem::Other,
+        ResponseItem::FunctionCall {
+            id: None,
+            name: "shell".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-truncated".to_string(),
+        },
+        truncated_call_output,
+        truncated_content_items,
+        assistant_msg("second"),
+        truncated_custom_output,
+        user_input_text_msg("third"),
+    ]
+}
+
+#[test]
+fn prepare_then_record_matches_record_items() {
+    let policy = TruncationPolicy::Tokens(1_000);
+    let items = two_phase_fixture();
+
+    let mut expected = ContextManager::new();
+    expected.record_items(items.iter(), policy);
+
+    let mut actual = ContextManager::new();
+    actual.record_prepared(ContextManager::prepare_items(items.iter(), policy));
+
+    // Guard against a vacuous comparison: filtering and truncation must both
+    // actually fire on this fixture.
+    assert_eq!(expected.raw_items().len(), items.len() - 2);
+    let truncation_markers: Vec<&str> = expected
+        .raw_items()
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::FunctionCallOutput { output, .. } => output.text_content(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        truncation_markers.iter().any(|text| text.contains("truncated")),
+        "expected text-form function call output truncation, got {truncation_markers:?}"
+    );
+    assert!(
+        expected.raw_items().iter().any(|item| match item {
+            ResponseItem::FunctionCallOutput { output, .. } => match &output.body {
+                FunctionCallOutputBody::ContentItems(items) => {
+                    let first_text = match items.first() {
+                        Some(FunctionCallOutputContentItem::InputText { text }) => text.as_str(),
+                        _ => return false,
+                    };
+                    // Original input was two 4000-line text items; truncation must
+                    // drop content and leave a marker, not preserve the payload.
+                    first_text.contains("truncated")
+                        && items.iter().all(|item| match item {
+                            FunctionCallOutputContentItem::InputText { text } => {
+                                text.len() < "content item text\n".repeat(4_000).len()
+                            }
+                            FunctionCallOutputContentItem::InputImage { .. } => true,
+                        })
+                }
+                FunctionCallOutputBody::Text(_) => false,
+            },
+            _ => false,
+        }),
+        "expected ContentItems function call output to be truncated"
+    );
+    assert!(
+        expected.raw_items().iter().any(|item| match item {
+            ResponseItem::CustomToolCallOutput { output, .. } => output
+                .text_content()
+                .is_some_and(|text| text.contains("truncated")),
+            _ => false,
+        }),
+        "expected custom tool call output to be truncated"
+    );
+
+    assert_eq!(actual.raw_items(), expected.raw_items());
+    assert_eq!(actual.history_version(), expected.history_version());
+}
+
+#[test]
+fn prepare_then_record_matches_record_items_for_empty_input() {
+    let policy = TruncationPolicy::Tokens(1_000);
+    let items: Vec<ResponseItem> = Vec::new();
+
+    let mut expected = ContextManager::new();
+    expected.record_items(items.iter(), policy);
+
+    let mut actual = ContextManager::new();
+    actual.record_prepared(ContextManager::prepare_items(items.iter(), policy));
+
+    assert!(actual.raw_items().is_empty());
+    assert_eq!(actual.raw_items(), expected.raw_items());
+    assert_eq!(actual.history_version(), expected.history_version());
+}
+
+#[test]
+fn prepare_then_record_preserves_input_order() {
+    let policy = TruncationPolicy::Tokens(1_000);
+    let items = two_phase_fixture();
+
+    let mut history = ContextManager::new();
+    history.record_prepared(ContextManager::prepare_items(items.iter(), policy));
+
+    let expected: Vec<ResponseItem> = items
+        .iter()
+        .filter(|item| is_api_message(item))
+        .map(|item| process_item(item, policy))
+        .collect();
+    assert_eq!(history.raw_items(), expected.as_slice());
+
+    let expected_roles = ["user", "assistant", "user"];
+    let recorded_messages: Vec<_> = history
+        .raw_items()
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::Message { role, .. } => Some(role.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        recorded_messages,
+        expected_roles
+            .iter()
+            .map(|role| (*role).to_string())
+            .collect::<Vec<_>>()
+    );
+    // Tool call precedes its truncated output; the later assistant message
+    // precedes the custom tool output.
+    let call_idx = history
+        .raw_items()
+        .iter()
+        .position(|item| matches!(item, ResponseItem::FunctionCall { .. }))
+        .unwrap();
+    let output_idx = history
+        .raw_items()
+        .iter()
+        .position(|item| matches!(item, ResponseItem::FunctionCallOutput { .. }))
+        .unwrap();
+    assert!(call_idx < output_idx);
+}

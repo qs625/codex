@@ -205,15 +205,42 @@ impl ContextManager {
         I: IntoIterator,
         I::Item: std::ops::Deref<Target = ResponseItem>,
     {
+        self.record_prepared(Self::prepare_items(items, policy));
+    }
+
+    /// Applies the per-item recording transform without touching history state.
+    ///
+    /// Callers that must append under an external lock can run this outside the
+    /// lock and then pass the result to [`Self::record_prepared`], keeping only
+    /// the append inside the critical section.
+    pub fn prepare_items<I>(items: I, policy: TruncationPolicy) -> Vec<ResponseItem>
+    where
+        I: IntoIterator,
+        I::Item: std::ops::Deref<Target = ResponseItem>,
+    {
+        let mut prepared = Vec::new();
         for item in items {
             let item_ref = item.deref();
             if !is_api_message(item_ref) {
                 continue;
             }
 
-            let processed = self.process_item(item_ref, policy);
-            self.items.push(processed);
+            prepared.push(process_item(item_ref, policy));
         }
+        prepared
+    }
+
+    /// Appends items already transformed by [`Self::prepare_items`].
+    ///
+    /// Items must come from `prepare_items` with the same truncation policy;
+    /// this method does not filter or truncate on its own. Like
+    /// [`Self::record_items`], it does not bump the history version: appends are
+    /// not rewrites.
+    pub fn record_prepared<I>(&mut self, prepared: I)
+    where
+        I: IntoIterator<Item = ResponseItem>,
+    {
+        self.items.extend(prepared);
     }
 
     /// Returns the history prepared for sending to the model. This applies a proper
@@ -656,52 +683,6 @@ impl ContextManager {
         normalize::strip_images_when_unsupported(input_modalities, &mut self.items);
     }
 
-    fn process_item(&self, item: &ResponseItem, policy: TruncationPolicy) -> ResponseItem {
-        let policy_with_serialization_budget = policy * 1.2;
-        match item {
-            ResponseItem::FunctionCallOutput { call_id, output } => {
-                ResponseItem::FunctionCallOutput {
-                    call_id: call_id.clone(),
-                    output: truncate_function_output_payload(
-                        output,
-                        policy_with_serialization_budget,
-                    ),
-                }
-            }
-            ResponseItem::CustomToolCallOutput {
-                call_id,
-                name,
-                output,
-            } => ResponseItem::CustomToolCallOutput {
-                call_id: call_id.clone(),
-                name: name.clone(),
-                output: truncate_function_output_payload(output, policy_with_serialization_budget),
-            },
-            ResponseItem::Message { .. }
-            | ResponseItem::CommandWait { .. }
-            | ResponseItem::CommandWriteStdin { .. }
-            | ResponseItem::WorkflowRunProgress { .. }
-            | ResponseItem::CodeModeCellNotification { .. }
-            | ResponseItem::CommandExecutionNotification { .. }
-            | ResponseItem::EventCommandEvent { .. }
-            | ResponseItem::EventDrivenTool { .. }
-            | ResponseItem::ThreadGoalUpdate { .. }
-            | ResponseItem::InterAgentCommunication { .. }
-            | ResponseItem::ModelContextQuarantine { .. }
-            | ResponseItem::Reasoning { .. }
-            | ResponseItem::LocalShellCall { .. }
-            | ResponseItem::FunctionCall { .. }
-            | ResponseItem::ToolSearchCall { .. }
-            | ResponseItem::ToolSearchOutput { .. }
-            | ResponseItem::WebSearchCall { .. }
-            | ResponseItem::ImageGenerationCall { .. }
-            | ResponseItem::CustomToolCall { .. }
-            | ResponseItem::Compaction { .. }
-            | ResponseItem::ContextCompaction { .. }
-            | ResponseItem::Other => item.clone(),
-        }
-    }
-
     /// Walk backward from a rollback cut and trim contiguous pre-turn context-update items.
     ///
     /// Returns the adjusted cut index after removing contextual developer/user items immediately
@@ -768,6 +749,47 @@ pub fn truncate_function_output_payload(
     FunctionCallOutputPayload {
         body,
         success: output.success,
+    }
+}
+
+fn process_item(item: &ResponseItem, policy: TruncationPolicy) -> ResponseItem {
+    let policy_with_serialization_budget = policy * 1.2;
+    match item {
+        ResponseItem::FunctionCallOutput { call_id, output } => ResponseItem::FunctionCallOutput {
+            call_id: call_id.clone(),
+            output: truncate_function_output_payload(output, policy_with_serialization_budget),
+        },
+        ResponseItem::CustomToolCallOutput {
+            call_id,
+            name,
+            output,
+        } => ResponseItem::CustomToolCallOutput {
+            call_id: call_id.clone(),
+            name: name.clone(),
+            output: truncate_function_output_payload(output, policy_with_serialization_budget),
+        },
+        ResponseItem::Message { .. }
+        | ResponseItem::CommandWait { .. }
+        | ResponseItem::CommandWriteStdin { .. }
+        | ResponseItem::WorkflowRunProgress { .. }
+        | ResponseItem::CodeModeCellNotification { .. }
+        | ResponseItem::CommandExecutionNotification { .. }
+        | ResponseItem::EventCommandEvent { .. }
+        | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::ThreadGoalUpdate { .. }
+        | ResponseItem::InterAgentCommunication { .. }
+        | ResponseItem::ModelContextQuarantine { .. }
+        | ResponseItem::Reasoning { .. }
+        | ResponseItem::LocalShellCall { .. }
+        | ResponseItem::FunctionCall { .. }
+        | ResponseItem::ToolSearchCall { .. }
+        | ResponseItem::ToolSearchOutput { .. }
+        | ResponseItem::WebSearchCall { .. }
+        | ResponseItem::ImageGenerationCall { .. }
+        | ResponseItem::CustomToolCall { .. }
+        | ResponseItem::Compaction { .. }
+        | ResponseItem::ContextCompaction { .. }
+        | ResponseItem::Other => item.clone(),
     }
 }
 

@@ -3101,13 +3101,26 @@ impl Session {
     }
 
     /// Append ResponseItems to the in-memory conversation history only.
+    ///
+    /// Item preparation (filtering and truncation) runs outside the session
+    /// state lock so the critical section only extends the history. Prepared
+    /// items depend only on the input slice and the turn's truncation policy,
+    /// never on current history contents, so a concurrent rewrite (compaction
+    /// or rollback) can only reorder relative to this append; it can never
+    /// change which items are appended or their order.
+    ///
+    /// The split does widen that race window: a rewrite landing between
+    /// preparation and the append keeps these items on the rewritten history,
+    /// where the previous in-lock form would have discarded them with the old
+    /// history. Both remain valid orderings of two concurrent events.
     pub(crate) async fn record_into_history(
         &self,
         items: &[ResponseItem],
         turn_context: &TurnContext,
     ) {
+        let prepared = ContextManager::prepare_items(items.iter(), turn_context.truncation_policy);
         let mut state = self.state.lock().await;
-        state.record_items(items.iter(), turn_context.truncation_policy);
+        state.record_prepared(prepared);
     }
 
     pub(crate) async fn maybe_warn_on_server_model_mismatch(
