@@ -2667,6 +2667,28 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
   (channel await max 24µs) and renderer (10ms级), but existing trace has no
   frame-arrival or reader-poll timestamps to separate provider pacing from
   local scheduling. No change made on speculation.
+- Skills loader: the real high-leverage cost was not redundant syscalls
+  (dev1 measured only 12–20ms there) but scanning the wrong tree. 684 of 742
+  directories under ~/.agents/skills live under a `references/` path and
+  contain zero SKILL.md. loader.rs now skips a skill directory's direct
+  `references/` child (only when that dir itself has a non-symlink SKILL.md;
+  non-skill dirs still recurse). Measured with the real loader (skill-service
+  bench, release, 3 runs): cold 748.5→128.4ms, warm 371.2→38.3ms and
+  144.2→20.1ms, skills=39 identical. Merged da8d6b49b (7db2357b7).
+  skill-service 57P (3 new: prune, non-skill-dir still recurses, symlinked
+  SKILL.md does not prune).
+- Compact contamination delivered: 0361f90c8 (36de91ed7). Root cause was the
+  ordinary sampling path emitting the raw delta as an AgentMessage from
+  turn.rs before compact.rs could replace it; fix adds CompactSummaryStreamGuard
+  plus display-text replacement gated on assistant_message_display_id being
+  present, so non-compact turns are unaffected. compact_falls_back_when_sampled
+  _summary_contains_tool_markers passes; the remaining 6 compact failures are
+  the pre-existing baseline set recorded above, verified identical on canonical.
+- Capsule a01b2a4e installed from 7db2357b7; entrypoint executable and adhoc
+  signature verified; app-server running from the new artifact path.
+  Post-restart only a recovery turn was observed, so no new turn_start_completed
+  sample exists yet; the 133–318ms ACK claim for the skills fix is measured at
+  the loader level, not yet re-confirmed end-to-end in the installed app.
 
 - [First batch and installed recovery failure](pm-progress-archive/2026-11-19-first-batch-and-installed-recovery-failure.md)
 - [Allocation/diagnostic preparation](pm-progress-archive/2026-11-19-allocation-and-diagnostic-preparation.md)
