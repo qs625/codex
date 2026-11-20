@@ -194,6 +194,7 @@ pub(crate) fn build_test_model_service(
         default_provider,
         providers_by_id,
         model_metadata_overrides: Vec::new(),
+        model_supports_reasoning_summaries: None,
         attestation_provider: None,
     }))
 }

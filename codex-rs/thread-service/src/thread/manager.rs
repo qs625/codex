@@ -642,6 +642,8 @@ impl ThreadService {
                     model_metadata_overrides: config
                         .to_models_manager_config()
                         .model_metadata_overrides,
+                    model_supports_reasoning_summaries: config
+                        .model_supports_reasoning_summaries,
                     attestation_provider: attestation_provider.clone(),
                 },
                 Arc::clone(&model_transport_state),
@@ -794,6 +796,7 @@ impl ThreadService {
                     default_provider: Some(provider),
                     providers_by_id: std::collections::HashMap::new(),
                     model_metadata_overrides: Vec::new(),
+                    model_supports_reasoning_summaries: None,
                     attestation_provider: None,
                 },
                 Arc::clone(&model_transport_state),
@@ -957,6 +960,7 @@ impl ThreadService {
             default_provider: Some(config.model_provider.clone()),
             providers_by_id: config.model_providers.clone(),
             model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
+            model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
             attestation_provider: self.state.attestation_provider.clone(),
         });
         model_service

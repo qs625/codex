@@ -2509,6 +2509,8 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
                 model_metadata_overrides: config
                     .to_models_manager_config()
                     .model_metadata_overrides,
+                model_supports_reasoning_summaries: config
+                    .model_supports_reasoning_summaries,
                 attestation_provider: None,
             },
             Arc::clone(&model_transport_state),

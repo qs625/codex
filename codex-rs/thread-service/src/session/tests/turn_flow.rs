@@ -2134,6 +2134,7 @@ pub(crate) fn build_test_model_service_with_transport_state(
             default_provider: Some(session_configuration.provider.clone()),
             providers_by_id,
             model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
+            model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
             attestation_provider: None,
         },
         model_transport_state,
@@ -2160,6 +2161,7 @@ pub(crate) fn build_test_model_service_for_config(
         default_provider: Some(config.model_provider.clone()),
         providers_by_id,
         model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
+        model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
         attestation_provider: None,
     }))
 }

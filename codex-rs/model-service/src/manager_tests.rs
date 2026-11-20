@@ -314,6 +314,20 @@ fn openai_manager_for_tests_with_auth(
     )
 }
 
+#[test]
+fn remote_model_without_prompt_keeps_bundled_prompt() {
+    let fallback = remote_model("gpt-6.1-sol", "GPT-6.1-Sol", /*priority*/ 0);
+    let mut remote = fallback.clone();
+    remote.base_instructions = String::new();
+    remote.model_messages = None;
+    remote.supports_reasoning_summaries = true;
+
+    let merged = with_fallback_prompt(remote, &fallback);
+
+    assert_eq!(merged.base_instructions, fallback.base_instructions);
+    assert!(merged.supports_reasoning_summaries);
+}
+
 fn static_manager_for_tests(model_catalog: ModelsResponse) -> StaticModelsManager {
     StaticModelsManager::new(/*auth_manager*/ None, model_catalog)
 }

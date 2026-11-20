@@ -287,6 +287,7 @@ async fn run_debug_models_command(
             default_provider: Some(config.model_provider.clone()),
             providers_by_id: config.model_providers.clone(),
             model_metadata_overrides: config.to_models_manager_config().model_metadata_overrides,
+            model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
             attestation_provider: None,
         }))
         .raw_model_catalog(ModelCatalogRefresh::OnlineIfUncached)

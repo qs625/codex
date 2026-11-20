@@ -354,7 +354,8 @@ impl OpenAiModelsManager {
                 .iter()
                 .position(|existing| existing.slug == model.slug)
             {
-                existing_models[existing_index] = model;
+                let fallback = existing_models[existing_index].clone();
+                existing_models[existing_index] = with_fallback_prompt(model, &fallback);
             } else {
                 existing_models.push(model);
             }
@@ -397,6 +398,21 @@ impl OpenAiModelsManager {
         );
         true
     }
+}
+
+/// Providers that only serve model metadata may omit the prompt. Keep the
+/// bundled prompt in that case so a remote catalog cannot blank out the
+/// harness system instructions.
+fn with_fallback_prompt(mut model: ModelInfo, fallback: &ModelInfo) -> ModelInfo {
+    if model
+        .get_model_instructions(/*personality*/ None)
+        .trim()
+        .is_empty()
+    {
+        model.base_instructions = fallback.base_instructions.clone();
+        model.model_messages = fallback.model_messages.clone();
+    }
+    model
 }
 
 impl ModelsManager for StaticModelsManager {

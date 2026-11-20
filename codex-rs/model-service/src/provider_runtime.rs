@@ -9,6 +9,7 @@ use codex_login::AuthManager;
 use codex_login::model_provider_auth_manager;
 use model_service_api::DEEPSEEK_PROVIDER_ID;
 use model_service_api::HostedWebSearchCapability;
+use model_service_api::TRAEX_PROVIDER_ID;
 use model_service_api::ModelProvider;
 use model_service_api::ModelProviderFactory;
 use model_service_api::ModelProviderFuture;
@@ -141,8 +142,10 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
-        let is_deepseek = self.provider_id.as_deref() == Some(DEEPSEEK_PROVIDER_ID);
-        let freeform_exec_tool = !is_deepseek;
+        let replays_reasoning = replays_reasoning_content(self.provider_id.as_deref());
+        let requires_full_history =
+            self.provider_id.as_deref() == Some(DEEPSEEK_PROVIDER_ID);
+        let freeform_exec_tool = self.provider_id.as_deref() != Some(DEEPSEEK_PROVIDER_ID);
         let standalone_image_generation = self.info.is_openai()
             || self.info.requires_openai_auth
             || self.info.uses_openai_actor_authorization();
@@ -151,8 +154,8 @@ impl ModelProvider for ConfiguredModelProvider {
         if self.provider_id.as_deref() == Some(OPENAI_PROVIDER_ID) && !provider_bearer_configured {
             ProviderCapabilities {
                 freeform_exec_tool,
-                replay_reasoning_content: is_deepseek,
-                requires_full_history: is_deepseek,
+                replay_reasoning_content: replays_reasoning,
+                requires_full_history,
                 image_generation: false,
                 standalone_image_generation,
                 hosted_web_search: HostedWebSearchCapability::Unavailable,
@@ -162,8 +165,8 @@ impl ModelProvider for ConfiguredModelProvider {
         } else {
             ProviderCapabilities {
                 freeform_exec_tool,
-                replay_reasoning_content: is_deepseek,
-                requires_full_history: is_deepseek,
+                replay_reasoning_content: replays_reasoning,
+                requires_full_history,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             }
@@ -174,16 +177,18 @@ impl ModelProvider for ConfiguredModelProvider {
         &self,
         setup: &ModelProviderRequestSetup,
     ) -> ProviderCapabilities {
-        let is_deepseek = self.provider_id.as_deref() == Some(DEEPSEEK_PROVIDER_ID);
-        let freeform_exec_tool = !is_deepseek;
+        let replays_reasoning = replays_reasoning_content(self.provider_id.as_deref());
+        let requires_full_history =
+            self.provider_id.as_deref() == Some(DEEPSEEK_PROVIDER_ID);
+        let freeform_exec_tool = self.provider_id.as_deref() != Some(DEEPSEEK_PROVIDER_ID);
         let standalone_image_generation = self.info.is_openai()
             || self.info.requires_openai_auth
             || self.info.uses_openai_actor_authorization();
         if self.provider_id.as_deref() != Some(OPENAI_PROVIDER_ID) {
             return ProviderCapabilities {
                 freeform_exec_tool,
-                replay_reasoning_content: is_deepseek,
-                requires_full_history: is_deepseek,
+                replay_reasoning_content: replays_reasoning,
+                requires_full_history,
                 standalone_image_generation,
                 ..ProviderCapabilities::default()
             };
@@ -226,6 +231,8 @@ impl ModelProvider for ConfiguredModelProvider {
         };
         ProviderCapabilities {
             freeform_exec_tool,
+            replay_reasoning_content: replays_reasoning,
+            requires_full_history,
             image_generation,
             standalone_image_generation,
             hosted_web_search,
@@ -309,28 +316,57 @@ impl ModelProvider for ConfiguredModelProvider {
 }
 
 fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
-    if provider_id != DEEPSEEK_PROVIDER_ID {
-        return None;
+    match provider_id {
+        DEEPSEEK_PROVIDER_ID => Some(SparseModelDefaults {
+            default_reasoning_level: ReasoningEffort::High,
+            supported_reasoning_levels: vec![
+                ReasoningEffortPreset {
+                    effort: ReasoningEffort::Low,
+                    description: "Fast responses with lighter reasoning".to_string(),
+                },
+                ReasoningEffortPreset {
+                    effort: ReasoningEffort::High,
+                    description: "Greater reasoning depth for complex problems".to_string(),
+                },
+                ReasoningEffortPreset {
+                    effort: ReasoningEffort::Max,
+                    description: "Maximum reasoning depth for the hardest problems".to_string(),
+                },
+            ],
+            context_window: 500_000,
+            max_context_window: 1_048_576,
+        }),
+        // Enables provider catalog refresh so reasoning/context metadata comes
+        // from the provider instead of fallback defaults.
+        TRAEX_PROVIDER_ID => Some(SparseModelDefaults {
+            default_reasoning_level: ReasoningEffort::High,
+            supported_reasoning_levels: vec![
+                ReasoningEffortPreset {
+                    effort: ReasoningEffort::Low,
+                    description: "Fast responses with lighter reasoning".to_string(),
+                },
+                ReasoningEffortPreset {
+                    effort: ReasoningEffort::Medium,
+                    description: "Balances speed and reasoning depth".to_string(),
+                },
+                ReasoningEffortPreset {
+                    effort: ReasoningEffort::High,
+                    description: "Greater reasoning depth for complex problems".to_string(),
+                },
+            ],
+            context_window: 475_000,
+            max_context_window: 500_000,
+        }),
+        _ => None,
     }
-    Some(SparseModelDefaults {
-        default_reasoning_level: ReasoningEffort::High,
-        supported_reasoning_levels: vec![
-            ReasoningEffortPreset {
-                effort: ReasoningEffort::Low,
-                description: "Fast responses with lighter reasoning".to_string(),
-            },
-            ReasoningEffortPreset {
-                effort: ReasoningEffort::High,
-                description: "Greater reasoning depth for complex problems".to_string(),
-            },
-            ReasoningEffortPreset {
-                effort: ReasoningEffort::Max,
-                description: "Maximum reasoning depth for the hardest problems".to_string(),
-            },
-        ],
-        context_window: 500_000,
-        max_context_window: 1_048_576,
-    })
+}
+
+/// Providers that accept the assistant `reasoning_content` field on replay.
+fn replays_reasoning_content(provider_id: Option<&str>) -> bool {
+    matches!(
+        provider_id,
+        Some(DEEPSEEK_PROVIDER_ID | TRAEX_PROVIDER_ID)
+    )
 }
 
 #[cfg(test)]
@@ -570,6 +606,30 @@ mod tests {
         assert!(!custom_capabilities.replay_reasoning_content);
         assert!(!custom_capabilities.requires_full_history);
         assert!(!prepared_capabilities(&openai).await.requires_full_history);
+    }
+
+    #[tokio::test]
+    async fn traex_replays_reasoning_without_requiring_full_history() {
+        let traex = create_model_provider_for_id(
+            TRAEX_PROVIDER_ID,
+            provider_for("http://127.0.0.1:8766/v1".to_string()),
+            None,
+        );
+
+        let capabilities = traex.capabilities();
+        assert!(capabilities.replay_reasoning_content);
+        assert!(!capabilities.requires_full_history);
+        let prepared = prepared_capabilities(&traex).await;
+        assert!(prepared.replay_reasoning_content);
+        assert!(!prepared.requires_full_history);
+    }
+
+    #[test]
+    fn traex_enables_provider_catalog_refresh() {
+        let traex = sparse_model_defaults(TRAEX_PROVIDER_ID)
+            .expect("traex must expose a provider-owned model catalog");
+        assert_eq!(traex.default_reasoning_level, ReasoningEffort::High);
+        assert!(sparse_model_defaults(OPENAI_PROVIDER_ID).is_none());
     }
 
     #[tokio::test]

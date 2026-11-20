@@ -24,6 +24,7 @@ pub struct ModelServiceDeps {
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
+    pub model_supports_reasoning_summaries: Option<bool>,
     pub attestation_provider: Option<Arc<dyn AttestationProvider>>,
 }
 
@@ -40,6 +41,7 @@ pub struct ModelServiceRuntimeDeps {
     pub default_provider: Option<ModelProviderInfo>,
     pub providers_by_id: std::collections::HashMap<String, ModelProviderInfo>,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
+    pub model_supports_reasoning_summaries: Option<bool>,
     pub attestation_provider: Option<Arc<dyn AttestationProvider>>,
 }
 
@@ -63,6 +65,10 @@ impl fmt::Debug for ModelServiceDeps {
                 &self.providers_by_id.keys().collect::<Vec<_>>(),
             )
             .field("model_metadata_overrides", &self.model_metadata_overrides)
+            .field(
+                "model_supports_reasoning_summaries",
+                &self.model_supports_reasoning_summaries,
+            )
             .field(
                 "attestation_provider",
                 &self
@@ -162,6 +168,7 @@ impl ModelService {
                 default_provider: deps.default_provider,
                 providers_by_id: deps.providers_by_id,
                 model_metadata_overrides: deps.model_metadata_overrides,
+                model_supports_reasoning_summaries: deps.model_supports_reasoning_summaries,
                 attestation_provider: deps.attestation_provider,
             },
             provider_transport_states,
@@ -169,10 +176,10 @@ impl ModelService {
     }
 
     pub(crate) fn models_manager_config(&self) -> ModelsManagerConfig {
-        ModelsManagerConfig {
-            model_metadata_overrides: self.deps.model_metadata_overrides.clone(),
-            ..Default::default()
-        }
+        models_manager_config_from(
+            self.deps.model_metadata_overrides.clone(),
+            self.deps.model_supports_reasoning_summaries,
+        )
     }
 
     pub(crate) fn resolve_provider_for_selection(
@@ -232,6 +239,17 @@ impl ModelService {
             .execute(request)
             .await
             .map_err(|error| ModelRequestError::new(error.to_string()))
+    }
+}
+
+fn models_manager_config_from(
+    model_metadata_overrides: Vec<ModelMetadataOverride>,
+    model_supports_reasoning_summaries: Option<bool>,
+) -> ModelsManagerConfig {
+    ModelsManagerConfig {
+        model_metadata_overrides,
+        model_supports_reasoning_summaries,
+        ..Default::default()
     }
 }
 
@@ -321,5 +339,12 @@ mod tests {
             ),
             ("openai".to_string(), provider)
         );
+    }
+
+    #[test]
+    fn models_manager_config_keeps_reasoning_summary_override() {
+        let config = models_manager_config_from(Vec::new(), Some(true));
+
+        assert_eq!(config.model_supports_reasoning_summaries, Some(true));
     }
 }

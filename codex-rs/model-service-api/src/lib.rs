@@ -78,6 +78,7 @@ pub use provider_info::ModelProviderInfo;
 pub use provider_info::OLLAMA_CHAT_PROVIDER_REMOVED_ERROR;
 pub use provider_info::OLLAMA_OSS_PROVIDER_ID;
 pub use provider_info::OPENAI_PROVIDER_ID;
+pub use provider_info::TRAEX_PROVIDER_ID;
 pub use provider_info::WireApi;
 pub use provider_info::built_in_model_providers;
 pub use provider_info::create_oss_provider_with_base_url;
