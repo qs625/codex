@@ -62,6 +62,7 @@
 - 涉及 UI、产品交互或用户可见工作流时，不要只围绕“要不要某个页面/面板/按钮”做局部实现，也不要 code-first。必须先把用户要完成的任务、入口/触发方式、运行中反馈、确认/取消/接管、错误恢复、审计证据、完成后的结果证明，以及与现有 Browser/Terminal/Conversation/RightPanel 等界面的关系说清楚；再决定 UI 形态和最小实现切片。
 - UI/交互设计要把多个产品形态作为一等方案比较，而不是默认把第一个想到的形态当主方案、把其它方向降级为 workaround。最终 brief 应说明为什么推荐方案最符合用户偏好和当前产品约束。
 ## Working Style
+- 性能优化默认优先小而局部的高收益改动，避免大规模重构或上千行 diff；大改动须单独论证必要性、风险和收益上限，已有大 diff 建议拆成多个小 MR。每个热点最终报告必须记录改动规模（文件数与增删行数）。
 - 优先直接修改代码或文档，不要只停留在分析。
 - 对当前项目的 PM/owner 协作规则，应遵循 `.morpheus/agents/project-pm.agent.md`。
 - 工作过程中如果识别到新的稳定用户偏好或长期项目事实，应通过对应维护 skill 分别更新 `.morpheus/memory/user-preferences.md` 和 `.morpheus/memory/project-understanding.md`；不在配置中注册 instruction_files，也不放入 instructions 目录。
