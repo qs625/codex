@@ -294,6 +294,27 @@ pub(super) async fn latest_restart_interruption(
     .is_ok_and(|result| result.unwrap_or(false))
 }
 
+/// Reads only the events needed for runtime-restart history and the latest
+/// run config. Unlike `read_thread`, this never materializes full history.
+pub(super) async fn read_restart_history_items(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+) -> ThreadStoreResult<Vec<RolloutItem>> {
+    let path = resolve_rollout_path(store, thread_id, /*include_archived*/ true)
+        .await?
+        .ok_or_else(|| ThreadStoreError::InvalidRequest {
+            message: format!("no rollout found for thread id {thread_id}"),
+        })?;
+    let path = resolve_current_segment_path(path.as_path())
+        .await
+        .unwrap_or(path);
+    RolloutRecorder::load_restart_history_items(&path)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to read restart history for thread {thread_id}: {err}"),
+        })
+}
+
 async fn resolve_rollout_path(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
@@ -629,6 +650,78 @@ mod tests {
         std::fs::write(rollout::segment_manifest_path_for_rollout(&base), manifest.to_string())
             .unwrap();
         assert!(!super::latest_restart_interruption(&store, thread_id).await);
+    }
+
+    #[tokio::test]
+    async fn restart_history_read_keeps_only_needed_events() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), None);
+        let thread_id = ThreadId::new();
+        let day = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).unwrap();
+        let base = day.join(format!("rollout-2025-01-03T12-00-00-{thread_id}.jsonl"));
+        let lines = [
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:00Z", "type": "session_meta",
+                "payload": {"id": thread_id, "timestamp": "2025-01-03T12:00:00Z",
+                    "cwd": home.path(), "originator": "test", "cli_version": "test", "source": "cli"}
+            }),
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:01Z", "type": "event_msg",
+                "payload": {"type": "user_message", "message": "hello"}
+            }),
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:02Z", "type": "turn_context",
+                "payload": {"cwd": "."}
+            }),
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:03Z", "type": "event_msg",
+                "payload": {"type": "task_started", "turn_id": "turn-1"}
+            }),
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:04Z", "type": "event_msg",
+                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "interrupted"}
+            }),
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:00:05Z", "type": "event_msg",
+                "payload": {"type": "turn_aborted", "turn_id": "turn-1",
+                    "reason": "runtime_restart_interrupted"}
+            }),
+        ];
+        let body = lines
+            .iter()
+            .map(serde_json::Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&base, format!("{body}\n")).unwrap();
+
+        let items = store
+            .read_restart_history_items(thread_id)
+            .await
+            .expect("restart history");
+        let projection: Vec<String> = items
+            .iter()
+            .map(|item| match item {
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::UserMessage(event)) => {
+                    format!("user_message:{}", event.message)
+                }
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnStarted(event)) => {
+                    format!("turn_started:{}", event.turn_id)
+                }
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::TurnAborted(event)) => {
+                    format!("turn_aborted:{:?}:{:?}", event.turn_id, event.reason)
+                }
+                other => format!("unexpected:{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            projection,
+            vec![
+                "user_message:hello".to_string(),
+                "turn_started:turn-1".to_string(),
+                "turn_aborted:Some(\"turn-1\"):RuntimeRestartInterrupted".to_string(),
+            ]
+        );
     }
 
     use std::io::Write;

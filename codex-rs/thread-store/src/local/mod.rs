@@ -309,6 +309,13 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(read_thread::latest_restart_interruption(self, thread_id))
     }
 
+    fn read_restart_history_items(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Vec<protocol::protocol::RolloutItem>>> {
+        Box::pin(read_thread::read_restart_history_items(self, thread_id))
+    }
+
     fn read_thread(
         &self,
         params: ReadThreadParams,

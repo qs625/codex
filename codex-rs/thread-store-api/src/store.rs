@@ -1,4 +1,5 @@
 use protocol::ThreadId;
+use protocol::protocol::RolloutItem;
 use protocol::subscriptions::PersistedSubscription;
 use std::any::Any;
 
@@ -100,6 +101,22 @@ pub trait ThreadStore: Any + Send + Sync {
         _thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, Option<StoredThread>> {
         Box::pin(async { None })
+    }
+
+    /// Reads only the persisted events needed to rebuild runtime-restart
+    /// history and the latest durable run config, in file order.
+    ///
+    /// Stores that cannot scan a rollout without materializing full history
+    /// should decline; callers fall back to [`ThreadStore::read_thread`].
+    fn read_restart_history_items(
+        &self,
+        _thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Vec<RolloutItem>>> {
+        Box::pin(async move {
+            Err(ThreadStoreError::Unsupported {
+                operation: "read_restart_history_items",
+            })
+        })
     }
 
     /// Whether the most recent durable turn ended in a runtime restart abort.
