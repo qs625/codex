@@ -2809,3 +2809,17 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
   context-manager history 92P, app-server thread_processor_behavior_tests 101P
   (needs RUST_MIN_STACK=32MB; the default-stack overflow is pre-existing), and
   the new end-to-end thread_read model-fact test 1P.
+- Installed proof for the reconcile fix (Capsule b85414a9, sourceCommit 871a50672):
+  drove `thread/read` against the live 105MB thread 01a1f87f through the new
+  app-server binary with `RUST_LOG=app_server.performance=info`. Steady-state
+  reads now report `projected_resume_applied=true` with handler 184–187ms,
+  auto_resume 113–116ms, view 39ms, persisted_history 29ms, and
+  `model=DeepSeek-V4.1-Flash` / `provider=traex`. Before the fix this same
+  shape declined into a full restore; the reconcile comparison against a stale
+  run config was what triggered it.
+  The archived thread 01a1f83b still holds model=DeepSeek-V4.1-Flash against
+  run_config.model=deepseek-flash and was NOT rewritten by the read, which is
+  the intended steady-state behaviour (no DB write when live config agrees).
+- persisted_history_ms: p50 169ms / p90 407ms / max 488ms over the 57 samples
+  before the change, vs 27–29ms on every post-change sample (1 from the real
+  desktop session, 3 from the driven probe).
