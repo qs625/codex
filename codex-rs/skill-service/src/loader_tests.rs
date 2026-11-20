@@ -1864,6 +1864,119 @@ async fn loads_skills_from_system_cache_when_present() {
 }
 
 #[tokio::test]
+async fn skill_dir_references_subtree_is_not_scanned_for_skills() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let skills_root = codex_home.path().join("skills");
+    let skill_path = write_skill_at(&skills_root, "skill-a", "skill-a", "top");
+    write_skill_at(
+        &skills_root,
+        "skill-a/references/deep/nested",
+        "nested-in-references",
+        "must not load",
+    );
+
+    let cfg = make_config(&codex_home).await;
+    let outcome = load_skills_for_test(&cfg).await;
+
+    assert!(
+        outcome.errors.is_empty(),
+        "unexpected errors: {:?}",
+        outcome.errors
+    );
+    assert_eq!(
+        outcome.skills,
+        vec![SkillMetadata {
+            name: "skill-a".to_string(),
+            description: "top".to_string(),
+            short_description: None,
+            interface: None,
+            dependencies: None,
+            policy: None,
+            path_to_skills_md: normalized(&skill_path),
+            scope: SkillScope::User,
+            plugin_id: None,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn references_under_non_skill_dir_is_still_scanned() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let skills_root = codex_home.path().join("skills");
+    let skill_path = write_skill_at(
+        &skills_root,
+        "group/references/real-skill",
+        "real-skill",
+        "under references",
+    );
+
+    let cfg = make_config(&codex_home).await;
+    let outcome = load_skills_for_test(&cfg).await;
+
+    assert!(
+        outcome.errors.is_empty(),
+        "unexpected errors: {:?}",
+        outcome.errors
+    );
+    assert_eq!(
+        outcome.skills,
+        vec![SkillMetadata {
+            name: "real-skill".to_string(),
+            description: "under references".to_string(),
+            short_description: None,
+            interface: None,
+            dependencies: None,
+            policy: None,
+            path_to_skills_md: normalized(&skill_path),
+            scope: SkillScope::User,
+            plugin_id: None,
+        }]
+    );
+}
+
+#[tokio::test]
+#[cfg(unix)]
+async fn symlinked_skill_file_does_not_prune_references() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let shared = tempfile::tempdir().expect("tempdir");
+    let shared_skill_path = write_skill_at(shared.path(), "demo", "linked-file-skill", "from link");
+
+    let skills_root = codex_home.path().join("skills");
+    let skill_dir = skills_root.join("demo");
+    fs::create_dir_all(&skill_dir).unwrap();
+    symlink_file(&shared_skill_path, &skill_dir.join(SKILLS_FILENAME));
+    let nested_path = write_skill_at(
+        &skills_root,
+        "demo/references",
+        "nested-skill",
+        "still loads",
+    );
+
+    let cfg = make_config(&codex_home).await;
+    let outcome = load_skills_for_test(&cfg).await;
+
+    assert!(
+        outcome.errors.is_empty(),
+        "unexpected errors: {:?}",
+        outcome.errors
+    );
+    assert_eq!(
+        outcome.skills,
+        vec![SkillMetadata {
+            name: "nested-skill".to_string(),
+            description: "still loads".to_string(),
+            short_description: None,
+            interface: None,
+            dependencies: None,
+            policy: None,
+            path_to_skills_md: normalized(&nested_path),
+            scope: SkillScope::User,
+            plugin_id: None,
+        }]
+    );
+}
+
+#[tokio::test]
 async fn skill_roots_include_admin_with_lowest_priority() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let cfg = make_config(&codex_home).await;
