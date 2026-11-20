@@ -1204,12 +1204,11 @@ fn summary_stream_safe_prefix_len(text: &str) -> usize {
 const MAX_ASCII_TOKEN_HOLDBACK: usize = 32;
 
 fn ascii_token_could_still_match(token_prefix: &str) -> bool {
-    if token_prefix == "/" {
+    let token_prefix = token_prefix.trim_start_matches('/');
+    if token_prefix.is_empty() {
         return true;
     }
-    let token_prefix = token_prefix.trim_start_matches('/');
-    !token_prefix.is_empty()
-        && token_prefix.bytes().all(|byte| {
+    token_prefix.bytes().all(|byte| {
             byte.is_ascii_alphanumeric()
                 || matches!(byte, b'_' | b'.' | b'/' | b':' | b'-')
         })

@@ -108,7 +108,7 @@ fn compact_summary_stream_guard_releases_non_token_marker() {
 
 #[test]
 fn compact_summary_stream_guard_holds_bytewise_ascii_tool_tokens() {
-    for token in ["<|tool_call|>", "<|/tool_call|>"] {
+    for token in ["<|tool_call|>", "<|/tool_call|>", "<|//tool_call|>"] {
         let mut guard = CompactSummaryStreamGuard::default();
         let mut emitted = String::new();
         for character in token.chars() {
@@ -116,7 +116,9 @@ fn compact_summary_stream_guard_holds_bytewise_ascii_tool_tokens() {
         }
 
         assert!(
-            !emitted.contains("<|tool") && !emitted.contains("<|/tool"),
+            !emitted.contains("<|tool")
+                && !emitted.contains("<|/tool")
+                && !emitted.contains("<|//tool"),
             "leaked from {token}: {emitted}"
         );
         assert!(guard.is_suppressed(), "{token}");
