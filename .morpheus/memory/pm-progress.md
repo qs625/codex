@@ -2926,3 +2926,58 @@ to the full read; every other error still surfaces. The cold path keeps
   recheck (corrected by the next full path); `reasoning_effort: Some→None`
   does not converge and the projected path no longer rewrites the DB
   `run_config` column — both are pre-existing cross-layer gaps.
+
+### dev3 merged: context-usage serialization without allocation (2026-11-21)
+
+`e4cf46d51` (2 files +107/−3) merged as `f02d0b78b`. Attribution on a real
+310MB / 2598-line / 532-ResponseItem archive (release, idle loopback, zero
+provider requests) overturned the original hypothesis: `live_thread_snapshot`
+is only 2.0–2.1ms with ~0.0003ms state-lock wait, and
+`active_in_progress_turn_snapshot` is no longer on the view path at all
+(`e9d2a4ed9` switched it to `has_active_in_progress_turn()`).
+
+The real view-stage split (p50 ≈134.5ms): `to_vec()` deep clone 44.7–64.8ms,
+`usage_snapshot` 52.0–56.4ms, turn projection 33.8–78.5ms. Inside usage, the
+lock wait is microseconds and `projected_model_input_items` is 0.01–0.02ms —
+essentially all of it was `serde_json::to_string` on every item purely to
+measure its byte length (15.9MB serialized per read).
+
+- Fix: `estimate_response_item_model_visible_bytes` now counts with
+  `serde_json::to_writer` into a counting sink (`serialized_json_len`); the
+  error path still returns 0 and reasoning/image adjustments are untouched.
+- Equivalence test covers 10 real shapes (escapes/unicode, image data URL,
+  Reasoning+encrypted, long tool output, ContentItems with Original image,
+  CustomToolCallOutput, FunctionCall, Compaction, Other).
+- Idle three-way interleaved A/B (3 reads per arm per round): warm view p50
+  143.8 → 124.1ms (**−13.7%**), handler p50 491.6 → 447.9ms (−8.9%). Per-round
+  −15.5% / −11.5% / −12.3%. **The 15% target was not met** and was reported as
+  such; the residual is the `to_vec()` deep clone.
+- Response equality: identical leaf-for-leaf within one binary (cold vs warm);
+  across A/B only the per-process random `sessionId`/`runtimeSessionId` and
+  `updatedAt` differ.
+- Verified on the merged tree: `cargo test -p codex-context-manager history::`
+  93 passed. Full crate: 141 passed / 1 failed (`builds_permissions_from_profile`,
+  macOS `/private/tmp` vs `/tmp`, reproduces on baseline).
+- Next candidate (explicitly out of this tranche): `DisplayRolloutItems` Arc
+  snapshot, which requires changing the `thread-service-api` field type.
+
+### Capsule 04e2f045 installed (2026-11-21)
+
+Full Capsule built from canonical `f02d0b78b` and installed as release
+`sha256:04e2f0456eddc652d46dd31c951d2733d960040628cf205c8271acea606c1f6f`
+(activation `capsule-1795209851100-9a787f6986a3ac8b`, previous `b85414a9`).
+Verified: entrypoint executable, adhoc signature on the outer app, app-server
+and computer-use helper both signed, `capsule.json` schemaVersion 2 with the
+expected releaseId and sourceCommit.
+
+Installed acceptance: control revision 549284, `externalCurrent` == `selected`
+== direct child `04e2f045`, app-server running from the new artifact path.
+First post-restart reads show `projected_resume_applied=true` with
+handler 162.4ms / auto_resume 123.8ms / view 23.0ms / persisted_history 13.3ms
+(queue 1594.9ms during startup recovery, the known restart artifact), plus one
+`cold_full` 1617.6ms. No new errors beyond the pre-existing REA MCP schema
+warnings and analytics-context drops.
+
+Housekeeping: `debug/incremental` (24G, regenerable) was removed when free space
+hit 49GiB; free space went 49GiB → 71GiB before the Capsule build and 69GiB
+before the build finished. Release artifacts and the previous Capsule were kept.
