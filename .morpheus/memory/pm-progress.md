@@ -2823,3 +2823,41 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
 - persisted_history_ms: p50 169ms / p90 407ms / max 488ms over the 57 samples
   before the change, vs 27–29ms on every post-change sample (1 from the real
   desktop session, 3 from the driven probe).
+
+## Active queue — 2026-11-21
+
+Three parallel owner tranches from canonical `cfd2dc3fe`; dev1 and dev3 were
+fast-forwarded to it, dev2 stays on its own WIP base `1fcaa2dd9`.
+
+- dev2 (in review loop): the settings-snapshot rework (10 files, +661/−29,
+  diff sha256 ef11273a…, HEAD 1fcaa2dd9) is a two-counter design —
+  `settings_revision` is bumped inside the same `state.lock()` critical section
+  as the config assignment, `settings_commit_revision` is published after the
+  in-lock side effects, and `settings_snapshot_is_current` requires both to
+  agree. The fixed reviewer's previous verdict was against the older +583/−29
+  tree and is superseded: I ran all five contention tests with a watchdog and
+  each really passes (`session::tests::<name>`, not
+  `session::tests::runtime_features::<name>` — `tests.rs` uses `include!`), so
+  his blockers 1–3 do not hold on the current tree. Real defect found instead:
+  `events_history.rs:3284` (`replace_compacted_history_with_context_fact`)
+  bumps only the assignment revision and never the commit revision, so after any
+  compact `settings_commit_revision < settings_revision` forever and every
+  later turn build runs two wasted unlocked builds plus the locked fallback.
+  `mod.rs:2129` and `mod.rs:2325` ptr_eq-miss branches can leave the same stuck
+  state. Sent back for an in-place fix plus a test asserting a post-compact turn
+  hits the first unlocked attempt.
+- dev1 (task C): the turn/start projected path still calls
+  `merge_persisted_resume_metadata_from_history` and returns `Ok(false)` on a
+  reconcile, so a loaded thread with a stale run_config falls back to a full
+  66MB-class re-read. thread/read already fixed this via
+  `merge_persisted_resume_metadata_from_live_config`; dev1 reuses it, hoisting
+  the live config snapshot ahead of the reconcile, keeping the `ThreadNotFound`
+  decline and the cold path unchanged.
+- dev3: view-stage attribution for loaded `thread/read` (view p50 94ms / p90
+  442ms / max 701ms). Measure first: state-lock wait vs clone in
+  `live_thread_snapshot`, repeated `active_in_progress_turn_snapshot` clones
+  (`has_active_in_progress_turn` already exists), and the lock-held
+  `build_thread_context_usage` in `send_thread_context_usage_event`. Target is
+  ≥15% repeatable view reduction with byte-identical read responses; report
+  anything judged not worth changing.
+- Disk 107GiB free; shared cargo fork target, serial builds.
