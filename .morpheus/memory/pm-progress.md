@@ -2783,3 +2783,29 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
   first build 33s, second worktree 6.1s, repeat 1.4–2.3s. Disk 92G → 148G.
   Note: the fork serializes builds that share a project directory, so
   parallel worktrees now queue on the same build lock instead of duplicating.
+
+- Merged three thread/read slices and shipped Capsule b85414a9 from 871a50672:
+  - d211de2f9 (A): loaded reads use a narrow `read_restart_history_items`
+    scan (envelope + payload pre-filter, order-preserving) instead of parsing
+    the whole rollout. Non-local stores keep the `Unsupported` default and fall
+    back, so only the live branch changes.
+  - 7f3b69457: `ContextManager::record_items` split into pure `prepare_items`
+    plus lock-only `record_prepared`; lock-internal work for 66KB items drops
+    118.5–140.3ms → 0.04–0.15ms with identical output (oracle tests).
+  - 17183bb27 (B): reconcile no longer treats the run config as sole model
+    truth. Cold restores use the last model fact in file order; projected reads
+    use the live `ThreadConfigSnapshot` and write nothing when they agree, so
+    steady-state reads stop touching the DB. Root cause confirmed on
+    01a1f83b: run_config (deepseek-flash) predates 32 turn_contexts
+    (DeepSeek-V4.1-Flash), so every read "repaired" the correct model back to
+    the stale one and the projected path declined into a full 66MB restore.
+    Rollback is a plain revert; the projected path returns to declining.
+- Installed evidence after the restart: `persisted_history_ms` went from
+  p50 169ms / max 488ms (n=57 before) to 27.1ms on the first post-restart read.
+  That first read was `projected_resume_applied=false` (cold fallback), so the
+  reconcile fix itself is not yet proven installed — need projected-path
+  samples on a large thread before claiming it.
+- Test state after merge: rollout recorder 40P, thread-store read_thread 32P,
+  context-manager history 92P, app-server thread_processor_behavior_tests 101P
+  (needs RUST_MIN_STACK=32MB; the default-stack overflow is pre-existing), and
+  the new end-to-end thread_read model-fact test 1P.
