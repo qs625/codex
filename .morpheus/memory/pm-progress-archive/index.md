@@ -1,5 +1,13 @@
 # PM Progress Archive Index
 
+- [First batch and installed recovery failure](2026-11-19-first-batch-and-installed-recovery-failure.md): installed273807/df7b, consumed diagnostic capture, first recovery tests vs actual failure, catalog mismatch, normal VM evidence and retained-display investigation. Current queue is in `../pm-progress.md`; old states do not override it.
+
+- [2026-11-19 allocation and diagnostic preparation](2026-11-19-allocation-and-diagnostic-preparation.md): preceding active-file snapshot through concrete backend/renderer fixes, rejected CPU experiments, diagnostic capability and non-priority failures. Current build/install/capture state is in `../pm-progress.md`; consumed scopes and old process bindings are not renewed authority.
+
+- [2026-11-19 performance progress snapshot](2026-11-19-performance-progress-snapshot.md): exact former progress file, including older installed/UI/Cargo history and superseded performance queues. Current b25 runtime, open goal, three owner tranches and consumed measurement limits are consolidated in `../pm-progress.md`; historical process bindings and queue entries are not authorization.
+
+- [2026-11-18 listener, symbols and measurement history](2026-11-18-listener-symbols-and-measurement-history.md): verbatim superseded listener/symbol-build/install/disk/sampling preparation records; actual6aad/source2810 integrity PASS and symbol VERIFY_FAILED remain active, consumed CPU/output failures are not retry authority. Original evidence is unchanged.
+
 - [2026-11-15 manifest naming](2026-11-15-manifest-naming.md): revised naming verifier merged/8PASS; 53 stale diagnostics removed,56feature diagnostics retained; artifact and immediate test-support changesNO_ACTION.
 
 - [2026-11-15 Cargo GC incident](2026-11-15-cargo-gc-evidence-loss.md): original258diagnostic outputs missing; source/logs retained; GC control proven by release binding and wrapper installed. Temporary gates are historical.
@@ -352,6 +360,8 @@
 - [R235 warning sample borrow](2026-11-06-closeout/round235-remote-warning-borrow.md): exact1/debug PASS,13 format debts exactbase equal/fullfilefmt false; merged0f0821045 pending Capsule.
 - [R236 descriptor provider move](2026-11-06-closeout/round236-descriptor-provider-move.md): static capture proof/fixed review/fmt/debug PASS; merged28493869a pending R237.
 - [R237 installed delivery](2026-11-06-closeout/round237-installed-delivery.md): R235/R236 installed3f9224d1/source0a25dd5f4; manifest/signature/process and six full Done snapshots PASS.
+- [2026-11-19 space recovery](2026-11-19-space-recovery.md): completed cleanup identities/space deltas, preserved symbol caches, superseded b25 binding; historical holds are not current authorization.
+- [2026-11-19 warning diagnosis](2026-11-19-warning-diagnosis.md): consumed startup/diagnostic scopes, strict Chronicle text projection, no throughput metrics, new narrow pair preparation.
 - [R238 Bedrock header filter](2026-11-06-closeout/round238-bedrock-header-filter.md): locked HeaderMap lacks retain/extract_if; no simple deletion benefit, limited NO-GO, no edits/validation.
 - [R239 edit URL borrow](2026-11-06-closeout/round239-edit-image-url-borrow.md):8focused/debug/fixed review PASS,8format debts exactbase equal/fullfilefmt false; mergedca9d21ddf pending Capsule.
 - [R240 YAML tail validation](2026-11-06-closeout/round240-yaml-tail-validation.md): Round35 gate and distinct comma/comment grammar retained; limited NO-GO, no edits or validation.

@@ -1,6 +1,8 @@
 # User Preferences
 
 - 持续性能优化覆盖整体产品：CPU、内存、模型持续输出速率、thread 读取、客户端渲染/滚动/交互响应等；以实际安装态测量和用户可感知改善验收，不把诊断、微测或提交完成当作目标完成。
+- 性能修复应沿真实代码链连续处理已确认的问题，集中独立审查、必要正确性测试和批量安装态整体验证；不要每个小点都新建基线、计数/微测框架、收益门限或重复构建，不要求逐点量化收益。只有定位存在真实不确定时再做专项测量；保留功能、恢复和兼容要求。用户于2026-11-19明确纠正，优先于技能中的逐点测量建议。
+- 面向用户汇报实际功能是否恢复、模型是否可选、CPU/内存是否改善；hash、门禁和测试数量属于内部检查，不能作为成果反复汇报。连续安装不生效时先查真实执行断点，不以源码版本或测试通过替代安装态结果（2026-11-19）。
 - 磁盘清理范围包括本机其他开发缓存，不只本项目。2026-11-17 用户明确授权删除 `~/.sia`，撤销此前保留该目录的要求；其他源码、个人文件、会话及验收证据仍保留。
 
 - 完整 App 整包更新由 PM 负责构建、核验与安装；安装准备好后，只有用户明确同意才完整退出当前版本，由用户自行启动新版本。不得自动退出或自动启动替代用户接管；区分磁盘安装完成与实际运行生效。此整包流程优先于一般自动 restart 约定。
@@ -18,6 +20,8 @@
 - i18n不翻译工具名/协议工具标识，显示原始专用名称；只翻周围普通界面说明和状态（用户2026-11-12标注“关闭 Agent”）。
 - i18n 使用自然中文，关键专业名词和产品名保留原文，不为全中文逐词硬译；Agent、Thread、Skill、Tool、Provider、MCP、API、TTFT 等按统一术语表使用，模型/工具标识、配置键与原始内容不翻译。
 - 已批准的 UI 设计文档含图片链接时，开发 owner 直接按文档实现，不另安排 designer 交接、图片协调或例行放行；仅文档无法回答的具体歧义再协调。代码审查与必要安装验收仍由既有流程负责。
+- 直接复用既有 UI 交互的简单修复，不要一律另走设计稿/审批；用户明确要求连续 patch 像 tool 一样合成 group 时直接实现，不新增设计，逐条 patch 和原 diff 交互完整保留（2026-11-18）。
+- Runtime restart 必须可靠完成；发生失败把具体报错作为正常后续输入送到发起的 self 线程，不能只弹错误后留下不可用会话。prepare 只完成退出前必须的状态稳定与持久化，不等待整套 teardown，也不把它搬到 stop 阶段；普通连接、内存等资源交进程退出后系统回收。本次修复不得以升级 Launcher 或新增 closed-writer 机制为前提（2026-11-18）。
 - Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
 - 请求缓存命中率参考dsh放在composer，与composer整体布局一起设计，不放右侧Thread Analysis面板；保持输入区与usage入口一体化。
 - R203修订：附件入口用Add，先支持File；context usage比例条放composer footer，popover只覆盖composer、不侵conversation。模型选择比较provider tabs与标题分组list。缓存率按compact epoch的sum(cache)/sum(input)，compact后重置，不按turn；发request时保留此前值、不显示Requesting。缺失usage仍须明确unknown/覆盖不完整，不伪造统计。本次为设计修订，非实施批准。
@@ -34,6 +38,7 @@
 - 恢复机制本身应优先简单：断链后保留已经明确完成并持久化的数据，撤回或丢弃无法可靠保留的未完成片段，再从 durable history 重试；不要为了保存所有中间态引入庞大状态机、跨层 schema 和审计复杂度。
 - 跨客户端与后端的方案优先采用最小充分 ownership：客户端只发送意图、消费启动快照和展示 typed facts；真实状态的 durability、转换、重试、幂等、成功判定和故障恢复交给后端 state owner。用户反对为了让客户端“确认成功”而复制后端状态、增加 readback、消费标记、participant report、retry ledger 或另一套 authority；一条普通 input 已足够时，客户端发送后就应结束职责。
 - Runtime restart 恢复应保持直接：退出前把当时 active turns durable 标记为 typed `interrupted` 并完成写盘，启动时利用已有的单次 `thread/list` 为每个 interrupted thread 发送一条普通恢复 user input；客户端不清状态、不确认成功、不重试，后端正常 turn lifecycle 自然负责 `interrupted -> active` 和继续推进。不要把 Launcher PID、start identity、generation 或重复 participant 名单接入 thread 恢复协议。
+- 普通进程退出和重启退出调用同一个实际退出实现。退出打断的 turn 使用普通 `Interrupted` 生命周期状态。启动恢复沿用已有的持久退出来源，区分用户主动停止。准备阶段限于退出前必要的状态稳定和落盘（2026-11-19）。
 - 全程使用中文进行工作和记录。
 - 普通开发应先在对应 `dev` checkout 提交，再 merge 回主分支。
 - 不要把 `dev` checkout 的改动文件手工复制、覆盖或 apply 回主仓库代替 merge。

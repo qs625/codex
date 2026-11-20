@@ -1,0 +1,15 @@
+# Cargo automatic GC incident chronology — 2026-11-15
+
+Historical phases below include temporary gates and UNKNOWN statements subsequently resolved by exact-release proof and installed wrapper. The258 original diagnostic outputs remain missing. Active progress is the current authority.
+
+- id: cargo-auto-gc-guardian-evidence-loss
+  owner: PM/impact;dev2/readonly-gc-controls
+  status: BLOCKED_original_binary_and_257_related_outputs_missing
+  evidence: PMcanonicalpending-input-assignment-26f37e707/canonical-build.log exit0/17.07s then build.gc Cleaned241staleunits/8.6GiB. ImmediatehashcheckoriginalguardianbinaryNoSuchFile. Dev1original282manifest:24externalfilesexist/hashmatch;258binary-symbol-objectpathsabsent. PrevioushashPASSishistorical/notcurrentexistenceproof.
+  impact: Original d661551f56c90926bbdd2c8ddb96e19185f98bb5cf66691fdedd561f6b5fe7d4 binary and related symbols unavailable;guardian future exact-native diagnostics further constrained. Source/patch/IPS/rawFAIL/debuggertimeout/archive20 preserved;stockisolatedoutputpreserved. No rebuilt binary may be labelled original recovery.
+  recovery_scope: Limitedexactnamechecksincargotargets+fourcheckouttargetsfoundonlyoutlock;archivecontainsnobinary;tmutilData reportsno localsnapshots;lsofdeletednomatch. No universal no-backup claim. Allownersno runningcommands;newpinnedCargo/metadata/build/Capsule/Bazelpaused. Readonlygccontrolinvestigationauthorized/no config changes.
+  next: EstablishactualGCdisable/retentionmechanismbeforefuturebuilds;recordlossandretainremainingevidence. No guardian relaunch or unverified restore.
+  protection_applied: PMreadpinned-cargo-gc-controls-12d34ba1f-report.md/SHAf6a063f4ca303ffe77404db3624b75b2646ffe7a761e2f8d65548990fcb70a95. Ownerbackeduserconfig0600/exactbytesbefore14092aa6…thenonlyadded[build.gc]enabled=false/after1ff5bfb936981256360d5fd3b422c0423b0517bfb79c65f7cd586b73a8cee017;fixedactualstaticreviewPASS. SnapshotreturnsbeforeGCwhenfalse;frequencyneverdoesnot. Installede611binding/actualeffectUNKNOWN/noCargoexecution;gate remains. Backup cargo-gc-protection/config.toml.before;no binaryrecoveryclaim.
+  next_binding_dispatched: Dev2fixedHEAD66da37f66 readonlyexacte611source+officialv0.102.0-9archiveSHA/binarycomparison/configreadingchain+fixedreview;networkdownloadexternalonly/noCargo/toolchaininstall. Goalbindinstalledbinary→release→sourceGCenabledfalseearlyreturn;no broadforkaudit/no originalbinaryrecovery.
+  gate_resolved: FixedexactreleaseGO/exact-release-report.md SHA ff8cce03ee31487d7ff5714bbc0eba96636850107669ae5c5ac23a94dab47625. OfficialarchiveSHA6a6371f2…/archivecargo=installedSHA287d943b5db3a1988211fc2a1afdd21311c16b568a2a408619b5752444e3f1ce/tag=e611/exactGCsourcefalseearlyreturn. PMreadreportandcheckedall4checkoutroot+codex-rs+ancestorconfigs/nooverride/userfalse/no relevantenv/no activecargo-rustc-rustdoc. Incidentbuildgate lifted;allpinnedinvocationsmustexplicit--config build.gc.enabled=false,stocktestsindependentoutput. Runtimeeffectnotyetmeasured/normaloutputreplacementstillpossible/downloadcacheGCseparate;originallossnotreversed.
+

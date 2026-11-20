@@ -1,651 +1,2621 @@
 # PM Progress
 
-## Active
-
-- id: continuous-core-path-performance
-  owner: PM;dev1/history-memory;dev2/priority-wire-fix;dev3/renderer-diagnostics
-  status: active_goal
-  contract: User explicitly requested persistent goal then expanded to all core-path performance:CPU/memory/token output/thread reads/client rendering-scroll-switch-interaction plus send/context/tools/persistence/recovery. Preserve capabilities/authority/recovery;measure/review/focusedvalidation/install/realacceptance. No claiming diagnosis or synthetic benefit equals goalcompletion.
-  current: Installed98561c1b parser Capsule source1a1868bf7;control selected/directChild and livepayload51270 match afterrestart,MSLflagabsent. Parser0b831a83a typed-first with fullDOMfallback:synthetic singlepair elapsedminus9–16%,RSSno demonstratedgain;recorder31PASS/one listsearch failure also reproduced oldparser samefixture. Dev1test-only synthetic ownercapacity baseline/reviewer before products;A metadata-only consumers/B checkpointdedup separate, no coldprefix eviction. Dev3f8bc15622 merged019ac2d13 after8reviewedhashmatch, pendingCapsule withtierfix;156unit/3browser/tscVite PASS and2paired offon rounds underbudget, syntheticpipeline only.
-  tier_fix: Confirmed actual adapter stream_responses_started Fast.to_string() yields fast instead of request_value priority, then model_client supportsfilter drops it. Four adapter boundaries including genericstream/compaction/prewarm/started assigneddev2 minimalfix+fixedreview+focusedtests+nonreleasebuild;preserve unsupportedfilter and unrelated server_request.rs dirty4339176. No runtimefallback hypothesis needed. Explicitpriority normalcapability controlledsample594tokens/25.85448s=22.9747proxy, actualwiremissing;not valid priority comparison yet.
-  context: Currentcache sol500000/max872000/effective95;actualusage475000. No home overrides;autocompactnull/default0.90 yields450000, normallyUI94.7% (picker500k90%). UIlast.totalTokens excludes backend newhistory estimates/nonlastreasoning;50% trigger cause unproven pending specificbreakdown, no evidence window shrink.
-  next_delivery: Tier82260af02 reviewed2hashmatched/Gitmerged7bb1dab7a;2focused tests and ordinaryappserverbuildPASS. FullCapsulebuild8279 exit0, release4da57076554efaa71732aff90b47bf31a4eebd0ab7945ce40efe91c50bd926fe source7bb1dab7a, activationcapsule-1794918768553-317b4adf72b383f9;deepstrict codesignPASS/MSLflagabsent, restart next. Includesrendererdiagnostics. Dev2preparing reviewed bounded normalcapability postinstall runner;no newmodel untilPMreleaseconfirmation. Existingcontext index1000/1000 capped/no matchingtrace;stop expanding,absence not proven.
-  memory_baseline: Dev1 N1/2/4 selected synthetic display Stringcap5.243/10.486/20.972MB;history/recoveryeach1.311MB constant;fullsnapshot addsdisplayequivalent capacity. Flat2NP/nestedNP/completionNP, no wholeheap/RSSclaim. WSbaselinepending. ApprovedA clientRecovery name+fork metadata API to avoidfullclone, preservingliveauthority/errors and native/external;exclude thread/read stats/subscription path. B checkpointdedup designonly, theoretical25% fixturepayload not oldprefixsolution.
-  renderer_next: Dev3cleanff9fe6c859c;approved twoidentity itemmaps removal only matching-turn snapshotmerge, inputimmutable/outputindependent;reviewbefore focused/frontend validation and existingrunner sameinputbeforeafter. Static400arrays/8000callbacks fixturework, no realUIbenefitclaimyet.
-  restart_effective: 4da57076 now installed:control selected/directChild payload54781→appserver54791 all same release,MSLflagabsent. Tierfix andrendererdiagnostics effective;actualwire adoption/speed still pending.
-  compact_logging: User explicitly requested nextcompactlogs. Dev2approved 5–6localfiles internal scalarfacts from originalgettotal calculation, no extra historyscan;gate existingproviderphase exact1, trigger-only whitefacts pre/post/contexterror/downshift plus lastusage/newestimate/reasoning/window/threshold;picker denominatorunknown. Fixedreview/focused/nonreleasebuild required before nextCapsule. Prior cappedindex cannot establish absence/cause.
-  merged_pending: Dev3d30fb60c merged557baa259 after2reviewedhashmatch:identityarrays removed,6newfreeze testsPASS,focused363PASS/1skip/1oldfailure also reproduced old2lines;tscVitePASS. Timing direction unstable,only exact allocationwork claim. Dev1baseline80662437b merged after2manifesthashmatch;Session+WSexact1PASS each,WSslot1MiB→256KiB/dropNone no networkclaim. Aimplementation ongoing;Bconcretegroup proposal remains designreviewonly.
-  memory_A_delivery: 98c6ebca9 merged7faead08c after7reviewedcommittedhashmatch;native/external/missing1PASS,capacityAFTER1PASS,clientRecovery2integrationPASS,nonreleaseappserverbuildPASS. Identity selectedpayloadcap0 atN1/2/4 vsfullsnapshot5.24/10.49/20.97MB;name stillclones,actualAPI7/8/4us vsfull19–21ms includesusage,not productionpeakproof. PendingCapsule withcompactlogs.
-  memory_B_active: PMapproved8productpaths per B-SCOPE.md afterfixedreviewchallengePASS: internaldisplay_history group owner/borrowed expandedvisitor,session/bootstrap/events_history/goals/restart/presentation adaptations. Knowncheckpoint fulltyped equality only;localdegroup forindependentmutation, noledger/coldprefix/publicArc/everyturnfullexpand. Requiredsnapshot/read/list/resume/prepared/retraction/rollback/failureoverlay/ephemeral equality andsameNcapacity measurements;targetfixture25%selectedsteady,oldprefixunresolved.
-  live_followup: Dev3preparing reviewed unique posttierfix sample runner in dev3-priority-postfix-20261117;no modelrun untilPMauthorizes. CUonecheck accessibilityfalse/screenpermissionunavailable/0windows,installedUIvalidationblocked noAppCDP. PM1secondCPU sample PID54791 UUID8A1E44D4-8C01-392F-B057-ED2438A45E95 savedpriority-installed-cpu-sample.txt;4.6Gfootprint/5.9Gpeak,unsymbolized release despite matchinglocalUUID,not hotspotproof.
-  postfix_authorized: PMverified5reviewmanifest hashes/selected4da57076 andauthorizeddev3 exactlyone normalcapabilityturn with200byte priorprompt. Runner06d04313/collector42574056/binarymanifest a9742b81;fixedreviewPASS/12offline tests48identitysubcases. No automaticrepeat;unknown/truncatedsameattempt tier remainsUNKNOWN,cleanupreceipt required. Execution pending.
-  compact_validation: Newcontext1PASS/tracereasons1PASS/oldcontext1PASS/nonreleasebuildPASS. Sevenexistingprovider_context_window casesFAIL withmissingpreparedauditpersistence andrequestcount0;not waived. Dev2reviewed controlled oldHEADrepresentative running,then one newproperpersistence actualrecovery logtestreview/validation. Firstfocusedexit101 lackedfulloutput/rootcauseUNKNOWN retained separately. B13pathsstaticreviewPASS/finalretractionincrementPASS,focusedcapacity/build ongoing.
-  postfix_result: Uniqueauthorizedruncompleted/statuscompleted/turncount1,normalhome capabilities unchanged.606output/17.883299458stextspan=33.8863642821token/sproxy;TTFT4.555483208s,wall23.282791041,input25021/cache0/reasoning0. SameexactPID61244/textlogical2send1 requestedpriority→returneddefault,rows16267471/16268557;positive606output3195B602deltas. AggregateUNKNOWN due8sdeadline/unsettled/incompleteidentity otherzeroattempts,not priorityadoption. Cleanupgroupabsent/errors0,reviewedrunnerunchanged;PMverifiedresult/wire/cleanuphashes. PriorCodex32.80/pre-fix22.97 eachsingle;no causal/stablegainclaim. Dev3finalfactreview/reportpending,no repeat.
-  B_measured: selectedsteady N1/2/4=3932298/7864596/15729192B versus5243064/10486128/20972256B (-25%fixture);fullsnapshotstill4NP. Owner3PASS;focused32PASS/3FAIL/1ignored,3rollbackfixtures Arc::get_mut blocked byexistingWeak references,oldHEADsameconstruction staticproof butnotexecutedbaseline. Realappserver rollback/read/resume+clientRecovery regression running;not waive3FAIL. Dev2oldHEAD exactrepresentative requestcount0vs2alsoFAIL/restoredcandidatehashesanddirty/modes,onlythiscasebaselineproven;newproperpersistence recoveryteststaticPASS/running.
-  B_merged: 34b79694a Gitmergedd43511402 after13committedreviewhashmatch;owner3PASS/focused32PASS+3FAIL+1ignored,actualrollback/read/resume/recovery3PASS,projection3PASS+2FAIL,nonreleasebuildPASS. OldHEADexecuted exact2projection+1rollback eachsamefailure/coverage/restore13hashclean verifiedPM. Retain5failures notallgreen. Dev1syncedd43511402 preserves23untracked;nextread-onlybootstrap exactadjacenttypedgroup design toaddressoldloadedhistory,notcoldIO.
-  compact_stack: Properpersistence fixture firstloststableidentity viahook;test-onlypreserveexistingreference corrected. Then2SIGABRT2MiBstackguard faults withsinglemetadata pipeline/noobservedrunturnrecursion;Boxfuture37472B notrootcauseproof. Productionarg0worker16MiB vs tokio currentthreadlibtest2080KiB. PMapprovedsamefixedevidencePASS then exactsingle RUST_MIN_STACK16777216 test,followed2testconfirmation ifPASS;no product/globalstackchange,failuresretained.
-  symbol_plan: Dev3fixedreviewPASS onlydesign: nextcanonicalCapsule release DEBUG=line-tables-only/STRIP=none/SPLIT_DEBUGINFO=packed retainsreleaseoptimization,requiresactualdSYMUUID/lineproof+archivebeforeGC. Existingcanonical+fork8A1Ebinarybothstripped/noverifiedsymbols,oldsampleunresolved. No symbolbuildyet;latestPMdf43GiB free (notold70),recheckbeforebuild/noautomaticcachedeletion.
-  compact_merged: d6e90d049 merged after6committedreviewhashmatch. Contextnew1/old1PASS;actualrecoveryRUST_MIN_STACK16MiB exact1PASS/combined2PASS withrequest2/hook1/trigger1,production16MiBworkercontrast documented,no defaultstackPASSclaim. NonreleasebuildPASS productionbytesunchanged aftertestonlyfix. Dev2sealed28evidencefiles manifest19182faa,priorfails/crashes retained;fixedreviewer canonicalmergecontext pending beforeCapsule.
-  bootstrap_active: Dev1approved5paths(2product+3test) conservativefrom_bootstrap_owned allowlistMessage/TextFunctionCallOutput only/fulltyped equality;unsupportedwholecandidatefallback,lookaheadunconsumed,rawreducersbeforeconversion,ordinaryFrom/rollbackunchanged. Syntheticmixedpolicy/pointers/capacity+eligibleactualresume test required. SeparatefromcurrentCapsule;realpersistedexistingfixtureexpects0discard.
-  capsule_build_active: canonicalc24a07069 mergedcontextreviewPASS/4hashPMmatch. FullCapsule88307 running with3symbolenv;actualrustc observedopt3/CGU16/line-tables-only/packed savedcompact-memory-symbol-capsule-20261117/observed-rustc-flags.json. Nowappservercompile,latest35GiBfree (before44);noautoGC. Needexit0/sign/UUID+realRustlineproof/archive/install/restart. Bootstrapeligiblecoldresume livePASS;focused11PASS+1ignored/realpersisted0discard;remainingfixtureisolation/baseforkcontrol ongoing separately.
-  capsule_ready: 88307exit0/release91f45921095f839c1f3a683977b95b9597452aa6e17527861b52c555ee8e91f3 sourcec24a07069/activationcapsule-1794923000547-d7427961b0a226d1. Build11m43;deepstrictsignaturePASS;build/dSYM/packagedUUID4B8B2F5F-F67D-36F2-BFC3-4E986F0B547D arm64. Archive matchingbinary+exactpackaged+dSYM881MiB+config/manifest SHA files undercompact-memory-symbol-capsule-20261117;archivedlookupRustmain.rs66PASS. MSLflagabsent/providertraceexact1;latest29GiBfree. Requestrestartnext;notinstalledyet.
-  bootstrap_hold: 832d37c4f completed/reviewPASS butPMnotmerged:realpersistedfixture0match,smallfixtureselectednet+2976B;requestminimalnetbenefitguard design or defer untilnaturalpairing evidence. Largefixture25%payloadbenefit alone insufficient forallinputstartupcost. Keepcommit/evidence/worktree unmergedsafe;no furtherproductimplementationuntildecision.
-  installed_20261118: Actualselected/directChild91f45921 payload81358→appserver81371 nowverified;installedUUID4B8B2F5F matchesarchiveddSYM. Priorrequestrestart rebuiltdefaultb785 atsamec24source;PMthen selected91 andSIGTERMoldpayload82715 at20261117T21:57:19+08 withoutconfirmedautomaticrecovery. Userreportedappquit;exitstatus/whyLauncherstopunproven,PMoperationacknowledged. Newexplicituserconstraint:no unapprovedappquit/signals,onlyrequest_runtime_restart andverifyrecovery;preferenceupdated. No newexit/restart authorized here.
-  installed_sample: 2s/10mssample81371 completedreadonly,physicalfootprint807.1MiB/peak1.7GiB at11:34:35,newstartupage~3min—notmatchedmemorybenefitproof. Symbolizedthread_store serdeRolloutLine/read_session_meta_line/read_thread/update_thread_metadata/LiveThreadappend andMCPclone stacks. Dev2readonlyboundedcallchain/candidate investigation,noCargo/productyet;dev3boundednewauto_compact_triggerlogquery,nooutputclaimuntilfacts. Bootstrapdeferredafterfixedreviewdecision;preserve832candidate,nogateimplementation.
-  metadata_head_active: Sample197–203 actualappend→metadataupdate→read_thread(include_historyfalse)→read_session_meta_line;not fullhistory. Dev2fixedreviewcandidatePASS/PMapprovedsinglehelpertypedreader preserving10successfulsignificant/EOF+IO/UTF8firstresponse semantics;avoidVec<Value>/to_value/firstclone/from_value,not9parses. MustproveSerializefailure/Value-roundtripcontract beforedirecttypedpath,baselinefixedfixtures/review-before-Cargo+same-methodtime/allocation+focused/build. No cache/overlay/earlyreturn;originaldirtypreserved.
-  metadata_experiment_closed: Actualfocused2PASS+1ignored/17fixtureequivalence;paired40/warmup5 small-15.3% butlarge+0.18%/mixed-1.09%+p90+19.2%,sparse-2.21%;notallocator/productiongain. PMrejectedproductcandidate;ordinarybuildPASS,ownerarchivedpatch/source/uniqueallresults thenrestoredlist==HEADreviewPASS,original4339dirtyonly. No experimentalcommit.
-  memory_urgent_20261118: Userreportsrapidgrowth. PID81371age26min vmmapphysical6.5G/peak6.9,zone19131209allocations/3.2Gallocated/1.7Gfragment36%;smallres2.7G+swap2.0G,emptylargeres1.2G+swap314M. Notjustsymbols/RSSorslopeproof. Boundedheaphelper8stimeoutnodata,onlyownedhelperended/appalive,noMSL/noappsignals. Dev2readonlyfoundStoredThreadhistoryNone/resultdropped/headValueslocal;noevidenceeveryappendfullhistoryclone. Longownerhistory/display/writerpendingremaincandidates. Approvedlowoverheaddiagnosticdesignonly(gatedaggregatecount/time/bytes/inflight/ownerqueuefactsnoreserialize/fullscan) andcontractchallengeauthoritymetadatacommitvsdiscardedsummaryreadfailure;noimplementationyet.
-  mcp_catalog_active: c89255f23 Gitmerged; see mcp-shared-startup-catalog below. PendingCapsule, notinstalled. Dev1nextreadonlysource-lifecycle investigation for history/display/snapshot/writer large retained payloads, atmost3evidencedcandidates;no product/Cargo/instrumentation/modelruns. Preserve832/23untracked.
-  derived_write_active: 6fdb869a Gitmerged after final3reviewedSHA matched;focused5PASS/1ignored,compat31PASS/1ignored(overlap),pending1PASS/measure1PASS/nonreleasebuildPASS. Earlierfixturefailures retained. Paired40 actualfinalprojectionreads40→0;small/largep50 -52.5%/-90.1%,unoptimizedpost-refactorpublicbaseline,notRSSproof. Private derived localDB writes ack without discarded summary read;writeErr neverfallback;public/remote/custom/noDB unchanged. PendingCapsule. Diagnostic fivefile design paused;finalmetric/clock/CAS/publication budget corrections accepted, no diagnostic implementation. Evidence analysis-artifacts/dev2-derived-ack-20261118/.
-  installed_sample_age50min: SamePID81371/91f release2s10ms CPU sample physicalfootprint9.0GiB/peak9.0;psRSS5161824KiB CPU412.6 instantaneous. New visiblechain run_sampling_request_inner→persist_initial_tools_before_dispatch→load_prepared_recovery_segment→RolloutLine→TurnContext/InitContextSnapshot parsing. Not metadata-head-only, sample counts notCPUpercent/callfrequency/retainedbytes. Dev1prioritizedreadonly source lifecycle investigation;no MSL/heap/modelrun/restart. Evidence analysis-artifacts/disk-clean-20261118/installed-81371-postcleanup-cpu.txt.
-  prepared_selective: Dev1design5cc4a0dc/same reviewerPASS,PMauthorizedminimalimplementation aftergoalmerge+specifiedcanonicalff. Private requiredmap-onlyenvelope gate skips provenirrelevanttypedpayloads;event_msg/compacted andallambiguouscases useoldfullparser. No schema/cache/index/streaming;complete lineage/durablewinner/segmentlocalsibling unchanged. Accept reduced irrelevanttyped-malformeddiagnostics onlyprivateconsumer;publicsummarypreghost phase unchanged. Differentialoracle+freshprocesselapsed/peakRSS/alltargetoverhead required;noallocatedtotalswithoutactualfacility. Evidence analysis-artifacts/prepared-recovery-selective-design-20261118/DESIGN.md. Dependency notyetreleased.
-  goal_display_validation: 96331977 Gitmerged e32a804a after9committedreviewSHA matched. Focusedgoal3/steering2/reservation3/history23/MessageRow2/browser3PASS,nonreleasebuildPASS1m33s. Oldbudget/objectivepending=[] andprivateassertE0624 fixturefailures retained/test-onlyfixed+reviewPASS;productionadmission unchanged. Genericbrowseragentlayout notgoalcomposerfocus/installedUI proof. Dev3cleanff e32a804a;nextreadonlysealedpostfix timing-boundary audit,no newmodel/logscan/product.
-  capsule_batch_20261118: Canonicale32a804a containsMCPc89255f23+derived6fdb869a+goal96331977. Fullpackage22979exit0/releasecompile8m06,normalprofile;release2bfed29dcf702042b02e329a761c12290bd1b183259cf9f2a2ecd6b13cb0dfa8,activationcapsule-1794977050537-6c45964936699386. Candidate288entries/hash/link/mode/entrypoint/deepstrictsignaturePASS. Logs/integrity analysis-artifacts/goal-derived-mcp-{capsule-20261118-build.log,candidate-integrity-20261118.json}. df33GiB,activebuildcache protected. Nextrequest_runtime_restartonly→actualidentity/recovery/naturalwindowperformance;notinstalledyet. Preparedselective dev1ff e32+3fileactualdiff/tests/runner in fixedreview,noCargoatlastreport,notinthisCapsule.
-  installed_batch_20261118: Formalrequest_runtime_restart returnedaborted/userconfirmedrestart;actual2bfed29d sourcee32a804a installed288hash/link/deepstrictsignaturePASS,controlselected/directChild+process81342→24275→24283 matches,UUID1F0EF591-6132-3C0E-933F-BEE9F1440C25. Old91f rollback retained. Newage34secRSS6251968KiB;2s10msstartupsamplefootprint8.4GiB unsymbolized/defaultprofile,no matchinglineproof;notmemoryimprovement. Oldpayload81358 mainfatal04:48:15Z app-servernotrunning→rejectServerRequest→handleClientRelaunchRequest;newprocessrecovered,dev3assignedreadonlyminimalracefixdesign. Evidence analysis-artifacts/goal-derived-mcp-installed-20261118/{integrity.json,old-payload-restart-main-fatal.json} andgoal-derived-mcp-installed-24283-startup-cpu.txt. Dev1interruptedrolloutcompile preserved/re-run3PASS1ignored;threadfocusedongoing. Dev2borrowedprojectionA onlyconditionaldesign,implementationpausedpendingboundedread-logfrequency,largepath/lockcostunknown.
-  rate_boundary_audit: Dev3same reviewerPASS readonlysealedpositiveattempt: ws_reader17.883330s/model_consumer17.883272s/parent17.883299458s spans do not prove lowabsolute/perdelta latency;timestamps notbridged and no renderer in stdiorunner. Parentmaxgap276.588458ms mixedread/buffering/scheduling,notproviderpace. Tracecostunmeasured;localbackpressure/CPU notexcluded. No newmodel/sample;nextpassivenaturalflowmaypreserveexistingmonotonic/sendwait boundaries,UI needsseparateevent-clockcontract.
-  installed_age5min: PID24283 boundedvmmapexit0 footprint9.7GiB/peak9.7;zone42758599allocations/6.6GiBallocated/1.8GiBfrag22%,smallres3.8G+swap4.1G,emptyLargeres957MiB+swap261MiB. Sourceheld/inflightallocationnotattributed;notjustchurn/symbols/RSS. Evidence goal-derived-mcp-installed-20261118/vmmap-age5min.txt. PreparedV1reader contextp5094.783→82.014ms/peak85.3→45.3MB butallCompacted+74%rejected;V2earlyrelevanttypeErr→oldparser same reviewerPASS,rollout3PASS1ignored/threadfocused+5case30freshprocessmeasurementpending;firstv1retained. Dev2A remainsdesignonly/lockrisk;WARNonlySQLitecannotprovidefrequency/schema-onlycheckUNKNOWNstop. Dev3restartreplyexecution/deliveryboundary minimalfixauthorizedafterdesignreview.
-  prepared_gate_closed: V2allCompacted+10%/payloadfirst+126.8%triggeredNO_ACTION;19focusedPASS,30freshprocesscomplete,fullv1/v2source+diff+raw+receiptsreviewedarchived,3candidatefilesrestoredHEAD e32clean/832+23untrackedhashpreserved. No candidatecommit/build. New independentpreferredwholefile/fulltypedonlinefold design2aa73280 in fixedreview;keepIO/parser/diagandfullCPU,removeonlyconcurrentirrelevanttypedVec. AfterdesignPASSownerimplementationauthorized withprefrozenrealwinner+huge-line controls/peak>=10%gain/elapsedregressionbudget;no gate复活.
-  restart_reply_delivery: 00ec1ccf7 twoCJSfiles committedreviewSHA matched/Gitmerged3d16ed927;threefocusedCJSsuites+syntaxPASS. Executionvsdelivery split,respondfailure no2ndreject,diagnosticfailuresowned;oldacceptednotguaranteed. FullCapsule94391exit0/releasecompile6.41s,released5307b8f11ef306d898c4a50476b20b6e4e207e10705f0b2fe2d2e0f5c603edc source3d16ed927;notinstalled,pendingbatchwithnewArkrequest. Log restart-reply-capsule-20261118-build.log.
-  ark_retry_budget_change: Userexplicit“每次最多等120秒可以重试10次”;dev3assignedArkdefaultHTTP10retries+initial11,Ark429cap120,otherproviders60/overridesclamp/permanentquotaunchanged,noSSEchange. MinimalinternalRetryPolicyoptionalcap+providerendpointpolicy design7paths infixedreview;no newUI/schema/cache. Existing429audit1000WARNcap/latest12sinside10minwindow had8HTTPsignals withoutArk/attemptidentity;not8attemptproof. PermanentquotaHTTPmaystopfirst,ordinary429exhausted→nonretryableRetryLimit;SSEStreamretryabledifferentouterunboundedpath. ActualincidentbranchUNKNOWN.
-  retainer_probe_authorized: Dev2same-reviewerfinalruntimegatedesignPASS,PMauthorized6paths implementation/fixedreview/focused/on-offobserverelapsed/nonreleasebuild/commit aftersafeff3d16+dirty4339preserve. ReuseexistingProviderPhase::enabled exactstartupmarker,normalCapsule supported;oldcompilefeaturecandidateNO_GOretainedonlyasoldalternative. Gateoffonlyloadbranch/boollayout(no flags/permit/record/scan/clock/alloc);native display/model each16samples/process,no refunds/reset,onceattemptload+oneCAScontentiondrop. Each<=16roots/256totalsteps;physicalcheckpointnotvirtual,exacttopVec/sampledcapacityseparate,visited-onlydedup/notglobalphysicalsum. Locksexisting/syncnumericcapture,rootparentNoneWARNoutside;onemitcostinexternalelapsed. Positivecapacityclueonly/6.6GiBmajorownerUNKNOWN;firstsmall/rareunselected/unsupported/CASdrop/capfulllogmissingblinds. No schema/buildframework/newmodel/MSL/heap/appsignals.
-  ark_backoff_steering: Latestuserexplicit“1分钟,2分钟,4分钟,8分钟,然后最长8分钟,最多5次” supersedes10retry/120cap andintermediate10sbase. FinalArkdefault5retries+initial6;429nominal60/120/240/480/480s,jittercapped480,effectivedelaymax(schedule,serverRetryAfter)capped480 so shortheaderdoesnotundercutlocalplan. NonArkbase2/cap60/headerpriority andshared5xxtransportbase200ms unchanged;permanentquota/explicitoverride preserved. Dev3notifiedlatestactualdiffreview/pausedtests/finalbuild,no realwait/modelrequests. Previousbase2/120version12transport+5providerPASS retainedonlyforoldbytes,notfinalsteeringproof.
-  cache_recovery_20261118: Afterall3ownersconfirmedidle secondcleanup clearedonlyregenerableincremental/shareddeps/inactivetelebotbuild/codexruntimedownload;free23.23→46.68GiB(50.12GB),receipt disk-clean-20261118/second-clean.json. SubsequentconcurrentforkCargo41674dev1/41684dev3both~4minCPU0/nochild/rustc,samplesprebuild_lock_exclusive/flock;PMauthorizedguardedTERMdev1ownedCargo41674only(sameUID/start/cmd/nochildren),exec77839exit1interruptednotFAIL/PASS,log+thread-lock-interruption.jsonretained. Noappsignals/PGID/KILL/lockdeletion. Dev3original41684resumed→transportfinal5/60/480exit0;provider/endpoint/buildserialongoing. Temporaryactualsharedlockcoordination,notroutinebuildslots. Dev1nextforkpauseduntilconflictends.
-  compact_observation: Dev3boundedSQLite idx_ts1794972711..1794973054 returned1633rows no cap/deadline/error,exactPID81371processUUID5fab694e:0auto_compact_trigger. No newthreshold/reasonfacts,doesnotprovefutureabsence;awaitnaturalcompact,noexpandedscan.
-
-- id: goal-trigger-message-visibility
-  owner: dev3/discovery;ui_design/authority
-  status: implementation_in_progress_user_approved
-  contract: User wantsactualgoal-triggerwrittenmessagesvisibleinconversation;reusebackendtypedprovenance+existingmessagecomponents,notclientinferrednotification/newauthority.
-  scope: Dev3readonlywrite→persist/read/live→rendererfilterchain;sendfactsPM+ui_design. Fixeddesignerunique .morpheus/design/goal-trigger-messages/review.html+assets,ownreviewerPASS thenuserexplicitapprovalbeforeproductcode. CurrentCUpermissionabsent/0windows,noAppCDP;baselineage/fixturelimitsmustbespecific.
-  discovery: 3actualgoal-contexttypes continuation/objectiveupdate/budgetlimit arecontextualrawuserinputs;hooksparseNone→ConversationItem persistsraw butnodisplayMessageevent. Appprotocolthread_history ignoresrawResponseItem,typedactivityownsread. Do notremoveglobalcontextmarker/changeuserhooks/realuserboundary/modelinput;acceptedoccurrence needsonepersistedtypedUserMessageID/live-readreuse,notrandomreadnew/legacyUserMessageEvent.
-  design_scope: ReuseYou/Markdown/fullcontent/noGoal-sourcebadge/noformatprotocol/nofirstversioncopy. Newactualtypedmessagespersist/reopenvisible;oldraw-onlynotautomaticallybackfilled/nocurrentgoalreconstruction,keeprawhistory. Designerboardmustclarifylegacyboundary. StableID/dedup/turn/prune/rollback/fork needimplementationreview afteruserdesignapproval.
-  design_delivery: ui_designfixedreviewerPASS/commit7f347f3d6 uniqueHTML+4PNG;HTMLdb311605707f1682e88034eacbb3feb73116840cce41783655a7991a69ac7c39. PMverifiedHTMLhash/publishedselfcontainedpreview artifact9a930be8. Historicalbaseline+actualsourcefixturelimits explicit;notbackendorinstalledPASS.
-  next: Userexplicitapproved“可以goal那个实现一下”;dev3assignedbackendacceptedoccurrence typeddisplay once/live-durableIDreuse/readreplay,threegoaltypes;nooriginalmodel/hook/boundarychange/legacyuserevent/oldrawbackfill. StableID/dedup/pathsetfixedreviewfirst thenownerimplementation/focused/nonreleasebuild;PMdeliveryrequest_runtime_restartonly.
-  implementation_design: InternalPendingInputItemGoalContext carrierapproved3knownproducers/nopersistentwirefield. Preserveoriginalnonstrict record semantics:rawhistoryonce→raw+typedexistingpersistbatch→usage→deliver_event_rawno2ndpersist;strictappendflushhelperwouldchangewritefailurebehaviorandisrejected. Successlive/durableIDone,appendfailoriginalvolatileoverlay/errornotnewretry/durabilityclaim. No extra fullhistoryclone/searchtoallocateID.
-  tier_evidence: ExactPID43488 logical35to39/send1 allactual missingservice_tier→returneddefault;37isself01a1b155/turn01a1e954-711c. CurrentDBselfrunconfigtiernull/models_cache supportspriority. Historicalpriorityoriginal analysis-artifacts/dev1-self-compact-20261117/thread-state-safe.json confirmedPM. Actualnullwriteactor/timeunproven;latestdurableeventnull explicitly overrideshome underexistingrepair. Dev2boundedtail/UIcontract,dev1staticbackend;nochanges/payloadlogs/newmodels.
-  disk: Machine cleanup completed .sia+Go module downloadcache+pnpmstore+sia-perf-cache;free81741463552B (~76.1GiB),siaabsent. Earlier cleanup oldtarget/incremental/downloads also retained records. All other userfiles/source/evidence/currentrollback/symbol preserved. Daily scheduleupdated01a1e947-e029-7231-bd2f-ba958156c111 removesoldsiaprotection.
-
-- id: resource-streaming-blank-current
-  owner: dev1/resource-read;dev2/codex-comparison;dev3/blank-reopen;PM/integration
-  status: active_not_resolved
-  resource: SameUUID symbolized CPU points persist_initial_tools_before_dispatch/prepared_display_fact/load_rollout_items/serde_json,not chieflyMCP. Heap11454:12950828 live blocks/2213951488B;640bucket2228772 blocks~1.426GB,footprint19GB;type/retainer unresolved. 4a23933f3 borrowselection installed;2da271e1e singlepass lineage merged,Capsule build47307 ongoing. Synthetic reads8to4/byteshalf,maxRSSminus18%,not production19GB fix.
-  profiling: MSL appserverflag aecfb5b1e installed7374b47f;malloc_history40s timedout error stackidentifierUINT64_MAX,no valid stacks;children inherited and UI slow. Flag removed,normalrestart confirmedpayload26866/appserver26873 noMSL. Heavy profiling paused;future must bound full lifecycle,not just analysis command. No claim memory solved.
-  streaming: 61dab90 span/gap installed. Natural11454 5text spans0.768to2.570s/132to198UTF8Bps,reader gaps238to352ms,channelawait24us/20us;local measuredpipeline not major amplifier. Controlled sameprompt/model low priority:Codex592tokens/18.0486stextspan=32.80proxy;Morpheus585/31.0868=18.82proxy (~1.74x difference),input/cache differs,onevalidsampleeach;not exactdecode/UI causalproof. InterruptedInjectedContext misclassification sample retained;no unlimited probes.
-  read: pid26873 three selfreads5.663/1.912/1.993s;firstqueue3.631s,otherqueue~0;auto_resume1.33to1.42s/history0.43to0.47s;fixedreviewPASS. Next investigate auto_resume internals.
-  blank: 30734e3c2/df5cb05c4 installed but user stillblank onthreadswitch. Dev3 actualpostrestorepaint retains oldexpanded gap1218;recovery-only syncmeasurement flush afterpaint comparison+19testsPASS,finalcommit pending. Not wholebugclosed;noAppCDP.
-  delivery: Outer cleanexit installed ccf0224f underLauncher92541,exit0stop/nonzero recover/handoff1. User wholeAppupdate workflow:PM install,explicit consent completequit,user manuallystarts. Current regularCapsule7374b47f;no further MSLenable.
-
-- id: thread-read-delete-token-latency
-  owner: dev1/read-request-diagnostics;dev3/delete-owner-diagnostics;PM/live-evidence
-  status: diagnostic_capsule_installed_waiting_natural_request_evidence
-  installed: Capsule3326cf52ca503f14c49c8eb6c3865a9685203950a4e766c200beb5576ee1c9d3 sourceccb3a0586;readb935c5404 merged alongside delete5ef5a7a32 and guard02ba. BuildPASS;manifest288/computedrelease/deepstrictsignaturePASS;control selected+directChild83641 matched livepayload83641→appserver83649 underLauncher5856. ProviderPhase flag exact1 enabled (prior absence recorded). Artifact ~/.morpheus/analysis-artifacts/thread-phase-capsule-20261117/. No performance improvement claim. Postrestart appserver CPU108.5%,RSS~10GiB persists.
-  user_quit: User corrected contract exit0 stops/nonzero or signal recovers;handoff/relaunch1,no42. Owner5cd27fba6 merged;review final4hash matched,JS65PASS/Rust13actual+1optional fixture earlyreturn/nonreleaseappserver+launcherbuildPASS. Fullouter build+deepstrictPASS,whole App installed /Applications/Root Worker Prototype.app with previous whole bundle preserved analysis-artifacts/clean-exit-outer-20261117/previous-installed.app. Paired Host ccf0224f imported/selected via supportedCLI;live remains Launcher5856/payload83641 release3326cf52. Await explicit user consent for complete quit;user manually launches next version. No automatic quit/restart/open. Installation not yet running-effective;oldLauncher still retries0 until fully exited.
-  quit_handoff: User explicitly approved complete quit (“可以”). No CU window available. One-shot coordinator freshly verifies oldLauncher5856/payload83641 identities,stops only Launcher then sends normal AppleEvent quit to exact running payload App;does not kill group or start replacement. Records before/AppleEvent/after in analysis-artifacts/clean-exit-outer-20261117/. Next session must inspect quit-after.json and verify new actual Launcher+Host before claiming installed-effective;user starts manually.
-  delete_delivery: Owner5ef5a7a32 merged b89d388a7;final reviewed hashes control3c912729/tests a9880972 matched. Isolated12/12 PASS,median total15.780/69.287/158.359/143.696ms;nonrelease appserver buildPASS. Actual486.885s not reproduced,no optimization claim. Old resolve-path assertion fails identically without timing patch before actual delete;later test body unverified. Passive summary excludes pre-admission early returns. Not installed.
-  read_validation: focused-01 compiled;invalidUUID phase-omission PASS;baseline aborted stackoverflow at4MiB (exit101,not timeout). Only testhelper16MiB increment under fixedreview;production unchanged,no baseline numbers yet.
-  contract: User“删除thread和读取thread非常慢”+token速率慢→“把这些问题都排查下”. Measure-first via performance skill;no realuserdelete/probing47MiBself/fullTRACE/newcacheauthority/schema/ledger. Preserve fullread/ownership/recovery contracts.
-  baseline: Webarch01a1e47f-30b9-7cb2-911a-90b5559285b1 deleting1794893452493→deleted1794893939378=486.885s backenddelete,threadrecordgone;notUIonly/no repeatdelete. Sameconnection/samethread ThreadRead+AgentDelete serializationScopeThread;ThreadListNone/crossthreadindependent. thread_list_state permit notglobalreadgate;rpcgate Mutexreleasedbeforefutureawait.
-  resource: Installedda869369/appserver63694 sustainedCPU~1–2cores/RSS~10GiB;sample13:34:42physicalfootprint19.2GiB,stripsymbols??? cannotfunctionattribute. /selfrollout~47.29MiB onlystat(noactivefullread). Last1000logs13:43:40–13:45:43 mcpinvalidschema468/discovery452/plugin56,noinherit404;warningrepetitionnotprovedCPUrootcause. APIslowvsserverdeliveryneedsTTFT/SSE/localdeliverysame-requestevidence.
-  read_source: coldreadinclude_historytrueevenmetadataforusagerestore;liveincludeTurnsprojectssnapshotbutstillreadspersistedhistoryforrunconfig/restartfacts. Costexistsnotmeasuredhotspot;do notremoveauthorityblindly.
-  implementation: Dev1minimal3filesmessage_processor/thread_processorwrapper/listing captureenqueueInstant→queuewait+auto_resume/listener/readview/persistedhistory+handlercomplete/responseenqueue;singleWARNsummaryif≥200ms,otherwiseINFO,existingrequestspan/ID,no rawpayload/noUIcommitclaim. Dev3afterguardcommit control+tests isolatedrealdeletebaseline + minimalphasecounts/timingsclaim/stabilize/eachshutdown/archive/finalize/pendingcleanup,originalorder. Fixedreviewbeforetests/build/baselines;diagnosticCapsulethenpassiveactualuseractiontimingbeforeoptimization.
-  next: Guard02ba8ea1b final2hashPMmatched/Gitmerge59203552c,6focused/nonreleasebuildPASS;pendingCapsulewithminimumdiagnostics. No originalPSMrestore/recreationpendingintent. AlllatentdiagnosesretainUNKNOWNuntilphaseevidence.
-
-- id: psm-child-inherit-stall-and-tool-time
-  owner: PM/runtime-evidence;owner_dev/time-readonly;owner_dev_3/spawn-readonly
-  status: installed_integrity_verified_original_subtree_deleted_source_under_readonly_review
-  contract: User asks why /psm_analysis/perf_owner_tiktok_user_base_info active without output since Nov16~21h and supplies allpoll rows21:14 screenshot. PM initially misunderstood asUTC; corrected explicitUIbug.
-  timestamp: Dev1exact6source confirms thread-history/tool_events.rs handle_projected_event_item ignores projected started/completed lifecycle timestamps; tool DTO lacks thosefields; frontend conversation.ts formatItemTimestamp null→same turnTimestamp explains all21:14. Persisted polls actually spanovernight every30min. Livepath/actualDTO itemshape notyetfullyaudited; no use-now fix/noimplementation.
-  child_stall: Four hotspot-analyst children taskstartedNov16 21:20–21:22, no modelresponse/tools/complete since;state.model literalinherit,parentepdhzxm. Role file /Users/bytedance/Projects/psm-analysis/.morpheus/agents/hotspot-analyst.agent.md explicitlymodelinherit;rawspawnomitsmodel. PMboundedlatest2500logs finds9threadless warningsNov17~11:37–11:38 Ark404 modelorendpointinheritnotexist,retries1966–1975. Strongrootcausedirection roleliteralnotresolved+unboundedretry;threadlesslogs cannot individuallytie4children. Parentcontinuespoll_event30minwaiting,notworkinghotspotanalysis.
-  source: Dev3spawn firstinheritsparent→validatesexplicitmodel→appliesrole;PMrole_config.rs preservefieldonlyifrolemodelabsent, andmodel_client.rs serializesmodel_info.slug. Rolefrontmatter→layer parserstillnotfullyaudited. HTTPopeninghastimeout;authwaitoutsideit;upperturnretryableStreamrebuildhasnototalcap. Donotlabelall404permanentglobally/rewritehistory/stopexternalagentswithoutrecoveryplan.
-  next: User explicitly“为啥不修复这些问题”;PMdispatcheddev3inheritrolefix+safeexistingchildrecoveryplan,dev1historical/liveitemtimefix. Bothownerimplement/fixedreview/focusedtests/nonreleasebuild/owncommit→PMmergeCapsuleinstalledchecks. No useragentfile workaround/historyrewrite/newauthority;legacyunknowntime notturnfallback. Recoverexisting4children via existingruntimeowner after reviewedplan,avoidduplicateanalysts/globalstop/all404terminalclassification. Prior diagnostic noedits retained asbaseline.
-  inherit_merged: Ownerb648fce70b4abf2a6e50b8333ae7d958281df784 threefiles/parserexactinherit→None,roleapply+catalogtests;fixedreview/final3hashPMmatched,parser8/role23/spawn1/nonreleasebuildPASS,Gitmerged. No retryclassification change. Existing4children need modelrunconfig update then interruptonlystillwrongactive then normalnewturnsameassignment;runtimeimmutableturncontextcannotchangeinplace. OnlyexistingUI/preload/liveappserverentry available,agenttoolsnoRPC;CUinventoryRootWorker0currently. NoDBedit/newbridge/duplicatespawn.
-  timestamp_merged: Owner5e89f59daf57d9a209a746e52bce16ff9401c321 38paths incl18necessarygenerated;PM38committed hashes/pathsetmatched/fixedreviewPASS,mergedf453bae03. History143/protocolhistory23/mapping22PASS,Vite/nonreleasebuildPASSonfinalbase. Frontend488/489 baselinecollabfailure and appserver32/33 compactionfailure each independentlybaseline-reproduced/fixedreviewverified;notallgreen. PMtargetactualrolloutconfirmstypedcamelCase lifecycleAtMs values present acrossovernightpoll;noouterJSONLbackfillneeded.
-  delivery_next: FullCapsule92437exit0,da869369d1ecba7324f162663af7a48047506aa4978f1406b0f4a40006101d98/sourcef453bae03;288entries/recomputedrelease/deepstrictsignaturePASS. Evidence analysis-artifacts/agent-inherit-tool-clock-delivery/{capsule-build.log,candidate-integrity.json}. Restarttheninstalledchecksnext. Existing4childrecovery stillrequires UI;standardAppactivationandRootWorker/MorpheusCUinventoryboth0. NoUIclick/recoveryclaim. Dev1safefff453bae03/trackedclean/original23hashpreserved.
-  restart_recovery: Firstrestartdidnotselectcandidate;postcheckcurrent+directchildstill90f009cb/newpid62468 withappserver62525,oldexit0→supervisor_retry04:53:46Z,notproofcandidatecrash. Nativeagenttreereadempty;targetpersistence initiallynotrechecked (laterdeletefactsbelow). Host/LauncherFD1/2devnull,nooriginalselectionerrorlog. SupportedinstalledLauncherCLI select-candidate schema1/actualactivationandtargetverified imported+durablyselectedda869369 successfully(resultJSONsaved),directchildstillold90f untilnormalexit. NoJSONcontrol/DBedits/nokill/newlauncher. Secondnormalrestartandinstalledchecksbelow.
-  installed: Secondnormalrestartcompletedselectedda869369;288entries/recomputedrelease/deepstrictsignature/controlPASS,Launcher5856→payload63659→appserver63694,rollback90f009cbretained. Manifestsourcef453bae03 matchesbuilt;later006/8b60onlyPMdocs. installed-integrity.json saved sameevidence dir. Newinheritandclockfixinstalled;OSclicknotverified(CUinventorynoMorpheus).
-  original_subtree_missing: Postrestarttargetlistempty and exactDBparent+4childIDqueryallabsent,originalrolloutabsent. agent_deletion_states explicitdeletedat1794890942372(2026-11-17 12:49:02+08),beforefirstrestartfailure12:53:46. PMperformedonlyreadonlytargetinspection,noclose/delete;priorcleanuponlyincomingpayload. Do not assumeuserdeleted orrestartcausedit. Dev3assignedboundeddeleteentry/logsourceaudit;noautomaticrecreation/restoration. Indexedlogs±10sec only2rows,oneunrelatedMCPsessionDELETE400,noconclusivetargetdeletecaller.
-  deletion_audit: Dev3normalagentdelete+rejectedspawncanwriteDeleted;tombstonenoactor. Indexed±3min norelevantdeleteRPCaudit;12:48:49.996 restartpreparecallbackacceptedfalse,12:49MCPtransportcleanupnotagentdeleteevidence. Old90f sourcevs current5relevantfilesnochanges;restartmanager/externalteardown/closepathsreadnotdirectsubtreedelete. PMparentPSMrolloutlastuser/toolrecordsnoexplicitdeletefound(notproofUIabsence). NativeResume registered=false cleanup_rejected_native_resume→cleanup_rejected_spawn→archive/deleteexistingthread isdirectlyproveddangerouspath,notprovedincidentcause. PMdispatchedseparateboundeddev3fix tocleanupnewliveresourcesonlyforresumedexistingthread,preservepersisteddata;newspawncleanupunchanged. Nooriginaldatarestoration/recreationwithoutintentconfirmation.
-
-- id: ark-longer-retry-budget
-  owner: owner_dev_3/fixed-dev3;PM/delivery
-  status: installed_integrity_verified
-  contract: User says retry time too short, explicitly“改长一点”. TrustedArk only when request_max_retries=None defaults7 instead4; explicit0/4/100 and hardcap100 preserved;nonArk/ModelHub default4 unchanged. Shared provider budget also raises Ark5xx/network retry counts, existing200ms base/classification unchanged; user-facing impact disclosed. No retryexecutor production/schema/config/newloop/paidcall.
-  validation: Planned2files provider_config plus existingpaused retrytests. Default7 yields8sends, missing/invalidRetryAfter429 fallback173.4–188.2s(totalwaitonly),each≤60s; validRetryAfter0 mayfinishsooner,networktimeextra. Cancellation/quota/lastHTTP semantics preserved. Reviewer/focused/nonreleaseappserverbuild then owncommit.
-  validation_final: Owner0c60fafa979bdfd7352ecb57790233a9231c0cba fixedreviewPASS;PM2committed hashes/exactpathset matched. Adapter3/retry10/nonreleaseappserverbuild71823exit0 PASS. Retryexecutor production unchanged, original4retry27–33s tests retained.
-  build_recovery: FirstCapsule41586exit1 rustcLLVM NoSpace,originalcapsule-build-attempt1-no-space.log retained. Removedonly41unreferencedincomingpayloads aftercurrent+rollback/control/processguards;allmanifests/metadata/evidence/source retained. Released19943653376B (~18.57GiB),free~65GiB;cleanup-plan/result.json in sameevidence dir. Runtime70ae unchanged. No source/cache/diagnostic deletion.
-  delivery: Gitmerge6a4f9491c;fullCapsule90188exit0 and one restart completed. Installed90f009cb806cdd3d0d46824d4b50937f719ea6e829b5dcf379015d08a170ba14,288entries/recomputedrelease/deepstrictsignature/controlPASS,payload52786 underLauncher5856/appserver52814;rollback70ae7a4d retained. Installedsource8d1e17263 differs built6a4f9491c onlyPMprogressdocs(gitverified). Evidence analysis-artifacts/ark-longer-retry-delivery/{capsule-build.log,candidate-integrity.json,installed-integrity.json}. No livepaid429attemptclaim.
-  next: LongerArkbudgetdeliverycomplete. Threadslowdiagnosticpaused byuserpriority (dev1idle;onlyreadentryknown,no measuredrootcause);Terminalstilldesignapprovalpending. Idledev latestsync next.
-
-- id: ark-missing-previous-response-recovery
-  owner: owner_dev/fixed-dev1;PM/integration
-  status: installed_integrity_verified
-  contract: User actual Ark HTTP400 outer InvalidParameter/BadRequest contains JSON-string inner not_found for exact previous_response_id. Only trusted Ark actual chained request, before stream/model output, may clear hint and retry canonical full history once. Exact nested classification/current-ID binding; no broad message match, no auth/quota/429/unknown/SSE fallback, second error remains visible. Keep thinking/tools and existing retry owner; no new paid calls/config/schema/ledger.
-  validation: Owner07994260bfca2064511e5af9b2a290eb02dcb639 fixedreviewPASS;4files include read-only private-plan previousID getter (serialization unchanged). PM exact4committed hash/pathset matched final-files.json. Ark12/wire15/nonreleaseappserverbuild PASS. Auth401 guard unchanged; cachefallback bool only bounds one history rebuild. Exactnegative/currentID/SSEbefore+after+partial/secondfailure tested. No extra livecalls.
-  delivery: Gitmerged35260fd68; canonicaldd29efaa8 only addsTerminal design artifacts. FullCapsule62552exit0; one restart completed. Installed70ae7a4d5fd9a8f14c83682cc23c945bf38890dbe229aab24f9d879e9bd2350b,288entries/recomputedrelease/deepstrictsignature/controlPASS,payload70916 underLauncher5856/appserver70931;rollback18c6950e retained. Installedsourceea4540520 differs builtdd29efaa8 onlyPMprogressdocs(gitverified). Evidence analysis-artifacts/ark-cache-recovery-delivery/{capsule-build.log,candidate-integrity.json,installed-integrity.json}. No postinstallpaidcalls/cachehitclaim.
-  next: Ark recovery delivery complete. User prioritizes this beforeTerminal; Terminal stilldesignapprovalpending. Dev1safeffdd29efaa8/trackedclean/original23hash preserved;idledev latestdocs sync next,dev2Contextheld.
-
-- id: disk-threshold-cleanup-20261118
-  status: completed
-  contract: User requested cleanup whenever free space <50G; hourly threshold check replaces prior daily schedule.
-  result: Cleared regenerable canonical debug incremental and shared-deps cache, not build outputs/evidence/symbols/installations. Actual free13.38GiB→38.82GiB→52.52GiB. Three owners no active Cargo confirmed; dev3 late objective-test message crossed cleanup start, no whole-window nonoverlap claim; its exit101 pending=[] assertion retained, no missing-cache error. Dev3 notified window ended. Evidence ~/.morpheus/analysis-artifacts/disk-clean-20261118/*-clean.json.
-
-- id: mcp-shared-startup-catalog
-  status: merged_pending_capsule_delivery
-  owner: owner_dev
-  commit: c89255f23a21755235508764ac1ad5126c70ac2d
-  result: Git fast-forward merged after committed source SHA810803ee matched fixed review; one product file with collocated tests. Real Shared/client mock retrieval catalog copy100→0 for nonempty, ownedlisting100 unchanged; unoptimized single-run excludes destruction, no production RSS/CPU claim. Focused22PASS/1ignored and nonrelease appserver buildPASS. Evidence analysis-artifacts/dev1-mcp-shared-catalog-cpu-20261118/. Bootstrap832/archive/untracked preserved.
-
-- id: terminal-remove-running-command-strip
-  owner: ui_design/design;owner_dev_3/readonly-diagnosis
-  status: design_complete_awaiting_user_approval
-  contract: User reiterates Terminal should not display runningcommand. Current manager strip852–873 derives thread.activeCommandItems independently of list_commands; prior inline-notification hide did not edit TerminalPanel, exact older contract unknown. Remove extra strip only, retain realterminal tabs/input/output/create/focus/drag and backend command facts. Do not clear durable state to hide UI.
-  next: Designerdd29efaa8 unique .morpheus/design/terminal-remove-running-command/review.html +2PNG/fixedreviewPASS. Baseline realcomponent syntheticfixture;after explicitlypixelprojection,notinstalledruntimeproof. Onlymanagerstrip removal, retain focusCommandRequest/realterminal functions. Awaituserdesignapproval before implementation; user prioritizes Ark now. CU noMorpheus window, installation visual unverified.
-
-- id: ark-explicit-context-cache
-  owner: owner_dev/fixed-dev1;PM/integration
-  status: installed_integrity_verified_real_cache_hit_unknown
-  contract: User explicitly requests implementation and thinking-enabled testing. Preserve configured model/endpoint/reasoning; never force example thinking=disabled. Trusted Ark HTTP Responses only; store+caching and completed previous-response chain with delta input, canonical history fallback, no new durable authority. Confirm final DTO/serialization first; reuse existing prefix/completion semantics. Reset/compact/provider changes/failure/cancellation/expiry must not create incorrect history or duplicate effects.
-  evidence: Official migration and context-cache pages saved under ~/.morpheus/analysis-artifacts/ark-context-cache-contract/. Explicit cache requires caching enabled each round and actual store true; implicit cache is separate. Model support remains unknown. Prior six-resource readonly report fixed-review PASS at analysis-artifacts/dev1-ark-cache-readonly-10f121fe/REPORT.md; final wire was UNKNOWN, not a completed implementation.
-  validation: User authorized minimal real thinking-enabled Ark tests using existing config without credential output or config changes; at most one two-round chain per configured model, stop on explicit incompatibility. No long prompts solely to induce hits. Offline serialized HTTP multi-round/tool/reasoning/reset/failure/fallback/nonArk regression plus fixed review and nonrelease app-server build required.
-  design: PM accepted minimal private finalized HTTP plan and documented Ark-only instructions-to-system/tools inheritance adaptation; json_schema retains original uncached path. Existing ModelClientState volatile hint may span user turns with strict canonical prefix/completed-consumption/provider/window proof; no durable state. Explicit expiry 1h instead of default3days, expired chain rebuilds from full history. No guessed machine-error fallback; unknown errors stay visible.
-  live_result: Six total small authorized calls, no retries/config edits; original2first-round-only plus corrected4calls. Both user-mapped GLM(dhzxm)/GPT(9dpml) completed two-round previousID chains with thinking.enabled each round. GLM actualreasoning53→44;GPT0→0. Cached0 both; missing caching echo means explicit write/hit remains UNKNOWN. Sanitized evidence live-result{,-two-round}.json in analysis-artifacts/dev1-ark-cache-implementation-6f650867/. No more real calls planned.
-  validation_final: Owner1e2201b3d4fe4edd6b3535edc6754e95f7758931 fixedreview PASS; PM independently matched all9committed hashes/exactpathset to final-files.json. Ark8/WS9/wire15 and nonrelease appserverbuild PASS. First compile Debug issue and3fixture assertion failures corrected/reviewed; original failure logs retained. No extra live calls. Userturn crossing realHTTP/SSE fixture verified; JSONschema/fullhistory unchanged; unknown errors not automatically replayed.
-  delivery: Gitmerged280dcc54b2 with priorArk429 d55549dca; fullCapsule36103exit0 and one restart completed. Installed18c6950e3cacbcd8ca042049387b0c8e4b902f53b7c0f01a121368a2f8612a34,288entries/recomputedrelease/deepstrictsignature PASS,control directChild20244 underLauncher5856/appserver20339. Rollback50c126d1 retained. Installedsource26ecce4e1 differs built280dcc54b2 onlyPMprogressdocs (gitverified). Evidence analysis-artifacts/ark-cache-capsule-delivery/{capsule-build.log,candidate-integrity.json,installed-integrity.json}. Both Ark features installed; no postinstall live inference or OS click claim. First process-list check exceeded Node buffer; rerun bounded comm-only listing PASS, no rebuild needed.
-  next: Delivery complete; cache write/hit remains unknown despite successful thinking-enabled real previousID continuation. Dev1safeff280dcc54b2/trackedclean/original23path+hash preserved;idledevsync latestdocs next,dev2heldContext unchanged.
-
-- id: modelhub-429-and-transcript-overlap
-  owner: dev3/ModelHub429;dev1/transcriptlayout;PM/integration-delivery
-  status: installed_integrity_verified_behavior_isolated_live_ui_unavailable_cache_rootcause_unknown
-  contract: User requests bounded backoff retry for ModelHub429;prefer Retry-After then existing exponential+jitter,existing attempts cap/cancellation,no model/account switch,explicit permanent quota remains error. Existing HTTP retry owner only,no duplicate thread retry authority. Dev3 first reports minimal design then implements/fixedreview/focusedmocktests+relevantnonreleasebuild;no live paid model calls/credential logging.
-  layout: User screenshot shows consecutive foldedTool rows+commandfailed overlap;dev1 assigned existing layout bug diagnosis then minimal fix,not redesign. Preserve ordering/fold/scrollanchor/bottomfollow/threadisolation;no blindmargin/zindex/minheight,newheightauthority or wholesale list rebuild. Regression folded3tools/error/expand/append/width/anchor. Screenshot sent to owner. Both owners fixedcheckout only;dev2Context held unchanged.
-  delivery: Backend/UI product repairs require PM canonical integration,completeCapsule/restart and installed verification after tests. Prior lint evidence blocker remains separate. ModelHub key/context config edited only in user config;no credentials stored here. Cache readonlydiagnosis reviewed:legacycached0 differs source reportedpositive;true fullsession cache rate/rootcauseUNKNOWN. GLM500K file setting verified,live272K causeUNKNOWN;normalConfigsave refresh is diagnostic,not provenfix.
-  retry_design: Dev3 existing transport-client run_with_retry owns cappedattempts/exponential+jitter;extend only optin429 with RetryAfter seconds/date capped60s and permanentquota exclusion. PM accepted,scope ModelHub exact aidp.bytedance.net host+/api/modelhub/online/v2/crawl path(queryignored,tail/allowed);other proxies remain unchanged. No promptcache edits/thread retry loop.
-  overlap_reproduced: Dev1 bounded10source+isolated realConversationVirtualList fixture: hidden connected container yields0measurement contaminating soleheightcache;on reveal firstframe actual36/40px rows get18px offsets and overlap,RO laterrecovers. User exact11:14triggerUNKNOWN. Authorized minimal ConversationVirtualList.tsx measurement-entry reject no-layoutbox,retain lastvalid/estimate;legitimate0height withlayoutbox permitted. Fixedreview+3foldedTool/error/hide-reveal/expand/append/width/anchor/bottom/threadisolation regression underway.
-  cache_followup: Temporary readonlycache_hit_diagnosis7UI files confirms footer uses cacheUsage reportedUsage,not legacy0. <620px CSS hides partialscope label while tooltip says confirmedusage,misread risk;popover correctlypartial/unknown. Recent6glm5.3 epoch snapshots reported positivecache5/6,allunknown/unproven_transport;one rollout25MiB boundedtruncated,not fullsessionrate or supplierexecutionproof. Diagnostics empty,no finalwire evidence;no prefix rootcause claim/no blindcachekey implementation. No config/product edits by researcher.
-  retry_merged_pending_delivery: Dev3 e253889860175a16e43ddc49a270f12edfc1faf6 Gitmerged25cf29255d613ffc3490c0781039d457ab233268;5files transportretry/providerendpoint+Cargo dep/testutil,existinghttpdate1.0.3edge only. FixedreviewP2invalidport closed via exactauthority;finalPASS. Finalbyte23focused(8retry/1endpoint/14bridge)+appservernonreleasebuildPASS/diffcheck0/no paidcalls. PM readdiff and independently matched5committed/workingsha. Dev3idle safeff requested;dev1UIactive pending_sync25cf. CompleteCapsule after UIintegration,not installedyet.
-  installed_delivery: UIb28bc1063 merged9f8dd80ad59bdda921ad4ea29444e1c6039f592c;PM4hash/working/committed/reviewed.diff equality verified. Fixedreview/93unit/typecheck/focusedbrowser/VitePASS;oldInspectbrowserfailureunattributed/fullsuite nongreen. Dev1/dev3safeffclean9f8dd80,original23+historypreserved;dev2Contextheld oldHEAD. CanonicalCapsule95429exit0/releasebuild5m16s→35170cf5b411003785ab3f4820380edf9c43ae1f0ffdc90c7f2150e3dc7e7e9e. Restarttoolresponseabortedbyrestart,userconfirmed;postcheck288entries+release/source/deepstrictsignature/controlPASS,payload13976→appserver13995 underLauncher5856,rollbackd2bb7c retained. Evidence analysis-artifacts/modelhub-429-layout-delivery-9f8dd80/REPORT.md+installed-integrity/processes. CU0windows,installedUIclick/realprovider429notexercised;isolationtests distinct. CacheactualrootcauseUNKNOWN/no cachekey/footerchange. No secondrestart/rebuild.
-  longer_429_backoff_dispatched: User says default~3s too short and explicitly requests change. Dev3 newtranche safeffcanonical098136826/currentclean;only optin429 fallback uses2sbase existingjitter→default4retries2/4/8/16s≈30s,perwait60scap. ValidRetryAfter precedence/quota/cancel/lastHTTPerror/non429providerpolicyunchanged;no generalbase_delaychange/newloop/config/cache/UI. Pausedclockdefault4missing+invalid/5requests27–33s+cap/precedence/cancel/non429regression,fixedreview+nonreleasebuild then commit;PMCapsuleaftermerge. Latestfailure exactchild/parentlogs onlyanalytics,noattemptproof;do not claim observedretrycount or none.
-  longer_429_merged_no_restart: Ownerba36a661ed26ff2651cce4080d9c5c2d1f482acf merged d2e371eceb985d75d1d30bb9c784c4e8489c59a1;single transportretry SHA f0b0fab523e74b8a0ec0cb0a6119a4b13c95ec10ed91d563c36f05616e4f7a07 reviewed/tested/committed match. FixedPASS/10pausedtests/nonreleaseappserverbuild28.29sPASS;dev3safeffclean d2e371ec. CanonicalCapsule58330 running solelycandidate. USER EXPLICIT “先不要重启吧”:do not request restart/install/activate;let buildfinish and retaincandidate. Current35170cf5 remains old~3sfallback;new~30s NOT effective until later explicit user restart permission. No realprovider429 proof.
-  longer_429_candidate_ready: Capsule58330exit0;candidateabcf653f8b47402ca05f962e7341d223dc95c19f513b0d51912af9099215eec7/source d2e371ec incoming/capsule-1794807406693-7d05627dca999a0a retained. Postbuildcontrol confirms selected35170cf5 unchanged. No restartrequest/activation;log analysis-artifacts/modelhub-longer-429-delivery/capsule-build.log. Await user explicit permission for activation.
-  modelhub_contract_read: User supplied official wiki RP51wPyj1i6Yi8kHRV4ck44Onw2; lark-doc fetch succeeded. LOGID section LtWSdhBIZoaOd8xbRzscI5Mennc explicitly “生成LOGID用于排查问题”,not cachekey. Stickiness section AUBHdmGVLoxUHFxfsMDc16bjnDe documents extra header JSON session_id for accountbinding/cache, prompt-cache:new explicitly reassigns account. Example is Anthropic endpoint;applicability to current /v2/crawl GLM5.3 not yet proven. Current client session-id/thread-id headers differ from extra.session_id. Comments discuss glm-5.3-flash/single-resource cases where affinity may have little effect;not proof currentglm5.3 same deployment. Saved docs under analysis-artifacts/modelhub-cache-contract/modelhub-{doc-keywords,stickiness,logid}.json. No supplied key/model requests,config/code edits or restart.
-  modelhub_headers_dispatched: User explicitly requests bothX-TT-LOGID+extra.session_id. Dev3 newownertranche ≤6additionaldesignsources/resources,firstminimaldesign then implementation/fixedreview/focusedtransporttests+nonreleasebuild. Reuse trustedModelHubgate;extra.session_id stableexistingthreadID (not process/turn/retryID);no modelbody/cacheprefix mutation. LOGID officialformat via cited wikcnF5gKiIW655Tdqux88NMloh/readyexistinggenerator required,no fakeuuid claim/newframework. Preserve valid explicitcustomheaders/extraotherfields;invalidextra failclosed,define precedence. No prompt-cache:new/previous_response_id/guessfields/newconfig/realmodelcalls/secretlogging. Cacheimprovement+crawlactualsupportUNKNOWN. USERNO_RESTART remains:implement/merge/candidateonly,no activation.
-  modelhub_headers_design_decision: Dev36newdesignresources exhausted(+2PMsuppliedcontextJSON),officialLOGIDdoc states formatdoesnotaffectlookup/reporting;noexistingRustV1/V2generatorproven. PM explicitly chose simpleopaqueID from existingUUID capability (not claim officialV1/V2/nofakeIP/newdeps/IPprobe). Peractualsend LOGID default,newsendnewID;explicitnonemptyHTTPvalidvaluepreserved. Stableextra.session_id from thread-id,merge otherJSON fields/explicitvalidsessionoverridepreserved;invalid/duplicateheadersfailclosed. Sameendpoint helper reused,auth then decorate before transport,nonModelHubunchanged. Implementation/review/testscontinue,no newresearch or restart;activecheckoutpending_syncd1522dddc docs.
-  modelhub_headers_merged_pending_candidate: Dev31012787d94b5966c74b9b63f146fef304921c5dc merged10f121feed37989ba687cff9d1894924f2b9c6f4;PM3committed/working/reviewed/tested SHA equality verified. 3files/no deps/schema;provider_config preserves specialrawinvalid/normalizedaliases through adapter as empty-invalid/duplicates for staticBuild0send,env>static priority preserved;fixedP2closed/finalPASS. Final13focused(3config+10endpoint)+2syntheticenvchildren/nonreleaseappserver76483PASS. OpaqueLOGIDperactualsend,stablethreadextra.session_id,explicitvalidvalues/otherJSON/body/nonModelHub/catalog preserved. Capsule42866 running candidateonly under analysis-artifacts/modelhub-headers-candidate-10f121fe;doNOTactivate/restart per user. Crawlactualsupport/cacheimprovementUNKNOWN. Dev1/dev3safeffrequested10f121fe,dev2Contextstillheld.
-  modelhub_combined_candidate_ready_no_activation: Capsule42866exit0/source10f121fe/candidate50c126d1356549b96d753939fc39a130b7f82f0936f5d97c1679479949779e38/incoming capsule-1794811148708-462c5a250283aa9a. PM288entries/computedrelease/source/deepstrictsignaturePASS;postbuildselected35170cf5 unchanged. Newheaders+30sfallbackNOTlive;awaituserexplicitrestartpermission. REPORT/candidate-integrity.json/capsule-build.log in analysis-artifacts/modelhub-headers-candidate-10f121fe. Dev1/dev3safeffclean10f121fe/history+original23preserved;dev2pendingproduct_sync10f121fe only,no forcedsync. No realprovider/cacheimprovementclaim.
-  modelhub_candidate_activated_user_authorized: User laterexplicitly“重启下”;one restartrequested/completed. Postchecks installed50c126d1,288entries/computedrelease/deepstrictsignaturePASS,payload2510→appserver2604/Launcher5856,rollback35170cf5 retained. Installedmetadata sourcefcec2cdf814475008a542a80aa220b5b63fd417f differs built10f onlyPMprogressdocs(gitdiffverified),productbytes unchanged. Installed-integrity.json saved sameevidence dir. ModelHubheaders+30sfallbacknowinstalled;realcacheimprovement/real429notindependentlytested. ArkuserconfigaddedResponsesHTTP/api/v3,keyleftemptybyrequest,models ep-20261105152702-dhzxm(GLM)/ep-20261105152700-9dpml(GPT),bothcontext/max500000;postrestartconfigpreserved,credentialsnotinspected.
-  ark_429_dispatched: User explicitly“支持一下”Ark429. Dev3newtranche safeffcanonicalclean;enableexistingretryowner onlyexacttrustedHTTPSark-cn-beijing.bytedance.net[:443]/api/v3(ignorequery/tail/),no alias/region/proxyguess. ReuseRetryAftercap60/fallback2s≈30s/quota/cancel/lastHTTPerror/maxattempts;no ModelHubheadersonArk/newloop/config/schema/userconfig/cache/deps/paidcalls. Focusedgates+existingretrycontracttests/nonreleaseappserverbuild/fixedreview→owncommit,PMCapsuleintegrationdelivery.
-
-[Manifest naming delivery and bounded artifact/test-support research](pm-progress-archive/2026-11-15-manifest-naming.md): naming merged/canonical8PASS, remaining56featurediagnostics queued below; no runtime restart required.
-[Bazel boundary delivery and configured-analysis evidence](pm-progress-archive/2026-11-15-bazel-boundaries.md): facts, five APIs, common alias and binary collision merged; remaining graph/feature/instance proof stays active.
-[SDK acquisition evidence](pm-progress-archive/2026-11-15-sdk-acquisition.md): authentication history and preserved failed assumptions.
-[SDK/native delivery](pm-progress-archive/2026-11-15-sdk-native-delivery.md): pin and sandbox-output fix merged, two native libraries qualified; final consumer and four-crate semantics remain unproven.
-
-- id: cargo-bazel-test-feature-contract
-  owner: dev2/failure-final-review;PM/integration;dev1/readonly-design-closed;dev3/BEP-authority-research
-  status: fixture_outer_negative_PASS_lint7200_evidence_cap_real_diagnostics_pending
-  latest_research_handoff: Dev1 dev1-typed-await-design-c101df/REPORT.md delivered BLOCKED scope_compliant=false:9paths exceeded8, samefixed technical reference only; no retroactive authorization or product edits. Preserve capture→append/flush→publication/admission/reset gate ordering; finish does not take gate, completion freeze unproven. Test receiver/assert/ownedbool scopes candidates only; global locks/durable cancellation/fixture coverage UNKNOWN. Dev3 eight-resource bounded BEP study pending fixedreview:3official sources+1retained404,localversion/CI,existing inventory/manifest; no runtime/jar access. Standard action.execute success versus ordinary local-action-cache distinction supported provisionally, strict spawnfresh remains UNKNOWN due strategy/spawncache/wrapper boundaries. No custom parser/framework or retry authorized.
-  failure_evidence_correction: Dev2 fixedreview withdrew “three successful actions”: app5933 and login5941 success=true;thread8990 exitCode1/failureDetail without success;core5939 is successful aspect/outputgroup+fileset1, current core action UNKNOWN. Historical core PASS remains separate. Corrected FAILURE-REPORT/STATIC-EVIDENCE-OPTIONS pending rereview; latest failure-manifest.json SHA bc71ba450f1772cb78b10ccb4f92b2a35d237b5dffbf3a5ddb4d60bc8431471d supersedes b3fb. Inventory records path/classes/533entry coverage/parser_proven=false, not jar/proto SHA/version; install directory identifier is not SHA. No additional raw parse/runtime scan.
-  failure_final_accepted: Samefixed finalPASS for factual evidence only; PM read FAILURE-REPORT.md and STATIC-EVIDENCE-OPTIONS.md. Sealed failure directory files0444/dir0555; report4cecf6a5b2f4fe50bbff79d246b10502479476d5071c404bb0e1e490c48dc97b/optionsb513a84d89544243cb9814eddc045427a5e36a6b26ba1fa05670c0e2ddf95eb7/manifestbc71ba45…471d. Review correction closed; lint remains FAILED/incomplete, Context433917 remains sole uncommitted product change at1e57, no ff/retry/merge. Await dev3 fixedresearch then independent minimal implementation briefs.
-  BEP_research_review_pending: PM read bazel9-bep-lint-authority-dev3/REPORT.md SHA e6c43da6af9bc56e068c9276e626428b13d7a3e2084e7af0f5fe112f092d5569;12item manifest9fa39c90cd1b7cee96229b4623eba91f29ec3dd3aa8a0a286fa01cb1fce20051. Exact8resources retained incl404; corrected failuremanifestbc71 and inventory0ec3 verified by owner only within small-file scope. Standard executor localcache tokennull versus action.execute distinction sourced, but alternate producers/subscribers and spawn strategy/cache/wrapper paths not exhausted. PM retains original freshspawn acceptance, BEP-only not silently substituted. Samefixed review pending; future smallest capability research separate, no newrun/parser installation/framework authorized.
-  BEP_final_and_converter_dispatched: Samefixed finalPASS/no changes;12item sizes/SHA independently matched, freshspawn remains UNKNOWN. PM accepted research and dispatched separate dev3 official compact converter capability study ≤6sources incl failures, officialHTTPS≤2MiB/30s each with plannedledger/sourcehashes, fixedreview; no installation/build/tool execution/runtime scans. Prove existing official entry/version/compact/cache semantics or bounded NO_ACTION; source existence does not establish installed runnable CLI. Dev1 idle;dev2 held Context change;original10root/freshspawn gate unchanged.
-  converter_research_pending_review: Dev3 exhausted6/6 official9.0.0 HTTPS sources(all200,max23.3KB/<1.32s), stopped. Official //src/tools/execlog:parser and :converter source entries found; README requires build, installed executable UNKNOWN, no execution authorized. Reported compact Zstd/ExecLogEntry reconstruction and Spawn→SpawnExec cache/runner/exit fields;cache_hit disk/remote only, persistent actioncache omitsSpawn,worker not freshOSchild. Memory/output boundedness unresolved; PM asked samefixed distinguish parser sort/globalArrayList from converter shared reconstruction/reference-table lifetime, avoid overgeneralizing. No new sources/build/install/scan.
-  converter_report_and_test_scope_tranche: PM read bazel9-official-compact-converter-dev3/REPORT.md SHA a1161262a6d0082542551763429c94ecb8805c2ddb39407389f60327521c88d0/11item manifest8ba0c9ee4e934940734e90ede2e94c95646c89bf0395de5f5c77cf0f939ef955;fixedreview pending. Converter-specific nonzero-ID reference retention/full expanded output means no proven bounded operational solution; parser internals uninspected, no extrapolation. Dev1 separately authorized single existing context_and_history.rs test file: lexical assertion guard,owned receiver take,owned regular-phase bool at3known sites; preserve cancellation/continuation observation, no production/expect/allow/newtests. Fixedactualreview+rustfmt/diffcheck then owncommit; actual lint compilation remains pending sharedgate, no Bazel/Cargo execution. Original23 retained.
-  converter_final_accepted: Samefixed finalPASS(no changes),11items sizes/SHA matched; PM accepts bounded research only. Operational collector remains BLOCKED on compatible runnable artifact/dependencies and resource-bounded complete selected decode;no build/download/provision authorized by research. Dev3 idle, dev1 singlefile test-scope implementation active, dev2Context held. No lowering freshspawn contract or renewed giantJSON.
-  test_scope_merged_pending_lint: Owner87ebe7fbd3fe5a022c9e4c6d801398a72f1917a7 merged f6c693f8456b0e2469a6900320ee4130d2669adf; only session/tests/context_and_history.rs27+/23-. PM exact reviewed.diff equals committeddiff; reviewed/committed/merged SHA a9c74ecd8d8891290f2e153b2ebb27ae324c14033c7588409727d689ff59d148 matches. FixedreviewPASS/diffcheck0; file rustfmt baseline+working exit1 with identical normalized existing proposals, no newformatdifference (not formatPASS). No Clippy/tests/build, no claim diagnostic cleared. Dev1 original23 unchanged; idledev1/dev3 safeff requested, dev2pending_sync=f6c693f remains held1e57+Context433917. Test-only/noCapsule restart.
-  test_scope_sync_confirmed: Dev1+dev3 exactHEAD f6c693f8456b0e2469a6900320ee4130d2669adf confirmedclean after safeFF;dev1 original23paths/SHA unchanged(sync-f6c693f-receipt.json),dev3 fullstatus empty before/after(originaluntracked empty). Dev3 preserved14history/recovery51/helper7/outer55/cleanup20/BEP12/converter11 manifests+allitems sizes/SHA unchanged;nativebase untouched. Dev2 acknowledged pending_sync only,held oldHEAD+Context/no execution. No reset/stash/test/build/restart;lint/runtime validation pending.
-  current_handoff: Fixture merge1e57a656b9;dev1safefftrackedclean/original23preserved(externaldev1-idle-sync-1e57a656b9/after3a93b1d2…63a7),dev2fullcleanffconfirmed. Dev3actualrunner/binding preparation active. Dev1assignedreadonlyexistingproductionmissing-loader/setter/ctor testpaths+finiteproofmatrix;dev2assignedreadonlytwo-targetedlintbuild/rootgroups/ClippyInfo/markerproof commands+budgets. Bothsamefixedreviewrequired,noBazel/Cargo/tests/productedits/nativebaseaccess;executionlaterbrief. Maintain-project-memory used for this queue transition; no runtime change/restart.
-  real_outer_build_started: Dev3fixedactual10bindingsPASS then solecommand22500 startedrun_build.py bound1e57a656b9/existingoutertargetonly; originalbudget/6200/14history/nativecontract supervised,noquery/test/Cargo/retry. Dev2readonlylintREPORTprepared/samefixedpending:10forwardingroots,twooutputgroups-onlybuilds,BEPnamedset→realchildmarker→executionlog proof; ClippyInfoactualtypedvalue notserialized, sourceforwarding+effectivegroups only. Dev1readonlyREPORT575f5c26…a3e pendingfixed: noexistingproductionnegativeassertion; unitfallbackandcommandcfg(test)tests insufficient. Proposednormalconfigexternaltest requires finitefixture/devdepsclosurecheck before implementation. Normalcommandctor/settereffectUNKNOWN; no accessor/harness/newauthority authorized. BothreportsPMread; no laterexecutionyet.
-  acceptance_preparation_final: Dev2staticfinalPASS REPORTa2f8b762…17eb;rcisolationexplicitnosystem/nohome/noworkspace+trackedbazelrccontrolledenv/user.bazelrcabsentguard. PMacceptedeffectivegroupforwarding+realmarkerexecutionhardgate,typedproviderindependentvalueUNKNOWNwithoutnewprobe; idleuntillaterexecutionbrief. Dev1finalreadonlyPASS REPORT9386bbcf…5125/PATHSETd682f648…c9b6: existingmacroplainintegrationdefaultFfalse feasible/noattrsdepsneeded,Cargo broadselectionunificationrisknotcertified. PMauthorizeddev1onlynewconfig/tests/production_missing_loader.rs(twoentrypoints/Other+exacterror/validabsolutehomes),samefixedactualreview/staticchecks; noBazel/Cargo/testexecutionbeforeseparateresourcebrief/noearlycommit. NoBUILD/Cargo/productionAPI/variant/setting/featurechanges. Dev3build22500continues;normalcommandctorstillUNKNOWN.
-  negative_source_ready_build_running: Dev1singlefilestagedSHA2ce4b5407aff823345ffa12b5b40653e47cc8ba001f439dc79a9f06a1a2028ea/fixedactualPASS/rustfmtcheck+diffcheck0/no rewrite; PMreadfileandaccepted. HEAD32db7b3ae/original23unchanged; noBazel/test/commit; PLAN9f3c26eb…044 awaitsserialresourcebrief(twoexactownersaquery+single-target2tests). Dev3formal22500at~19minrunning/dependencies/no selected6-ownerFsubcommand/nofirsterror,~41mremaining+120sfinal/free157.49GiB/growth0.78GiB/BEP25.88MiB; nohardblocker. Dev2assignedexternal-onlyactualrunner/collector/bindingdraft+samefixedreview forlater2lintcalls,execution_authorized=false/noATTEMPT/noBazel/nativebaseaccess; original10roots/controlledrc/full6200guards/dedicatedbase/BEPmarkerexecutionjoins/boundedbudgets.
-  runner_preparation_parallel: Dev1alsoassignedexternal-onlyactualnegative2callrunner/collector/bindingdraft+samefixedreview,noATTEMPT/execution_authorized=false/noBazel/Cargo/test/commit. Keep1staged/original23/full6201guards; ordinaryconfignotcfgtest/supportoff+exactexternjoin prerequisite, realBEP/XMLexact2PASS/noskip/fresh-or-cacheclassified. Dedicatedbaseproposal withoutdev3nativebaseaccess; explicitanalysis300s32MiB/test1200s estimate/seriesguardscleanupbudget, coldcostmayrequirejustifiedrevision. Dev3~28.5mV8dependencies7446/10022/nochosenFproducerorerror/~31.5mremaining/growth1.58GiB/BEP35.98MiB/free168022765568B, nohardblocker; PMreadonlystderrnoerror.
-  actual_F_common_success: Dev3~44.53m/2671.78s/928.22sworkremaining+120sfinal/8066of10022/noerror. ActualBEPactionCompletedsuccess true Fcommand/config/ordinarythread05a257… andcommon13caa8… outputlibcommand_service-1846779758/libconfig_service-2107641255/libthread_service-436022359/libcore_test_support-1548656949.rlib; originalcommon7APIcompileerrorsabsentonthatsuccessfulpath. Fulljoins/finalreview/outer/unitself/clientstillpending. Growth2.21GiB/BEP47.66MiB/free155.96GiB. Noextensioncurrentbuild. Dev1disabledrunner3a6605aa…5b64/collectore7fec646…e592 fixedPASS(responseunsupported→UNKNOWNstop)/noATTEMPT. Dev2disabledrunnerb0ba07d7…8735/collectordeafaa58…2400 fullfixedPASS/cleandev2; PMreadPLAN. Basedactual44.5mincoldcost, assignedbudget-onlylintdraftdelta3600s/stage+120final=7320sseries/samefixedincrementreview, noexecutionauthorization/resourcesunchanged/noATTEMPT.
-  outer_TIME_LIMIT_EPERM_recovery: Command22500exit1 near3600s cleanup; originalhelpergroup_exists killpg(pid,0) PermissionError EPERM escaped, result.json absent. Worker records Build/shared3600 budget, bazel_pid58411; trueBazelexitUNKNOWN/BEPnobuildFinished-aborted-outercompletion. Separateauthorizedfinalcollector16743exit0/45s preserved recoveryprovenance thread-service-fixture-isolation-recovery-dev3;6200/source/3locks/GC/14historyPASS. Exactps58411absent/commfiltersnomatchesbut originalworkerPID-startnotrecorded, notabsoluteabsenceproof/EPERMnotnonexistence. Noadditional signals/buildretry/productchanges. Dev3preparesfixedreviewfailureREPORT+minimalexternalhelperproposal(nohistoricaledits);PMreadactualBEP4success+originalhelpermissingEPERMcatch. Dev1/2disabledrunnerreadonlysame-riskassessmentassigned, noexecutionorpatchuntilreviewedplan. SubsequentlintbudgetfixedPASSf4e23fb7…680c/7320s; negativebudgetfixedPASSabf07aaf…ff0c/4020s; bothremainnoATTEMPT. Rootouter/unitself/lint/productionruntimeUNKNOWN.
-  external_supervisor_repair_dispatched: RecoveryfixedfinalPASS REPORTda794045…f22/manifestcab7a6f6…51e9(all51items), accuracyonlynotbuildPASS;actualcommonfull3joinsverified. Dev1fixedreadonlyPASS EPERMalreadycaughtrejectcomplete butI/O/identitygaps;dev2cleanupEPERMcanomitstagefactswhileusuallyseriessaved. PMdispatchedthreeownersownexternal-onlylocalrepairs: dev1negativeexistingdraft/dev2lintexistingdraft/dev3newindependentdirectory(nohistoricaledits). TypedprobeESRCHabsent/EPERMunknown, journalprobe-dispatch-wait/errors, startupidentity/argv/basebinding, boundedcleanup/isolatedguardcollectionsave/fallbacknonzero;unknownneverPASS/noidentitybroadkill. No sharedframework/productauthority/protocol/newstate machine. Samefixedactual→mock-onlyESRCH/EPERM/TERM-KILL/wait/savefailure/identitytests→finalreview; no actualprocesssignals/probes/Bazel/Cargo/build/ATTEMPT, authfalse. Originalbudgets/collectors/roots/stagedtest+original23held. Allfutureactualvalidationpending.
-  supervisor_helper_accepted_new_outer_tranche: Dev3fixedfinalPASS externalREPORT6e5ad5ef…8407/manifest40656f89…fc3b/7items;helper235b4a28…1c04/tests63d75f3d…6ac7,12mockPASS/AST/182+163lines,protected51+14historiesunchanged. PMreadhelper/REPORT;requiredexitedleaderABSENT/BazelmemberPGID/incompleteadapterrejectionincrementsreviewed. Formalnewdev3trancheauthorized: newdirectorytrueouterrunnerintegration+samefixedactual/necessarymock→solebuild,clean1e57baseline/full6200/15threcovery51manifest/helperhash;originalnativebase/targetflags/jobs4/3600+120/budgets unchanged. Preflightexactbaseprocess+nonblockinglockexclusion,oldPGidentityUNKNOWNnotrecoveredclaim. No cleanup/rebuild/query/Cargo/test/retry/keepgoing; actualfreshvsreusedF/common/unitself/fourthmd/outerBEPfacts required,missingUNKNOWN. Dev1negative/dev2lintlocalrepairsstillactualreviewpending,disabled/noATTEMPT/no realprocessactions.
-  lint_supervisor_final_accepted: Dev2actual+finalfixedPASS/20mockPASS0.025s/AST/full6200bytesmodesclean. PMreadSUPERVISION-DELIVERYb3528ba5…ccbc;run0d3eb24c…8f2c6/tests910d96d7…3ef4/binding697b3ca9…7369/exactdiff7fe39f4c…b9bf9/mocklogc33e4e44…ecc;385→578lines+256mocklines,collector/commands unchanged,7320budgetunchanged. Remainsfalse/false/briefnull/noATTEMPT-runtime. Dev1actualfoundworkerterminalsavefailurecouldallowBazel0/worker1falsePASS, ownerpatchedrequiredinitialandcleanupworkerexit0+actualBazelexitseparate andaddedintegrationmock;latest673runner/255mock21casesawaitfixedincrementreview/nottested. Allproductsinglefilestaged2ce4/original23unchanged. Dev3realrunnerintegrationactive, no newbuildyet.
-  negative_supervisor_final_accepted_simplify_outer: Dev1actual/finalfixedPASS/21mock0.052s/AST-diffchecks,PMreadSUPERVISION3e62fca2…29b;runner1def6f62…a93f/tests5c74c884…ba3b/diff44059492…4a54/logd633ac8e…a9b1/proofc9d5fc75…12b6;673lines/255mock;product2ce4/original23/1stagedunchanged/4020s80MiB/authfalse. PMfoundargvnoconcurrencycap,assignedreadonlyresourcesuggestion/floor-growthguardcheck beforeactivation(noeditsyet). Dev3attemptedctypeswaitid/sysctl/nativeABI (~55lines+35test) toexpandcleanupcoverage;PMpaused/challenged scope. Owneragreednoevidencednecessity/newABI/zombiehazards;PMauthorizedremoveallnative/parkstate,existingPopen.wait+finitepsidentity/requestedargvseparate,ABSENTnormal/PRESENTunconfirmedUNKNOWNfailclosed,nevermemberinferredwholegroupownership. Alsofinalchildexit/signalaggregatePASSfix+mock. Samefixedlatestactual→mock→solebuildoriginalbrief remains, notyetPASS/executed.
-  resource_and_simplification_increment: Dev1readonlyconfirmsnewNfreshlargecoldclosure(44normal+3platform+12devdirect;Cargo union1012notconfiguredcount),nojobs/CPUorfloor-growthguardcurrently. PMauthorizedonlyresourceincrementjobs2cpu2/pre64GiBfloor32growth24GiB/entireownedRUNTIMEboundedlowfrequencyallocatedsampling/errorsUNKNOWNfailclosed,keep4020s80MiB/roots/product/authfalse,actualreview→newresource-mocks/static→finalreview,noactualsampling/build. Dev3removedallnativeABI/relatedtests;newrunner277lines/tests171/exactpsdoubleobservation+requestedargvseparate,finalchild0/nosignalrequired;approved-contentebaf6528…054bindsstaticinputs,latestactualreviewpending/noATTEMPT/probe/test/build.
-  repaired_outer_batch_started: Dev3latestactual12inputsPASS/10mockPASS0.022s/ASTandhash unchanged;approvedebaf6528…054/mock-validationb5507986…ac9/startupfinalfixedPASS(all12+51recovery+7helpermatch). Sole newcommand48640run_build.py startedinthread-service-supervised-build-dev3; preflightidentity/source/history/baseexclusion+lockgates beforeBazel, actualBazellaunchpending. OriginalTIME_LIMIT/EPERMevidenceimmutable; noautomaticretry/extension. Dev1resourceincrementimplementedpreBASEstatvfs64GiB,workerfree2s/growth30sowneddu -s-k-P timeout≤5clippeddeadline/floor32growth24/jobs2cpu2;9resource-mocksawaitsamefixedactual,authfalse/noATTEMPT. PMrequestedDarwinducontract/deadlineunknown/errorpreservationverification,noactualresourceprobeortestbuild.
-  repaired_Bazel_started_resources_ready: 48640fullprocessscan3329138B/matchesempty+nativebaselocknonblockingacquirereleasePASS. PersistedworkerPID=PGID93581/start21:20:02/Bazel93676inheritsPGID93581/start21:21:10/requestedargv+observedcommand/errorsempty;actualsingleBazelcallanalysis-depsRUNNING/noerror,notoldPGidentityrestoredclaim. Dev1resourceactual/finalfixedPASS/12newmock0.010s/AST-bindingschecks,PMreadRESOURCES;runner77b6560a…6116/budgetc7fe4155…fdbc/autha820bb82…68de/mockf975ecad…f947/logcd4467e1…be7a/proofc4bd30d4…537c. SavefailureP2closed→topUNKNOWN/deadlineexhaustedrefusesdu;old21notrepeatedasunchanged. Product2ce4/1staged/original23unchanged/4020s80MiB/jobs2cpu2/pre64floor32growth24,authfalse/noATTEMPT-runtime. Readyonlyforlateractivation/resourcebindingincrement;noactualnegative/lintyetrun.
-  outer_real_success_parallel_gates: 48640exit0/supervisorcomplete/nontimeout2128.003s/Bazel0in2011.586s;BEPoutertargetCompletedcfg91608cb2…5904success+buildFinishedSUCCESS. RealunitselfRustc cfg13caa8…/--test+supportsuccess,1retainedaction/no failuresomissions;610994688Bbinaryexceeds256MiBsinglehashcap=boundedUNKNOWN,noadditionalread. Otherproviders/common/clientnofreshactions/history4successseparate. worker/final0/cleanupABSENT-nosignals-errors/6200-3locksGC-15historyPASS. PMreadactualterminalJSONs;ownerfinalREPORT/fourthmd/historicaljoinsreviewpending. PMauthorizeddev1negative+dev2lintparallelindependentfreshbases/jobs2each(total4)/growth24+20=44GiB/free~151.9GiB/pre64floor32; no sharedwritablecache/nativebaseaccess. Dev1activationfixedPASS/runneref9cb617…5065d(AUTHSHAonly)/source32db+1staged2ce4/original23unchanged,solecommand42525seriesstarted;analysis300→test3600→final120/80MiB,firstfailureUNKNOWNstop. Dev2activationbindingreviewpending/original2lintcalls7320s128MiB20GiB;noextraquery/retry/commit/restart. Finalnewdev3manifesttobindwhenformallydelivered,notfabricatedorblockingexistingauthorization.
-  outer_final_PASS_negative_resource_failure_lint_running: Dev3fixedfinalPASS REPORTfc25628e…2799/evidence-manifest.jsonad2eb5ff…aa23(55items),PMreadREPORT+terminalJSON+independentmanifestSHA. Fourthmdsourcechain/execinput+successful--testcompileverified(norun);historical3externjoinsaccurate. PMfirstsentwrongmanifest.jsonpath,correctedevidence-manifest.jsonbothowners,noactivebindingchanges. Dev2activationfixedPASSsole18517series/clippyRUNNING/independentbase;Bazel7509PG7208start22:05:52observedJVMownbaseconsistent,guarddoesnotcomm-equality/nochanges/free~142.3GiB. Dev1sole42525exit1/457.955s:analysis0/201.566s1698327B/directordinarycfg[]no--test/support+exactoutput-inputjoin,materializedmanyargfilesNOTcomplete;testdu5stimeout→resourceUNKNOWN/worker1/Bazelnull/noXML2PASS/BEPnotterminal. Strictcommandidentitylauncher→JVMrefusedsignal/PG5895residualUNKNOWN,originalseriesfailed. PMauthorizedseparaterecoveryexactPID5898sameUID/start/PGID/session+ownJVMbase/fullmemberenumeration;onlyPG5895TERMdispatched→ABSENT≤.27s/noKILL,nonchildreapECHILD/BazelexitUNKNOWN/escapeddescendantsunproven. Recoveryguards+fileonlycollection/fixedfailurefinalreviewpending,no retry/commit/productchange. Proposednextstaticminimalduguard/execidentity/warmownedbasereuseassessmentonly.
-  negative_failure_final_and_continuation_preparation: Fixedfailure/recoveryfinalPASS/PMreadREPORT031e8daa…d56a/84itemmanifest3f495582…dddd/rawfactsb828c894…6b44/recoverycc0be256…6410. Full6201/source-state/original23/staged2ce4preserved;lastfree152728264704,postrecoverydu5salsotimeout/no causeproved/noextraexecution. PMauthorizednewexternal-onlycontinuationpreparation(afterfinalPASS): immutableold84/ATTEMPT, reuseownedRUNTIME/exactsource-tool-contractchecks/noallocationbaseline reset; preferoneexistingtargetfreshtest/no repeatedaquery, referencecompleteoldanalysis+materialize48argfilesaftertest/toolhash; ifidentitycfgnotmatchreportgap. Resourcepre64floor32/24GiBtotalowned/free2s/allocated120s timeout30clippedbudget+cleanup,timeoutUNKNOWNstopnotignored. Narrowlauncher→JVMsamePID-startUIDPGIDsession/exactroots/fullgroupbeforedispatch,otherwisefailclosed/no nativeABI/framework. Samefixedactual+necessarymock→sealedproposalonly/authfalse/noATTEMPT/noactualdu-Bazel/no productcommit. Dev2clippystillindependentlyrunning.
-  clippy_real_failure_and_local_fix_scope: Sole18517seriesexit1/1211.67s/Bazel1worker1,cap/rawincomplete/collectorunrun/argumentneverinvoked. Evidence393749860B(375.5MiB;exec371833509/BEP19445006/stderr155125)overshot128MiBmonitorednotquota;growth6.36GiB/free140.6GiB. Cleanup/finalESRCHABSENT/nosignals/errors/guards_equal. ReadonlyBEP11482events/lastMessagetrue/buildFinishedBUILD_FAILURE1; actualappservercommonClippyexit1 server_request.rs78/94expect_used diagnostic,notcap-onlycause. execwellformed2857records: corecommonrealnoncacheClippy0+appcommon1. Coreanchorrealaspectgroup→common.clippy.ok→matchingnoncachespawnPASS;other1aspectfailed8INCOMPLETE/default10successnotlintPASS. Oldcollectorrecognizesid.finishednotactualbuildFinished,unrununknown. PMreadsourceandraw;failurefinalreviewpending. ConditionalnewtrancheafterfixedfailurePASS: samefixedproposal→onlyserver_request.rs2Optionexpect→anyhowContextResult errors/samemessages/noallow/nohelper/normalbehaviorpreserved,pendingactualreview/no commit;newexternalwarmbase2lintdraft1GiBcapbased371MBmeasurement/same10roots7320jobs2/20GiBtotalnotreset/localterminalschemafix+necessarymock/sealedproposalonly/noBazel. Dev1newcontinuationdraftpreparingoneexistingtest/historicalanalysis+48argfiles,old84hashintact/authfalse/noactualdu/probe/build.
-  failures_accepted_negative_continuation_activation: Dev2failurefinalPASS41manifest6019565a…c9ee/EXECUTION-REPORTb2d5c5ba…7c47,nowContextproposal+onlyfilefix/warmdraftpreparation. PMclarifiedoldcoreanchorrealPASSmaybereusedexplicitlyhistoricalwithunchangedrelevantfacts,notrequireall10freshorsingleactiondigestfield/noextraquery/forcedrebuild;missingcurrentidentityproofUNKNOWN. Dev1continuationactual/finalPASS runner75893fe5…a8a7/collector80ea9783…6fcb/REPORT86136412…d8c7/20manifestf17d457f…bc6/proofaa9ba517…1a4. Initial15mock14PASS1testbindingFAILretained;onlymockcontext2linefixreviewed/solefailedcasePASS0.002slog457a7379…efc0,old14notrerun/nofirstpassgreenclaim. Source6201/original23/staged2ce4/tool/locksGC unchanged. PMreadPLANandaccepted;formalconditionalactivationissuedandsatisfied: preserveold84+sealed20,auth/source-resourcebindingincrementreview→solefresh-test/noaquery/oldanalysis48argfilesmaterialize,normalownedbasereuse/cumulative24GiB/du120s30timeout/test3600final120ceil4020/80MiB/jobs2/pre64floor32. Successfinalreview→owncommitnewtestonly,failfirststop/noautofix. Activationpending/notyetexecuted.
-  negative_warm_continuation_started: Dev1original20+manifestfullypreservedcontinuation-preparation-sealed/andold84unchanged;activationonlyauth+source/resource/history/sealedbinding/AUTHSHAincrement fixedPASS/runnnerf160ec03…3ea4/collectorunchanged. HEAD/source6201/modes/original23/staged2ce4/GCmatch. Solecommand74920seriesstartedhistoricalPG-exclusion-cumulativeallocation30spreflightbeforeBazel;noaquery/newretry,UNKNOWNrefusesstartup. NewexecutionfilesseparatefromsealedREPORT/manifest. Dev2limitedhistoryinputreviewofoldcoreSpawnExec(server_request/appcommonnotdeclaredinputsifproven)preparing,noallgraphquery/probe/cacheclear;Context/warmdraftremainnotexecuted.
-  negative_two_runtime_tests_PASS_recollection_only: Sole74920exit1/85.930265s becausefinalcollectorasserted2namedXMLcases; actualtestBazel0/workerinitialreap0/cleanupPG35404twoABSENT/noerrors/allguards6201+original23+2ce4equal. FreshnoncacheduniqueBEPtestattempt+summaryPASSED/buildFinishedSUCCESS;actualtwoexactlibtestnamesok/summary2passed0failed0ignored0filtered. PMreadretainedXML/log/stdout: BazelgenericXMLtargetcase1/statusrun/failureserrors0/systemoutcontainsactual2tests; originalXMLshapeassumptionnotuserproductcontract. Resourcecompletionfree150815617024/owned4009779200,preflightpassedbutinitialnumeric overwrittenbylatestdisclosed. Originalseriesfailed/materialized48argfiles-rustctoolhashnotreached. ACTIVATION-REPORT88d364d2…8d1/rawfacts33af3ae8…4104/48manifestdd36ecf0…5e4awaitfixedfailurefinal. PMauthorizednewfile-onlyrecollectionafterfailurefinalPASS: immutableold74920/raw/collector;localgenericXML+samefreshBEP+strict2names-summarylogadapter/necessarymock→onebounded120scollector+existingI/Ocap/materialize48args-toolhash-join/sourceguards;noBazel/test/aquery/du/probe/parserexpansion. NewfinalREPORTmustnotretrogreenoldseries;successfixedfinal→owncommitonlynewtest,otherwiseUNKNOWNnocommit.
-  expect_fix_actual_PASS_warmdraft_review: Dev2proposal/actual/formatfixedPASS singlefilecodex-rs/app-server/tests/common/server_request.rsSHA4339176f…fc76;PMreadactualdiff+Context/two.expect→.context(sameoriginalmessage)?/normalserdeassertorderunchanged/abnormalpanic→Err explicit. Rustfmtcheck0warningonly/noBazel-Cargo-commit. HEAD1e57onlythatfileunstagedM. Newdev2-fixture-lint-warm-preparation-1e57a656b9 draftsamefixedactualpending:run35+/11-,collect60+/9-,24mockcandidate;1GiBcap/actualbuildFinished+legacy0/fullold+newownedallocation20GiBnoreset/warmbaseexclusion-lock/onlyproductdiff-source6200/history10roots7320jobs2. Historicalcore2272inputs/argvnoserver_request/appcommon/app_test_support,config-output-marker-toolboundreuseonlynotcurrentfullactiondigest. Old41immutable/authfalse/noATTEMPT/newruntime/noOSprobes-walk-build;actual→24mock/static→finalsealed→lateractivation. Dev1old74920failurefinalPASS/fileonlyrecollectionpreparing,no newtest.
-  negative_fileonly_recollection_complete: SamefixedactualPASSbytecodeP2closed(sys.dont_write_bytecodebeforeoldimports)/10mockfirstPASS0.026s;solefileonly25952exit0/31.058820s<120,PMreadresultcomplete/evidence_complete/guards_equal/immutable_inputstrue/original_series_completefalse. GenericXML+twoexactlognames/summary+samefreshnoncachedBEP/outputhashvalidated;48materializedargfilesoriginaltokenrulesallpass/no--test-testsupport-orunsupportednested;actualrustc87b02c67…dfc8inownedrepo-cache. Historicaluniqueconsumer-producerfulloutput/inputjoinkept,notcfg-equivalence/freshproducerclaim. Beforeafterguardbytes/old48-old84-sealed20unchanged/noBazel-test-aquery-du-probe. OwnerREPORT/manifestfinalreviewpending→authorizedowncommitonlynewtest2ce4/reviewedbytesmodes/original23preserved thenPMGitmerge. LintdraftP2historicalreusecurrentcachedowner/mnemonic/runnerchecksadded,25mockcandidateafterlatestactualpending,noBazel;Contextproduct433917unchanged.
-  negative_test_integrated_lint_authorized: Dev1recollectionfinalfixedPASS REPORT3a978842…30ed/22manifest4bf3944a…6872/evidence1984fbc5…d2de/result27fad6b2…3238;owne7e0d4ebddc14015785f5ee1e08258b5ddbe5bd0 parent32db7b3ae onlynew63linetest100644/reviewedcommittedworkingSHA2ce4identical/commitreceipta73481bf…d8b5/original23preserved/trackedclean. PMreadREPORT+gitshowhashandGitmergedc101dfbe8179bafeecb24200e898698d5cbff435. Testonlynorestart;dev1/dev3idleclean-safeffrequested,dev2activepending_sync_from_main(no midrunbindingchanges,newtestnot10lintroots). Dev2warmfinalfixedPASS/25mockallPASS/14hashAST3/source6200/old41immutable;DELIVERYc83cf0e7…b946/19manifest1a8a4412…aea/mockad78ac32…5a0a. PMreadDELIVERY/diffauthorizedactivationincrementreview→sole2warmcalls/10roots/same7320/jobs2/1GiBcap/20GiBtotalowned/noreset;freshorfinitehistorycorePASSseparate/currentcontradictionUNKNOWN/firstfailstop. Successfinalreview→owncommitonlyContextfile433917thenPMmerge;notyetnewBazelreported. Oldfailure18517unchanged.
-  idle_sync_complete_lint_entry_started: Dev1safeffc101dfbe8/fullstatusonlyoriginal23/pathsSHAexact/stagedunstagedempty/product2ce4proofc823fa06…65bd indev1-idle-sync-c101dfbe8179;dev3safeffsame/fullporcelainempty/all14histories+recovery51/helper7/outer55hashessizesmatch/noextraexecution. Bothidle. Dev2activationactualfixedPASSbindinge1338168…a51/ACTIVATIONcdf2efb9…53a/preparation19sealedimmutable/run-collect-commandsunchanged;soleexec72661PYTHONDONTWRITEBYTECODE=1python3run.pystarted/full6200-resourcepreflight/noATTEMPT-Bazelinvocationyet/stderr0B. Active1e57/onlyContextfile433917/pending_syncmainc101dfheld/noinputchanges/noquery-extraprobe-retry. Awaitactualgatesandfirstfailure/terminal.
-  finite_command_ctor_proposal_dispatched: Dev1readonlynewquestion≤3existingrelevanttesthelpers/≤12directfiles: existingappserver-or-execnormalpublictoolintegrationfreshprocessexacttest observabilityoffirst2processIDs1000/1001 withcommonctorsoleenabler/noexplicitsetter/commandowncfgtest. Reuseoldstaticchain/absenceandFjoins,do notrepeat1000search/allgraph. Needactualrequest/resultreader/normalconsumerfixture/cleanupcontract,smalltestproposalorfiniteNO_ACTION/UNKNOWN, samefixedreadonlyPASS; noaccessor/helperharness/variant/authority/sourceedit/Bazel-Cargo-test/dev2baseaccess. Implementationlaterbrief;normalcommandruntimecurrentlyUNKNOWN.
-  finite_command_ctor_NO_ACTION_final: Dev1samefixedreadonlyPASS/PMreadREPORTab3d3995…7aff/PATHSET84817430…88d0/proofc70bd403…9561,3roots+9connected12filesquotaexhausted/nofurthersearch. Inspectedcommand-exec/process-spawnIDsclientassigned;realexec_commandSSEecho/yield500noalive-reservation/resultIDparser;McpProcessseparateappserverchild,normaldep/devdep/Fcompileorparentctorstorecannotprovechildenable. ExecapplypatchspawnsCLI/delegatedhelperbeyondquotaUNKNOWN. No readyexistingfixture/sameprocessbridge/observableresultparser/sessioncleanup identified,finiteNO_ACTIONnotglobalabsence;normalcommandctor/setterruntimeUNKNOWN. No accessor/harness/variant/explicitsetter/sourceedit/run/cacheaccess;source12hash+HEADc101df/statusoriginal23preserved,trackedclean/dev1idle. Reopenonlyconcreteexistinginprocesspublictoolfixtureidentified/separatebrief,notrepeatinventoryorinflateframework. Dev2warmclippy72661last5743/13878V8dependenciesRUNNING/noerror/noargumentyet/nobindingchange.
-  warm_lint_TIMEOUT_residual_recovery: Sole72661exit1/stage3551.2307s/series3600.5593s/worker1/stopTimeoutErrorsupervisordeadline/Bazelexitnull/rawincomplete/collectornotrun/argumentnotinvoked. Originalstage+finalPG40826PRESENT/leader40826reaped1/identityESRCH→refusedTERM/nodispatch/residualUNKNOWN;PMreadseriesJSON. guards_equal/after_savedtrue/log20717538B/allretainedallocation8017772544B/free150149259264,no productcommit/ff/retry. PMauthorizedindependentrecovery-40826/currentanchorBazel40844sameUID501/start23:26:40/exactownedJVMbase-userroot-jar/fullgroupenumeration→conditionalTERM5/KILL5/no broadkill;old38failedsnapshotmanifestc2cfe7fd…ea61immutable. Twoinitialsnapshotsanchorstablecommandaca8e989…fcf3;firstmembers57118directownedwrapper/57129commandmissingrace,second57129gone;pssess0notactualSIDproof/no signalsyet. Furtherlimited≤2snapshotstdos.getsid/getpgid授权(noFFI),currentfullUID-SID-PGID-PPIDcommandownershiprequired;actualmismatch/EPERMstop,priorracepreservednotinventcurrentmember. OrphanresourceNOTreleaseduntilobservedABSENT;no newbuild orlivebindingchanges. Failure+recoveryfixedfinalpending.
-  warm_lint_recovery_group_ABSENT: StandardOSgetsid/getpgid confirmedanchor40844UID501/start/JVMexactroots+jar,actualSIDPG40826;fullmembers40844+58016+58026wrapperssameUIDSIDPG/directPPID40844/ownedcommands,notpssess0. SamefixedcurrentownershipPASS→onlyPG40826TERMdispatchtrue/groupABSENT0.211s/repeatABSENT/noKILL;ECHILD10actualBazelexitstillnull/escapeddescendantsnotproved. Originalseriesfailureunchanged;postsource6200/product433917/old41sealed19/freeguard+boundedfileevidence/finalreviewpending/noffcommitretry. PMrequestedstaticminimalnewproposalonly: normalwarmownedreuse/no20GiBreset;newstage7200each+120final14520basedV8cost(originaldeadlineunchanged)/same10rootsjobs2-1GiB;localrecordedBazelUIDSIDstart-exactmember/groupfallbackafterleaderreapwithstdOSidentity&ownedJVMroots,unknownEPERMrefuse/no nativeABI-framework. No implementation/executionauthorizedyet.
-  lint_timeout_final_accepted_new_tranche: Fixedfailure+recoveryfinalPASS FAILED-EXECUTION98f55efd…a275/RECOVERY-FINALe6dc92b9…6c00/38snapshotc2cfe7fd…ea61/18manifestdf60cac0…5bb,postBEP9425parseable/noterminal-exec/gatesUNKNOWN;postsource-product-lockGC-old41sealed19allmatch/free150006300672/noextraallocateddu. PMreadNEXT-STATIC-PROPOSALcb887e5a…cacandaccepted. Formalnewindependentexternaltrancheauthorized afterfinalPASS(nowmet): keepuncommittedContext433917/HEAD1e57/pending_syncc101df/allhistoryimmutable;localbudget7200each+120final14520/active14400+standardrecordedBazelUIDSIDPGstart/exactJVM-root-jar/fullmemberfallbackonreapedleader;unknownEPERMrefuse/no nativeABI/framework. Same10rootsjobs2cpu2/1GiBcap/20GiBtotalownednoreset/pre64floor32/warmreuse/noextraquery-cacheclear-forcerebuild-easierroots. Fixedactual→necessarynewmocks+affectedold25→staticactivationfinalPASS→autonomoussole2lintseries authorized(noPMrepeatedgate);firstfailureUNKNOWNcapstop/noretry. Completebothgatesfixedfinal→ownContextcommit/PMmerge,otherwise nocommit. No newimplementation/buildreported yet.
-  lint7200_batch96951_started: Newdev2-fixture-lint-warm-7200-1e57a656b9 latestfixedactualclosedUNKNOWN-afterTERMmustrefuseKILL P2/preflightresource-samplepersistenceincrement. Mockattempt1SyntaxErrornestedwith>20/29notrunretained;testonlyExitStackreviewedfix→attempt2exit0/29allPASS. Static6200/tool-lockGC/pinnedjar/41+19+38+18historymatch;sealed17/latestPLANa0192f3d…1868/run137+/25-/tests243+/6-/collectunchanged. ActivationfinalfixedPASSbinding297c5425…b837/brief5a129d…d144/manifestddf240…f417→soleexec96951entryRUNNING. Actualpreflightsamplefree149973880832B/all3allocated8244277248B/baseline0/pre64floor32-20GiBpass;ATTEMPT+firstclippyinvocationpersisted/stderr0/no terminalfailure/argumentnotstarted. No extraquery-probe-sampling/inputchange;product433917/HEAD1e57/pendingmainc101dfheld.
-  lint96951_cap_terminal: Sole96951exit1/6231.765018833s/worker1/Bazelexitnull/collectorunrun/rawincomplete/argumentnotstarted/combinedevidencecap;log2503402999B(exec~2.3GiB)overshot1GiBmonitored-notquota/allretained18079379456B/free140490469376B/guards_equal-after_savedtrue. StagefallbackexactmemberBazel65018UID501SIDPG64967/startMonNov1601:12:20/fullJVMownedrootsverified→TERMdispatchtrue;waitprobeEPERMUNKNOWN/noKILL/stagecleanupunknownpreserved. Final2ESRCHABSENT/cleanupcomplete/residualfalse/noextrasignal;no newrecoveryneeded/Bazelactualexitstillnull/escapedabsenceunproven. Rawfurtherexpect_used/awaitdiagnosticsnotyetboundedattributed/no gatePASS. PMauthorizedonlynewfailurefile-evidence/boundedstderr-BEPread and ifneededone≤3GiB≤180sstreamhash-execlog(nohugecopy/load/reparse),actualdiagnostics-rootfacts+sourcehistoryguards/fixedfailurefinal. MinimalstaticBEPactionfields/built-incompact-existingtoolinvestigationonly/noCLIquery-download-newparserframework;cannotjustincreasecap/clearolds/reset20GiBaccounting. Product433917/pendingmainheld/nocommit-ff-retry-newbuild.
-  goal: Prove four-crate cfg/extern/configured identity, setter-reader AtomicBool ownership and production ctor reachability before feature changes. Preserve production-off/test-on/config missing-loader fallback. Remaining56featurediagnostics unresolved; CI not green.
-  integrated: SDK d685fdf87 + scratch a594730c7 Gitmerged b0e51a8a; command-service and eight missing direct local BUILD packages also merged. Fixed reviews PASS, exact package queries PASS, observed aarch64 CoreAudio/WebRTC libraries built. Independent nm/ar bridge attribution accepted with original runnerfalse retained. [Native delivery](pm-progress-archive/2026-11-15-sdk-native-delivery.md) preserves reports/failures/limits; [boundary archive](pm-progress-archive/2026-11-15-bazel-boundaries.md) preserves earlier repairs.
-  current_source: Native/attempt2 evidence bound b0e51a8a/MODULE7c07f143…161e/6193tracked. New integrated canonical24c2370d2634fdc1de8eaae6513469cc181f7a0b includes thread-history+memoryalias; dev3 must explicitly rebind full new manifest before continuation.
-  plan: Four calls/nine roots/eight Rustc owners, commands1bc81421…41f3 unchanged: declarations→configured deps1→production client/common somepath→bounded Rustc actions. New exclusive outputbase/warm repo caches/900s(main840/final870)/32MiB. No build/test/fifth call. Strict lockerror/no remote/full source-lock-GC-env-tool guards; any blocker stops without feature/lock/package edits.
-  first_attempt: Fixed runnerdfc55585…7ad4 command11485 exited1/27.492s at2MiB process argv snapshot cap; stages0/no Bazel launched. Final guards PASS/no signals/residue. four-crate-configured-post-native-dev3/REPORT6481b118…9588/result082c4756…8c7f/manifest6d784fbb…defa; fixed final PASS.
-  next_authorized: After first fixed final review, minimal streaming process check scans to EOF under16MiB, retains only protected-root matches64KiB, excludes ownedPG; no absence claim from truncation. Separate evidence; verify unused runtime empty before reuse. Fixed actual runner delta PASS authorizes sole original4calls, no extra PM stage permission.
-  attempt2: Command87339 exit1/90.069s; query9 declarations0/4.242s (5libs4tests), cquery1/4.339s because thread-history has no BUILD, referenced by app-server→client. Stages3/4 not executed. Full guards/history/cleanup PASS; fixed final REPORT6ddcad1a…8b7d/result253fa6ec…1a62/manifestcf8d2e14…13f5 PASS, PMread rawstderr. No configured semantics proof.
-  repairs_integrated: Thread-history61c0424ed six-line BUILD/query0/3.617s/fixedfinalPASS; memoryalias34b925f57 six-line publicalias→:service/query0/64.067s/fixedfinalPASS. PMread commits/reports and Gitmerged24c2370d2634fdc1de8eaae6513469cc181f7a0b. Reports thread-history-package-query-6bdfe699e-dev2/REPORT04a83f3c…64b8 and dev1-memory-service-alias/REPORT88fa2455…0b6f. No Rust/features/locksSDK/defs changes; only unconfigured load proven.
-  resume: Dev3 authorized clean ff24c2370d/full new source guards+exact binding/fixed actualrunner review then only3remaining originalcalls(commandsf649d677…e102),900s32MiB/warmcaches/exclusivebase. Nine declaration reuse requires310inputpathset/hash match; report new dependency differences honestly. No query retry/build/test/fourth discovery; failure stops without edits.
-  continuation_failure: Sole command65655 exit1/57.473s; first cquery1/7.429s git-baseline missing BUILD, memory-service:service→app-server-client. No somepath/aquery; fixedfinal REPORTf81b706f…7f17/result1b330445…997e/manifest477cc607…0c75 PASS, source6195/310reuse/locks/history/cleanup preserved. No configured/instance semantics proof.
-  next_repairs: Dev2 minimal actual git-baseline BUILD (real crate codex_git_baseline), fixedreview→one exact query→commit; no Rust/features/locksSDK/defs. Dev1 bounded metadata BFS from original local roots cap300entries/1500edges, only exact local Cargo/BUILD paths, normal/dev/platform edges and unvisited frontier; static overapprox not actual configured reachability, no implementation/query under that brief. Avoid repeated serial discovery; git-baseline excluded from other owner.
-  git_baseline_integrated: af716576f7dcaee6086bd795e3b21286b82a9d0b six-line BUILD; fixedactual/runner/finalreview PASS, sole query0/3.992s/6174B/guards preserved. PMread commit/raw result and Gitmerged. REPORT60a986a8…a677 in git-baseline-package-query-24c2370d2-dev2. Dev3 authorized cleanff/exact newHEAD/full6196manifest/310reuse/fixedactualreview then same3calls900s32MiB; no extra permission.
-  af_run: Sole command26867 outerworker0/227.840s/complete; configured deps1 exit0/73.578s, somepath0/12.786s/stdout0B, exact8owner aquery0/12.338s. Retained9489668B/source6196-clean af/locksGC/history/cleanup PASS. Fixedactual runner072d8ef8…0c05/PLAN599a4042…2a13;6196baselinee18e7003…c0ba/310reuse verified. Owner extracting fullcfg/externproducer/multiple-instance/argfile facts, finalreview pending. No build/tests; empty path only specified configured endpoint, not executable ctor exclusion. Later canonical6178b9655 onlydocs, no active sync.
-  preliminary_facts: facts-summary PMread: cquery761results/490rules,9roots13owner-configs;11Rustc8owners3checksums. common normal/exec externs join corresponding normal/exec thread+command producers; thread unit self metadata-1241096112 vs common→normal thread-436022359, commandunit-873676661 vs normal-1846779758. Split compiled identities do not alone prove bug/runtime state. 668externs only10producer joins/658outside selected actions UNKNOWN;126wrapper inputs absent/effectivecfg UNKNOWN;4unit--test not featuretestsupport. Reports/facts in four-crate-configured-continuation-af716576-dev3; finalreview pending. Dev1 readonly existing helper/consumer intent assessment, no build/edit.
-  facts_final: REPORTe840ae0d…103f/manifest33cd1aa1…40af4 fixedfinalPASS; PMread full report. No build/runtime/feature parity claim. Source path thread-service/src/thread/manager.rs corrected, facts unchanged.
-  semantic_final: four-crate-instance-assessment-dev1/REPORT3348a99d…a0d7/INPUTS779a5f60…7f30 fixedPASS. Unit split expected; selfhelpers set selfstatic and command cfg(test) bypasses ctor. Existing threadunit fork_startup_context_then_first_turn_diff_snapshot via common TestCodexBuilder creates NORMAL thread/command; source-backed consumer, not isolated ctor-switch/normal-command-ID assertion. Accurate feature-only gate is legacy_core::test_support submodule. No source fix/new variant justified.
-  next_build: Dev3 authorized only existing //codex-rs/thread-service:thread-service-unit-tests-bin oncebuild after plan/runner/collector fixedactualPASS; no run/tests/commonprebuild/harness/features edit. Cleanaf baseline/nativebase normal incremental reuse allowed with source/config/exclusive checks; jobs4/3600build+120cleanup=3720s/BEP256MiB/raw96/meta32/preflight64GiB/growth64GiB/freefloor32. Strictlockerror/no remote or diskcache/complete history-source-lockGC guards. Failure preserves diagnostics/generated argfiles and stops without fixing/retrying. Success still not ctor runtime proof.
-  actual_build_review: thread-service-oncebuild-af716576-dev3 actual PLAN/runner/collector complete; fixed reviewer requested bounded final guards/collector PG and bounded BEP summaries, owner corrected and resubmitted. PMread PLAN/current hashes: PLANbb66f71b…bfe6/runner5b11010c…d917/collector35e71ac5…2898; command28605e35…4e28/binding35feb434…0ac1 unchanged. Exact owner/full config attribution; raw retained and missing wrappers UNKNOWN. Not executed; sole wait fixed actual rereview, then autonomous single build without further PM permission. No af baseline sync.
-  actual_build_started: Latest actual fixedPASS received; approved-content binds all five latest hashes. Owner launched run_build.py in dev3 command4537; preflight/build supervision active, result UNKNOWN. Prior review wait resolved; no further permission, retry, test or source repair authorized. Canonical678d9fceb is docs only; active af checkout remains unsynced.
-  actual_build_exit: command4537 outer/Bazel1, build1086.096949875s/total1162.39128625s; rawstderr50679–50685 missing app-server-protocol compile_data src/protocol/command_display/powershell_parser.ps1, target failed. One invocation/no retry; postguards complete/no timeout/signals/cleanup errors/owned group. PMread raw/result/collection:92of126 wrapper inputs present, selected8owner actualRustc0, target artifact not successful; no feature diagnosis or ctor execution proof. Dev3 preparing facts/REPORT/fixedfinalreview. Dev2 assigned only readonly exact missing-input source/consumer/history assessment+fixedreview, no edits/query/build/test; PM current files locate script in shell-utils/src instead of declared old protocol path.
-  failure_accepted: Fixedfinal evidence PASS REPORTb075d86b…7e9b/manifest00141e7c…a99d(34files48466488B); PMread full REPORT, no compile/semantic success. Dev3 idle ffdd211ed20 clean/untracked0, sync evidence dev3-ff-dd211ed20/sync.json a132b546…145b; all caches/evidence preserved.
-  stale_input_repair: Dev2 readonly fixedPASS REPORTd75cf50a…5814 in app-server-protocol-stale-parser-input-dev2; PMread history84780e92 deletes old module/tree, current shell-utils include_str→EncodedCommand and own compile_data retained. Authorized dev2 cleanffdd211ed20 then only delete obsolete protocol compile_data line, actualfixedreview, one exact package query output=build with guarded exclusive base (not nativebase), unchanged shell-utils hashes/diffcheck, commit. No Rust/features/locks/SDK/global rule edits/build/test. PM Gitmerge then separately authorize dev3 original-target build continuation.
-  stale_input_integrated: 23760e3842e08fed5bfa5b366e3f383909108a8b only1line deletion, actual/runner/final fixedPASS, solequery0/3.920721833s/12220B expanded compile_data=[]; source/locksGC/shell-utils hashes preserved. REPORT18fcfb27…abbf in app-server-protocol-parser-input-query-dd211ed20-dev2; PMread actualdiff/result/stdout/hash, Gitmerged0866768f0c60437e7cd9d97491b84fcf4772ea0d; canonicalBUILDfb841846…7b5 matches. Dev2idle ff0866768f0 clean/untracked0; dev1sync requested preserve23.
-  next_build_continuation: Dev3 authorized cleanff0866768f0/new6196source binding and same fixedactualreview then autonomous single original-target build, same budgets/toolchain/flags/nativebase; no further PM permission. New thread-service-oncebuild-protocol-repair-dev3 prepared only, thin wrappers pin prior reviewed supervisor/collector, previous oncebuild34file manifest protected as eighth history. No run/test/query/commonprebuild/feature repair/retry; failure preserves and stops. Pending actualbinding/review/execution; query success does not prove compiled missing-input clearance.
-  continuation_started: Dev3 clean0866768f0 rebound6196tracked baselineca40bc6d…ba81; fixedactualPASS latest thinrunner3a46288f…3e53/collector799e9d8b…4f10 forbid historical pyc writes, PLAN6f2d2030…e492/command284bcce8…c59b/binding2fec8e8b…4745. Seven approved-content entries bound; command70806 launched once, preflight supervised, result UNKNOWN. Canonical96347dfe7 onlydocs not synced. Dev1+2 idle0866768f0 clean tracked; dev1 original23path/hash unchanged in dev1-ff-0866768f evidence.
-  continuation_exit: command70806 outer/Bazel1/build35.424861834s/total113.116522334s, actual agent-roles Rustc cannot read builtins/awaiter.toml at built_in.rs25. PMread raw/REPORTa0d1265b…aa03; manifest6d7f4fc2…3feb(40files2716155B), fixedfinalreview pending. Actualfailed agentroles N18imports allpresent/noexplicitcfg; selected8ownerRustc0/outputs0,92of126wrapper/effectivecfgUNKNOWN. Source/historybeforeafter equal,8history including prior34files preserved; no timeout/signals/cleanup/group/retry.
-  agent_roles_assessment: Dev1 readonly complete6tracked/3Rustfiles: sole include_str builtins/awaiter.toml exists tracked/worktree=HEAD SHA0dd89d93…caaa. BUILD lacks compile_data; macro rs-only srcs/default[] explains sandbox missing input. d814 retained awaiter consumer, so no deletion. PMread agent-roles-resource-preflight-dev1/REPORT.md; fixedresearch review pending. Candidate only exact resource compile_data in existing BUILD, no Rust/resource/features/SDK/defs edit. Future query+dev3 original target build sufficient; no additional single-library build planned. Dev1 original23 preserved/no executions.
-  agent_roles_active: 70806 finalfixedPASS accepted,40file manifest independently verified. Dev1 researchfinalPASS REPORT93161609…18e6; PMread and authorized exact3line BUILD compile_data addition. Dev1ff346b3c3b2/original23preserved, actualBUILDe29688e3…280d/resource unchanged; samefixed actualrunner review in progress, no query/commit yet. Authorized sole exactquery output=build with full guards/300s32MiB, then fixedfinal/owncommit; no library build/Cargo/test. Dev3 preparing next original-target continuation only; new ninth history preserves70806 manifest, execution awaits mergedHEAD binding+actualfixedPASS.
-  agent_roles_integrated: 8681b33e329e261743fa6572133f17500e5a300e onlyBUILD3line exactresource; fixedactual/runner/finalPASS, solequery0/70.667930459s/8022B/compile_data exact1, complete guards/original23 preserved. REPORT2dda5aa3…4b48(commitmetadata only after reviewed f1fcf76f…2f58) in dev1-agent-roles-resource; PMread REPORT/rawquery/committeddiff, Gitmerged26d3b3f18204f08ea749f1c3189c1a0a29bf7ace, canonicalBUILDe29688e3…280d unchanged. Dev1+2 idleff requested. Dev3 authorized cleanffmergedHEAD/rebind6196+9history/samefixed actualPASS then autonomous single originaltarget build in thread-service-oncebuild-agent-roles-repair-dev3; same budgets/no query/test/singlelib/features/retry. No compile claim until actual evidence.
-  agent_roles_build_started: Dev3 reboundclean26d3b3f18/all6196, actualfixedPASS seven approved inputs, command74568 launched sole original-target build in thread-service-oncebuild-agent-roles-repair-dev3; result UNKNOWN. Nine history protected/no cache clearing/pyc writes; f72a41dec onlydocs not synced. Dev1+2 idleff26d3 confirmed/dev1original23unchanged. Dev2 now assigned bounded readonly literal embedded-resource/input-contract preflight only original four selected crates, no dependencies/globalscan/edit/query/build/test; fixedreadonly review before any repair decisions.
-  build74568_exit: outer/Bazel1/build80.256867416s/total154.9990865s; actualrealtime Rustc cannot read ../templates/realtime/backend_prompt.md at prompt.rs2. Ninehistory/source guards equal/no timeout/signals/cleanup/group. REPORTed0a6e41…b8d7/manifeste492ca84…3379(42files3850596B) fixedfinalreview pending. Agentroles actualsuccess BEP87+raw589+existing4809256B rlib SHAaad07991…f6bc; not wholeunitPASS. Realtime40actualimports present/noexplicitcfg, selected8Rustc0/outputs0/effectivecfgUNKNOWN.
-  realtime_active: Dev1 researchfixedPASS REPORT797a1671…5e07 in realtime-resource-preflight-dev1, PMread9tracked/6rs/soleliteral/trackedunchangedresource94c279f8…6997d and macrodefaultempty. Authorized dev1cleanff08369ea1b then only3line exactcompile_data, fixedactual/runner→one exactquery300s32MiB/fullguards/original23→fixedfinal/owncommit. No librarybuild/Cargo/test/aquery/features/retry; PMmerge then dev3 originaltarget.
-  four_root_preflight: Dev2fixedPASS REPORTbe23e3c7…d048/INVENTORYbd3e4b09…5294 in four-selected-include-inputs-26d3b3f1-dev2;266trackedrs/8directliteral sites,3production md+1cfgtest md declaration candidates in thread-service;4rs includes alreadysrcglob, other3roots NO_ACTION bounded. Allresources exist. PMread; dev2 additionally onlyreads local downloaded rust_test compile_data inheritance rules to resolve test candidate, samefixedreview, no implementation/query/build. Macro-generated resources UNKNOWN.
-  resource_repairs_active: Dev1 realtime actualfixedPASS BUILDa3984ee8…a578/solequery0/67.80s8522B completeguards; finalreview/commit pending, no extras. Dev2 addendum fixedPASS REPORT9b1cd095…1ff0 confirms local rules_rust0.69.0 lib.compile_data→unit crateprovider→Rustc inputs; PMread and authorized onlythread-service BUILD fourexact Markdownresources, no source/features/testgate changes. Dev2cleanffdb9f8501a→actual/runnerfixedreview→oneexactlibraryquery300s32MiB/fullguards→fixedfinal/owncommit; no build/test/aquery/retry. Both independentfile repairs merge before dev3 originaltarget continuation; dev3 onlyprepares new directory with tenth history manifest74568 e492ca84…3379/42files, awaits exactmergedHEAD.
-  markdown_repairs_integrated: Dev1 realtime2ecb0a15…534d fixedactual/finalPASS/solequery0/67.802794333s8522B/guards-original23 preserved, REPORT65182bee…d273; PMread actualdiff/rawresult/Gitmerged32da4b20d. Dev2thread67699880…2cea only6line4exactresources fixedactual/runner/finalPASS/solequery0/4.019599875s23705B/guards-clean, REPORT58d3ff5f…fcac; PMreadraw/committeddiff/Gitmerged3d4d38d73422e0c78d852e8223916370bb975bff. Canonicalrealtimea3984ee8…a578/thread9ec37cc5…de80 match reviewed bytes. Bothownersidleffrequested preserveoriginal23.
-  markdown_build_next: Dev3 exactmerged3d4d38d73 authorized cleanff/full6196+10history rebind/samefixed actualPASS then autonomous single originaltarget build in thread-service-oncebuild-markdown-repairs-dev3. Same original budgets/toolchain/nativebase/guards/no retry-query-test-singlelib-features. TwoBUILDs only productdelta versus26d3, five resource contents unchanged. Actual compilation/resource-read/effectivecfg remain unproven.
-  markdown_build_exit: fixedactualPASS→solecommand4109 outer/Bazel1/build29.748290792s/total91.603252792s; PMreadresult/raw254/278/284, guardian actualRustc unable readsrc/policy.md+policy_template.md. Postguardscomplete/no timeout/signals/cleanup/group; selected8Rustc0/92of126wrappers, outputs/finalREPORT review pending. No retries/repairs. Dev1 assigned onlyguardian finite resources/history/contract+fixedreadonly review, not oldmissing258Guardian incident. Dev2 assigned existing136-local-entry bounded closure list staticinclude/resource declaration inventory, no frontier expansion/global scan/build/query/edit; covered4crates/realtime/agentroles/guardian not competing. Nextbuild waits attributable candidates rather than repeated serial discovery.
-  guardian_repair_active: 4109 finalfixedPASS REPORT3fc08fd4…21ac/manifest51fabb31…64be(41files2473419B); PMreadfullREPORT/realtimeactualBEP25+header206+2334032B rlibe520e4ab…6f67 success. Thread4Markdown stillnotcompiled. Dev1researchfixedPASS REPORT76fbefd1…4458/evidence4c6f20e2…bbf7 guardian8tracked/4rs only2literal resources present=HEAD; PMread and authorized onlyBUILD+4line exactcompile_data, cleanffc60594753/original23guards, samefixed actual/runner→oneexactquery300s32MiB→final/owncommit. No runtime/old258claim/features/source/policy edits.
-  bounded_inventory_active: Existing INVENTORY43dbe48d…eef4 visited136/frontierempty reused, no BFSredo. Dev2excludes4covered roots, remaining132CargoBUILD roots/1526trackedrs/92literal sites17roots; initial coverage appears existing declared inputs, normalization/manualcheck underway, no newcandidate proven. Evidence bounded-136-resource-contracts-3d4d38d73-dev2; fixedreadonly review pending, no execution/cache access/dependency expansion.
-  guardian_integrated: d4892e7547b81e37205f5c94c957f41c4a39aa20 onlyBUILD+4line tworesources; actual/runner/finalfixedPASS, solequery0/72.409082875s8015B/exact2labels/completeguards-original23. REPORT2fd0302f…10d5 (metadataonly after reviewed7c2736cd…e74c) in dev1-guardian-resource. PMreadcommitteddiff/rawquery/Gitmerged001a0681fb20f8ef7d16c461a8798d1d89be0b1c, canonicalBUILD33a69030…0cea matches. Dev1+2idleffrequested.
-  bounded_inventory_final: FixedreadonlyPASS REPORT21a9ffa7…7533/INVENTORY16eced2d…a84f,132roots1526rs92literal72resources allstaticcovered(62glob15exact15rs); limitedNO_ACTION/no newcandidate. PMreadfullREPORT, cfg/generated/noninclude/actualconfiguredinputs remainUNKNOWN. Dev3 exactmerged001a0681f authorized cleanff/rebind6196+11history/samefixed actualPASS then autonomous sole originaltarget build in thread-service-oncebuild-guardian-repair-dev3, same budgets/toolchain/guards/no query-test-retry-features. Actualguardian/wholeunit compilation remains unproven.
-  guardian_build_exit: actualfixedPASS→solecommand68390 outer/Bazel1/build54.982084s/total125.711178459s; PMreadresult/raw548/572/583. model-service provider_auth_support.rs3/provider_runtime.rs9 E0432 codex_login::model_provider_auth_manager; notesloginlib53 configuredout featuremodel-provider-auth. GuardianBEP25success seen, completefacts/finalreview pending. selected8Rustc0/92of126wrapper/source11historyequal/no timeout-signals-cleanup-group, no retries/featureedits. Dev1 assigned onlyspecific login/model-service Cargo feature edge/BUILD/cfg intent readonly+samefixedreview, preserve productiondefaults/authauthority/original23; no globalfeatureenabling/testsupportconflation/implementation/query/build.
-  model_auth_assessment_final: 68390finalfixedPASS REPORT729a3e55…895f/manifest46750f8e…0ced41files3218289B, guardianactualsuccessBEP25+header205+1236656B rlib7e06ef76…979a. Dev1 revisedresearchfixedPASS REPORT84b2d6df…3b44/addendum66d41f38…44b2 in model-provider-auth-preflight-dev1. PMreadfullREPORT: normalCargoexplicitrequest/9specificmanifestrequests, gatedmodule onlyAPI/impl/no source-levelautomaticinit, login authority retained. Historicalproducer directcfg[] not completecurrenteffectivecfg; handoff2b1a143c…23d4 binds exactextern+generatedmapping.
-  model_auth_repair_active: PM clarified earlybroadglobalfeatureban was temporaryPMguard, notuserrequirementallproductionnamedfeaturesoff. Existing singleworkspace Bazel configuration may enable exactlymodel-provider-auth to match normalCargo union; standaloneBazeloff not promised. Cargo default=[]/sourcegates/testsupportoff/otherfeatures unchanged. Dev1authorized cleanff0fe57cc61→onlyloginBUILD1line crate_features→samefixedactualrunner→oneexactloginquery300s32MiB/full6196-lockGC-history-original23→fixedfinal/owncommit. No Rust/Cargo/gates/variant/authauthority edits/build/test/aquery/retry. Dev3onlyprepares nextoriginaltarget build/12history with68390manifest, waitsmergedHEAD.
-  login_feature_integrated: a5b26756346e46be4d6171c68e519da13f5b3a31 onlyloginBUILD+1 model-provider-auth; actual/runner/finalfixedPASS/solequery24025 exit0/75.124818542s9754B/guards-original23 preserved, no repeats after transientmodelcapacityerror. REPORT72f6e9e4…419b(metadata after reviewedf3dff783…cc45) dev1-login-model-provider-auth. PMreadquery/result/committeddiff/Gitmergedcfd5d8ed8deb396e587c4f240cec1b6d4314498d; canonicalBUILDe6176016…c128 matches. Idledev1+2ffrequested. Dev3authorized cleanffexactmergedHEAD/full6196+12history/samefixedactualPASS→autonomous soleoriginaltargetbuild in thread-service-oncebuild-login-feature-dev3; sameguards/budgets/no query-singlelib-test-features-retry. Collector captures actuallogin/model commands cfg/wrappers/fullpathproducerjoin, missingUNKNOWN; actualcompile/export/import notyetproven.
-  login_build_started: Dev1+2idleffcfd5d8ed8 confirmed/cleantracked/dev1original23unchanged. Dev3cleanboundcfd5d8ed8/all6196baseline0e85e999…cc6b/12history, latestcollector e1e96f1c…7d9e samefixed actualPASS7inputs; solecommand28912 launched originaltarget, preflight/buildsupervised/resultUNKNOWN. d76e65cb2pureprogressdocs notsynced. Actualcfg/loginproducer/modelconsumer success must be separately proven from newBEP/argv/artifacts.
-  login_build_exit: sole28912 outer/Bazel1/build61.665212583s/total128.897954s/postguardscomplete/no timeout-signals-cleanup-group. Loginactualsuccess namedfeature explicitcfg/allimports, modelactualsuccess+exactloginproducerfullpathjoin; normalcommandserviceBEP39/raw278success+6918448B rlibfa8ef550…b8fc. selected8Rustc1(normalcommand), threadnotreached/4mdnotcompiled. Newfailure sandboxing windows_sandbox.rs2/3 unresolvedconfig_service E0432/E0433 +352E0282, source12historyequal; finalREPORT/review pending.
-  sandboxing_assessment_active: Dev1onlyspecificconfig dependency/Cargo-key/providerBUILD/macroaliases/history readonly, no gate/typeworkaround/implementation. Cargo config-service→config with no libnameoverride makes sourceconfig_service correct; 84780e92 migrated imports. Actualhandoff1dcfcac4…0ebb sandboxingexterncodex_config joins sameBEP49 successfulconfigproducer crate-namecodex_config; generatedaliases expectedconfig_service but macroignores. PMrequiresfinitealldirectconsumer Cargo keys/source naming before choosing provider1line versusexistingrulesalias wiring; no minimal-line shortcut breakingrenamedconsumers. Original23 preserved.
-  config_name_repair_next: PMreadcomplete sandboxing-config-name-preflight-dev1/REPORT:16directedges allCargo keyconfig-service/generatedaliasconfig_service/exactcodex_configtoken0, deps/dev/build/platform checked; providername1line matchesallobservedcontracts, no needmacroaliasmechanism. Conditional authorized samefixedresearchPASS→cleanff3d35b4704→onlyconfigBUILD crate_name=config_service, samefixedactualrunner→oneexactproviderquery300s32MiB/full6196-lockGC-history-original23→fixedfinal/owncommit. Preservetarget/schema/source/Cargo/features/gates/singleConfigauthority; no E0282annotation/aliasfallback/variant. Dev3final28912PASS REPORT4b6ea212…88f4/manifest4a3fb5b1…bbd2 accepted,42files3487837B/12history preserved; prepares nextoriginalbuild13history onlypendingmergedHEAD, collector configproducer↔sandboxing exactextern join.
-  config_name_integrated: ResearchfixedPASS REPORTe9c13333…3790/audit4afabd45…7507; owner37fce8c325cf675df00458e414cb9bd7c250516a onlyBUILD crate_name1line, actual/16consumer/runner/finalfixedPASS, solequery11701 exit0/64.059069167s17010B/publicconfig_service/features[]/completeguards-original23. REPORT5dc442c6…386e(metadataafterreview08caa016…b9a4) dev1-config-crate-name. PMreadREPORT/rawresult/committeddiff/Gitmergeda85b1511b9712288fae190bb788cdf0dd128510f, canonicalBUILD691aaa55…a54b matches. Dev1+2idleffrequested. Dev3authorized cleanffexactHEAD/full6196+13history/samefixedactualPASS→soleoriginaltargetbuild in thread-service-oncebuild-config-name-dev3; samebudget/guards/no extras/retry. Actualprovidername/consumerextern/import/E0282 results pending; libraryquerydoesnotverifytestschema expansion.
-  config_build_exit: samefixedactualPASS→sole30576 outer/Bazel1/build99.062767917s/total168.756370833s/postguardscomplete/no timeout-signals-cleanup-group. Configactualsuccess crate-nameconfig_service/outputlibconfig_service-2107641255.rlib; sandboxingactualsuccess+exactsameNproducerjoin/thisrunE0282absent. OrdinarythreadN raw521 and commonN raw647 nowexecuted; selected8Rustc2/threadsuccessfacts pending/unitnotreached. commonfails6E0433 thread_service::test_support(lib89gated)+1E0425commandsetter(lib61gated), raw713–790. Source13historyequal, finalREPORT/review pending. Dev1assigned actualtestfixture normalCargo-request/productionisolation design research using oldinstanceassessment+newargv; no globtestsupport/forcedunitnormalmerge/variant-harness/implementation. Dev3tohandoffexistingfacts only. Dev2parallel staticCargoBUILDidentityaudit frozen136 noexecution.
-  fixture_design_active: Dev1verified30576 handoffe06b5f7d…207c/common58imports/thread56+actualsuccess3prodmd, testonly4thnotunitverified. Existing rust_testtransition onlyplatforms; workspace_root_test.test_bin cfg=target/no fixtureaxis. Authorized readonly minimal existingoutertestroot outgoingtransition+defaultfalse nonCLIsetting/fourcrate select design; consistent normalfixture producers, productionoff/configfallback/authority unchanged, unitselfnormal split preserved. PMclarifies internal-unit-bin was diagnosticnotuserrequiredroot; prefer existingoutertarget build without runtime rather than newincomingframework. Mustauditactualtargetnames/directbinconsumers/visibility and explicitly state internaldefaultbin limitation; samefixedreview before implementation.
-  build30576_final_pending: REPORT30fe9dd8…77b3/manifest476c6aeb…f78d42files4702553B finalfixedreview pending; config/sandbox/threadactualsuccess and common7errors separate,13historysourceequal. Dev2identity frozen136 allproviderCargoBUILDnamesmatch/newcandidateempty,11tool-service-api archivedalias discrepancy UNKNOWN notfix;376pathinventory/fixedreadonlyreview pending.
-  fixture_compatibility: 30576finalfixedPASS accepted/source13historypreserved; identityfinalfixedPASS REPORTcff78780…5999/INVENTORYc6129009…0908/PATHSET7ce7ee80…001b limitedNO_ACTION. Existingouterroot thread-service-unit-tests wraps manual/private unit-tests-bin. Realdirectbinusers scripts/list-bazel-clippy-targets.sh+tools/argument-comment-lint/list-bazel-targets.sh/just/CI explicitlylintmanualbin; outertransition alone notcompatiblecoverageproof. Dev1mustdesign samefixturegraph/lintcoverage without globalflag/newincomingframework/dropbin, dev2independent readonly existingaspect attr_aspects/outputgroups compatibility research supportingdev1uniquedesign; no implementation/query/build/lint yet.
-  fixture_design_conditional_PASS: Dev1REPORT5af4615c…cb91/evidence7d0cddb4…68fe mechanismconditionalPASS, notimplementationready. Defaultfalse nonCLIsetting+existingoutertest_bin transition/fourprovider selects+twoaspect test_bin groups/ClippyInfo forwarding+versioncontrolledrulespatch preferred. Threefixturelibs exactcore-test-support:common(+publicalias),app-server/tests/common:common,mcp-server/tests/common:common; manual/testonly alone cannot coverWindows explicitquery or unwrappednativeintegrationroots. Dev2mechanismstaticPASS3f1736c9…b754, Afiniteactualrootcoveragepending. 13fullcommonedges=11dev+2normalhelpers vs136subset9: excludedtui/exec/mcp-serverdev+mcp-server/tests/commonnormal; samecurrentdata020ef…d69f, noBFSredo. Dev1sentlabels/threeedgeJSON directly, dev2mustreconcileandcloseAmap, then dev1minimalanchor/equivalentdesign+fixedincrementalreview before onecompleteimplementationbrief. No implementation/execution.
-  fixture_A_design_pending: Dev2A-REPORT/MAPPING/PATHSET in fixture-lint-transition-readonly-a85b1511b-dev2 sentsamefixedincrementalreview. Exact24pairs=14unit+2nativeshard(appserverall16/execall8)+8cross;6unwrappednative roots(loginall,tui all/manager_dependency_regression/test_backend,exec event_processor_with_json_output,mcpserverall). Threefixturelibs/corepublicalias+Windows explicitkindquery requireF librarycoverage, notnewWindowsunits. Dev1uniqueproposal1smallnon-test lint_anchor(actual edge→sameF/library/groups) necessarybecauseworkspace_root_test has test=True/toolchain;6rootsreuseexistingmacro wrapper narrowoptin/publiclabels+cwdargsenvrunfilespreserved; aspects onlytest_bin+actual.14rootpackages/3anchors/exact24mapping then6wrappers mustbe bound tosingleauthoritativeREPORT+samefixedincrementalPASS before PMimplementationbrief. No code/query/build/lint.
-  fixture_implementation_authorized: AstaticPASS REPORTab0b935c…1828/MAPPINGddc5e3d7…5ed5/PATHSET13594330…5e63 accepted/PMreadfull. Dev1completeunique designfinalfixedPASS REPORTaf6b1bbb…d404/evidence104a70b8…f844, PMreadcompleteincrement. Formalbrief sent dev1cleanff3699d6752/original23preserve→personallyimplement exact14packages+3providers/rootsetting-transition-anchor/defs/aspects/versionedclippypatch+MODULE/2lists+Windowsentry, optionalnecessarysharedfinite mappingwithreview. Samefixedactualfullreview+6rootenvcwd-runfiles-shard equivalence/30relations3anchorsalias+focusedmappingregressions, then guardedexactconfigured/action PLAN/actualreview autonomous ≤300s32MiB each/≤900s32MiBseries/no retries/independentbase/nonative. No RustCargo/gates/locksSDK/stateauthority edits. Finalfocused-evidence review/owncommit→PMGitmerge; no bigbuild/lint/runtime in dev1tranche, dev3later actualcompile/lints/productionnegative, fullCI/runtimeunknown retained.
-  fixture_implementation_progress: Dev1ff3699d6752/original23preserved, personallyimplemented rootsetting/fixture_test_config.bzl transition+non-testanchor/defs/17BUILDs/3libmanualtestonly/4providerselect/6wrapperzero-shardsnoflaky. Sharedscripts/fixture_lint_targets.py avoids3copymaps, exact30pairs3anchorsalias/unknownaffectedbin retained+nonzero;2lists+Windows mappingandargaspect aggregation present. Clippyversionpatch/focusedtests/6rootequivalencematrix/PLAN in progress, no actualreview or execution yet/nohardblocker. Dev3onlyprepares postmergeouterrootbuild framework (thread-service-unit-tests),14history30576manifest, newFcfgfacts notoldchecksum reuse; legalMODULEpatchdelta mustbindfresh, SDK/nativepatchtoolsunchanged.
-  fixture_actual_PASS_focused_running: Full31stagedproducts+runner/matrix/stages actualreviewfinalPASS. Necessarytwo launcherpassthrough tokens onlynew6roots/inheritchildRunEnv; old24emptytokenbyteequal. ModeP2fixed perpathreviewed-modes preserves3scripts755. AcquisitionproviderP2resolvedbyPMprooflayercontract: currentjson facts cannotprove rootaspectOutputGroupInfo/ClippyInfo/configuredrequestedgroupreachability, remainUNKNOWN untildev3targetedlintrealmarkers/rootoutputs, no cqueryprobe/framework. PLANc2ea8c3c…b97e/REPORT2e0326bb…e82b in dev1-fixture-closure-implementation; products/stages/runner unchanged, focusedPythoncommand83118 running,3stage notstarted, noextraquery/build/lint/Cargo.
-  fixture_analysis_failure: Focusedfirst9tests8PASS1FAILmacOSvar/privatevar expectedcwd; reviewedtestonlytemp.resolvefix then9of9PASS2.387s, firstFAILexcerptretained. bash/AST(limitednotBazel)/old2templatebytes/externalscratchclippypatchdryrunapply/diffcheckPASS, PMreadlogs. Sole3stageseries8236: declarations0/66.44s828848B; configuredclosure1/36.48s6719B; actionsnotstarted,total102.92s835567B/nocap/guards_equal/noresidual. cquerytui→cli→app-server-test-client failsdefs416rust_binary same-name targetcollision. No retries/automaticrepairs. Dev1finalevidencereviewpending/fixturecfgproductionisolationUNKNOWN; dev2assignedonlysourcebinarynaming/currentdelta/history read-onlyassessment+fixedreview, no query/build/implementation. No commit/merge yet.
-  fixture_failure_final_PASS: Failed-evidence/boundaryfixedPASS REPORT3886a5bd…d596/series-resultabeeb662…1431;71declarations=30wrapper30bin3anchor7lib1alias unconfiguredonly;4guards737dd2d0…655b identical6200tracked/31staged/original23, no3rdinvoke. Dev1retainsallbytes/no commit. Dev2staticbaselinealsohaslib+defaultsamebin/clientBUILDandbinarybranchunchanged; nobaselinereexecutionclaim. Conditional authorizedfixedresearchPASS→cleanff4d6c9f0aa→onlyclientBUILD binary_target_names client→client-bin, actualreview/oneexacttwo-labelquery300s32MiB/full6196guards→finalreview/owncommit. Existingliblabel retained; no globalmacro/source/Cargo edits. Separatecrate_namecodex_app_server_test_client vsCargoimplicitapp_server_test_client candidate onlyreadfiniteedges, notyetimplementationauthorized.
-  test_client_scope_refined: PMreadcompletecollisionREPORT, currentdataexactreverse onlyCLI normalconsumer plus ownmain6 bothapp_server_test_client; Cargoimplicitlibmatches, oldBUILDprefixstale. Explicitupdatedscope sameBUILDtwochanges(binarymapping+crate_name→app_server_test_client), toavoidknownstaticmigrationgap leftfornextcompile. Dev2mustupdateauthoritativeREPORT/matrix+samefixedresearchincrementPASS beforeconditionalimplementation; originalexactpairqueryonce/guardsbudget unchanged, verifybothnames/binary_name. No globalmacro/aliases/sourceCargo/features/locksSDK changes; no currentimplementation/query.
-  test_client_integrated_resume: Dev2researchPASS0a8ccbbe…fc69/actualrunner/finalPASS, solepairquery0/3.78101325s10353B/guards equal/fullraw; 1837101f2d633910e8fc40770263826aca7a8936 onlyBUILD2insert1delete, REPORT4450a6ef…c843, BUILDbe34be0c…2114. PMreadrawquery/diff/Gitmergedead6f52721fe95fa93c36c6af13006c9b990496c, exacthashmatches, dev2idleffrequested. Formaldev1resume: externalbackup31stagedpatch/indexpathmodehash+original23, safeffexactHEAD onlyifnonoverlap, failreportwithoutreset/stash; prove31bytesunchanged/upstreamclient+docslegal/full6200rebind. Newdirectory/samefixedrunnerreview→onlyoriginalcquery+aquery≤300each/≤600series+boundedguards32MiB/no retry; oldseries/declarationraw preserved/historicalreuseonlycheckedinputscope. Fullcfgfacts/UNKNOWNthenfinalreview→owncommit31ifpass, no大build/lint/Cargo beforePMintegration.
-  fixture_resume_capped: Dev2idlecleanffconfirmed actual ead6f52721fe95fa93c36c6af13006c9b990496c/fullporcelainempty/BUILDhashmatches; earlier dead6-prefixed message was malformed, actual Git merge unchanged. Dev1safeffsameHEAD completed, upstreamclient2attrs+docsnonoverlap;31working/index/pathmodeandoriginal23unchanged/unstagedempty/full6200rebound. Evidence dev1-fixture-closure-resume-ead6f5272; samefixedactualincrementPASS, runner e46289d3bc975479dfd8600889e4e2ff7b0a30df23be081e02f1e09ed2c5cfdd. Sole series71534 cqueryexit0/176.862s/33314237B/fullraw; aqueryexitnull/30.058s/240195B/combinedoutputlimit/truncated/SIGTERM/noresidual; total206.924s/33554432B, bothguardsequal, no retry/commit. PMreadseries-result. Onlyreadonlycompletecqueryfacts+samefixedfailurefinalreview authorized; ownerproposeminimalfilteredactionquery/budget without execution. No repeateddeclarations/focused; cfg/lintdeliveryremainUNKNOWN, truncatedaquerynotactionPASS. PMdocscommit ea200afc7 doesnotrequiremidseriesff.
-  fixture_narrow_action_running: Priorfailed-seriesintegrity/boundaryfixedPASS, completecquery8066results/8configs/55selectedverified; Ftarget5/Fexec3fourproviderssupporton, Ntarget4/Nexec2selectedfeaturesempty, absentserializedsettingnotfalseproof. REPORT11001376…4651/facts88797720…bf33; effectivecfg/extern/runtime/rootgroupsUNKNOWN. PMreadproposal d835a2f0…fe47 andauthorizedonly14exactowners/3mnemonics/samerootsaspectsflags/fullcommandlinesartifactsconfigs, independent32MiB/300sincludingguardscleanup/no retry. Fixedproposal+newrunneractualPASS; runnera5b49e93…93e9/stages41fea6f9…7a6c. Dev1startedsolecall62216 evidence dev1-fixture-action-ead6f5272, reuseownerexclusivebase/exactpathprocessexclusion/nonblockinglockprobe/full6200+31index+original23/locksGChistoryguards. No repeatedquery/test/productchanges; finalfactsreviewandowncommitpending; rootlintgroupsrequirelateractualbuilds.
-  fixture_integrated_build_dispatched: Sole narrowed62216 complete0/45.90055s/10048724B/guards_equal/noresidual;55actions27Rustc14Clippy14ArgumentCommentLint/14owners6cfg/3325extern110producerjoins. FixedfinalPASS REPORT56ce966b…5726/factsbb373a2b…621a; owncommitc8fae8796dab487d8b9b89cfeefb57588506bd15 exactly31reviewedpaths, parent ead6f5272; commit-proof22ac048c…a71f/byte-modeequal/trackedclean/original23preserved. PMreadREPORT/proof/diff andGitmerged1e57a656b9fc578531a780138d7839db96e4b65c; idledev1/dev2safeffrequested. Dev3formalexistingouterthread-service-unit-tests build-onlytranche dispatched: cleanffexactmerge, personalrunnerbinding/collector adaptation+fixedactualPASS→solebuild, originalPLAN3600+120s/384MiB/jobs4/nativebase/64GiBpreflight32floor64growth/14historyguards. Full6200+legal31/client/docsdelta rebind; noquery/Cargo/prebuild/retry/cleanup. ActualFproducer/unitself/externjoins/common7APIfailure/fourthtestmd required; cached/missingUNKNOWN. Twoactualrootlintbuilds/productionnegative/runtime remain laterhardgates, no deliveryPASS or restart yet.
-  bounded_inventory: fixedPASS REPORTebfac118…1b54/INVENTORY43dbe48d…eef4/GAPSc1b038f1…1219 in five-crate-bounded-closure-dev1. Static BFS136entries/960edges (873normal87dev/platform36), natural exhaustion/nofrontier below300/1500 cap;137targets129declared7specialUNKNOWN1missinggitbaseline(now repaired). No new default-label defect. Metadata overapprox incl dev does not prove configured/Cargo dev reachability; no speculative special-contract repair.
-  interpretation: Join full config checksum/action output/metadata/extern producers, not equal labels or message-local numeric IDs. Direct cfg absence is not effective cfg proof when wrapper argfiles unbuilt. Unit recompilation may duplicate statics; cfg(test) deterministic branch does not prove setter efficacy. Library somepath is not executable ctor/link proof.
-  remaining: Four-crate effective cfg/extern parity/shared state/production ctor/runtime UNKNOWN. No global feature enable/delete/new variant/harness/config fallback changes. Final native consumer link/runtime/otherarch/olderOS/WebRTC prebuilt authentication unproven; later only existing TUI, blocked closure UNKNOWN.
-  sync: Dev1+2 idle at24c2370d/fullstatus preserved; dev1 original23 hashes unchanged(dev1-ff-24c2370d/{before,after}.json). Dev3 authorized ff/rebind; confirmation pending. Guardian24 retained/258missing unchanged. Bazel/patch-only delivery needed no Capsule restart.
-
-
-- id: cargo-auto-gc-guardian-evidence-loss
-  owner: PM
-  status: original258outputs_missing_no_recovery;GCprotection_resolved_and_installed
-  impact: Original guardian binary SHA d661551f56c90926bbdd2c8ddb96e19185f98bb5cf66691fdedd561f6b5fe7d4 +257symbols/objects missing after pinnedbuildGC;24externalarchive/log/source/IPSfiles hash-preserved. Limitedbackup/snapshot/handlechecks found no recovery;not universalabsenceproof. Newbuildcannotmasqueradeasoriginal.
-  current_protection: User[build.gc]enabled=false/exactofficialrelease-sourcebinding+fixedreviewPASS. WrapperinstalledSHA c1eea7c3… auto-finalfalseforbuild/metadata/test;othercommandscallersmustexplicitflag. Buildgate lifted;normaloutputreplacementanddownloadcacheGCremainseparate. Nooriginallossreversal.
-  evidence: [incident/control chronology](pm-progress-archive/2026-11-15-cargo-gc-evidence-loss.md);external cargo-gc-protection/exact-release-report.md and cargo-wrapper-gc-66da37f66/installed-wrapper-proof.json.
-  next: Retainremainingevidence;originalguardianfaultremainsblockedwithoutnewprecisediagnosticproof. No furthergenericGCinvestigationqueued.
-
-Installed shutdown repair and cleanup: [delivery archive](pm-progress-archive/2026-11-15-shutdown-repair.md).
-
-
-- id: guardian-fixture-ownership-repair
-  owner: dev2/fixedcheckout
-  status: BLOCKED_stackoverflow_UNKNOWN_native_diagnostic_noresult;candidate_external_archive_restore_authorized
-  evidence: Global guardian-fixture-ownership-892a09222-report.md/fixedreviewconditionalGO/PMreadfullreport+actual2tests+existingmanager/taskfixtures. GrantemptySessionWeakpanic;cancelArcgetmutfailsafterWeakpublication;config-onlyinsufficient/contextselfWeak+ownerkeyedlivetask+liveThreadServiceallrequired. Productionorigin gate retained/notproductpermissionbugestablished.
-  scope: Only2guardian_tests.rs testsetup/normalcleanup+necessaryexistingimports;reuseexistingauthconfigrxfixture+ThreadService+NeverEndingTask/spawn_task. Keepmanager/home/provider/authalive;configurebeforeArcseal;sameturnselfWeak/sessionWeak/pointer/subid/live-tokenproof;realrequestcontextactiveuntilallassertions. Preservegrantmockpayload/permissions/Turnscope/strictfalse/state;cancelactualGuardianAssessment→requesttokencancel→5sNone/nogrants/60sdelayedmock. Abortoriginonlyafterassertions/existingcleanup. No sharedhelper/productedit/fakeRunningTask/map/authoritybypass/make_mut/extraArcclonecounts/skip/timeoutweakening/newharness.
-  validation: Fixedactualdiff/hash+fullfixture/authorityreviewbeforeCargo;twoexacttests+requiredrootdebug/diffcheck,actualcount1each. Keep4oldFAILlogs+hashes. Anynewindependentsetupfailurefirstreport/noexpansion. Tests-onlynoCapsuleexpected.
-  current_failure: Owner1file102+/58-/fixedactualreviewPASS/source95f33b95e695ba806f443cc5a26d80d8f6a71f723d685ff740cb74d0e1d8fe31;PMreadfull2testdiff. Firstguardian-grantexactcompiled55.85s/actualrunning1thenstackoverflowSIGABRT/exit101/no normalresult,distinctfromoldWeakpanic. Global guardian-fixture-ownership-delivery/guardian-grant.log preserved. No commit/canceltest/debug yet. PMauthorizedonlyreadonlyowner+fixedreviewerdisambiguateasyncfuture/setupstackvsrequestrecursion;noRUST_MIN_STACK/timeout/assertion/productchange/rerun. Needprecisediagnosticorlocaltestfutureboxingproposalbeforefurtherexecution.
-  crash_evidence: Owner+PMindependentlyreadmatchingexistingmacOS /Users/bytedance/Library/Logs/DiagnosticReports/thread_service-027b3ece53baf449-2026-11-15-005243.ips. Faultingthread1/samebinary+granttest;framesConfigTomldeserialize→refresh_agent_roles/build_fresh/new_turn→submission_loop→Codexspawn_internalTokiochildpoll/testframebottom. Realchildinitializationreached,notmerelyguessedouterfuture;noinfinite-recursion/rootstackclaim. Fixedreviewerreadonlychallenge/finitephaseorTokioflavorproposalpending;nomodification/rerunauthorizedyet.
-  diagnostic_authorized: FixedreviewreadonlyUNKNOWN/rootcause—notflavor/boxingGO. PMonefiniteLLDBtargetrun samealreadycompiledbinary/hash/source95f33…/exactgrant/originalenvstackflavortimeoutsassertions. Fixedreviewcommands/autocontinue/fields/cleanupfirst;SP/FP/stackregion/bounds+limitedbt+identitypointers/counts,nofullconfig/authdata. Capturefaultbt/signal/rawlogs;hostwatchdogcleanup,nochildleft. NoCargo/repeat/stackenv/flavor/boxing/production/assertionchange;preflightfailurepreserveandstop. One-runresultbeforeanyrepairauthorization.
-  diagnostic_final: Onlyauthorizedattempt/scriptsstaticPASS/capture107c356…/watchafac92…/binaryd661551…/source95f33…hashgatespassed. LLDBsyncLaunchdidnotreturnwithinhost120.3626s;only2resolved+launchattempt/noPIDstopcallback/exitorfault/stdoutstderr0/no running1/no newmatchedips. Cannotproveinferiorteststarted/norpermissiondebugservercause. Watchtimeouttrue/LLDB-15/remaining[]errors[];independentfinalps3trackedPIDabsent. Global guardian-fixture-ownership-debugger/{launch-manifest.json,capture.jsonl,debugger.log,watchdog.json,postrun-proof.json};reportguardian-fixture-ownership-delivery/report.mdSHA738c0d…88dd2. RootcauseremainsUNKNOWN/no furtherlaunchauthorized.
-  disposition: PMauthorizedownerexternalfullcandidate+patch+hash/archiveall4oldFAIL/newSIGABRT/ips/binaryrefs/debuggertimeout;inverseonlyownpatchrestoreguardian_tests.rs==HEAD,reviewerrestoreproof/untracked0. No commit/testrepairclaim/NO_ACTIONbenefitconclusion. Preserveexecutableandsymbols/allrawdata;future reopenrequiresvalidnativehandshake/inferioridentity/safeframeSPevidenceorothernewpreciseboundaryproof. Finaldocsffsyncafterarchive.
-
-- id: scheduled-disk-cleanup-2026-11-16
-  owner: dev3;PM/acceptance
-  status: completed_fixed_final_PASS_zero_eligible_deletions
-  scope: Daily01AsiaShanghaiuserschedule;df/largedirs/liveprocess/currentrollbackrefsfirst. Onlyprovablyunusedregenerabledownloadcache/orphanstaging;~/.sia/allsource-untracked-personal-session-acceptanceevidence/currentrollbackCapsules/allanalysis-artifacts+runtimes/buildcaches/nativebases/debugdeps/node_modules/diagnosticbinarysymbolsexcluded. No build/test/kill/reset/clean/restart/sync. Full4checkoutGitstatusbeforeafter;dev1original23preserved/dev2activeContextdiffnotouched.
-  progress: PMdf~140GiBfree/canonicalactual3de4b8bbf4770ab59d299b1ab0b584bf20307385trackedclean/dev3fouractualpathsreadonlyinventory. Homebrewdownloads0regularfiles,unknownappcachesprotected/likely0eligibledeletion. Twoidentitychecks/controlrefs+fullGitproof/REPORT/fixedfinalpending. Dev2newwarmmockfirstcommandcompileSyntaxError(nestedwith>20),29notrun;testonlyExitStackfixreviewpending/run-collect-bindingunchanged/noinstallation-download/realruntimeactivityyet.
-  result: Actual0deletedpaths/0logical-allocatedbytesfreed. Homebrewdownloadsbothempty;1158metadata/bootsnapnotprovenunusedretained,unknownappcaches-staging-allprotectedbuildanalysisevidenceuntouched. Twofullprocessinventories3056/3053+full4Gitstates/controlhash01834a6e…e828b/currentd2bb7c…/rollback5c5f48…unchanged. Dev1original23pathsSHAidentitysame/dev2Contextdiffsame/dev3clean;canonicalPMdocsMthen13d10b548onlyprogressauthorizeddelta/supplementrecordednotfalseallGitidentity. dfavailable146462484→146459380KiB(-3104KiBbackgroundnotcleanup)/~139.67GiBfree. PMreadREPORT985f93da…54df/RESULTc50584b2…583d/20manifestad235293…e92e indepdisk-cleanup-2026-11-16-dev3, samefixedfinalpending/no further scan/delete/restart.
-  acceptance: SamefixedfinalPASS/all20itemsindependentsizeSHAmatch/PMacceptednochanges;0unusedcandidatesnotclaimnoreclaimablespace. NoBazel-Cargo-test-install-groupprobe-signal-deletion/checkoutcontrolwrites/restart. Endedscan/dev3idle/dev2exec96951unaffected;recurringscheduleunchanged.
-
-- id: scheduled-disk-cleanup-2026-11-15
-  owner: dev3
-  status: completed_safe_download_cache_cleanup
-  scope: df/largecache/liveprocess+currentrollbackrefsfirst;onlyprovablyregenerableunuseddownloadcache/orphanoldstaging. Preserve~/.sia/allsource+trackeduntracked/personal/session/allacceptanceevidence/currentrollbackCapsules. Guardianactive;prohibitall3checkouttargets/debug/deps/node_modules/sharedCargo targets/diagnosticbinariesandsymbols. Noreset/clean/restart/test/build;unknownkeep.
-  result: Only2Homebrewflyctl0.5.10downloadfiles+2cachelinksunlinked;filebytes25262262/allocated25268224(~24.10MiB). Immediateavailable214346272→214370872KiB(+24600KiB);final214443964KiB(~204.51GiB)/54%used,backgroundactivitynotallattributedtocleanup. Twofreshlsof/identitychecks/noactiveuse;installedflyctl/current86cac…/rollback88892…/controlunchanged. Allsource/evidence/~.sia/activediagnostic+buildcachespreserved/dev3trackedcleanuntracked0. PMreadglobal disk-cleanup-2026-11-15-dev3/REPORT.md+JSONrefs. No code/restart/schedulechange;dev3idle.
-
-- id: cleanup-evidence-79cca4ac6
-  owner: dev1/composer-file-boundary;dev2/environment-LSP-spawn;dev3/thread-stats-module-owner
-  status: stats_migration_installed_integrityPASS;two_NO_ACTION;pending_docs_sync
-  baseline: All3fixedownersconfirmed79cca4ac6/trackedclean/dev1original23hashpreserved/dev2+3zero.
-  scope: dev1TScomposerFiles+ElectroncomposerFilesactualattachment/path/deduprules,no newTS-CJSsharedlayer;dev2environment.cjs+LSPclientexistingownerreuse,keepenvpriority/spawn/platform/auth/errors;dev3request_processorsstatsnaturalclusteronlyifexistingthreadmoduleownerfits,keepmanifestIO/error/order/no newmodule/helper/API.
-  constraints: Staticresearch+fixedreviewGOorNO_ACTIONonly;no product/test/docs edits,moduleexecution/tests/build/Cargo/bench. Excludeallclosed/deferredrangesincludingsearchASCIIexperiment,historyreducer,cost/clone/statusauthority,commandSpecscalar/pathURL/LSPDTO/maininventory. No candidate→stop/no globalfallback.
-  next: Completecallers/dependencies/owner/contract/value/minimaldiff/validationmatrixandexternalreportbeforeimplementationauthorization.
-  dev1_closed: FixedreviewNO_ACTION/PMreadreport+bothmodules;TSFile/preview/localizedpreflightandCJSIPCactualbytesadmission/fence/base64differenttrust/type/errorowners,alreadysharedpolicyJSONlimits/signatures. Exclusivecapturedsendsteer/startbuildonce/defaultnotreevaluated. Global composer-files-boundary-79cca4ac6/REPORT.md;noedits/checks/dev1original23hashpreserved.
-  dev2_closed: FixedreviewNO_ACTION/PMreadreport+actualclient/environment;spawnclient11/279-290andlookupmanageralreadydelegatebuildDesktopEnvironment,50739043649introducedreuse. Independentobservationtimes/cwd/stdio/envpriority/auth/shellprobe/cachepreserved;no entireenvcache. Global electron-lsp-environment-79cca4ac6-report.md;noedits/checks/dev2untracked0.
-  stats_authorized: FixedresearchGO/PMreadfullreport+actualbodies/callers/facade;global thread-stats-module-owner-79cca4ac6-readonly.md. Fivecallersincludesiblingresume91,notonlythread_processor. Dev3ffmainaa93ef710;onlyroot/thread_processor/support3filesmove2functions+exclusivefixture/manifesttestunchanged. Coreprivate/applypub(incrate::request_processors)/thread_processorpub(super)use/rootprivateuse;no restrictedpubcrate reexport. KeepPath/cache/all5callerstatements/IO-count-manifest-max/error0/order/authority. Actualfixedreview+3hash/bodyfixturebyteproof→manifest+2populatehistory+storedprojectionlib/read/listfocused+requiredrootdebugbuild/diffcheck→owncommit. No newmodule/helper/API/testharness/perfclaim. PMGitmerge/Capsuledelivery.
-  stats_validation: ActualreviewPASS/4movedbodybyteproof;manifest1+populate2+storedprojection5libPASS. OwnerreadusageintegrationFAILexit101/contexttotalbytes107expected123456,tokenassertionspassed;notcompile/importfailure. Global thread-stats-module-owner-read-usage.log retained/no edits or testweakening. Ownercontinueslist/debug/diffcheck;PMcanonicalunmergedbaseline2262e54ffsameexactteststarted global thread-stats-module-owner-parent-read-usage.log. Attributionpending/nobaselinefailureclaimyet.
-  stats_integrated: Ownera63b0898cbbe93498b6c4fa90fc3f726393a1644/fixedactualreviewPASS/4bodiesbyteequal/3committedSHAverifiedbyPM+actualdiffread/Gitmerged. Owner9PASS1FAIL+rootdebug30.60s/diffcheckPASS. PMparent2262e54ffexactreadusageFAILsame1851/107vs123456/exit101/11.41s,thereforepreexistingconcretefailure/notfullgreen;no contextrepairinmigration. Global thread-stats-module-owner-delivery.md+dualFAILlogs. Canonicalmanifest/populate/stored/list/debugserialrunning;nextCapsuleafterrelevantchecks. Dev1separatereadonlycontextcontractdiagnosisauthorized(noedit/tests),preserveauthority/notassumeteststale;dev2+3idle/pendinglaterdocsffsync.
-  stats_delivered: Canonicalmanifest1/populate11/stored5/list1PASS+debug24.62s/diffcheckPASS (prefixselectionmatched11populate,notjust2). CompleteCapsule88892b0239a101c55070771b148912133e7d44cc9ff91075b3bc2b5fe0cf2ed2/source596742792289076080eacecf30f7c5ba23fd7266installed. Exact288entries163dirs14links111files/hash-link-executable/deepstrictsignature/controlPASS;originalLauncher5856→payload52632→appserver52646. Global thread-stats-module-owner-installed-integrity.json. Restartinterruptedtoolreturnonly/postrestartproofcomplete/no reruntestsneeded. ReadusageFAILremainsseparatetestcontractdiagnosis.
-
-- id: thread-read-effective-context-test-repair
-  owner: dev1/fixedcheckout
-  status: tests_only_Gitmerged_owner_and_canonical_fourexactPASS
-  evidence: Global thread-read-usage-attribution-2262e54ff/REPORT.md/fixedreviewGO/PMreadfullreport. Historical3998a8266updatedadjacentafter-resumereadexpectationsandRegisteredToolstagbutleftfirstreadaggregateassertions;nativeautoload+livehistorycontextdiffersfrompersistedresume/replayobservations. Noproductbugestablishedbyfixture;notjustcopy107.
-  scope: Only existingfirstreadtest in app-server/tests/suite/thread_read.rs;independentfixtureResponseItemJSONbytes+registered13/fullcontext+threadidentity/message/tokenfacts. Keepconflictingpersistedevent123456/61/42;no productionedits/harness/helpers/explicitresume/notificationoracle/skip/weakening/hardcoded94or107. Fixedactualreviewthenfirstread+adjacentresume-read+resume-notification+missing-snapshotfocused/rootdebug/diffcheck/commit. No includeTurnsfalse scope expansion.
-  next: Dev1fffinalinstalleddocs/main beforeimplementation;preserveoriginal23untracked. PMGitmerge/testsonlynoCapsuleifnoproductchanges.
-  validation_progress: FixedactualreviewPASSthread_read.rsSHA8db2f2ac3a6696463747848cbe8489399c47f14aa19c98bf036b1b6347259330;PMreadfull1testdiff57+/8-. Firstreadexact1PASS/630filtered/10.81s,3adjacentresume-read/notification/missingsnapshotexact+rootdebug/diffcheckownerexit0invalidation.json. Global thread-read-effective-usage-repair/REPORT.md+rawlogs;awaitformalcommittedhash/preservationdeliverybeforemerge. OriginaldualFAILretained/notretroactivegreen.
-  integrated: 96b69b9a23869e1ab375db56d745ae68e6c92a4c/fixedreviewPASS/PMcommittedSHAverified/Gitmerged. Onlytest57+/8-;owner4exacteach1PASS/630filtered10.81/10.18/10.57/10.29s+rootdebug24.64s/diffcheckPASS;trackedclean/original23pathSHA+dualFAILlogSHAunchanged. Canonicalsame4exactserialrunning/global thread-read-effective-usage-repair/canonical-*.log. No productionchange/Capsuleneeded.
-  canonical_final: Same4exacteach1PASS/0FAIL/630filtered11.33/11.00/10.50/10.72s,serialcommandexit0/diffcheckPASS. Preserveoldparent+candidate107vs123456FAILand3998a8266attribution,noretroactiveallgreen. Currentrevisedfirstread+adjacentresumecontractsverified,notfullsuite. InstalledCapsule88892…unchanged. Finaldocsffsync3owners/proofrecordglobal thread-read-effective-usage-repair/checkout-sync.json;dev1original23SHA/dev2+3zero mustpersist.
-
-- id: cleanup-evidence-3be3d8689
-  owner: dev1/conversation-search-work;dev2/electron-snapshot-boundary;dev3/history-cost-measurement-feasibility
-  status: closed_search_experiment_FAIL_reverted;two_other_NO_ACTION;all3synceda8f5a3b59
-  baseline: Allthreeownersformallyconfirmed3be3d8689/trackedclean;dev1original23untrackedpath+hashpreserved/dev2+3zero.
-  scope: dev1conversationSearch+directcaller repeatednormalization/traversal/allocation onecandidate,no globalcache/index;dev2threadSnapshots+directconsumers repeatedprojection/deadcompat onecandidate,keepidentity/notification/error/authority;dev3existingrealhistoryfixture/runner/profilingevidence measurementcontractonly,separatetraversalfrommanifestIO,nopresumedreducer.
-  constraints: Firststaticproof+fixedreadonlyreviewGOorNO_ACTION;noedits/moduleexecution/tests/build/Cargo/bench. Preservepreviousclosedboundaries. Performancehypothesis≠measuredbenefit;baselineexecutionrequiresconcretecontract. No newstate/API/ledger/abstractionwithoutnetbenefitevidence.
-  next: Batchclosed/allthreeownersformallyffsynceda8f5a3b59/trackedclean/dev1original23pathSHApreserved/dev2+3zero. No productmerge/Capsule/restart. Continuousgoalactive;do notrerunsameexperimentwithrelaxedgates/inputs. Finalstatus-onlydocs mayffsyncwithoutchecks.
-  search_authorized: FixedresearchGO/PMreadreport+actualunit;global conversation-search-readonly-3be3d8689/REPORT.md. Dev1ff819855f98,oneexperimentalASCIIbranchafterexistingSigma/tr/az/ltlogic+meaningfulcorrectnessonly,externalrunner. Fixedreviewmethod/gates→baseline→edit→actualdiff+runnerreview→focused/defaulttscVite/samemethodABBA>=7pairs. Fullrealmoduleresponses/observer/yield/abort+ASCIIlocaleequivalence/errors;short/large>=1MiBASCII/mixed/nonASCII;en/tr/az/lt+Sigma/combining/chunk. Gate largeASCII>=20%median+>=5/7pairsbetter,controls<=max10%baseor0.1ms/fullscan;nochangedgate/inputs/noisecherrypick. Failure/inconclusivewithdrawproductdiffretainlogs. NoPanels/helper/cache/API/UI-frequency/allocationclaim. Preserveoriginal23untracked.
-  snapshots_closed: FixedreviewfinalNO_ACTION/earlierconditionalGOwithdrawn;matcherthinwrapperalreadyexcluded;identitypreluderemovalchangesNaNfailedoldturnreference/errorobservabilityunderpresentexportboundary. Global electron-snapshot-retired-normalization-3be3d8689.md;PMreadfullreport/actualmodule/history. Noedits/checks/dev2clean3be3d8689/untracked0. Specificcandidateonly,notglobalProxy/species/monkeypatchcompatibilityrule.
-  history_closed: FixedreviewNO_ACTIONexistingfacilitiesonly;source5JSONL/5typed/1Compacted+4manifestsegmentscorrectnessnotrepresentativelongprefix,100rowsleepnotprojectionbench. WholeJSONRPCmixesload/autoresume/parse/serialize;manifestexists/read/parse/version/error0fallback+OScachecannotisolateIOviasubtraction. Global history-projection-measurement-3be3d8689-readonly.md;PMreadreport. Noedits/checks/dev3clean3be3d8689/untracked0;costunknown/notprincipallyunmeasurable/futurerealprefix+targetpath+narrowphasesneeded.
-  search_progress: Global conversation-search-ascii-experiment/{PLAN.md,REPORT.md,lock.json,worker.mts,run.py,baseline.ts}. Fixedmethodreviewinitial3issues(gate/manifest/overwrite)correctedPASS;loaderpath+CJSdefaultinterop2prescanfailuresretainedfailed-*logs/locks,notperformanceresults. Correctedworker5f105ae9…44a3f5 baselineen-US/tr-TRfullmoduleA/Aexit0~90seach,az/ltinprogress;productsourcemodificationnotyet. NativeNodewarningafterJSONneedsreviewedparseradaptation,retainvalidsamples/rawlogs/noinputgatechange. Nodiscard/re-runwinning/performanceclaim.
-  search_candidate: All4baselineexit0 preserved;ownerimplementedonly6lineASCIIbranchafterlocalespecials+20lineexpectedtest. Actualdiff+runnerincrementreviewPASS;PMreadactualdiff/baselinecomplete/drivergate. Fourlocale correctnessexit0 incl250supportedbarelanguages/ASCII0..127codepoint-query(notallregions/extensions/sequences),Unicode/fullresponses/observer/yield/abort/errors. Ownerfocused200/200/defaulttscVite/diffcheckPASS;reviewedbytesunchanged. Locked7ABBAx4localepairedsamplingrunning;performancegatespending/no收益claim. Originaldriverhashcompatibilityexplicit/logwarningsretained.
-  search_final: Original16gatesoverallFAIL/summary.passfalse/driverexit1;allpairedworkersexit0. en-USlargeASCII54.611417→50.047229ms(-8.36%,7/7better)<required20%;tr/az/ltprimary+allcontrolsPASScannotoverride. ennonASCII+1.64%retainedwithintolerance. Node26.12.1/V814.6/ICU79.1syntheticfullsyncscanonly/noproductionfrequency/UI/allocationclaim. Noresample/inputchange/gaterelaxation. OwnerinversepatchrestoredexactHEADsource75e32b…754/test6e99c4…f9b;trackedclean819855f98/original23pathSHApreserved. FixedreviewfinalauditPASS16gates/enrawpairs/12manifests/drivercompatibility/rollback;PMreadsummary/report/proof. ExternalREPORT+summary/rawlogs/candidatepatch+startupfailuresretained. No productcommit/merge/installneeded. Earlierprogresspendingwordingaboveisphasehistory,supersededhere.
-
-- id: cleanup-evidence-bac801608
-  owner: dev1/retired-renderer-CSS;dev2/external-open-boundary;dev3/stored-projection-work
-  status: three_fixedreview_NO_ACTION_PMaccepted;no_productdiff
-  base_commit: bac801608e3e71830f649d3738a41192ca541f01;all3ownersconfirmedff/trackedclean;dev1original23untrackedhashpreserved/dev2+3zero.
-  scope: dev1 only380ac1781retiredrendererexclusiveCSSremainingnaturalcluster/excludealreadydeliveredCSS;dev2 externalpathURLopenhelperduplicatepurevalidation/normalization,max2modules,existingowneronly/excludecurrentResourcesPath+mainclosedinventories;dev3 support+listingStoredThreadprojectionredundantwork/excludeallpreviousclonecandidates.
-  constraints: Noedits/moduleexecution/tests/build/Cargo/bench/newutils/helper/API/schema/authority/platformbehaviorchange. Ownerspersonallyresearch/fixedreviewerreadonlychallenge. NO_ACTIONvalid;nofallbackglobalscan.
-  next: Closed this bounded round;exclude these exact comparisons from repeat audits. Future performance inquiry may measure history traversal only if realistic cost evidence warrants it;no unmeasured rewrite. Allownersidle;docs-onlyffsync before next implementation.
-  dev1_closed: FixedreviewNO_ACTION;380ac1781fullclassName/dynamictoolOutputClassName/styleoutputscompletelycoveredbypolla5fe38b2d+inlineoutput4d3114954+initializationJSONbdbe06695/currentancestors;nofourthfamily/currentCSSresidue. Sharedterminal/xterm/json-schema/tool-js/tool-card/compact/timerremainlive. Global analysis-artifacts/retired-inline-css-bac801608/REPORT.md;PMreadreport;noedits/checks. Dev1idlebac801608/trackedclean/original23untrackedpath+hashpreserved.
-  dev2_closed: FixedreviewNO_ACTION;fileTargetsparserandlsp/fileTargetDTOdifferentresponsibilities/externalopenalreadyusesparserowner;noexistingduplicatereuse. Global analysis-artifacts/electron-path-url-boundary-bac801608-report.md;PMreadreport+actualmodules;platformURL/UNC/hostbehaviorpreserved/noedits/checks/dev2cleanbac801608/untracked0.
-  dev3_closed: FixedreviewanddirectcalleechallengeNO_ACTION;helperhistorySome/listfallbackNone mutuallyexclusive;status+liveoverlaypreserveauthority/fallback. Samehistoryhasmultipletraversalsbutusage(reverse latesttoken/context+cache)andstats(forwardLimitedCompacted+manifestmax)differentoutputs;notredundantworkproof,nonewreducerorperformanceclaim. Global analysis-artifacts/stored-thread-projection-boundary-bac801608-readonly.md;PMreadreport+helper/listing/usage;noedits/checks/dev3cleanbac801608/untracked0.
-
-- id: cleanup-evidence-a6b6fc384
-  owner: dev1/retired-renderer-catalogkeys;dev2/main-require-bindings;dev3/remaining-owned-value-lines
-  status: all_three_Gitmerged_canonicalPASS_installed_integrityPASS_threeowners_synced20f40aae9
-  scope: Max1boundedcandidateeach/fixedreviewchallenge;direct380ac1781retiredrendererkeylineageonly;mainrequirebindingswithsideeffectproof;existingRustownershipsearchremaininglinesonly. No edits/moduleexecution/tests/build/Cargo/benchyet,no newglobalinventory/genericframework/API/authority/platformbehaviorchange. IflineagehasnocandidateNO_ACTIONstop. dev1original23untracked/3dirspreserved.
-  next: This batch closed;continuous goal remains active. Next bounded evidence queue must exclude retired renderer keys, main binding and owned status plus prior NO_ACTION inventories. Final status-only documentation may be ff-synced without tests/restart.
-  sync: All3ownersformallyreported20f40aae9355a6fbeee6cd6fe409a3f14cca7064/trackedclean/noownercommitsoutside main. Dev1original23untracked/3dirs paths+SHA256 exactly match inline-json-catalog-retirement/untracked-before.json;dev2+3fullporcelain/untracked0 preserved. Noreset/clean/productedit/newtask.
-  delivered: Canonical Node14/frontend112/tscVite/Rust3focused/rootdebugbuild/diffcheckPASS. CompleteCapsule fd9ff7203110109b28c853103d37ab3cff2262fc8915b30a768429d0b2408264 source7ad7851c5a06b40d667150c4e4b16eb2d22ea3a4 installed. Exact288entries(163dirs/14links/111files)hash/link/executable+deepstrictsignature/controlPASS;originalLauncher5856→payload34191→appserver34207. Global analysis-artifacts/catalog-binding-status-installed-integrity.json. Restart tool interrupted its response during successful restart;postrestart control+manifest+realprocess independently prove completion,no rerun needed.
-  integrated: dev1 9e42375d52b1b5c8e0461cb2117e917a3976e5e1 catalog14properties;dev2 c063c47548970c888e0e13385c6d00a12ff4c068 mainbinding1line;dev3 8111cc3ff27be346c74b563016cd090f3ce7b6bb ownedstatusclone1line. FixedactualreviewPASS;PMdiff+committedhashverified;allGitmerged. Owner112frontend+14Node+3Rustfocused/defaulttscVite/rootdebugbuild/diffcheckPASS. Canonical14Node+112frontend/tscVitePASS;Rustpending. No newtests/API/performanceclaim;coldintegrationcoverspath+callerfinalauthority,nothelperallSome/drop. Externalreports inline-json-catalog-retirement/REPORT.md,main-unused-threadlist-binding-ae396e226/report.md,stored-thread-owned-status-delivery.md under global analysis-artifacts. All3idle/pending_sync_from_main until delivery docs complete.
-  catalog_authorized: FixedresearchGO/PMkeylistchecked;onlyconversationen+zh14properties(5semanticbasesinitializationToolsplural/exactJson/toolFallback/toolNumber/jsonItemsplural)retired380ac1781/noactualdynamicconsumer. Keepcollocatedlivekeys/data/protocol/tests. dev1ffmainae396e226/actualfixedreview→i18nparity+relatedrenderers/defaulttscVite/diffcheck/commit;nootherkeys/GUI/newtests.
-  require_authorized: FixedresearchGO/PMactualrequirechecked;onlymain181listLoadedThreadIdsbindingdelete,2336b76097retiredonlycaller. KeepthreadListrequire/alias/helper/export/tests/moduleinit/packaging. dev2ffmainae396e226/actualfixedreview→nodecheckmain+threadList/bootstrapRuntimeRecoverynodetests/diffcheck/commit,nofrontendbuildneeded.
-  statusmove_authorized: FixedresearchGO/PMsupportconstructorchecked;onlysupportthread_from_stored_threadownedstatus.clone→move/NotLoadedunchanged. Preserveallcallerclones/take/overlay/cwd/errorauthority. dev3ffmainae396e226/actualfixedreview→directNonehelperlib+2coldstatusintegrations/rootdebugbuild/diffcheck/commit;callercoverstargetSomewithoverride,nodirectallvariantsclaim/newtests/API/perfclaim. Allownersmustsaveexternalreport+rawlogs/hashproof,PMCapsuleonly.
-
-- id: cleanup-evidence-8b0f53948
-  owner: dev1/App-nested-closures;dev2/Electron-main-private-bindings;dev3/other-thread-owned-values
-  status: closed_dev1+2_NO_ACTION_setnameOwnedMove_installed_integrityPASS_all3synceda6b6fc384
-  scope: Complementaryboundedgaps,max1completecandidateeach/fixedreadonlyreview;reusepreviousinventories/excludeclosedtranches. RealJSX/effects/dynamicconsumers/sideeffectsrequiredforprivateclosuredeletion;CloneDrop/fullcontrolflowrequiredforownedmove. No edits/moduleexecution/tests/build/Cargo/benchyet. No module-size-onlysplit/newabstraction/cache/API/stateauthority/platformbehaviorchange. dev1original23untracked/3dirspreserved.
-  next: AcceptpreciseminimalGOorNO_ACTIONbeforeimplementation.
-  Appclosed: FixedreviewNO_ACTION129definitions126named+3arrow/static86rootsallreachable(nozero/selfonly/hookdepsonly);reviewerindependentlyrealconsumerchainsnotrerunchecker. Global frontend-export-inventory-61d50ef0c/app-nested-8b0f53948-REPORT.md;noedit/checks/fullsemanticclaim.
-  mainclosed: FixedreviewNO_ACTIONskillsmap/normalizeRequest/eventroute/scheduler/Promise+Map/IPCcallbacksallactualconsumers;fixturesreadmainslicesVM. Noeveryreturnvaluereadclaim,nodynamicabsenceprooffromtext,norepeat77/816;no deletion/checks. Externalreportpathrequested,dev2idleclean8b0f53948.
-  setname_candidate: ops1811thread_set_name_response_innerownednameStringSome(Some(name.clone()))soleuse→awaitthenemptyresponse. Caller974name.clonehasrealprojection/notificationconsumersmuststay. c448f0b56acmovednotificationscaller,939198011ffroutingonly. PMreadactualhelper+caller;awaitfixedreviewGO/report/testselectionbeforeauthorization,noproductedityet.
-  main_report: Externalglobal main-private-closures-8b0f53948-no-action.md includesrefs/sourcehashes/fixedreviewtext/limits;dev2cleanidle.
-  setname_authorized: FixedresearchGO/reportglobal thread-name-owned-patch-readonly.md;PMauthorizeddev3ffmainca21240da/onlyops1811Stringmove/nootherdiff. Actualfixedreviewthen3existingname-readlistresume/loadedbroadcast/coldbroadcastfocused+rootrequireddebugbuild/diffcheck/owncommit;preservecallerclones/authority/routing/awaitlock/errors/notificationorder. No newtests/harness/API/bench/performanceclaim.
-  integration: 1ef6e5c36bec0c9ae1e58a07da32b5e489b1e9b5fixedactualPASS/PMdiff+fileSHA2dfc0f83aa3ffd0b8e48bdf72e004cb992c868e07210be45c49639f54bacead2verified/Gitmerged. Owner3realname-readlistresume/loadedbroadcast/coldbroadcastfocusedPASS12.04s/11.73s/11.26s+rootdebugbuildexit0(25.43s)/diffcheckPASS. Global thread-name-owned-patch-delivery.md/rawlogs. Canonicalsame3+debugserialrunning;noerror/canceldropruntimecoverage/no performanceclaim. PendingCapsule/sync.
-  canonical_result: Same3focused+rootappserverdebugbuildserialcommandexit0/rawglobal thread-name-owned-patch-canonical-{read,loaded,cold,debug-build}.log. No furtheredits/reviewneeded;preCapsulerelevantbuildscomplete. PendingonecompleteCapsule/restart/integrity/3checkoutffsync.
-  installed: source18664527169c833b40034b5acc9e824f9d1416c6/Capsule69ede08eefaffd5db3aeb3cba90ba7bc92be1bbde5b3b8e66e9ebe671207b92d. 288entries163dirs14links111files/hash-link-executable/deepstrictsignature/selected=current=directChildPASS. OriginalLauncher5856→payload28219→appserver28229samecapsule. Evidence global thread-name-owned-patch-installed-integrity.json. Restartreplyabortedbutactualcompleted,logspersisted/noretests.
-
-- id: reliability-readonly-08123a79b
-  owner: dev1/fresh-init-timeout;dev3/rollback-turncount;dev2/docs-only-memory-maintenance
-  baseline: 08123a79b3877ea154e52f54288145c9b1303f15;fixedcheckouts;dev1original23untracked/3dirspreserved
-  status: closed_both_tests_repairs_merged_owner_canonicalPASS_all3synced8b0f53948;noCapsule
-  fresh_failure: thread_read_include_turns_exposes_typed_initialization_tools_for_fresh_loaded_thread candidate35.70s/exactparent37.51s timeout in original wait_for_initialization_tools_completed_for_thread_read(item/completed),beforefirstthread/read/newctxassertions. Originalfreshblockunchanged;notfullsuitegreen. [Delivery and raw log index](/Users/bytedance/.morpheus/analysis-artifacts/thread-read-ownership-delivery.md).
-  fresh_scope: Dev1onlystaticfixture/canonicalinitializationdisplay/notificationproducerandmigrationhistory;identifywhichproducerowesitem/completedandwhen,atmostonecontractdriftorproductdefectmodel/minimalcorrectlayerorUNKNOWN. No deletingwait/skip/timeoutincrease/fakectx/newauthority/harness;do notreopen9303/compact/snapshotalgorithms.
-  rollback_failure: thread_rollback_drops_last_turns_and_persists_to_rollout candidate13.77s/exactparent14.58s both at thread_rollback.rs:133 expected2turns actual1;matchingInteger4/name/sessionIdpassed,resumenotreached. Notrootcauseproof/notrollbackPASS. [Delivery and raw log index](/Users/bytedance/.morpheus/analysis-artifacts/rollback-owned-request-delivery.md).
-  rollback_scope: Dev3onlystaticrealinput/completion/rollbackevents/rollout/response/readandhistory;distinguishobsolete3turnfixtureassumptionfromproductsemanticbug,atmostonerootcause+minimalcorrectlayerschemeorUNKNOWN. No simplyexpected1/assertiondeletion/skip/timeout/faketurn/newauthority/harness;exclude9303/compaction/snapshot/reasoningalgorithms.
-  gates: ReadonlyresearchcompletedbeforeexplicitPMimplementationauthorizationbelow;actualtestdiffmustfixedreviewPASSbeforeCargo/tests/build. Ownersdonotwriteeachothersfiles,noproductedits/authoritychange. Dev2onlytwoexistingmemorydocs,notuserpreferences/understanding/product.
-  next: Ownersimplementonlytheirexistingtestfile/fixedactualreview/actualfocused+requiredappserverdebugbuild/diffcheck/commit;nofunctionalproductchange/Capsuleexpected.
-  fresh_decision: Source/log/history+fixedresearchGOconfirmedfreshcanonicalInitializationwithoutTools,firstrealuserturnpreparetoolsmergessamestableIDandnotifies. PMauthorizedonlythread_read.rs2freshread/listconsumers+sharedhelpers/asserts:realInitializationgate→read/listfreshnoTools→realturncompletion→sameIDToolsupgrade→read/listexactcanonicaltypedTools/JSONstructured/nooldstandaloneInitializationTools. Do notforceinitdisplayturnID=newuserturnID,keepbuffer/timeouts/testsoutsideclosure. Report global fresh-init-wait-08123a79b-readonly.md.
-  rollback_decision: History8b7expected1→412819initcouplingexpected2→3dccdisplayfilterconfirmed;2realuserturns/unchecked3replynot3turns. PMauthorizedonlythread_rollback.rs+imports:checked2distinctreplies/typedIDs+completion/pre-readfreezeFirstSecond/rollbackexactremoveSecondkeepFirst/fullwire+status/loadedresume/dropoldMcpProcess→samehomenewprocesscoldresumeexactIDsitems. No newharness/product/algorithm/timeout/skip/physicalhistorydeletionassert. Existingfailedlogsnotgreenuntilactualexecution.
-  actual_progress: BothactualdiffreviewsPASS;freshtesthashe51847c7fab4af23a96660c5053c18d0031a8f1e80505c7f559ceda9099b76a0,rollback73145142ed0b7c57be7c789a2e8d737afe562456cf5b33d5040319797c7244f9. Revisedrollbackfocused1PASS15.22sactuallycoverspreIDs/items+rollback+loaded+coldresume+2checkedrequests,requireddebugbuildrunning.
-  fresh_reassessment: Firstactualreadexit101/global fresh-init-contract-repair/read-fresh-first.log;canonicalnotificationreceivedbutfreshreadturns0/effectiveInitContextsameID,expectedcanonicalturn1FAILbeforeturnstart. PMreadnormalizer175-199explicitordinaryInitializationfilterandrequestednewdesign/independentcontext/turns_listcontractevidence+fixedreviewchallenge;notproductdefectclaim,noproductionchange/phaseomission/deferringfresh/weakeningassertion. Ownercontinuesoriginalindependentsurface/buildcollectionthenreportsrevisedminimalcontractbeforetestincrement.
-  rollback_integrated: 6de71929224f1e4f5744e68477fbd8b23cfa2a18/fixedactualPASS/testSHA73145142ed0b7c57be7c789a2e8d737afe562456cf5b33d5040319797c7244f9PMverified/Gitmerged. Owner+canonicalfocused1PASSactuallyloaded+coldresume/2checkedrequests/IDsitems;ownerrequireddebugbuildPASS. Raw global rollback-test-reliability-{delivery.md,canonical-focused.log}. Oldfailedlogsretained,noproductchange/Capsuleunneeded.
-  fresh_revised_authorization: 3dccfilterintended/readprotocolEffectiveInitContextidentity/listnofield;oldresearchcanonicalinturnsGOwithdrawn. Bothfirstread/listFAILcount0saved,libeffectiveinit2+debugbuildPASS. NewfixedproposalGO→PMexplicitincrementauthorizationonlysamefile:notificationfullcanonicalfresh→Tools0to1audit;readfreshwhole{id,fromturn}→postequal/idstable/nonempty(notnewuserturnID);turns/listordinaryinitabsent/freshempty/postexactrealturnIDCompleted+Hello/Done. Testnamesmayaligncontract,nocanonicalAPIpayloadclaim/noextraendpointharness/durablepayloadassert. Actualincrementreviewrequiredthen2finalfocused/debugbuild/diffcheck/commit.
-  fresh_integrated: f56d1759c248b547494e0fb702d4d498242798ea/fixedactualfinalreviewPASS/PMsourceSHA1301c3e6670ce1db49f792724bad66cb6a34461ded054de64876cfd0e5c0a85cverified/Gitmerged. Owner2finalintegrationPASS11.99s/11.53s+requireddebugbuild/diffcheckPASS;originaleffectiveinitlib2PASSnotrerun. Global fresh-init-contract-repair/{RESULTS.md,read-final.log,list-final.log,canonical-read.log,canonical-list.log};canonical2running. PriorfirstFAILlogs+withdrawnresearchretained. Net08123..HEADonly2testfiles+2memorydocs,noproductchanges/Capsuleunneeded.
-  final_validation: Canonicalfreshread+listserialcommandexit0,both1PASS;rollbackcanonical1PASSincludingloaded/coldresume. Currentrevised3casesPASS,notfullsuitegreen;allhistoricalfailures/firstwrongmodelkeptinrawrecords. OwnerrequireddebugbuildsPASS. Puretests+docs,noRuntimeCapsule/restart/appbehaviorchange. Pendingthreeownerffsync.
-
-- Installed CSS/LF/DTO and initialization-CSS/rollback records moved to the
-  [installed batch archive index](pm-progress-archive/2026-11-14-cleanup-delivery.md#installed-css-lf-dto-and-rollback-batches).
-  All three checkouts synchronized to `08123a79b`; old pending install/sync is
-  closed. Exact-parent failures remain active read-only diagnoses above.
-
-- Closed formatter/predicate/preload-config records moved to the
-  [2026-11-14 archive index](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries).
-  All three fixed checkouts formally synchronized to `14f751326`; stale pending
-  sync/review/install wording is superseded. Later installed batches are indexed
-  above; their two known failures remain read-only diagnoses, not passing tests.
-
-- id: continuous-code-health-goal
-  owner: PM; three fixed dev owners
-  status: active
-  merge: CSS/LF/inline-outputCSS/DTOandinitializationCSS/rollbackownershipbatchesGitmerged/installedintegrityPASS;knownfresh-timeoutandrollback-turncountfailuresremainfailures,notfullsuitegreen.
-  runtime: Installedsource90bdcece2a09a7b43bb76c22235ea2b67ed9f2ad/Capsule86cacb78c7fae586ce1aa86363cf64c5fe966d714983847038b31955860f1a0d. 288entries/hash-link-executable/deepstrictsignature/controlPASS;Launcher5856→payload63850→appserver63858. [Installed integrity](/Users/bytedance/.morpheus/analysis-artifacts/compiler-boundary-installed-integrity.json).
-  validation: Freshread/list3dcccontractandrollbackidentity+coldresume3revisedcasesowner+canonicalPASS;requiredownerdebugbuildsPASS,tests-onlynoinstallneeded. Originaltimeouts/countfailures+firstincorrectcanonicalinturnsassumptionrawlogsretained;notfullsuitegreen. Preserve9303/browserfocus/clipboard/OSvisualandallotherexplicitlimitsbelow.
-  queue: StatsownershipmigrationGitmerged/installed88892b…;contextfirstreadtestrepairGitmerged/owner+canonical4exactPASS/tests-onlynoinstall. Finaldocscheckout-syncproofglobal thread-read-effective-usage-repair/checkout-sync.json. SearchASCIIexperimentfailedoriginalgate/reverted/evidencepreserved. Continuousgoalactive;excludeclosedinventories/no repeatrelaxedgates.
-  history: [Installed batch index](pm-progress-archive/2026-11-14-cleanup-delivery.md#installed-css-lf-dto-and-rollback-batches) and [earlier closed records](pm-progress-archive/2026-11-14-cleanup-delivery.md#closed-formatter-predicate-and-preload-config-deliveries); currentruntime/queuearestatedhere.
-
-- id: late-child-compact-contract
-  owner: PM; readonly research /self/owner_dev_3
-  status: closed_no_action_unknown_9303_retained
-  next_action: Native event.turnId recipient consumptionTurnContext/child source onlytrace;external durableinput turn separate;backend existingturnpriority/unknownactive fallback proven.8558 migrated628bee663,9303originalblock remains UNKNOWN/onlyfailure. Proposal≤2Rusttests+temporarybridge could test4finite contracts but cannotprove arbitraryoldturn+untimednewID productionreachability; PM rejected as costwithoutclosure. Noimplementation/Cargo/newauthority/skip. Reopen only with concrete corresponding event/durablecompactorder/authoritative target/tombstone/live-read evidence;does not block othercodehealth.
-
-- id: recorded-patch-viewer-fix
-  owner: /self/owner_dev_2
-  status: installed_pending_os_visual_acceptance
-  next_action: b35beee71 merged after9 exactpaths/individual+aggregate reviewed hashes PASS. Semantic UnifiedPatchView uses suppliedhunks/true line numbers, record+Gitunifiedfallback share; full oldnew Git DiffEditor unchanged, no historical diskread.39related tests/tscVite/fixedcode+actualBrowservisual PASS;4oldregex failures reproduced on c7998 baseline, logs retained. Capsule6edabc8ff40254990a428b22127e35b267e8788b97a3272f29c66f332a633913 sourceb35beee71 actualpayload88987/oldhost5856;288manifest/signature/control PASS/9222+9223closed. Evidence analysis-artifacts/recorded-patch-viewer-fix/. No repeat unchanged checks.
-
-- id: git-sidebar-layout-and-badge
-  owner: /self/owner_dev_3
-  status: installed_pending_os_visual_acceptance
-  next_action: 5851c9ff455 merged as393b7bf99 after manifest b0d1a374…8230/exact8paths/all reviewed hashes verified. Fixedcode+actualBrowser images PASS,26focused+25statusparser/tscVite PASS;4oldregex baseline failure evidence preserved.0/74/doublegroup/narrow/scroll/singlestatus/badge74/one sharedread/staleA→B3 ignoresA74 PASS; self-createdtabs/Vite cleaned. Integration32relatedtests/tscVite and fixedreviewer full mergedRightPanel/styles context PASS. Capsule42eaf4546d38da24a2a4ee791fe0bbb66f57bdb5415a6dfd669087c18801e699 source393b7bf99 actualpayload92219 PPID5856 installed;288manifest/signature/control PASS,9222/9223closed, Launcher unchanged. CU RootWorker inventory0 so installed OS visual not claimed. dev3 clean synced393b7bf99. Evidence ~/.morpheus/git-sidebar-fix-evidence/.
-
-- id: capsule-delivery-2026-11-13
-  owner: PM
-  status: installed_pending_visual_acceptance
-  next_action: Runtime restart completed; selected/externalCurrent/directChild release9b9151d5e9210c83c2fb0577421f84e32e5a219979f5be1fb3ddc126edf13f64, manifest source2c84db410, actualpayload46107 PPID5856;288 entries hashes/symlinks and payload deepstrict PASS,9222/9223 closed. Old Launcher5856 unchanged; no new Rust supervision claim. Includes R324/R328/R331/R332/R333/R334 and Inspect warmgray plus client fatal capture/nonzeroexit. Real installed Firefox window68 background start visual:auto returned semantic AX, captureRequested:false/no image, explicit partial/controlsTruncated, scope stopped without input. Not a cold Firefox activation test (prior readonly role probe already enabled AX). Installed UI acceptance pending; no deliberate live crash.
-
-- id: R333-computer-use-ax-coverage
-  owner: /self/owner_dev; fixed dev1
-  status: installed_cold_activation_unverified
-  next_action: 73df2053a included in installed6c8416afc Capsule. Read application AXRole before AXWindows, role failure preserves fallback. Exact Firefox revision/readonly probe supports lazy activation. Installed Firefox background AX observation succeeded after earlier probe had enabled AX; cold activation not independently retested. Evidence analysis-artifacts/r333/.
-
-- id: R334-computer-use-ax-first-output
-  owner: /self/owner_dev; fixed dev1
-  status: installed_ax_first_verified
-  next_action: 3888e513675 included in installed6c8416afc Capsule. Real Firefox background start auto returned semantic AX/captureRequested:false/no image and explicit partial; scope stopped without input. Native/HTTP/-O and safety fixtures PASS; no-image HTTP coordinate branch still fixture-injection coverage only. Evidence analysis-artifacts/r334/validation.json; installed observation in capsule-delivery record.
-
-- id: R332-provider-direct-api-key
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_pending_os_ui_acceptance
-  next_action: c413ca52b7 included in installed6c8416afc Capsule. Existing bearer Set clears same-provider env fields atomically; absent/blank preserves, Clear removes direct only. Typed form write-only; explicit source reads unchanged. Rust/provider/schema/frontend/browser verification PASS with fake credentials. Evidence round332-evidence/. Installation integrity verified, OS UI interaction not claimed.
-
-- id: inspect-command-output-background
-  owner: /self/owner_dev_2; fixed dev2; design /self/ui_design
-  status: installed_pending_os_visual_acceptance
-  next_action: Approved design225eb701d/product4a4f4a5fa included in installed6c8416afc Capsule. Inspector warmgray/ANSI/selection/slider source fixture and17tests/tscVite PASS. DOM focus not OS focus; intercepted copy not actual clipboard; DPR2 not200%zoom. OS visual unavailable through CU. Evidence analysis-artifacts/inspect-command-output-background/verification.md.
-
-- id: compact-threshold-investigation
-  owner: /self/owner_dev; fixed dev1
-  status: readonly_complete_evidence_retained
-  next_action: Report analysis-artifacts/compact-threshold-investigation/REPORT.md and findings.json. R329 actual installed; default90% raw500k trigger450k. Conditional source reconstruction375480+76265historicalreasoning=451745, previous444194; plausible UI/backend count mismatch. Actual header/flag/triggerreason/count/historical config snapshot/UI denominator absent, cannot assert unique cause or duplicate-count bug; context-exceeded recovery not excluded.475k denominator79.048% is conditional, UI prefers override/catalog500k (75.096%). No product/config/API changes. Do not blindly remove reasoning compensation or change90%.
-
-- id: full-app-upgrade-coordinator
-  owner: /self/owner_dev_3; fixed dev3
-  status: cancelled_user_scope_correction
-  next_action: User clarified requirement is client captures diagnostics then exits nonzero for existing Launcher retry; PM overexpanded to Launcher descendant cleanup/outer upgrade. Stop coordinator/Recovery route, do not require descendant proof or outer update for client delivery. No tools/scripts/signals/install performed by research; dev3 clean. Existing Capsule workflow successfully activated9b9151d5 while oldhost5856 remains. New Rust supervision is not installed.
-
-- id: R331-project-model-options-refresh
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_pending_os_ui_acceptance
-  next_action: 9353c1cf01 included in installed6c8416afc Capsule. Save success refetches existing catalog, preserves valid unapplied draft and old models until success. Focused/browser/tscVite and R332 regressions PASS. OS UI interaction not independently verified.
-
-- id: R330-main-fatal-supervision
-  owner: /self/owner_dev; fixed dev1
-  status: client_installed_launcher_upgrade_cancelled
-  next_action: 3acba2921 reviewed client guard installed in Capsule9b9151d5/source2c84db410: fatal capture/bounded stack+release/nonzeroexit. Originalhost5856 retry remains; Rust ownedPG supervision not installed. User clarified client-only requirement; outerApp/descendant-check/Recovery delivery route cancelled as PM scope expansion. Prior JS46/native7/process2/supervisor13/nonrelease/Vite reviews retain evidence; no deliberate current live crash. R328 integration reviewed/merged and now installed.
-
-- id: R329-telebot-subagent-reasoning-replay
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_pending_user_new_request
-  next_action: a3ee0998e Capsule04a09bc9df installedpayload13158;288hash/signature/CDPclosed PASS. Generalincomingtext→user/input/None fixesfalseassistantspawn withno actualreasoning, realassistant/durable untouched.4reviewedhash/fixedreview/protocol2+Prompt2+wire15/rootdebugbuild PASS. Noautochildretry/historymigration,liveafter onlyusernewrequest. Safe-lineage ties exactrequest/parent/child, no historicalwirecaptureclaim; evidence ~/.morpheus/round329-evidence/.
-
-- id: R328-browser-tab-persistence
-  owner: /self/owner_dev_2; fixed dev2
-  status: installed_pending_installed_restore_acceptance
-  next_action: 881952a85 plus integration5d0a6dfb7 included in installed6c8416afc Capsule. Navigation metadata only/new capabilities/closed tabs stay closed;84focused and two isolated natural exit/relaunch runs PASS. Repeated Capsule restarts do not prove every installed tab restore branch. Evidence analysis-artifacts/r328-browser-restore/INTEGRATION.md.
-
-- id: R327-local-html-app-image-zoom
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_full_app_visual_pending
-  next_action: 230687454 merged0b5717ad4 inclR326, Capsulec65e2a72cc installedpayload5556;288hash/signature/portsclosed PASS.18linecontroller+mainloader usesactualtabthread projectroot/existingclassifier,docdir tokenresource unchanged.5reviewedhash/68focused/native trustedclick→rootopen/fallback0/assetFD+negative/tscVite/fixedreview PASS. Installed AppZoomableImage visual notyet; userpreview reopenedMCP tab1, do not alsoopenexternalbrowser (usercorrected duplicateopen). Evidence ~/.morpheus/round327-evidence/.
-
-- id: R326-installed-js-error
-  owner: /self/owner_dev; fixed dev1
-  status: merged_capsule_build_in_progress
-  next_action: exactnative mainclosed reproduced Objectdestroyed at destroyBrowserPanel2735 fromBaseWindow nativeid afterMarkDestroyed.9ad27b5e4 3files merged aftercommithash PASS; stableownID restoresBrowserWindow semantics,61focused/nativeclosed+fullcomposition/Vite/fixedreview PASS. Userpopup causality notestablished. Round326Capsulebuilding, maybatchR327 ifready before restart. Evidence analysis-artifacts/r326/delivery.json with original/fixed same mainhash. No protocol/authority/mainchange.
-
-- id: R325-browser-window-host-routing
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_effective
-  next_action: d1f432d2e merged5166ca15b3, Capsule361880a9d1 installed payload98020;288hash/signature/CDPclosed PASS. NoUIselection PMformalMCP opened applypatch localreview tab1 leftforuser;dev3 independentCorethread newtab2 viewport409x896/listonlyown/close/oldIDrefusal PASS,no forgedmetadata/UIchange. Evidence installed-owner-dev3.json/installed-open-design.json. Hostowned→selectedcaller→anylivewindow;callerownership/activatefalse.5hash/74focused/dualHTTP/tscVite PASS;hiddenfixtureEnterfailure preserved/no hiddenminimizeclaim.
-
-- id: R324-generation-popup
-  owner: /self/owner_dev; fixed dev1; design /self/ui_design
-  status: installed_pending_os_visual_acceptance
-  next_action: 70d8c423d included in installed6c8416afc Capsule. Single heading/aligned metrics/independent samples and unknown handling. Unit/renderer/tscVite and13 source-fixture screenshots PASS; DPR2 not200%zoom. OS visual not verified. Evidence analysis-artifacts/r324-product/delivery.json.
-
-- id: R323-deepseek-context-breakdown
-  owner: /self/owner_dev_2; fixed dev2
-  status: installed_pending_live_observation
-  next_action: 8f61415b1 Capsule55fbef7aa11 installed payload79089,288hash/signature/portsclosed PASS. Shared actualpreparedcap projection fixes DeepSeek147636B text overridden by shortopaque0; ephemeralbasisNone/false/true, optionalknownness DTO/unknown not0. 500K/475K unchanged;~16%=mix18.2%×430423/500K; earliernotwindowshare claim retracted.34reviewedhash/fixedreview/Rust/frontend22/schema/build PASS. No installedliveDeepSeek after claimed; one owner metadata check pending, UI inventory no runtimewindow currently. Evidence analysis-artifacts/r323-context-composition/. R321legacyfixture test-only fix separately documented.
-
-- id: R322-background-browser-viewport
-  owner: /self/owner_dev; fixed dev1
-  status: installed_effective_os_ui_checks_unavailable
-  next_action: 8647e48cc Capsule089d02cafef6 installed payload87538;288manifesthash/signature/CDPclosed PASS. InstalledMCP localHTML A/B viewport409x791,fill/click/Enter/scroll/evaluate/nativePNG(actualviewed)/loop-timeout recovery/stateisolation/close→oldIDnotfound PASS;testtabs cleaned. Runtimewindow absent fromComputerUse inventory, OStrafficlights/drag/focus/UIclickclose not claimed; productionfixture covers rootIPC/recovery/beforeunload/focus.12reviewedhash/5HTTPintersection/focused103+final33/HTTP5/tscVite PASS. Evidence analysis-artifacts/r322-product/{installed-integrity.json,installed-browser-checks.json,installed-background.png}; earlierprobe failures preserved. hide/minimize newframe continuity unproven.
-
-- id: R321-token-rate-telebot
-  owner: /self/owner_dev_2; fixed dev2
-  status: installed_pending_live_sample_observation
-  next_action: total-output/send→normalcompletion rate includes thinking+wait, independent optional aggregate/no legacybackfill. Function13dafd6a4 merged95a38d1b6 after28reviewedhash PASS; fixedreview/model/cache/frontend/schema/debugbuild PASS. Installed Capsulef670e1b133/source95a38d1b6 payload72344;288hash/signature/CDPclosed PASS. Owner read-only checks telebot newattempt generationRate; no sending prompts or modifying originals. Evidence analysis-artifacts/r321-telebot-generation/ with logs stable; two earlyfailedfull logs overwritten beforearchive, only cause/review retained.
-
-- id: R320-browser-local-files
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_effective
-  next_action: bdac7b312 Capsule412247ca0379 installed payload66187;288manifesthash/signature PASS,9222/9223closed. MCP absolutepath opened apply_patch review.html (tab browser-tab-2), Chinese DOM and all12actualsrc images loaded, Nodeundefined; no HTTPserver. Initialthread_window_unavailable resolved by ComputerUse selecting existing /self conversation. Leave design tab for user review. Source8path reviewed/HTTP/commithash,69focused/dualHTTP/tsc/Vite PASS; evidence ~/.morpheus/round320-evidence/. R322 viewport remains separate.
-
-- Current delivery: [R295–316 installed results, evidence and limitations](pm-progress-archive/round295-316-installed.md). Capsule0c214b4bd6a9/source845a27167; AppCDP9222/9223 closed, BrowserMCP available.
-
-- id: R317-browser-evaluate
-  owner: /self/owner_dev_3
-  status: installed_effective
-  next_action: owner1dcc4080a merged5bb2c4cf1; final5file reviewed/HTTP/commit hashes verified. FinalHTTP attempt10 PASS; earlier attempt9 withdrawn. Delivered with R319 Capsule4f67a1a1176/source780ab043f. Installed MCP DOM mutation/async/result/script_error/sync-loop timeout and recovery PASS; no Node bridge exposed. Evidence ~/.morpheus/round317-evidence/ and ~/.morpheus/round319-evidence/installed-browser-checks.json.
-
-- id: R319-browser-response-format
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_effective_ui_click_verification_unavailable
-  next_action: 780ab043f 12path reviewed/HTTP/commit hashes matched; fixedreview/focused47/47/dualHTTP finalattempt5/rootbuild PASS. Capsule4f67a1a1176 installed, payload47418/Core47427; 288manifest hashes/symlinks/deepstrict signature/control chain PASS; AppCDP9222/9223 closed. Installed MCP Page/Result/Error/YAML, timeout recovery, close→oldID snapshot/evaluate tab_not_found PASS; self-created tab/server cleaned. UI click unverified because ComputerUse inventory exposes no Morpheus window; realElectron sharedUI close fixture verifies destroyed/zero addedlisteners/B preserved. Background fill element_obscured remains known viewport limitation. Evidence ~/.morpheus/round319-evidence/{installed-integrity.json,installed-browser-checks.json}, failures1..4 preserved. All3dev synced780ab043f, dev1 originaluntracked retained. R318 stopped no code; no REPL/worker/RPC/newdeps/CDP.
-
-- id: apply-patch-tool-visual
-  owner: /self/owner_dev_2; design /self/ui_design_2
-  status: installed_pending_os_visual_acceptance
-  next_action: c7998f2ab merged after exact20paths/reviewed hashes verified (aggregate93cc5a88…4986). Fixed code+actual Browser visual review PASS;218focused/Electronprojection/syntax/tscVite PASS, firstfixture flex/toolbar failures retained. Installed Capsule63e693e03002abe1c5b813bb62293d2e604baae55d5f4e926b4d7ce4b66088cc/sourcec7998f2ab, actualpayload63876 PPID5856;288manifest entries/deepstrict/control release consistency PASS,9222/9223closed. Oldhost5856 unchanged. Defaultfold/perfileMADR/+n/-m/recorddiff adapter/no worktreefallback delivered. CU Root Worker inventory0 so installed OS visual/Space key not verified; sourcefixture visual passed, don't conflate. Evidence analysis-artifacts/apply-patch-recorded-diff/. Owner clean; sync idle dev checkouts next.
-
-- R311只读已收口：564TTFT/199Out，主要reasoning资格排除，无timing缺失/产品修改；[证据与指标边界](pm-progress-archive/round311-token-rate.md)。dev2 idle。
-
-- id: R310-client-mcp-browser
-  owner: /self/owner_dev_3; fixed dev3
-  status: installed_background_limit_R312_failedWIP_archived
-  next_action: installed browser10actions works with ownedthread isolation; background0viewport found installed. R312bounds/emulation/hiddenhost probes did not deliver reliablecapture, finalemulation had nativecrash/startupissues, no release. Full7path archived ~/.morpheus/round312-archive, no failedWIP inR317. Do not claim completebackground/screenshot support. Actual initialtool/cleanup evidence round310-delivery/;20s cancelbound retained.
-
-- id: R309-workspace-chrome
-  owner: /self/owner_dev; fixed dev1
-  status: two_items_installed_third_icon_target_missing
-  next_action: URLstatusrow removal+Workspace/工作目录 installed259d5d056. Third5796542 selection onlyemptyspan/no locator/rect/image, cannot safelyidentify; pending exactuserannotation, no blinddeletion. Terminal migration delivered inR295.
-
-- R305–308 diagnosis is closed: retry semantics fixed, genericBadRequest cause unknown, failed compact and audited reviewer replacement preserved in delivery archive. Diagnostic flag removed/off; no repeated old requests.
-
-- R302 installed fixes and R300 incorporated icon findings are closed in the delivery archive; unrelated broad UI inventory is not an implementation mandate.
-
-- R295 delivered and installed width-state visual verified; original approvedc099/assets5378 and 5d7dc6344 implementation details/limits are in the delivery archive above.
-
-- id: R286-config-button-clarity
-  owner: /self/ui_design_2
-  checkout: no development checkout
-  branch: none
-  task_type: Config action visual clarity
-  depends_on: user confirmation; preserve flat navigation
-  files: .morpheus/design/config-button-clarity/review.html and assets
-  base_commit: R281 Config baseline
-  status: design_complete_awaiting_user_approval
-  next_action: user confirmation before CSS implementation
-undefined
-  commit: 3eb3838a2 (design only)
-
-## Installed
-
-Complete Capsule `6b138394a00838d724f0912ec029f13796912715c37b8abdf5705c73066cdb04`,
-source `55687a92bd167ac0681585adc0ff7d798317658a`, built with adopted fork Cargo.
-Manifest exact288entries/signature/control/process PASS, payload52151/app-server52163.
-R302A+B and R304 installed; PM isolated installedbinary3states PASS/allDBcols equal;
-actual425pxBrowser URL293px/two-row/rightAnnotate/nativeviewport no overlap,
-temporary test tab removed/count0. Console0errors.31history29equal/2realturnchanges.
-R301 ordinary opacity/new ordinal/source activation+dirtyguard installed;
-live entry/Esc/console0errors,31snapshots30equal/1design recovery turn changed.
-Full behavior isolated browser4/focused54. No real user draft Add.
-R298/R299 installed: no Copy source path, Skills/Instructions/Compact icon-only
-Open file action, actual SVG/empty text/title/aria/28px all3surfaces verified.
-Console0errors/31history snapshots equal. Broad keyboard/bilingual/narrow/path
-matrix proven isolated. Evidence `~/.morpheus/analysis-artifacts/round299-delivery/`.
-R283 desktop bilingual, R290 resources, R292 build entrypoints, R293/R294 User
-defaults/model select and R296 all-unsent Annotate boxes installed.
-Live locale switch preserved textarea identity/value, Config corrections confirmed,
-Annotate active/Escape and console0errors verified; no real config write or user
-draft Add. Continuous two-Add behavior remains isolated regression evidence.
-31 historical record snapshots unchanged. Evidence:
-`~/.morpheus/analysis-artifacts/round296-delivery/`.
-
-Cargo trial active: fixedv0.102.0-9 persistent wrapper, shared project entity in main
-`target/`, compatible cache symlink; shared-deps stays user cache. No auto-upgrade or
-new schedule. Rollback/limitations: `scripts/cargo-trial.md`.
-
-## References and constraints
-
-[Latest delivery and Cargo experiment](pm-progress-archive/round283-296-installed.md).
-[Compact action delivery](pm-progress-archive/round298-installed.md).
-[Unified open icons](pm-progress-archive/round299-installed.md).
-[Annotate visibility and identity](pm-progress-archive/round301-installed.md).
-[Runtime fixes, Codex MCP and Browser layout](pm-progress-archive/round302-304-installed.md).
-[Earlier delivery](pm-progress-archive/round281-282-installed.md).
-[Prior corrections](pm-progress-archive/round284-288-closed.md).
-
-R297 memory cleanup merged6e1fe5943: understanding268lines/preferences62, original
-663line understanding archived byte-exact; fixed review and3committed hashes PASS.
-All three dev owners idle; clean documentation synchronization verified. Preserve
-original untracked and stash backups. No forced synchronization of active work.
-Three fixed development checkouts only. DeepSeek paused. Existing daily01:00
-Asia/Shanghai cleanup retained, `~/.sia` preserved. Continuous code-health goal active.
+## Active — 2026-11-19
+
+Goal active: actual CPU/GiB improvement and sustained-output gap unproved.
+User expanded the active objective to optimize Morpheus end-to-end core
+flows: cold/warm thread opening through readable history, Send through
+local acknowledgement/backend admission and first visible text, and
+streaming through visible updates and completion. Measure each boundary
+plus CPU/memory under comparable installed workloads and retain the same-model
+Codex comparison (TTFT, visible span, API usage). Use reviewed fixes and
+installed before/after evidence; preserve skills/plugins/tools/recovery.
+The runtime goal text cannot be edited by available tools; use this as the
+updated execution objective while the existing goal remains active.
+Shared cold-open → immediate-send baseline lives with dev2.
+Five loopback-only runs measured median open 4818ms, send-to-ACK 496ms,
+combined 5307ms, and late history 421ms. First delta was not measured.
+Dev2 tracing send ACK; current turn/start invokes a full persisted read
+in the normal loaded path, profile its share before changing repair.
+Instrumented five-run loaded baseline: full-history store median 413.93ms
+(83.9% median per sample), repair/clone/config/apply 26.78ms, ACK 493.19ms.
+Dev2 now owns loaded-path optimization with archive/closing and fresh
+config/role checks preserved. Natural n=17 wire-to-consumer first text
+median3495.71ms is a different boundary, not end-to-end send latency.
+Loaded-path d0e1eff12 merged. Five matched offline runs reduced median
+ACK493.19→207.27ms and store413.93→198.67ms. Integrated Capsule build
+failed before restart: merged recorder reference still used renamed
+PreparedRecoveryEnvelope. Fixed and validated in 4309d1e3b, now installed
+as 128075db, payload67170. Bootstrap selected only /self, one submission
+succeeded and one recovery input persisted11:28:00.387Z, followed by
+assistant output. Send and rendering performance still await installed
+measurements.
+First two installed root reads: handler854/827ms, auto-resume487/500ms,
+with first request queued2913ms during recovery. No confirmed cold entry.
+Dev1 source audit: bootstrap recovery submits ordinary turn/start; it shares
+the process-wide per-thread FIFO with thread/read. Background subscription
+restore holds only the inner resume lock and may extend the preceding RPC.
+3271ms and 2913ms waits align with recovery; exact predecessors are unlogged.
+Keep FIFO and live listener readiness semantics. Dev1 confirmed current spans
+cannot recover predecessors. A bounded offline replay needs lane-local
+enqueue/start/release and live/listener/submit boundary correlation. Dev1
+checkout lacks the canonical inner lock wiring. Audit found no path collisions
+with 4309d1e3b; authorized WIP-fingerprinted ff-only to current canonical after
+rechecking the new commit, then existing loopback fixture before probes.
+Installed loaded ACK has zero matched samples because timing and branch
+markers are absent in the installed build. Dev2 opt-in trace 3c518996a passed
+fixed review, mock trace and incremental app-server build, merged ff-only;
+canonical Capsule built and installed as 5e135521, payload73444 and app-server73454,
+signature verified. Restart tool reported aborted after successful switch.
+Only /self selected and submitted once; durable input11:54:48.109Z and
+assistant output11:54:55.451Z. No turn_start_completed row found at acceptance;
+provider phases and two read timings present. Installed binary contains the
+event; post-install threadless partition retained exactly 1,000 rows starting
+11:57:22Z, after the 11:54:43–44Z startup ACK window. Historical emission is
+unprovable. Dev2 isolated installed replay confirmed one persisted ACK,
+loaded_projected, queue0.0185ms and handler25.685ms, threadless with no
+raw identifiers or payload canaries. One mock POST and terminal turn.
+Installed-binary A/B blocked: both preserved binaries are post-optimization.
+Current pinned binary cold/loaded replay requested to establish a baseline
+for future changes; do not use it to claim historical speedup.
+Installed 5e135521 baseline complete: 28,181,743 B archive source,
+three fresh interleaved runs per arm, one loopback POST each. ACK wall
+median cold_full 792.13ms vs preloaded loaded_projected 25.96ms; handler
+791.87/25.74ms and queue ~0.016ms in both. Warm excludes preceding read.
+Evidence dev2-installed-ack-5e1355/bracket; use this exact fixture for the
+cold send baseline. Native cold turn still uses the original history for
+display after consuming InitialHistory; do not remove that clone blindly.
+Dev3 assigned native explicit persisted resume only: move source history
+into InitialHistory, preserve independent response_history and metadata.
+Use real-archive thread/resume A/B for RSS, CPU and ACK. External turn
+reactivation is separate and deferred. No installed pre/post version claim.
+Dev3 draft moves the vector at the sole native resume call site; final
+source review passed; build cache reuse unverified. Dev2 owns the exact
+frozen-segment explicit resume RPC baseline and runner. Disk19GiB.
+Native cold turn audit: late display projection warnings and manifest reads
+cannot be moved ahead of successful restore. Existing Limited policy keeps
+all TurnContext records; fixture has 27.6MB of those records. Dev1 assigned
+standalone attribution for retaining just ordered display markers and
+keeping the builder at its original point. Reviewed real-archive probe:
+21.75→0.75ms median CPU, payload proxy28.17→1.12MB, no RSS or RPC claim.
+Bounded cold-turn draft staged in dev1, three files, fixed review passed.
+Dev1 focused compact-summary test passed, including the embedded absent,
+empty, and nonempty context-ID parity assertions. Direct replay of the
+same linked test passed offline (cold-turn-clone/direct-marker-parity.log).
+Ordinary build and cold archive before/after comparison still pending.
+Dev1 preparing a reviewed runner with identical build profiles and display
+summary/resource checks while dev3 compiles. Dev3 will also compare the
+candidate against a same-profile baseline; existing installed release data
+alone cannot serve as a debug-binary control.
+Dev3 guarded build stopped at 13 local compiles (188 fresh). Fork Cargo
+routed artifacts to canonical source_workspace/target via its target
+symlink. Stock Cargo correctly routed to dev3, but protocol source invalidation
+fanned out; guard stopped that run at 13 compiles with ~18GiB free. Dev3 paused
+while dev1 validates and is estimating the remaining build.
+Dev3 estimates 4–6GiB additional peak for ordinary build. Reclaimed 6.8GiB
+from idle dev2 incremental metadata only (786 files); free 24.31GiB at
+receipt, no objects/symbols removed. Receipt disk-deep-clean-20261119/
+dev2-metadata-evening.json. Dev3 may resume serially after dev1 exits and
+free space is rechecked at ≥22GiB, retaining the 14GiB floor.
+Dev3 resumed stock Cargo serially at ~24.08GiB free, with -j1 and a
+110-unit guard. Ordinary candidate build passed (83 compiles, 2m42s);
+same-profile control also built. Twelve real-archive RPC runs, zero mock
+POSTs, same IDs and 16/0 turns. Peak RSS fell in all pairs: medians
+552.16→540.75MiB with turns and 495.20→443.56MiB without turns. ACK/CPU
+did not improve consistently. Evidence resume-paired.jsonl. Separate lib
+test build hit its compile cap before assertions; the targeted real RPC
+matrix passed. Reviewed single-file commit 3663a9a9a merged ff-only and
+awaits batch Capsule and pinned installed retest. Dev1 resumed its separate
+cold A/B with 3c518996a pinned as the comparison base.
+Signed 5e135521 baseline independently preserved; installed-resume-ab/PROTOCOL.md
+is ready. Resume-only Capsule 87a4d76c installed from 3663a9a9a; signature
+verified, control revision549217, payload82459/app-server82470. /self alone
+selected and accepted; one durable recovery input12:32:48.253Z and assistant
+output12:32:57.483Z. Restart tool aborted after switch; no repeat needed.
+Installed paired replay passed 12/12 with zero inference requests. Without
+turns median peak RSS448.66→420.81MiB, all three pairs down27.00–40.52MiB;
+with turns503.61→502.06MiB and mixed pair results. ACK medians439.80→425.26ms
+without turns, 504.34→493.60ms with turns. No general CPU improvement.
+Evidence installed-resume-ab/sample-20261119T123408Z.
+Dev1 same-profile cold mock A/B passed 6/6 with identical ordered display;
+median peak RSS down31.4MiB and ACK3292.89→3179.04ms. Dev1 committed
+reviewed diff as 1233c0873, now Git-merged after resume-only comparison.
+Merge delta matches reviewed patch. Signed Capsule 448c3a0b installed from
+3dc5c1bad; revision549220, payload84714/app-server84726. One durable /self
+recovery input12:43:55.121Z and assistant output12:44:03.671Z. Restart
+tool aborted after activation; no retry. Signed cold A/B completed 6/6,
+same ordered display and one mock POST per run. Median ACK779.78→717.37ms,
+peak RSS596.45→458.09MiB, process CPU1336.61→1298.60ms. Evidence
+cold-turn-clone/installed-ab-results.jsonl. Applies to the pinned archive.
+Current 448c3a0b snapshot: app-server RSS ~2.63GiB, three renderers
+~1.01GiB summed RSS (shared pages may overlap); app-server vmmap shows
+1.0G empty-large and 393.6M empty-small resident. This is an unmatched
+live sample; long-lived allocator retention remains open. Dev2 to pin
+this release for the same-model comparison and check capture-route options.
+Dev1 assigned an isolated repeated real-archive replay with quiescence
+checkpoints to distinguish retained watermark from cumulative growth.
+Protocol now specifies one persistent isolated process per arm/workload,
+matched fresh archive copies, post-cycle quiescence and idle control.
+Two-cycle pilot approved; halt full replay if loaded count fails to return
+to baseline, because loaded sessions would confound allocator attribution.
+Pilot passed: zero mapped threads after each unload and quiet checkpoint,
+one loopback POST per cycle, clean exit. Quiet RSS rose 309.39→371.27MiB;
+two points cannot distinguish a watermark from allocated growth. Full
+matched series authorized after review with idle control and sparse vmmap.
+Eight-cycle sampling started after checking the parser against saved vmmap
+output. Four serial processes (cold and idle on each signed release).
+Defer build, restart and other timing runs until the owner confirms completion.
+Partial: baseline cold arm completed all eight unloads; final mapped=0,
+RSS516.0MiB, default zone allocated8.9MiB, empty large/small resident
+58.3/145.7MiB. These metrics use distinct accounting views. Candidate
+and idle controls are required before release attribution.
+Both cold arms now finished with zero mapped threads at the final checkpoint.
+At matched age ~126s, RSS516→342MiB, footprint152→76MiB, default zone
+allocated8.9→8.6MiB, empty-region resident204→124MiB. Both matched idle
+controls finished near 39MiB RSS and 6.24MiB allocated; all four exited
+cleanly. Supports an allocator watermark for this replay; one process per
+release, not an explanation of multi-GiB desktop retention. Sampling window
+released and Dev3 authorized to run client Map A/B and focused tests.
+Same installed PID at age5m58s: footprint 4.1G, empty-large resident 1.3G
+and zone allocated 2.5G. Both allocator retention and in-use allocations
+need attribution; active snapshots alone cannot identify cumulative growth.
+448c3a0b renderer trace filled 40,854 B. One complete item: 74 UTF-16 units,
+38 deltas/11 commits; ingress span 793.9ms, first and final ingress-to-visible
+lags 17.1/9.8ms. Second item censored before terminal commit. No matching
+Codex cohort and no upstream inference from renderer timings.
+Dev3 joined two items to passive reader/consumer records: send-to-first text
+3.550/3.044s, upstream reader spans 817/2498ms with max gaps 259/243ms,
+max channel-send await ≤11µs. Renderer newest-delta to commit medians
+12.7/8.2ms (max22.4/26.6ms); second item censored after 97 of 119 ingress
+records. No evidence for a batching/transport change. Assigned bounded
+diagnostic aggregation and explicit truncation marker; coverage gain only,
+not a throughput improvement.
+Reviewed replay reduced capture 40,854→25,074 bytes and 178→86 rows,
+preserving 43 layout/completion rows and per-item delta totals. Four focused
+Node tests passed; exact cross-item interleaving no longer retained.
+Two-file diagnostic diff de4de7141 merged; pending next batch installation.
+Canonical 77d1ddc73 matches reviewed capture bytes; focused Node 4/4 rerun
+on canonical passed. Signed 98c16280 installed from 77d1ddc73; revision
+549223, payload91901/app-server91916. Bootstrap submitted one child and
+one /self; durable /self input13:14:24.225Z, assistant13:14:34.271Z.
+New capture observed a complete item with 36 deltas in 11 batches, 735ms
+arrival span and 11.3ms final arrival-to-layout lag. A second item had
+153 deltas in 51 batches across 3.52s, with completion not yet observed at
+the 36,309-byte snapshot. Item-ID join confirms renderer coverage 36/36 and
+153/175 deltas. Provider send-to-first-text 4.626/3.004s; max reader text
+gap 245.3/242.2ms; renderer newest ingress-to-layout medians 10.5/11.3ms.
+No correlated user-action start for end-to-end TTFT. Missing tail cause
+unproven (no truncation marker). Dev3 measuring full-history entry flatten
+cost before considering stable-tail reuse. No cross-client rate conclusion.
+Dev3 to establish client process roles and a repeatable thread-switch
+resource workload while the server retention series is prepared.
+Root renderer identified; two sandboxed helper roles remain unmapped.
+Dev3 preparing a one-pass previous-cell Map experiment with identity and
+last-duplicate parity. Draft passed static review; compare long-thread
+stream and switch workloads with sidebar-only control after dev1 sampling.
+Protocol: dev3-renderer-output-trace-20261119/lookup-ab.md.
+One-pass Map draft withdrawn: all five paired stream replays were slower
+(median per-operation projection 2.321→3.646ms). All ten samples passed
+replay checks, with unchanged final text, mounted rows and cell identity.
+Focused identity tests passed; switch/sidebar workloads and settled heap
+were not measured. Two-file withdrawal verified; H2 preserved.
+Evidence: dev3-renderer-output-trace-20261119/lookup-ab-result.md.
+Next app-server experiment: same signed 448c3a0b and same three archive copies
+serial versus held concurrently at a loopback completion barrier. Measure
+mapped-session overlap and separate in-use allocation from empty region RSS
+before release, after completion and after verified unload. Dev1 assigned
+Pilot serial arm passed; overlap request rejected before barrier, workers
+retired before restart. No matched result. Dev1 to test unique fixture
+agent paths under fixed review and capture allowlisted rejection codes.
+First rerun stopped on serial request 1 (-32600); group retired. Synthetic
+names with hyphens violated the production grammar. Corrected rerun authorized
+only after grammar preflight and re-review. Corrected 448c3a0b pilot passed:
+held serial/overlap mapped 1/3, allocated113.6/324.3MiB; after unload both
+mapped0 and allocated8.4/8.8MiB, but RSS316.0/705.5MiB and empty-region
+resident57.9/314.2MiB. Both groups retired. One bracket supports transient
+overlap and allocator retention, not the live 2.5G allocated observation.
+Evidence cold-turn-clone/retention-overlap-grammar-results.jsonl. Dev1
+audited startup admission: background active-subscription restore cap8
+is separate from desktop sequential ACK fanout and ordinary Thread FIFO.
+Dev1 to qualify a full signed baseline bootstrap replay, with root,
+children, at least three actual subscription restores and shared-lock
+overlap. No cap change until baseline establishes readiness and memory
+measurements; require root/child recovery parity and latency bounds.
+First qualify the signed server subset: seed actual schedule_subscribe
+records through loopback, verify durable Waiting/active state, restart the
+owned isolated server, and require event delivery from three subscriptions.
+Desktop isolation seam and dual eligibility remain unproven.
+Signed server-only attempt stopped at the first thread/start (-32600);
+no subscriptions were seeded. Owned process group retired cleanly.
+The first rejection remains unclassified. Static audit found a separate
+collision risk: legacy starts derive the same agent path from a shared cwd.
+V2 uses three distinct explicit paths and passed schema preflight. One
+signed server-only run passed after fixed review: 3 durable waiting/active,
+3 loaded before attach, 3 scheduled completions with 3 loopback POSTs, owned
+group retired. Evidence cold-turn-clone/subscription-baseline-v2-results.jsonl.
+Dev1 verified shipped coordinator modules against the pinned ASAR and is
+preparing one reviewed isolated Node + signed-server baseline. Require
+genuine overlap between durable subscriptions and recovery IDs in the
+first bootstrap list. One reviewed replay passed: same sole ID in both sets,
+loaded before recovery send without prior attach, exactly one durable recovery
+input and one completed loopback turn. Relaunch→first loaded observation
+136.249ms, recovery ACK6.415ms. Next qualify three subscription restores
+with separate delivery evidence and replicated readiness/memory checkpoints.
+Full Electron lifecycle and renderer timing remain outside the fixture.
+No cap change.
+Client flatten attribution (6001 items, 24 deltas): median totals 3.0ms
+flatten, 49.9ms grouping, 86.3ms projection. All five runs below 5% flatten
+headroom; no fast path. Separate grouping probe found previous-cell index
+construction 17.3ms of 59.2ms instrumented projection per 24 updates.
+Dev3 to test bounded index reuse with unchanged reference semantics;
+require ≥5% and ≥3ms/24 net gain plus bounded settled heap. The failed
+one-pass rebuild stays withdrawn. Reviewed offline reuse prototype passed
+all five timing pairs (55.9→42.9ms per 24 updates), with median post-GC
+fixture heap +0.30MiB. Product draft blocked: App useMemo would advance
+the shared index slot during render, including abandoned renders. Synchronous
+parity does not prove React safety. Dev3 archived and withdrew the exact
+four-file draft; PM verified no app diff remains. H2 hashes and offline
+evidence were preserved. See index-reuse-withdrawal.md.
+Next client tranche: measure the per-snapshot repeated turn lookup in
+thread.ts on signed real-archive responses. If warranted, use a local
+first-ID-wins index; preserve compaction and reference semantics, and
+measure short-history overhead independently. No render-phase cache.
+Timing order: Dev3 gets the first slot once its signed snapshot fixture
+passes review; Dev1 holds three serial startup replicates until Dev3
+confirms cleanup. No new timing underway at the coordination check.
+Dev2 confirmed all seven adapter schemas and the app-server binary are
+byte-identical between 448c3a0b and 98c16280. Repin release/path/source
+without changing schema; no qualifying natural official export or clean
+retirement receipt. Dev3 signed snapshot capture and cleanup passed:
+45.8MB source yielded 16 turns per response. This fixture cannot validate
+the proposed long-turn lookup benefit. Reviewed microprobe: lookup median
+1.479→1.069µs for 16 turns; four-turn control 0.131→0.254µs. No patch on
+this evidence. Dev3 confirmed process cleanup and released the timing slot;
+Coordinator batch stopped on replicate 1 after recovery completion but
+before matched-age RSS. All three durable subscriptions were observed
+loaded before first read; only /self was restart-eligible. Wire read
+165.258ms, first nonempty recovery delta268.447ms from relaunch. No valid
+RSS, delivery or final durable count result. Group retired, replicates 2/3
+not started. Preserve receipts; one separate reviewed replicate authorized
+with named failure predicates and unchanged gates. Diagnostic replicate
+confirmed first-list eligibility but stopped before the pre-send loaded
+observation. RSS gates were never reached; original failure unclassified.
+Both owned groups retired. Source audit confirmed background restoration
+does not guarantee all three threads are loaded before recovery send;
+the specific failed predicate remains unknown. One reviewed replay
+authorized with immediate send after eligibility/payload validation and
+loaded observations moved out of the send path. Keep durable delivery,
+input counts and fixed-age RSS checks; no cap change.
+Post-send replicate delivered one recovery: ACK10.5ms, first correlated
+delta165.6ms, completion167.7ms from send. RSS identity gate stopped it;
+PM reproduced macOS ps comm returning only `/Users/bytedance` for the
+known live signed app-server. Verify identity via proc_pidpath and start
+identity and query RSS separately. Reviewed procpath replicate passed this
+gate: 100,384 KiB at 2.009–2.030s, all three threads loaded after send,
+three distinct completion events. Final durable assertion failed; owned
+group retired. Audit trigger schema and shutdown flush before any replay.
+Confirmed fixture mismatch: the pinned serializer writes `task_started`;
+the runner only recognized its read alias `turn_started`. Correct canonical
+parsing and verify exact trigger-to-turn equality. Keep subscription removal
+as an independent durable gate; wire completion does not certify its write.
+Parser correction passed offline canonical/alias and exact turn matching
+checks. One reviewed signed replay then stopped at the first-list gate,
+after four seed inputs and restart abort, before any recovery send or RSS.
+Owned group retired. Normal expiry ruled out: restore recompiles the
+relative schedule at now+15s, and the first list was sent ~104ms after
+relaunch. Exact first-list predicate remains unknown. Freeze timing reruns:
+three subscriptions do not saturate cap8 and Node omits Electron lifecycle.
+Retain the fixture for correctness only. Keep cap8.
+Next server-memory audit: isolate prepared-history reads and live allocation
+on a signed loopback dispatch. Current canonical already reuses the preloaded
+prepared fact for the same ID; distinguish changed-ID lookup and post-flush
+standalone Tools lookup before proposing any scan removal.
+Dev1 confirmed the post-flush Tools lookup can scan the same segment again.
+The reads are sequential, and the second lookup requires fresh persisted
+state. Qualify one signed replay by verifying the standalone Tools fact
+is durable before mock dispatch; only then compare serial and concurrent
+memory. A held mock response is too late to attribute raw scan buffers.
+Special Tools fixture held after review: native manual compaction writes
+an initialization record and normally embeds Tools. No verified tools-free
+lineage found. Dev1 to check ordinary prepared dispatch on the pinned real
+archive and identify available pre-dispatch phase observability. Bounded
+metadata check found a prepared reference on the pinned archive, but the
+selected runtime ID and fold costs are not logged. Authorized one bounded
+signed loopback replay for aggregate ACK-to-POST and resource checkpoints;
+do not attribute that interval to the fold.
+Signed real-archive replay passed: cold ACK 964.732ms, ACK→first mock POST
+229.661ms. Default-zone allocated 6.22→110.00→7.36MiB before dispatch,
+at completion and after verified unload; RSS 39.22→368.56→309.48MiB.
+One POST, zero loaded threads after unload, clean process-group exit.
+Evidence cold-turn-clone/ordinary-cold-dispatch-results.jsonl.
+Original replay stderr excluded provider-phase events, so the 229.661ms
+cannot be split retroactively. Dev1 authorized one reviewed replay with
+the existing HTTP invocation event and numeric-only timing capture.
+Report clock alignment uncertainty and leave prepared-history fold time
+unattributed without a dedicated measurement.
+Signed replay passed: ACK→mock arrival 90.206ms, of which 88.155–88.367ms
+preceded HTTP invocation and 1.839–2.050ms followed it. Offset envelope
+0.210ms; conditional on stable sampled offset. Prior 229.661ms remains
+unsplit. Dev1 scoping test-only fold/flush attribution; no heavy build.
+In parallel, Dev3 is locating a repeatable installed thread-switch workload
+and checking which existing timings can separate root renderer CPU from server
+and helper activity before proposing another client change.
+Warm-switch diagnostics installed from `beb1babbd`, signed Capsule `0fc007d3`.
+Restart acceptance: one durable `/self` recovery input followed by commentary
+and final output. Startup capture recorded outgoing reads 1→4 and two layout
+commits; warm workload still pending. Evidence:
+`~/.morpheus/analysis-artifacts/batch-delivery-20261119/warm-switch-install-acceptance.md`.
+Dev3 warm/sidebar benchmark blocked: Computer Use found no installed window,
+no Accessibility trust, and no Screen Recording grant. Zero UI actions;
+fast-read control, switch/sidebar blocks and their CPU/RSS samples remain
+unrun. Passive read and layout rows are unattributed. Recheck with an
+operable window and required OS grants before running the workload.
+Receipt: `~/.morpheus/analysis-artifacts/batch-delivery-20261119/warm-switch-0fc007d3-preflight.json`.
+Dev1's prepared-only flush timing delta passed source review, including the
+negative control for unmarked flushes. Same-archive E2E wiring stopped before
+code changes: cfg(test) timers are absent in the spawned binary, and two
+task-spawn boundaries would require explicit propagation or a global collector.
+Potential archive-backed thread-service lib test measures only the fold;
+signed loopback evidence remains separate and cannot supply same-dispatch share.
+No Cargo ran; no matching fingerprints in the 892 MiB target, 13 GiB free,
+peak build disk unproven. Combined-fold gate (≥20 ms and ≥25%) undecided.
+On `0fc007d3`, at app-server age ~4 minutes: RSS 3.14 GiB, footprint 1.8G
+(peak 2.0G), default malloc allocated 906.0M, empty-large resident 942.2M.
+This unmatched checkpoint shows both live allocation and retained pages;
+object ownership and long-duration matched comparison remain open.
+Same PID ~14:12Z follow-up: RSS 3.91 GiB, footprint 2.3G (peak 3.2G),
+default zone allocated 1.2G, empty-large resident 1.0G, empty-small resident
+442.5M. Natural activity between samples is uncontrolled. Dev3 found no
+signed executables for the isolating `08492d623` → `dfe665b7e` source pair
+for display projection `e54c5cb06`. Available pins already include the change.
+Next: check fixture coverage and prepare a single loaded thread with repeated
+ordinary completions vs an age-matched held idle thread, then compare allocated
+and empty resident bytes before/after unload. This would classify remaining
+growth in the workload, without attributing prior savings to the commit.
+Reviewed `sequential-retention-card.md` in `thread-read-move-20261119/cold-turn-clone/`.
+Seed has 17 prepared turn contexts; fresh ordinary durable Tools still
+requires runtime qualification. Dev3 authorized for one signed pinned
+qualification pair after exact harness review: one common cold turn then
+three sequential work turns vs held idle, age-matched samples and unload.
+Stop on coverage, age or retirement failure; no repetitions yet.
+First qualification stopped before sampling: Python 3.9.6 `kqueue` lacks
+the context-manager interface used by the supervisor. Owned group retired,
+exit -9. Preserve `sequential-qualification.jsonl`; fix and review the
+supervisor, verify inert normal exit and timeout cleanup, then run one
+fresh qualification pair with a separate receipt.
+Supervisor fix passed both inert checks (`sequential-supervisor-preflight-v2.jsonl`).
+Fresh attempt sampled age 8, then failed `DurableToolsMissingOrInvalid`;
+group retired on time, idle arm never started (`sequential-qualification-retry.jsonl`).
+Failure does not distinguish missing Tools from predicate mismatch. Dev3
+authorized a separately reviewed work-vs-idle pair for residual retention
+with ordinary completion and unload gates; it will not attribute display
+projection. Preserve both failed receipts.
+Residual pair passed on signed `0fc007d3`: common cold turn, work +3 loaded,
+one loopback POST/completion per turn, both unload and retirement gates pass.
+Age-23-adjusted work-minus-idle at 36/47/58s: allocated +0.40/+0.40/+0.80 MiB,
+empty resident +59.90/+177.16/+97.30 MiB. At unloaded age 75, allocated
+8.15/7.33 MiB and empty resident 68.80/111.60 MiB (work/idle).
+Receipt `thread-read-move-20261119/cold-turn-clone/residual-pair.jsonl`.
+Both independent repeats passed with alternating order (`residual-pair-2.jsonl`,
+`residual-pair-3.jsonl`). Across all three pairs at loaded checkpoints,
+baseline-adjusted allocated work-minus-idle +0.4–1.1 MiB, empty resident
++3.17–220.8 MiB. After unload allocated 8.08–8.41 MiB work / 7.33–7.37 MiB
+idle; empty-resident gap flips sign. No more identical pairs planned.
+CPU correction: `ab-run.py` field `cpu_ns` is raw 24 MHz Mach ticks on
+this host. Divide by 24,000,000 for seconds; preserve raw receipts.
+Cross-checked against inert process CPU time and `ps`. Age 23→58 s
+process CPU was 0.275–0.297 s work / 0.010–0.034 s idle across three
+pairs. This is workload cost on one build, not a before/after speedup.
+This cohort does not explain desktop GiB-scale live heap or measure display
+projection.
+Dev3 confirmed native explicit resume initializes both model and display
+owners before any new turn. Preparing a reviewed signed 1-vs-3 idle
+cardinality harness: same pinned archive, distinct typed lineages, no
+inference, matched process ages, verify loaded set and unload. Run one
+qualification pair after desktop late captures. Measures incremental
+per-session cost for the fixture, not the individual owners.
+Final harness review passed for `idle-cardinality.py` SHA-256
+`be094dc436066a8347e998156f871e6f9549edd1de9ad32dd61873aec07ea3ed`.
+Pinned archive audit found 580 identity fields at typed positions in five
+event variants, with no foreign references under the checked keys.
+Dev2 found no passive loaded-thread count in the desktop diagnostic paths
+or two hours of retained logs. `thread/loaded/list` enumerates native and
+external live registry entries but exposes no ages and has no production
+desktop caller. Running turns and recovery counts are not residency proxies.
+Dev2 designing an opt-in numeric registry snapshot without protocol or age
+tracking; desktop PID joins must establish parent and process start identity
+because isolated replay can execute the exact same binary.
+Dev2 source implementation authorized after design review: require useful
+time alignment, explicit coverage limits, no IDs or new protocol. Initial
+two-file sampler passed independent source review; no Cargo or commit.
+Startup window alone misses 40-minute growth. Dev2 authorized to add the
+mutually exclusive delayed marker (38–43m), review the delta, then use the
+warm debug target serially. `7daa564ab` passed independent review, serial
+debug build (46.80s; minimum sampled free 11.47 GiB), and network-denied
+startup marker checks. Exact two-file delta merged as `2f4ebc2f7`.
+Canonical signed Capsule build started with ~12 GiB free and a 9 GiB
+stop floor; log `batch-delivery-20261119/late-heap-capsule.log`.
+Full 21-attempt and 38-minute checks started on the isolated, network-denied
+debug artifact at 22:45 local; neither has issued a turn.
+Immediate endurance passed: indices 0–20, final at 300065ms, no extra
+rows through ~319s, clean retirement. Receipt
+`/tmp/dev2-census-endurance.rtjNy5/immediate.json`. Original delayed arm
+interrupted without a receipt by desktop restart; isolated retry PID12031
+started 22:54:15 local with the same debug artifact.
+Signed Capsule `9768859a` active at control revision 549229, payload
+11834 (start identity 1795100014288267), app-server 11844 starting
+22:53:38 local. Strict deep signature verified. Bootstrap fanout succeeded
+2/2; `/self` recovery persisted at 14:53:45.455Z and assistant commentary
+at 14:53:53.412Z. Do not repeat restart. Desktop delayed marker present;
+age-matched capture armed by Dev2 in bounded job 44810 for 23:32:38,
+23:33:38 and 23:35:38 CST. Full parent and server identities pinned;
+accept only adjacent same-process successful brackets within 35 seconds.
+Original isolated termination mechanism unobserved; PID12031 is the sole
+isolated retry.
+Isolated retry passed: first sample at 2,280,002 ms, valid vmmap bracket,
+exit 0 and group ESRCH. Durable receipt under `dev2-native-census-endurance/`.
+Installed age-39/40/42 receipts all joined adjacent registry counts 5→5,
+with default-zone allocated 2.4/2.2/2.4G and footprint 3.4/2.6/2.4G.
+At age 39, empty-large 1.4G and empty-small 116.0M resident. Counts only
+describe observed endpoints and do not establish membership or ownership.
+Signed idle-cardinality qualification passed after the reviewed generated
+worker escape fix and compile preflight; preserve the original SyntaxError.
+On `9768859a`, loaded allocated 146.60/413.50 MiB (1/3), equal 6.21 MiB
+empty baselines; +133.45 MiB per extra Session for this fixture. After
+verified unload allocated 6.80/6.98 MiB; empty resident 159.90/258.70 MiB.
+Both arms retired cleanly with no provider POST. Reversed pair also passed:
+age-58 allocated 146.60/430.20 MiB (1/3), then 6.80/7.23 MiB after
+unload; empty malloc resident 162.50/238.30 MiB. Both groups retired
+with exit 0 and zero POST. Receipt `idle-cardinality-reversed.jsonl`.
+Installed executable and existing dSYM match arm64 UUID
+`ADBF755D-B938-3E32-8B02-C66671B2D39E`; isolated allocation-origin preflight
+authorized on the isolated signed cohort, with bounded collection and
+matched stack-logging-off controls. Keep the canonical dSYM symlink and
+its target; no desktop restart is required for this cohort.
+Origin trial stopped after instrumented unload: 11,377,091 bytes, 2,756
+groups; all initially rejected by an overly broad hex-address rule. Loaded
+instrumented arm unrun. Offline exact-UUID symbolization resolved 24/24
+sampled addresses. Reviewed offline pass named 1,991/2,018 unique in-image
+addresses; 672 groups / 35,994,544 reported bytes matched history/context
+origin, 271,925,824 reported bytes unassigned. This is address coverage
+and allocation-origin evidence, not owner or heap-byte coverage. Approved
+only the missing loaded arm, using the same caps and reviewed offline parser.
+Loaded arm collected 17,186,314 bytes in 2.19s and retired. The report path
+was redacted, so the original exact-path gate rejected it. Independent
+offline review confirmed raw hash, PID and image UUID/base but no
+contemporaneous executable identity bracket. Preserve as unqualified.
+Dev2 authorized one corrected loaded capture with kernel executable and
+start identity checks before/after collection, fixed review and inert
+preflight, current caps and no desktop restart. Dev3 independently sizing
+typed model/display archive payloads. Pinned explicit-resume archive has
+34.60 MiB of decoded strings in initial display input, vs 2.84 MiB of
+model suffix/summary strings before truncation (125 responses plus summary,
+excluding reference context). These are input lengths, not heap capacities;
+the fixture has no prepared snapshots for the e54 projection to strip.
+At age 75, stack-logged vs plain loaded cumulative CPU was
+3.786 vs 1.672 s (24 MHz ticks), and RSS 610.8 vs 601.1 MB.
+Corrected loaded-only capture qualified with live executable brackets,
+3 loaded and zero POSTs: `bound-loaded-symbolized-summary.json`. History-only
+groups reported 254.1 MB loaded vs 36.0 MB unloaded, mixed groups 227.8 MB vs
+zero; named in-image occurrences 97.7% vs 98.3%. Unloaded identity evidence
+is weaker and runs are separate; these are descriptive stack origins.
+Dev3 isolated 83.65 MiB of sampled origin bytes on the SessionConfigured
+display clone path (178 groups with positive payload frames). Candidate:
+omit nested initial_messages only in stored live display, preserving full
+delivered event and durable semantics. Dev2 audit found display projections
+do not consume nested initial_messages; rollback reloads durable history.
+The separate CodexThread.session_configured owner remains unchanged.
+Dev2 authorized to implement after byte-preserving ff-only sync of its
+unrelated WIP, then independent review, focused parity tests and debug build.
+Dev2 commit `0e40557f2` exact reviewed hash verified; serial debug and
+owning unit test passed. Integration compile stopped near 9 GiB, no parity
+result. Signed package deferred at ~9.05 GiB. Preliminary public parity
+assigned using the pinned signed A and existing reviewed debug B; this
+does not substitute for signed parity or internal event delivery tests.
+Preliminary launch held: the build receipt records source and success but
+not the output digest at build time. Dev2 is sharing retrospective provenance
+with Dev3 for review. The stopped integration build exposed only ~109 MiB
+of safely isolated partial cache; insufficient for signed packaging. Dev1
+checking older incremental cache for a safely reclaimable subset.
+Preliminary debug parity remains on HOLD after independent review of
+retrospective provenance; no replay. Dev1 verified safe unused compiler
+bookkeeping. Removed 268 single-link dep-graph/query-cache files only;
+actual available bytes 9,728,872,448 → 13,701,378,048.
+Canonical fast-forwarded to exact reviewed `0e40557f2`; signed B packaging
+started with the 9 GiB guard. Log `batch-delivery-20261119/session-configured-capsule.log`.
+Signed B `4f25e87f` built and strict signature verified. Candidate remains
+in incoming; Dev3 running the reviewed isolated public semantic lane before
+desktop activation. Signed memory A/B has not run.
+Both signed pins and generated worker compile passed. Semantic replay
+stopped on an unlabeled assertion in baseline A after archive normalization;
+owned group retired, B never launched. Preserve first receipt and localize
+the A assertion with reviewed stage diagnostics before retrying.
+Staged A retry reached rollback successfully but failed the combined ID and
+cross-surface visible-turn count assertion. Separate those checks and verify
+durable rollback independently; rollback uses live projection, so establish
+the same-surface invariant before requiring a count delta. B remains unrun.
+Numeric A probe confirmed matching IDs and 16/16/16 visible turns
+(pre-read, rollback response, post-read), intact durable prefix and one
+num_turns=1 append. Same-surface prefix gate failed. Preserve the result
+as baseline issue; Dev1 audits cause. Dev3 split the parity lane into
+large-archive read/resume and a rollback-qualified fixture with full
+ordered output and durable checks. No activation.
+Split signed lanes ran and retired cleanly. Small fixture passed 2→1,
+prefix and one durable rollback event in both arms; durable append digest
+matched. Large read/resume and all four small public-response digests
+differed across A/B. Dev3 is localizing fields with redacted evidence and
+same-arm control as needed. Do not infer regression or parity yet; no A/B
+memory execution or activation until resolved.
+Signed same-arm control found the same differing field signatures as A/B:
+generated thread/scratch tokens and rollback `updatedAt`. No B-specific
+difference detected; exact path-limited normalization and strict digest
+recheck assigned. Prior failures remain intact.
+Exact normalized signed public parity passed A/A2 and A/B in both lanes;
+all six groups retired with exit 0. Large rollback remains unresolved;
+small fixture proves rollback and durable append without model response
+items. Signed memory A/B authorized with exact incoming B pins.
+Signed A,B,B,A passed: settled baseline-adjusted allocated heap fell by
+84.20 MiB (20.67%) and 98.90 MiB (23.44%) on three-session archive replay.
+All six settled comparisons improved; all arms unloaded and retired, zero
+provider requests. Evidence `dev3-session-configured-signed-ab/receipts-4f25e87fb5194f83/`.
+Activated signed `4f25e87f` at revision 549232; strict signature and running
+app-server digest match the tested candidate. Payload PID 35205, start identity
+1795108171017097; app-server PID 35215. Bootstrap 1/1, one durable `/self`
+recovery input at 17:09:42.677Z followed by assistant commentary at
+17:09:52.037Z. Restart tool disconnected after activation; do not retry.
+New desktop at ~70s: footprint 1.5G, allocated 813.8M, empty-large
+resident 761.7M; unmatched early sample. Existing capacity probe emitted
+three partial first observations, all truncated; do not extrapolate.
+Dev3 auditing the 133.55 MiB attributed display backing allocation and
+whether the existing probe can quantify exact vector capacity in a
+separate isolated lane. Audit found three bootstrap reallocs totaling
+133.55 MiB; estimated spare backing ~66.8 MiB, unverified as savings.
+Existing runtime probe mixes backing and nested capacities. Dev2's separate
+append tail fast-forwarded to canonical `ac605f250`; both committed file
+hashes match independent review. 13 display tests and debug build passed
+(`dev2-packed-resume.3koahmf9`); unrelated dev2 WIP remains untouched.
+Canonical release compilation passed; package staging hit the 9 GiB
+guard and stopped before signing/incoming publication. Launcher control
+hash unchanged; removed only this attempt's dead Electron staging and
+generated resource staging (553 MiB reclaimed). Reclaimed another 1.55 GiB
+from 51 idle, inode-verified Dev2 compiler metadata files; four Git statuses
+unchanged. Guarded retry passed (9.65 GiB minimum), control unchanged.
+Strictly verified signed B `f5f27dae56723ec547942e1dde923bf7eccbf17f3e31c28e6657f4aa73b13bd0`
+at `capsule-1795109609962-6df3c9ab7f268181`; manifest and executable pins
+handed to Dev3. Signed public A/A2 and A/B full digest parity passed in both
+lanes (large resume/read; small rollback/post-read/durable append), with
+zero provider calls and all six processes retired. Memory A/B/B/A passed:
+all six settled comparisons improved, by 50.10 MiB (15.51%) and 48.10 MiB
+(14.89%) in the two orders. Unload deltas below 1 MiB; cumulative CPU ticks
+higher for B in both pairs. Four clean retirements, zero provider requests.
+Receipt directory `dev3-session-configured-signed-ab/receipts-f5f27dae56723ec5/`.
+Installed at revision 549235; desktop PID 42944/startIdentity
+1795110181886081 and app-server child 42954 run from the selected signed
+artifact. Installed manifest and executable hashes match B. Restart tool
+disconnected after activation; no retry. `/self` persisted one recovery
+input at 17:43:11.436Z followed by assistant output at 17:43:18.922Z.
+Installed follow-up on the same child at ages 2:17/2:43/3:09:
+840.6/842.7/966.8 MiB allocated; 734.9/816.0/843.3 MiB empty-large
+resident. CPU +26.12/+18.63 seconds across two ~26s intervals.
+Same installed child at age 10:22 reached 1.8 GiB allocated, 3.4 GiB
+physical footprint and 1.4 GiB empty-large resident (2.93 GiB RSS).
+Uncontrolled workload: no role, history membership, or A/B inference.
+A short stack captured prepared tool audit rollout envelope and typed parsing;
+another observed path is listener child lifecycle rollout loading. Neither
+sample gives a full CPU accounting. Dev1 confirmed the three-file WIP is
+test-only instrumentation and the prepared audit still needs complete
+durable selection; keep WIP intact and defer that optimization.
+Dev1's second audit found ordinary noncandidate rows already parse once;
+inner-tag rejection would lose legacy/duplicate-key and malformed-row
+diagnostics. Prior selective reader regressed compacted controls by
+10.0% and 126.8%; close that candidate without edits.
+Dev2 investigated the distinct lifecycle path. Broad skip on Some was stopped
+before edits: local fallback can repair stale or missing SQLite metadata,
+and Some(live) does not guarantee a live-writer path. Dev2 auditing a
+storage-owned fast path that must preserve repair and existing authority.
+Audit narrowed it to the initial local live-writer hit; a miss must retain
+the original fallback including its later writer re-probe. Healthy hits
+have no identified native metadata writes, but skipping them drops parse
+and skills diagnostics; alternate backends must retain existing behavior.
+Dev3 found a public parent `thread/read`
+route to the same child lifecycle lookup and is qualifying it on signed A
+with a reviewed private fixture, zero provider traffic, and a positive
+stack gate. Signed `status-a-v2` passed: 25 parent reads Waiting(Child),
+two loaded, zero POST, unchanged durable bytes, unloaded and retired.
+The stack connects normalization to the local reader's initial writer
+hit and full parse. v1 retired exit 1 on a harness NameError; diagnostic
+only. No-stack A-only controls passed (64 reads per arm, four clean
+retirements): 73.23–73.74 CPU ms/read with one loaded child versus
+1.08–1.16 without. This measures the extra workload of the loaded-child
+case, not isolated parse cost. Dev2 authorized to implement the narrow
+native lifecycle-only branch; ordinary history APIs, cold/repair paths,
+and alternate backend diagnostics stay intact. Dev3 preparing signed
+parity and CPU A/B/B/A with zero-child and cold controls. Require at
+least 20 ms and 25% loaded-case savings in both orders before activation.
+Candidate `8aa9ccd31` matches static review (`265c28a0…`, excluding WIP);
+three focused thread-store tests passed. Debug build stopped at 9 GiB;
+no active compiler/lock found afterward, but exact PGID was not recorded.
+PM reclaimed 1.56 GiB from 122 verified idle compiler metadata files,
+with all four Git statuses unchanged (`dev2-live-status.jz8ev22q/pm-reclaim.json`).
+Cold A confirmed parent-triggered unloaded-child history reads and repaired
+the deliberately stale SQLite path before any direct child read. Both runs
+failed a later direct-child terminal assertion; full lane remains unqualified.
+Direct child `thread/read` can auto-resume; reviewed replacement checks
+the parent result without that extra request. Guarded debug retry passed
+(9.13 GiB minimum, PGID 48217 ESRCH). Fast-forwarded exact reviewed
+`8aa9ccd31` to main. Reclaimed 3.75 GiB idle canonical debug bookkeeping;
+guarded canonical build passed (9.85 GiB minimum, launcher unchanged).
+Strict signature and manifest/binary hashes verified for incoming
+`47f8715364e7c6b72dbf2c6f38319d82fc78cff7caddf412e6dbc4e885288b2f`.
+Signed A/A2 and A/B full response and durable parity passed in loaded,
+zero and cold lanes. All 12 CPU arms passed: loaded 70.93→1.23 and
+74.57→1.06 ms/read; zero and cold within preregistered thresholds.
+Receipts `dev3-session-configured-signed-ab/status-cpu-ab-47f87153/`.
+Installed at revision 549238, desktop 53543/startIdentity
+1795112842969396 and app-server child 53555. Strict signature and installed
+manifest/binary hashes match B. Restart tool disconnected after activation;
+no retry. Durable `/self` recovery input at 18:27:32.668Z was followed by
+assistant output at 18:27:40.338Z.
+Installed passive follow-up, same app-server PID/start: at age 1:55
+physical footprint 2.1 GiB, allocated 1.2 GiB, empty-large resident
+934.6 MiB; at 2:14 footprint 2.3 GiB, allocated 1.0 GiB, empty-large
+resident 1.2 GiB. Uncontrolled workload; no cross-release inference.
+At 2:51 footprint fell to 1.6 GiB and empty-large to 489.4 MiB while
+allocated rose to 1.1 GiB. Dev3 advancing a same-release keep/unload
+crossover with fixed process age and exact registry membership; it can
+establish behavior for the replay workload, not attribute desktop owners.
+Signed keep/unload/unload/keep completed; all four exited 0. At 75s
+unload reduced allocated heap by ~274 MiB in both paired orders.
+Empty-large residency moved in opposite directions: ~110→73 MiB and
+~33→71 MiB. This rules out assuming a fixed residency reduction from
+unloading this cohort. Receipts `empty-crossover-47f87153/`; timed
+SSE replay now owns the measurement window.
+Recomputed the same 75 s checkpoints: unload reduced zone allocation
+273.9/274.1 MiB, RSS 80.8/64.8 MiB, and footprint 173.9/49.8 MiB.
+Empty-small residency increased 146.3/113.8 MiB after unload in the two
+orders. The receipts establish separate live-allocation and residency
+responses for that three-session workload; empty-small there does not
+explain the recent production sample's nonempty small-region swap.
+First paced SSE arm stopped at initialize EOF, followed by EPERM from
+failure cleanup. Exact PGID 55038 later returned ESRCH; stderr was
+suppressed, so startup cause is unknown. No turn/SSE, burst, or timing
+result. macOS log for exact PID identified SBPL compiler rejection of
+the nested `subpath` filter, before app-server initialization. Dev2
+preparing a newly reviewed equivalent rule and cleanup receipt, with
+synthetic isolation and initialize-only gates before pacing.
+Corrected runner passed both gates and both timed arms on signed
+47f87153. All 588 prefixes (3,077 bytes) exact per arm, one local POST
+each, clean retirement. Relay median/p95/max 0.585/0.973/3.169 ms
+paced and 0.629/4.323/7.049 ms burst. Deliberate producer delay reached
+953 ms; this validates separation from relay delay in this fixture.
+Receipt `dev2-timed-loopback-47f87153/qualified-run.jsonl`.
+Official strict inert failure is distinct: dyld CacheFinder aborted before
+main, with no identified denied resource. Successful allow-default
+loopback is not official isolation proof. Dev2 checking exact loader
+diagnostics. Bounded review found no identified loader operation or
+resource, so host inert launch is on hold. Offline macOS guest remains
+the actionable alternative. Current inventory found no provisioned guest
+or mounted alternative; 11.94 GiB free leaves 1.94 GiB for provisioning
+after floor and staging/growth reserve. Verified guest capacity required.
+Checklist `dev2-visible-preflight-20261119/offline-macos-guest-checklist.md`.
+Installed age 16:38 on same PID: 2.9 GiB footprint, 1.7 GiB allocated,
+1.2 GiB empty-large resident. Descriptive; Dev3 auditing passive
+membership evidence: renderer's 10-minute unsubscribe grace and server's
+30-minute idle-after-last-subscriber delay can stack. No same-process
+bracket yet. Do not shorten grace without measuring actual unsubscribe,
+unload and re-selection/hydration costs, with approvals and activity intact.
+Three saved renderer and three census sets lack joinable deselection,
+unsubscribe and return timestamps. Dev3 now preparing reviewed signed
+scratch comparisons for still subscribed, unsubscribed but loaded, and
+unloaded returns; use exact membership and normalized hydration parity.
+This measures return cost at controlled ages, not desktop return frequency.
+Six signed scratch arms retired cleanly with zero provider calls. Observed
+wall times ~190–191 ms subscribed, 194–200 ms unsubscribed but loaded,
+436–450 ms expired. Full response digests differed, so v1 is unqualified;
+receipts preserved at `return-cases-47f87153-v1/`. V4 localization isolated
+the exact threadId/runtimeSessionId aliases; pinned serializer and runtime
+alias checks justified normalization. Fresh six-arm parity passed. RPC wall
+208–212 ms subscribed, 197–212 ms unsubscribed but loaded, 447 ms expired;
+CPU 202–205 / 191–206 / 494–495 ms respectively. Scratch unload delay 1s,
+zero provider, no installed UI latency or production return distribution.
+Receipt `return-alias-parity-47f87153-v1/`. Keep production grace unchanged
+until the expected frequency of paying the cold penalty can be bounded.
+The return harness forces includeTurns=true even when already subscribed;
+fresh desktop cache can skip that RPC. Dev3 audited three costs: durable
+resume preparation, live display clone/projection, and a second durable
+read for runtimeRestartHistory. Dev2 auditing selective durable projection
+and snapshot freshness; do not reuse an earlier read across listener or
+resume work without proving no lost durable events. Dev3 independently
+auditing includeTurns=false: init context, stats and activity items survive
+clearing turns and must preserve parity.
+Dev2 confirmed the existing phase trace exposes `persisted_history_ms`
+and is preparing reviewed signed controls on the 28 MB archive. A
+same-phase selective retention candidate can preserve typed parsing,
+diagnostics and late freshness; any memory or CPU gain remains unmeasured.
+Dev3 identified a separate conservative no-turn shortcut only when the
+same display snapshot proves it cannot produce active commands; unknown
+cases retain the existing projection. No implementation authorized yet.
+The pinned display archive contains 1,504 command begins and 1,504 ends,
+so a command-absence guard would not help this real workload. Defer it;
+the shared reducer has no existing command-only mode. Filtering before
+projection would affect turn binding, rollback, item IDs, and exit
+reconciliation; filtering afterward saves no projection work. Close this
+candidate and prioritize the measured durable history phase.
+First signed phase baseline retired exit 1 after the no-turn warmup;
+no full read qualified. Preserve `dev2-restart-phase-47f87153/baseline.jsonl`
+and exclude its partial timing. Dev2 localizing the assertion before a
+reviewed retry; keep the original archive for timing and a separate
+fixture for positive restart interruption semantics. Second attempt
+also retired exit 1 under a combined assertion. PM independently verified
+15 canonical `task_started` and 15 `user_message` records in the pinned
+archive; earlier oracle recognized only the `turn_started` alias and
+therefore expected 15 instead of 30. Verify post-resume counts and
+separate CPU monotonicity before admitting timing.
+Corrected typed diagnostic passed: all 20 checks had monotonic CPU and
+exact ordered event parity. Original and interruption derivative had 30
+and 31 events respectively; post-resume durable hashes stayed unchanged
+and both workers retired exit 0. `typed.jsonl` intentionally has no timing.
+Qualified signed timing on the unchanged 28 MB archive, eight reads per
+mode: full/no-turn RPC medians 159.39/89.95 ms, shared view 18.49/18.69 ms,
+extra durable phase 59.57 ms (59.44–61.89), CPU 3819372/2161012 raw ticks.
+Ordered parity, durable bytes, zero provider and retirement passed;
+separate 31-event interruption derivative untimed. `timing.jsonl` in
+`dev2-restart-phase-47f87153/`. Dev2 implementing bounded selective
+retention at the same late read point; existing typed decode retained,
+so no assumed CPU gain. Require signed peak reduction and parity.
+Preregistered fresh A/B/B/A timing and a separate sampled-RSS pass.
+Peak rise must drop at least 8 MiB and 10% in both orders; collect
+at 5 ms target cadence, require RPC bracketing and at most 10 ms gaps.
+Wall/CPU control tolerance max(5 ms, 5%); no-turn/cold RSS tolerance
+max(8 MiB, 10%). Compare exact response and ordered restart facts first.
+Dev3 preparing reviewed adapters pending exact B; initial review found
+digest binding, RSS ending bracket, and cross-slot comparison gaps.
+Candidate `8af245194` matches the independently reviewed diff; two
+focused tests and serial debug build passed. Fast-forwarded to canonical
+and compiled the release. Ordinary incoming copy hit the 9 GiB guard;
+verified intact signed seed, removed only abandoned staging, and used an
+APFS clone with full manifest/tree and strict signature checks before
+publishing incoming `90a5cc06`. Launcher control unchanged. Exact B pins
+sent to Dev3 for independently reviewed parity followed by comparison.
+Signed comparison rejected B: exact semantics passed, loaded median RSS
+rise was zero in all arms, and cold RSS rose 61.81/59.66 MiB in the paired
+orders. Wall and CPU gains did not reach the speedup threshold. Reverted
+by `d108e3165`; tracked tree equals installed source `8aa9ccd31`. No
+activation or restart. Preserve the signed B and all measurement receipts.
+Dev2 found no existing byte-version proof joining the early resume read
+to the late restart-history read: path/owner/inode cannot rule out append,
+trim, rollover or same-size edits, or preserve late lookup diagnostics.
+Keep both reads independent. Next distinguish full typed read from config
+loading and metadata application in the ~70 ms loaded auto-resume phase
+using a separately reviewed signed A-only diagnostic on the pinned 28 MB
+archive. Dev3 auditing the projected turn/start summary's contract versus
+thread/read; the prior read-side port lost diagnostic parity.
+Signed no-turn diagnostic qualified 31 loaded reads, zero provider calls,
+exact response parity and clean retirement. Typed rollout decode appeared
+in 514 of 641 sampled auto-resume stack observations; config loader
+appeared in five. Counts show CPU stack presence, not wall-time shares.
+Receipts `dev2-restart-phase-47f87153/early-phase.{jsonl,sample}`.
+Dev2 authorized a bounded candidate after audit: existing projected
+parser only for successful metadata refresh of the same loaded native
+owner. Explicitly limited typed diagnostics for skipped non-event rows;
+all ambiguous or repair cases fall back before apply; never retry after
+apply begins. Preserve cold reads and independent late restart history.
+Initial projected refresh static review passed. Before validation, Dev2
+is adding a deterministic caller-level fallback/no-retry regression and
+successful-route evidence to the existing read completion trace. Dev3
+preregistered signed A/B/B/A with cold, malformed, explicit projection
+rejection, and unknown-role controls. Primary no-turn gain must exceed
+10 ms and 10% in both orders. Disk headroom is under 1 GiB above the floor;
+Dev1 identified 202 idle Dev3 compiler bookkeeping files; PM verified
+their identities and unlocked state and reclaimed 2.24 GiB. All four
+Git statuses unchanged. Final static review passed (`c98ec464…`);
+Dev2 authorized for serial focused validation and debug build with
+the 9 GiB guard. Focused test and debug passed with clean process-group
+retirement; canonical fast-forwarded to `a2a6d64de` with reviewed diff
+unchanged. PM reclaimed another 2.55 GiB from 168 identity-verified
+idle Dev2 compiler metadata files; all Git statuses unchanged.
+Guarded canonical signing passed (minimum 9.54 GiB, launcher unchanged).
+Strict signature and hashes verified for incoming `5d715bcb` from
+`a2a6d64de`. Dev3 received exact binding for signed semantic and timing
+controls; signed B static binding passed. The v1 unknown-role slot 1
+supervisor exited 1 before spawning app-server: `wire_control` used
+a slice endpoint computed before editing the phase text, causing
+`IndentationError: unexpected unindent` at generated line 277. No other
+slot or timing ran. v2 recomputes the endpoint, preserves the v1
+window and receipt, and passed offline compilation for five lanes
+on A and B (10/10). Fixed reviewer v2 PASS; gates unchanged.
+v2 diagnostic generation then failed because `control` was shadowed.
+Reviewed v3 fixed the binding and used its own receipt namespace. All
+16 semantic workers retired; diagnostic, cold, and SQLite repair match.
+Unknown-role typed checks passed, but full response digests differ in
+both modes even between A/A. Timing remains blocked pending exact field
+localization; no activation. Reviewed signed A/A found only
+`$.thread.updatedAt` in both modes, equal to each scratch rollout's
+mtime. Dev3 to run fresh reviewed A/B/B/A with sealed identical mtime;
+keep the literal timestamp and full response checks. Receipts:
+`dev2-restart-phase-47f87153/projected-localize-aa-v1/field-differences.json`.
+V4 exact semantic PASS, then both signed timing orders passed: no-turn
+wall −46.05/−48.64 ms, CPU −46.11/−48.47 ms; full wall −45.64/−48.12
+ms, CPU −45.64/−48.11 ms. Cold within gate. See
+`dev2-restart-phase-47f87153/projected-refresh-v4-score.json`.
+Installed-effective: one restart, tool interrupted by actual switch.
+Control revision 549241 selects `5d715bcb` (`a2a6d64de`), runtime PID
+74484/start 1795118743393145, app-server PID 74493 from that Capsule.
+Manifest and binary match pins; strict deep signature PASS; rollback
+`47f87153`. Bootstrap fanout 3/0; live `/self` rollout contains one
+post-start recovery input at 20:05:54.325Z and assistant output at
+20:06:02.786Z. No restart retry or timing rerun. Installed timing on
+ordinary desktop navigation remains unmeasured.
+Passive installed log check retained one startup full read (1303 ms,
+projection false); no qualifying warm read. The existing event logs
+below 200 ms at INFO, so retained WARN rows cannot establish warm-path
+coverage or speed. Dev3 found no current local read-only export for
+the feedback ring; stderr startup filtering and OTel do not expose this
+event. Shared DB time bounds are not a PID join. Do not duplicate scratch
+A/B or upload feedback for this. Warm natural hit evidence remains open.
+For natural memory, the same-PID desktop census at 39/40/42 minutes
+shows RSS 4426720/3613072/3347488 KiB without attributable membership.
+Existing renderer counts and the unload-start INFO cannot supply that
+join. Evaluate bounded opt-in observation at the main RPC send/settle
+and notification boundary: unsubscribe ACK, confirmed removal, then
+return/read ACK and membership, with identity-pinned memory snapshots.
+Brief review requires correlation from real selection intent (background
+subscribe also reads), ready child identity and bounded pending cleanup;
+ambiguous order is inconclusive. Reviewed conditions are incorporated in
+`native-navigation-membership-memory-brief-20261120.md`. Dev1 checking
+whether the existing call path can establish exact return correlation
+without changing IPC, and whether a narrower unload bracket is feasible.
+Static no-go for exact return: renderer generation never crosses IPC;
+generic reads and cached returns are ambiguous. Existing installed
+capture has no timestamped completed close, so no passive unload bracket
+is qualified. Do not add IPC merely for this capture. Dev1 checking
+feasibility of a narrower server-owned idle completion signal via an
+existing opt-in sink, without extra RPC or selection claims. Verified
+installed app-server stderr feeds Electron, whose stderr is `/dev/null`.
+Candidate: one opt-in marker at successful idle removal and an allowlisted
+adapter in the existing bounded sink; no IPC or registry query. Dev1
+confirmed the shared renderer budget is insufficient for a 55-minute
+acceptance run; reuse the writer only with an independent bounded budget.
+Dev1 is 13 behind with no divergence, but holds reviewed test-only WIP
+and unrelated preferences/assets. Keep intact pending clean sync.
+Dev1's three-file draft has a verified external recovery patch against
+`1233c0873` (`dev1-prepared-timing-recovery-20261120/receipt.json`);
+forward/reverse checks reproduced exact reviewed and base file bytes.
+No checkout changes. Fixed review rejected SQLite: WARN-only filter,
+lossy shared retention, and PID/UUID without OS start-identity binding.
+Only the bounded child stderr adapter is viable if the opted-in event
+can reach it without changing global filters or severity. No implementation
+yet. Fixed review requires producer provenance, no stderr stalls on the
+removal path, and an emission-time interval for memory bracketing.
+The consolidated brief now proposes a dedicated nonblocking diagnostic
+pipe for exclusive writer provenance; shared stderr is not sufficient.
+All three fixed worktrees have preserved WIP; implementation is pending
+checkout disposition and launch-parity review.
+Dev3 saved `dev3-5d715bcb-codex-01660-natural-pairing-run-card.md`;
+15 synthetic scoring assertions passed. Official 0.166.0 supported
+exports still lack a complete attempt ledger, returned model/tier, and
+joined text/usage. NO_BASELINE. Response-average API rate includes
+waiting; report it separately from visible text pace and TTFT.
+Dev2 is preparing a reviewed short/long renderer replay with pinned
+installed bytes and the same 588-chunk pacing. Natural captures cover
+only prefixes (longest 3.73 s, renderer cap 255/256; separate join
+153/175 with no completion). Report oldest/newest layout lag, backlog
+and final drain; provider-rate comparison remains separate and blocked.
+After restart the identical ASAR/schedule were repinned to `5d715bcb`;
+no runner had launched. Fixed review HOLD on scratch isolation,
+process retirement, disk guard and visible geometry; Dev2 addressing.
+Final static re-review cleared isolation, geometry and safe process
+retirement (exit observation without reaping, signals before sole wait).
+Dev2 proceeds with the bounded replay under the existing authorization;
+runtime evidence pending.
+First guarded replay stopped with `__enter__` and cleanup EPERM before
+any RSS sample; no timing accepted. Dev2 checking worker retirement and
+will validate guard cleanup on a harmless canary before a reviewed retry.
+Post-failure review found two uncovered cleanup paths: a receipt write
+after spawn and a failure closing the exit monitor. Dev2 moved both under
+unconditional process retirement; static review passed. Canary proved
+network bind refusal and spawned its owned sleep child, but cleanup
+returned EPERM and failed qualification. Exact PIDs 76404/76407 no
+longer present. Reviewed canary 2 passed bind refusal, exit 0 and PGID
+76500 ESRCH. Attempt 2 retired (76523 ESRCH) but the in-sandbox
+`ps` could not validate the installed PID; no renderer result.
+Dev2 evaluating supervisor-side identity checks with network denial intact.
+Reviewed supervisor-side check verified Chrome 76673 in PGID 76671.
+Chrome exited 21 at its AF_UNIX singleton bind under full network denial,
+before any page or timing; supervisor confirmed ESRCH. No rerun with this
+policy; Dev2 checking viable offline alternatives and will document any
+proposed policy adjustment separately before execution. No installed
+alternative preserved pinned renderer bytes and real layout under full
+socket denial. Dev2 to independently review and test only the narrow
+private scratch Unix socket policy with canaries; retain IP deny.
+Reviewed scratch canary exit 0: owned bind/listen succeeds; alternate
+paths, symlink escape, outside Unix connect and IPv4/IPv6 TCP/UDP probes
+denied. Dev2 aligning the actual guard with the tested rule before a
+reviewed minimal Chrome/fixture preflight. Actual canaries passed, but
+Chrome used Darwin per-user temp rather than the scoped TMPDIR and exited
+at singleton bind. PGID 78132 retired (ESRCH). Stop this Chrome policy
+branch without expanding the exception; no renderer metrics.
+Separate passive `5d715bcb` renderer trace `bb9ac888` yielded two
+document/item-local prefix matches: 8 batches/27 deltas over 476 ms
+(max ingress-to-layout 13.2 ms, matching completion length), and 46
+batches/172 deltas over 3.51 s (max 27.8 ms, no completion). Existing
+rows do not establish independent upstream coverage.
+Follow-up on the same longer prefix: oldest-ingress-to-layout medians
+by consecutive batch thirds were 11.20/10.40/10.85 ms (15/15/16).
+No progressive widening in the recorded prefix; final drain unknown.
+The same installed capture contains five `thread_read_count` increments
+and three snapshot layout records (81.2, 8.9, 12.2 ms). Source binds the
+counter to sends, without timestamps, request shape or handler phase.
+No retained server `persisted_history_ms` record in the bounded recent
+window; ordinary summaries may be INFO. This does not size natural
+late-read frequency or prove duplicate server work.
+Dev3 preparing a
+reviewed single-item aggregate with bounded progress checkpoints to
+measure sustained lag and final drain without per-delta trace rows.
+Fixed review requested item-content revision binding, actual App
+continuity coverage and Electron one-shot grant coverage; brief revision
+underway. Dev2's unrelated one-file WIP has byte-exact verified recovery
+(`dev2-server-request-recovery.6zo84N/`); owner authorized to park it on a
+local preserved Git ref and return to clean canonical before handoff.
+Parking verified: `park/dev2-server-request-clippy` at `57ca3828f`,
+Dev2 clean at canonical `a2a6d64de`. Revised design passed fixed review;
+Dev2 now owns implementation against the pinned
+`dev3-renderer-long-item-implementation-brief.md` (SHA `51793947…`).
+Before signing, Dev1 auditing peak build space and idle reclaim options;
+last signing low-water was 9.54 GiB, current free about 9.7 GiB.
+Capacity HOLD: earlier measured signing start/minimum 11.06/9.65 GiB;
+warm recommendation 11.1 GiB with 9 GiB floor, more if Cargo is cold.
+Standard renderer-only packaging still invokes Cargo. Initial safe
+candidate inventory 0.57 GiB is insufficient; broader audit did not
+verify additional reclaim. Keep signing on hold and preserve rejected
+signed controls as evidence. Dev3 verified byte-exact recovery for all
+three owned tool-service WIP files (`dev3-tool-wip-recovery-7d7tozfi/`);
+checkout unchanged. Saved snapshots can show lower allocated heap with
+higher empty residency; idle work differed by up to 220.8 MiB of empty
+residency while loaded allocation changed only 0.4–1.1 MiB.
+Dev3 ranked the whole-segment input buffer first, based on an older
+50.6 MB file-read allocation group. No verified peak bracket on
+`5d715bcb`; another unmodified replay would not establish ownership.
+Older-segment streaming is also a no-go on this pin: the manifest
+orders paths without sealing their bytes. Whole-file I/O and UTF-8
+validation precedes parser effects. One metadata-only lineage has 51
+older segments totaling 3.38 GiB (99.63% of bytes), largest 254.47 MiB;
+verified sealed coverage is zero. Do not infer peak savings from size
+or add a persistent seal without a separately justified design.
+Mutable-head streaming and selective retention stay closed.
+Broader cache inventory identified LarkShell, Firefox/Mozilla and
+Codex runtime caches; audit found no verified idle/rebuildable subset.
+Lark and Firefox are active; Codex runtime dependencies lack a verified
+rebuild source. None deleted. Free 9.66 GiB; signing still on hold.
+Verified `dist-seed-capsule` duplicates retained `5d715bcb` (~564 MiB
+logical allocated size); `dist-app` has six unmatched files and stays.
+Even optimistic recovery with known metadata gives ~10.77 GiB,
+below the 11.1 GiB warm start recommendation. No supported Cargo skip.
+Prepared recovery cannot stop once both facts are found: later segment
+failure and winner replacement are observable. Dev3 is bounding a
+separate `InjectedContext` copy that can become a scoped borrow at the
+caller, preserving the owned display fact and all recovery behavior.
+The staged plan changes only the borrowed sibling extraction and use.
+Sealed fixture siblings are 254 serialized bytes each; the ~2 MiB
+fixture value is the prepared item and does not qualify. No demonstrated
+material savings; fixed reviewer passed the plan and confirmed HOLD on
+implementation and WIP parking.
+Renderer implementation review HOLD: bind layout evidence to the
+rendered revision, reject conflicting starts before eligibility, and
+avoid mounting markers when disabled. Dev2 revising with React and
+window-caller coverage. Re-review cleared those three findings and
+held on conflicting notifications for the tracked item (wrong thread,
+turn, or terminal type). Dev2 added the repair for fixed re-review;
+final continuity re-review PASS. Focused Electron 7/7, App/accumulator
+4/4 and offline browser 6/6 passed; no new test processes remained.
+Minimum free 10,084,124 KiB. Post-commit audit of `ffa6aca44` found
+overwritten pre-existing clientPerformance tests. Dev2 restoring them
+verbatim and repeating affected verification after fixed review; hold
+integration and signing. No installation yet.
+Restoration passed fixed review and final App/accumulator 9/9; the
+Electron 7/7 and offline Chromium 6/6 results cover identical product
+bytes. Minimum free 10,075,332 KiB; no new test processes retained.
+PM verified all 12 file hashes and full-index binary diff `1c695c3f…`,
+then fast-forwarded canonical to `79fe02582`. Signing remains on hold
+for capacity, so installed `5d715bcb` has no new natural capture yet.
+No other allocation candidate clears the 8 MiB evidence gate.
+Dev3 checking collector support and signed dSYM for one isolated full
+read: attribute simultaneous live bytes to response, input and decoded
+late history. Post-response heap census is insufficient. Fixed preflight
+verified strict signature and matching arm64 dSYM UUID, but found no
+allocator-to-RPC phase clock join or hard bound on native stack-log
+storage. No target run. Dev3 evaluating bounded in-process phase
+counters; no stack-log collection. Three opt-in process-wide samples
+can bracket the late history vector (before read, after return, after
+drop), but cannot size decoder-internal peaks or individual objects.
+Revised three-point brief passed fixed review; qualification remains
+blocked on comparable RPC-free samples of the same app-server allocator.
+Follow-up found no installed collector with verified task access,
+all-zone coverage and comparable `size_in_use` sampling. Late-read
+`Vec` capacity is O(1) but sizes only its slot buffer, excluding nested
+payloads. Do not substitute either VM metrics or slot bytes for the gate.
+No implementation or experiment. Installed PID 74493 at age 40 min
+had RSS 2,977,904 KiB; no retained native-registry count rows or opt-in
+marker directory were found, so the sample cannot establish membership.
+No separate mounted build volume. New 1.19 GiB `~/.rustup/tmp` lead
+under independent ownership and inactivity verification; no deletion.
+At 9.48 GiB free even full theoretical Rustup reclaim reaches only
+10.67 GiB; no entries cleared. Completed documentation comparison
+found only partial exact matches (at most 0.24 GiB before deduplication);
+the backup and three unmatched large binaries/data stay protected.
+Dev1 checked 82 incoming manifests; 11 complete, only current and
+rollback have exact separately retained manifests, and both stay.
+No older incoming deletion. At 9.47 GiB, verified seed duplicate and
+compiler metadata give at most 10.59 GiB free (11.1 GiB needed),
+before accounting for shared APFS blocks. Nothing deleted.
+Cross-volume audit closed: standard staging is under checkout;
+`TMPDIR` cannot move it and `MORPHEUS_RUNTIME_LAUNCHER_HOME` only
+redirects final publication. No alternate filesystem mounted. At
+9.46 GiB free, warm signing shortfall is 1.64 GiB. Dev1 preparing
+exact idle metadata allowlist to protect the 9 GiB floor. PM rechecked
+48 single-link files, ancestor locks and idle process state, and removed
+only the listed regenerable metadata. Actual free space
+10,150,797,312 → 10,762,641,408 bytes (+611,844,096); four Git statuses
+and launcher control unchanged. Receipt
+`pm-idle-metadata-cleanup-1795121543651980000.json`. Warm signing still
+below 11.1 GiB. PM then verified the untracked seed staging tree against
+the retained selected Capsule (paths, bytes, symlinks and executable bits),
+confirmed no open handles, and removed only that regenerable copy.
+Actual free space 10,892,845,056 → 11,484,712,960 bytes (+591,867,904);
+other Git status and launcher control unchanged. Receipt
+`pm-duplicate-seed-cleanup-1795121656434791000.json`. Signing still held
+at 10.70 GiB free (~0.40 GiB below the recommended warm start).
+PM scratch forced-clone canary passed: Node `COPYFILE_FICLONE_FORCE`
+preserved bytes, executable mode and symlinks with distinct inodes.
+Canonical checkout and launcher incoming share APFS device 16777233.
+Dev1 confirmed final copy can be overridden without changing verification,
+but prior 1.409 GiB draw is only an overall peak, so no evidence cloning
+reduces the peak. Keep 11.1 GiB threshold; no Capsule build started.
+Targeted check of the remaining Dev3 debug incremental tree found zero
+`dep-graph.bin` or `query-cache.bin` candidates. Preserve the remaining
+outputs. Current 10.66 GiB free leaves about 0.44 GiB to the warm gate;
+1 GiB of verified extra free space would give margin.
+The narrow Electron/pip/Go follow-up found no eligible 0.45 GiB subset.
+Keep the warm Electron ZIP; no pip cache found; Go downloads ~49 MiB.
+Stop these scans until the disk state changes.
+Dev2/Dev3 dependency-tree audit: matching pnpm lockfiles and package
+manifests, but different Electron layout and local install metadata.
+Exact offline restoration and physical reclaim were not established;
+retain both trees. No deletion.
+Passive installed check on PID 74493 (same start): six samples over
+5.128 s showed +0.01 s CPU and RSS 2,472,544 → 2,472,816 KiB.
+This short quiet interval is descriptive, not an allocator baseline.
+Later `vmmap -summary` on bound PID 74493 showed 3.9G footprint (5.1G
+peak) and 739.1M resident in 11 empty large regions, versus 77.5M
+resident in nonempty MALLOC_LARGE. Bracketing `ps` RSS was stable
+(2,244,928 → 2,244,944 KiB). These are different OS accounting views;
+no thread lifecycle or allocation owner was established.
+Same-PID 30 s VM pair `installed-vm-pair-1795124273042023000.json`:
+empty-large resident 63,132 → 52,117 pages (−172.1 MiB at 16 KiB);
+swapped 33 → 7 pages and region count 15 → 13. The observed drop did
+not shift into swapped pages in that category. CPU rose ~8.35 s, so
+this was not a quiet interval and cannot attribute the cause or owner.
+Narrow package audit found 696 matching directories per dev checkout,
+796,655,616 allocated bytes combined. This barely covers the nominal
+gap and cannot account for APFS shared blocks; no reclaim allowlist.
+Scheduled cleanup check: four full Git status hashes captured; no active
+compiler/signing process observed, `~/.sia` absent, free about 10.62 GiB.
+Two large Cargo targets contain zero of the previously approved
+incremental metadata filenames. Preserve binaries, symbols and unknown
+cache content. Independent audit confirmed zero eligible files;
+the partial graph under a `-working` directory stays. Scheduled
+check reclaimed zero bytes; 10.62 GiB available, below 50 GiB.
+Packager audit identified ~289 MiB of resource staging overlap (mainly
+app-server) with the packaged bundle. Staging can only be released
+after Electron Packager consumes it; no proof the minimum is after that
+point. Next eligible run should record free bytes by build stage.
+Stage observation card ready: `canonical-signing-stage-observation-run-card-20261120.md`.
+Stock child/log boundaries bracket frontend, Cargo and Electron. Keep
+ambiguous subphases combined; do not infer which copy caused the peak.
+Scratch observer v2 passed fixed review and four harmless arms
+(normal, capacity guard, line cap, total log cap); all groups retired
+with ESRCH. `canonical-signing-observer-proof-20261120-v2.jsonl`.
+This qualifies the fixture only; no actual packaging or stage peak data.
+Dev1 wiring a separate scratch supervisor to the stock canonical
+command, with fixed review and read-only admission check. Only PM can
+start packaging once the existing warm-space and identity gates pass.
+Supervisor launch review HOLD: pin approved source and root build inputs,
+verify effective Cargo and output paths, retire owned group before reaping
+leader, and report the disk floor as sampled evidence. Dev1 revising;
+default preflight passed independent review at SHA `cc25ba07…` and
+cannot invoke packaging. Owner and PM both verified ineligible:
+launch policy veto, stock Cargo mismatch, approved pins absent or
+changed, canonical input check, and startup capacity (~10.41 GiB).
+Receipt `canonical-signing-supervisor-preflight-20261120.json`.
+Dev1 found the input rejection was due to PM notes and assets outside
+the packaging source, and Cargo defaulted to the Morpheus wrapper.
+Dev1 is revising scratch preflight to allowlist exact unrelated paths,
+pin effective build inputs and toolchain, and verify both launcher
+override aliases. Launch veto remains in place.
+V2 read-only preflight passed fixed review and matched all 419 approved
+inventory entries. PM verified that clearing both inherited aliases for
+the command and selecting stock Cargo clears the launcher/Cargo gates
+without persistent changes. Use Homebrew Python (`tomllib` required).
+Remaining: launch policy, approved pins, and 10.40 vs 11.1 GiB capacity.
+V3 passed read-only review and five mock checks. The two PM reports'
+current hashes are recorded without gating their content; all paths,
+statuses and other hashes remain pinned. PM reran V3 with per-command
+aliases cleared: only launch policy, approved pins and capacity remain.
+Warm-path assumption re-opened: canonical `codex-rs/target/release`
+app-server matches installed SHA, but is an exported binary without
+stock Cargo `.fingerprint` or `deps`. The dSYM resolves through the
+Morpheus target alias into canonical `target/release`, which uses
+`.out` and `build` directories. Offline stock metadata confirms it
+targets `codex-rs/target`, cold for release. Dev1 matched the wrapper's
+retained build unit, export bytes and dSYM; dependency freshness remains
+unproven. V4 passed independent source review (SHA-256
+`58cf9e34252da5ee5a7432ee20985bfe2aefedf5ad26e55562ef3634d7cf1500`).
+The read-only `canonical-signing-preflight-v4-20261120-receipt.json`
+matched all 419 inventory entries, resolved canonical `incoming`, and
+recorded wrapper, fork, current root compiler, cache unit and export
+separately. Cache and export digests match on distinct inodes; neither
+dependency freshness nor the historical producing compiler is proven.
+V4 explicitly vetoes launch. At 10.39 GiB vs 11.1 GiB, with no approved
+pins and no qualified launch policy, no build, install or restart ran.
+PM assigned `owner_dev` a separate scratch-only supervisor qualification
+with fixed independent review and harmless fixtures; V4 remains veto-only.
+At about 99 minutes, the same installed PID 74493 reported 4.3G physical
+footprint (5.3G peak), 937 MiB empty-large resident, and 1.8G resident /
+2.0G swapped in MALLOC_SMALL. This snapshot cannot identify allocation
+owners. `owner_dev_2` is checking existing natural counters for a
+timestamp join, without new turns or checkout changes.
+Later read-only `vmmap -summary` (`installed-5d715bcb-vm.kLN6i4`)
+on the same PID/start and unchanged launcher control: 6.3G footprint,
+7.3G peak, 4.9G default-zone allocated, and 883.3M empty-large resident.
+MALLOC_SMALL showed 1.3G resident and 3.9G swapped. RSS bracket was
+2,439,536–2,439,584 KiB. Prior sample comparison is descriptive:
+large empty regions did not grow with footprint; the older sample had
+less small-class swap. No owner, leak, or reclaim benefit proven.
+Same-PID follow-up `installed-5d715bcb-vm-followup.Cj6qZg` showed
+6.1G footprint versus 6.3G, while rounded zone allocation remained
+4.9G, allocation count increased from 29,942,710 to 29,988,930 and
+small-region swapped size remained 3.9G. Dirty+swap fragmentation
+estimate fell from 459.0M to 279.2M. This is an uncontrolled comparison
+and does not identify the objects behind the retained allocation.
+Later read-only `installed-5d715bcb-vm-later.hyRfqc` matched the same
+PID/start and zone. Footprint rose from 6.1G to 7.6G, peak 7.3G to 9.3G,
+zone allocated 4.9G to 6.3G, allocation count 29,988,930 to 38,951,259,
+and small-class swap 3.9G to 5.4G. Increased allocated bytes and counts
+show live allocation growth between uncontrolled checkpoints, without
+identifying owners, workload normalization, or a leak.
+Dev3's region comparison found the reported swap increase concentrated
+in non-empty `MALLOC_SMALL` (3.9G to 5.4G), with resident size falling
+from 1.3G to 1.2G. Empty small/large regions combined added about 147M
+resident. Rounded region columns cannot reconcile footprint exactly.
+Subsequent read-only spot measurement on the same PID/start reported
+8.5G footprint (9.3G peak), 6.7G zone allocated across 41,792,905
+allocations, and 6.0G non-empty small-class swap. Bracketed RSS was
+2,435,232–2,439,152 KiB. These measures are not additive. This spot
+measurement also lacks workload and object-ownership attribution.
+The bounded lifecycle join for 08:27:10.987–11:01:20.509 (UTC+8)
+found no matching lifecycle/compaction rows and neither checkpoint
+had loaded-thread cardinality. Coverage is unknown, not zero activity.
+Next matched pair needs PID/start, timestamps, zone bytes/count and
+loaded-thread counts at both ends, plus interval load/unload/compaction
+counts with explicit coverage. This stratifies workload, not ownership.
+Dev3's checkpoint matcher `da245db4…04bc9` passed fixed review and
+accepted one valid and rejected ten invalid synthetic receipts. PM
+matched both file hashes. The installed capture adapter `8e49377f…12cd`
+passed fixed review and PM's inert rerun. It bounds the verified launch
+bucket before filtering and captures `vmmap` at nonbusy indices 4 and 16
+with native identity and clock brackets. Actual capture awaits the next
+planned activation and disk admission. No independent restart.
+Dev1 confirmed identical installed/canonical Rust trees and identified
+an ordinary unload lifetime candidate: canceling the native listener
+does not join an in-flight handler that owns `Arc<CodexThread>`.
+Dev2 is checking a test-only gate for weak liveness after registry
+removal and final release after handler completion. Restart preparation
+and archive timeout are separate conditions. No observed owner or leak.
+User prioritized installed memory reduction. The server idle grace
+change is parked: the ~274 MiB control forced unsubscribe and does not
+establish that the installed cohort has passed the client's ten-minute
+subscription grace. `dev2-idle-grace-ab-run-card.md` pins the follow-up
+and approval/return/recovery gates. Dev2 resumed the narrower listener
+lifetime regression on `test/native-listener-lifetime` at `a6cc4e22d`.
+Dev2 committed `477d7a946` (test only); PM matched fixed reviewer PASS blob
+`1988693c920ab8f96aec8edc24310dabfc794444`. The revised test gates status
+publication without blocking startup notifications, and checks weak liveness
+across direct fixture registry removal and final release. Cargo not run;
+fixture does not establish real idle unload ordering or production retention.
+Memory mitigation is first; pause CPU/output work. Dev2 closed earlier
+desktop unsubscribe without edits: nonselected subagents, browser/workspace
+threads and annotations share the same subscription set, and server removal
+has no fence against a future approval/input callback with no recipient.
+Keep both timers unchanged. PM redirected Dev2 to the signed history-copy
+evidence: remove a simultaneous redundant owner only with a last-use proof
+and unchanged replay/resume/tool behavior. Require signed A/B separating
+peak from settled memory before calling it a benefit.
+Dev2 closed the native clone tranche without edits: the original remains
+necessary for model replay and token restoration; 116.47 MiB is allocation
+origin, not measured steady duplication. External last-use move is separate
+and held pending a representative workload. At user request PM removed the
+idle temporary Go module cache under `/private/tmp/abparams-gopath/pkg/mod`.
+Free space 9,446,988 → 9,720,024 KiB; four Git status hashes unchanged.
+Cleanup receipt `/private/tmp/disk-clean-user.wLOsfC/receipt.txt`.
+This remains below the 9.375 GiB isolated initialization admission.
+Local Data volume had 9,448,288 KiB free, below build admission.
+Same installed native PID 74493 (04:05:47 start) at ~11:32 CST:
+`vmmap -summary` 9.0G physical footprint, 10.8G peak; default zone
+7.2G across 44,389,302 live allocations; nonempty MALLOC_SMALL swap 6.2G.
+These measurements do not identify the allocation owners.
+No live unload or restart attempted.
+That join matched the installed PID/start to one process UUID. The
+30-second VM pair overlapped 63 phase rows and three analytics rows;
+two retained `thread/read` completions were later (05:43:24 local).
+Metadata lacks live small-class allocation totals, so neither the
+handler nor allocator retention explains the measured change yet.
+Dev2 ruled out a bounded aggregate-only small-class observation with
+public tooling: vmmap reports VM-tag pages and live totals by zone, and
+heap size bins cannot identify the VM tag and require a heap census.
+PM assigned Dev3 to use the signed unload result to identify an
+actionable ownership boundary and smallest controlled observation.
+The scratch supervisor review notes that `pnpm dlx @electron/packager`
+is unversioned and absent from the workspace lock; cached 20.3.0 alone
+does not prove the next transitive execution closure. Owned PGID
+fixtures do not establish production descendant retirement. PM asked
+for the smallest path to close those gaps while retaining standard
+signing and verification, and clarified that 9 GiB is an observed
+floor with an advance stop, not a guarantee between samples.
+Mounted APFS system volumes share the Data volume's capacity pool;
+no suitable independent mounted staging volume was identified.
+Fixed reviewer passed the source-only hold memo
+`canonical-signing-supervisor-qualification-20261120.md` (SHA-256
+`3a71b3385811b3cf08e2bc7eb7aa541714741158f98ffbc67cdb1a0ddc64ff44`);
+single-child fixture retirement and V4 veto do not qualify production.
+Dev1 found pnpm's dlx cache checks only the pkg symlink/age, and an
+offline miss can rebuild from the local store. Dev2 (clean at `79fe02582`)
+owns the separate exact workspace lock/local invocation change, with
+build-only dependency and unchanged payload/staging/signing checks.
+Dev2's scratch offline lockfile-only trial stopped on missing
+`@types/react-dom` peer metadata in the workspace graph; no install or
+checkout changes. Because the packaged app uses `--no-prune`, PM asked
+Dev2 to qualify an isolated build-tool lock and explicit CLI path outside
+app input; the isolated scratch lockfile was generated without install.
+Dev1 verified on Darwin that `waitid(WEXITED | WNOWAIT)` observes a
+harmless leader twice before final reap. `NOTE_TRACK` is unsupported;
+polling cannot prove escaped descendant retirement. `eslogger` requires
+Full Disk Access per local manual; no permission change or capture.
+Dev1 found no nonprivileged recursive lifecycle feed on Darwin;
+snapshot identity checks cannot detect descendants missed before
+reparenting. Group absence proves only group retirement. Historical 11.06 → 9.65 GiB
+observations lack stop/retirement timing, so the 256 MiB advance margin
+is still uncalibrated. The Electron archive also needs a separate pin.
+PM fast-forwarded canonical to independently reviewed `bc45975b3`.
+The isolated lock matches the 49 historical dependency records,
+including optional `undici`; frozen offline lock-only and five focused
+tests passed. PM reproduced the sole broader-suite lifecycle assertion
+failure on `79fe02582` before merge. The missing-CLI preflight preserves
+existing outputs. Dependency install remains held; cached and uncached
+Electron acquisition and actual payload parity remain unverified.
+Dev1's trusted-tool audit found awaited writes
+on audited paths; zero exit plus drained output, group retirement and
+stock verification can qualify success under that assumption. An abort
+with unknown retirement blocks retry and activation. Dev1 owns a
+scratch-only supervised prototype using a provisional 9.7 GiB stop.
+Fixed review and seven harmless fixtures passed, including leader-exit
+with an inherited pipe and unknown-retirement rejection. Production
+veto remains; synthetic values do not calibrate teardown writes. Keep
+9 GiB observed and 11.1 GiB warm admission. Installed acceptance card
+now binds `bc45975b3` and its cumulative diff; renderer/Electron source
+is unchanged. Dev1 matched the 419-path inventory and identified the
+Electron 37.10.3 arm64 ZIP (110,225,719 bytes, SHA-256
+`24529be1f2f87c587d06c7474607f1b57d1184b3f45d916cac33791de3a70014`),
+independently rehashed by PM. Cache presence alone does not prove
+offline checksum acquisition: retained Packager passes `opts.download`
+to `@electron/get`, and the current invocation supplies no checksums.
+The getter validates even a cache hit; without explicit checksums it
+fetches `SHASUMS256.txt` in cache-bypass mode. Dev1 is comparing explicit
+checksums with a separately verified local ZIP before any policy change.
+Store metadata estimates 27.9 MiB of
+rounded package files, excluding bootstrap overhead; not a measured
+peak. Read-only V5 independently passed source review at SHA-256
+`333cc199764a8439b117be724daa91d706c899191cb8cda24123481102d5c453`;
+its receipt matches all 419 paths and confirms the archive checksum.
+Launch remains vetoed: local CLI absent, installed tree and acquisition
+unqualified, no approved pins, capacity 10.29 GiB. Dev1 recommended
+Packager's local ZIP option with a caller-side SHA-256 check as the
+smallest offline path; the option itself performs no checksum check.
+PM fast-forwarded canonical to reviewed `33fa03165`; its opt-in
+`MORPHEUS_ELECTRON_ZIP_DIR` verifies the local archive and preserves
+default acquisition. Focused packaging 5/5 and Capsule fixtures 5/5.
+No bootstrap, signed build or restart.
+PM confirmed an empty `codex-rs` diff from installed source
+`a2a6d64de` to `bc45975b3`. This rules out tracked Rust source changes
+as a cache invalidator, but not environment, generated inputs or
+fingerprints. Dev1 found no supported zero-write freshness check in the
+pinned Cargo fork: unit-graph returns before the freshness decision and
+can refresh rustc metadata, and fingerprint tracing requires a build.
+Keep `dependency_freshness_proven=false`. PM independently checked the
+retained Packager parser maps both offline ZIP and Electron version flags
+to the intended option fields without running Packager.
+Fixed review accepted the trusted-directory contract. Packager reopens
+the archive by path; supervisor must pin stable archive and ancestry
+and exclude concurrent same-UID writes through Packager exit.
+Dev1 checked archive identity and non-writable ancestry through `/Users`
+for `33fa03165` and specified an allowlisted child environment. PM
+assigned the independently reviewed bootstrap-only run card (offline
+frozen lock, scripts disabled, exact store and bounded writes); prior
+hold on dependency install stays in effect pending that review.
+Draft `macos-packager-bootstrap-run-card-33fa03165.md` binds the
+current tree and 419-path inventory and proposes isolated environment,
+offline frozen lock, and post-install tree attestation. Shared-store
+bookkeeping/write scope is unresolved; Dev1 is checking exact pnpm
+behavior before any execution. Fixed review held the shared-store
+path because pnpm can delegate to an existing store server outside
+the owned group. The private-store addendum pins 49 indexes and 1,160
+unique blobs; estimated private seed plus installed files is 54.1 MiB
+before overhead. PM independently rehashed all 1,209 source files
+against the sorted pinned manifest (24,266,944 logical bytes). The
+addendum passed plan review only; Dev1 owns bounded runner review and
+harmless fixtures, with execution still held.
+The draft runner has no production CLI route. PM requested canonical
+HEAD/inventory admission, exact private server discovery checks, and
+comparison of installed bytes to the pinned pre-install CAS baseline
+before the draft can qualify as more than a candidate manifest.
+Fixed review independently regenerated all 1,209 CAS paths and verified
+their hashes, approving only the veto and fixture route. A subsequent
+draft adds HEAD/inventory checks and package payload comparison; generated
+pnpm link topology and lock metadata still need separate validation.
+The revised fixture-only runner passed source review; real execution
+remains held on retirement, write scope, and partial receipts. PM
+requested a two-phase path: scratch-only evidence collection, followed
+by independent topology/lock attestation before any signing use.
+Dev1 produced the lock-derived topology manifest (49 units, 65 edges,
+66 links) and exact CLI pin. Scratch outputs are not eligible for
+signing. Dev1 is implementing the bounded scratch runner for fixed
+review, including no delegation and receipts on abort.
+Phase-one runner exists and remains veto-only. Fixed review requires
+rechecking 10.25 GiB immediately before pnpm spawn after seeding.
+The gate now runs immediately before spawn. A sample one byte below
+10.25 GiB rejected the spawn after simulated seeding. The reviewed
+Node canary allowed scratch writes, denied the outside write, and
+denied loopback with EPERM while the control connected. These tests
+do not prove Mach service isolation or descendant retirement; real
+bootstrap remains held and current free capacity is below its gate.
+The independently reviewed AF_UNIX canary also passed: its live
+listener accepted the control, while the sandbox returned EPERM
+and no connection was accepted. This covers the tested pnpm store
+socket transport. The trusted route still requires a fresh private
+store with no server state and confirmed process-group retirement.
+Fixed review held real execution: a `waitid` failure must invalidate
+earlier exit observations. The revised inert fixtures passed for early
+exit, inherited pipe and unknown inventory. Production review still
+now passes the signal closure invariant for the held runner
+(`5e0cef979a3285439741c8460e8a5c239585c2dc946fffc47d8a541dc227191c`).
+Three receipt arms show signaling closes before reap, including the
+inherited pipe timeout and unknown inventory. Leader disposal never
+upgrades unknown retirement. These are fixture results; the real
+installer remains held, with capacity below 10.25 GiB.
+Dev2 ruled out reclaiming 1 GiB from the historical fixture lint runtime:
+all four major subtrees are referenced by the sealed warm-run binding.
+No live owner was found, but exact reconstruction and unique APFS
+reclaim are unproven. Preserve the tree and its execution evidence.
+Dev2 found no saved official 0.166.0 receipt at the comparable text
+boundary; the historical receipt uses 0.167.0-alpha.4.1. Dev2 is
+prepared `dev2-codex-01660-offline-boundary-run-card.md` for a
+provider-free matched loopback control using the same 588-chunk
+schedule. Strict host canary aborted in dyld; no qualified guest.
+Initialization and EOF/retirement under isolation are prerequisites;
+no replay ran and natural same-model API baseline is still missing.
+Dev2 checked the newer Node canary against the official Codex gate.
+Its allow-default reads do not isolate host credentials or Keychain;
+there is no hard scratch quota and prior Codex EOF required TERM.
+Keep the replay parked pending credential isolation, quota and an
+inert loader check under the exact proposed policy.
+Model replay and display history coexist after resume and apply different
+retention rules. Dev3 identified an exact duplicate of recovered instruction
+strings (2,881 and 11,975 decoded bytes in saved fixtures), but the signed
+274 MiB unload does not split the owners and the shipped capacity probe
+excludes the reference context. No memory patch is justified by these
+receipts. An ordinary resume plus a held session could compare slot
+buffers only if existing same-PID observations qualify. Display spare
+capacity remains parked. A bounded read-only lookup found one installed
+PID 74493 model capacity record (04:23:55 local): 510 entries and
+151,552 bytes of nominal vector capacity; nested sampling was truncated
+after 16 roots. No matched display or held-session control was found in
+the same lookup. This does not quantify live payload or retained heap.
+Installed 5d715bcb PID 74493, 06:16:24–06:31:24 local: 128 observed
+WebSocket attempts joined uniquely to completion, reader and model
+consumer summaries; 53 carried text, 75 did not. Reader→consumer
+first/last/terminal median delays 0.131/0.007/0.046 ms; p95
+4.601/0.920/0.243 ms. Consumer text span median 0.112 ms shorter.
+Coverage applies to observed attempts and these two server layers only;
+stdio, renderer, complete retry ledger and Codex comparison remain open.
+A separate rolling 15-minute read on installed PID 74493 found 107
+observed attempt keys; 104 uniquely joined send and completion tier
+rows, 3 lacked a unique pair. Of the 104, 96 requested no explicit tier
+and 8 requested `priority`; all 104 reported returned `default`.
+29 had an observed nonempty model-consumer summary. Requested tier
+alone does not establish service-tier parity for a Codex comparison;
+this lookup does not attest retry coverage or returned model.
+Fixed UTC epoch window `[1795129635,1795130535)`: 99 observed keys,
+96 uniquely joined WS reader, consumer, wire and completion facts;
+3 excluded for nonunique tier pairing. For requested gpt-6.2-sol/low
+with unspecified request tier and returned default, 28 text attempts
+had median pre-send-to-reader-first-text 3,437.35 ms, attempt text span
+1,017.93 ms, and 28.05 output tokens/s over pre-send-to-reader-completion.
+Four priority-request text attempts returned default and had medians
+3,137.21 ms, 898.12 ms and 26.83 tokens/s respectively. The send
+clock starts before stream_request: the rate includes local and upstream
+waiting and does not qualify as actual-wire API rate. No single-item
+coverage, returned-model identity or Codex counterpart is proven.
+
+The WebSocket pump separately calls usage `send_started()` immediately
+before `inner.send`. The usage observer combines this clock with a
+model consumer's typed completion (not reader completion). The UI rate
+is total reported output tokens divided by total eligible elapsed time,
+including reasoning where counted by the provider. Session snapshots
+expose aggregates, not a per-attempt join; retained diagnostics cannot
+reconstruct this exact rate from the earlier caller timestamp.
+Dev2 committed `39d3cc416cb21000b29a0d10e178677cdde17c31` atop `63047da22`: capture the
+provider request send instant in the pump, return it only in the
+existing successful ACK and attach it to the same attempt's reader
+summary. Fixed static review passed; PM reproduced both reported diff
+hashes and confirmed a clean checkout and clean `git diff --check`.
+Reviewed full-index SHA-256:
+`d09f0a4911784bcdb9a452862109e798e6e6e66a8423f0e850558fae3b2229ac`.
+Validation pending on build capacity: run the two-attempt loopback and
+control ACK/send-error fixture with the Dev2 focused tests and debug
+app-server build. No Cargo, merge, or restart yet. Installed Computer Use inventory returned no
+window with Accessibility unavailable; no live UI rate was read.
+Later re-read of that window: 33 retained completed consumer summaries
+with both timestamps had median 2,124.61 ms from before `stream_request`
+to consumer first text (73 retained completed summaries total). This
+includes send and upstream waiting; it is not user-facing TTFT or a
+matched decomposition of the original 53 attempts.
+Additional installed read-only window `[1795130790,1795131690)`:
+89 unique WS reader/consumer pairs in one process, 20 with matched
+first/last text and completion clocks, three passing the attempt-level
+5 s / 32 delta / 2,048 B floors. Median first/last/terminal relay was
+0.087/0.011/0.052 ms; maxima 7.974/0.040/0.271 ms among those 20.
+Twenty session first-visible markers present, but no exact key join or
+single-item continuity in this installed schema. No provider requests
+were initiated for this analysis.
+Later installed window `[1795135499,1795136399)` contained 89 attempt
+keys, 86 unique WS reader/consumer/wire/completion joins, 26 reader
+rows with ordered text clocks and numeric API output usage, and two
+long attempt-level text windows. None had returned identity. This
+establishes usable same-attempt data coverage for the installed arm,
+not single-item, client receipt, or same-model comparison eligibility.
+The earlier `[1795130790,1795131690)` window had 59 `provider_completed_tier` records and zero
+`returned_model` fields. The common SSE/WS completion observer already
+correlates accepted terminal events. Dev2 is scoping a bounded,
+privacy-safe terminal `response.model` projection there, separate from
+header-based model warnings. Read-only audit passed; PM assigned a
+separate fifth commit `297abbdf2` atop `39d3cc416`, exact allowlisted
+identities (`gpt-5.2-codex`, `gpt-5.4`) or unknown on accepted typed
+terminal events. Fixed review passed and PM reproduced the diff digest;
+compiled validation is pending. A matching alias alone does not
+prove the same deployment or qualify Codex comparison.
+Separate 30-minute overlap analysis: 175 joined attempts, 68 with
+text. First-text reader-to-consumer p95 was 2.016 ms with observed
+overlap (38) and 4.105 ms without (30); for 13 spans of at least 5 s,
+maximum first/last delays were 0.494/0.033 ms. Maximum individual
+send awaits were 0.230 ms at reader and 0.621 ms at consumer. This
+does not support targeting this relay for the sustained-output gap.
+In the same 06:13:49–06:43:49 local window, a bounded read-only
+lookup found 161 retained successful `ws_preflight` elapsed records:
+median 1,053 ms, nearest-rank p95 1,990 ms. This phase starts when
+preflight begins polling the stream and ends on the first nonmetadata
+event. The elapsed record has no attempt key; the separate keyed
+marker has no elapsed duration, and the TRACE timing was absent.
+Do not subtract these unpaired aggregates from send-to-first-text.
+Dev2 confirmed the sole preflight caller already owns the attempt key
+and reuse flag. Assigned a separate reviewed change on top of
+`5cd492283` to key the existing elapsed scope and remove its redundant
+marker, preserving retry, warmup, and TRACE behavior. Committed in clean
+Dev2 as `001c07333f3c1068d0f83959992b85906ae1ad75`; fixed source review
+PASS and PM verified full-index SHA-256
+`d226285f1a6dc714b06b98b23556d4a2a4b199d6d850e9eab3db8cd38c125ffb`.
+Both diagnostic commits await Rust validation; no merge or restart.
+Dev3 isolated the remaining durable read in loaded full `thread/read`:
+32 signed non-warmup reads put the late phase at 59.3–66.7 ms wall
+including I/O and decode. Selective retention saved 5.9/8.5 ms whole-RPC
+CPU, below its gate. A bounded installed log lookup found no phase
+sample; sub-200 ms summaries use INFO, so absence cannot bound natural
+frequency. Do not reopen selective retention or claim parser CPU.
+Canonical recheck: unloaded `read_thread_view` already carries its
+persisted items into `ThreadReadResponse`; the loaded view carries only
+the live display projection. The earlier loaded-resume pass intentionally
+retains only metadata and latest run config, while the later response
+requires ordered durable restart events and user messages. Moving more
+rows through the early pass alone would neither preserve late read
+authority nor eliminate that read. Keep this avenue closed until there
+is an authoritative freshness proof and a measured natural workload.
+PM traced the late read to the public `runtimeRestartHistory` field:
+it projects ordered restart interruptions, turn starts, and user text
+from durable rows. `thread_read.rs` asserts full-read history and an
+empty summary response; Electron preserves the field. Dev3 is auditing
+ordinary navigation for an existing request shape that avoids the read
+without changing the public response or recovery authority.
+Consumer audit: Electron already skips fresh subscribed selections and
+uses no-turn reads for subscription metadata. Native transcript replay
+and exec backfill require turns. No-turn reads cannot hydrate a transcript
+or prove that it stayed fresh across unsubscribe; the unsubscribe response
+contains status only. Keep the full read on reattach unless the existing
+server authority can prove no missed events across listener attachment.
+Dev3 ruled out reusing an in-flight A read on A→B→A with current facts.
+The fixture proves a second send is possible, not actual duplicate
+late-history work. Equal renderer epochs do not prove continuous
+listener coverage across unsubscribe or safe ownership transfer to
+the latest selection. Keep the existing hydration and recovery rules.
+Installed PID 74493 natural 3 s / 10 ms sample at 06:57:42 local
+(`installed-5d715bcb-cpu.MKt4Yg`) caught serde envelope parsing under
+`persist_initial_tools_before_dispatch`. This is distinct from the late
+`thread/read` phase. Dev3 matched the installed image UUID to its dSYM
+and resolved four caller PCs to `prepared_dispatch_display_facts`.
+The combined scan already shares one ordered durable pass; later
+segments can change results or surface read errors. The Tools lookup
+uses a different ID beyond a flush boundary. Do not skip either pass.
+The sample contains both envelope and typed decoding, but cannot join
+them to the same row or quantify CPU. Dev3 is checking parser reuse
+with existing duplicate-key and malformed-record semantics intact.
+Follow-up installed sample `installed-5d715bcb-cpu-followup.VTODlP`
+(07:34:04 local; same PID/start; 3 s/10 ms) again caught envelope and
+typed rollout stacks in pre-dispatch. Process CPU rose 1.60 s across
+the command; footprint 5.4G, peak 7.3G, without allocation attribution.
+At ~11:34 CST the same installed PID (2 s/10 ms natural sample) again
+showed 20 stack observations passing from `persist_initial_tools_before_dispatch`
+into `serde_json::from_str<RolloutEnvelope>`. This corroborates pre-dispatch
+parsing, not a CPU share estimate, live allocation attribution or evidence
+of a sustained output-rate penalty. Data volume fell below the 9 GiB floor;
+no Rust build or signed activation attempted.
+Separate `built_tools` stacks show schema clones at startup-catalog
+listing and again in exposure construction. Dev3 is auditing whether
+the second clone can be removed by ownership transfer without changing
+tool availability, ordering, cache/freshness, or routing. Stack
+presence is not a cost estimate; no implementation or provider run.
+PM verified `built_tools` owns the vector from `list_all_tools`.
+Connector discovery borrows it before the last use at `build_tool_exposure`;
+the production exposure call then clones retained definitions into its
+result. Compare an ownership transfer at that last use, without changing
+catalog snapshots or removing any connector inputs. Deferred exposure
+must retain every direct Computer Use entry in order and still suppress
+any eligible deferred entry with a matching (namespace, name), including
+cross-server collisions. Prior `c89255f23` measured the startup catalog
+clone separately; its owned listing still cloned and its timing cannot
+serve as this exposure baseline.
+Dev3 read-only audit confirmed identical scoped installed/canonical source
+and matched the installed image UUID to its dSYM: `rmcp_client.rs:120`
+is the listing clone; `tool_exposure.rs:55` is the deferred exposure
+clone. Candidate: move the Vec through the single production service
+trait seam, preserve the borrowed public helper, and reuse the existing
+order/collision fixture for typed parity. Implementation awaits a
+reproducible baseline and clean fixed checkout. Dev3 is checking a
+signed baseline using the existing loopback harness plus a fixed local
+MCP catalog. Dev3 verified the installed app-server signature and scoped
+source equivalence, then received the scratch-only implementation brief
+in `mcp-exposure-signed-baseline-33fa03165.md`. Fixed review and isolation
+canaries precede any signed A run. Existing Dev3 WIP matches its recovery
+manifest and stays in place. No product candidate, build, provider
+request or installed benchmark result yet.
+Fixed reviewer held the first harness revision on home isolation,
+scratch limits and process retirement. PM also flagged signaling an
+old process group after the inherited helper might reap its leader.
+Dev3 is revising this before any launch; preserve scratch if retirement
+is unknown. A sampled disk/usage threshold is not an enforced quota.
+The subsequent fixed review cleared profile and binary binding but
+retained the retirement blocker and identified incomplete stderr drain
+and unbounded scratch traversal. The fixed reviewer subsequently
+passed exact runner `52510421…bedd` and fixture `dfd63886…a87f`.
+Single reserved signed run consumed: home/network/write canary and
+pinned initialization retired cleanly. A1 failed awaiting `thread/start`
+before the harness sent `turn/start`, with no typed cause retained.
+Read-only inspection of preserved scratch found a session rollout
+with turn context and an injected-context completion. This proves
+some server-side initialization persisted, not delivery of the
+`thread/start` reply. The readable log DB had no rows. Owned kill exit -9 and
+ESRCH were recorded. A2 did not start. No search, echo or CPU baseline.
+Scratch and `mcp-exposure-a-5d715bcb-v1/result.jsonl` preserved; active
+control unchanged. No retry per user.
+Packager preflight: independently rehashed the pinned CAS against the
+live pnpm v10 source. All 49 indexes and 1,160 blobs matched as regular
+files within the store (24,266,944 bytes total; no missing or mismatched
+entries). No copy or pnpm launch. This verifies source availability at
+read time, not scratch install, descendant retirement, or topology.
+Dev1 read-only preflight refresh for `33fa03165` passed fixed source
+review and matched 419 inputs, the four-file ZIP delta, Node/pnpm/lock
+pins, and Electron 37.10.3 local archive metadata. PM reproduced both
+hashes (`d6f2a81e…ffcb5` script, `464224b2…8072` receipt).
+`canonical-signing-preflight-33fa03165-receipt.json` vetoes launch:
+10.12 GiB vs 11.1 GiB, no attested Packager tree, no approved launch
+pins/environment, freshness unproved, and retirement/early-stop checks
+unqualified. Preserve ZIP custody through Packager exit. V5 remains
+unchanged; no bootstrap, build or activation.
+Dev1 audited all eight Dev2 debug app-server units (8.75 GiB reported
+allocation). All retained unit fingerprints and dep-info; two are
+referenced by recovery/restart receipts and unique symbol evidence
+was not excluded. No verified safe reclaim. Preserve these units;
+do not infer physical savings from reported APFS allocation.
+Incoming audit: stripping the `sha256:` manifest prefix identifies
+two duplicate payloads among eleven large capsules. Dev1 verified
+full tree and manifest parity for `capsule-1795117945075-e48382d01ca47b58`
+with current `5d715bcb`, and `capsule-1795112344893-7889aea9f70d5f9d`
+with rollback `47f87153`. No control/process references; historical
+packaging logs and signed A/B receipts directly cite both incoming
+paths. The completed reference scan found at least one retained log
+or receipt naming each of the eleven incoming paths. The other nine
+have no verified complete artifact copy. Retain all eleven; no files
+changed. Duplicate pair allocation is 1.10 GiB; actual APFS reclaim unknown.
+Exact canonical Node rerun (renderer capture plus the two macOS packaging
+files): 23/24 passed. The existing lifecycle assertion at
+`package-mac-app.test.cjs:416` expects `app.exit(0)`, while the production
+adapter uses `CAPSULE_SWITCH_EXIT_CODE` and the two behavioral relaunch
+tests passed (including observed code 1 after cleanup). Dev2 assigned
+a one-file test-only correction from `33fa03165` on a separate branch
+in its fixed checkout. Preserve the pending `297abbdf2` Rust stack.
+First test-only commit `0dd75920` passed review and corrected the exit
+assertion, exposing a stale startup-readiness assertion in the same test.
+Dev2 verified the readiness handoff and committed the second test-only
+correction `a6cc4e22d`. Both changes passed fixed review; owner ran
+26/26 selected tests. PM matched the combined reviewed patch digest
+`f3744c81964756b9b2de46f56f206762897830b0e96eafc31c033fa64d59b405`,
+fast-forwarded canonical to `a6cc4e22d` and reran 24/24 Node tests.
+Runtime sources are unchanged. The `33fa03165` signing receipt is
+historical. Dev1 refreshed read-only pins for `a6cc4e22d` /
+`1ea40465473bb067cce3e4a7ec42fe59673be253` with fixed review. All 419
+inputs matched. Receipt `canonical-signing-preflight-a6cc4e22-receipt.json`
+(`0b5acce1…c7b5`) keeps the launch veto at 9.93 GiB; provisioning and
+supervision gates remain. No restart.
+Dev3 found only a narrow typed-first candidate for proven canonical rows;
+prefix matching cannot establish duplicate-key parity. Prior selective
+controls regressed, and the installed sample cannot size prospective
+savings. Dev3 verified all nine frozen segment hashes. Narrow prefix
+matches cover only 9,543 bytes (0.0455%) in each S/F fixture: retire
+the typed-first shortcut for those workloads. R matches 100% lexically
+but was not formally timed and is not established as representative.
+Byte share does not prove parser parity or CPU savings.
+Separate allocation hypothesis: canonical `RolloutEnvelope` still owns
+timestamp and type. All 19,996 lines in sealed fixture `719137b7…bf`
+matched the unescaped scalar prefix (684,354 scalar bytes total).
+This bounds bytes in the fixture, not parser calls or saved allocations.
+Dev3 confirmed pinned Serde can borrow both unescaped fields and still
+decode escaped fields into owned strings. The selected fold would reach
+12,753 envelopes (up to 25,506 scalar allocations / 445,335 bytes)
+if all 7,243 usage-prefix rows take the existing typed shortcut.
+The full bound applies only to the writer's metadata lookup with
+`skip_other_types=true`; summary gates and budgets limit other callers.
+Reviewed scratch A/B completed (`dev3-envelope-cow-ab-v1`). Full fixture
+removed 39,992 allocation calls / 684,354 requested bytes; lexical recovery
+subset removed 25,506 calls / 445,335 bytes. Parser-only median CPU was
+22.723→22.426 ms and 17.765→17.525 ms, respectively, with no material
+escaped-control change. Parity passed in harness scope. No production
+typed shortcut, full app-server CPU, or retained memory claim; defer
+product integration until it can be compared on a signed runtime.
+Pairwise recheck: recovery subset saved 0.212–0.259 ms per scan in
+six of six pairs (median 0.239 ms); full envelope lane saved
+0.286–0.305 ms in six of six. Keep as a lower-priority allocation
+candidate; do not spend a dedicated signed build on this result while
+the six reviewed Rust changes and estimator A/B are blocked.
+Next CPU audit: `send_thread_context_usage_event` builds category
+usage and computes the compaction budget under the same session lock.
+Both project model history; the budget only serializes items after the
+last-usage boundary and eligible prior opaque reasoning. The same two
+projections occur in `usage_snapshot(Include)` on explicit resume,
+which gives a provider-free validation route; its category builder
+uses the history-only wrapper rather than turn-time skill detection.
+Dev3 confirmed the two consumers each build the indexed projection
+under one lock. Share that projection first if a signed resume baseline
+shows material cost; preserve raw indices, skill detection and reasoning
+coverage. The sealed raw suffix has 125 response rows; only six
+(one function output, three command notifications and two messages)
+fall past the fallback usage boundary, totaling 2,278,801 on-disk bytes
+before replay filtering and truncation. Do not count all 42 tool outputs
+as duplicated budget work or infer serialization savings from disk bytes.
+Source follow-up: each call builds an intermediate indexed borrowed
+vector, then a second indexed `Cow` vector; only quarantine notices
+are owned in the result. Sharing the final projection would remove
+one traversal and allocation sequence, not duplicate the raw payload.
+Keep any shared value inside the current lock scope and drop it before
+event delivery. Score projection-only separately from serializer changes;
+neither design establishes retained-memory relief.
+Dev3 matched the installed binary and verified two distinct allocations:
+16 bytes per intermediate element, 304 bytes per final element. A
+private iterator removes the smaller vector but forfeits exact-size
+collection for the larger one; growth could erase savings. Prioritize
+sharing the existing exact-size projection under the session lock.
+Use sealed resume and a quarantine-heavy control; require usage and
+budget parity and measure CPU and temporary allocations independently.
+Signed CPU gate: `a6cc4e22d` vs the same source plus projection sharing
+only, using the sealed `719137b7…bf` rollout and a separate quarantine
+control with known/unknown reasoning coverage. Fresh network-denied
+explicit resume A/B/B/A; require live nonzero tool-output usage,
+identical normalized response and durable bytes, and one projection in B.
+In both orders require CPU reduction ≥5 ms and ≥5%, greater than A/A
+spread; quarantine-control regression must stay within max(5 ms, 5%).
+Existing runner cannot measure peak temporary allocations; report CPU
+and wall separately and make no memory claim. No signed pair yet.
+Fixture reachability confirmed on installed `5d715bcb` under isolation:
+`dev3-signed-resume-budget-v1/receipt.jsonl` recorded 433,034 live budget
+tokens, a 258,400-token window and 1,471,408 tool-output bytes with a
+bucket digest. Native CPU was 599.449 ms; the preceding 612.396 ms
+trial lacked live budget evidence. Neither represents the exact A pin
+or its repeatability. The reviewed native sampler is ready for repinning.
+Dev2 assigned independent implementation from canonical `a6cc4e22d`
+in its fixed checkout; keep `c9b07cdd` and its six-commit stack pinned
+separately. No estimator, serialization, or persistence change in this
+tranche. `a7b313ff` passed fixed static review; PM matched the committed
+diff digest `d6c994a7…5939`. The focused test and signed CPU gate are
+recorded in `shared-history-projection-signed-ab.md`. No Cargo or merge.
+The read-only scorer in `dev3-shared-projection-score-v1/` passed fixed
+review (score.py SHA `4de412ae…55530`). PM matched all three reviewed
+file hashes and reproduced synthetic PASS plus three wrong-source
+rejections. Real scoring remains blocked on independently verified
+signed A/B pins and collector evidence for both serial ABBA lanes.
+Dev3 owns the collector follow-up in its fixed checkout: reuse the native
+resume runner, independently bind capsule and fixture pins, emit raw
+timing and parity evidence, and obtain fixed review. Exact signed arms
+remain blocked; do not launch a substitute workload.
+Dev2 confirmed the cache has library artifacts but no context-usage
+test executable or unit-test fingerprint. After free space briefly
+reached 10.45 GiB, Dev2 rechecked at 10.27 GiB: ~786 MiB remained for
+compile/link after the 9 GiB floor and 512 MiB stop reserve. No measured
+peak bound or matching executable; no tests ran. Qualify the same-config
+context-usage test build on a sufficiently provisioned target first.
+Collector `88f625f3…f1f954` passed fixed offline review and owner inert
+validation: 302,039,064-byte sparse input streamed in 1 MiB chunks,
+signing-mode rejects, response aliases/roots, eight synthetic scorer
+slots. PM matched all three reviewed file hashes.
+Dev1 traced `SessionState.history` as a falsifiable ownership boundary:
+test whether distinct live raw history owners retain at least 1 GiB at
+one quiet deterministic replay checkpoint. Existing probe is sampled
+and cannot falsify that threshold. Require nonoverlapping exact or
+bounded capacities and explicit omitted-owner/field coverage paired
+with a same-process allocator reading. No retention fix is justified yet.
+Dev1 bounded the existing three-session `empty-crossover-47f87153`:
+at 75 s the keep arms had ~281 MiB live default-zone allocations, a
+conditional upper bound for raw history in that zone. The ~274 MiB
+paired unload delta is cohort-wide. Do not repeat without per-instance
+checkpoint capacity coverage and detection of histories surviving unload.
+Dev1 proposed a disposable census: weak handles identify histories still
+alive outside the registry; a bounded typed walk counts backing capacity
+from its current owner. At 75 s, compare the keep-minus-unload interval
+against 137 MiB (half the cohort delta), keeping requested capacity and
+allocator bytes separate. Dev1's draft
+`dev1-three-history-checkpoint-design.md` found no existing signed RPC
+seam for weak `Session` identities or a quiescent checkpoint barrier.
+An in-crate fixture can qualify the census mechanics, but cannot furnish
+the signed replay measurements. Fixed reviewer passed the design
+(`ef55019b…d4276`); keep signed replay stopped.
+Dev2 committed the test-only census as `6a78d4842` on
+`test/three-history-checkpoint`, directly atop canonical. PM matched the
+reviewed blob `7d0f7df0…a9d0f`. Once capacity qualifies, run
+`cargo test --offline --locked --manifest-path codex-rs/Cargo.toml -p thread-service --lib session::payload_capacity_probe::tests::three_history_checkpoint_measures_logical_capacity -- --exact`
+and require one match. Projection and budget oracle refs are unchanged.
+No Cargo or merge; the fixture validates accounting, not installed retention.
+PM found installed bundle and app-server are both ad-hoc signed with no
+Team ID. Canonical `signRuntimeBundleWithComputerUseHelper` uses
+`codesign --force --deep --sign -`; collector supports explicit
+local ad-hoc mode with independently pinned seals. PM verified strict
+deep bundle and strict nested signatures on installed `5d715bcb`
+separately; this establishes neither exact A/B identity nor a run.
+Dev2 confirmed fresh resume restores token counts but not exact
+boundary, local projection flag, or known reasoning coverage. The
+run card now separates the OFF/PRE/POST observable fallback control
+from the full gate, which remains closed pending state-producing proof.
+Dev2 found the shared-helper parity test reuses both estimators and its
+old opaque reasoning contributes zero. Independent test-only oracle
+`ee1a7a68d` passed static review (committed blob `106501cb7a…`);
+run `shared_live_projection_budgets_quarantine_at_exact_boundary`
+when capacity qualifies. Uncompiled, unmerged; signed A/B pins unchanged.
+The projected notice contributes to `user_messages`; Dev3 will use
+that bucket in the fallback fixture's independent expected values.
+Dev3's `dev3-fallback-fixtures-v1` passed static fixture review and PM
+offline checks. The reviewed isolated `5d715bcb` canary passed all three:
+budgets 520/520/592, survivor output 72/19/19 B, exact expected buckets,
+durable hashes and clean retirement. Receipt:
+`dev3-fallback-fixtures-v1/installed-fallback-receipt.jsonl`.
+This establishes installed fallback reachability only. Exact A/B pins
+and the full exact-boundary/known-coverage gate remain open work.
+Dev2 confirmed the sealed official Codex v0.166.0 stdio schema supports
+client receipt timing but lacks the physical-send/terminal provider join.
+PM verified the public tag peels to `6ff1e1ca3b30fc8b914720681fcf5fe62e95f856`.
+Dev2 verified the HTTP dispatch (`execute_without_request_logging`) and
+terminal SSE intake hooks at the exact commit (bounded source in
+`/tmp/codex166-hooks.EzMNNx`). A scratch probe must account for failed
+dispatches, redirects and lower-level replays and join an explicit ordinal
+to raw terminal identity/usage. It requires a pinned offline build and
+loopback qualification; no official same-model baseline exists yet.
+Shared stdio receive collector `dev2-client-receipt-offline` passed
+independent source review and six offline tests on PM rerun. It handles
+split UTF-8 and coalesced lines, binds the completed item, and excludes
+first-delta bytes from visible pace. PM and Dev2 independently matched
+the seven source schema blobs at installed `5d715bcb` source
+`a2a6d64de` (digest `ad2f57e9…2cda`); Dev2 passed six inert checks
+with distinct official and Morpheus schemas. No runtime schema export.
+Per-capsule binding `f1d12c49…82f` passed fixed review and PM's nine
+offline tests. It verifies the selected manifest, executable and schema
+bytes while keeping the historical adapter untouched. Two-arm capture
+remains blocked on a changed confinement setup and clean initialize/EOF
+on both binaries; prior dyld failure and TERM retirement do not qualify.
+Morpheus-only paced replay is also held. Inert scratch canary
+`dev2-client-receipt-offline/scratch-canary-udif-once.jsonl` verified
+120 MiB fixed UDRW, ENOSPC after 122,683,392 B and two outside write
+denials, but detach exited 16. Dev2 subsequently verified exact image
+ownership and detached normally; PM confirmed the mount is absent.
+Backing image and both receipts retained. Initial failure cause remains
+unproven. Reviewed fresh inert reservation
+`scratch-canary-retirement-once.jsonl` reproduced the capacity and
+outside-denial checks, but both normal detach attempts returned EBUSY.
+Both exact images were later detached normally and are preserved with
+their original receipts; PM confirmed neither is mounted. No owned
+holder was observed before EBUSY. Later detach changes both elapsed time
+and supervisor lifetime, so the cause remains unknown. Do not repeat
+fill or launch signed workloads. Candidate next design: seal the
+worker receipt after group retirement, then let an independent bounded
+reaper verify exact image identity, detach normally and prove absence.
+The reaper policy passed fixed review and nine PM-reproduced mock cases
+(`retirement_wip.py` SHA `aca8428c…1165`). Dev2 is implementing the bounded
+OS adapter passed fixed review and one inert end-to-end reservation
+(`dev2-client-receipt-offline/retirement-os-once.json`): worker retired,
+normal detach exit 0, attachment and mount absent. This qualifies the
+inert retirement path only. The exact `5d715bcb` initialize/EOF checklist
+passed static review and uses the signed Capsule read-only to avoid a
+288 MiB executable copy. Launch remains blocked on a qualified loader
+and IPC confinement backend and 9.375 GiB admission (PM: 9,781,244 KiB).
+Dev2 verified the boot's direct system dylib/cache mapping. Reviewed
+`loader-true-once.jsonl` then recorded unconfined exit 0 (5.9 ms) and
+default-deny SIGABRT (25.0 ms) on build `25G83`, with both groups
+retired. The exact PID/time/boot crash report locates the abort in dyld
+`CacheFinder`; the bounded sandbox/kernel query surfaced no matching
+denial. The failed operation is unattributed. Park the host profile
+until attributable evidence or a qualified macOS guest is available.
+Dev3's bounded natural `5d715bcb` screen after 06:31:24 UTC+8 inspected
+134 of 1,180 retained rows before the 64 KiB cap, with 33 verified
+completed attempts and 10 matched reader/consumer text spans. Zero of
+those 10 met 5 s/32 deltas/2,048 B; unread rows remain unassessed.
+The earliest comparable text clock is WebSocket-reader first delta.
+Attempt-wide trace cannot establish a single visible item or client receipt.
+Scheduled cleanup `hourly-clean-20261120.uSdQSU` preserved all files:
+no newly qualified cache; free 10,309,352 → 10,228,540 KiB.
+Keep the existing estimator A/B isolated. The apparent
+triple serialization in `get_total_token_usage_breakdown` has no
+production callers in this tree and is not this hotspot.
+Keep mutable-file and typed-first decisions unchanged.
+Dominant S bytes are messages (79.96%) and turn context (19.99%),
+already excluded after one syntax-checking envelope pass. F includes
+39.99% duplicate-envelope rows requiring fallback and 19.99% compacted
+rows that can affect recovery. No safe additional pass was identified;
+close this shortcut pending materially different natural evidence.
+The same installed stack independently caught context-usage accounting
+serializing a tool result into a temporary JSON buffer solely to count
+bytes. Dev3 is checking a counting sink for exact serde, image adjustment,
+and error parity; one observed stack establishes reachability, not impact.
+Dev3 confirmed the same compact serde formatter can count without the
+temporary output buffer. Dev2 owns the separate implementation atop
+`001c07333`. Final two-file commit `63047da220def0b2b19fef5669b8c98853bdd2d8`
+passed fixed source review; PM verified full-index diff SHA-256
+`436a9b5f9eb72a98314d1a4e2345df6ef754cd0002e8797a813eb59217290314`.
+Differential tests cover byte counts and image adjustment; the unchanged
+zero-on-error behavior was reviewed statically. No dependency changes.
+Rust checks, merge, and installed CPU/allocation measurements remain open.
+The standalone exact-helper validation is blocked: cached protocol
+archives predate protocol source changes and their compiler provenance
+is unbound. The serde_json version matches, but that does not qualify
+the dependency closure. No compilation ran.
+The configured GitHub origin is public and no approved private runner
+was found. The exact stacked Rust checks are in
+`dev2-rust-validation-63047da22.md`; the delivery suite filter is
+`phase_trace::delivery_tests::`. No publish, dispatch, or build ran.
+Exact estimator A/B requires signed `001c07333` and its estimator-only
+child `63047da22`; neither exists. The installed `5d715bcb` proves
+reachability but differs from the parent in 21 files. Use one explicit
+resume per fresh scratch process in A/B/B/A order on the same sealed
+history containing a retained tool output. Verify that live usage
+is computed rather than served from a persisted snapshot, require equal
+normalized results and zero provider sends, and compare bracketed CPU.
+RSS checkpoints cannot measure the eliminated transient buffer.
+Fixture qualification must check live estimator execution separately
+from response provenance: persisted composition selects
+`IncludeIfTokenUsagePresent`, which still computes live usage when
+token info exists. A persisted response alone cannot prove or rule
+out execution. Dev3 qualified the input shape of the sealed 45.8 MB
+`dev3-128075-memory-20261119/frozen-segment.jsonl` (SHA-256
+`719137b730a20e8145de1478237b9a46df0c1db82c89d75e32bf1b309673dbbf`).
+It contains 42 tool output rows after the last compaction/rollback,
+totaling 1,798,582 on-disk bytes before replay truncation. Its legacy
+usage rows lack authoritative tool metadata, so explicit resume asks
+for live computation. Require matching live usage with a nonzero
+tool-output bucket on both signed arms before scoring CPU.
+Installed Electron main PID 74484 at 07:18:20 local: 250 main-thread
+samples all reached `kevent64`; footprint 67.4 MiB (peak 75.4 MiB).
+Receipt `installed-5d715bcb-electron-main.B5xE8r`. This short interval
+does not cover renderer workers or qualify output-rate behavior.
+Renderer PID 74502 sampled separately at 07:19:45 local (3 s/10 ms):
+0.33 s process CPU across the sampling command, footprint 182.2 MiB
+(peak 329.8 MiB); 232/249 main-thread samples ended in Mach receive.
+Receipt `installed-5d715bcb-renderer.MrugFH`. No exact document or
+long-output join, and no identified JS hotspot.
+The fixed-window re-read retained 117 attempt triplets, 48 with text.
+Only one met the duration, delta and UTF-8 floors at attempt scope;
+the trace does not track subsequent item identity, so single-item
+qualification is unknown. No exact join to the first-visible session
+marker or client exists in the retained records. See
+`dev2-installed-delivery-join-aggregate-20261120.md`. Dev2 found the
+provider-to-display identity mapping in session `OutputItemAdded` and
+the actual submission boundary; an exact future join needs the physical
+attempt identity carried on its existing in-process stream. Start with
+the independently useful upstream single-item continuity and first-delta
+byte fields on the existing summary (Dev2, clean `33fa03165`). No new
+log rows, raw identifiers, protocol or durable state. Fixed review
+before Rust checks; low-space limits apply. Session/renderer join remains open.
+Canonical source check: WS passes `Some(attempt_timing)` to
+`map_response_stream` after successful preflight; HTTP passes its latest
+HTTP attempt context after stream open. The separate `attempt_context`
+already extracted by session `turn.rs` is the provider/auth-bound
+auxiliary invocation handle, not that physical diagnostic key. If
+needed after installed acceptance, review handing off the optional key
+at the mapped stream boundary; do not make image invocation context a
+diagnostic authority or join by timestamp. Plan-mode seeded and
+provisional items must be attributed at actual emission, after mapping.
+Dev2 finished the read-only audit on `a6cc4e22d` and was assigned a
+separate implementation atop `297abbdf2`: carry the optional immutable
+physical-attempt key through `StartedModelResponse` to the existing
+first-visible submission marker. Use the per-attempt latch; provisional
+or plan emissions alone do not qualify assistant throughput. No public
+protocol, persistence, renderer or usage changes. Fixed review and
+capacity-gated Rust checks pending. Fixed static review passed and Dev2
+committed `c9b07cdd`; PM matched reviewed full-index SHA
+`f9c839c52f0a9650c8ba9f6c48c4725b17f137bbe3f83b8d356789c380333112`.
+Missing or inconsistent keys stay absent. Full reconnect/fallback and
+session cancellation/retraction are not covered end to end. No Cargo,
+merge or restart. Natural consumer window
+`[1795132722,1795133622)` retained 36 ordered text clocks: caller start
+to first text median 2,640.73 ms, text span median 1,185.65 ms, waiting
+longer than text in 22 cases. Neither clock is client receipt or pump send.
+Fixed source review passed for the two-file Dev2 diff; PM matched plain
+diff `c712d18140722872ee28df101893b606ddcffa0741d6fc7d8ad57b8ea5bd6f7a`
+and recorded full-index binary diff `83542db5ef6714bdd683461b2de2a32b4a3c6ca6c82edfa2309955ae9d955737`.
+Eligibility requires positive text bytes after the first delta. Dev2
+committed the exact reviewed diff as `5cd4922835cd5e28d27398d68fcbdc406112e663`;
+PM verified the committed digest and clean checkout. Rust validation
+is blocked: there is no cached model-service test executable fingerprint
+and no matching peak-space evidence within the ~1.18 GiB above the
+9 GiB floor. No build or merge; canonical stays `33fa03165`.
+Rust CI exists but no remote-tracking ref contains `5cd492283` and
+no approved compilation runner was found. Local offline locked
+`cargo check -p model-service --tests` avoids linking the test binary
+but can still rebuild build scripts/proc macros; no matching peak
+receipt fits the ~1.16 GiB currently above the floor.
+Direct metadata-only rustc replay also remains unqualified: Dev2's
+fingerprint lists dependency facts, not the full original invocation
+and environment. The retained Dev3 verbose command is for a different
+checkout and cannot bind Dev2's compiler or extern paths. No compile ran.
+Dev3 found the strongest isolated memory owner in signed display backing
+A/B `receipts-f5f27dae56723ec5`: 48–50 MiB across three loaded sessions,
+under 1 MiB difference after unload and matching recovery. This saving
+is already installed, not additive to the ~274 MiB multi-owner unload.
+No-go on a spare-slot cap: normal one-for-one canonical replacement
+adds no net slack at fixed total capacity; provisional retraction can
+remove multiple preview records per item but saved runs count neither
+matching entries nor before/after slots. Historical bootstrap growth
+does not size either removal. Reopen only with metadata from both
+retain and destination append, stable untouched-vector control, and
+at least 8 MiB attributable excess above the proposed allowance.
+Empty-large residency remains separate.
+Latest installed check: still `5d715bcb`, no renderer trace newer
+than `bb9ac888`. Same app-server PID 74493 at age 53 min had RSS
+2,226,048 KiB; no attributable registry count. Free 10.64 GiB,
+0.46 GiB below the signing gate. No build or activation.
+Prepared `renderer-summary-installed-acceptance-79fe02582.md` with
+the pinned diff, signature/recovery checks and natural-sample rules.
+Verified installed startup flag is exact legacy byte `1`; unchanged.
+The install card now covers an optional native registry count and RSS
+window on the same restart, using the shipped delayed marker. This can
+correlate native count and RSS, not attribute individual removals.
+Same installed PID 74493 at 44:30 had RSS 2,174,944 KiB, down
+802,960 KiB from age 40 min. Descriptive only: no membership or
+allocation attribution.
+Scheduled cleanup reclaimed 183.6 MiB from an idle Go build temporary
+directory; four Git statuses unchanged; ~9.74 GiB free, below 50 GiB.
+Receipt `dev2-live-status.jz8ev22q/installed-47f87153-passive.txt`.
+Dev2 repinned 47f87153 and official 0.166.0; seven schemas still match.
+Saved records lack the physical attempt/send/completion/usage join and
+returned tier. Provider throughput remains NO_BASELINE.
+Dev2 preparing an independently reviewed signed 47f87153 loopback SSE
+replay of the existing 588-chunk synthetic schedule, with a deliberate
+burst control and prefix-matched flush-to-stdio timing. Existing replay
+starts at the renderer callback, leaving relay and stdio unmeasured.
+Coordinate serial timing with Dev3's keep/unload experiment. Loopback
+establishes local pacing only; official isolation/EOF and actual attempt
+usage gates remain open.
+Reviewed comparison plan and scorer are ready; Dev3 qualifying the signed
+A cold fixture. Dev1 incremental metadata sweep found zero eligible bytes.
+Evidence:
+`batch-delivery-20261119/f5f27dae-{desktop-passive.jsonl,cpu-filtered.txt}`.
+Dev3 observed two Node children at ~399 MiB footprint each with near-zero
+CPU over 25s; identity stable. Follow-up found no owner PID/start
+association (0 of 3 attributable). An isolated single-role reproduction
+can validate attribution mechanics but cannot label the installed cohort.
+Defer lifecycle changes until role and same-workload costs are established.
+Dev2 repinned both binaries and seven unchanged adapter schema files.
+Official pairing still lacks clean EOF inside independently isolated macOS;
+prior official initialization retired with TERM, strict inert canary
+aborted in dyld. No provisioned guest found or new model requests.
+Dev1 independently checked VM feasibility: arm64 hardware virtualization
+available, but just 0.89 GiB above the 9 GiB floor, no local guest/restore
+image, and no verified built-in isolation. Guest gate requires measured
+space and offline staging, no NIC, mounts or credentials, then only
+initialize/initialized notification/EOF and clean owned-group retirement.
+Receipts: `batch-delivery-20261119/packed-resume-*`.
+Binary source delta SHA-256
+`5223c87b839ffbb1c0226351873dcb70d9750db0c2311c68de4a941b05d970de`.
+For signed A/B, use exact current capsule and candidate differing only by
+this patch; balanced fresh processes, same archive/age/count, zero POST,
+settled allocated bytes as primary and an uninstrumented measurement lane.
+Separate 133.55 MiB backing growth and 116.47 MiB
+bootstrap display clone origins are not claimed as savings.
+Dev2 mapped the latter ownership across configured delivery, MCP startup,
+prewarm scheduling, and consuming model replay. Defer wholesale move or
+borrowing across awaits. Only consider projected cloning of already-proven
+redundant sections if a representative fixture shows material startup
+allocation traffic; preserve original history for all existing consumers.
+Origin receipt `cpu_ns` also uses raw 24 MHz ticks: unloaded plain vs
+instrumented cumulative CPU 1.764 vs 3.814 s before collection.
+Removed the experiment-created empty delayed-marker directory after desktop
+capture completed so subsequent startups do not opt in.
+This per-fixture cost cannot explain the heterogeneous desktop heap by
+extrapolation. Existing capped origin stacks do not establish ownership.
+Current signed desktop PID3040 at age ~31m: default zone allocated 2.8–2.9G
+in two nearby samples, footprint 3.7G (peak 4.3G) at first capture,
+984.0M empty-large and 192.6M empty-small resident. Confirms GiB-scale
+live allocation on this release under uncontrolled activity, unjoined to
+registry counts; not an A/B or an attribution.
+Capture contract: `batch-delivery-20261119/desktop-late-heap-card.md`.
+Use same-desktop-PID samples near ages 39/40/42m, reject missing or busy
+brackets, and distinguish observed endpoints from stable registry membership.
+Current signed 98c16280 app-server at age40m: physical footprint 3.5G
+(peak 6.3G), default malloc zone allocated 3.0G, empty-large/small resident
+722.4/131.0M. In-use allocation is materially above the isolated cold
+replay; this unmatched snapshot does not identify object owners.
+Dev2 pinned installed explicit-resume baseline, 45,836,136 B, three per arm:
+includeTurns true/false ACK541.28/499.82ms, process CPU0.82/0.80s,
+peak RSS503.56/460.52MiB, 16/0 turns. No model requests.
+Evidence dev2-explicit-resume-5e1355; run-pinned.py independently reviewed,
+hash verified, and shared with Dev3. Candidate execution still pending.
+New process age3m16s vmmap: 954.6M empty large resident, 33.9M empty small
+resident, 988.0M zone allocated. Unmatched sample; no version inference.
+At age5m39s–5m48s, RSS2.63→2.38GiB, CPU +4.48s, and vmmap within the
+window showed 916.0M empty-large resident and 1.3G allocated. No matched
+workload or release estimate.
+New renderer trace (5e135521, 40,920 B): one complete 54-unit item with
+31 deltas/8 commits, first ingress→commit 11.5ms and final 7.1ms; second
+item incomplete at cap. Old complete item 40 units/20 deltas; unmatched.
+Server response enqueue attempt is distinct from
+renderer RPC resolution. Disk21GiB after validation.
+Next install preflight: provider-phase marker already has exact byte `1`;
+no configuration change needed. Capture natural ACK events only from the
+new app-server PID; exclude bootstrap from ordinary loaded samples, and
+record branch/queue/handler separately. Recheck exactly one durable /self
+recovery input before accepting the delivery.
+Installed output capture: one complete 40-unit item, first visible commit
+20.1ms and final15.5ms after corresponding ingress. File near cap, remaining
+item incomplete. CPU0.884 cores over10s and RSS2.43→2.50GiB in a later window;
+no matched comparison. A newer PM vmmap on the same installed PID67218 saw
+1.4G empty large-region resident, 1.7G zone allocated and ~10.47M allocations.
+Dev3 age7m bracket measured 7.00 CPU seconds over 10s and RSS4.13→4.12GiB,
+with 1.5G empty-large and 383.7M empty-small resident and 1.7G allocated.
+No matched older sample. See dev3-128075-memory-20261119/REPORT.md.
+Deferred Cow scalar optimization; investigate full-file buffer ownership
+and overlapping decode before selecting a real-archive A/B.
+Canonical source confirms read_fold_segment still allocates one String for
+the whole file, held while fold_prepared_recovery_items decodes lines.
+The snapshot reader separately keeps a full String alongside decoded items.
+This establishes possible overlap, not attribution of allocator retention.
+Dev1 ff-only to 3c518996a preserved all 24 WIP fingerprints/modes/status.
+Actual installed 128075db loopback replay: same-thread start ACK1264.75ms,
+read response1466.48ms, one mock POST. No lane phase fields; the response
+gap cannot identify the queue/handler split. Offline prototype withdrawn:
+last enqueue can name an already released request and omit a shared blocker.
+Reviewed patch retained under thread-read-move-20261119/fifo-prototype.
+Dev1 traced a distinct first full load in read's resume path, followed by
+a separate late history load for restart facts (installed samples 189/173ms).
+Read-side draft withdrawn after review: projected reader can skip typed
+failure traces and change accepted item counts. No cheap caller-side proof
+restores parity. Archived at thread-read-move-20261119/loaded-read-draft;
+paired fixture retained. Prior ~215ms send-side store reduction is headroom
+context, not a measured read improvement.
+Dev3 file-buffer-attribution.md confirms the old 50.59MB stack lacks caller
+and path. Frozen real-archive comparison authorized for loaded narrow only;
+production still needs equivalent EOF, fatal-tail and diagnostic semantics.
+Reviewed standalone frozen-archive A/B (45.84 MB, three pairs): peak RSS
+58.05→15.77 MiB, CPU615.06→625.55ms, wall611.61→620.91ms, mixed pair
+directions. No RPC ACK or installed data. Active-file EOF/cancel/exact
+diagnostics are unproven; do not merge. See loaded-experiment-result.md.
+Dev3 source audit confirmed ordinary loaded resume opens the mutable current
+head, not a sealed segment. Manifest and flush provide no frozen byte boundary;
+keep whole read. Standalone boundary fixture passed source review only.
+Dev1 reconfirmed the production loaded-resume metadata path reads the current
+segment; archive relocation/status does not seal it. A validate-then-parse
+two-pass variant is unmeasured and has no qualifying production caller.
+Hold this change pending a proven immutable-file contract.
+Decoded history ownership audit found cloned restored instructions in
+ContextManager and SessionConfiguration. Pinned ordinary and frozen-resume
+archives bound decoded duplicate text to 2,881 and 11,975 bytes per eligible
+context respectively (17/121 rows; actual survivor and allocator overhead
+unmeasured). Deprioritize on these fixtures. No steady full-history cache
+found in listener or startup fanout; model and display overlap remains open.
+Prepared recovery has explicit zero callbacks on invalid UTF-8 tail and
+dispatch durability barriers; no streaming change there. Preserve H2 WIP.
+Loaded-read compaction-boundary clone elision retired for the pinned
+45,836,136 B lookup and 28,181,743 B cold-dispatch fixtures: both matched
+their pins and have zero eligible boundary events after upstream filtering.
+The proposed clone removal saves zero payload copies on these workloads.
+Latest Codex-side run lacks confirmed tier/attempt
+and has no Morpheus dispatch pair. Dev2 confirmed official 0.166 schema
+and observed stdio expose effective/requested knobs but no upstream returned
+tier or physical attempt join; archived UNKNOWN cannot distinguish omission
+from non-projection. Morpheus wire facts are asymmetric. Separate client
+turn comparison from physical provider throughput; neither is yet verified.
+Dev2 verified `0fc007d3` can replace the run-card release/source/path while
+preserving the app-server hash and all seven schema pins. Historical Nov 17
+stdio first-to-last delta window (exclude first 4 B): Codex 170.26 B/s vs
+Morpheus 99.24 B/s, one pair on old releases with different input/cache loads.
+This is a historical byte-rate observation; no current comparison or provider
+token-rate claim. Official 0.166 receipt has no Morpheus arm and failed
+retirement; isolation canary also remains unpassed. No new dispatch.
+For installed `9768859a` at `2f4ebc2f7`, all seven schema files still match
+their individual recorded hashes, but the installed app-server hash changed
+to `4e7cea6454080ecf377e8975f47b03e2d3668920a52f5f4cef3bef71da5b9877`.
+Use the new executable binding for a future run card; leave historical
+receipts unchanged. Isolation and retirement gates remain open.
+On installed `9768859a`, the startup renderer capture has 125 rows / 36,113
+bytes and no truncation marker. Two items matched all 9/52 batch-to-layout
+pairs by cumulative text length (28/165 deltas). Latest ingress-to-layout
+median 13.6/9.8 ms, max 26.9/22.6 ms; ingress spans 0.621/3.727 s.
+Natural short samples; no action origin, paint, provider join, or official
+comparison. They do not support a large local layout backlog in these items.
+Capture coverage caveat: renderer has a separate silent 256-marker limit
+per document before main-process batching. The 193 raw deltas, 61 visible
+commits and one completion account for 255 markers across the observed
+items. Main-process headroom does not establish ongoing renderer coverage.
+One-shot source exhaustion marker queued after cardinality. Dev3 is blocked
+on the explicit clean-and-synced gate: three preserved H2 files at
+`beb1babbd` versus canonical `2f4ebc2f7`. No edits or cleanup.
+Read-only startup-window join on desktop PID11844 found two first-visible
+emit rows and 14 delivery summaries, but neither renderer item ID matched.
+Do not substitute timestamp proximity or sample order for identity.
+Dev2 offline classifier preflight passed; official binary and schema pins
+match, original Morpheus binary path is absent. Do not substitute silently.
+Inert no-turn retirement passed (exit 0, owned group ESRCH). Official 0.166
+was not started under the first profile: it allows external file reads.
+Default-deny inert canary aborted without results; official CLI not started.
+Old EPERM remains unknown. Current 448c3a0b pin and bounded pilot in
+dev2-448c3a0b-pair-run-card.md. Dev2 to bind current schema and independently
+review a private offline adapter copy. Binding validated; historical receipts
+remain failed. Strict canary aborted in dyld before assertions; inert-only
+isolation diagnosis reproduced the startup abort across three inert profiles.
+Independent local audit: Podman is Linux and cannot run the pinned native
+Mach-O; no provisioned macOS guest was found. The strict inert receipt proves
+startup SIGABRT, not the specific denial. The looser inert EOF receipt
+establishes clean retirement only, not credential isolation.
+Disposable offline macOS VM proposed; official binary was not launched.
+Live pair remains gated on official
+isolation/clean EOF and the separate pilot budget. No live dispatch.
+See dev3-128075-natural-20261119/REPORT.md.
+Dev1's selective late retention design preserves parsing and error
+semantics. Experiment withdrawn: retained 198→30 items and serialized
+proxy28.17MB→5.3KB, but process peak RSS stayed flat (~367MB) and median
+late phase432→458ms in three interleaved runs per arm. Do not ship based
+on retention proxy. Evidence native-substages/late-retention.
+Dev1 verified that the healthy SQLite history path validates identity in the same full
+snapshot and found no extra full read attributable to missing-row repair.
+The late persisted-history pass cost423–434ms in matched offline runs.
+Writer initialization split confirmed latest SessionMeta scan245–252ms,
+head resolution0.048–0.068ms and append open0.077–0.079ms. Scan skips
+197 nonmetadata envelopes and typed-decodes one but still reads to EOF.
+No writer change shipped; next investigate scan internals using existing
+evidence. Report native-substages/writer-init.
+Dev3's renderer pruning change fe3e9e97f is merged, pending installation.
+The 6001-cell fixture eliminated 24 duplicate maps (6ms total) across
+24 deltas with identical final text. Pending send built no duplicate maps
+in either arm. Send-to-admission optimization remains separate.
+Grouping allocation change 6c46b0769 is also merged, pending installation.
+Same 6001-cell/24-delta offline fixture: grouping38.4→33.8ms and total
+projection63.1→58.4ms, preserving 6000 cell identities per delta and
+identical final text. Single fixture pair, no installed impact claim.
+Preserve skills/plugins/tools/recovery. User requires continuous source-proved
+fixes, aggregate independent review/necessary tests/installed validation;
+no per-point benchmark frameworks, repeated builds or paid trial loops.
+
+### Versions and delivery
+
+- Installed ea3fabc, source 3df26302b, payload57013/app-server57072.
+  Real /self recovery passed this restart: canonical abort10:46:19.573Z,
+  backend eligible, one startup candidate and successful attempt, one
+  durable recovery input10:46:48.230Z, assistant output10:46:59.875Z.
+  Evidence batch-delivery-20261119/active-root-install-observation/.
+  Historical failures retained below; performance goal remains active.
+  Initial installed root full reads 673/733ms, auto-resume 400/435ms,
+  late persisted history 173/189ms. Both overlap startup recovery and
+  cannot establish cold-read speedup. Dev3 collecting age/load-aligned
+  process samples. Skill implicit-index alternatives had no reliable
+  gain on same archives and were withdrawn.
+  Early ea3 sample at 2m06s: vmmap footprint 953.3M, peak 1.3G,
+  resident 2.0G, empty large malloc resident 503.5M. Compare only
+  once matching age and activity are captured; footprint and RSS differ.
+  At 4m00–4m10, ea3 used 6.04 CPU s/10.071 s, RSS2.79→2.77GiB,
+  footprint1.6G, with three consumer completions. Older e1ccd ~4m RSS
+  3.81GiB lacks matched activity. First root read queued3271ms alongside
+  recovery; handler733ms, repeat673ms, cold branch unconfirmed.
+  Evidence dev3-ea3f-natural-20261119/REPORT.md.
+  Cold skills deferral held: reconstruction requires effective turn
+  policy and early return would shift setup to immediate send. Next
+  paired cold-open/immediate-send admission baseline and store-read audit.
+
+- Installed e1ccd (18:11) still missed /self. Durable restart abort at
+  10:11:29.768Z; startup at 10:11:51Z saw one root, state Active, explicit
+  backend eligibility false. Server recorded `self_marker` count1 decision
+  `lifecycle`; client selected zero. First later DB snapshot Waiting. Dev2
+  tracing stale Active origin and building real stale Active/new turn regression.
+  Installed binary with copied actual root and Active slots reproduced empty
+  eligibility. Startup-only compatibility under review; exact original writer
+  of Active remains unknown. Reconstruction ownership move 5ba7f27a5 merged;
+  focused/handler/build passed, installed allocation/latency effect pending.
+  Listing now planned without holding foreground admission mutex. Review
+  identified accepted input invisible between native channel and scheduler;
+  dev2 implementing private scoped admission token across that handoff.
+  Need deterministic enqueue/dequeue and real Active-root fixture before install.
+  Revised native handoff passed source review; debug candidate build running.
+  Startup provenance scan uses process-local admission revision to reject
+  overlap (including unrelated native submissions); real-root replay and
+  timing still pending. No installation.
+  Current e1ccd ~10m RSS2.90GiB after earlier 3.81GiB at4m; no matched
+  baseline. One logged full read handler1547ms, auto-resume1252ms.
+  Aligned 10s e1ccd active sample: 0.89 CPU cores, RSS2.90→2.96GiB,
+  vmmap footprint3.4G/peak4.4G, 705M resident in empty malloc regions.
+  Peak has no simultaneous category breakdown. Older runs differ in load
+  and age. Evidence dev3-e1ccd-memory-20261119/REPORT.md.
+  Matched offline cold resume fixture shows skills_for_config at415–545ms
+  across three runs, versus1.5–2.3ms on later calls. Roles/instructions/
+  exec policy each below0.3ms in this fixture. Owner breaking down discovery,
+  parsing and inventory construction before editing.
+  Skill-cache miss inventory build 387–398ms; roots 0.43–0.62ms, cache
+  lookup/insert sub-ms. Next profile loader traversal, parse, eligibility.
+  Renderer capture works on installed app. Two completed items paired all
+  77 accepted deltas by cumulative UTF-16 prefix to 30 visible layout
+  commits; both final lags11.2ms. Third item first visible commit coalesced
+  14 deltas (oldest692.4ms, newest11.8ms); no completion and capture near its
+  byte cap. Visibility gaps and cause unknown. This is not a Codex comparison.
+  Offline replay of identical 588-chunk schedule through actual App callback
+  and plain DOM control matched final text. App actual-ingress→DOM median by
+  thirds 1.1/1.5/2.4ms, max6.9ms, final2.0ms. Schedule jitter was measured
+  separately. Synthetic text and DOM observation do not cover production
+  Markdown, paint, or cross-client model rate. Evidence
+  dev3-renderer-output-trace-20261119/replay-result.md.
+
+- Installed 4aec failed root recovery again, with durable abort at 09:48:54Z,
+  Waiting in first saved snapshot, zero startup candidates. Exact installed
+  binary on copied real root head cut at bootstrap returned eligible for all
+  three Waiting variants, and rejected the root after the next actual turn
+  start. Extracted client replay selected a positive backend decision. Original
+  wire and live watch state remain unknown. Dev2 removing duplicate client
+  eligibility checks; 424197139 merged after review and focused tests.
+  Warm installed-binary replay after subscription restore also selected root,
+  including all Waiting subtypes and Interrupted. No reproduced backend
+  mismatch; original incident remains open. No restart solely for cleanup.
+  Client root decision receipt b2606acf1 merged, pending delivery. Dev2 adding
+  at most one fixed stage summary per opted-in list page for literal self
+  markers, with ambiguity reported; no protocol or eligibility change.
+  Renderer diagnostic capture 2f27afa27 merged, pending delivery and opt-in.
+  Validated per-record origin, strict fields, 256 records and 40KiB caps.
+  4aec passive five
+  matched 6.2-Sol WS attempts showed first reader→consumer lag4–566us and last
+ 5–14us. Installed renderer opt-in lacks supported enable/persistent capture.
+  Keep cross-client speed and end-to-end rendering unverified.
+
+- 17:17 installed 4ed23eaf. Startup found three non-root recovery candidates,
+  all three submissions resolved and durable user messages verified, but
+  all three were under other project roots. No /self child recovery message
+  found in bounded startup window. Root was present and excluded despite the
+  09:17:15.072Z canonical restart abort. Earliest saved root DB snapshot had
+  Waiting in both slots. Current list eligibility filters Waiting before
+  looking up abort provenance. Reproduce outgoing old-version Waiting plus
+  canonical abort with isolated regression before adjusting eligibility.
+  Evidence batch-delivery-20261119/unified-exit-install-observation/.
+  Root manifest head/identity verified, no newer task before manual input
+  09:18:20.700Z. Electron also filters Waiting even with positive provenance.
+  Dev2 correcting both startup-only filters with manual/newer-turn negatives.
+  Installed cold/full reads 3492/3999ms; auto-resume3155/3512ms and late
+  history172/172ms. Natural samples are unmatched; no speedup conclusion.
+  Root-specific read was 3492ms, with 3155ms in auto-resume. At roughly
+  4 minutes, app-server vmmap showed footprint6.1G, resident4.4G, and
+  empty large allocations1.7G. Startup recovered three children, so this
+  is a high-memory observation under concurrent recovery rather than
+  a matched comparison. Dev1 tracing resume cost; dev3 sampling actual stacks.
+  Aligned 4ed 4s sample caught items-only clone and repeated prepared-recovery
+  envelope scanning, with 1.68 CPU cores and RSS falling 4.10→3.30GiB.
+  Cold-read requests predate this sample by minutes. Dev1 identified redundant
+  typed decoding in recorder resume's latest SessionMeta lookup and now
+  implementing narrow resume-only reader with identical direct-serde semantics.
+  Narrow metadata reader merged (10b2e07cd); fixture confirmed fewer typed
+  decodes, no measured speedup. Three isolated cold reads on the same 28.7MB
+  archived-derived fixture measured 2.88–3.21s in auto-resume, of which
+  2.14–2.46s was native resume. First store read 464–650ms, config 1.2–1.6ms,
+  recorder writer setup 216–277ms. Next bracket reconstruction, display and
+  presentation inside native resume. Evidence thread-read-move-20261119/offline-attribution/.
+  Dev2 reproduced root Waiting candidate selection. Immediate turn/start then
+  hit -32600 already being resumed during subscription restore. Keep that
+  regression and fix backend admission before redeployment.
+
+- Canonical f8a33eb08 batches common EOF exit, ordinary Interrupted with
+  durable restart provenance, cold read and prompt snapshot optimizations.
+  Recovery isolated two-process tests passed; combined Electron tests 88 pass.
+  Cold subscription fallback now 2 full + 1 narrow scan, no demonstrated
+  latency change. Prompt projection focused equivalence passed; broader suite
+  had one unresolved /tmp vs /private/tmp path expectation failure.
+  Disk cleanup restored 26.39→51.19GiB, preserving executable/debug objects.
+  Next Capsule install: observer PID33130, evidence directory
+  batch-delivery-20261119/unified-exit-install-observation/.
+
+- Canonical8169111e9 includes reviewed b89ccda8c prepared recovery usage
+  event optimization, pending Capsule delivery. Three focused rollout cases
+  and ordinary app-server build passed. Installed benefit remains unmeasured.
+- Cold read current installed retained samples (3 distinct threads): 272ms,
+  283ms, 4013ms handler; auto-resume 222ms,225ms,3128ms. Slow sample secondary
+  history pass331ms. Dev1 first change moves original typed history to resume
+  and stages only existing display projection, rather than keeping full clone.
+  Merged as 0228d36d8 after review and handler validation. The fixture still
+  reads history 4/2/1 times for cold-full/warm-full/warm-metadata; no measured
+  speedup. Owner now tracing the four reads to remove duplicate decoding.
+  Found unconditional session-bootstrap load_history whose result is discarded
+  in Resumed. 2ee200d39 removes only this read and is merged. Handler fixture
+  confirmed cold/full 4→3, warm counts unchanged, same display content.
+  442931 fewer logical bytes per fixture cold read. Single offline samples
+  481→432ms do not establish installed latency improvement.
+  Preserve run-config and role repair, watch lifecycle, and late read freshness.
+  Dev2 owns startup opt-in listing separately. Dev3 investigating same-window
+  DeepSeek vs OpenAI tool metadata and unknown reasoning projection.
+
+- User asked to parallelize optimization alongside recovery. Dev2 owns shared
+  exit code and ordinary Interrupted recovery; dev3 owns installed CPU/GiB
+  attribution and history work; dev1 owns passive same-model output comparison
+  (TTFT, visible-text window, API usage). No new paid inference or restart for
+  measurement. Three paths run concurrently.
+  Installed dev3 sample at ~30m: aligned 1.41 CPU seconds/2.565s, RSS
+  ~2.36GiB and footprint3.4G. Runnable stack includes serde_json skip_to_escape
+  under PreparedRecoveryEnvelope before tool dispatch. Earlier 11s measurement
+  ~99% core is a separate window. Older df7 footprint4.2–4.6G is unmatched
+  workload/age, no savings claim. Approved bounded streaming reader hypothesis
+  subject to review of UTF-8/errors/order/durable semantics; preserve complete
+  durable scan. Evidence dev3-7c51-natural-20261119/.
+  PM installed vmmap at 35m: footprint3.3G/peak4.0G/resident2.3G vs older
+  df7 4.6G/3.1G resident. Large-empty1.1G vs1.2G, so most observed footprint
+  difference lies elsewhere. Removed duplicate retained display payload is
+  a plausible contributor; magnitude cannot be isolated across workloads.
+  UTF-8 regression requires zero callbacks on invalid tail. Evaluate staging
+  only selected facts until EOF; reject if memory benefit disappears.
+  Dev1 passive measurements:130 matched Morpheus reader→consumer items,
+  first/last p95 .707/.155ms; renderer commit correlation unavailable. Historical
+  6.1-sol pair visible spans18.049s Codex/31.087s Morpheus for similar bytes,
+  input19337/25374 and cache5120/0, effective service tier unknown. No causal
+  or matched current Codex rate conclusion. Audit repeated skill injection
+  without dropping any distinct instructions or capabilities.
+
+- 16:05 installed release7c51f193, control549196/payload11852. Installed cache
+  refreshed08:05:03Z, contains6.2Sol/Astra and6.1Sol500000/max872000/95%.
+  Recovery FAILED: 08:04:40.919Z canonical abort, bootstrap08:05:01.529Z
+  listed115 rows, root present, zero candidates. First saved DB snapshot
+  08:05:06Z (after list and read) has Waiting in both slots, subtype omitted.
+  Writer unknown. Owner_dev_2 reproducing with snapshots after full outgoing
+  shutdown and before/after incoming init/list/read. Evidence under
+  batch-delivery-20261119/audio-install-observation/. No additional restart
+  until reproduction identifies the write and a correction is validated.
+  Isolated command-wait baseline reproduced both slots changing from Restart
+  after prepare to Waiting(Command) after full EOF shutdown. Child-wait passed
+  the same stages. Subscription retained Restart through first list, then hit
+  a separate read/restore race. Owner fixing confirmed command teardown
+  overwrite and verifying desktop-equivalent SIGTERM before delivery.
+
+- CONFIRMED catalog protocol break: independent authorized HTTP200/12 response
+  fails real ModelsResponse serde at model index0/input_modalities. Local enum
+  supports Text/Image only; official new cache index0 includes audio. Remaining
+  11 parse. Body and temporary integration test removed, product diff clean.
+  Owner_dev authorized minimal Audio enum compatibility + exhaustive consumer
+  audit, no audio-input feature activation.427002b7 reviewed/serde/schema/debug
+  passed; PM checked reviewed commit bytes and Git merged (canonicale64b45d69).
+  Formal debug isolated list10visible incl6.2Sol/Astra, cache0.169,6.1Sol500000/
+  max872000/effective95 (budget475000). No extra hidden-count RPC.
+  Real installed500K/6.2 still pending. One centralized Capsule request next.
+  Before receipt recovery-before-audio-install.json; one-shot read-only observer
+  PID10943 captures first120s after control child switch, no RPC/input injection,
+  under batch-delivery-20261119/audio-install-observation/.
+
+- Latest actual installed bbcb84aa8f9647a4b6702cad86694bdee29db9d41753aa678285953efbbdcab7,
+  source08492d6, control549193, payload99950/start1795072025739334,
+  appserver99960, launch15:07. Restart tool aborted but activation happened;
+  do not retry. Recovery acceptance FAILED again, with no dedicated recovery
+  input before manual input. This outgoing version already included80d5.
+  No further restart until an actual execution breakpoint is established.
+- Shipped binary isolated initialize+model/list succeeded:9 models/no6.2,
+  no isolated cache created. Same ChatGPT auth, no API_KEY override; isolated
+  process cleaned up, real process/cache untouched. Scoped model_service logger
+  proves client_version0.169.0 and5.002s online refresh timeout→bundled list;
+  not an old binary constant. No HTTP/auth failure proven. Compare direct GET
+  vs Rust transport/elapsed; default_client disables proxy for
+  CODEX_SANDBOX=seatbelt, so isolated-vs-installed env parity must be checked
+  before treating isolated network failure as installed root cause.
+  Later boolean-only env check: installed payload/server and probe all
+  non-seatbelt/no proxy env/no customCA env. Direct GET headers/body finish
+  ~1.3s/2.4–3.4s HTTP200/12; do not just extend timeout. TCP connects fast,
+  no request-bound TLS/header/body phase yet. Owner running single-variable
+  isolated SSL_CERT_FILE system bundle probe to exercise explicit rustls path;
+  no installation/config mutation, no trust-root cause claim yet.
+  Rustls probe also failed; sequential same-process list twice both fallback9,
+  no cache, both request_error. No UI retry/timeout enlargement. Existing
+  map_error drops reqwest source and conflates send/body. Approved dev1 local
+  temporary flag-only safe cause/stage probe; reviewer PASS, one debug build
+  pending. Only fixed classifications/booleans/status, no raw errors/content.
+  Preserve patch/evidence then restore temporary product bytes before formal fix.
+  First probe produced20 send/is_connect=true/statusNone failures, not body or
+  reqwest timeout; source_classOther is heuristic only. Approved one reviewed
+  incremental refinement with io raw_os_error numeric/fixed ErrorKind and
+  fixed tls_handshake category, one isolated list. No network strategy change.
+  CORRECTION: route probe binds all10 errno61 to local provider probes
+  localhost1234/11434, NOT OpenAI. Earlier OpenAI-connect-error inference
+  withdrawn. OpenAI https chatgpt.com443→172.64.155.209443 has no bound cause;
+  actual catalog may still5s timeout. No baseURL override/system proxy found.
+  Temporary transport bytes restored/diff-clean. Owner now separating
+  provider-specific manager results, not changing local networking/TLS/h2.
+  Latest manager errors all stream_disconnected, first before local probes;
+  endpoint decoder also wraps deserialize failure in ApiError::Stream with
+  fixed "failed to decode models response" prefix, so NOT proof of network
+  disconnect. Owner now safely classifying exact decode prefix and, if confirmed,
+  reproducing ModelsResponse parse against authorized GET metadata. No broad
+  enum relaxation/timeout/protocol change without specific field evidence.
+  Old cache rejection→bundled272K source chain confirmed. Cross-version disk
+  fallback rejected: cache lacks account/endpoint identity and would make stale
+  full catalog current authority. No schema/cache workaround; solve network.
+- User flags unauthorized500K→258K context change.272000×95%=258400 is an
+  established backend budget path. Prior archive snapshot:197/247 proves
+  actual backend500000/effective475000/threshold450000, not only UI500K.
+  Owner_dev now checks catalog failure→bundled272K fallback as shared cause;
+  not yet established. Do not conflate budget and window or dismiss regression.
+  Current real cache still0.159.1 with6.1-sol500000/max872000/effective95;
+  cache was not rewritten to272K.
+
+- Canonical `e64b45d69` (Audio compatibility + display/delta fixes + recovery log).
+  Subscription8fb9b860a merged; five reviewed hashes match. Enhanced real
+  subscribed restart1P, ordinary restorebarrier1P, latecount/teardown2P,
+  final debugexit0/13.77s. No frontend changes since43629PASS.
+  Capsule request completed; actual acceptance failed (see latest above).
+  Before receipt saved to
+  batch-delivery-20261119/recovery-before-subscription-fix.json.
+- Installed df7b163b8d25efd2d2b528df0ee5f93e7f77e52bb0d310692c4ed6b5bc13d138,
+  manifest source2738076498fb19f00ea6733001893fa7697ec14c, control549190,
+  payload93355/start1795069804549847, appserver93368, launch14:30.
+- Includes first recovery80d5, compact coverage/budget, allocation gates,
+  renderer traversal/MCP/lazy logging/narrow rollout fixes, Responses client
+  0.169.0-alpha.11.1. No overall performance claim. MSL absent/capture consumed.
+- Installed recovery acceptance FAILED: root abort14:29:49→manual input14:40,
+  no recovery input. Actual app.asar main/bootstrap match source. Outbound14:29
+  ran old9102/source352b9b: this does not prove new outbound fix failed.
+- Prior delivery/testing receipts below remain historical evidence, not proof
+  of successful recovery or model availability.
+
+### Recovery — owner_dev_2
+
+-15:07 snapshot preserves21/self thread states and last4MiB safe projections:
+  dev2-installed-recovery-failure-20261119-1507/SAFE-SNAPSHOT.json +control.json.
+  Root thread/read07:07:16Z include_turns=true succeeded before manual input;
+  does not prove bootstrap candidate success. Client stdout/err both/dev/null,
+  no retained console recovery failure logs. Actual bootstrap starts recovery
+  before returning to renderer; later renderer setError cannot cancel fanout.
+  Trace actual IPC/ensureDefaultWorkspace/listThreads/ensureSelfProject and
+  untouched children; absence from partial logs is not absence of request.
+- Actual asar six recovery entry files match08492d byte-for-byte; remaining
+  child snapshots Completed/root manuallyActive cannot recover initial candidates.
+  Existing fatal evidence has no15:07 entry. No persistent sink currently
+  distinguishes ensure/list reject, synchronous picker throw, zero candidates
+  or turn/start rejection. Approved dev2 minimal bounded startup-only safe log
+  at existing main/bootstrap/recovery edges: fixed stage/count/boolean/rpcCode,
+  no identities/content/raw errors, failures swallowed, original semantics kept.
+ 32ec4959d reviewed and validated, four reviewed commit hashes verified by PM,
+  Git merged, pending centralized delivery. Throwing warn/concurrent cap findings
+  fixed; startup-truncated0600 bounded fixed-offset fd. Observation is not itself
+  a recovery fix; turn/start resolve is not model output/recovery success.
+
+- Installed80d5 fixes restart→Interrupted mapping, confirmed durable ack→watch
+  observer barrier, generic teardown specificity, existing transition lock.
+  Ten reviewed hashes matched;17distinct cases/debug59.41s. No new client ledger,
+  durable state or IPC schema; stale terminal without turn ID remains bounded.
+- Inbound source gap: passive subscription Waiting overrides confirmed Restart.
+  Four entries: cold start, watch count, listing overlay, ops teardown.
+  Same-priority invariant source/entry audit PASS; true new turn/Error/Completed
+  still take over. Do not rewrite current active DB or scan all rollout history.
+- Real root has persistent subscription and early14:30:12 read before manual
+  message. Snapshot: dev2-installed-recovery-failure-20261119-1430/SAFE-SNAPSHOT.json.
+  Other inspected children completed before restart, not missed-recovery proof.
+- Enhanced actual subscription suite PASS: old exit DBRestart→new early read
+  Restart/items1→metadata-only Restart→one input→subscription Waiting.
+  Ordinary startup subscription suite initialFAIL Completed vsWaiting retained;
+  later fixture used existing loaded+metadataWaiting restore barrier and passed.
+  Late-count/teardown/debug completed;8fb9 was installed inbbcb and actual recovery
+  still failed. These prior tests cannot substitute for installed acceptance.
+- Native UI unavailable (0windows/accessibilityfalse/screenrecordingfalse).
+
+### Catalog — installed refresh failure under investigation
+
+- eddcacd0f merged, two reviewed hashes match, manager33/33 PASS.
+  Catalog0.159.1→0.169.0, existing online cache invalidation; no cache rewriting.
+- Same auth/account/UA/originator, only GET query differs: old200/10/no6.2,
+  new200/12/6.2Sol+Astra list/APItrue. No inference requests.
+  Evidence CATALOG-0169-20261119.md. Actual installed picker still missing6.2;
+  isolated shipped-binary failure facts and next cause probe are above.
+- Responses0.169.0-alpha.11.1 remains separate; actual GPT App desktop
+  26.1111.71025/build28661 and bundled Codex established distinct version facts.
+
+### GiB/CPU — owner_dev_3
+
+- Normal appserver RSS3149680KiB/CPU195.2% instantaneous, not stable averages.
+  New sample appserver-installed-df7b-20261119.sample.txt complete but sparse
+  39roots×2 observations: cannot rank CPU/compare29→2 as savings.
+- vmmap appserver-df7b-vm-summary-20261119.txt: footprint4.6G, resident3.1G,
+  dirty2.8G/swap1.8G; zone allocated2.5G/14.6M allocations/frag986.3M(29%);
+  large-empty resident1.2G. Different accounting, no direct summation.
+  Stack resident2640K/maps336K exclude stack/maps as primary GiB explanation.
+  No retained-owner/leak proof from summary.
+- Source proves display_rollout_items accumulates per-turn InitContextSnapshot
+  with two owned section/schema/text payloads; reference only replaces current.
+  Consumers need identity, not proven-safe payload. Retained optimization active.
+- Approved path②: use existing install_canonical_prepared_display_fact and its
+  existing retain scan, fullEq proof then release redundant snapshot payload.
+  Ordinary initial clone remains (accepted), but long-lived growth must be covered.
+  Resume/batch can project before clone. Preserve TurnContext instructions and
+  all metadata/identity; invalid/legacy/conflicting/no-proof paths unchanged.
+  No extra O(N²) scans/index/cache/ledger/schema. Durable/ref stay complete;
+  display never flows back to them. Owner submittede54c5cb06 with independent
+  review/focused tests/debug completed; PM checked exact reviewed commit bytes
+  and merged via Git. Pending Capsule delivery, uninstalled. Consumer source+
+  exact metadata/event equality reviewed; no actual build_turns execution test.
+  No real GiB reduction claim; ordinary initial clone remains.
+- Not blocking urgent recovery/catalog delivery. Original3WIP protected.
+
+### Output rate — no new paid requests
+
+- Gap unproved. Priority authorization withdrawn; consumed failures stay failed.
+- Source found appendAgentDelta→normalizeThreadCompactionState scans all
+  historical turn/items after changing one text; not deep-cloning all strings.
+  Whole-reducer bypass rejected: initialized/item existence does not prove
+  canonical input.84746a173 only3-line no-marker return after complete first
+  scan saves2scans+Map, stillO(N). Actual diff reviewed, commit SHA matched,
+  Git merged; uninstalled/no measured output benefit. Thread suite369P/1baseline
+  FAIL reproduced on c86d70a93; no scope expansion. tsc/build passed. Four logs/
+  exact commands and failure: dev3-delta-normalize-20261119/README.md.
+- normal-delivery-safe-20261119.json:825 observations; max channel await645us
+  total/234us single; completed-text224 subset645/224us. No dedupe/pairing/token
+  rate inference; timing excludes consumer/IPC/renderer processing.
+- Source: no full tool/history rebuild per text delta; normal delta filtered
+  before durable append/fsync. Clone/display locks, frontend turns/items scans
+  and text concat are candidates, not established main bottlenecks.
+  SOURCE-NOTES-output-delivery-20261119.md. Minimal target-item traversal
+  candidate deferred until recovery delivery; server light-send not prioritized.
+
+### Resources and boundaries
+
+- Three fixed dev checkouts, no reset/fourth checkout/normal compiler slots.
+  Preserve dev1 prefs/untracked, dev2 server_request SHA433917…f76,
+  dev3 lib/display/measurement WIP. Git merge integration only.
+- External stable replacement1.97.1→1.100.0 recorded; explicit matching absolute
+  RUSTC/RUSTDOC and existing local targets, no metadata copying.
+- Space dropped43.19GiB; removed18 unreferenced old incoming payloads only,
+  retaining capsule manifests/current/rollback/all symbols/evidence/work.
+  Full4checkout git status and no-open-incoming check saved; control unchanged.
+  After51.96GiB; receipt disk-deep-clean-20261119/incoming-receipt.json.
+  Hourly50G cleanup threshold. PM prior idle-cache cleanup+3.17GB
+  receipt disk-deep-clean-20261119/cache-receipt.json. Earlier shared-target
+  disappearance source unknown, not credited. Protect evidence/sessions/unique
+  symbols/current+rollback versions and all active outputs.
+- Search fixture7668abd59 merged/exact1PASS, no production change; prior34/1
+  and repeatfail retained. Cause stable-title contract mismatch in old fixture.
+
+### Archives
+
+- [First batch and installed recovery failure](pm-progress-archive/2026-11-19-first-batch-and-installed-recovery-failure.md)
+- [Allocation/diagnostic preparation](pm-progress-archive/2026-11-19-allocation-and-diagnostic-preparation.md)
+- [Index](pm-progress-archive/index.md)

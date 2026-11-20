@@ -102,3 +102,7 @@ tmp
 .worktrees/
 .morpheus/memory/current-work.md
 .morpheus/bin/
+
+# Local runtime packaging output and per-session generated images
+apps/root-worker-prototype/dist-seed-capsule/
+generated_images/
