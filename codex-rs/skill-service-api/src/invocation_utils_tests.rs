@@ -347,7 +347,6 @@ fn collect_reference_files_skips_broken_symlinks() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn collect_reference_files_keeps_literal_tilde_file_name() {
     let tempdir = tempfile::tempdir().expect("tempdir");
@@ -384,8 +383,20 @@ fn collect_reference_files_matches_legacy_for_relative_targets() {
     fs::write(references.join("nested").join("target.md"), "target").expect("write");
     symlink("nested/target.md", references.join("relative-link.md")).expect("symlink file");
 
+    let canonical_references = canonicalize_if_exists(
+        &AbsolutePathBuf::try_from(references.clone()).expect("abs references"),
+    );
+    let actual = collect_reference_file_set(&references);
+    assert!(
+        actual.contains(&canonical_references.join("nested").join("target.md")),
+        "a relative symlink target must be indexed by its real path"
+    );
+    assert!(
+        !actual.contains(&canonical_references.join("relative-link.md")),
+        "the symlink path itself must not be indexed"
+    );
     assert_eq!(
-        collect_reference_file_set(&references),
+        actual,
         legacy_collect_reference_files(&references)
             .into_iter()
             .collect::<HashSet<_>>()
