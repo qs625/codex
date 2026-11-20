@@ -118,6 +118,48 @@ mod tests {
         );
 
         assert_eq!(state.active_in_progress_turn_snapshot(), None);
+        assert!(!state.has_active_in_progress_turn());
+    }
+
+    #[test]
+    fn has_active_in_progress_turn_matches_snapshot_some_in_every_state() {
+        let mut state = ThreadState::default();
+        assert_eq!(
+            state.has_active_in_progress_turn(),
+            state.active_in_progress_turn_snapshot().is_some()
+        );
+        assert!(!state.has_active_in_progress_turn());
+
+        state.track_current_turn_event(
+            "turn-1",
+            &EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-1".to_string(),
+                started_at: Some(1),
+                model_context_window: None,
+                collaboration_mode_kind: ModeKind::default(),
+            }),
+        );
+        assert_eq!(
+            state.has_active_in_progress_turn(),
+            state.active_in_progress_turn_snapshot().is_some()
+        );
+        assert!(state.has_active_in_progress_turn());
+
+        state.track_current_turn_event(
+            "turn-1",
+            &EventMsg::TurnComplete(TurnCompleteEvent {
+                turn_id: "turn-1".to_string(),
+                last_agent_message: None,
+                completed_at: Some(2),
+                duration_ms: Some(1_000),
+                time_to_first_token_ms: None,
+            }),
+        );
+        assert_eq!(
+            state.has_active_in_progress_turn(),
+            state.active_in_progress_turn_snapshot().is_some()
+        );
+        assert!(!state.has_active_in_progress_turn());
     }
 
     #[test]
@@ -435,6 +477,12 @@ impl ThreadState {
             .has_active_turn()
             .then(|| self.current_turn_history.active_turn_snapshot())
             .flatten()
+    }
+
+    /// Equivalent to `active_in_progress_turn_snapshot().is_some()` without
+    /// cloning the active turn payload.
+    pub(crate) fn has_active_in_progress_turn(&self) -> bool {
+        self.current_turn_history.has_active_turn()
     }
 
     #[cfg(test)]

@@ -842,10 +842,7 @@ impl ThreadRequestProcessor {
         let has_live_in_progress_turn = matches!(
             runtime_status,
             Some(thread_service_api::ThreadRuntimeStatus::Active)
-        ) || self
-            .active_in_progress_turn_snapshot(thread_id)
-            .await
-            .is_some();
+        ) || self.has_active_in_progress_turn(thread_id).await;
         live_thread_lifecycle_overlay_from_facts(
             stored_status,
             watch_status,
@@ -866,6 +863,13 @@ impl ThreadRequestProcessor {
         let thread_state = self.thread_state_manager.thread_state(thread_id).await;
         let state = thread_state.lock().await;
         state.active_in_progress_turn_snapshot()
+    }
+
+    /// Reports whether an in-progress turn exists without cloning its payload.
+    pub(super) async fn has_active_in_progress_turn(&self, thread_id: ThreadId) -> bool {
+        let thread_state = self.thread_state_manager.thread_state(thread_id).await;
+        let state = thread_state.lock().await;
+        state.has_active_in_progress_turn()
     }
 
     async fn load_persisted_thread_for_read(
