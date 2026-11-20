@@ -2900,3 +2900,29 @@ then fall back to building under the lock.
 - `r301-reviewed-products-for-baseline` stash was found dropped from the shared
   stash stack; owner located commit e3f94acb and restored it with
   `git stash store`. Verified: stash@{0} hash matches, 4 worktrees unpolluted.
+
+### dev1 merged: turn/start projected reconcile (2026-11-21)
+
+`62130237a` (3 files +297/−10, diff sha256 78b02a50…) merged as `704e4a46a`.
+The turn/start projected path no longer declines into a full rollout restore
+when the stored run config is older than the last `turn_context`: it reads the
+live `ThreadConfigSnapshot` once (only on the projected path, only when
+persisted metadata exists) and reuses `merge_persisted_resume_metadata_from_live_config`.
+`ThreadNotFound` during that read returns `Ok(false)` so the caller falls back
+to the full read; every other error still surfaces. The cold path keeps
+`_from_history` byte-identical. No new schema or persisted state.
+
+- Test now asserts the real path: `turn_ack_test_budget` + `TURN_ACK_EVENTS`
+  pin `turn_path == "loaded_projected"`, and the owner verified bidirectionally
+  that reverting to the decline branch fails with `left: loaded_full`.
+- Regression coverage kept: unloaded thread still declines, an explicit caller
+  model is not overridden, and `reconciled == true` still writes back.
+- Verified on the merged canonical tree: the path test, the two
+  `projected_resume_*` classifier tests, and the explicit-model test all pass.
+- Bounded A/B on a real 69MB / 4160-item archive (release, parse only):
+  full `load_rollout_snapshot` 155–168ms vs head-only
+  `load_loaded_resume_snapshot` 61–62ms. Not an installed end-to-end claim.
+- Accepted non-blocking risks: a DB write can still happen before the owner
+  recheck (corrected by the next full path); `reasoning_effort: Some→None`
+  does not converge and the projected path no longer rewrites the DB
+  `run_config` column — both are pre-existing cross-layer gaps.
