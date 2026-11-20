@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Computer Use · Exact-window act frame</title>
+  <style>
+    :root{color-scheme:light;--ink:#151716;--muted:#646965;--line:#dde1de;--soft:#f5f7f5;--accent:#087f7b;--risk:#8a4b3a}
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:#fff;color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    body.lightbox-open{overflow:hidden}
+    a{color:var(--accent)}
+    code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:.08rem .3rem;border-radius:4px}
+    .layout{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:100vh}
+    aside{position:sticky;top:0;height:100vh;padding:28px 18px;border-right:1px solid var(--line);overflow:auto;background:#fbfcfb}
+    aside strong{display:block;font-size:13px;letter-spacing:.02em;margin-bottom:18px}
+    nav{display:grid;gap:4px}
+    nav a{color:#4f5551;text-decoration:none;padding:7px 8px;border-radius:7px}
+    nav a:hover,nav a:focus-visible{background:#edf2ef;color:#173f3d;outline:none}
+    main{width:min(1120px,100%);padding:34px 42px 70px}
+    .intro{margin-bottom:34px}
+    .intro h1{font-size:27px;line-height:1.15;margin:0 0 9px}
+    .intro p{max-width:820px;color:var(--muted);margin:5px 0}
+    .step{padding:30px 0 40px;border-top:1px solid var(--line);scroll-margin-top:16px}
+    .step:focus{outline:2px solid #a8d9d5;outline-offset:5px}
+    .eyebrow{margin:0 0 3px;color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
+    h2{font-size:21px;line-height:1.25;margin:0 0 8px}
+    .copy,.next,.contract-note{max-width:900px;margin:7px 0}
+    .next{color:var(--muted)}
+    .evidence{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(230px,.7fr);gap:14px;margin:18px 0}
+    figure{margin:0;min-width:0}
+    figure:first-child{grid-row:span 2}
+    .media-trigger{display:block;width:100%;padding:0;border:1px solid #d4d9d5;border-radius:10px;overflow:hidden;background:#f3f5f3;cursor:zoom-in;box-shadow:0 2px 10px rgba(22,30,25,.06)}
+    .media-trigger:focus-visible{outline:3px solid #70c9c2;outline-offset:3px}
+    .media-trigger img{display:block;width:100%;height:auto}
+    figcaption{padding:7px 2px 0;color:var(--muted);font-size:12px}
+    .source{display:block;color:#303633;font-weight:650}
+    .matrix{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:16px}
+    .matrix div{background:#fff;padding:13px 14px}
+    .matrix strong{display:block;margin-bottom:3px}
+    .risk{color:var(--risk)}
+    .review-lightbox{width:96vw;height:94vh;max-width:96vw;max-height:94vh;padding:0;border:0;border-radius:12px;background:#121514;color:#fff;overflow:hidden}
+    .review-lightbox::backdrop{background:rgba(8,10,9,.78)}
+    .review-lightbox__dialog{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:100%;height:100%}
+    .review-lightbox__bar{display:flex;justify-content:space-between;align-items:center;padding:10px 13px;border-bottom:1px solid #343835}
+    .review-lightbox__close{border:1px solid #6b726d;border-radius:7px;background:#252a27;color:#fff;padding:6px 11px}
+    .review-lightbox__stage{display:grid;place-items:center;min-height:0;padding:10px;overflow:hidden}
+    .review-lightbox__image{display:block;max-width:100%;max-height:100%;object-fit:contain}
+    .review-lightbox__caption{margin:0;padding:9px 13px;color:#d9ddda;border-top:1px solid #343835;font-size:12px}
+    @media(max-width:760px){
+      .layout{display:block}
+      aside{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:16px}
+      nav{display:flex;gap:4px;overflow:auto}
+      nav a{white-space:nowrap}
+      main{padding:25px 16px 55px}
+      .evidence{display:block}
+      figure{margin-bottom:16px}
+      .matrix{grid-template-columns:1fr}
+      .review-lightbox{width:100vw;height:100vh;max-width:100vw;max-height:100vh;border-radius:0}
+    }
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <strong>Computer Use · Act frame</strong>
+    <nav aria-label="Storyboard">
+      <a href="#step-a">A · Idle</a>
+      <a href="#step-b">B · Act in progress</a>
+      <a href="#step-c">C · Batch + follow</a>
+      <a href="#step-d">D · Occlusion</a>
+      <a href="#step-e">E · Success</a>
+      <a href="#step-f">F · Failure / reconcile</a>
+      <a href="#contract">Contract</a>
+    </nav>
+  </aside>
+  <main>
+    <header class="intro">
+      <h1>Exact target window 进入 act 时，边界即是控制范围</h1>
+      <p>真实动作仍发生在目标 App；Morpheus conversation / tool output 保留审计。桌面只增加 window-scoped、click-through 的轻边框，与 persistent virtual cursor 共用既有 overlay host。</p>
+      <p>视觉采用 Apple 系统级控件的克制边缘与 Teams 的明确状态层级；拒绝 toolbar、控制按钮、霓虹脉冲和全局置顶。外部参考没有直接证明 exact-window act 边框，此空间语义来自本需求的产品 contract。</p>
+    </header>
+
+    <section id="step-a" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="A">
+      <p class="eyebrow">A · Idle</p><h2>没有 act，就没有边框或桌面状态</h2>
+      <p class="copy"><b>动作：</b>用户正常使用目标窗口，或 activation 在到达 target 前失败。<b>动作后：</b>窗口保持原样；不显示“正在操作”、不发布 cursor host，不暗示控制已经开始。</p>
+      <div class="evidence">
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-target-vscode-window.png" data-caption="真实 VS Code exact-window idle baseline：无 act frame" data-source="macOS WindowServer exact-window capture · window 504545"><img src="assets/baseline-target-vscode-window.png" alt="真实 macOS VS Code exact target window，idle 状态没有 Morpheus 操作边框或虚拟鼠标"></button><figcaption><span class="source">真实完整 baseline · VS Code exact window</span>目标在后台采集；Morpheus 仍是前台，没有 activate / raise。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-apple-screenshot-toolbar.png" data-caption="Apple 官方截屏与录屏面板：系统级状态视觉保持细、轻、克制" data-source="Apple Support · Take screenshots or screen recordings on Mac"><img src="assets/reference-apple-screenshot-toolbar.png" alt="Apple 官方 macOS 截屏与录屏面板，使用轻量圆角边界和系统层级"></button><figcaption><span class="source">参考 · Apple 官方</span>采用系统级视觉克制；拒绝把其 toolbar 带入本设计。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-teams-presenter-toolbar.png" data-caption="Teams 官方 presenter toolbar：状态清晰但控件过重" data-source="Microsoft Support · Present content in Teams meetings"><img src="assets/reference-teams-presenter-toolbar.png" alt="Microsoft Teams 官方 presenter toolbar，包含 Give control 和 Stop sharing 等控制"></button><figcaption><span class="source">参考 · Microsoft Teams 官方</span>采用状态可辨认；拒绝悬浮 toolbar、Give control、Stop sharing。</figcaption></figure>
+      </div>
+      <p class="next">下一动作：target-bound activation / dispatch 已验证到 exact window，继续 <a href="#step-b">B</a>。</p>
+    </section>
+
+    <section id="step-b" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="B">
+      <p class="eyebrow">B · Act in progress</p><h2>细双层边界只围住 exact target window</h2>
+      <p class="copy"><b>动作：</b>单次 act 进入已验证的 target-bound dispatch。<b>动作后：</b>同一 overlay host 显示细双层边界、角标识与既有虚拟鼠标；顶部小标签只读、click-through，不覆盖标题栏。</p>
+      <div class="evidence">
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-b-act-in-progress.png" data-caption="Exact VS Code window act in progress：细双层边框 + persistent virtual cursor" data-source="Morpheus contextual design · real VS Code baseline + Apple / Teams references"><img src="assets/state-b-act-in-progress.png" alt="完整 macOS VS Code 窗口，仅 exact target 外轮廓出现细青色双层操作边框和 Morpheus 虚拟鼠标，顶部边缘显示 Morpheus is acting"></button><figcaption><span class="source">完整状态 · act in progress</span>颜色之外由双层线、四角短刻度和文字共同编码；无脉冲、无遮罩。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-target-vscode-window.png" data-caption="同一 VS Code exact-window baseline" data-source="macOS WindowServer exact-window capture"><img src="assets/baseline-target-vscode-window.png" alt="同一真实 VS Code exact target window baseline，无附加操作边框"></button><figcaption><span class="source">Baseline</span>窗口内容、系统鼠标与焦点语义不变。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-apple-screenshot-toolbar.png" data-caption="Apple 官方系统级细边缘与紧凑状态参考" data-source="Apple Support"><img src="assets/reference-apple-screenshot-toolbar.png" alt="Apple 官方 macOS 截屏面板的细边缘和紧凑系统层级"></button><figcaption><span class="source">参考 · Apple 官方</span>采用细边与低噪声；拒绝其控制面板形态。</figcaption></figure>
+      </div>
+      <p class="next">下一动作：batch 继续、窗口发生 move / resize，继续 <a href="#step-c">C</a>。</p>
+    </section>
+
+    <section id="step-c" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="C">
+      <p class="eyebrow">C · Batch + window follow</p><h2>整个 batch 连续保持，step 间不闪烁</h2>
+      <p class="copy"><b>动作：</b>下一 step 开始前目标窗口移动或缩放。<b>动作后：</b>host 按 exact window identity / geometry 同步重绑，边框和 cursor 一起跟随；batch step 间不销毁重建。</p>
+      <div class="evidence">
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-c-batch-window-follow.png" data-caption="Batch 中 VS Code 移动缩放后，边框和虚拟鼠标继续绑定 exact window" data-source="Morpheus contextual design · existing exact-window lifecycle contract"><img src="assets/state-c-batch-window-follow.png" alt="完整 macOS 桌面，缩小并移动后的 VS Code 窗口仍被同一细操作边框精确包围，虚拟鼠标位于下一 batch step 目标"></button><figcaption><span class="source">完整状态 · batch continuous</span>没有 step count、progress bar 或额外状态机；只维持“仍在 act”。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-target-vscode-window.png" data-caption="Move / resize 前的 exact-window baseline" data-source="macOS WindowServer exact-window capture"><img src="assets/baseline-target-vscode-window.png" alt="窗口移动缩放前的真实 VS Code exact target baseline"></button><figcaption><span class="source">Baseline</span>几何变化不允许漂移到旧 bounds。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-apple-screenshot-toolbar.png" data-caption="Apple 官方系统控件的单一持续状态参考" data-source="Apple Support"><img src="assets/reference-apple-screenshot-toolbar.png" alt="Apple 官方录屏控件的单一持续状态视觉参考"></button><figcaption><span class="source">参考 · Apple 官方</span>采用持续且克制；拒绝每一步重复弹出状态。</figcaption></figure>
+      </div>
+      <p class="next">下一动作：用户切换到另一 App 或有窗口遮挡目标，继续 <a href="#step-d">D</a>。</p>
+    </section>
+
+    <section id="step-d" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="D">
+      <p class="eyebrow">D · Background / occlusion</p><h2>正常 z-order 遮挡边框，不跨 App 漂浮</h2>
+      <p class="copy"><b>动作：</b>Finder 覆盖目标窗口或 Space 切换。<b>动作后：</b>边框仍绑在 VS Code 紧邻上层，覆盖区域随目标一起被遮挡；不 raise 目标、不提升为全局置顶。</p>
+      <div class="evidence">
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-d-occluded-z-order.png" data-caption="Foreground Finder 正常遮挡 VS Code、其 act frame 与 cursor" data-source="Morpheus contextual design · normal WindowServer z-order contract"><img src="assets/state-d-occluded-z-order.png" alt="完整 macOS 桌面，前景 Finder 窗口自然遮挡后方 VS Code 的内容和操作边框，边框没有浮到 Finder 上"></button><figcaption><span class="source">完整状态 · true occlusion</span>未遮挡部分仍可见；目标 replacement / identity 失配则立即撤下全部 host。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-target-vscode-window.png" data-caption="被遮挡前的真实 exact-window baseline" data-source="macOS WindowServer exact-window capture"><img src="assets/baseline-target-vscode-window.png" alt="被其他窗口遮挡前的真实 VS Code exact target window"></button><figcaption><span class="source">Baseline</span>overlay 不拥有前台权，也不修改正常窗口层级。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-teams-presenter-toolbar.png" data-caption="Teams presenter 状态参考：拒绝全局漂浮控制层" data-source="Microsoft Support"><img src="assets/reference-teams-presenter-toolbar.png" alt="Teams 官方 presenter toolbar，作为明确状态但过重的对照参考"></button><figcaption><span class="source">参考 · Microsoft Teams 官方</span>采用清晰状态；拒绝跨 App 常驻 toolbar。</figcaption></figure>
+      </div>
+      <p class="next">下一动作：batch 正常结束，继续 <a href="#step-e">E</a>；失败或需 reconciliation 则前往 <a href="#step-f">F</a>。</p>
+    </section>
+
+    <section id="step-e" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="E">
+      <p class="eyebrow">E · Successful completion</p><h2>短暂终态收口，随后回到完全 idle</h2>
+      <p class="copy"><b>动作：</b>单次或 batch 的最终结果明确成功。<b>动作后：</b>边界以 check + `Action complete` 静态收口约 350ms，随后 frame、label、cursor 一起撤下；Reduce Motion 同样不做动画。</p>
+      <div class="evidence">
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-e-success-closure.png" data-caption="成功后约 350ms 的有界终态收口，随后完全撤下" data-source="Morpheus contextual design · real VS Code baseline"><img src="assets/state-e-success-closure.png" alt="完整 VS Code exact window，短暂显示柔和成功双层边界、check 和 Action complete，虚拟鼠标停在最终位置"></button><figcaption><span class="source">完整状态 · bounded success closure</span>check 提供非颜色语义；不添加 toast、声音或庆祝动画。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-target-vscode-window.png" data-caption="成功收口后恢复的完全 idle baseline" data-source="macOS WindowServer exact-window capture"><img src="assets/baseline-target-vscode-window.png" alt="成功收口消失后的真实 VS Code idle baseline，没有边框或虚拟鼠标"></button><figcaption><span class="source">完成证明</span>最终桌面没有残留 host；审计仍在 Morpheus conversation/tool output。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-apple-screenshot-toolbar.png" data-caption="Apple 官方控件的紧凑完成层级参考" data-source="Apple Support"><img src="assets/reference-apple-screenshot-toolbar.png" alt="Apple 官方紧凑系统控件，作为低干扰完成层级参考"></button><figcaption><span class="source">参考 · Apple 官方</span>采用紧凑确认；拒绝持续录屏/控制 UI。</figcaption></figure>
+      </div>
+      <p class="next">下一动作：无；桌面恢复 A 的 idle，Morpheus typed result 留下 durable 审计。</p>
+    </section>
+
+    <section id="step-f" class="step" tabindex="-1" data-review-kind="storyboard-step" data-review-step="F">
+      <p class="eyebrow">F · Failed / reconciliation</p><h2>先撤边框，失败只做有界 cursor 收口</h2>
+      <p class="copy"><b>动作：</b>dispatch 失败，或 target 曾获得前台但结果需 reconciliation。<b>动作后：</b>操作边框立即消失；既有 cursor failure halo 与 `needs review` 最多保留 250ms，完整原因由 typed result / audit 说明。</p>
+      <div class="evidence">
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/state-f-failed-reconciliation.png" data-caption="失败或需 reconciliation：frame 已撤，只有既有 cursor 的短暂 needs review 收口" data-source="Morpheus contextual design · existing cursor failure state + typed result boundary"><img src="assets/state-f-failed-reconciliation.png" alt="完整 VS Code exact window，操作边框已完全撤下，仅虚拟鼠标显示短暂 muted failure halo 和 VS Code click needs review 标签"></button><figcaption><span class="source">完整状态 · not controlling</span>不使用红色窗口边框；没有 Retry / Repair，避免把 uncertain result 伪装成可安全重试。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/baseline-morpheus-conversation.png" data-caption="真实 Morpheus conversation baseline：tool output / Inspect 承担审计" data-source="Installed Morpheus Electron renderer"><img src="assets/baseline-morpheus-conversation.png" alt="真实安装态 Morpheus conversation 与右侧 Browser panel，tool output 和 Inspect 负责 Computer Use 审计"></button><figcaption><span class="source">真实 Morpheus baseline</span>桌面反馈不替代 durable typed result、Inspect 或 reconciliation 路径。</figcaption></figure>
+        <figure><button class="media-trigger" type="button" data-morpheus-review-image="assets/reference-teams-presenter-toolbar.png" data-caption="Teams 控制层对照：拒绝在失败后留下 Stop / control toolbar" data-source="Microsoft Support"><img src="assets/reference-teams-presenter-toolbar.png" alt="Teams 官方 presenter toolbar，用于对照失败后不应残留控制工具栏"></button><figcaption><span class="source">参考 · Microsoft Teams 官方</span>采用明确终止；拒绝残留控制按钮或隐含持续控制。</figcaption></figure>
+      </div>
+      <p class="next">下一动作：cursor 短暂收口后恢复 A；用户只在既有 Morpheus audit surface 判断继续或接管。</p>
+    </section>
+
+    <section id="contract" class="step" tabindex="-1" data-review-kind="implementation-acceptance">
+      <p class="eyebrow">Implementation contract + acceptance</p><h2>视觉 host 跟随真实 exact-window lifecycle，不反向定义控制事实</h2>
+      <div class="matrix">
+        <div><strong>Entry gate</strong>仅当 single / batch act 已进入 target-bound activation / dispatch 且 fresh identity、exact window、geometry 均验证后发布 active frame。activation 从未到 target 时保持 idle。</div>
+        <div><strong>Host + input</strong>优先复用 persistent virtual cursor 的 window-scoped overlay host。整个 surface click-through、不可聚焦；不移动系统鼠标、不 activate / raise target、不创建全局置顶层。</div>
+        <div><strong>Visual token</strong>Active 为 1px cool-teal outer + 1px light inner hairline、四角短刻度和 `Morpheus is acting`。线与文字共同编码；不依赖颜色，不遮标题栏/内容。</div>
+        <div><strong>Geometry + identity</strong>move / resize / Space / demiminiaturize 只能重绑同一 fresh exact window；bounds 同步但不闪烁。PID launch identity、window id 或 replacement 失配立即 destroy，不能留在 source / stale bounds。</div>
+        <div><strong>Z-order + visibility</strong>host 始终在目标窗口紧邻上层；后台或被遮挡时由真实 WindowServer ordering 隐藏。不能 frontmost-gate 后销毁，也不能为了可见而越过其他 App。</div>
+        <div><strong>Batch ownership</strong>一个 batch 只持有一个 owner/lease；step 间连续保持。batch stop-on-failure、end、cancel 或 restore 完成后统一 terminalize，source restore 不得重新发布旧 owner。</div>
+        <div><strong>Success</strong>最终明确成功时可静态显示 check + `Action complete` 约 350ms，之后 frame、label、cursor 一起撤下。Reduce Motion 无 tween / pulse，时长不延长。</div>
+        <div><strong>Failure / reconcile</strong>frame 立即撤下。若既有 cursor failure state 可用，仅允许 ≤250ms 的 muted halo + `needs review`；完整 error / ambiguous side effect / takeover 只进 typed result 与 audit。</div>
+        <div><strong>Accessibility</strong>桌面 overlay 本身不可进入 AX focus order；视觉用双层线、角刻度、短文本或 check，不只靠颜色。高对比背景下内外两线至少一线可见；无声音与闪烁。</div>
+        <div><strong>Non-goals</strong>不改 activation / dispatch / restore、permissions、cursor movement、retry 或 reconciliation 语义；不新增 toolbar、onboarding、录屏、设置项、Morpheus 内模拟桌面或第二套审计事实。</div>
+      </div>
+      <p class="contract-note risk"><strong>实现风险：</strong>现有 overlay host bounds 与 target bounds 相同，而设计标签位于外轮廓顶部且不可遮标题栏。实现应优先以透明 inset / shadow-safe host geometry实现；若平台无法在不扩大可交互区域的前提下绘制标签，则保留双层边界 + 角刻度，省略标签，不得覆盖标题栏或引入第二个全局窗口。</p>
+    </section>
+  </main>
+</div>
+
+<dialog class="review-lightbox" aria-labelledby="review-lightbox-caption">
+  <div class="review-lightbox__dialog">
+    <div class="review-lightbox__bar"><strong>设计证据大图</strong><button class="review-lightbox__close" type="button">Close</button></div>
+    <div class="review-lightbox__stage"><img class="review-lightbox__image" alt="当前设计证据的大图预览"></div>
+    <p id="review-lightbox-caption" class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+<script>
+(() => {
+  const dialog=document.querySelector(".review-lightbox"),image=dialog.querySelector(".review-lightbox__image"),caption=dialog.querySelector(".review-lightbox__caption"),close=dialog.querySelector(".review-lightbox__close");let returnTarget=null;
+  const closeDialog=()=>{if(dialog.open)dialog.close()};
+  document.querySelectorAll(".media-trigger").forEach(trigger=>trigger.addEventListener("click",()=>{const sourceImage=trigger.querySelector("img");returnTarget=trigger;image.src=sourceImage.currentSrc||sourceImage.src;image.alt=sourceImage.alt;caption.textContent=`${trigger.dataset.caption} · 来源：${trigger.dataset.source}`;document.body.classList.add("lightbox-open");dialog.showModal();close.focus()}));
+  close.addEventListener("click",closeDialog);
+  dialog.addEventListener("click",event=>{if(event.target===dialog)closeDialog()});
+  dialog.addEventListener("cancel",event=>{event.preventDefault();closeDialog()});
+  dialog.addEventListener("close",()=>{document.body.classList.remove("lightbox-open");image.removeAttribute("src");caption.textContent="";if(returnTarget?.isConnected)returnTarget.focus()});
+})();
+</script>
+</body>
+</html>
