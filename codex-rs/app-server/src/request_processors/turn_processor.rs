@@ -7,6 +7,7 @@ use crate::request_processors::thread_processor::load_resume_config_for_agent_ro
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role_with_live_layers;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
+use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_live_config;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
 use crate::request_processors::thread_processor::persist_reconciled_thread_run_config;
 use crate::request_processors::thread_processor::restore_persisted_display_turns_from_rollout_items;
@@ -1122,17 +1123,37 @@ impl TurnRequestProcessor {
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
-            let reconciled = merge_persisted_resume_metadata_from_history(
-                &mut request_overrides,
-                &mut typesafe_overrides,
-                persisted_metadata,
-                &thread_history,
-            );
-            if reconciled {
-                if projected {
-                    // Leave durable reconciliation to the full read path.
+            // A projected resume only has the head-only snapshot, which drops
+            // `turn_context` and therefore cannot tell whether the stored run
+            // config was superseded by later turns. Only the live thread's own
+            // config snapshot is authoritative for this path. Cold restores
+            // keep full history and reconcile from it.
+            let reconciled = if projected {
+                let live_config = self
+                    .live_thread_inspection
+                    .live_thread_config_snapshot(thread_id)
+                    .await;
+                // The thread unloaded after the owner check. Do not trust the
+                // stale projection; let the caller fall back to the full read.
+                let Some(live_config) = projected_resume_live_config(live_config, thread_id)?
+                else {
                     return Ok(false);
-                }
+                };
+                merge_persisted_resume_metadata_from_live_config(
+                    &mut request_overrides,
+                    &mut typesafe_overrides,
+                    persisted_metadata,
+                    &live_config,
+                )
+            } else {
+                merge_persisted_resume_metadata_from_history(
+                    &mut request_overrides,
+                    &mut typesafe_overrides,
+                    persisted_metadata,
+                    &thread_history,
+                )
+            };
+            if reconciled {
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
             }
@@ -2068,6 +2089,23 @@ impl TurnRequestProcessor {
     }
 }
 
+/// Classify a live config read taken for a projected resume.
+///
+/// `None` means the thread unloaded after the owner check, which must fall back
+/// to the full read instead of trusting the stale projection.
+fn projected_resume_live_config(
+    result: Result<thread_service_api::ThreadConfigSnapshot, CodexErr>,
+    thread_id: ThreadId,
+) -> Result<Option<thread_service_api::ThreadConfigSnapshot>, JSONRPCErrorError> {
+    match result {
+        Ok(live_config) => Ok(Some(live_config)),
+        Err(CodexErr::ThreadNotFound(_)) => Ok(None),
+        Err(err) => Err(internal_error(format!(
+            "failed to read live config for thread {thread_id}: {err}"
+        ))),
+    }
+}
+
 fn xcode_26_4_mcp_elicitations_auto_deny(
     client_name: Option<&str>,
     client_version: Option<&str>,
@@ -2083,6 +2121,7 @@ fn xcode_26_4_mcp_elicitations_auto_deny(
 mod tests {
     use super::TurnRequestProcessor;
     use app_server_protocol::UserInput;
+    use protocol::error::CodexErr;
     use protocol::user_input::ConversationAnnotationSelection;
     use protocol::user_input::ConversationAnnotationSource;
 
@@ -2091,6 +2130,33 @@ mod tests {
             text: value.to_string(),
             text_elements: Vec::new(),
         }
+    }
+
+    #[test]
+    fn projected_resume_declines_when_the_live_thread_unloaded() {
+        let thread_id = protocol::ThreadId::new();
+
+        let declined = super::projected_resume_live_config(
+            Err(CodexErr::ThreadNotFound(thread_id)),
+            thread_id,
+        )
+        .expect("an unloaded thread declines instead of failing");
+        assert!(
+            declined.is_none(),
+            "the caller must fall back to the full read"
+        );
+    }
+
+    #[test]
+    fn projected_resume_reports_unexpected_live_config_errors() {
+        let thread_id = protocol::ThreadId::new();
+
+        let error = super::projected_resume_live_config(
+            Err(CodexErr::Fatal("live config unavailable".to_string())),
+            thread_id,
+        )
+        .expect_err("unexpected errors must surface");
+        assert!(error.message.contains("failed to read live config"));
     }
 
     #[test]
