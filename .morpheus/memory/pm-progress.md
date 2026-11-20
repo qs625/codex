@@ -2616,6 +2616,58 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
 
 ### Archives
 
+### 2026-11-20 batch — 429 retry, compact guard, skills reference scan
+
+- 429 retry delivered and installed: eca6b7d15 merged, Capsule 469662d8
+  activated (release sha256:469662d8…, sourceCommit d51c393bf). All providers
+  now retry 429; generic schedule 2/4/8/16s capped at 30s (MAX_RATE_LIMIT_DELAY
+  60→30s), ark 480s cap / 60s floor preserved, permanent_quota_error exclusion
+  kept. transport-client 32P, model-service-api 84P. Pre-fix behavior was
+  0 retries for traex/deepseek/openai, and the error text "exceeded retry limit"
+  was misleading for a non-retrying 429.
+- Skill reference scan: d43f81ca6 merged. collect_reference_files drops
+  per-file double stat + realpath in favor of entry.file_type() and one
+  canonicalize per directory. Measured on the real skill tree (2942 files,
+  247 dirs): 477.6ms → 128.0ms, identical file set (legacy oracle test).
+- Tilde regression found by owner reviewer and fixed in 26350e47e/fb9edffcc:
+  AbsolutePathBuf::join("~") expands to $HOME (utils/absolute-path/src/lib.rs:93),
+  so `references/~` was never indexed and $HOME was mapped to that skill. Fixed
+  by Path::join then try_from; file_type() Err now falls back to is_symlink().
+  skill-service-api 78P, skill-service 54P.
+- Compact summary contamination: root cause is compact sampling deliberately
+  exposing no tools (compact.rs:408 expose_model_visible_tools:false,
+  compact.rs:852 tools: Vec::new()) while base instructions still invite tool
+  use; DeepSeek serializes the call as text `<｜｜DSML｜｜ calls>…` (closing is
+  plain `>`, not `｜｜>`). 42364ce7e was reverted (d51c393bf) because its guard
+  tested `｜｜>` and was therefore always false. 33c5df2c3 fixed the guard
+  (contains("<｜｜"), ASCII token allowlist, ItemDone fallback), but
+  compact_falls_back_when_sampled_summary_contains_tool_markers still fails:
+  the ordinary compact path (run_sampling_request) emits the raw delta as an
+  AgentMessage from turn.rs:3378 before compact.rs can replace it. Assigned.
+- Pre-existing baseline failures on canonical, NOT caused by this work and not
+  to be fixed here: compact::tests::ordinary_compact_retries_websocket_once_then_uses_http,
+  compact_hidden_http_fallback_failure_retries_http_until_success,
+  ordinary_compact_keeps_retrying_http_until_success,
+  ordinary_compact_succeeds_when_tool_capture_is_unavailable,
+  standalone_compact_emits_unrecoverable_invalid_model_input_once,
+  session::tests::compact_task_continues_pending_input_with_regularized_metadata,
+  and a stack overflow in compact_trigger_trace_real_context_window_recovery_with_persistence.
+- Turn/start ACK cost (dev1, installed evidence, 12/12 samples): handler
+  213–454ms, of which plugin/skills reload is 133–318ms; queue_wait ≤19.7ms.
+  Root cause: apply_persisted_resume_metadata unconditionally clear_cache()s
+  skill_service and plugins_manager (session/mod.rs:1946-1947). Proposed
+  "skip clear when config unchanged" REJECTED: cache keys use
+  version_for_toml(effective_config()) only, so editing SKILL.md would never
+  take effect. mtime-fingerprint variant also rejected after measurement:
+  directory mtime does not change on content edit (APFS verified), and a full
+  tree re-walk costs 106ms (~/.agents/skills, 742 dirs), so a fingerprint
+  would give back most of the gain. Redirected to removing redundant syscalls
+  in the loader BFS first.
+- 245ms reader text gap remains unattributed: ruled out mpsc backpressure
+  (channel await max 24µs) and renderer (10ms级), but existing trace has no
+  frame-arrival or reader-poll timestamps to separate provider pacing from
+  local scheduling. No change made on speculation.
+
 - [First batch and installed recovery failure](pm-progress-archive/2026-11-19-first-batch-and-installed-recovery-failure.md)
 - [Allocation/diagnostic preparation](pm-progress-archive/2026-11-19-allocation-and-diagnostic-preparation.md)
 - [Index](pm-progress-archive/index.md)
