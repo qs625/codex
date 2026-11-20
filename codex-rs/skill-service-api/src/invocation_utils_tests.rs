@@ -2,6 +2,7 @@ use super::SkillLoadOutcome;
 use super::SkillMetadata;
 use super::build_implicit_skill_path_indexes;
 use super::canonicalize_if_exists;
+use super::collect_reference_files;
 use super::detect_skill_doc_read;
 use super::detect_skill_script_run;
 use super::script_run_token;
@@ -10,7 +11,9 @@ use codex_utils_absolute_path::test_support::PathBufExt;
 use codex_utils_absolute_path::test_support::test_path_buf;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 fn test_skill_metadata(skill_doc_path: AbsolutePathBuf) -> SkillMetadata {
@@ -235,5 +238,99 @@ fn implicit_skill_indexes_include_reference_files() {
             .get(&canonicalize_if_exists(&skill_root))
             .map(|value| value.name.clone()),
         Some(expected_name)
+    );
+}
+
+fn legacy_collect_reference_files(path: &Path) -> Vec<AbsolutePathBuf> {
+    let mut files = Vec::new();
+    let Ok(entries) = fs::read_dir(path) else {
+        return files;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(legacy_collect_reference_files(path.as_path()));
+        } else if path.is_file()
+            && let Ok(path) = AbsolutePathBuf::try_from(path)
+        {
+            files.push(canonicalize_if_exists(&path));
+        }
+    }
+
+    files
+}
+
+fn collect_reference_file_set(path: &Path) -> HashSet<AbsolutePathBuf> {
+    collect_reference_files(path).into_iter().collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_reference_files_matches_legacy_semantics_with_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let references = tempdir.path().join("references");
+    let nested = references.join("nested");
+    let external = tempdir.path().join("external");
+    fs::create_dir_all(&nested).expect("mkdirs");
+    fs::create_dir_all(&external).expect("mkdirs");
+    fs::write(references.join("top.md"), "top").expect("write");
+    fs::write(nested.join("deep.md"), "deep").expect("write");
+    fs::write(external.join("target.md"), "target").expect("write");
+    fs::write(external.join("linked-dir.md"), "linked dir").expect("write");
+    symlink(external.join("target.md"), references.join("file-link.md")).expect("symlink file");
+    symlink(&external, references.join("dir-link")).expect("symlink dir");
+
+    let expected = legacy_collect_reference_files(&references);
+    let actual = collect_reference_files(&references);
+    assert_eq!(
+        actual.iter().cloned().collect::<HashSet<_>>(),
+        expected.iter().cloned().collect::<HashSet<_>>()
+    );
+
+    let canonical_references = canonicalize_if_exists(
+        &AbsolutePathBuf::try_from(references.clone()).expect("abs references"),
+    );
+    let canonical_external =
+        canonicalize_if_exists(&AbsolutePathBuf::try_from(external.clone()).expect("abs external"));
+    let actual = collect_reference_file_set(&references);
+    assert!(actual.contains(&canonical_references.join("top.md")));
+    assert!(actual.contains(&canonical_references.join("nested").join("deep.md")));
+    assert!(
+        actual.contains(&canonical_external.join("target.md")),
+        "symlinked file must be indexed by its real path"
+    );
+    assert!(
+        !actual.contains(&canonical_references.join("file-link.md")),
+        "symlink path itself must not be indexed"
+    );
+    assert!(
+        actual.contains(&canonical_external.join("linked-dir.md")),
+        "symlinked directory contents must be indexed by real path"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn collect_reference_files_skips_broken_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let references = tempdir.path().join("references");
+    fs::create_dir_all(&references).expect("mkdirs");
+    fs::write(references.join("kept.md"), "kept").expect("write");
+    symlink(
+        tempdir.path().join("missing.md"),
+        references.join("broken.md"),
+    )
+    .expect("symlink");
+
+    assert_eq!(
+        collect_reference_file_set(&references),
+        legacy_collect_reference_files(&references)
+            .into_iter()
+            .collect::<HashSet<_>>()
     );
 }

@@ -183,15 +183,52 @@ fn collect_reference_files(path: &Path) -> Vec<AbsolutePathBuf> {
     let Ok(entries) = fs::read_dir(path) else {
         return files;
     };
+    let canonical_dir = AbsolutePathBuf::try_from(path)
+        .ok()
+        .and_then(|path| path.canonicalize().ok());
 
     for entry in entries.flatten() {
+        let file_name = entry.file_name();
         let path = entry.path();
-        if path.is_dir() {
-            files.extend(collect_reference_files(path.as_path()));
-        } else if path.is_file()
-            && let Ok(path) = AbsolutePathBuf::try_from(path)
+        let file_type = entry.file_type().ok();
+        let is_dir = file_type
+            .as_ref()
+            .map_or_else(|| path.is_dir(), std::fs::FileType::is_dir);
+        let is_file = file_type
+            .as_ref()
+            .map_or_else(|| path.is_file(), std::fs::FileType::is_file);
+
+        if file_type
+            .as_ref()
+            .is_some_and(std::fs::FileType::is_symlink)
         {
-            files.push(canonicalize_if_exists(&path));
+            let target = AbsolutePathBuf::try_from(path.clone())
+                .ok()
+                .map(|path| canonicalize_if_exists(&path));
+            let target_path = target
+                .as_ref()
+                .map_or_else(|| path.as_path(), AbsolutePathBuf::as_path);
+            match fs::metadata(target_path) {
+                Ok(metadata) if metadata.is_dir() => {
+                    files.extend(collect_reference_files(target_path));
+                }
+                Ok(metadata) if metadata.is_file() => {
+                    if let Some(target) = target {
+                        files.push(target);
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+
+        if is_dir {
+            files.extend(collect_reference_files(path.as_path()));
+        } else if is_file && let Ok(path) = AbsolutePathBuf::try_from(path) {
+            files.push(match &canonical_dir {
+                Some(dir) => dir.join(&file_name),
+                None => canonicalize_if_exists(&path),
+            });
         }
     }
 
