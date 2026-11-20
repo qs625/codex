@@ -742,6 +742,53 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
+    fn live_config_reconciliation_keeps_an_explicit_caller_model() {
+        let thread_id = ThreadId::new();
+        let mut metadata = metadata_with_run_config(
+            thread_id,
+            ThreadRunConfig {
+                model: "stored-model".to_string(),
+                model_provider: "mock_provider".to_string(),
+                reasoning_effort: Some(ReasoningEffort::Low),
+                service_tier: None,
+            },
+        );
+        metadata.model = Some("stored-model".to_string());
+        metadata.model_provider = "mock_provider".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let live_config = ThreadConfigSnapshot {
+            model: "live-model".to_string(),
+            model_provider_id: "mock_provider".to_string(),
+            service_tier: None,
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("caller-model".to_string()),
+            ..Default::default()
+        };
+
+        merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+
+        assert_eq!(
+            typesafe_overrides.model.as_deref(),
+            Some("caller-model"),
+            "an explicit caller model must survive reconciliation"
+        );
+        assert_eq!(
+            metadata.model.as_deref(),
+            Some("live-model"),
+            "durable metadata still converges to the live thread"
+        );
+    }
+
+    #[test]
     fn projected_read_reconciles_from_live_config_not_head_only_snapshot() {
         let thread_id = ThreadId::new();
         let stale_run_config = ThreadRunConfig {

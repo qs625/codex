@@ -158,6 +158,31 @@ impl TracingHarness {
         let codex_home = TempDir::new()?;
         let config = Arc::new(build_test_config(codex_home.path(), &server.uri()).await?);
         let (processor, outgoing_rx) = build_test_processor(config).await;
+        Self::finish_new(server, codex_home, processor, outgoing_rx).await
+    }
+
+    async fn new_with_state_db() -> Result<(Self, rollout::StateDbHandle)> {
+        let server = create_mock_responses_server_repeating_assistant("Done").await;
+        let codex_home = TempDir::new()?;
+        let config = Arc::new(build_test_config(codex_home.path(), &server.uri()).await?);
+        let db = state::StateRuntime::init(
+            codex_home.path().to_path_buf(),
+            "mock_provider".into(),
+        )
+        .await?;
+        let (processor, outgoing_rx) =
+            build_test_processor_with_state_db(config, Some(db.clone())).await;
+        let harness =
+            Self::finish_new(server, codex_home, processor, outgoing_rx).await?;
+        Ok((harness, db))
+    }
+
+    async fn finish_new(
+        server: MockServer,
+        codex_home: TempDir,
+        processor: Arc<MessageProcessor>,
+        outgoing_rx: mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+    ) -> Result<Self> {
         let tracing = init_test_tracing();
         tracing.exporter.reset();
         tracing::callsite::rebuild_interest_cache();
@@ -247,6 +272,155 @@ impl TracingHarness {
         read_thread_started_notification(&mut self.outgoing_rx).await;
         response
     }
+}
+
+/// A loaded thread whose stored run config was superseded by a later turn must
+/// repair its durable projection in place instead of declining into a full
+/// restore.
+///
+/// The fixture is the steady state the previous defect produced: `model`
+/// already reflects the newest `turn_context`, while `run_config` still holds
+/// the older explicit set. Reconciling from the run config alone rewrites
+/// `model` back to that stale value, so the projection never converges and the
+/// projected resume declines on every attempt.
+#[test]
+#[serial(app_server_tracing)]
+fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "turn_start_projected_path_repairs_superseded_run_config_in_place",
+        async move {
+            let (mut harness, db) = TracingHarness::new_with_state_db().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 53_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+            // Explicit set, then a turn on a different model. The turn's
+            // `turn_context` becomes the newest model fact and leaves the run
+            // config stale.
+            let stale_run_config = protocol::protocol::ThreadRunConfig {
+                model: "superseded-model".to_string(),
+                model_provider: "mock_provider".to_string(),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                service_tier: None,
+            };
+            let _: app_server_protocol::ThreadRunConfigSetResponse = harness
+                .request(
+                    ClientRequest::ThreadRunConfigSet {
+                        request_id: RequestId::Integer(53_001),
+                        params: app_server_protocol::ThreadRunConfigSetParams {
+                            thread_id: thread_id.clone(),
+                            run_config: stale_run_config.clone(),
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            let _: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(53_002),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            model: Some("live-model".to_string()),
+                            input: vec![UserInput::Text {
+                                text: "seed turn".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+
+            // Wait for the turn's own metadata sync before pinning the fixture,
+            // otherwise a late sync could race the assertions below.
+            tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+                loop {
+                    let model = db
+                        .get_thread(thread_uuid)
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|metadata| metadata.model);
+                    if model.as_deref() == Some("live-model") {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await?;
+            let mut metadata = db
+                .get_thread(thread_uuid)
+                .await?
+                .expect("thread metadata should exist");
+            metadata.model = Some("live-model".to_string());
+            metadata.model_provider = "mock_provider".to_string();
+            metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::Low);
+            metadata.run_config = Some(stale_run_config.clone());
+            db.upsert_thread(&metadata).await?;
+
+            // Capture the ack of exactly one turn/start.
+            Arc::get_mut(&mut harness.processor)
+                .expect("test harness owns processor")
+                .turn_ack_test_budget = Some(std::sync::atomic::AtomicUsize::new(1));
+            TURN_ACK_EVENTS.lock().unwrap().clear();
+            let _: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(53_003),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            input: vec![UserInput::Text {
+                                text: "after superseded run config".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+
+            let ack = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+                loop {
+                    if let Some(ack) = TURN_ACK_EVENTS.lock().unwrap().pop() {
+                        break ack;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("turn/start ack should be emitted");
+            // `loaded_projected` is the in-place repair; `loaded_full` and
+            // `cold_full` are the full-rollout paths this change removes.
+            assert_eq!(
+                ack["turn_path"], "loaded_projected",
+                "a superseded run config must not decline into a full restore"
+            );
+            assert_eq!(ack["handler_failed"], "false");
+
+            let repaired = db
+                .get_thread(thread_uuid)
+                .await?
+                .expect("thread metadata should remain durable");
+            assert_eq!(
+                repaired.model.as_deref(),
+                Some("live-model"),
+                "the live thread's model must win over the superseded run config"
+            );
+            assert_eq!(
+                repaired.run_config,
+                Some(stale_run_config),
+                "the recorded explicit set must not be rewritten from a projection"
+            );
+
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
 }
 
 #[test]
