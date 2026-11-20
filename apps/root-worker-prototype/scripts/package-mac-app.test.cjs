@@ -415,7 +415,7 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
   );
   assert.match(
     lifecycleSource,
-    /await beforeExit\?\.\(reason\)[\s\S]{0,900}app\.relaunch\(\)[\s\S]{0,300}scheduleExit\(\(\) => app\.exit\(0\)/,
+    /await beforeExit\?\.\(reason\)[\s\S]{0,900}app\.relaunch\(\)[\s\S]{0,320}scheduleExit\(\(\) => app\.exit\(CAPSULE_SWITCH_EXIT_CODE\), exitDelayMs\)/,
   );
   assert.match(lifecycleSource, /await appExit\(CAPSULE_SWITCH_EXIT_CODE\)/);
   const computerUseNativeSource = fs.readFileSync(
