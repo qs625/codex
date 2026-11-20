@@ -352,7 +352,11 @@ mod tests {
                 waits[index]
             );
         }
-        assert_eq!(waits[4], MAX_RATE_LIMIT_DELAY);
+        assert!(
+            (Duration::from_millis(28_800)..=MAX_RATE_LIMIT_DELAY).contains(&waits[4]),
+            "capped wait was {:?}",
+            waits[4]
+        );
         assert_eq!(MAX_RATE_LIMIT_DELAY, Duration::from_secs(30));
     }
 
@@ -469,9 +473,10 @@ mod tests {
         }
         assert_eq!(sends[7] - sends[6], MAX_RATE_LIMIT_DELAY);
         // Waits are 2s, 4s, 8s, 16s, then three capped 30s waits.
-        // Only the first four jitter by +/-10%, so the total is 117..123s.
+        // The first five jitter by +/-10%; the last two are exact caps.
+        // Worst case is 1.8 + 3.6 + 7.2 + 14.4 + 28.8 + 30 + 30 = 115.8s.
         assert!(
-            (Duration::from_millis(117_000)..=Duration::from_millis(123_010))
+            (Duration::from_millis(115_800)..=Duration::from_millis(123_010))
                 .contains(&(sends[7] - sends[0]))
         );
     }

@@ -555,11 +555,15 @@ async fn run_compact_task_inner_impl(
     let history_snapshot = sess.clone_history().await;
     let history_items = history_snapshot.raw_items();
     let compacted_message = isolated_compacted_message
-        .or(sampled_compacted_message)
-        .unwrap_or_else(|| {
+        .filter(|message| compact_summary_is_usable(message))
+        .or_else(|| {
+            sampled_compacted_message.filter(|message| compact_summary_is_usable(message))
+        })
+        .or_else(|| {
             compact_turn_final_output(history_items, turn_context.compact_prompt())
-                .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string())
-        });
+                .filter(|message| compact_summary_is_usable(message))
+        })
+        .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string());
 
     if let PostCompactHookOutcome::Stopped =
         run_post_compact_hooks(sess.as_ref(), turn_context.as_ref(), trigger).await
@@ -897,6 +901,7 @@ async fn run_isolated_compact_sampling_inner(
     let mut active_item_is_canonical_summary = false;
     let mut received_business_output = false;
     let mut reasoning_included = None;
+    let mut summary_stream = CompactSummaryStreamGuard::default();
     while let Some(event) = stream.next().await {
         let event = event.map_err(|err| err.into_codex_err()).map_err(|err| {
             crate::session::turn::non_replayable_after_business_output(
@@ -926,12 +931,23 @@ async fn run_isolated_compact_sampling_inner(
                     && let Some(text) = raw_assistant_output_text_from_item(&item)
                 {
                     assistant_output = text;
+                    summary_stream = CompactSummaryStreamGuard::default();
+                    if !assistant_output.trim().is_empty()
+                        && !compact_summary_is_usable(&assistant_output)
+                    {
+                        summary_stream.suppress();
+                    }
                     if !summary_started {
+                        let started_text = if compact_summary_is_usable(&assistant_output) {
+                            assistant_output.clone()
+                        } else {
+                            String::new()
+                        };
                         emit_compact_summary_started(
                             sess,
                             turn_context,
                             summary_display_id,
-                            assistant_output.clone(),
+                            started_text,
                         )
                         .await;
                         summary_started = true;
@@ -949,7 +965,21 @@ async fn run_isolated_compact_sampling_inner(
                 if item_is_canonical_summary
                     && let Some(text) = raw_assistant_output_text_from_item(&item)
                 {
-                    assistant_output = text;
+                    if compact_summary_is_usable(&text) {
+                        if let Some(delta) = summary_stream.finish(&text) {
+                            emit_compact_summary_delta(
+                                sess,
+                                turn_context,
+                                summary_display_id,
+                                delta,
+                            )
+                            .await;
+                        }
+                        assistant_output = text;
+                    } else {
+                        summary_stream.suppress();
+                        assistant_output = DEFAULT_COMPACTED_MESSAGE.to_string();
+                    }
                     if !summary_started {
                         emit_compact_summary_started(
                             sess,
@@ -987,18 +1017,16 @@ async fn run_isolated_compact_sampling_inner(
                     summary_started = true;
                 }
                 assistant_output.push_str(&delta);
-                sess.send_event(
-                    turn_context,
-                    EventMsg::AgentMessageContentDelta(
-                        protocol::protocol::AgentMessageContentDeltaEvent {
-                            thread_id: sess.conversation_id.to_string(),
-                            turn_id: turn_context.sub_id.clone(),
-                            item_id: summary_display_id.to_string(),
-                            delta,
-                        },
-                    ),
-                )
-                .await;
+                let emit = summary_stream.push(&delta);
+                if !emit.is_empty() {
+                    emit_compact_summary_delta(
+                        sess,
+                        turn_context,
+                        summary_display_id,
+                        emit,
+                    )
+                    .await;
+                }
             }
             model_service_api::ModelResponseEvent::Completed {
                 response_id,
@@ -1010,10 +1038,19 @@ async fn run_isolated_compact_sampling_inner(
                 if sess.enabled(Feature::ResponsesWebsocketResponseProcessed) {
                     client_session.send_response_processed(&response_id).await;
                 }
-                let compacted_message = if assistant_output.is_empty() {
-                    DEFAULT_COMPACTED_MESSAGE.to_string()
-                } else {
+                if let Some(delta) = summary_stream.finish(&assistant_output) {
+                    emit_compact_summary_delta(
+                        sess,
+                        turn_context,
+                        summary_display_id,
+                        delta,
+                    )
+                    .await;
+                }
+                let compacted_message = if compact_summary_is_usable(&assistant_output) {
                     assistant_output
+                } else {
+                    DEFAULT_COMPACTED_MESSAGE.to_string()
                 };
                 if !summary_started {
                     emit_compact_summary_started(
@@ -1066,6 +1103,153 @@ fn response_item_is_projectable_compact_summary(item: &ResponseItem) -> bool {
             if role == "assistant"
                 && !matches!(phase, Some(protocol::models::MessagePhase::Commentary))
     )
+}
+
+pub(crate) fn compact_summary_is_usable(text: &str) -> bool {
+    !text.trim().is_empty() && !compact_summary_contains_tool_marker(text)
+}
+
+fn compact_summary_contains_tool_marker(text: &str) -> bool {
+    text.contains("<｜｜") || contains_ascii_special_token(text)
+}
+
+#[derive(Default)]
+pub(crate) struct CompactSummaryStreamGuard {
+    pending: String,
+    suppressed: bool,
+}
+
+impl CompactSummaryStreamGuard {
+    pub(crate) fn push(&mut self, delta: &str) -> String {
+        if self.suppressed {
+            return String::new();
+        }
+        self.pending.push_str(delta);
+        if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
+            self.suppress();
+            return String::new();
+        }
+        let split = summary_stream_safe_prefix_len(&self.pending);
+        self.pending.drain(..split).collect()
+    }
+
+    pub(crate) fn finish(&mut self, full_text: &str) -> Option<String> {
+        if self.suppressed || !compact_summary_is_usable(full_text) {
+            self.suppress();
+            return None;
+        }
+        let split = summary_stream_safe_prefix_len(&self.pending);
+        self.pending.drain(..split);
+        (!self.pending.is_empty()).then(|| std::mem::take(&mut self.pending))
+    }
+
+    pub(crate) fn filter_parsed(
+        &mut self,
+        mut parsed: codex_turn_items::ParsedAssistantTextDelta,
+    ) -> codex_turn_items::ParsedAssistantTextDelta {
+        if self.suppressed {
+            return codex_turn_items::ParsedAssistantTextDelta::default();
+        }
+        self.pending.push_str(&parsed.visible_text);
+        if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
+            self.suppress();
+            return codex_turn_items::ParsedAssistantTextDelta::default();
+        }
+        let split = summary_stream_safe_prefix_len(&self.pending);
+        let held = self.pending.split_off(split);
+        let emit = std::mem::replace(&mut self.pending, held);
+        parsed.visible_text = emit;
+        parsed
+    }
+
+    pub(crate) fn flush_pending(&mut self) -> String {
+        if self.suppressed {
+            return String::new();
+        }
+        std::mem::take(&mut self.pending)
+    }
+
+    pub(crate) fn suppress(&mut self) {
+        self.pending.clear();
+        self.suppressed = true;
+    }
+
+    pub(crate) fn is_suppressed(&self) -> bool {
+        self.suppressed
+    }
+}
+
+fn summary_stream_safe_prefix_len(text: &str) -> usize {
+    for marker_prefix in ["<｜", "<|", "<"] {
+        if text.ends_with(marker_prefix) {
+            return text.len() - marker_prefix.len();
+        }
+    }
+    if let Some(open_index) = text.rfind("<|")
+        && !text[open_index + 2..].contains("|>")
+    {
+        return open_index;
+    }
+    text.len()
+}
+
+async fn emit_compact_summary_delta(
+    sess: &Session,
+    turn_context: &TurnContext,
+    summary_display_id: &str,
+    delta: String,
+) {
+    sess.send_event(
+        turn_context,
+        EventMsg::AgentMessageContentDelta(
+            protocol::protocol::AgentMessageContentDeltaEvent {
+                thread_id: sess.conversation_id.to_string(),
+                turn_id: turn_context.sub_id.clone(),
+                item_id: summary_display_id.to_string(),
+                delta,
+            },
+        ),
+    )
+    .await;
+}
+
+const ASCII_SPECIAL_TOKEN_PREFIXES: &[&str] = &[
+    "tool",
+    "endoftext",
+    "channel",
+    "start_header_id",
+    "end_header_id",
+    "eot_id",
+    "fim_",
+    "file_separator",
+    "begin_of_text",
+    "end_of_text",
+    "im_start",
+    "im_end",
+];
+
+fn contains_ascii_special_token(text: &str) -> bool {
+    let mut remaining = text;
+    while let Some(open_index) = remaining.find("<|") {
+        let after_open = &remaining[open_index + 2..];
+        let Some(close_index) = after_open.find("|>") else {
+            return false;
+        };
+        let token = &after_open[..close_index];
+        let token_shaped = !token.is_empty()
+            && token.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'_' | b'.' | b'/' | b':' | b'-')
+            });
+        let known_token = ASCII_SPECIAL_TOKEN_PREFIXES
+            .iter()
+            .any(|prefix| token.trim_start_matches('/').starts_with(prefix));
+        if token_shaped && known_token {
+            return true;
+        }
+        remaining = &after_open[close_index + 2..];
+    }
+    false
 }
 
 fn compact_summary_turn_item(id: &str, text: String) -> TurnItem {

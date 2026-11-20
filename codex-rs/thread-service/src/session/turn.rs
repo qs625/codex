@@ -3376,6 +3376,7 @@ async fn handle_assistant_item_done_in_plan_mode(
     sampling_attempt_id: &str,
     assistant_message_display_id: Option<&str>,
     suppress_assistant_message_display: bool,
+    compact_summary_display_usable: bool,
     provisional_item_ids: &mut HashSet<String>,
     first_visible_text: &mut bool,
 ) -> CodexResult<bool> {
@@ -3414,6 +3415,9 @@ async fn handle_assistant_item_done_in_plan_mode(
             if suppress_assistant_message_display && matches!(turn_item, TurnItem::AgentMessage(_))
             {
                 continue;
+            }
+            if !compact_summary_display_usable && matches!(turn_item, TurnItem::AgentMessage(_)) {
+                crate::stream_events_utils::replace_compact_summary_display_text(&mut turn_item);
             }
             project_model_stream_item_display_id(&mut turn_item, sampling_attempt_id);
             project_assistant_message_display_id(&mut turn_item, assistant_message_display_id);
@@ -3733,6 +3737,9 @@ async fn try_run_sampling_request_observed(
     let mut provider_output_items_in_progress = 0usize;
     let mut provisional_item_ids = HashSet::new();
     let mut first_visible_text = true;
+    let mut compact_summary_stream = assistant_message_display_id
+        .is_some()
+        .then(crate::compact::CompactSummaryStreamGuard::default);
     let mut provisional_items_retracted = false;
     let outcome: Result<SamplingRequestResult, SamplingAttemptError> = loop {
         let handle_responses = trace_span!(
@@ -3870,6 +3877,9 @@ async fn try_run_sampling_request_observed(
                         ResponseItem::Message { role, .. } if role == "assistant"
                     )
                     && !item_uses_assistant_message_projection;
+                let compact_summary_display_usable = assistant_message_display_id.is_none()
+                    || raw_assistant_output_text_from_item(&item)
+                        .is_none_or(|text| crate::compact::compact_summary_is_usable(&text));
                 let projected_display_id = item_uses_assistant_message_projection
                     .then(|| assistant_message_display_id.clone())
                     .flatten();
@@ -3888,6 +3898,25 @@ async fn try_run_sampling_request_observed(
                     )
                     .await;
                 }
+                if compact_summary_display_usable
+                    && let Some(guard) = compact_summary_stream.as_mut()
+                {
+                    let delta = guard.flush_pending();
+                    if !delta.is_empty()
+                        && let Some(display_id) = projected_display_id.as_deref()
+                    {
+                        sess.send_event(
+                            &turn_context,
+                            EventMsg::AgentMessageContentDelta(AgentMessageContentDeltaEvent {
+                                thread_id: sess.conversation_id.to_string(),
+                                turn_id: turn_context.sub_id.clone(),
+                                item_id: display_id.to_string(),
+                                delta,
+                            }),
+                        )
+                        .await;
+                    }
+                }
                 if let Some(state) = plan_mode_state.as_mut() {
                     let handled = match handle_assistant_item_done_in_plan_mode(
                         &sess,
@@ -3900,6 +3929,7 @@ async fn try_run_sampling_request_observed(
                         &sampling_attempt_id,
                         projected_display_id.as_deref(),
                         suppress_assistant_message_display,
+                        compact_summary_display_usable,
                         &mut provisional_item_ids,
                         &mut first_visible_text,
                     )
@@ -3935,6 +3965,7 @@ async fn try_run_sampling_request_observed(
                     sampling_attempt_id: sampling_attempt_id.clone(),
                     assistant_message_display_id: projected_display_id,
                     suppress_assistant_message_display,
+                    compact_summary_display_usable,
                     attempt_context: Arc::clone(&attempt_context),
                 };
 
@@ -4075,6 +4106,17 @@ async fn try_run_sampling_request_observed(
                 {
                     let mut turn_item = turn_item;
                     let is_agent_message = matches!(turn_item, TurnItem::AgentMessage(_));
+                    if let Some(guard) = compact_summary_stream.as_mut()
+                        && is_agent_message
+                        && let Some(text) = raw_assistant_output_text_from_item(&item)
+                        && !text.trim().is_empty()
+                        && !crate::compact::compact_summary_is_usable(&text)
+                    {
+                        guard.suppress();
+                        crate::stream_events_utils::replace_compact_summary_display_text(
+                            &mut turn_item,
+                        );
+                    }
                     project_model_stream_item_display_id(&mut turn_item, &sampling_attempt_id);
                     let use_assistant_message_projection = assistant_message_display_id.is_some()
                         && is_agent_message
@@ -4098,6 +4140,9 @@ async fn try_run_sampling_request_observed(
                     if stream_item_to_client
                         && matches!(turn_item, TurnItem::AgentMessage(_))
                         && let Some(raw_text) = raw_assistant_output_text_from_item(&item)
+                        && (compact_summary_stream.is_none()
+                            || raw_text.trim().is_empty()
+                            || crate::compact::compact_summary_is_usable(&raw_text))
                     {
                         let item_id = turn_item.id();
                         let mut seeded =
@@ -4252,6 +4297,12 @@ async fn try_run_sampling_request_observed(
                     let item_id = active.id();
                     if matches!(active, TurnItem::AgentMessage(_)) {
                         let parsed = assistant_message_stream_parsers.parse_delta(&item_id, &delta);
+                        let parsed = match compact_summary_stream.as_mut() {
+                            Some(guard) if item_id == assistant_message_display_id.as_deref().unwrap_or_default() => {
+                                guard.filter_parsed(parsed)
+                            }
+                            _ => parsed,
+                        };
                         emit_streamed_assistant_text_delta(
                             &sess,
                             &turn_context,

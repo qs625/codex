@@ -3973,6 +3973,7 @@ async fn handle_output_item_done_records_image_save_history_message() {
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        compact_summary_display_usable: true,
         attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
     handle_output_item_done(&mut ctx, item.clone(), /*previously_active_item*/ None)
@@ -4032,6 +4033,7 @@ async fn handle_output_item_done_skips_image_save_message_when_save_fails() {
         sampling_attempt_id: "test-attempt".to_string(),
         assistant_message_display_id: None,
         suppress_assistant_message_display: false,
+        compact_summary_display_usable: true,
         attempt_context: model_service_api::unavailable_model_attempt_context(),
     };
     handle_output_item_done(&mut ctx, item.clone(), /*previously_active_item*/ None)
