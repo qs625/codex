@@ -7,7 +7,7 @@ use transport_client_types::Request;
 use transport_client_types::RetryPolicy;
 use transport_client_types::TransportError;
 
-const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(60);
+const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(30);
 const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(2);
 
 fn rate_limit_backoff(attempt: u64, base_delay: Duration, max_delay: Duration) -> Duration {
@@ -320,6 +320,42 @@ mod tests {
         }
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn default_429_schedule_is_two_four_eight_sixteen_thirty() {
+        let sends = std::cell::RefCell::new(Vec::new());
+        let result: Result<(), _> = run_with_retry(policy(true, 5), request, |_, _| {
+            sends.borrow_mut().push(tokio::time::Instant::now());
+            async { Err(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
+        })
+        .await;
+        assert!(matches!(
+            result,
+            Err(TransportError::Http {
+                status: StatusCode::TOO_MANY_REQUESTS,
+                ..
+            })
+        ));
+        let sends = sends.into_inner();
+        assert_eq!(sends.len(), 6);
+        let waits = sends
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .collect::<Vec<_>>();
+        assert_eq!(waits.len(), 5);
+        for (index, nominal_secs) in [2, 4, 8, 16].into_iter().enumerate() {
+            let nominal = Duration::from_secs(nominal_secs);
+            let lower = nominal.mul_f64(0.9);
+            let upper = nominal.mul_f64(1.1) + Duration::from_millis(1);
+            assert!(
+                (lower..=upper).contains(&waits[index]),
+                "wait {index} was {:?}, expected around {nominal:?}",
+                waits[index]
+            );
+        }
+        assert_eq!(waits[4], MAX_RATE_LIMIT_DELAY);
+        assert_eq!(MAX_RATE_LIMIT_DELAY, Duration::from_secs(30));
+    }
+
     #[test]
     fn fallback_caps_each_wait_even_for_extreme_attempt_numbers() {
         for attempt in [6, 7, 100, u32::MAX as u64 + 1, u64::MAX] {
@@ -432,10 +468,10 @@ mod tests {
             assert!(pair[1] - pair[0] <= MAX_RATE_LIMIT_DELAY);
         }
         assert_eq!(sends[7] - sends[6], MAX_RATE_LIMIT_DELAY);
-        // First five waits total 62s +/-10%; sixth is 57.6..60s;
-        // seventh is capped at 60s. Allow <=1ms timer rounding per wait.
+        // Waits are 2s, 4s, 8s, 16s, then three capped 30s waits.
+        // Only the first four jitter by +/-10%, so the total is 117..123s.
         assert!(
-            (Duration::from_millis(173_400)..=Duration::from_millis(188_210))
+            (Duration::from_millis(117_000)..=Duration::from_millis(123_010))
                 .contains(&(sends[7] - sends[0]))
         );
     }

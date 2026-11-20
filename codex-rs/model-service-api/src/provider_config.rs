@@ -43,7 +43,7 @@ pub fn model_provider_info_to_api_provider(
             provider.request_max_retries()
         },
         base_delay: Duration::from_millis(200),
-        retry_429: is_modelhub_endpoint(&base_url) || ark,
+        retry_429: true,
         retry_5xx: true,
         retry_transport: true,
     };
@@ -261,7 +261,7 @@ mod tests {
     }
 
     #[test]
-    fn only_trusted_ark_endpoint_enables_rate_limit_retries() {
+    fn rate_limit_retries_are_enabled_for_every_provider() {
         for (url, enabled) in [
             ("https://ark-cn-beijing.bytedance.net/api/v3", true),
             (
@@ -302,7 +302,7 @@ mod tests {
                 ..Default::default()
             };
             let api = model_provider_info_to_api_provider(&provider, None);
-            assert_eq!(api.retry.retry_429, enabled, "{url}");
+            assert!(api.retry.retry_429, "{url}");
             assert_eq!(
                 api.retry_policy().rate_limit_backoff_floor,
                 enabled.then_some(Duration::from_secs(60)),
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn only_trusted_modelhub_endpoint_enables_rate_limit_retries() {
+    fn modelhub_rate_limit_retries_are_enabled() {
         for (url, enabled) in [
             (
                 "https://aidp.bytedance.net/api/modelhub/online/v2/crawl",
@@ -379,7 +379,7 @@ mod tests {
                 ..Default::default()
             };
             let api = model_provider_info_to_api_provider(&provider, None);
-            assert_eq!(api.retry.retry_429, enabled, "{url}");
+            assert!(api.retry.retry_429, "{url}");
             assert_eq!(api.retry.max_attempts, 2);
             assert!(api.retry.retry_5xx);
             assert!(api.retry.retry_transport);
