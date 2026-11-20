@@ -220,11 +220,11 @@ mod tests {
 
     #[test]
     fn ark_default_budget_preserves_explicit_overrides_and_other_provider_defaults() {
-        for (url, default_budget) in [
-            ("https://ark-cn-beijing.bytedance.net/api/v3", 5),
-            ("https://aidp.bytedance.net/api/modelhub/online/v2/crawl", 4),
-            ("https://api.openai.com/v1", 4),
-            ("https://proxy.test/api/v3", 4),
+        for (url, default_budget, ark) in [
+            ("https://ark-cn-beijing.bytedance.net/api/v3", 5, true),
+            ("https://aidp.bytedance.net/api/modelhub/online/v2/crawl", 5, false),
+            ("https://api.openai.com/v1", 5, false),
+            ("https://proxy.test/api/v3", 5, false),
         ] {
             for (configured, expected) in [
                 (None, default_budget),
@@ -250,11 +250,11 @@ mod tests {
                 assert_eq!(api.retry.to_policy().rate_limit_backoff_floor, None);
                 assert_eq!(
                     api.retry_policy().rate_limit_max_delay,
-                    (default_budget == 5).then_some(Duration::from_secs(480))
+                    ark.then_some(Duration::from_secs(480))
                 );
                 assert_eq!(
                     api.retry_policy().rate_limit_backoff_floor,
-                    (default_budget == 5).then_some(Duration::from_secs(60))
+                    ark.then_some(Duration::from_secs(60))
                 );
             }
         }
