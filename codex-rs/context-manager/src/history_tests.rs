@@ -2693,6 +2693,86 @@ fn text_only_items_unchanged() {
     assert_eq!(estimated, raw_len);
 }
 
+/// `serialized_json_len` replaced an allocating `to_string().len()`. Lock the
+/// two paths together on shapes that exercise escaping, nested content items,
+/// large payloads, and image data URLs.
+#[test]
+fn counting_serializer_matches_allocating_serializer() {
+    let image_payload = "iVBORw0KGgoAAAANSUhEUg".repeat(2_000);
+    let items = vec![
+        user_input_text_msg("plain text"),
+        ResponseItem::Message {
+            id: Some("msg-escapes".to_string()),
+            role: "assistant".to_string(),
+            content: vec![ContentItem::OutputText {
+                text: "quotes \" backslash \\ newline \n tab \t unicode ✓ 😀".repeat(50),
+            }],
+            phase: None,
+        },
+        ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![
+                ContentItem::InputText {
+                    text: "with image".to_string(),
+                },
+                ContentItem::InputImage {
+                    image_url: format!("data:image/png;base64,{image_payload}"),
+                    detail: Some(DEFAULT_IMAGE_DETAIL),
+                },
+            ],
+            phase: None,
+        },
+        ResponseItem::Reasoning {
+            id: "reasoning".to_string(),
+            summary: vec![ReasoningItemReasoningSummary::SummaryText {
+                text: "summary".to_string(),
+            }],
+            content: Some(vec![ReasoningItemContent::ReasoningText {
+                text: "reasoning text".to_string(),
+            }]),
+            encrypted_content: Some("e".repeat(4_000)),
+        },
+        ResponseItem::FunctionCallOutput {
+            call_id: "call-long".to_string(),
+            output: FunctionCallOutputPayload::from_text("long tool output line\n".repeat(5_000)),
+        },
+        ResponseItem::FunctionCallOutput {
+            call_id: "call-items".to_string(),
+            output: FunctionCallOutputPayload::from_content_items(vec![
+                FunctionCallOutputContentItem::InputText {
+                    text: "nested content item".to_string(),
+                },
+                FunctionCallOutputContentItem::InputImage {
+                    image_url: format!("data:image/png;base64,{image_payload}"),
+                    detail: Some(ImageDetail::Original),
+                },
+            ]),
+        },
+        ResponseItem::CustomToolCallOutput {
+            call_id: "custom".to_string(),
+            name: Some("tool".to_string()),
+            output: FunctionCallOutputPayload::from_text("custom output".to_string()),
+        },
+        ResponseItem::FunctionCall {
+            id: None,
+            name: "shell".to_string(),
+            namespace: None,
+            arguments: "{\"cmd\":\"echo \\\"hi\\\"\"}".to_string(),
+            call_id: "call-fn".to_string(),
+        },
+        ResponseItem::Compaction {
+            encrypted_content: "c".repeat(1_000),
+        },
+        ResponseItem::Other,
+    ];
+
+    for item in &items {
+        let allocated = serde_json::to_string(item).unwrap().len() as i64;
+        assert_eq!(serialized_json_len(item), allocated, "item: {item:?}");
+    }
+}
+
 fn two_phase_fixture() -> Vec<ResponseItem> {
     let system = ResponseItem::Message {
         id: None,
