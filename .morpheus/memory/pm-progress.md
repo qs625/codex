@@ -3093,3 +3093,29 @@ changing `protocol`'s `replacement_history` — protocol is a cross-client
 contract; (b) the 0.02–0.05ms pointer-table estimate must be measured before
 implementation, abort if >1ms; (c) scheduled **after** dev1's turn/start work,
 since 368ms of send latency outranks 44–70ms of view.
+
+dev3 measured the pointer-table build and it passed the gate by a wide margin:
+no-checkpoint shape median **0.0040ms** (max 0.0080), one-checkpoint shape
+median **0.6466ms** (max 2.2915 on the first allocation) versus **65.42ms** for
+today's deep clone. Because only `replacement_history` materializes, a
+checkpoint thread does not degrade to today's cost — my "checkpoint falls back
+to today's cost" assumption was conservative and wrong.
+
+Since dev3's files (`display_history.rs`, `thread-service-api`,
+`thread-history`, `bespoke_event_handling`, `thread_processor/start.rs`,
+`listing.rs`, `thread_lifecycle.rs`, `mcp_refresh.rs`) do not overlap dev1's
+(`turn_processor.rs`) or dev2's (`thread_processor.rs`, `thread-store*`,
+`state/`), the "wait for dev1" scheduling decision was reversed and the
+implementation is running in parallel.
+
+### Baseline flake found while triaging (2026-11-21)
+
+`thread-service` `agent::control::tests::root_external_followup_resolves_target_within_sender_scope`
+is **flaky on canonical** `c0d3185e7`, not caused by any in-flight branch: 6
+runs gave 4 passes (0.08–0.09s) and 2 timeouts. A `sample` of the hung run
+shows the test parked on a tokio current-thread runtime `park` waiting for a
+wakeup that never arrives. My first single run passed, and I briefly told dev2
+it was a regression — corrected after sampling 6 runs. Worth a separate slice:
+if the flake reflects product behavior, external followup resolution can
+occasionally drop a wakeup, which would affect inter-agent delivery. Not
+blocking the current tranches.
