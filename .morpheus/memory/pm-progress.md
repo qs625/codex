@@ -3047,3 +3047,49 @@ fast-forwarded to it first):
 
 All three briefs require an explicit statement of whether cargo/rustc was
 running during any end-to-end measurement.
+
+### dev3 correction: the to_vec root cause is not legacy compat (2026-11-21)
+
+My brief claimed `project_legacy_init_context(&mut [RolloutItem])` was why the
+deep clone exists. dev3 measured it and I was wrong: on 40 largest archives,
+818 TurnContexts needed legacy upgrades in only 8 cases (0.98%), all from two
+October sessions; recent archives need zero. **Do not treat legacy compat as
+an optimization target again.**
+
+The real reason the clone cannot simply be borrowed is different: the
+projection consumers (`compact_display_projection_owned_rollout_items`) do
+`retain`/`retain_mut`/in-place folding and need an owned Vec, and
+`DisplayRolloutItems` stores `Vec<Group>` (Items / ResumedPrefix /
+Checkpoint{compacted, suffix}) that must be flattened before it can cross the
+`thread-service-api` boundary as a contiguous slice.
+
+dev3 then measured the thing that actually matters — lock hold time, not total
+time:
+
+| read | lock wait | lock held | of which `to_vec` | share of view |
+|---|---:|---:|---:|---:|
+| 1 | 0.0002ms | 70.6ms | 70.6ms | 35.4% |
+| 2 | 0.0002ms | 55.0ms | 55.0ms | 41.4% |
+| 3 | 0.0003ms | 44.0ms | 44.0ms | 36.2% |
+
+Lock hold time is 100% `to_vec`, and it blocks `append_display_rollout_items`.
+During one read the append count is p50=2 / p90=3 / max=7, so the naive
+`Arc::make_mut` fix would be a net loss: each collided append pays 59–70ms
+(1 flat group) or 40ms (3 groups), i.e. 120–140ms of write latency versus the
+44–70ms blocked today. **Rejected on measurement, not on taste.**
+
+Also measured: `RolloutItem` is a 736-byte enum, so move-flattening 3 groups
+costs 0.10–0.13ms versus 127.9ms for a deep clone — three orders of magnitude,
+because move only memcpys the struct and never touches the 310MB of heap
+payload.
+
+Design page: `~/.morpheus/analysis-artifacts/dev3-thread-read-view-cost-20261121/DESIGN-d-prime.md`.
+Chosen shape is `Vec<Arc<RolloutItem>>` payload sharing (≈62KB pointer table,
+no second 310MB copy), with identical snapshot semantics (built inside the same
+lock, so a read still sees the tail at lock acquisition).
+
+Rulings: (a) `Group::Checkpoint` materializes as it does today rather than
+changing `protocol`'s `replacement_history` — protocol is a cross-client
+contract; (b) the 0.02–0.05ms pointer-table estimate must be measured before
+implementation, abort if >1ms; (c) scheduled **after** dev1's turn/start work,
+since 368ms of send latency outranks 44–70ms of view.
