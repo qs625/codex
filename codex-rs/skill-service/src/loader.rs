@@ -103,6 +103,7 @@ struct DependencyTool {
 }
 
 const SKILLS_FILENAME: &str = "SKILL.md";
+const REFERENCES_DIR_NAME: &str = "references";
 const AGENTS_DIR_NAME: &str = ".agents";
 const SKILLS_METADATA_DIR: &str = "agents";
 const SKILLS_METADATA_FILENAME: &str = "openai.yaml";
@@ -559,6 +560,24 @@ async fn discover_skills_under_root(
             }
         };
 
+        // A skill's `references/` tree is documentation, not a nested skill
+        // root. Skipping it avoids walking thousands of files per skill while
+        // preserving the conservative rule: only a directory that itself
+        // contains SKILL.md prunes its direct `references/` child.
+        // `read_directory` entries do not carry symlink identity, so confirm
+        // the candidate with one metadata call. A symlinked SKILL.md is not a
+        // skill (the loader ignores it), and must not prune references.
+        let has_skill_file = match entries
+            .iter()
+            .find(|entry| entry.file_name == SKILLS_FILENAME && entry.is_file)
+        {
+            Some(_) => fs
+                .get_metadata(&dir.join(SKILLS_FILENAME), /*sandbox*/ None)
+                .await
+                .is_ok_and(|metadata| metadata.is_file && !metadata.is_symlink),
+            None => false,
+        };
+
         for entry in entries {
             let file_name = entry.file_name;
             if file_name.starts_with('.') {
@@ -573,6 +592,14 @@ async fn discover_skills_under_root(
                     continue;
                 }
             };
+
+            if has_skill_file
+                && file_name == REFERENCES_DIR_NAME
+                && metadata.is_directory
+                && !metadata.is_symlink
+            {
+                continue;
+            }
 
             if metadata.is_symlink {
                 if !follow_symlinks {
