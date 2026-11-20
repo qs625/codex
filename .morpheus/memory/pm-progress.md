@@ -3111,11 +3111,19 @@ implementation is running in parallel.
 ### Baseline flake found while triaging (2026-11-21)
 
 `thread-service` `agent::control::tests::root_external_followup_resolves_target_within_sender_scope`
-is **flaky on canonical** `c0d3185e7`, not caused by any in-flight branch: 6
-runs gave 4 passes (0.08–0.09s) and 2 timeouts. A `sample` of the hung run
-shows the test parked on a tokio current-thread runtime `park` waiting for a
-wakeup that never arrives. My first single run passed, and I briefly told dev2
-it was a regression — corrected after sampling 6 runs. Worth a separate slice:
-if the flake reflects product behavior, external followup resolution can
-occasionally drop a wakeup, which would affect inter-agent delivery. Not
-blocking the current tranches.
+is **flaky on canonical** `c0d3185e7`, not caused by any in-flight branch.
+Measured across three batches (6 + 4 + 10 runs): 4/6 pass, 1/4 pass, 6/10 pass —
+roughly a third to two thirds of runs hang. A `sample` of a hung run shows the
+test parked on a tokio current-thread runtime `park` waiting for a wakeup that
+never arrives. My first single run passed, and I briefly told dev2 it was a
+regression — corrected after sampling. Worth a separate slice: if the flake
+reflects product behavior, external followup resolution can occasionally drop a
+wakeup, which would affect inter-agent delivery. Not blocking the current
+tranches.
+
+Also note for merge planning: dev3's `thread_processor.rs` touch is a single
+re-export at line 28 while dev2 edits the `merge_persisted_resume_metadata_from_live_config`
+and `persist_reconciled_thread_run_config` bodies (570–870); dev2 touches
+`request_processors.rs:424` and dev3 touches `:671`. Hunk ranges are disjoint,
+so both branches should merge without manual conflict resolution — verify with
+an actual merge rather than assuming.
