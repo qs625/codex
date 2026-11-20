@@ -2700,23 +2700,24 @@ impl ThreadServiceState {
         config: &crate::agent::external::ExternalSpawnConfig,
         stored_thread: &StoredThread,
     ) -> CodexResult<SharedLiveThread> {
-        let history = stored_thread
-            .history
-            .as_ref()
-            .map(|history| history.items.clone())
-            .ok_or_else(|| {
+        if stored_thread.history.is_none() {
+            return Err(
                 CodexErr::Fatal(format!(
                     "persisted external thread {} did not include history",
                     stored_thread.thread_id
                 ))
-            })?;
+            );
+        }
         self.live_thread_factory
             .resume(
                 Arc::clone(&self.thread_store),
                 ResumeThreadParams {
                     thread_id: stored_thread.thread_id,
                     rollout_path: stored_thread.rollout_path.clone(),
-                    history: Some(history),
+                    // The local writer only consults whether history was already
+                    // loaded; it resumes from rollout_path and must not clone the
+                    // complete stored history just to mark it present.
+                    history: Some(Vec::new()),
                     include_archived: false,
                     metadata: ThreadPersistenceMetadata {
                         cwd: Some(config.cwd.to_path_buf()),

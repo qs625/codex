@@ -124,7 +124,12 @@ pub struct ResumeThreadParams {
     pub thread_id: ThreadId,
     /// Known local rollout path when the caller resumed from a specific file.
     pub rollout_path: Option<PathBuf>,
-    /// Known replay history for the resumed thread, if already loaded by the caller.
+    /// Whether replay history is already owned by the caller.
+    ///
+    /// The local store only consults presence here to avoid re-reading history
+    /// when resolving a rollout path; it does not retain these items. Callers
+    /// that already know the path should pass an empty vector rather than
+    /// cloning a large history.
     pub history: Option<Vec<RolloutItem>>,
     /// Whether archived threads may be reopened.
     pub include_archived: bool,

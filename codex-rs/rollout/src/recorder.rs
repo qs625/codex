@@ -999,6 +999,37 @@ impl RolloutRecorder {
         Self::load_rollout_snapshot_inner(path, true).await
     }
 
+    /// Visit non-empty rollout lines without retaining the complete file text.
+    ///
+    /// Full-session resumes still build the complete item list; the point of
+    /// streaming here is to avoid holding both the raw JSONL text and the
+    /// parsed representation at the same time.
+    async fn for_each_rollout_line(
+        path: &Path,
+        mut visit: impl FnMut(&str),
+    ) -> std::io::Result<()> {
+        let file = tokio::fs::File::open(path).await?;
+        let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+        let mut line = String::new();
+        let mut saw_nonempty = false;
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).await? == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            saw_nonempty = true;
+            visit(trimmed);
+        }
+        if !saw_nonempty {
+            return Err(IoError::other("empty session file"));
+        }
+        Ok(())
+    }
+
     async fn load_rollout_snapshot_inner(
         path: &Path,
         loaded_resume_only: bool,
@@ -1010,10 +1041,6 @@ impl RolloutRecorder {
         };
         let path = path.as_path();
         trace!("Resuming rollout from {path:?} (full snapshot)");
-        let text = tokio::fs::read_to_string(path).await?;
-        if text.trim().is_empty() {
-            return Err(IoError::other("empty session file"));
-        }
 
         let mut items: Vec<RolloutItem> = Vec::new();
         let mut thread_id: Option<ThreadId> = None;
@@ -1022,11 +1049,7 @@ impl RolloutRecorder {
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
         let mut last_run_config = None;
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
+        Self::for_each_rollout_line(path, |trimmed| {
             // Continue to parse the normal summary/identity prefix. After it,
             // only session metadata (if still missing) and events can matter.
             if loaded_resume_only
@@ -1036,15 +1059,15 @@ impl RolloutRecorder {
                 && let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed)
                 && envelope.item_type != "event_msg"
             {
-                continue;
+                return;
             }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
                 Err(e) => {
                     summary.observe_nonempty_line(None);
-                    warn!("failed to parse line as JSON: {line:?}, error: {e}");
+                    warn!("failed to parse line as JSON: {trimmed:?}, error: {e}");
                     parse_errors = parse_errors.saturating_add(1);
-                    continue;
+                    return;
                 }
             };
             summary.observe_nonempty_line(parsed.line.as_ref().ok());
@@ -1066,7 +1089,7 @@ impl RolloutRecorder {
                 }
             }
             let Some(rollout_line) = parsed.after_legacy_filter() else {
-                continue;
+                return;
             };
             if loaded_resume_only {
                 match rollout_line {
@@ -1082,7 +1105,7 @@ impl RolloutRecorder {
                     },
                     Err(_) => parse_errors = parse_errors.saturating_add(1),
                 }
-                continue;
+                return;
             }
             match rollout_line {
                 Ok(rollout_line) => match rollout_line.item {
@@ -1112,7 +1135,8 @@ impl RolloutRecorder {
                     parse_errors = parse_errors.saturating_add(1);
                 }
             }
-        }
+        })
+        .await?;
 
         items.extend(last_run_config);
         tracing::debug!(

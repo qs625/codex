@@ -844,7 +844,9 @@ async fn run_isolated_compact_sampling_inner(
     summary_display_id: &str,
     usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
 ) -> CodexResult<String> {
-    let base_instructions = sess.get_base_instructions().await;
+    let base_instructions = protocol::models::BaseInstructions {
+        text: sess.base_instructions_for_turn(turn_context).await,
+    };
     let prompt = build_prompt(PromptBuildParams {
         input,
         tools: Vec::new(),

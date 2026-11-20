@@ -105,6 +105,7 @@ use protocol::items::TurnItem;
 use protocol::items::UserMessageItem;
 use protocol::items::build_hook_prompt_message;
 use protocol::models::MessagePhase;
+use protocol::models::BaseInstructions;
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageContentDeltaEvent;
@@ -2451,7 +2452,9 @@ async fn run_sampling_request_inner(
         ),
     };
 
-    let base_instructions = sess.get_base_instructions().await;
+    let base_instructions = BaseInstructions {
+        text: sess.base_instructions_for_turn(turn_context.as_ref()).await,
+    };
     client_session.begin_request_transport();
     let mut retries = 0u64;
     let mut checkpoint_canonical_assistant_message = None;

@@ -147,7 +147,9 @@ impl Session {
                                 ResumeThreadParams {
                                     thread_id: resumed_history.conversation_id,
                                     rollout_path: resumed_history.rollout_path.clone(),
-                                    history: Some(resumed_history.history.clone()),
+                                    // The local writer only consults whether history
+                                    // was already loaded; it resumes from rollout_path.
+                                    history: Some(Vec::new()),
                                     include_archived: true,
                                     metadata: ThreadPersistenceMetadata {
                                         cwd: Some(config.cwd.to_path_buf()),

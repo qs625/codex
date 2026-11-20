@@ -1082,6 +1082,26 @@ fn push_init_context_section(
     });
 }
 
+/// Record an initialization-context section for display only.
+///
+/// Agent role instructions live in the top-level `instructions` field, so they
+/// must stay out of the model-visible `input` list while remaining auditable in
+/// the injected-context UI.
+fn push_display_only_init_context_section(
+    drafts: &mut Vec<InitContextSectionDraft>,
+    role: &'static str,
+    kind: &'static str,
+    text: String,
+    structured: Option<InitContextStructured>,
+) {
+    drafts.push(InitContextSectionDraft {
+        role,
+        kind,
+        text,
+        structured,
+    });
+}
+
 pub(super) struct DisplayFact {
     pub(super) item: RolloutItem,
 }
@@ -1575,28 +1595,13 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         user_instructions: &UserInstructionsAssembly,
-        agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
+        _agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> InitContextSnapshot {
-        let session_source = {
-            let state = self.state.lock().await;
-            state.session_configuration.session_source.clone()
-        };
         let mut developer_sections = Vec::new();
         let mut contextual_user_sections = Vec::new();
 
-        let agent_role_instructions = match agent_role_instructions_override {
-            Some(instructions) => instructions.clone(),
-            None => {
-                self.current_agent_role_developer_instructions(turn_context, &session_source)
-                    .await
-            }
-        };
-        if let Some(agent_role_instructions) = agent_role_instructions {
-            developer_sections.push(format_agent_role_init_context_section(
-                &agent_role_instructions,
-            ));
-        }
-
+        // Agent role text is sent as part of the top-level `instructions` field,
+        // so it must not also appear as a model-visible `developer` input item.
         if turn_context.config.include_skill_instructions
             && let Some(skills_section) = self.render_available_skills_section(turn_context).await
         {
@@ -1667,6 +1672,35 @@ impl Session {
             })
     }
 
+    /// Resolve the base instructions for this turn, folding the agent role into
+    /// the top-level `instructions` field instead of a `developer` input message.
+    pub(crate) async fn base_instructions_for_turn(&self, turn_context: &TurnContext) -> String {
+        let base = {
+            let state = self.state.lock().await;
+            state.session_configuration.base_instructions.clone()
+        };
+        let session_source = {
+            let state = self.state.lock().await;
+            state.session_configuration.session_source.clone()
+        };
+        let Some(role) = self
+            .current_agent_role_developer_instructions(turn_context, &session_source)
+            .await
+        else {
+            return base;
+        };
+        let role_instructions = role.instructions.trim();
+        if role_instructions.is_empty() || base.contains(role_instructions) {
+            return base;
+        }
+        let section = format_agent_role_init_context_section(&role);
+        if base.trim().is_empty() {
+            section
+        } else {
+            format!("{base}\n\n{section}")
+        }
+    }
+
     pub(crate) async fn reference_context_item_for_turn(
         &self,
         turn_context: &TurnContext,
@@ -1693,20 +1727,11 @@ impl Session {
             .current_user_instructions_for_turn(turn_context, session_user_instructions)
             .await;
         item.user_instructions = user_instructions.combined();
+        // Agent role text travels in the top-level `instructions` field, so the
+        // persisted developer instructions stay limited to real developer policy.
         let agent_role_instructions = self
             .current_agent_role_developer_instructions(turn_context, &session_source)
             .await;
-        if let Some(agent_role_instructions) = agent_role_instructions.as_ref()
-            && !developer_instructions_contains_section(
-                item.developer_instructions.as_deref(),
-                &agent_role_instructions.instructions,
-            )
-        {
-            append_developer_instructions_section(
-                &mut item.developer_instructions,
-                agent_role_instructions.instructions.clone(),
-            );
-        }
         let snapshot = self
             .build_init_context_snapshot(
                 turn_context,
@@ -3703,9 +3728,7 @@ impl Session {
                     .await
             }
         };
-        if let Some(role) = agent_role_instructions.as_ref() {
-            snapshot_developer_sections.push(format_agent_role_init_context_section(role));
-        }
+        // Agent role text is carried by the top-level `instructions` field.
         // Keep the guardian policy prompt out of the aggregated developer bundle so it
         // stays isolated as its own top-level developer message for guardian subagents.
         if !separate_guardian_developer_message
@@ -3718,8 +3741,7 @@ impl Session {
                 .is_some_and(|role| developer_instructions_trimmed == role.instructions.trim());
             if is_exact_agent_role_instructions {
                 if let Some(role) = agent_role_instructions.as_ref() {
-                    push_init_context_section(
-                        &mut separate_developer_sections,
+                    push_display_only_init_context_section(
                         &mut display_section_drafts,
                         "developer",
                         "agentRole",
@@ -3750,8 +3772,7 @@ impl Session {
                 &agent_role_instructions.instructions,
             )
         {
-            push_init_context_section(
-                &mut separate_developer_sections,
+            push_display_only_init_context_section(
                 &mut display_section_drafts,
                 "developer",
                 "agentRole",
@@ -4246,17 +4267,7 @@ impl Session {
             .await;
         let mut reference_context_item = turn_context.to_turn_context_item();
         reference_context_item.user_instructions = user_instructions.combined();
-        if let Some(agent_role_instructions) = agent_role_instructions.as_ref()
-            && !developer_instructions_contains_section(
-                reference_context_item.developer_instructions.as_deref(),
-                &agent_role_instructions.instructions,
-            )
-        {
-            append_developer_instructions_section(
-                &mut reference_context_item.developer_instructions,
-                agent_role_instructions.instructions.clone(),
-            );
-        }
+        // Agent role text travels in the top-level `instructions` field.
         let mut initialization_display_item = assembled.display_item;
         initialization_display_item.injection_reason = Some("compaction".to_string());
         initialization_display_item.preview = format!(

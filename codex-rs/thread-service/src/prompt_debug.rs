@@ -9,6 +9,7 @@ use mcp_service_api::McpConnectionRuntimeFactory;
 use model_service_api::SharedModelProviderFactory;
 use protocol::error::Result as CodexResult;
 use protocol::models::ResponseItem;
+use protocol::models::BaseInstructions;
 use protocol::protocol::SessionSource;
 use protocol::user_input::UserInput;
 use thread_store_api::LiveThreadFactory;
@@ -111,7 +112,9 @@ pub(crate) async fn build_prompt_input_from_session(
         &CancellationToken::new(),
     )
     .await?;
-    let base_instructions = sess.get_base_instructions().await;
+    let base_instructions = BaseInstructions {
+        text: sess.base_instructions_for_turn(&turn_context).await,
+    };
     let prompt = build_prompt(PromptBuildParams {
         input: prompt_input,
         tools: sess.services.tool_service.model_visible_specs(
