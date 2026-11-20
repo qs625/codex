@@ -1804,15 +1804,35 @@ mod tests {
             ensure_conversation_listener(context.clone(), thread_id, connection_id).await,
             Ok(EnsureConversationListenerResult::Attached)
         ));
-        native.thread.shutdown_and_wait().await?;
+        // Gate publication of the shutdown status, without blocking the
+        // thread-state lock that startup notifications also need.
+        let state = context.thread_state_manager.thread_state(thread_id).await;
+        let commands = state.lock().await.listener_command_tx().expect("attached listener");
+        let terminal_gate = context.thread_watch_manager
+            .lock_status_transition(thread_id.to_string()).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(
+                async { native.thread.shutdown_and_wait().await.map_err(anyhow::Error::from) },
+                async {
+                    commands.closed().await;
+                    Ok::<(), anyhow::Error>(())
+                },
+            )
+        }).await.expect("native shutdown and terminal handler entry must complete")?;
         assert!(rollout.is_file());
-        drop(service.remove_thread(&thread_id).await);
+        let removed = service.remove_thread(&thread_id).await.expect("native registry owner");
+        assert!(Arc::ptr_eq(&removed, &native.thread));
+        drop(removed);
         drop(native);
+        assert!(service.get_thread(thread_id).await.is_err());
+        assert!(weak.upgrade().is_some(), "in-flight terminal handler owns the native thread");
+        drop(terminal_gate);
         tokio::time::timeout(Duration::from_secs(5), async {
             while weak.upgrade().is_some() {
                 tokio::task::yield_now().await;
             }
         }).await.expect("real native CodexThread must lose its final strong owner");
+        assert!(!state.lock().await.listener_matches(session_id));
         assert_eq!(
             context.thread_state_manager.subscribed_connection_ids(thread_id).await,
             vec![connection_id],
