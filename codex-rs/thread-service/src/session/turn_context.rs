@@ -62,6 +62,28 @@ pub(crate) struct TurnSkillsContext {
     pub(crate) implicit_invocation_seen_skills: Arc<Mutex<HashSet<String>>>,
 }
 
+/// Settings snapshot produced under `settings_update_lock` and consumed by the
+/// unlocked half of turn start.
+#[derive(Clone)]
+pub(crate) struct TurnStartSnapshot {
+    pub(crate) sub_id: String,
+    /// `SessionState::settings_revision` at the moment this snapshot's
+    /// configuration was published.
+    pub(crate) settings_revision: u64,
+    /// `SessionState::settings_commit_revision` once the mutation's in-lock
+    /// side effects completed. A turn may only publish when both revisions
+    /// still match.
+    pub(crate) settings_commit_revision: u64,
+    pub(crate) session_configuration: SessionConfiguration,
+    /// Turn-local environment override from the original settings update.
+    ///
+    /// `SessionConfiguration::apply` does not persist this override, so a
+    /// conflict rebuild must carry it forward instead of falling back to the
+    /// sticky session environments.
+    pub(crate) turn_local_environments: Option<Vec<TurnEnvironmentSelection>>,
+    pub(crate) turn_environments: ResolvedTurnEnvironments,
+}
+
 impl TurnSkillsContext {
     pub(crate) fn new(outcome: Arc<SkillLoadOutcome>) -> Self {
         Self {
@@ -1132,19 +1154,32 @@ impl Session {
         sub_id: String,
         updates: SessionSettingsUpdate,
     ) -> CodexResult<Arc<TurnContext>> {
-        let _settings_update_guard = self.settings_update_lock.lock().await;
-        self.new_turn_with_sub_id_locked(sub_id, updates).await
+        // Mirrors the production handler: the lock only covers the settings
+        // mutation; the snapshot build runs unlocked and re-validates the
+        // settings revision before publishing.
+        let snapshot = {
+            let _settings_update_guard = self.settings_update_lock.lock().await;
+            self.apply_turn_settings_locked(sub_id, &updates).await?
+        };
+        self
+            .build_turn_from_snapshot(snapshot, updates.final_output_json_schema)
+            .await
     }
 
-    pub(super) async fn new_turn_with_sub_id_locked(
+    /// Locked half of turn start: applies the settings update, records the new
+    /// configuration, and runs the config-change side effects. Everything that
+    /// only needs a snapshot of the resulting configuration is deferred to
+    /// [`Self::build_turn_from_snapshot`], which must be called without holding
+    /// `settings_update_lock`.
+    pub(super) async fn apply_turn_settings_locked(
         &self,
         sub_id: String,
-        updates: SessionSettingsUpdate,
-    ) -> CodexResult<Arc<TurnContext>> {
+        updates: &SessionSettingsUpdate,
+    ) -> CodexResult<TurnStartSnapshot> {
         let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();
         let update_result: CodexResult<_> = {
             let mut state = self.state.lock().await;
-            match state.session_configuration.clone().apply(&updates) {
+            match state.session_configuration.clone().apply(updates) {
                 Ok(next) => {
                     let mut effective_environments = updates
                         .environments
@@ -1172,8 +1207,13 @@ impl Session {
                     let new_config = notify_config_contributors
                         .then(|| Self::build_effective_session_config(&next));
                     state.session_configuration = next.clone();
+                    // The assignment revision is bumped in this same critical
+                    // section so a concurrent build can never observe the new
+                    // configuration while still reading the old revision.
+                    let settings_revision = state.bump_settings_revision();
                     Ok((
                         next,
+                        settings_revision,
                         turn_environments,
                         permission_profile_changed,
                         previous_cwd,
@@ -1189,6 +1229,7 @@ impl Session {
 
         let (
             session_configuration,
+            settings_revision,
             turn_environments,
             permission_profile_changed,
             previous_cwd,
@@ -1224,15 +1265,198 @@ impl Session {
             self.refresh_managed_network_proxy_for_current_permission_profile()
                 .await;
         }
+        // MCP approval/permission state is session-scoped and must follow the
+        // committed configuration. Applying it here (under
+        // `settings_update_lock`, before the commit revision is published)
+        // keeps discarded unlocked builds from mutating shared MCP state.
+        self.sync_mcp_policy_to(&session_configuration).await;
+        // Commit point: every in-lock side effect for this settings change has
+        // completed, so a turn built concurrently can now safely observe it.
+        let settings_commit_revision = {
+            let mut state = self.state.lock().await;
+            state.bump_settings_commit_revision()
+        };
 
-        Ok(self
-            .new_turn_from_configuration(
-                sub_id,
-                session_configuration,
-                updates.final_output_json_schema,
-                turn_environments,
+        Ok(TurnStartSnapshot {
+            sub_id,
+            settings_revision,
+            settings_commit_revision,
+            session_configuration,
+            turn_local_environments: updates.environments.clone(),
+            turn_environments,
+        })
+    }
+
+    /// Builds the turn context from a settings snapshot without holding
+    /// `settings_update_lock`, then confirms the session configuration still
+    /// matches the snapshot before publishing the turn.
+    ///
+    /// If a concurrent settings mutation landed during the build, the turn is
+    /// rebuilt from the authoritative configuration. A bounded number of
+    /// unlocked attempts is followed by a locked fallback, so the returned turn
+    /// never publishes a superseded snapshot.
+    pub(crate) async fn build_turn_from_snapshot(
+        &self,
+        snapshot: TurnStartSnapshot,
+        final_output_json_schema: Option<Option<Value>>,
+    ) -> CodexResult<Arc<TurnContext>> {
+        const MAX_UNLOCKED_ATTEMPTS: usize = 2;
+        let mut snapshot = snapshot;
+        for attempt in 0..MAX_UNLOCKED_ATTEMPTS {
+            self.unlocked_turn_build_hook().await;
+            let turn_context = Box::pin(self.new_turn_from_configuration(
+                snapshot.sub_id.clone(),
+                snapshot.session_configuration.clone(),
+                final_output_json_schema.clone(),
+                snapshot.turn_environments.clone(),
+            ))
+            .await;
+            if self.settings_snapshot_is_current(&snapshot).await {
+                // Only the build that is actually published may touch shared
+                // MCP policy; a discarded attempt must leave it untouched.
+                self.sync_mcp_policy_to(&snapshot.session_configuration).await;
+                return Ok(turn_context);
+            }
+            if attempt + 1 == MAX_UNLOCKED_ATTEMPTS {
+                break;
+            }
+            // Wait out any in-flight commit before snapshotting again; this path
+            // is unlocked, so acquiring the lock here cannot deadlock.
+            self.await_settings_committed().await;
+            snapshot = self
+                .current_turn_start_snapshot(
+                    snapshot.sub_id.clone(),
+                    snapshot.turn_local_environments.clone(),
+                    snapshot.turn_environments.clone(),
+                )
+                .await?;
+        }
+        // Repeated contention: fall back to building under `settings_update_lock`
+        // so no settings-mutation path that honors the commit protocol can land
+        // mid-build. This restores the pre-change serial semantics instead of
+        // publishing a stale snapshot.
+        let _settings_update_guard = self.settings_update_lock.lock().await;
+        let snapshot = self
+            .current_turn_start_snapshot(
+                snapshot.sub_id.clone(),
+                snapshot.turn_local_environments.clone(),
+                snapshot.turn_environments.clone(),
             )
-            .await)
+            .await?;
+        let turn_context = self
+            .new_turn_from_configuration(
+                snapshot.sub_id.clone(),
+                snapshot.session_configuration.clone(),
+                final_output_json_schema,
+                snapshot.turn_environments.clone(),
+            )
+            .await;
+        self.sync_mcp_policy_to(&snapshot.session_configuration).await;
+        Ok(turn_context)
+    }
+
+    /// True when no settings mutation landed after the snapshot was taken and
+    /// the mutation that produced it has fully committed its side effects.
+    async fn settings_snapshot_is_current(&self, snapshot: &TurnStartSnapshot) -> bool {
+        let state = self.state.lock().await;
+        state.settings_revision == snapshot.settings_revision
+            // A mutation in flight has already bumped the assignment revision
+            // but not yet published its commit revision; such a state must
+            // never be treated as current.
+            && state.settings_commit_revision == state.settings_revision
+            && state.settings_commit_revision == snapshot.settings_commit_revision
+    }
+
+    #[cfg(test)]
+    async fn unlocked_turn_build_hook(&self) {
+        let hook = self.unlocked_turn_build_hook.lock().await.clone();
+        let Some(hook) = hook else {
+            return;
+        };
+        hook.entered.add_permits(1);
+        let _ = hook.release.acquire().await;
+    }
+
+    #[cfg(not(test))]
+    async fn unlocked_turn_build_hook(&self) {}
+
+    /// Applies the session-scoped MCP approval policy and permission profile so
+    /// MCP elicitations follow the configuration of the turn being built.
+    async fn sync_mcp_policy_to(&self, session_configuration: &SessionConfiguration) {
+        #[cfg(test)]
+        self.mcp_policy_sync_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let mcp_connection_manager = self.services.mcp_connection_manager.read().await;
+        mcp_connection_manager.set_approval_policy(&session_configuration.approval_policy);
+        mcp_connection_manager.set_permission_profile(session_configuration.permission_profile());
+    }
+
+    /// Waits until any in-flight settings mutation has finished its in-lock
+    /// side effects.
+    ///
+    /// Settings mutations hold `settings_update_lock` for the whole commit, so
+    /// acquiring and immediately releasing it guarantees the commit revision has
+    /// caught up with the assignment revision.
+    async fn await_settings_committed(&self) {
+        drop(self.settings_update_lock.lock().await);
+    }
+
+    /// Reads the authoritative configuration for a retry after a concurrent
+    /// settings mutation, preserving the turn-local environment override.
+    ///
+    /// `fallback_environments` is the environment set resolved for the original
+    /// snapshot. If a concurrent settings change makes the refreshed environment
+    /// selections unresolvable, the turn keeps the already-resolved set instead
+    /// of failing: a turn whose environments resolved once should not fail
+    /// merely because another settings mutation raced it.
+    async fn current_turn_start_snapshot(
+        &self,
+        sub_id: String,
+        turn_local_environments: Option<Vec<TurnEnvironmentSelection>>,
+        fallback_environments: ResolvedTurnEnvironments,
+    ) -> CodexResult<TurnStartSnapshot> {
+        let (
+            settings_revision,
+            settings_commit_revision,
+            session_configuration,
+            effective_environments,
+        ) = {
+            let state = self.state.lock().await;
+            let session_configuration = state.session_configuration.clone();
+            let mut effective_environments = turn_local_environments
+                .clone()
+                .unwrap_or_else(|| session_configuration.environments.clone());
+            if turn_local_environments.is_none() {
+                Self::overlay_runtime_cwd_on_primary_environment(
+                    &mut effective_environments,
+                    &session_configuration.cwd,
+                );
+            }
+            (
+                state.settings_revision,
+                state.settings_commit_revision,
+                session_configuration,
+                effective_environments,
+            )
+        };
+        let turn_environments = match self.resolve_turn_environments(&effective_environments) {
+            Ok(turn_environments) => turn_environments,
+            Err(err) => {
+                warn!(
+                    "keeping the original turn environments after a concurrent settings \
+                     change made the refreshed selection unresolvable: {err}"
+                );
+                fallback_environments
+            }
+        };
+        Ok(TurnStartSnapshot {
+            sub_id,
+            settings_revision,
+            settings_commit_revision,
+            session_configuration,
+            turn_local_environments,
+            turn_environments,
+        })
     }
 
     pub(crate) fn resolve_turn_environments(
@@ -1266,13 +1490,6 @@ impl Session {
             .as_ref()
             .and_then(|metadata| metadata.agent_role.clone())
             .or_else(|| session_configuration.session_source.get_agent_role());
-        {
-            let mcp_connection_manager = self.services.mcp_connection_manager.read().await;
-            mcp_connection_manager.set_approval_policy(&session_configuration.approval_policy);
-            mcp_connection_manager
-                .set_permission_profile(session_configuration.permission_profile());
-        }
-
         let model_info = self
             .services
             .model_service
@@ -1404,6 +1621,9 @@ impl Session {
                 ResolvedTurnEnvironments::default()
             }
         };
+        // Compact/rollback/goal-continuation/prewarm/tasks build turns here
+        // rather than through turn start, so MCP policy is synced for them too.
+        self.sync_mcp_policy_to(&session_configuration).await;
 
         Box::pin(self.new_turn_from_configuration(
             sub_id,

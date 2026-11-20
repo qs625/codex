@@ -20,6 +20,15 @@ use protocol::protocol::TurnContextItem;
 /// Persistent, session-scoped state previously stored directly on `Session`.
 pub(crate) struct SessionState {
     pub(crate) session_configuration: SessionConfiguration,
+    /// Bumped in the same critical section that assigns
+    /// `session_configuration`. A turn built outside `settings_update_lock`
+    /// compares this to detect that its snapshot was superseded.
+    pub(crate) settings_revision: u64,
+    /// Bumped once a settings mutation's in-lock side effects (hooks, proxy,
+    /// shell snapshot, caches) have completed. Together with
+    /// `settings_revision` this prevents a turn from publishing a snapshot
+    /// whose configuration is newer than its hooks.
+    pub(crate) settings_commit_revision: u64,
     pub(crate) history: ContextManager,
     pub(crate) capacity_sample_attempted: bool,
     compact_window_start: Option<usize>,
@@ -53,6 +62,8 @@ impl SessionState {
         let history = ContextManager::new();
         Self {
             session_configuration,
+            settings_revision: 0,
+            settings_commit_revision: 0,
             history,
             capacity_sample_attempted: false,
             compact_window_start: None,
@@ -71,6 +82,19 @@ impl SessionState {
     }
 
     // History helpers
+    pub(crate) fn bump_settings_revision(&mut self) -> u64 {
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.settings_revision
+    }
+
+    pub(crate) fn bump_settings_commit_revision(&mut self) -> u64 {
+        // Commit revision tracks the assignment revision it has caught up to, so
+        // `settings_commit_revision == settings_revision` means "fully
+        // committed". A snapshot taken mid-commit is therefore detectable.
+        self.settings_commit_revision = self.settings_revision;
+        self.settings_commit_revision
+    }
+
     pub(crate) fn record_items<I>(&mut self, items: I, policy: TruncationPolicy)
     where
         I: IntoIterator,

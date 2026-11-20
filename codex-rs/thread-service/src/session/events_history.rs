@@ -3270,6 +3270,12 @@ impl Session {
         self.append_compact_checkpoint_display_items(&checkpoint_items)
             .await;
 
+        // This path mutates `session_configuration` outside turn start, so it
+        // must join the same settings commit protocol: holding
+        // `settings_update_lock` keeps it from publishing a commit revision on
+        // behalf of an in-flight settings mutation whose side effects (hooks,
+        // proxy, MCP) are not finished yet.
+        let _settings_update_guard = self.settings_update_lock.lock().await;
         let mut state = self.state.lock().await;
         state.session_configuration.user_instructions = UserInstructionsAssembly::restored(
             user_instructions,
@@ -3278,6 +3284,13 @@ impl Session {
                 .and_then(|item| item.init_context_snapshot.as_ref())
                 .map(|snapshot| snapshot.contextual_user_sections.clone()),
         );
+        // `user_instructions` feeds the per-turn context, so a turn built
+        // concurrently must not publish stale instructions. Under the lock this
+        // path has no unlocked side effects, so assignment and commit advance
+        // together; leaving the commit behind would force every later turn
+        // build onto the locked fallback.
+        state.bump_settings_revision();
+        state.bump_settings_commit_revision();
         state.replace_history_with_compact_window_start(
             items,
             reference_context_item,
@@ -4363,6 +4376,9 @@ impl Session {
         let mut state = self.state.lock().await;
         let mut presentation = self.display_presentation.lock().await;
         if presentation.name.is_none() {
+            // `thread_name` is presentation-only and never reaches TurnContext,
+            // so it deliberately does not advance the settings revisions: doing
+            // so would make in-flight turn builds retry for no reason.
             state.session_configuration.thread_name = Some(name.clone());
             presentation.name = Some(name);
             presentation.updated_at = stored_thread.updated_at.timestamp();
