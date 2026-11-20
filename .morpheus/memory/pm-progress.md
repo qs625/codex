@@ -2763,3 +2763,23 @@ no per-point benchmark frameworks, repeated builds or paid trial loops.
   whenever current_turn exists, and None otherwise.
 - Disk: free space hit 6GB after three parallel cargo runs. Removed canonical
   `target/debug/incremental` (15G, regenerable); free is back to 19GB.
+- Cargo sharing was silently broken and is now fixed. `cargo` is the
+  huacnlee/cargo fork (0.102.0-9), which keys one shared build directory per
+  project at `~/.cargo/targets/<name>-<hash>/` (hash from origin remote or the
+  main `.git`), puts binaries in `./target` as links, shares registry deps in
+  `~/.cargo/targets/shared-deps/`, and deliberately ignores `--target-dir`,
+  `CARGO_TARGET_DIR`, `build.target-dir` and `build.build-dir`.
+  The defect: `~/.cargo/targets/source_workspace-50c3ce8f` had been replaced by
+  a symlink to canonical `./target`, so the fork could not create its own
+  directory. Evidence: dev-3's rlibs were independent inodes (links=1) absent
+  from `~/.cargo/targets`; dev checkouts used the stock layout (`deps/`,
+  `incremental/`, `build/`) with no `.out/`; canonical `.out` held 1188
+  dangling links pointing back into itself; building codex-arg0 in dev-3 took
+  33s and recompiled 5 workspace crates.
+  Fix: removed the symlink, removed the three dev `codex-rs/target` trees and
+  canonical `./target` (all stale stock-layout output, 66G), then rebuilt.
+  After: `~/.cargo/targets/source_workspace-50c3ce8f` is a real directory with
+  the fork layout; the three dev checkouts keep only ~4K–836K of binary links;
+  first build 33s, second worktree 6.1s, repeat 1.4–2.3s. Disk 92G → 148G.
+  Note: the fork serializes builds that share a project directory, so
+  parallel worktrees now queue on the same build lock instead of duplicating.
