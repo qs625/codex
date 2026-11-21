@@ -1112,3 +1112,48 @@ own domain derivation. Verified violations currently inside it:
 Rule going forward for this project: when code must move, move it *down* the
 dependency graph toward the domain crate that already owns the types, never up
 into the contract crate, and never keep a shim copy "for compatibility".
+
+### dev3 merged: display projection single source (2026-11-22)
+
+`540dbe9de` merged as `665733cc5` (1 file, +455/−206 in
+`thread_read_activity_projection.rs`).
+
+Replaced four hand-synchronized implementations (clone path, owned path,
+zero-copy borrowed path, and a probe that re-implemented all three rewrite
+rules) with one slot pipeline:
+
+- `DisplaySlot { Borrowed, CloneOnKeep, Owned }` plus `DisplayProjection`.
+- One `project_display_slots` runs `filter_normalize → collapse (two passes) →
+  insert_legacy_summary` in order; the probe and the borrowed builder both run
+  the same pipeline in borrowed mode.
+- `classify_injected_context_for_display` is the only stage-A rule; the owned
+  rewrite and the probe read it instead of re-deriving it.
+- `CloneOnKeep` clones only items that survive filtering — this was the
+  reviewer's blocking finding on the first design (the initial version cloned
+  everything before filtering, which would have regressed the large-payload
+  path). `normalize_injected_context_for_display` is now a thin wrapper over
+  `classify_...`, not a second rule set.
+- The borrowed builder returns `Option` and declines with `None` when a rewrite
+  is needed, so a release build cannot emit a half-rewritten view.
+
+Synchronization points the old doc demanded: 8 → 0. Duplicate rule matches
+3 → 1, predicates 2 → 1, decisions 2 → 1.
+
+Evidence: owned/clone/borrowed byte-identical on non-rewrite corpora; on
+rewrite corpora owned==clone and borrowed declines; mutation that drops the
+stage-3 `needs_owned` flag makes
+`shared_projection_falls_back_for_legacy_compact_summary_insertion` fail with
+`borrowed fast path diverged from owned projection`, then passes when restored;
+`std::ptr::eq` assertions prove the borrowed path does not clone.
+
+Production lines grew 1487 → 1582 (+95). That is the honest cost of an explicit
+pipeline skeleton, and it buys removing the drift hazard on the code that
+decides what a user sees after compaction. PM verified the two remaining
+`thread_processor` failures (`cold_list_projection_emits_only_semantic_lifecycle_statuses`,
+`runtime_restart_outcome_allows_new_terminal_and_runtime_facts`) fail
+identically at parent `03ee5efb5` (240 passed/2 failed vs 245 passed/2 failed),
+so they are pre-existing.
+
+Accepted residual: no end-to-end listing test that passes through
+`project_thread_from_runtime_snapshots`; path selection and fallback are covered
+at the `populate_*` layer instead.
