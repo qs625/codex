@@ -126,9 +126,11 @@ fn compact_summary_stream_guard_holds_bytewise_ascii_tool_tokens() {
     }
 }
 
-fn assert_no_contaminated_agent_message(items: &[RolloutItem]) {
+use std::borrow::Borrow;
+
+fn assert_no_contaminated_agent_message<T: Borrow<RolloutItem>>(items: &[T]) {
     for item in items {
-        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item.borrow()
             && let TurnItem::AgentMessage(message) = &event.item
         {
             for content in &message.content {
@@ -142,9 +144,9 @@ fn assert_no_contaminated_agent_message(items: &[RolloutItem]) {
     }
 }
 
-fn assert_no_contaminated_summary_delta(items: &[RolloutItem]) {
+fn assert_no_contaminated_summary_delta<T: Borrow<RolloutItem>>(items: &[T]) {
     for item in items {
-        if let RolloutItem::EventMsg(EventMsg::AgentMessageContentDelta(event)) = item
+        if let RolloutItem::EventMsg(EventMsg::AgentMessageContentDelta(event)) = item.borrow()
             && !compact_summary_is_usable(&event.delta)
         {
             assert!(
@@ -605,7 +607,7 @@ async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
             .iter()
             .all(|item| {
                 !matches!(
-                    item,
+                    item.as_ref(),
                     RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                         if matches!(
                             &event.item,
@@ -641,7 +643,7 @@ async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
 
     assert_eq!(result, DEFAULT_COMPACTED_MESSAGE);
     let snapshot = session.live_display_snapshot().await;
-    let display_summary = snapshot.items.iter().rev().find_map(|item| match item {
+    let display_summary = snapshot.items.iter().rev().find_map(|item| match item.as_ref() {
         RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
             TurnItem::ContextCompaction(compaction) => compaction.summary.clone(),
             _ => None,

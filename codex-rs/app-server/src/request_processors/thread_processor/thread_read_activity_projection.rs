@@ -179,6 +179,81 @@ fn build_display_turns_from_projection_items(projection_items: &[RolloutItem]) -
     turns
 }
 
+/// Whether the display projection would have to rewrite any item in place.
+///
+/// When this returns false, the same projection can run over borrowed items
+/// without cloning payloads. It must stay in lockstep with
+/// `compact_display_projection_rollout_items`: filtering is not a rewrite
+/// (borrowed items can be skipped), but normalization, compaction-boundary
+/// collapsing, and legacy summary insertion all are.
+///
+/// Concretely, any change to these three owned-path functions must be mirrored
+/// here (and in `build_display_turns_from_borrowed_rollout_items`):
+/// `normalize_injected_context_for_display`,
+/// `collapse_updated_injected_context_facts`, and
+/// `insert_legacy_compact_summary_if_needed`.
+pub(crate) fn display_projection_requires_owned_rewrite(
+    rollout_items: &[&RolloutItem],
+    requested_thread_id: Option<ThreadId>,
+) -> bool {
+    let mut limited = Vec::with_capacity(rollout_items.len());
+    for item in rollout_items.iter().copied() {
+        if !rollout_item_matches_requested_thread(item, requested_thread_id)
+            || !is_persisted_rollout_item(item, EventPersistenceMode::Limited)
+        {
+            continue;
+        }
+        // `normalize_injected_context_for_display` drops ordinary
+        // initialization items and rewrites compaction-reason ones. The probe
+        // must mirror both: the former never reach later stages, the latter do
+        // (with a rewritten kind).
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
+            && let protocol::items::TurnItem::InjectedContext(context) = &event.item
+            && matches!(
+                context.kind,
+                Some(
+                    protocol::items::InjectedContextKind::Initialization
+                        | protocol::items::InjectedContextKind::InitializationTools
+                )
+            )
+        {
+            if context.injection_reason.as_deref() == Some("compaction") {
+                return true;
+            }
+            continue;
+        }
+        limited.push(item);
+    }
+
+    // Collapsing keeps only the first occurrence of each compaction-boundary id
+    // and replaces its payload with the newest one. Duplicates are rare and the
+    // outcome depends on turn placement, so any duplicate forces the owned path
+    // rather than reasoning about whether the difference is observable.
+    let mut boundary_ids = HashSet::new();
+    for item in &limited {
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
+            && let protocol::items::TurnItem::InjectedContext(context) = &event.item
+            && matches!(
+                context.kind,
+                Some(protocol::items::InjectedContextKind::CompactionBoundary)
+            )
+        {
+            if !boundary_ids.insert(event.item.id().to_string()) {
+                return true;
+            }
+        }
+    }
+
+    // A legacy compact summary is synthesized only when no `Compacted` item
+    // exists but the prefix looks like a legacy compaction.
+    if !limited.iter().any(|item| matches!(item, RolloutItem::Compacted(_)))
+        && compact_summary_from_response_item_prefix_refs(&limited).is_some()
+    {
+        return true;
+    }
+    false
+}
+
 pub(crate) fn build_display_turns_from_owned_rollout_items(
     rollout_items: Vec<RolloutItem>,
 ) -> Vec<Turn> {
@@ -193,6 +268,55 @@ pub(crate) fn build_display_turns_from_owned_rollout_items_for_thread(
     let projection_items =
         compact_display_projection_owned_rollout_items(rollout_items, Some(thread_id));
     build_display_turns_from_projection_items(&projection_items)
+}
+
+/// Borrowed projection for the no-rewrite fast path.
+///
+/// Callers must have established `display_projection_requires_owned_rewrite`
+/// is false for the same items and thread filter; filtering and skipping are
+/// reproduced here without cloning any payload.
+fn build_display_turns_from_borrowed_rollout_items(
+    rollout_items: &[&RolloutItem],
+    requested_thread_id: Option<ThreadId>,
+) -> Vec<Turn> {
+    let limited: Vec<&RolloutItem> = rollout_items
+        .iter()
+        .copied()
+        .filter(|item| rollout_item_matches_requested_thread(item, requested_thread_id))
+        .filter(|item| is_persisted_rollout_item(item, EventPersistenceMode::Limited))
+        .filter(|item| normalize_injected_context_for_display_keeps(item))
+        .collect();
+    let mut turns = thread_history::build_turns_from_rollout_item_refs(&limited);
+    merge_associated_compaction_tools(&mut turns);
+    turns
+}
+
+/// Read-only mirror of `normalize_injected_context_for_display`'s keep/skip
+/// decision. Returns true when the item is kept unchanged.
+fn normalize_injected_context_for_display_keeps(item: &RolloutItem) -> bool {
+    let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+        return true;
+    };
+    let protocol::items::TurnItem::InjectedContext(context) = &event.item else {
+        return true;
+    };
+    match context.kind {
+        Some(protocol::items::InjectedContextKind::Initialization)
+            if context.injection_reason.as_deref() == Some("compaction") =>
+        {
+            false
+        }
+        Some(protocol::items::InjectedContextKind::InitializationTools)
+            if context.injection_reason.as_deref() == Some("compaction") =>
+        {
+            false
+        }
+        Some(
+            protocol::items::InjectedContextKind::Initialization
+            | protocol::items::InjectedContextKind::InitializationTools,
+        ) => false,
+        _ => true,
+    }
 }
 
 fn thread_id_for_display_projection(thread: &Thread) -> Option<ThreadId> {
@@ -622,6 +746,25 @@ pub(crate) fn populate_projected_display_turns_from_owned_rollout_items(
     apply_projected_display_turns(thread, turns);
 }
 
+/// Projects turns from borrowed display items when no rewrite is required.
+///
+/// Returns false when the caller must fall back to the owned path.
+pub(crate) fn populate_projected_display_turns_from_shared_rollout_items(
+    thread: &mut Thread,
+    rollout_items: &[&RolloutItem],
+    requested_thread_id: Option<ThreadId>,
+) -> bool {
+    if display_projection_requires_owned_rewrite(
+        rollout_items,
+        requested_thread_id,
+    ) {
+        return false;
+    }
+    let turns = build_display_turns_from_borrowed_rollout_items(rollout_items, requested_thread_id);
+    apply_projected_display_turns(thread, turns);
+    true
+}
+
 pub(crate) fn restore_legacy_init_context_display_fact(
     thread: &mut Thread,
     facts: &[thread_service::legacy_init_context::LegacyInitContextDisplayFact],
@@ -780,11 +923,17 @@ fn insert_legacy_compact_summary_if_needed(limited_items: &mut Vec<RolloutItem>)
 }
 
 fn compact_summary_from_response_item_prefix(items: &[RolloutItem]) -> Option<(usize, String)> {
+    let refs: Vec<&RolloutItem> = items.iter().collect();
+    compact_summary_from_response_item_prefix_refs(&refs)
+}
+
+fn compact_summary_from_response_item_prefix_refs(
+    items: &[&RolloutItem],
+) -> Option<(usize, String)> {
     let context_compacted_index = items
         .iter()
         .position(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ContextCompacted(_))))?;
     let prefix = &items[..context_compacted_index];
-
     let (summary_index, summary_item) = prefix
         .iter()
         .enumerate()
@@ -793,7 +942,6 @@ fn compact_summary_from_response_item_prefix(items: &[RolloutItem]) -> Option<(u
         return None;
     };
     let summary = assistant_response_message_text(summary_response_item)?;
-
     let has_compact_context_suffix = prefix[summary_index + 1..].iter().any(|item| {
         matches!(item, RolloutItem::TurnContext(_))
             || matches!(
@@ -1169,7 +1317,7 @@ pub(super) fn is_active_subscriptions_turn(turn: &Turn) -> bool {
 
 pub(super) fn active_subscription_items_from_rollout_items(
     active_subscriptions: &[PersistedSubscription],
-    rollout_items: &[RolloutItem],
+    rollout_items: &[&RolloutItem],
 ) -> Vec<ThreadItem> {
     let mut active = active_subscriptions
         .iter()
@@ -1181,6 +1329,7 @@ pub(super) fn active_subscription_items_from_rollout_items(
         .collect::<HashMap<_, _>>();
     let base_index = active_subscriptions.len();
     for (index, item) in rollout_items.iter().enumerate() {
+        let item = *item;
         let RolloutItem::EventMsg(event) = item else {
             continue;
         };
@@ -4130,6 +4279,211 @@ mod restore_persisted_injected_context_turns_tests {
         apply_rollout_command_projection(&mut thread, &[]);
 
         assert_eq!(thread.active_command_items, Some(Vec::new()));
+    }
+
+    fn assert_shared_projection_matches_owned(
+        items: &[RolloutItem],
+        thread_id: ThreadId,
+    ) -> bool {
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let requires_rewrite = display_projection_requires_owned_rewrite(&refs, Some(thread_id));
+        let owned = build_display_turns_from_owned_rollout_items_for_thread(
+            items.to_vec(),
+            thread_id,
+        );
+        let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id));
+        if requires_rewrite {
+            // The fallback exists because the borrowed projection cannot
+            // reproduce the owned rewrite; prove the two really diverge.
+            assert_ne!(
+                borrowed, owned,
+                "probe demanded a fallback but the borrowed projection matched"
+            );
+        } else {
+            assert_eq!(
+                borrowed, owned,
+                "borrowed fast path diverged from owned projection"
+            );
+        }
+        requires_rewrite
+    }
+
+    fn assistant_response(text: &str) -> RolloutItem {
+        RolloutItem::ResponseItem(ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: vec![ContentItem::OutputText {
+                text: text.to_string(),
+            }],
+            phase: None,
+        })
+    }
+
+    #[test]
+    fn shared_projection_fast_path_matches_owned_for_plain_history() {
+        let thread_id = ThreadId::new();
+        let items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_user_for_thread(thread_id, "user-1", "hello"),
+            completed_agent_for_thread(thread_id, "agent-1", "hi"),
+            completed_context_for_thread(
+                thread_id,
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+        ];
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
+    }
+
+    #[test]
+    fn shared_projection_falls_back_for_compaction_reason_initialization_rewrite() {
+        let thread_id = ThreadId::new();
+        // `injection_reason = "compaction"` makes the owned path rewrite the
+        // kind to `CompactionBoundary`, which borrowed items cannot express.
+        let items = vec![completed_context_for_thread(
+            thread_id,
+            "init-1",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        )];
+        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+
+        // Same rewrite for the tools variant, which becomes `CompactionTools`.
+        let items = vec![completed_context_for_thread(
+            thread_id,
+            "init-tools",
+            protocol::items::InjectedContextKind::InitializationTools,
+            Vec::new(),
+        )];
+        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+    }
+
+    #[test]
+    fn shared_projection_fast_path_skips_ordinary_initialization_tools() {
+        let thread_id = ThreadId::new();
+        let mut tools = completed_context_for_thread(
+            thread_id,
+            "init-tools",
+            protocol::items::InjectedContextKind::InitializationTools,
+            Vec::new(),
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut tools
+            && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
+        {
+            context.injection_reason = Some("initialization".to_string());
+        }
+        let items = vec![
+            tools,
+            completed_user_for_thread(thread_id, "user-1", "hello"),
+            completed_agent_for_thread(thread_id, "agent-1", "hi"),
+        ];
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
+    }
+
+    #[test]
+    fn shared_projection_falls_back_for_duplicate_compaction_boundary_ids() {
+        let thread_id = ThreadId::new();
+        let updated_section = protocol::items::InjectedContextSection {
+            id: Some("boundary-1:0".to_string()),
+            kind: "other".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("compactionBoundary".to_string()),
+            order: Some(0),
+            label: "Instructions".to_string(),
+            text: "newer payload".to_string(),
+            structured: None,
+        };
+        // The two occurrences sit in different turns, so collapsing moves the
+        // newest payload to the first occurrence's turn and drops the second.
+        // Keeping both in place (the borrowed path) is observably different.
+        let with_turn = |mut item: RolloutItem, turn_id: &str| {
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.turn_id = turn_id.to_string();
+            }
+            item
+        };
+        let items = vec![
+            with_turn(
+                completed_context_for_thread(
+                    thread_id,
+                    "boundary-1",
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                    Vec::new(),
+                ),
+                "turn-old",
+            ),
+            with_turn(
+                completed_user_for_thread(thread_id, "user-1", "hello"),
+                "turn-middle",
+            ),
+            with_turn(
+                completed_context_for_thread(
+                    thread_id,
+                    "boundary-1",
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                    vec![updated_section],
+                ),
+                "turn-new",
+            ),
+        ];
+        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+    }
+
+    #[test]
+    fn shared_projection_falls_back_for_legacy_compact_summary_insertion() {
+        let thread_id = ThreadId::new();
+        let items = vec![
+            assistant_response("legacy summary"),
+            RolloutItem::ResponseItem(ResponseItem::Message {
+                id: None,
+                role: "developer".to_string(),
+                content: vec![ContentItem::InputText {
+                    text: "developer context".to_string(),
+                }],
+                phase: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
+        ];
+        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+    }
+
+    #[test]
+    fn shared_projection_drops_ordinary_initialization_before_legacy_summary_scan() {
+        // The owned path removes ordinary initialization items *before*
+        // scanning the prefix for a legacy summary. If the probe forgets that,
+        // it sees the dropped initialization as the first prefix item, misses
+        // the summary insertion, and wrongly takes the borrowed fast path.
+        let thread_id = ThreadId::new();
+        let mut ordinary = completed_context_for_thread(
+            thread_id,
+            "ordinary-init",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut ordinary
+            && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
+        {
+            context.injection_reason = Some("initialization".to_string());
+        }
+        let items = vec![
+            ordinary,
+            assistant_response("legacy summary"),
+            RolloutItem::ResponseItem(ResponseItem::Message {
+                id: None,
+                role: "developer".to_string(),
+                content: vec![ContentItem::InputText {
+                    text: "developer context".to_string(),
+                }],
+                phase: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
+        ];
+        assert!(assert_shared_projection_matches_owned(&items, thread_id));
     }
 
     #[test]

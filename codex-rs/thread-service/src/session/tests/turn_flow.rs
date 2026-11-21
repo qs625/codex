@@ -6375,7 +6375,7 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
         initial_display_items
             .iter()
             .filter(|item| matches!(
-                item,
+                item.as_ref(),
                 RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                     if matches!(
                         &event.item,
@@ -6390,7 +6390,7 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
     );
     let initialization_turn_id = initial_display_items
         .iter()
-        .find_map(|item| match item {
+        .find_map(|item| match item.as_ref() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                 if matches!(
                     &event.item,
@@ -6462,7 +6462,7 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
     let upgraded_display_items = session.live_display_snapshot().await.items;
     let upgraded_events = upgraded_display_items
         .iter()
-        .filter_map(|item| match item {
+        .filter_map(|item| match item.as_ref() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                 if event.item.id() == prepared.id =>
             {
@@ -6590,7 +6590,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
     let display_items = session.live_display_snapshot().await.items;
     let boundary_facts = display_items
         .iter()
-        .filter_map(|item| match item {
+        .filter_map(|item| match item.as_ref() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                 if event.item.id() == boundary.id =>
             {
@@ -6611,7 +6611,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
     let tools_id = format!("{}:tools", boundary.id);
     let tools_facts = display_items
         .iter()
-        .filter_map(|item| match item {
+        .filter_map(|item| match item.as_ref() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                 if event.item.id() == tools_id =>
             {
@@ -6711,11 +6711,11 @@ async fn embedded_compaction_tools_remain_canonical_when_later_turn_tools_change
         .await
         .items
         .into_iter()
-        .find_map(|item| match item {
+        .find_map(|item| match item.as_ref() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                 if event.item.id() == boundary.id =>
             {
-                Some(event.item)
+                Some(event.item.clone())
             }
             _ => None,
         })
@@ -7089,7 +7089,7 @@ async fn post_compact_tools_fail_closed_when_rollout_lineage_is_incomplete() {
             .items
             .iter()
             .any(|item| matches!(
-                item,
+                item.as_ref(),
                 RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                     if matches!(
                         &event.item,
@@ -7201,7 +7201,7 @@ async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
         .iter()
         .filter(|item| {
             matches!(
-                item,
+                item.as_ref(),
                 protocol::protocol::RolloutItem::EventMsg(
                     protocol::protocol::EventMsg::ItemCompleted(event)
                 ) if event.item.id() == first.id
@@ -7226,7 +7226,7 @@ async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
         .iter()
         .filter(|item| {
             matches!(
-                item,
+                item.as_ref(),
                 protocol::protocol::RolloutItem::EventMsg(
                     protocol::protocol::EventMsg::ItemCompleted(event)
                 ) if event.item.id() == second.id

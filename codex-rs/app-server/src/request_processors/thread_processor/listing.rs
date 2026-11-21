@@ -1011,12 +1011,27 @@ impl ThreadRequestProcessor {
                     "failed to read authoritative live thread display snapshot: {err}"
                 ))
             })?;
+        let shared_items: Vec<&RolloutItem> =
+            display_snapshot.items.iter().map(|item| item.as_ref()).collect();
+        // The compatibility upgrade mutates legacy TurnContext snapshots in
+        // place. Recent rollouts never need it, so only materialize when the
+        // read-only probe proves an upgrade is required.
         let legacy_init_context_facts =
-            thread_service::legacy_init_context::project_legacy_init_context(
-                &mut display_snapshot.items,
-            );
-        let effective_init_context =
-            effective_init_context_from_display_items(&display_snapshot.items);
+            if thread_service::legacy_init_context::legacy_init_context_needs_upgrade(&shared_items)
+            {
+                let mut owned = materialize_display_items(display_snapshot.items);
+                let facts =
+                    thread_service::legacy_init_context::project_legacy_init_context(&mut owned);
+                display_snapshot.items = owned.into_iter().map(std::sync::Arc::new).collect();
+                facts
+            } else {
+                Vec::new()
+            };
+        let effective_init_context = {
+            let shared_items: Vec<&RolloutItem> =
+                display_snapshot.items.iter().map(|item| item.as_ref()).collect();
+            effective_init_context_from_display_item_refs(&shared_items)
+        };
         let mut thread = project_thread_from_runtime_snapshots(
             thread_id,
             live_snapshot,
@@ -1160,7 +1175,7 @@ impl ThreadRequestProcessor {
                 .live_thread_history
                 .live_thread_display_snapshot(thread_id)
                 .await
-                .map(|snapshot| snapshot.items)
+                .map(|snapshot| materialize_display_items(snapshot.items))
                 .map_err(|err| {
                     ThreadReadViewError::Internal(format!(
                         "failed to read authoritative live thread display snapshot: {err}"
@@ -1201,7 +1216,7 @@ impl ThreadRequestProcessor {
         self.live_thread_history
             .live_thread_display_snapshot(thread_id)
             .await
-            .map(|snapshot| snapshot.items)
+            .map(|snapshot| materialize_display_items(snapshot.items))
             .map_err(|err| {
                 ThreadReadViewError::Internal(format!(
                     "failed to read authoritative live thread display snapshot: {err}"
@@ -1278,8 +1293,16 @@ impl ThreadRequestProcessor {
 fn effective_init_context_from_display_items(
     items: &[RolloutItem],
 ) -> Option<EffectiveInitContext> {
+    let borrowed: Vec<&RolloutItem> = items.iter().collect();
+    effective_init_context_from_display_item_refs(&borrowed)
+}
+
+fn effective_init_context_from_display_item_refs(
+    items: &[&RolloutItem],
+) -> Option<EffectiveInitContext> {
     let mut turn_contexts: Vec<(String, Option<String>)> = Vec::new();
     for item in items {
+        let item = *item;
         match item {
             RolloutItem::EventMsg(EventMsg::TurnStarted(event)) => {
                 if !event.turn_id.is_empty()
@@ -1401,6 +1424,20 @@ fn runtime_restart_history(
         .collect()
 }
 
+/// Materializes a shared display snapshot into owned rollout items.
+///
+/// Only the last strong reference is unwrapped without copying; otherwise each
+/// payload is cloned, matching the previous `Vec<RolloutItem>` behavior for
+/// callers that need owned items (turns list, resume, rollback).
+pub(in crate::request_processors) fn materialize_display_items(
+    items: Vec<std::sync::Arc<RolloutItem>>,
+) -> Vec<RolloutItem> {
+    items
+        .into_iter()
+        .map(std::sync::Arc::unwrap_or_clone)
+        .collect()
+}
+
 pub(crate) fn project_thread_from_runtime_snapshots(
     thread_id: ThreadId,
     live_snapshot: &thread_service_api::LiveThreadSnapshot,
@@ -1428,12 +1465,13 @@ pub(crate) fn project_thread_from_runtime_snapshots(
         origin_url: info.repository_url,
     });
     thread.skills = presentation.skills.into_iter().map(Into::into).collect();
-    apply_thread_stats_from_rollout_items(&mut thread, &items);
+    let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
+    apply_thread_stats_from_rollout_item_refs(&mut thread, &borrowed);
     thread.active_command_items = None;
     let active_subscriptions = active_subscription_events_start
         .checked_sub(1)
         .and_then(|index| items.get(index))
-        .and_then(|item| match item {
+        .and_then(|item| match item.as_ref() {
             RolloutItem::SessionMeta(meta) => meta.meta.subscriptions.as_deref(),
             _ => None,
         })
@@ -1441,9 +1479,23 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     let subscription_events = items
         .get(active_subscription_events_start..)
         .unwrap_or_default();
+    let subscription_events: Vec<&RolloutItem> =
+        subscription_events.iter().map(|item| item.as_ref()).collect();
     let active_subscription_items =
-        active_subscription_items_from_rollout_items(active_subscriptions, subscription_events);
-    populate_projected_display_turns_from_owned_rollout_items(&mut thread, items);
+        active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
+    let requested_thread_id = ThreadId::from_string(&thread.id).ok();
+    let projected = populate_projected_display_turns_from_shared_rollout_items(
+        &mut thread,
+        &borrowed,
+        requested_thread_id,
+    );
+    if !projected {
+        let owned: Vec<RolloutItem> = items
+            .into_iter()
+            .map(|item| std::sync::Arc::unwrap_or_clone(item))
+            .collect();
+        populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
+    }
     thread.active_subscription_items = Some(active_subscription_items);
     apply_active_command_items_from_projected_thread(&mut thread);
     if let Some(token_usage) = token_usage.map(Into::into) {
@@ -1896,7 +1948,7 @@ mod tests {
         );
 
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
-            items: second_projection,
+            items: second_projection.into_iter().map(std::sync::Arc::new).collect(),
             ..Default::default()
         };
         let mut live_thread = project_thread_from_runtime_snapshots(
@@ -2249,7 +2301,7 @@ mod tests {
             ),
         ];
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
-            items,
+            items: items.into_iter().map(std::sync::Arc::new).collect(),
             active_subscription_events_start: 3,
             ..Default::default()
         };
@@ -2281,13 +2333,13 @@ mod tests {
     fn display_projection_replays_all_subscription_events_without_a_baseline() {
         let thread_id = ThreadId::new();
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
-            items: vec![completed_schedule_event(
+            items: vec![std::sync::Arc::new(completed_schedule_event(
                 thread_id,
                 "new-subscribe",
                 "schedule_subscribe",
                 "new",
                 None,
-            )],
+            ))],
             active_subscription_events_start: 0,
             ..Default::default()
         };
@@ -2314,20 +2366,20 @@ mod tests {
         let thread_id = ThreadId::new();
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
             items: vec![
-                completed_schedule_event(
+                std::sync::Arc::new(completed_schedule_event(
                     thread_id,
                     "old-subscribe",
                     "schedule_subscribe",
                     "old",
                     None,
-                ),
-                completed_schedule_event(
+                )),
+                std::sync::Arc::new(completed_schedule_event(
                     thread_id,
                     "new-subscribe",
                     "schedule_subscribe",
                     "new",
                     None,
-                ),
+                )),
             ],
             active_subscription_events_start: 1,
             ..Default::default()
@@ -2480,7 +2532,7 @@ mod tests {
             },
         };
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
-            items: vec![RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+            items: vec![std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
                 protocol::protocol::ExecCommandBeginEvent {
                     call_id: "exec-running".to_string(),
                     started_at_ms: 1_000,
@@ -2496,7 +2548,7 @@ mod tests {
                     initial_wait_ms: Some(1_000),
                     notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
                 },
-            ))],
+            )))],
             presentation: thread_service_api::LiveThreadPresentationSnapshot {
                 preview: "running command".to_string(),
                 name: Some("Thread".to_string()),

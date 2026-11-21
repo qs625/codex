@@ -3652,7 +3652,12 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                         &thread_id.to_string(),
                         &record.display_items,
                     )),
-                    items: record.display_items.clone(),
+                    items: record
+                        .display_items
+                        .iter()
+                        .cloned()
+                        .map(std::sync::Arc::new)
+                        .collect(),
                     token_usage: None,
                     context_usage: None,
                     active_subscription_events_start,

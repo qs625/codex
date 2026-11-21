@@ -124,7 +124,7 @@
             },
         };
         let display_snapshot = LiveThreadDisplaySnapshot {
-            items: display_items,
+            items: display_items.into_iter().map(std::sync::Arc::new).collect(),
             presentation: LiveThreadPresentationSnapshot {
                 preview: "live preview".to_string(),
                 name: Some("Rollback thread".to_string()),

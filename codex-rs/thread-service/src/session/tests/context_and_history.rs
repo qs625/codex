@@ -1699,7 +1699,7 @@ async fn compaction_tool_capture_is_presence_based_and_write_once() {
         .items
         .iter()
         .filter_map(|item| {
-            let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+            let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item.as_ref() else {
                 return None;
             };
             let TurnItem::InjectedContext(item) = &event.item else {
@@ -1713,11 +1713,13 @@ async fn compaction_tool_capture_is_presence_based_and_write_once() {
     assert_eq!(captures[0].sections[0].text, "[]");
 }
 
-fn typed_tools_items(items: &[RolloutItem]) -> Vec<&protocol::items::InjectedContextItem> {
+fn typed_tools_items<T: std::borrow::Borrow<RolloutItem>>(
+    items: &[T],
+) -> Vec<&protocol::items::InjectedContextItem> {
     items
         .iter()
         .filter_map(|item| {
-            let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+            let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item.borrow() else {
                 return None;
             };
             let TurnItem::InjectedContext(item) = &event.item else {
@@ -2015,7 +2017,7 @@ async fn compact_checkpoint_persists_one_initialization_fact_without_boundary() 
         live_items
             .iter()
             .filter(|item| matches!(
-                item,
+                item.as_ref(),
                 RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
                     item: TurnItem::InjectedContext(context),
                     ..
@@ -2047,7 +2049,7 @@ async fn compact_without_persistence_keeps_existing_canonical_tools_once() {
     let live_turn_contexts = live_snapshot
         .items
         .iter()
-        .filter_map(|item| match item {
+        .filter_map(|item| match item.as_ref() {
             RolloutItem::TurnContext(context) => Some(context),
             _ => None,
         })
@@ -2061,7 +2063,7 @@ async fn compact_without_persistence_keeps_existing_canonical_tools_once() {
     let turn_context_index = live_snapshot
         .items
         .iter()
-        .position(|item| matches!(item, RolloutItem::TurnContext(_)))
+        .position(|item| matches!(item.as_ref(), RolloutItem::TurnContext(_)))
         .expect("compact checkpoint turn context");
     let tools_index = live_snapshot
         .items
@@ -2466,7 +2468,7 @@ async fn initialization_tool_capture_suppresses_compaction_backfill() {
             .iter()
             .all(|item| {
                 !matches!(
-                    item,
+                    item.as_ref(),
                     RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
                         item: TurnItem::InjectedContext(protocol::items::InjectedContextItem {
                             kind: Some(protocol::items::InjectedContextKind::CompactionTools),

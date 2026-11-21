@@ -64,6 +64,16 @@ pub fn build_turns_from_rollout_items(items: &[RolloutItem]) -> Vec<Turn> {
     builder.finish()
 }
 
+/// Same as [`build_turns_from_rollout_items`], but accepts a slice of borrowed
+/// items so callers can project a shared snapshot without cloning payloads.
+pub fn build_turns_from_rollout_item_refs(items: &[&RolloutItem]) -> Vec<Turn> {
+    let mut builder = ThreadHistoryBuilder::new();
+    for item in items {
+        builder.handle_rollout_item(item);
+    }
+    builder.finish()
+}
+
 pub struct ThreadHistoryBuilder {
     turns: Vec<Turn>,
     current_turn: Option<PendingTurn>,

@@ -104,6 +104,34 @@ pub fn project_legacy_init_context(items: &mut [RolloutItem]) -> Vec<LegacyInitC
     facts
 }
 
+/// Read-only probe: whether [`project_legacy_init_context`] would report a
+/// display fact for this slice. Callers use it to skip materializing a shared
+/// snapshot.
+///
+/// This mirrors the fact-producing condition, not the projection's side
+/// effects: a snapshot whose turn id is empty is still rewritten by
+/// [`project_legacy_init_context`] but yields no fact, and this probe reports
+/// `false` for it. Do not use this probe to decide whether an in-place snapshot
+/// rewrite is required.
+pub fn legacy_init_context_needs_upgrade(items: &[&RolloutItem]) -> bool {
+    items.iter().any(|item| {
+        let RolloutItem::TurnContext(context) = item else {
+            return false;
+        };
+        // `project_legacy_init_context` only reports a fact when a turn id
+        // exists, so an unidentifiable snapshot never materializes anything.
+        if context.turn_id.as_deref().is_none_or(str::is_empty) {
+            return false;
+        }
+        let Some(snapshot) = context.init_context_snapshot.as_ref() else {
+            return false;
+        };
+        snapshot.prepared_display_item.is_none()
+            && (!snapshot.developer_sections.is_empty()
+                || !snapshot.contextual_user_sections.is_empty())
+    })
+}
+
 fn legacy_init_context_id(snapshot: &InitContextSnapshot) -> String {
     let mut identity = b"morpheus.legacy-init-context.v1\0".to_vec();
     for (channel, sections) in [
@@ -246,5 +274,50 @@ mod tests {
             RolloutItem::TurnContext(context)
                 if context.init_context_snapshot.as_ref() == Some(&expected)
         ));
+    }
+
+    #[test]
+    fn read_only_upgrade_probe_matches_projection_for_every_shape() {
+        let cases: Vec<(&str, RolloutItem)> = vec![
+            ("legacy", RolloutItem::TurnContext(turn_context_item(
+                "turn-legacy",
+                legacy_snapshot(),
+            ))),
+            (
+                "empty",
+                RolloutItem::TurnContext(turn_context_item(
+                    "turn-empty",
+                    InitContextSnapshot::default(),
+                )),
+            ),
+            (
+                "typed",
+                RolloutItem::TurnContext(turn_context_item("turn-typed", {
+                    let mut snapshot = legacy_snapshot();
+                    ensure_legacy_init_context_snapshot(&mut snapshot);
+                    snapshot
+                })),
+            ),
+            (
+                "no-snapshot",
+                RolloutItem::TurnContext(TurnContextItem {
+                    init_context_snapshot: None,
+                    ..turn_context_item("turn-none", InitContextSnapshot::default())
+                }),
+            ),
+            (
+                "not-turn-context",
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::ContextCompacted(
+                    protocol::protocol::ContextCompactedEvent {},
+                )),
+            ),
+        ];
+        for (name, item) in cases {
+            let refs = [&item];
+            let probed = legacy_init_context_needs_upgrade(&refs);
+            let mut owned = vec![item];
+            let projected = !project_legacy_init_context(&mut owned).is_empty();
+            assert_eq!(probed, projected, "probe/projection mismatch for {name}");
+        }
     }
 }
