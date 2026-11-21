@@ -184,6 +184,354 @@ async fn rollout_parser_matches_original_dom_corpus() -> std::io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn loaded_resume_fast_path_recognises_canonical_discarded_items() {
+    let ts = "2026-11-17T00:00:00Z";
+    let line = |item_type: &str, payload: &str| {
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"{item_type}\",\"payload\":{payload}}}")
+    };
+
+    for (item_type, payload) in [
+        ("response_item", r#"{"type":"message","role":"assistant","content":[]}"#),
+        ("turn_context", r#"{"cwd":"/tmp"}"#),
+        ("compacted", r#"{"message":"summary","replacement_history":[]}"#),
+    ] {
+        assert!(
+            is_skippable_loaded_resume_item(&line(item_type, payload)),
+            "{item_type} must be skipped without full parsing"
+        );
+    }
+
+    for (item_type, payload) in [
+        ("event_msg", r#"{"type":"thread_run_config_updated","runConfig":{}}"#),
+        ("event_msg", r#"{"type":"token_count","info":null}"#),
+        ("session_meta", r#"{"id":"00000000-0000-4000-8000-000000000123"}"#),
+    ] {
+        assert!(
+            !is_skippable_loaded_resume_item(&line(item_type, payload)),
+            "{item_type} must not be skipped by the fast path"
+        );
+    }
+}
+
+#[test]
+fn loaded_resume_fast_path_declines_non_canonical_lines() {
+    let ts = "2026-11-17T00:00:00Z";
+    let cases = [
+        // Non-canonical whitespace still has to reach the envelope fallback.
+        format!("{{\"timestamp\": \"{ts}\", \"type\": \"response_item\", \"payload\": {{}}}}"),
+        // A duplicate `type` key before the payload keeps the parser's
+        // last-key behavior.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"type\":\"event_msg\",\"payload\":{{}}}}"
+        ),
+        // A duplicate `type` key *after* the payload must also fall back, or a
+        // line that the parser collapses to `event_msg` would be dropped.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{}}}},\"type\":\"event_msg\"}}"
+        ),
+        // A duplicate `payload` key must fall back for the same reason.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{}},\"payload\":{{\"type\":\"thread_run_config_updated\"}}}}"
+        ),
+        // A duplicate `type` written with spaces must also fall back: the
+        // check is structural, not a byte match on serde's compact output.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"x\":1}},\"type\" : \"event_msg\"}}"
+        ),
+        // Any top-level key after the payload means the payload is not last.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"x\":1}},\"extra\":1}}"
+        ),
+        // An unknown top-level key may affect the legacy DOM fallback.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{}},\"extra\":1}}"
+        ),
+        // A truncated write must still be counted as a parse error.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\""
+        ),
+        // Trailing data after the object must not be skipped silently.
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{}}}}{{}}"),
+        // An unknown item type may still deserialize through the legacy path.
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"future_variant\",\"payload\":{{}}}}"),
+        // A non-object payload must reach the normal parser for its error.
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":null}}"),
+        // Payload text that looks like an appended object falls back rather
+        // than being skipped; that only costs speed, never semantics.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"text\":\"a }} {{ b\"}}}}"
+        ),
+        // Payload text containing `}{` must fall back rather than be skipped.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"text\":\"}}{{}}\"}}}}"
+        ),
+        // Whitespace before the closing braces also falls back.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"response_item\",\"payload\":{{\"text\":\"x\"}} }}"
+        ),
+        // Not a rollout envelope at all.
+        "{broken".to_string(),
+        "null".to_string(),
+    ];
+
+    for case in cases {
+        assert!(
+            !is_skippable_loaded_resume_item(&case),
+            "non-canonical line must fall back to the envelope check: {case}"
+        );
+    }
+}
+
+#[test]
+fn loaded_resume_envelope_fallback_skips_whitespace_variants() {
+    let ts = "2026-11-17T00:00:00Z";
+    // A spaced line is not canonical, but the envelope check still sees that it
+    // cannot contribute past the head.
+    let spaced =
+        format!("{{\"timestamp\": \"{ts}\", \"type\": \"turn_context\", \"payload\": {{}}}}");
+    assert!(!is_skippable_loaded_resume_item(&spaced));
+    assert!(is_skippable_by_envelope(&spaced));
+    // Event payloads must always reach the normal parser.
+    let event = format!("{{\"timestamp\": \"{ts}\", \"type\": \"event_msg\", \"payload\": {{}}}}");
+    assert!(!is_skippable_by_envelope(&event));
+}
+
+#[tokio::test]
+async fn loaded_resume_fast_path_matches_full_parse_on_malformed_tails() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let cases = [
+        // Canonical prefix, truncated mid-payload.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\""
+        ),
+        // Canonical prefix, truncated right before the envelope closes.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"turn_context\",\"payload\":{{\"cwd\":\"/tmp\"}}"
+        ),
+        // Canonical prefix with trailing garbage after the envelope.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"compacted\",\"payload\":{{}}}}{{\"x\":1}}"
+        ),
+        // Trailing object that also happens to be brace-balanced.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"compacted\",\"payload\":{{}}}}{{\"x\":{{}}}}"
+        ),
+        // Trailing object separated by whitespace.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"compacted\",\"payload\":{{}}}} {{\"x\":{{}}}}"
+        ),
+        // Unbalanced payload braces.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"content\":[{{}}}}"
+        ),
+    ];
+
+    for (index, malformed) in cases.into_iter().enumerate() {
+        let path = home.path().join(format!("malformed-{index}.jsonl"));
+        // The user message satisfies the summary head, so the trailing line is
+        // reached by the loaded-resume fast path rather than the head scan.
+        fs::write(&path, [meta.clone(), user.clone(), malformed].join("\n"))?;
+
+        // The full parse is the oracle: the projection must agree with it on
+        // the retained items and on how many lines it rejected.
+        let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        assert_eq!(
+            projected.parse_errors, full.parse_errors,
+            "case {index}: malformed tails must keep their parse-error accounting"
+        );
+        assert_eq!(
+            serde_json::to_value(&projected.items)?,
+            serde_json::to_value(&full.items[..1])?,
+            "case {index}: retained items must match the full parse"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn loaded_resume_fast_path_matches_full_parse_on_duplicate_keys() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    // The DOM fallback lets the last key win, so this line is an `event_msg`
+    // carrying the newest run config even though it starts as a response item.
+    let duplicate_type_after_payload = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"collapsed\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}}}},\"type\":\"event_msg\"}}"
+    );
+
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+
+    // A duplicate `type` whose tail is still brace-balanced: the last-key
+    // fallback would keep the run config, so the fast path must decline.
+    let duplicate_type_with_trailing_object = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"balanced\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}}}},\"type\":\"event_msg\",\"z\":{{}}}}"
+    );
+
+    for (index, line) in [
+        duplicate_type_after_payload,
+        duplicate_type_with_trailing_object,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = home.path().join(format!("duplicate-{index}.jsonl"));
+        fs::write(&path, [meta.clone(), user.clone(), line].join("\n"))?;
+
+        let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        assert_eq!(
+            projected.parse_errors, full.parse_errors,
+            "case {index}: duplicate keys must keep parse-error accounting"
+        );
+        // The last-key fallback makes this a run config, so the projection must
+        // keep it instead of dropping it as a discarded response item.
+        assert_eq!(
+            serde_json::to_value(&projected.items)?,
+            serde_json::to_value(
+                full.items
+                    .iter()
+                    .filter(|item| matches!(
+                        item,
+                        RolloutItem::SessionMeta(_)
+                            | RolloutItem::EventMsg(
+                                protocol::protocol::EventMsg::ThreadRunConfigUpdated(_)
+                            )
+                    ))
+                    .collect::<Vec<_>>()
+            )?,
+            "case {index}: the collapsed run config must survive"
+        );
+        let expected_model = if index == 0 { "collapsed" } else { "balanced" };
+        assert!(matches!(
+            projected.items.last(),
+            Some(RolloutItem::EventMsg(
+                protocol::protocol::EventMsg::ThreadRunConfigUpdated(event)
+            )) if event.run_config.model == expected_model
+        ));
+    }
+    Ok(())
+}
+
+/// The fast path proves bracket structure, not JSON validity, so a
+/// canonical-prefix line with a trailing comma is skipped instead of counted in
+/// `parse_errors`. Pin that difference: it is the only known divergence, it
+/// affects no retained item, and closing it would cost the whole speedup.
+#[tokio::test]
+async fn loaded_resume_fast_path_documents_its_only_parse_error_difference()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("trailing-comma.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let trailing_comma = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"response_item\",\"payload\":{{\"a\":1,}}}}"
+    );
+    fs::write(&path, [meta, user, trailing_comma].join("\n"))?;
+
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    assert_eq!(full.parse_errors, 1, "the typed parser rejects the line");
+    assert_eq!(
+        projected.parse_errors, 0,
+        "the fast path skips it; this is the documented difference"
+    );
+    assert_eq!(
+        serde_json::to_value(&projected.items)?,
+        serde_json::to_value(&full.items[..1])?,
+        "the skipped line contributes no item, so retained items still match"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn loaded_resume_projection_is_unchanged_by_the_fast_path() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("resume.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let config = |model: &str| serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "thread_run_config_updated",
+            "runConfig": {"model": model, "modelProvider": "mock_provider",
+                "reasoningEffort": null, "serviceTier": null}}
+    }).to_string();
+    let response = serde_json::json!({
+        "timestamp": timestamp, "type": "response_item",
+        "payload": {"type": "message", "role": "assistant",
+            "content": [{"type": "output_text", "text": "hello"}]}
+    })
+    .to_string();
+    let truncated = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\""
+    );
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let lines = vec![
+        meta,
+        user,
+        response.clone(),
+        config("old"),
+        response.clone(),
+        config("latest"),
+        truncated,
+    ];
+    fs::write(&path, lines.join("\n"))?;
+
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    // Only the head metadata and the latest run config survive, and the
+    // truncated tail is still reported as a parse error.
+    assert_eq!(projected.items.len(), 2);
+    assert!(matches!(&projected.items[0], RolloutItem::SessionMeta(meta) if meta.meta.cwd == Path::new("/first")));
+    assert!(matches!(&projected.items[1], RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRunConfigUpdated(event)) if event.run_config.model == "latest"));
+    assert_eq!(projected.parse_errors, 1);
+    Ok(())
+}
+
 #[tokio::test]
 async fn loaded_resume_snapshot_preserves_first_cwd_and_last_run_config() -> std::io::Result<()> {
     let home = TempDir::new()?;
