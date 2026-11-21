@@ -1454,3 +1454,43 @@ process disappears with no indication of which test died.
 This is a genuine reliability defect on the persistence path
 (`append_items` → `persist_derived_metadata`), not merely test hygiene, so it is
 in scope for the goal rather than a side quest.
+
+### dev1 merged: replay materializes one turn context, not N (2026-11-22)
+
+`653fd6165` merged as `db3b51ccb` (2 files +95/−11).
+
+PM's brief proposed three fixes for `record_initial_history` (A: fold the
+`has_prior_user_turns` predicate into the reconstruction scan; B: fold
+`last_token_info_from_rollout` in; C: defer `new_default_turn`). The owner
+measured each and **rejected all three with evidence**:
+
+- A and B are already free: `initial_history_has_prior_user_turns` costs
+  0.01–0.09ms and `last_token_info_from_rollout` 0.000–0.001ms, i.e. ≤0.1ms out
+  of 128ms. Worse, folding A in would be a **semantic bug**: `has_prior` ignores
+  `ThreadRolledBack` entirely, while reconstruction's `counts_as_user_turn` is
+  cancelled by `pending_rollback_turns`, so the merged value would disagree on
+  rollback.
+- C is structurally impossible as briefed: `truncation_policy` comes from
+  `turn_context`, which `new_default_turn` computes via
+  `build_fresh_per_turn_config`, and that call has three other side effects.
+
+Instead it instrumented the real cost and found it: the reverse replay cloned
+`TurnContextItem` **56 times** (65.8/84.6/94.1ms across arms) while only
+**1** was ever promoted — 55 wasted deep copies of ~1.9MB contexts.
+
+Fix: `TurnReferenceContextItem::Latest` now borrows `&'a TurnContextItem`
+instead of owning `Box<TurnContextItem>`, with lifetimes threaded through
+`ActiveReplaySegment<'a>` and `finalize_active_segment<'a>`, and exactly one
+clone at the promote point. Tests assert clone count == 1 for both "newest
+wins" and "rollback falls back to the next-newest".
+
+Measured (release, n=5, handler median): 13MB 237.1→229.9 (noise),
+88MB 628.4→578.2 (−8.0%), 310MB 966.8→857.2 (−11.3%, all five runs in
+850–872ms, variance tightened). 310MB `resume_full_repair_ms` 533.6→427.9.
+
+This is the right shape of work: PM's hypothesis was cheap to state and wrong;
+the owner disproved it with numbers and then followed the evidence to the
+actual hot spot. Verified by PM: `rollout-api --lib` 40 passed.
+
+Remaining, still unattributed: `new_default_turn` 23–60ms per resume and the
+forward replay 10–12ms. Not this round.
