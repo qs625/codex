@@ -2006,6 +2006,104 @@ async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
     sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
 }
 
+/// Subagent turns never cross the app-server RPC boundary, so they need their
+/// own start marker to pair with `response_first_visible_text_emit`.
+#[tokio::test]
+#[serial_test::serial(compact_trigger_trace)]
+async fn subagent_turn_start_marker_is_gated_and_stamped_on_the_delivery_clock() {
+    struct ResetGate(PathBuf);
+    impl Drop for ResetGate {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
+            model_service::initialize_provider_phase_trace(&self.0);
+        }
+    }
+
+    fn capture() -> (
+        Arc<StdMutex<Vec<u8>>>,
+        tracing::subscriber::DefaultGuard,
+    ) {
+        #[derive(Clone)]
+        struct Capture(Arc<StdMutex<Vec<u8>>>);
+        impl std::io::Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let captured = Arc::new(StdMutex::new(Vec::new()));
+        let writer = Capture(Arc::clone(&captured));
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (captured, tracing::subscriber::set_default(subscriber))
+    }
+
+    async fn run_one_subagent_turn() -> String {
+        let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: ThreadId::new(),
+            depth: 1,
+            agent_path: None,
+            agent_nickname: None,
+            agent_role: None,
+        });
+        let (session, _rx) = make_session_with_history_source_and_agent_control_and_rx(
+            InitialHistory::New,
+            session_source,
+            AgentControl::default(),
+        )
+        .await
+        .expect("subagent session should start");
+        let turn_context = session.new_default_turn().await;
+        assert!(
+            matches!(turn_context.session_source(), SessionSource::SubAgent(_)),
+            "fixture must exercise the subagent path"
+        );
+        let (captured, _guard) = capture();
+        session
+            .start_task(
+                turn_context,
+                Vec::new(),
+                NeverEndingTask {
+                    kind: TaskKind::Regular,
+                    listen_to_cancellation_token: true,
+                },
+            )
+            .await;
+        session.abort_all_tasks(TurnAbortReason::Interrupted).await;
+        let text = String::from_utf8(captured.lock().unwrap().clone()).unwrap();
+        text
+    }
+
+    let gate_home = tempfile::tempdir().unwrap();
+    let flag = gate_home.path().join("diagnostics/provider-phase-trace.flag");
+    std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+    let _reset = ResetGate(gate_home.path().to_path_buf());
+
+    std::fs::write(&flag, b"1").unwrap();
+    model_service::initialize_provider_phase_trace(gate_home.path());
+    let enabled = run_one_subagent_turn().await;
+    let markers = enabled
+        .lines()
+        .filter(|line| line.contains("event=\"subagent_turn_start_emit\""))
+        .collect::<Vec<_>>();
+    assert_eq!(markers.len(), 1, "one marker per started subagent turn: {enabled}");
+    assert!(markers[0].contains("monotonic_us="), "{enabled}");
+
+    std::fs::remove_file(&flag).unwrap();
+    model_service::initialize_provider_phase_trace(gate_home.path());
+    let disabled = run_one_subagent_turn().await;
+    assert!(
+        !disabled.contains("subagent_turn_start_emit"),
+        "marker must stay off when the provider-phase gate is disabled: {disabled}"
+    );
+}
+
 #[tokio::test]
 async fn request_mcp_server_elicitation_auto_accepts_when_auto_deny_is_enabled() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
