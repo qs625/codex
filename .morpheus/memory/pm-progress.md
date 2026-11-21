@@ -81,6 +81,36 @@ Dispatched tranches (from canonical `30f896a86`):
   re-wraps in `Arc::new`. Must measure on a ≥5000-item external fixture.
   Forbidden: `Arc::make_mut`, protocol changes, new container deps.
 
+### dev3 merged: external live display shares Arc payloads (2026-11-21)
+
+`b143ecd87` merged as `36a292c75` (3 files +379/−15). `ExternalLiveThreadRecord
+.display_items` is now `Vec<Arc<RolloutItem>>`; registration/append wrap once at
+insert, and `live_thread_display_snapshot` copies only the pointer table instead
+of `.iter().cloned().map(Arc::new)` inside the `RwLock` read guard. A new
+`cache_usage_from_rollout_refs` replays cache facts over borrowed items so the
+snapshot path never materializes an owned slice; `cache_usage_from_rollout` is
+now a thin wrapper, with the all-`SessionMeta` shortcut moved to a single-pass
+`saw_non_session_meta` check (branch-equivalent, 6 independent-expectation
+tests).
+
+- Owner-measured: 5000 items on a real 312MB archive's line-width distribution
+  (580.6MiB payload), release, 3×3 interleaved → external display snapshot p50
+  **13.37–13.86ms → 0.019–0.021ms (−99.8%)**. A 3.3GiB payload run agrees.
+- Snapshot items are `Arc::ptr_eq` to the record's own items, proving no
+  reallocation; snapshot is leaf-identical apart from `presentation.updated_at`.
+- Fixed reviewer PASSed 5 rounds; one round caught that a new test shared its
+  oracle with the implementation, and the assertions were replaced with
+  independent expectations.
+- PM re-verified on merged canonical: `external_live` 8P/1 ignored,
+  `cache_usage` 22P, `display` 46P/3 ignored, `app-server --bin` builds.
+  `thread::manager` still shows the pre-existing
+  `normal_shutdown_pauses_idle_active_goal` failure only.
+- Residual: one Arc allocation per item on append (same as native), RSS not
+  measured; the snapshot still does two O(n) scans (subscription start, cache
+  usage) inside the read lock — unchanged from before, separate slice if needed.
+- Still no installed `external_live` reading; the gain is proven at unit level
+  on a realistic fixture, not in the running app.
+
 Dev checkouts fast-forwarded to `30f896a86`. dev1 retains its known untracked
 `annotation-input-inspect` design folder (previously recorded as intentionally
 kept). Disk 53GiB free.
