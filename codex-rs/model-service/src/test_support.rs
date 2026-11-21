@@ -36,3 +36,21 @@ pub fn construct_model_info_offline_for_tests(
     };
     construct_model_info_from_candidates(model, candidates, config)
 }
+
+/// Build the configured fallback catalog a scoped provider serves on its first
+/// turn, before any `/models` refresh lands.
+///
+/// Mirrors `ConfiguredModelProvider::models_manager` for the cold-cache path so
+/// dependent crate tests can assert the first turn sees the same capability
+/// bits the provider will later advertise.
+pub fn configured_fallback_models_for_tests(
+    provider_id: &str,
+    model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
+) -> Vec<ModelInfo> {
+    let defaults = crate::provider_runtime::sparse_model_defaults_for_tests(provider_id);
+    crate::provider_runtime::configured_fallback_models(
+        provider_id,
+        defaults.as_ref(),
+        model_metadata_overrides,
+    )
+}

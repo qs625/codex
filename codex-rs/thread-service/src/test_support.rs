@@ -209,6 +209,7 @@ impl ModelProvider for TestModelProvider {
                         Vec::new(),
                         ModelCachePolicy::Disabled,
                         Some(provider_id),
+                        /*capability_bearing_catalog*/ false,
                     ))
                 }
             }

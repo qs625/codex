@@ -31,6 +31,7 @@ use protocol::openai_models::ModelVisibility;
 use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
+use protocol::openai_models::TruncationPolicyConfig;
 
 use crate::amazon_bedrock::AmazonBedrockModelProvider;
 use crate::provider_auth_support::auth_manager_for_provider;
@@ -328,6 +329,10 @@ impl ModelProvider for ConfiguredModelProvider {
                         ),
                         ModelCachePolicy::Enabled,
                         Some(provider_id),
+                        // Only providers with sparse defaults get capability
+                        // bits from our decode, so only they need the cache
+                        // schema migration.
+                        defaults.is_some(),
                     ))
                 } else {
                     // Providers that never fetch `/models` keep the unchanged
@@ -363,7 +368,7 @@ fn refreshes_provider_catalog(
         || auth_manager.is_some_and(|auth_manager| auth_manager.current_auth_uses_codex_backend())
 }
 
-fn configured_fallback_models(
+pub(crate) fn configured_fallback_models(
     provider_id: &str,
     defaults: Option<&SparseModelDefaults>,
     model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
@@ -389,6 +394,11 @@ fn configured_fallback_models(
             model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();
             model.context_window = Some(defaults.context_window);
             model.max_context_window = Some(defaults.max_context_window);
+            model.supports_reasoning_summaries = defaults.supports_reasoning_summaries;
+            model.supports_parallel_tool_calls = defaults.supports_parallel_tool_calls;
+            if let Some(truncation_policy) = defaults.truncation_policy {
+                model.truncation_policy = truncation_policy;
+            }
         }
         if let Some(max_context_window) = model_override.max_context_window {
             model.max_context_window = Some(max_context_window);
@@ -406,6 +416,10 @@ fn configured_fallback_models(
         models.push(model);
     }
     models
+}
+
+pub(crate) fn sparse_model_defaults_for_tests(provider_id: &str) -> Option<SparseModelDefaults> {
+    sparse_model_defaults(provider_id)
 }
 
 fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
@@ -428,6 +442,15 @@ fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
             ],
             context_window: 500_000,
             max_context_window: 1_048_576,
+            // Verified against the live endpoint: a Responses request with
+            // `reasoning.effort`/`reasoning.summary` and `parallel_tool_calls`
+            // is accepted and returns reasoning content.
+            supports_reasoning_summaries: true,
+            supports_parallel_tool_calls: true,
+            // The sparse `/models` payload carries no truncation policy, so the
+            // generic stub policy is what both the fallback and the refreshed
+            // catalog already use. Do not invent a provider-specific one.
+            truncation_policy: None,
         }),
         // Enables provider catalog refresh so reasoning/context metadata comes
         // from the provider instead of fallback defaults.
@@ -449,6 +472,12 @@ fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
             ],
             context_window: 475_000,
             max_context_window: 500_000,
+            // The provider advertises a full `models` payload, but the sparse
+            // shape (ids only) must describe the same request contract.
+            supports_reasoning_summaries: true,
+            supports_parallel_tool_calls: true,
+            // Matches the provider's own full catalog (`tokens`, 10_000).
+            truncation_policy: Some(TruncationPolicyConfig::tokens(10_000)),
         }),
         _ => None,
     }
@@ -1205,6 +1234,45 @@ mod tests {
         // instead of collapsing to the generic 272K fallback.
         assert_eq!(models[0].context_window, Some(500_000));
         assert_eq!(models[0].max_context_window, Some(1_048_576));
+    }
+
+    /// A configured fallback is the first turn's only `model_info`, so it must
+    /// carry the same capability bits the sparse `/models` decode would set.
+    /// Otherwise `TurnContext::effective_reasoning_effort` returns `None` and the
+    /// first turn silently drops the user's configured reasoning effort.
+    #[test]
+    fn configured_fallback_models_carry_sparse_capability_bits() {
+        for provider_id in [TRAEX_PROVIDER_ID, DEEPSEEK_PROVIDER_ID] {
+            let defaults = sparse_model_defaults(provider_id).expect("sparse defaults");
+            let overrides = vec![model_service_api::ModelMetadataOverride {
+                model: "configured-model".to_string(),
+                provider: Some(provider_id.to_string()),
+                context_window: None,
+                max_context_window: None,
+                auto_compact_token_limit: None,
+            }];
+
+            let models = configured_fallback_models(provider_id, Some(&defaults), &overrides);
+            let model = &models[0];
+
+            assert!(
+                model.supports_reasoning_summaries,
+                "{provider_id} fallback must allow reasoning effort/summary"
+            );
+            assert!(
+                model.supports_parallel_tool_calls,
+                "{provider_id} fallback must match the provider request contract"
+            );
+            match defaults.truncation_policy {
+                Some(truncation_policy) => assert_eq!(model.truncation_policy, truncation_policy),
+                // No provider-specific policy: the stub policy must survive.
+                None => assert_eq!(
+                    model.truncation_policy,
+                    crate::model_info::model_info_stub(&model.slug).truncation_policy,
+                    "{provider_id} fallback must not invent a truncation policy"
+                ),
+            }
+        }
     }
 
     #[tokio::test]

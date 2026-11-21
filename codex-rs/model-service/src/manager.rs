@@ -137,6 +137,7 @@ impl OpenAiModelsManager {
             ModelCachePolicy::Enabled,
             Some(crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION),
             /*cache_provider*/ None,
+            /*capability_bearing_catalog*/ false,
         )
     }
 
@@ -158,11 +159,17 @@ impl OpenAiModelsManager {
             fallback_models,
             cache_policy,
             /*provider*/ None,
+            /*capability_bearing_catalog*/ false,
         )
     }
 
     /// Construct a provider-scoped manager whose cache is keyed by provider
     /// identity, so switching providers never serves another provider's models.
+    ///
+    /// `capability_bearing_catalog` marks providers whose catalog carries the
+    /// capability bits (`supports_reasoning_summaries`, …) that the cache
+    /// schema describes. Only those invalidate entries written before those
+    /// bits were persisted.
     pub fn new_for_provider(
         codex_home: PathBuf,
         endpoint_client: Arc<dyn ModelsEndpointClient>,
@@ -170,6 +177,7 @@ impl OpenAiModelsManager {
         fallback_models: Vec<ModelInfo>,
         cache_policy: ModelCachePolicy,
         provider: Option<&str>,
+        capability_bearing_catalog: bool,
     ) -> Self {
         Self::new_with_catalog_contract(
             codex_home,
@@ -179,6 +187,7 @@ impl OpenAiModelsManager {
             cache_policy,
             /*catalog_client_version*/ None,
             provider.map(str::to_string),
+            capability_bearing_catalog,
         )
     }
 
@@ -190,10 +199,15 @@ impl OpenAiModelsManager {
         cache_policy: ModelCachePolicy,
         catalog_client_version: Option<&'static str>,
         cache_provider: Option<String>,
+        capability_bearing_catalog: bool,
     ) -> Self {
         let cache_path = model_cache_path(&codex_home, cache_provider.as_deref());
-        let cache_manager =
-            ModelsCacheManager::new(cache_path, DEFAULT_MODEL_CACHE_TTL, cache_provider.clone());
+        let cache_manager = ModelsCacheManager::new(
+            cache_path,
+            DEFAULT_MODEL_CACHE_TTL,
+            cache_provider.clone(),
+            capability_bearing_catalog,
+        );
         Self {
             inner: Arc::new(OpenAiModelsManagerInner {
                 remote_models: RwLock::new(fallback_models.clone()),
