@@ -1813,3 +1813,57 @@ indices must stay byte-identical; `TokenUsageEstimate` and
 `reasoning_coverage` × `last_usage_is_local_projection` × `retain_reasoning`
 matrix. Explicitly forbade deleting or loosening the quarantine filter as a
 shortcut, since it is a correctness feature.
+
+### PM error, corrected: the quarantine scan cannot be the cost
+
+Before dev3 acted on the above, I checked the premise and it was wrong. Across
+every real rollout under `~/.morpheus/sessions/**/rollout.jsonl`, the count of
+`model_context_quarantine` items is **zero**. With q=0, the `.any()` loop
+degenerates and cannot explain a 1.05s view. I told dev3 to stop and not
+implement it, and demoted it to "optional, not the source of the win".
+
+That is the third dead-code/attribution claim this round that a partial search
+got wrong (`event_mapping.rs`, the `test_support` helpers, and now this). The
+rule that keeps failing is: **verify the premise against real data before
+dispatching an optimization**.
+
+### Real cause: 85% of that archive is duplicated `init_context_snapshot`
+
+Measured the actual byte distribution of the 22MB / 2382-line thread:
+
+| bucket | bytes | share |
+| --- | ---: | ---: |
+| `turn_context` | 18,858,104 | **85.1%** |
+| `event_msg/item_completed` | 1,099,395 | 5.0% |
+| `thread_context_usage_updated` | 515,396 | 2.3% |
+| `token_count` | 471,444 | 2.1% |
+| all `response_item` | 521,423 | 2.4% |
+
+There are only **11** `turn_context` items, but 9 of them are ~2MB each. Inside
+one:
+
+```text
+init_context_snapshot.prepared_display_item   1,074,541
+init_context_snapshot.assembly                1,074,393   (near-identical size)
+init_context_snapshot.developer_sections         50,674
+everything else                                    < 7KB
+```
+
+So each turn context persists **two near-duplicate ~1.07MB snapshots**; 9 turns
+× 2 ≈ 19MB, matching the 18.9MB bucket exactly.
+
+Why that turns into latency: `build_thread_context_usage_inner`
+(`context-usage/src/lib.rs:194-217`) calls
+`estimate_response_item_model_visible_bytes` per item, which calls
+`serialized_json_len` → `serde_json::to_writer`, i.e. it **fully serializes the
+item** just to count bytes. A 2MB `TurnContext` × 11, times several
+`usage_snapshot` calls per `thread/read`, is the plausible 1s. Note
+`response_item` is only 0.5MB total, so the expensive thing is serializing
+`turn_context`, not response items.
+
+Retargeted dev3: attribute per item type on the real archive first, then avoid
+serializing `TurnContext` for byte accounting (skip items that provably never
+enter model input, or use a structural estimate). Also asked for a
+measurement-only assessment of whether `prepared_display_item` and `assembly`
+both need to be persisted — that is 85% of the file — with an explicit ban on
+changing the persistence schema without analysis.
