@@ -2051,3 +2051,343 @@ async fn test_model_provider_filter_selects_only_matching_sessions() -> Result<(
 
     Ok(())
 }
+
+/// Builds a rollout whose head window holds large, summary-irrelevant lines.
+///
+/// The `session_meta` envelope's top-level key order is hand-written, and `extra_lines` are raw
+/// JSONL strings, because re-serializing a `serde_json::Value` would sort the keys and defeat the
+/// fast-path prefix check. Only `meta_payload`'s internal key order comes from `serde_json`.
+fn write_head_summary_fixture(
+    path: &Path,
+    meta_payload: serde_json::Value,
+    extra_lines: &[String],
+) {
+    let mut file = File::create(path).unwrap();
+    writeln!(
+        file,
+        r#"{{"timestamp":"2025-01-03T12:00:00Z","type":"session_meta","payload":{meta_payload}}}"#
+    )
+    .unwrap();
+    for line in extra_lines {
+        writeln!(file, "{line}").unwrap();
+    }
+}
+
+fn big_turn_context(turn_id: &str, padding: usize) -> String {
+    format!(
+        r#"{{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{{"turn_id":"{turn_id}","cwd":"/tmp","model":"{}"}}}}"#,
+        "m".repeat(padding)
+    )
+}
+
+fn user_message_event(message: &str) -> String {
+    format!(
+        r#"{{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{{"type":"user_message","message":"{message}"}}}}"#
+    )
+}
+
+fn response_item_message(timestamp: &str, role: &str, text: &str) -> String {
+    format!(
+        r#"{{"timestamp":"{timestamp}","type":"response_item","payload":{{"type":"message","role":"{role}","content":[{{"type":"input_text","text":"{text}"}}]}}}}"#
+    )
+}
+
+fn compacted_line(timestamp: &str) -> String {
+    format!(
+        r#"{{"timestamp":"{timestamp}","type":"compacted","payload":{{"message":"summary"}}}}"#
+    )
+}
+
+/// A canonical `turn_context` envelope around an arbitrary payload.
+///
+/// The payload is serialized with `serde_json` so its strings are escaped correctly; only the
+/// top-level key order is hand-written, which is what the fast-path prefix check looks at.
+fn turn_context_with_payload(payload: serde_json::Value) -> String {
+    format!(
+        r#"{{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{payload}}}"#
+    )
+}
+
+/// A `turn_context` whose payload string holds braces, a quote and a backslash escape.
+fn turn_context_with_braces(turn_id: &str) -> String {
+    turn_context_with_payload(serde_json::json!({
+        "turn_id": turn_id,
+        "note": "a } b { c \" d \\ e",
+    }))
+}
+
+fn summary_meta(uuid: Uuid) -> serde_json::Value {
+    serde_json::json!({
+        "id": uuid,
+        "timestamp": "2025-01-03T12:00:00Z",
+        "cwd": "/tmp/project",
+        "originator": "test",
+        "cli_version": "9.9.9",
+        "source": "vscode",
+        "model_provider": TEST_PROVIDER,
+        "forked_from_id": Uuid::from_u128(999),
+        "git": {
+            "commit_hash": "abc123",
+            "branch": "main",
+            "repository_url": "https://example.com/repo"
+        },
+    })
+}
+
+#[tokio::test]
+async fn head_summary_skips_large_irrelevant_lines_without_changing_facts() {
+    let temp = TempDir::new().unwrap();
+    let uuid = Uuid::from_u128(701);
+    let path = temp.path().join("rollout.jsonl");
+    let mut lines = Vec::new();
+    for index in 0..40 {
+        lines.push(big_turn_context(&format!("turn-{index}"), 20_000));
+    }
+    lines.push(user_message_event("Hello from user"));
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    let item = read_thread_item_from_rollout(path.clone())
+        .await
+        .expect("head summary");
+    assert_eq!(item.thread_id, Some(thread_id_from_uuid(uuid)));
+    assert_eq!(item.first_user_message.as_deref(), Some("Hello from user"));
+    assert_eq!(item.preview.as_deref(), Some("Hello from user"));
+    assert_eq!(item.cwd.as_deref(), Some(Path::new("/tmp/project")));
+    assert_eq!(item.source, Some(SessionSource::VSCode));
+    assert_eq!(item.model_provider.as_deref(), Some(TEST_PROVIDER));
+    assert_eq!(item.cli_version.as_deref(), Some("9.9.9"));
+    assert_eq!(item.git_branch.as_deref(), Some("main"));
+    assert_eq!(item.git_sha.as_deref(), Some("abc123"));
+    assert_eq!(
+        item.git_origin_url.as_deref(),
+        Some("https://example.com/repo")
+    );
+}
+
+#[tokio::test]
+async fn head_summary_keeps_absent_first_user_message_and_scan_window() {
+    let temp = TempDir::new().unwrap();
+    let uuid = Uuid::from_u128(702);
+    let path = temp.path().join("rollout.jsonl");
+    let mut lines = Vec::new();
+    for index in 0..250 {
+        lines.push(big_turn_context(&format!("turn-{index}"), 500));
+    }
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    let item = read_thread_item_from_rollout(path)
+        .await
+        .expect("head summary");
+    assert_eq!(item.first_user_message, None);
+    assert_eq!(item.preview, None);
+    // The scan window must stay `HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT` non-empty lines.
+    assert_eq!(item.created_at.as_deref(), Some("2025-01-03T12:00:00Z"));
+}
+
+#[tokio::test]
+async fn head_summary_handles_oversized_single_line() {
+    let temp = TempDir::new().unwrap();
+    let uuid = Uuid::from_u128(703);
+    let path = temp.path().join("rollout.jsonl");
+    let lines = vec![
+        big_turn_context("huge", 4 * 1024 * 1024),
+        user_message_event("after huge line"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    let item = read_thread_item_from_rollout(path)
+        .await
+        .expect("head summary");
+    assert_eq!(item.first_user_message.as_deref(), Some("after huge line"));
+    assert_eq!(item.preview.as_deref(), Some("after huge line"));
+}
+
+#[tokio::test]
+async fn head_summary_of_empty_file_has_no_thread_item() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    fs::write(&path, "").unwrap();
+
+    assert!(read_thread_item_from_rollout(path).await.is_none());
+}
+
+#[tokio::test]
+async fn head_summary_keeps_non_canonical_lines_on_the_typed_path() {
+    let temp = TempDir::new().unwrap();
+    let uuid = Uuid::from_u128(704);
+    let path = temp.path().join("rollout.jsonl");
+    let mut file = File::create(&path).unwrap();
+    writeln!(
+        file,
+        "{}",
+        serde_json::json!({
+            "timestamp": "2025-01-03T12:00:00Z",
+            "type": "session_meta",
+            "payload": summary_meta(uuid),
+        })
+    )
+    .unwrap();
+    // Whitespace-heavy envelope with a duplicate `payload` key: must not be skipped.
+    writeln!(
+        file,
+        r#"{{ "timestamp": "2025-01-03T12:00:01Z", "type": "turn_context", "payload": {{}}, "payload": {{"turn_id": "x"}} }}"#
+    )
+    .unwrap();
+    writeln!(file, "{}", user_message_event("still found")).unwrap();
+
+    let item = read_thread_item_from_rollout(path)
+        .await
+        .expect("head summary");
+    assert_eq!(item.first_user_message.as_deref(), Some("still found"));
+}
+
+#[tokio::test]
+async fn head_summary_matches_reference_reader_field_by_field() {
+    let cases: Vec<(&str, serde_json::Value, Vec<String>, usize)> = vec![
+        (
+            "user message present",
+            summary_meta(Uuid::from_u128(801)),
+            vec![
+                big_turn_context("t1", 50_000),
+                user_message_event("first message"),
+                user_message_event("second message"),
+            ],
+            1,
+        ),
+        (
+            "no user message",
+            summary_meta(Uuid::from_u128(802)),
+            vec![big_turn_context("t1", 1_000); 220],
+            // The scan window stops at `HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT` lines; the
+            // session meta line is decoded, so the remaining 209 are skipped as opaque.
+            209,
+        ),
+        (
+            "user message beyond the scan window",
+            summary_meta(Uuid::from_u128(803)),
+            {
+                let mut lines = vec![big_turn_context("t1", 200); 215];
+                lines.push(user_message_event("too late"));
+                lines
+            },
+            209,
+        ),
+        (
+            "only the session meta line",
+            summary_meta(Uuid::from_u128(804)),
+            Vec::new(),
+            0,
+        ),
+        (
+            "response item after session meta keeps the meta timestamp",
+            summary_meta(Uuid::from_u128(805)),
+            vec![
+                response_item_message("2025-01-03T12:00:09Z", "assistant", "done"),
+                big_turn_context("t1", 1_000),
+            ],
+            2,
+        ),
+        (
+            "compacted line is skipped like the typed path",
+            summary_meta(Uuid::from_u128(807)),
+            vec![
+                compacted_line("2025-01-03T12:00:05Z"),
+                big_turn_context("t1", 1_000),
+            ],
+            2,
+        ),
+        (
+            "payload string with braces stays ignorable",
+            summary_meta(Uuid::from_u128(808)),
+            vec![
+                turn_context_with_braces("t1"),
+                big_turn_context("t2", 500),
+            ],
+            2,
+        ),
+    ];
+
+    for (name, meta, lines, expected_opaque) in cases {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("rollout.jsonl");
+        write_head_summary_fixture(&path, meta, &lines);
+
+        let opaque = crate::list::assert_head_summary_matches_reference(&path)
+            .await
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(opaque, expected_opaque, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn read_head_for_summary_matches_reference_projection() {
+    let temp = TempDir::new().unwrap();
+    let uuid = Uuid::from_u128(809);
+    let path = temp.path().join("rollout.jsonl");
+    let lines = vec![
+        turn_context_with_braces("t1"),
+        response_item_message("2025-01-03T12:00:09Z", "assistant", "done"),
+        compacted_line("2025-01-03T12:00:05Z"),
+        user_message_event("event msg is dropped"),
+        response_item_message("2025-01-03T12:00:10Z", "user", "second"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    let optimized = read_head_for_summary(&path).await.expect("optimized head");
+    let reference = crate::list::reference_head_for_summary_for_tests(&path)
+        .await
+        .expect("reference head");
+    assert_eq!(optimized, reference);
+    // The projection keeps only `session_meta` and `response_item` lines.
+    assert_eq!(optimized.len(), 3);
+}
+
+#[tokio::test]
+async fn head_summary_keeps_trailing_top_level_key_on_the_typed_path() {
+    let temp = TempDir::new().unwrap();
+    let uuid = Uuid::from_u128(811);
+    let path = temp.path().join("rollout.jsonl");
+    let lines = vec![
+        // Looks canonical but has a top-level key after `payload`, so the fast path must decline.
+        r#"{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{"turn_id":"t1"},"extra":1}"#.to_string(),
+        // And the same for the projection reader.
+        r#"{"timestamp":"2025-01-03T12:00:02Z","type":"compacted","payload":{"message":"m"},"extra":1}"#.to_string(),
+        user_message_event("still found"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    // Neither line is skippable, so neither counts as opaque.
+    let opaque = crate::list::assert_head_summary_matches_reference(&path)
+        .await
+        .expect("head summary matches reference");
+    assert_eq!(opaque, 0);
+
+    let optimized = read_head_for_summary(&path).await.expect("optimized head");
+    let reference = crate::list::reference_head_for_summary_for_tests(&path)
+        .await
+        .expect("reference head");
+    assert_eq!(optimized, reference);
+    assert_eq!(optimized.len(), 1);
+}
+
+#[tokio::test]
+async fn head_summary_response_item_before_session_meta_sets_timestamp() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // No session meta yet, so `created_at` is unset and the response item must be decoded to
+    // supply the timestamp fallback rather than being skipped.
+    let mut file = File::create(&path).unwrap();
+    writeln!(
+        file,
+        "{}",
+        response_item_message("2025-01-03T12:00:09Z", "assistant", "before meta")
+    )
+    .unwrap();
+    writeln!(file, "{}", user_message_event("hello")).unwrap();
+
+    let opaque = crate::list::assert_head_summary_matches_reference(&path)
+        .await
+        .expect("head summary matches reference");
+    // Without a session meta the response item must be decoded for the `created_at` fallback.
+    assert_eq!(opaque, 0);
+}
