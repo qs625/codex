@@ -1255,3 +1255,41 @@ Operational rules added for all owners:
 This is the second time in one batch that parallel-checkout git state, not code,
 was the risk. Worth keeping the pinned ref until dev2's commit lands on
 canonical, then it can be deleted.
+
+### dev2 merged: turn/start ack observability survives the process (2026-11-22)
+
+`41f9dc123` merged as `8239c0d2e` (8 files +405/−15).
+
+- The one-shot `static TURN_ACK_BUDGET = 256` is gone. `ConnectionSessionState`
+  now owns a `TurnAckBudget`: per connection, 256 per 60s, refilled when the
+  window elapses, decrement and rollover under one lock. One exhausted
+  connection cannot starve another.
+- `turn_start_completed` gained `thread_id` and `turn_id` as *additive* fields,
+  filled through a new `TurnStartObservation` threaded down the call chain:
+  `thread_id` once parsing succeeds, `turn_id` only after a native or external
+  submit succeeds. Early failures stay `None` — nothing is invented.
+- Subagent turns never cross the RPC boundary, so they get their own
+  `subagent_turn_start_emit` from `start_task_with_pending_input_policy`, on the
+  same `delivery_clock_us` and the same `turn_context.sub_id` as
+  `response_first_visible_text_emit`. The two can be subtracted directly to get
+  start→first-visible-text latency. It is a separate event; `turn_start_phases`
+  fields and semantics are untouched.
+
+The owner also corrected a factual error in my brief: the budget gated
+`turn_start_completed`, not `turn_start_phases`. `turn_start_phases` has always
+been controlled only by `ProviderPhase`. Good catch — the brief was wrong and
+the implementation is right.
+
+Verification: `turn_ack_budget_tests` 4 passed (PM re-ran), plus the two named
+turn-start tests; `app-server --lib` 681 passed/6 failed vs baseline 676/7, with
+the 6 a subset of the baseline 7. The one `thread-service` difference
+(`multi_agent_v2_completion_allows_paused_and_budget_limited_goals`) is a
+pre-existing concurrency flake: passes standalone 3/3 and also fails on
+baseline at the same concurrency.
+
+Residual gaps, accepted: no dedicated test excluding `Review`/`Compact` task
+kinds from the subagent marker; the "gate on + real connection budget" ack path
+is covered at selection level only; external-root `turn_id` has no dedicated
+assertion (the code path fills it). `UserShellCommandTask` is also `Regular`, so
+a shell command inside a subagent logs a start marker with no matching first
+text — documented in the code comment.
