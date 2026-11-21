@@ -1157,3 +1157,26 @@ so they are pre-existing.
 Accepted residual: no end-to-end listing test that passes through
 `project_thread_from_runtime_snapshots`; path selection and fallback are covered
 at the `populate_*` layer instead.
+
+### Installed baseline: include_turns dominates thread/read (2026-11-22)
+
+Measured from the live installed log DB (153 `thread_read_completed` samples,
+all from real sessions), grouped by `include_turns`:
+
+| include_turns | n | avg view_ms | avg persisted_history_ms |
+| --- | --- | --- | --- |
+| true | 135 | **718.8** | 161.9 |
+| false | 18 | **24.0** | 0.0 |
+
+So the whole cost difference between a metadata-only read and a
+turns-included read is ~695ms, and it lives in the turn-building path, not in
+metadata. This is the single largest user-visible cost currently measured in
+the installed product, larger than any single cold-resume phase.
+
+Note this is a distribution over all threads, so it is not a per-thread
+regression claim; it says that whenever a caller asks for turns, the answer
+costs on the order of several hundred ms. The correct next step is to attribute
+inside the `include_turns=true` path on a fixed large thread rather than to
+assume the cost is spread evenly.
+
+Kept as evidence, not yet dispatched: dev1 and dev2 both have in-flight work.
