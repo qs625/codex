@@ -657,6 +657,83 @@ async fn subscription_projection_matches_snapshot() -> std::io::Result<()> {
 }
 
 #[tokio::test]
+async fn subscription_projection_matches_snapshot_under_type_prefilter() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("subscriptions.jsonl");
+    let subscriptions = vec![protocol::subscriptions::PersistedSubscription::Schedule {
+        subscription_id: "a".into(),
+        schedule: protocol::subscriptions::ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        label: None,
+        message: None,
+    }];
+    let meta = |id: &str, subscriptions: Option<&serde_json::Value>| {
+        let mut payload = serde_json::json!({
+            "id": id, "timestamp": "ts", "cwd": ".", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"
+        });
+        if let Some(subscriptions) = subscriptions {
+            payload["subscriptions"] = subscriptions.clone();
+        }
+        serde_json::json!({ "timestamp": "ts", "type": "session_meta", "payload": payload })
+            .to_string()
+    };
+    let subs_json = serde_json::to_value(&subscriptions)?;
+    let active = meta("00000000-0000-4000-8000-000000000123", Some(&subs_json));
+    let cleared = meta("00000000-0000-4000-8000-000000000123", Some(&serde_json::json!([])));
+
+    // A `\u`-escaped type name must still be parsed, not dropped by the
+    // literal-substring prefilter: `session_meta` spelled with an escape for
+    // one letter is the same key to the JSON parser.
+    let escaped_type = active.replace(
+        "\"type\":\"session_meta\"",
+        "\"type\":\"session\\u005fmeta\"",
+    );
+    assert!(escaped_type.contains("\\u"));
+    assert!(!escaped_type.contains("\"type\":\"session_meta\""));
+
+    // A line that spells no selectable type name at all: the prefilter skips
+    // it outright, and it must never be mistaken for a `session_meta`.
+    let skipped_decoy = serde_json::json!({
+        "timestamp": "ts", "type": "response_item",
+        "payload": { "type": "message", "text": "unrelated text" }
+    })
+    .to_string();
+    // A line that *does* contain the literal name only inside a string payload:
+    // the prefilter keeps it, the full parse rejects the `response_item`, and it
+    // still must not contribute subscriptions.
+    let parsed_decoy = serde_json::json!({
+        "timestamp": "ts", "type": "response_item",
+        "payload": { "type": "message", "text": "session_meta" }
+    })
+    .to_string();
+
+    for (lines, expected) in [
+        (vec![skipped_decoy.as_str(), &active], Some(subscriptions.clone())),
+        (vec![parsed_decoy.as_str(), &active], Some(subscriptions.clone())),
+        // The `\u` fallback must actually parse the escaped type and select it;
+        // if the prefilter wrongly skipped it, this would resolve to `None`.
+        (vec![&escaped_type], Some(subscriptions.clone())),
+        (vec![&active, &skipped_decoy, &cleared], Some(Vec::new())),
+        (vec![&skipped_decoy], None),
+        (vec![&parsed_decoy], None),
+    ] {
+        tokio::fs::write(&path, lines.join("\n")).await?;
+        let snapshot = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        let full = snapshot.items.into_iter().rev().find_map(|item| match item {
+            RolloutItem::SessionMeta(meta) => meta.meta.subscriptions,
+            _ => None,
+        });
+        assert_eq!(full, expected, "full snapshot for {lines:?}");
+        assert_eq!(
+            RolloutRecorder::latest_subscriptions(&path).await?,
+            expected,
+            "projection for {lines:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepared_recovery_fold_matches_full_fold_selected_items() -> std::io::Result<()> {
     use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
     use protocol::protocol::{InitContextSnapshot, ItemCompletedEvent};
@@ -3122,6 +3199,29 @@ async fn restart_history_items_tolerate_malformed_lines() -> std::io::Result<()>
         r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
     ];
     fs::write(&path, lines.join("\n") + "\n")?;
+
+    let items = RolloutRecorder::load_restart_history_items(&path).await?;
+    assert_eq!(
+        restart_history_projection(&items),
+        vec![
+            "user_message:first".to_string(),
+            "turn_started:turn-1".to_string(),
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_history_items_parse_escaped_event_type() -> std::io::Result<()> {
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    // `event_msg` spelled with a `\u` escape for one letter. The literal-name
+    // prefilter would drop it, so the `\u` fallback must keep and parse it.
+    let escaped = r#"{"timestamp":"2025-01-03T12:00:00Z","type":"event\u005fmsg","payload":{"type":"user_message","message":"first"}}"#;
+    assert!(escaped.contains("\\u"));
+    assert!(!escaped.contains("\"type\":\"event_msg\""));
+    let plain = r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#;
+    fs::write(&path, [escaped, plain].join("\n") + "\n")?;
 
     let items = RolloutRecorder::load_restart_history_items(&path).await?;
     assert_eq!(
