@@ -97,7 +97,7 @@ pub type ConversationItem = ThreadItem;
 #[deprecated(note = "use ThreadsPage")]
 pub type ConversationsPage = ThreadsPage;
 
-#[derive(Default)]
+#[derive(Default, Debug, PartialEq, Eq)]
 struct HeadTailSummary {
     saw_session_meta: bool,
     thread_id: Option<ThreadId>,
@@ -123,6 +123,7 @@ struct HeadTailSummary {
 pub(crate) struct HeadSummaryAccumulator {
     summary: HeadTailSummary,
     lines_scanned: usize,
+    opaque_lines: usize,
 }
 
 impl HeadSummaryAccumulator {
@@ -195,6 +196,30 @@ impl HeadSummaryAccumulator {
                 }
             }
         }
+    }
+
+    /// Count a non-empty line that provably cannot change the summary, without decoding it.
+    ///
+    /// This keeps `lines_scanned` identical to the decoding path, so the scan window is unchanged.
+    pub(crate) fn observe_opaque_line(&mut self) {
+        if !self.wants_more() {
+            return;
+        }
+        self.lines_scanned = self.lines_scanned.saturating_add(1);
+        self.opaque_lines = self.opaque_lines.saturating_add(1);
+    }
+
+    /// Whether the summary still needs a `ResponseItem` timestamp.
+    ///
+    /// `created_at` is the only summary field a `ResponseItem` can set, and only while it is unset.
+    pub(crate) fn needs_response_item_timestamp(&self) -> bool {
+        self.summary.created_at.is_none()
+    }
+
+    /// Non-empty lines the optimized reader skipped without decoding them.
+    #[cfg(test)]
+    pub(crate) fn opaque_lines(&self) -> usize {
+        self.opaque_lines
     }
 
     fn into_summary(self) -> HeadTailSummary {
@@ -1260,6 +1285,41 @@ impl<'a> ProviderMatcher<'a> {
 }
 
 async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary> {
+    Ok(read_head_summary_accumulator(path).await?.into_summary())
+}
+
+async fn read_head_summary_accumulator(path: &Path) -> io::Result<HeadSummaryAccumulator> {
+    use tokio::io::AsyncBufReadExt;
+
+    let file = tokio::fs::File::open(path).await?;
+    let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+    let mut accumulator = HeadSummaryAccumulator::default();
+    let mut line = String::new();
+
+    while accumulator.wants_more() {
+        line.clear();
+        if reader.read_line(&mut line).await? == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        match classify_head_line(trimmed, !accumulator.needs_response_item_timestamp()) {
+            HeadLineClass::Ignorable => accumulator.observe_opaque_line(),
+            HeadLineClass::Full => {
+                let rollout_line = serde_json::from_str::<RolloutLine>(trimmed).ok();
+                accumulator.observe_nonempty_line(rollout_line.as_ref());
+            }
+        }
+    }
+
+    Ok(accumulator)
+}
+
+/// The pre-optimization reader, kept as the equivalence reference for tests.
+#[cfg(test)]
+async fn reference_head_summary_for_tests(path: &Path) -> io::Result<HeadTailSummary> {
     use tokio::io::AsyncBufReadExt;
 
     let file = tokio::fs::File::open(path).await?;
@@ -1281,6 +1341,140 @@ async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary> {
     Ok(accumulator.into_summary())
 }
 
+/// Asserts the optimized reader matches the pre-optimization reference on `path`.
+///
+/// Returns how many lines the optimized reader skipped without decoding, so tests can also check
+/// that the fast path was actually taken.
+#[cfg(test)]
+pub(crate) async fn assert_head_summary_matches_reference(path: &Path) -> io::Result<usize> {
+    let optimized = read_head_summary_accumulator(path).await?;
+    let opaque_lines = optimized.opaque_lines();
+    let optimized = optimized.into_summary();
+    let reference = reference_head_summary_for_tests(path).await?;
+    if optimized != reference {
+        return Err(io::Error::other(format!(
+            "optimized head summary diverged from reference\noptimized: {optimized:?}\nreference: {reference:?}"
+        )));
+    }
+    Ok(opaque_lines)
+}
+
+enum HeadLineClass {
+    /// A line that provably cannot change the head summary, so it is counted without decoding.
+    Ignorable,
+    /// Anything else: read and parse it exactly as before.
+    Full,
+}
+
+/// Classifies a trimmed line from its canonical envelope.
+///
+/// The check is deliberately narrow: it only recognizes the canonical
+/// `{"timestamp":"<ts>","type":"<type>","payload":{...}}` line whose payload is the last top-level
+/// key. Anything else falls back to the typed parser, so duplicate keys, unusual whitespace,
+/// escapes and legacy shapes keep their old semantics.
+fn classify_head_line(trimmed: &str, created_at_set: bool) -> HeadLineClass {
+    let Some((item_type, _payload)) = canonical_head_envelope(trimmed) else {
+        return HeadLineClass::Full;
+    };
+
+    let ignorable = item_type == b"turn_context"
+        || item_type == b"compacted"
+        // A response item only contributes the `created_at` fallback, and only while it is unset.
+        || (item_type == b"response_item" && created_at_set);
+    if ignorable {
+        HeadLineClass::Ignorable
+    } else {
+        HeadLineClass::Full
+    }
+}
+
+/// Splits a canonical rollout envelope into its `type` value and the payload body.
+///
+/// Returns `None` unless the line is exactly `{"timestamp":"<ts>","type":"<type>","payload":{...}}`
+/// with the payload object closing the line, so callers only take the fast path when no top-level
+/// key can follow the payload. The payload body is everything after the payload's opening brace.
+///
+/// Callers may treat a returned envelope as "the payload cannot change what they need". That is
+/// sound because a payload the typed parser would have rejected (malformed escape, trailing comma)
+/// is one the callers would have dropped anyway: `read_head_summary` discards parse errors, and
+/// `read_head_for_summary` never keeps `turn_context`/`compacted` lines.
+fn canonical_head_envelope(trimmed: &str) -> Option<(&[u8], &[u8])> {
+    let text = trimmed.as_bytes();
+    let Some(rest) = text.strip_prefix(b"{\"timestamp\":\"") else {
+        return None;
+    };
+    let Some(timestamp_end) = rest.iter().take(65).position(|byte| matches!(byte, b'"' | b'\\'))
+    else {
+        return None;
+    };
+    if rest[timestamp_end] != b'"' {
+        return None;
+    }
+    let Some(rest) = rest[timestamp_end + 1..].strip_prefix(b",\"type\":\"") else {
+        return None;
+    };
+    let Some(type_end) = rest.iter().position(|byte| matches!(byte, b'"' | b'\\')) else {
+        return None;
+    };
+    if rest[type_end] != b'"' {
+        return None;
+    }
+    let item_type = &rest[..type_end];
+    let Some(payload) = rest[type_end + 1..].strip_prefix(b",\"payload\":{") else {
+        return None;
+    };
+    if !payload_is_the_last_top_level_value(payload) {
+        return None;
+    }
+    Some((item_type, payload))
+}
+
+/// Whether a canonical envelope's `payload` object closes the line exactly at the end.
+///
+/// Unlike a naive brace counter this skips over JSON strings, so a `}` inside a payload string (for
+/// example a serialized transcript) cannot end the object early. It still is not a JSON validator:
+/// it only proves that no top-level key follows the payload. A trailing comma inside the payload
+/// still counts as canonical here; that is fine because the typed parser would have rejected the
+/// line and the callers drop rejected lines either way.
+fn payload_is_the_last_top_level_value(payload: &[u8]) -> bool {
+    if payload.len() < 2 || payload[payload.len() - 1] != b'}' {
+        return false;
+    }
+    // The payload's opening `{` was consumed by the caller's prefix match.
+    let mut depth = 1usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, byte) in payload.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if *byte == b'\\' {
+                escaped = true;
+            } else if *byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' => depth += 1,
+            b'}' => {
+                let Some(next) = depth.checked_sub(1) else {
+                    return false;
+                };
+                depth = next;
+                if depth == 0 {
+                    // `payload` is everything after the envelope's `{"payload":`, so the outer
+                    // object's closing brace is the line's last byte.
+                    return index + 2 == payload.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Read up to `HEAD_RECORD_LIMIT` records from the start of the rollout file at `path`.
 /// This should be enough to produce a summary including the session meta line.
 pub async fn read_head_for_summary(path: &Path) -> io::Result<Vec<serde_json::Value>> {
@@ -1291,6 +1485,60 @@ pub async fn read_head_for_summary(path: &Path) -> io::Result<Vec<serde_json::Va
     } else {
         path.to_path_buf()
     };
+    let file = tokio::fs::File::open(path).await?;
+    let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+    let mut head = Vec::new();
+    let mut line = String::new();
+
+    while head.len() < HEAD_RECORD_LIMIT {
+        line.clear();
+        if reader.read_line(&mut line).await? == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        // This projection only keeps `session_meta` and `response_item`, so an envelope that
+        // provably is neither can be skipped without decoding its payload.
+        if is_skippable_head_envelope(trimmed) {
+            continue;
+        }
+        if let Ok(envelope) =
+            serde_json::from_str::<crate::recorder::RolloutEnvelope>(trimmed)
+            && !matches!(envelope.item_type.as_str(), "session_meta" | "response_item")
+        {
+            continue;
+        }
+        if let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) {
+            match rollout_line.item {
+                RolloutItem::SessionMeta(session_meta_line) => {
+                    if let Ok(value) = serde_json::to_value(session_meta_line) {
+                        head.push(value);
+                    }
+                }
+                RolloutItem::ResponseItem(item) => {
+                    if let Ok(value) = serde_json::to_value(item) {
+                        head.push(value);
+                    }
+                }
+                RolloutItem::Compacted(_)
+                | RolloutItem::TurnContext(_)
+                | RolloutItem::EventMsg(_) => {}
+            }
+        }
+    }
+
+    Ok(head)
+}
+
+/// The pre-optimization `read_head_for_summary`, kept as the equivalence reference for tests.
+#[cfg(test)]
+pub(crate) async fn reference_head_for_summary_for_tests(
+    path: &Path,
+) -> io::Result<Vec<serde_json::Value>> {
+    use tokio::io::AsyncBufReadExt;
+
     let file = tokio::fs::File::open(path).await?;
     let reader = tokio::io::BufReader::new(file);
     let mut lines = reader.lines();
@@ -1330,6 +1578,18 @@ pub async fn read_head_for_summary(path: &Path) -> io::Result<Vec<serde_json::Va
     }
 
     Ok(head)
+}
+
+/// Whether a canonical envelope is provably neither `session_meta` nor `response_item`.
+///
+/// `read_head_for_summary` only retains those two types, so skipping such a line is equivalent to
+/// parsing it and dropping it. Non-canonical shapes fall back to the envelope check and the typed
+/// parser, so duplicate keys and legacy layouts keep their old behavior.
+fn is_skippable_head_envelope(trimmed: &str) -> bool {
+    let Some((item_type, _payload)) = canonical_head_envelope(trimmed) else {
+        return false;
+    };
+    item_type == b"turn_context" || item_type == b"compacted"
 }
 
 fn strip_user_message_prefix(text: &str) -> &str {
