@@ -127,6 +127,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
         _provider_id: &str,
         _codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
+        _model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
     ) -> SharedModelsManager {
         Arc::new(StaticModelsManager::new(
             /*auth_manager*/ None,

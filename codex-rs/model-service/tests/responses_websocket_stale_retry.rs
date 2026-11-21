@@ -644,9 +644,14 @@ impl ModelProvider for FullHistoryReasoningProvider {
         provider_id: &str,
         codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
+        model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
     ) -> SharedModelsManager {
-        self.inner
-            .models_manager(provider_id, codex_home, config_model_catalog)
+        self.inner.models_manager(
+            provider_id,
+            codex_home,
+            config_model_catalog,
+            model_metadata_overrides,
+        )
     }
 }
 

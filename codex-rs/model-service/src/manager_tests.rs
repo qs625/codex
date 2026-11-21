@@ -1572,6 +1572,315 @@ async fn empty_catalog_still_fetches_inline_for_online_if_uncached() {
     assert_eq!(endpoint.fetch_count(), 1);
 }
 
+fn provider_manager_for_tests(
+    codex_home: &std::path::Path,
+    endpoint: Arc<dyn ModelsEndpointClient>,
+    fallback_models: Vec<ModelInfo>,
+    provider: &str,
+) -> OpenAiModelsManager {
+    OpenAiModelsManager::new_for_provider(
+        codex_home.to_path_buf(),
+        endpoint,
+        /*auth_manager*/ None,
+        fallback_models,
+        ModelCachePolicy::Enabled,
+        Some(provider),
+    )
+}
+
+#[tokio::test]
+async fn provider_scoped_cache_is_not_shared_between_providers() {
+    let codex_home = tempdir().expect("temp dir");
+    let traex_endpoint = TestModelsEndpoint::new(vec![vec![remote_model(
+        "traex-only",
+        "Traex",
+        /*priority*/ 0,
+    )]]);
+    let traex = provider_manager_for_tests(
+        codex_home.path(),
+        traex_endpoint.clone(),
+        Vec::new(),
+        "traex",
+    );
+    traex
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("traex refresh succeeds");
+
+    // A different provider must neither read nor be poisoned by traex's cache.
+    let deepseek_endpoint = TestModelsEndpoint::new(vec![vec![remote_model(
+        "deepseek-only",
+        "DeepSeek",
+        /*priority*/ 0,
+    )]]);
+    // Non-empty fallback keeps the lookup off the inline-fetch path, so the
+    // fetch count below proves the cache really missed.
+    let deepseek = provider_manager_for_tests(
+        codex_home.path(),
+        deepseek_endpoint.clone(),
+        vec![remote_model(
+            "deepseek-configured",
+            "Configured",
+            /*priority*/ 0,
+        )],
+        "deepseek",
+    );
+    let served = deepseek
+        .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+        .await;
+
+    // The fallback made this a background refresh, so wait for it to land.
+    wait_until(|| deepseek_endpoint.fetch_count() == 1).await;
+    // `fetch_count` only proves the request was issued; the cache file is
+    // written after the response is applied.
+    deepseek.wait_for_background_refresh().await;
+    assert_eq!(
+        deepseek_endpoint.fetch_count(),
+        1,
+        "deepseek must not be satisfied by traex's cache entry"
+    );
+    assert!(
+        served.models.iter().all(|model| model.slug != "traex-only"),
+        "traex models must never be served to deepseek"
+    );
+
+    // Each provider keeps its own file.
+    assert!(codex_home.path().join("models_cache.traex.json").exists());
+    assert!(
+        codex_home
+            .path()
+            .join("models_cache.deepseek.json")
+            .exists()
+    );
+    assert!(
+        !codex_home.path().join("models_cache.json").exists(),
+        "scoped providers must not write the shared OpenAI cache"
+    );
+
+    // The persisted entry must carry its provider identity, not just the file name.
+    let traex_cache: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(codex_home.path().join("models_cache.traex.json")).expect("traex cache"),
+    )
+    .expect("traex cache json");
+    assert_eq!(traex_cache["provider"], serde_json::json!("traex"));
+}
+
+#[tokio::test]
+async fn scoped_provider_ignores_legacy_unscoped_cache_file() {
+    let codex_home = tempdir().expect("temp dir");
+    // Legacy OpenAI-shaped cache written before provider scoping: no provider field.
+    let legacy = serde_json::json!({
+        "fetched_at": Utc::now(),
+        "client_version": "0.169.0",
+        "models": [remote_model("openai-only", "OpenAI", /*priority*/ 0)],
+    });
+    std::fs::write(
+        codex_home.path().join("models_cache.json"),
+        serde_json::to_vec(&legacy).expect("legacy cache json"),
+    )
+    .expect("write legacy cache");
+
+    let endpoint = TestModelsEndpoint::new(vec![vec![remote_model(
+        "provider-model",
+        "Provider",
+        /*priority*/ 0,
+    )]]);
+    let manager =
+        provider_manager_for_tests(codex_home.path(), endpoint.clone(), Vec::new(), "traex");
+    let catalog = manager
+        .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+        .await;
+
+    assert!(
+        catalog
+            .models
+            .iter()
+            .all(|model| model.slug != "openai-only"),
+        "a legacy unscoped cache must never be served to a scoped provider"
+    );
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "scoped provider must fetch instead"
+    );
+}
+
+#[tokio::test]
+async fn scoped_provider_cache_is_visible_to_the_next_session() {
+    let codex_home = tempdir().expect("temp dir");
+    let first_endpoint = TestModelsEndpoint::new(vec![vec![remote_model(
+        "cached-for-next-session",
+        "Cached",
+        /*priority*/ 0,
+    )]]);
+    let first = provider_manager_for_tests(
+        codex_home.path(),
+        first_endpoint.clone(),
+        Vec::new(),
+        "traex",
+    );
+    first
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("first refresh succeeds");
+
+    // The next session builds a fresh manager from the same codex home.
+    let next_endpoint = TestModelsEndpoint::new(Vec::new());
+    let next = provider_manager_for_tests(
+        codex_home.path(),
+        next_endpoint.clone(),
+        Vec::new(),
+        "traex",
+    );
+    let catalog = next
+        .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+        .await;
+
+    assert_eq!(
+        next_endpoint.fetch_count(),
+        0,
+        "a fresh session must serve the persisted provider cache without a fetch"
+    );
+    assert!(
+        catalog
+            .models
+            .iter()
+            .any(|model| model.slug == "cached-for-next-session")
+    );
+}
+
+#[tokio::test]
+async fn scoped_provider_with_fallback_does_not_block_and_retries_after_failure() {
+    let codex_home = tempdir().expect("temp dir");
+    let fallback = vec![remote_model(
+        "configured",
+        "Configured",
+        /*priority*/ 0,
+    )];
+    let endpoint = TestModelsEndpoint::failing(Vec::new());
+    let manager = provider_manager_for_tests(
+        codex_home.path(),
+        endpoint.clone(),
+        fallback.clone(),
+        "traex",
+    );
+
+    let served = tokio::time::timeout(
+        Duration::from_secs(2),
+        manager.list_models(RefreshStrategy::OnlineIfUncached),
+    )
+    .await
+    .expect("fallback must be served without waiting");
+    assert!(served.iter().any(|preset| preset.model == "configured"));
+
+    manager.wait_for_background_refresh().await;
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "a failed refresh is still attempted"
+    );
+    assert_eq!(
+        manager.get_remote_models().await,
+        fallback,
+        "a failed refresh must not clear the configured fallback"
+    );
+
+    // The next lookup retries instead of assuming the catalog is current.
+    manager.list_models(RefreshStrategy::OnlineIfUncached).await;
+    wait_until(|| endpoint.fetch_count() == 2).await;
+}
+
+#[tokio::test]
+async fn scoped_provider_concurrent_lookups_share_one_refresh() {
+    let codex_home = tempdir().expect("temp dir");
+    let fallback = vec![remote_model(
+        "configured",
+        "Configured",
+        /*priority*/ 0,
+    )];
+    let (endpoint, gate) = TestModelsEndpoint::gated(vec![vec![remote_model(
+        "remote", "Remote", /*priority*/ 0,
+    )]]);
+    let manager =
+        provider_manager_for_tests(codex_home.path(), endpoint.clone(), fallback, "traex");
+
+    for _ in 0..8 {
+        manager.list_models(RefreshStrategy::OnlineIfUncached).await;
+    }
+    wait_until(|| endpoint.fetch_count() == 1).await;
+    gate.add_permits(1);
+    manager.wait_for_background_refresh().await;
+
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "concurrent new sessions must coalesce into one provider refresh"
+    );
+}
+
+#[test]
+fn provider_cache_path_sanitizes_provider_identity() {
+    let home = PathBuf::from("/tmp/codex-home");
+
+    // OpenAI keeps the historical unscoped file.
+    assert_eq!(
+        model_cache_path(&home, None),
+        home.join("models_cache.json")
+    );
+    assert_eq!(
+        model_cache_path(&home, Some("traex")),
+        home.join("models_cache.traex.json")
+    );
+
+    // Path separators and traversal segments must not escape the home dir.
+    for hostile in ["../escape", "a/b", "..", "a b:c"] {
+        let path = model_cache_path(&home, Some(hostile));
+        assert_eq!(
+            path.parent(),
+            Some(home.as_path()),
+            "path escaped for {hostile}"
+        );
+        assert!(
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("models_cache.") && name.ends_with(".json")),
+            "unexpected cache file name for {hostile}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn remote_catalog_metadata_wins_over_fallback_metadata() {
+    let codex_home = tempdir().expect("temp dir");
+    // The fallback claims 500K, but the provider reports 200K for the same slug.
+    let mut fallback = remote_model("shared-slug", "Fallback", /*priority*/ 0);
+    fallback.context_window = Some(500_000);
+    fallback.max_context_window = Some(500_000);
+    let mut remote = remote_model("shared-slug", "Remote", /*priority*/ 0);
+    remote.context_window = Some(200_000);
+    remote.max_context_window = Some(200_000);
+
+    let endpoint = TestModelsEndpoint::new(vec![vec![remote]]);
+    let manager =
+        provider_manager_for_tests(codex_home.path(), endpoint.clone(), vec![fallback], "traex");
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("refresh succeeds");
+
+    let models = manager.get_remote_models().await;
+    let shared = models
+        .iter()
+        .find(|model| model.slug == "shared-slug")
+        .expect("shared slug present");
+    assert_eq!(
+        shared.context_window,
+        Some(200_000),
+        "fallback metadata must never overwrite the provider's real context window"
+    );
+    assert_eq!(shared.max_context_window, Some(200_000));
+}
+
 fn provider_info_for_tests() -> model_service_api::ModelProviderInfo {
     model_service_api::ModelProviderInfo {
         name: "mock".into(),

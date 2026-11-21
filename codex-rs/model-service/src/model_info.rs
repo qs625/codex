@@ -109,6 +109,15 @@ pub fn ensure_artifact_publishing_instructions(mut instructions: String) -> Stri
 /// Build a minimal fallback model descriptor for missing/unknown slugs.
 pub fn model_info_from_slug(slug: &str) -> ModelInfo {
     warn!("Unknown model {slug} is used. This will use fallback model metadata.");
+    model_info_stub(slug)
+}
+
+/// Build the fallback descriptor without warning.
+///
+/// Callers that already know the slug is legitimate (a configured
+/// `model_options` entry, or a provider-advertised id) use this to avoid a
+/// misleading "unknown model" warning on a normal path.
+pub(crate) fn model_info_stub(slug: &str) -> ModelInfo {
     ModelInfo {
         slug: slug.to_string(),
         display_name: slug.to_string(),

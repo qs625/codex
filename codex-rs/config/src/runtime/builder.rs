@@ -242,6 +242,7 @@ impl Config {
                 .iter()
                 .map(|model_option| ModelMetadataOverride {
                     model: model_option.model.clone(),
+                    provider: Some(model_option.provider.clone()),
                     context_window: model_option.context_window,
                     max_context_window: model_option.max_context_window,
                     auto_compact_token_limit: model_option.auto_compact_token_limit,

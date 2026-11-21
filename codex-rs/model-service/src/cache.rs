@@ -16,22 +16,27 @@ use tracing::info;
 pub(crate) struct ModelsCacheManager {
     cache_path: PathBuf,
     cache_ttl: Duration,
+    /// Provider identity that owns this cache file. `None` is the OpenAI
+    /// shared file, which predates provider scoping.
+    provider: Option<String>,
 }
 
 impl ModelsCacheManager {
     /// Create a new cache manager with the given path and TTL.
-    pub(crate) fn new(cache_path: PathBuf, cache_ttl: Duration) -> Self {
+    pub(crate) fn new(cache_path: PathBuf, cache_ttl: Duration, provider: Option<String>) -> Self {
         Self {
             cache_path,
             cache_ttl,
+            provider,
         }
     }
 
     /// Attempt to load a fresh cache entry. Returns `None` if the cache doesn't exist or is stale.
-    pub(crate) async fn load_fresh(&self, expected_version: &str) -> Option<ModelsCache> {
+    pub(crate) async fn load_fresh(&self, expected_version: Option<&str>) -> Option<ModelsCache> {
         info!(
                 cache_path = %self.cache_path.display(),
-                expected_version,
+                expected_version = ?expected_version,
+                provider = ?self.provider,
             "models cache: attempting load_fresh"
         );
         let cache = match self.load().await {
@@ -47,7 +52,18 @@ impl ModelsCacheManager {
             fetched_at = %cache.fetched_at,
             "models cache: loaded cache file"
         );
-        if cache.client_version.as_deref() != Some(expected_version) {
+        if cache.provider.as_deref() != self.provider.as_deref() {
+            info!(
+                cache_path = %self.cache_path.display(),
+                expected_provider = ?self.provider,
+                cached_provider = ?cache.provider,
+                "models cache: cache provider mismatch"
+            );
+            return None;
+        }
+        if let Some(expected_version) = expected_version
+            && cache.client_version.as_deref() != Some(expected_version)
+        {
             info!(
                 cache_path = %self.cache_path.display(),
                 expected_version,
@@ -78,12 +94,13 @@ impl ModelsCacheManager {
         &self,
         models: &[ModelInfo],
         etag: Option<String>,
-        client_version: String,
+        client_version: Option<String>,
     ) {
         let cache = ModelsCache {
             fetched_at: Utc::now(),
             etag,
-            client_version: Some(client_version),
+            client_version,
+            provider: self.provider.clone(),
             models: models.to_vec(),
         };
         if let Err(err) = self.save_internal(&cache).await {
@@ -92,12 +109,20 @@ impl ModelsCacheManager {
     }
 
     /// Renew the cache TTL by updating the fetched_at timestamp to now.
-    pub(crate) async fn renew_cache_ttl(&self, expected_version: &str) -> io::Result<()> {
+    pub(crate) async fn renew_cache_ttl(&self, expected_version: Option<&str>) -> io::Result<()> {
         let mut cache = match self.load().await? {
             Some(cache) => cache,
             None => return Err(io::Error::new(ErrorKind::NotFound, "cache not found")),
         };
-        if cache.client_version.as_deref() != Some(expected_version) {
+        if cache.provider.as_deref() != self.provider.as_deref() {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "cache provider mismatch",
+            ));
+        }
+        if let Some(expected_version) = expected_version
+            && cache.client_version.as_deref() != Some(expected_version)
+        {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 "cache client version mismatch",
@@ -165,6 +190,10 @@ pub(crate) struct ModelsCache {
     pub(crate) etag: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) client_version: Option<String>,
+    /// Owning provider. Absent in legacy OpenAI caches written before provider
+    /// scoping, which therefore never match a scoped provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) provider: Option<String>,
     pub(crate) models: Vec<ModelInfo>,
 }
 

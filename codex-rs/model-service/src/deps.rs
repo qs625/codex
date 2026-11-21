@@ -157,7 +157,12 @@ impl ModelService {
                 provider,
                 deps.provider_auth_manager.clone(),
             )
-            .models_manager(&provider_id, deps.codex_home, deps.config_model_catalog);
+            .models_manager(
+                &provider_id,
+                deps.codex_home,
+                deps.config_model_catalog,
+                &deps.model_metadata_overrides,
+            );
         Self::new_with_transport_state(
             ModelServiceDeps {
                 models_manager,

@@ -26,6 +26,8 @@ use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelsManager;
 use model_service_api::WebSearchContentCapability;
 use protocol::error::Result as CodexResult;
+use protocol::openai_models::ModelInfo;
+use protocol::openai_models::ModelVisibility;
 use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
@@ -283,6 +285,7 @@ impl ModelProvider for ConfiguredModelProvider {
         provider_id: &str,
         codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
+        model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
     ) -> SharedModelsManager {
         match config_model_catalog {
             Some(model_catalog) => Arc::new(StaticModelsManager::new(
@@ -290,10 +293,11 @@ impl ModelProvider for ConfiguredModelProvider {
                 model_catalog,
             )),
             None => {
+                let defaults = sparse_model_defaults(provider_id);
                 let endpoint = Arc::new(OpenAiModelsEndpoint::new(
                     self.info.clone(),
                     self.auth_manager.clone(),
-                    sparse_model_defaults(provider_id),
+                    defaults.clone(),
                 ));
                 if provider_id == OPENAI_PROVIDER_ID {
                     Arc::new(OpenAiModelsManager::new(
@@ -301,7 +305,33 @@ impl ModelProvider for ConfiguredModelProvider {
                         endpoint,
                         self.auth_manager.clone(),
                     ))
+                } else if refreshes_provider_catalog(
+                    defaults.as_ref(),
+                    &self.info,
+                    self.auth_manager.as_deref(),
+                ) {
+                    // Mirror `should_refresh_models`: sparse-default providers,
+                    // command-auth providers, and providers riding ambient Codex
+                    // backend auth all refresh `/models`. Serve configured models
+                    // immediately so a new session never waits on the network;
+                    // the background refresh still replaces them with the
+                    // provider's full catalog, and a provider-scoped cache makes
+                    // it visible to later sessions.
+                    Arc::new(OpenAiModelsManager::new_for_provider(
+                        codex_home,
+                        endpoint,
+                        self.auth_manager.clone(),
+                        configured_fallback_models(
+                            provider_id,
+                            defaults.as_ref(),
+                            model_metadata_overrides,
+                        ),
+                        ModelCachePolicy::Enabled,
+                        Some(provider_id),
+                    ))
                 } else {
+                    // Providers that never fetch `/models` keep the unchanged
+                    // empty, uncached manager.
                     Arc::new(OpenAiModelsManager::new_with_fallback_models(
                         codex_home,
                         endpoint,
@@ -313,6 +343,69 @@ impl ModelProvider for ConfiguredModelProvider {
             }
         }
     }
+}
+
+/// Build a servable fallback catalog from `model_options` entries that belong
+/// to this provider, filling provider-specific metadata from sparse defaults so
+/// a fallback never downgrades a known context window.
+///
+/// The fallback is derived from `model_options`, so a provider with no
+/// configured models still starts empty and fetches inline.
+fn refreshes_provider_catalog(
+    defaults: Option<&SparseModelDefaults>,
+    info: &ModelProviderInfo,
+    auth_manager: Option<&dyn model_service_api::ModelProviderAuthManager>,
+) -> bool {
+    // Mirror `OpenAiModelsManager::should_refresh_models`, which is the only
+    // reason a provider would ever hit `/models`.
+    defaults.is_some()
+        || info.has_command_auth()
+        || auth_manager.is_some_and(|auth_manager| auth_manager.current_auth_uses_codex_backend())
+}
+
+fn configured_fallback_models(
+    provider_id: &str,
+    defaults: Option<&SparseModelDefaults>,
+    model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
+) -> Vec<ModelInfo> {
+    let mut models: Vec<ModelInfo> = Vec::new();
+    for model_override in model_metadata_overrides {
+        if model_override.provider.as_deref() != Some(provider_id) {
+            continue;
+        }
+        if models
+            .iter()
+            .any(|model| model.slug == model_override.model)
+        {
+            continue;
+        }
+        // The slug comes from explicit user config, so this is not an unknown
+        // model and must not warn.
+        let mut model = crate::model_info::model_info_stub(&model_override.model);
+        model.used_fallback_model_metadata = false;
+        model.visibility = ModelVisibility::List;
+        if let Some(defaults) = defaults {
+            model.default_reasoning_level = Some(defaults.default_reasoning_level);
+            model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();
+            model.context_window = Some(defaults.context_window);
+            model.max_context_window = Some(defaults.max_context_window);
+        }
+        if let Some(max_context_window) = model_override.max_context_window {
+            model.max_context_window = Some(max_context_window);
+        }
+        if let Some(context_window) = model_override.context_window {
+            model.context_window = Some(
+                model
+                    .max_context_window
+                    .map_or(context_window, |max| context_window.min(max)),
+            );
+        }
+        if let Some(auto_compact_token_limit) = model_override.auto_compact_token_limit {
+            model.auto_compact_token_limit = Some(auto_compact_token_limit);
+        }
+        models.push(model);
+    }
+    models
 }
 
 fn sparse_model_defaults(provider_id: &str) -> Option<SparseModelDefaults> {
@@ -983,6 +1076,7 @@ mod tests {
             model_service_api::AMAZON_BEDROCK_PROVIDER_ID,
             test_codex_home(),
             /*config_model_catalog*/ None,
+            /*model_metadata_overrides*/ &[],
         );
 
         let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
@@ -1025,6 +1119,7 @@ mod tests {
             Some(ModelsResponse {
                 models: vec![custom_model],
             }),
+            /*model_metadata_overrides*/ &[],
         );
 
         let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
@@ -1043,11 +1138,329 @@ mod tests {
             "custom",
             test_codex_home(),
             /*config_model_catalog*/ None,
+            /*model_metadata_overrides*/ &[],
         );
 
         let catalog = manager.raw_model_catalog(RefreshStrategy::Offline).await;
 
         assert_eq!(catalog.models, Vec::new());
+    }
+
+    #[test]
+    fn configured_fallback_models_use_sparse_defaults_and_config_overrides() {
+        let defaults = sparse_model_defaults(TRAEX_PROVIDER_ID).expect("traex sparse defaults");
+        let overrides = vec![
+            model_service_api::ModelMetadataOverride {
+                model: "DeepSeek-V4.1-Flash".to_string(),
+                provider: Some(TRAEX_PROVIDER_ID.to_string()),
+                context_window: Some(500_000),
+                max_context_window: Some(500_000),
+                auto_compact_token_limit: Some(475_000),
+            },
+            model_service_api::ModelMetadataOverride {
+                model: "Other-Provider-Model".to_string(),
+                provider: Some("deepseek".to_string()),
+                context_window: None,
+                max_context_window: None,
+                auto_compact_token_limit: None,
+            },
+        ];
+
+        let models = configured_fallback_models(TRAEX_PROVIDER_ID, Some(&defaults), &overrides);
+
+        // Only this provider's configured models are served as fallback.
+        assert_eq!(models.len(), 1);
+        let model = &models[0];
+        assert_eq!(model.slug, "DeepSeek-V4.1-Flash");
+        assert_eq!(model.context_window, Some(500_000));
+        assert_eq!(model.max_context_window, Some(500_000));
+        assert_eq!(model.auto_compact_token_limit, Some(475_000));
+        assert_eq!(
+            model.default_reasoning_level,
+            Some(defaults.default_reasoning_level)
+        );
+        assert_eq!(
+            model.supported_reasoning_levels,
+            defaults.supported_reasoning_levels
+        );
+        // A servable fallback must not warn users that metadata is missing.
+        assert!(!model.used_fallback_model_metadata);
+    }
+
+    #[test]
+    fn configured_fallback_models_keep_sparse_context_when_config_omits_it() {
+        let defaults = sparse_model_defaults(DEEPSEEK_PROVIDER_ID).expect("deepseek defaults");
+        let overrides = vec![model_service_api::ModelMetadataOverride {
+            model: "deepseek-flash".to_string(),
+            provider: Some(DEEPSEEK_PROVIDER_ID.to_string()),
+            context_window: None,
+            max_context_window: None,
+            auto_compact_token_limit: None,
+        }];
+
+        let models = configured_fallback_models(DEEPSEEK_PROVIDER_ID, Some(&defaults), &overrides);
+
+        assert_eq!(models.len(), 1);
+        // The 500K/1M sparse defaults must survive an override-less config entry
+        // instead of collapsing to the generic 272K fallback.
+        assert_eq!(models[0].context_window, Some(500_000));
+        assert_eq!(models[0].max_context_window, Some(1_048_576));
+    }
+
+    #[tokio::test]
+    async fn traex_new_session_serves_configured_models_without_waiting_for_models_endpoint() {
+        let server = MockServer::start().await;
+        // `/models` is deliberately slow: a new session must not wait for it.
+        Mock::given(method("GET"))
+            .and(path("/models"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(std::time::Duration::from_secs(5))
+                    .set_body_json(ModelsResponse {
+                        models: vec![remote_model("Seed-Evolving")],
+                    }),
+            )
+            .mount(&server)
+            .await;
+
+        let provider = create_model_provider_for_id(
+            TRAEX_PROVIDER_ID,
+            provider_for(server.uri()),
+            /*auth_manager*/ None,
+        );
+        let overrides = vec![model_service_api::ModelMetadataOverride {
+            model: "DeepSeek-V4.1-Flash".to_string(),
+            provider: Some(TRAEX_PROVIDER_ID.to_string()),
+            context_window: Some(500_000),
+            max_context_window: Some(500_000),
+            auto_compact_token_limit: None,
+        }];
+        let codex_home = tempfile::tempdir().expect("temp dir");
+        let manager = provider.models_manager(
+            TRAEX_PROVIDER_ID,
+            codex_home.path().to_path_buf(),
+            /*config_model_catalog*/ None,
+            &overrides,
+        );
+
+        let available = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            manager.list_models(RefreshStrategy::OnlineIfUncached),
+        )
+        .await
+        .expect("new session lookup must not block on /models");
+
+        assert!(
+            available
+                .iter()
+                .any(|preset| preset.model == "DeepSeek-V4.1-Flash"),
+            "configured models must be servable before the network returns"
+        );
+    }
+
+    #[tokio::test]
+    async fn command_auth_provider_without_sparse_defaults_serves_configured_fallback() {
+        // A command-auth provider also refreshes `/models`, so it must get the
+        // non-blocking fallback path even without sparse defaults.
+        let mut provider_info = provider_for("https://example.invalid/v1".to_string());
+        provider_info.auth = Some(protocol::config_types::ModelProviderAuthInfo {
+            command: "print-token".to_string(),
+            args: Vec::new(),
+            timeout_ms: std::num::NonZeroU64::new(5_000).expect("non-zero"),
+            refresh_interval_ms: 300_000,
+            cwd: std::env::current_dir()
+                .expect("current dir")
+                .try_into()
+                .expect("absolute"),
+        });
+        let provider = create_model_provider_for_id(
+            "custom-command-auth",
+            provider_info,
+            /*auth_manager*/ None,
+        );
+        let overrides = vec![model_service_api::ModelMetadataOverride {
+            model: "custom-model".to_string(),
+            provider: Some("custom-command-auth".to_string()),
+            context_window: Some(128_000),
+            max_context_window: Some(256_000),
+            auto_compact_token_limit: None,
+        }];
+        let manager = provider.models_manager(
+            "custom-command-auth",
+            test_codex_home(),
+            /*config_model_catalog*/ None,
+            &overrides,
+        );
+
+        let catalog = manager
+            .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+            .await;
+
+        assert_eq!(
+            catalog.models.len(),
+            1,
+            "configured models must be servable without waiting on the network"
+        );
+        assert_eq!(catalog.models[0].slug, "custom-model");
+        assert_eq!(catalog.models[0].context_window, Some(128_000));
+    }
+
+    #[test]
+    fn refresh_predicate_matches_every_catalog_refresh_trigger() {
+        let plain = provider_for("https://example.invalid/v1".to_string());
+        let traex_defaults = sparse_model_defaults(TRAEX_PROVIDER_ID);
+
+        // Sparse defaults alone trigger a refresh.
+        assert!(refreshes_provider_catalog(
+            traex_defaults.as_ref(),
+            &plain,
+            /*auth_manager*/ None
+        ));
+        // Command auth alone triggers a refresh.
+        let mut command_auth = provider_for("https://example.invalid/v1".to_string());
+        command_auth.auth = Some(protocol::config_types::ModelProviderAuthInfo {
+            command: "print-token".to_string(),
+            args: Vec::new(),
+            timeout_ms: std::num::NonZeroU64::new(5_000).expect("non-zero"),
+            refresh_interval_ms: 300_000,
+            cwd: std::env::current_dir()
+                .expect("current dir")
+                .try_into()
+                .expect("absolute"),
+        });
+        assert!(refreshes_provider_catalog(
+            /*defaults*/ None,
+            &command_auth,
+            /*auth_manager*/ None
+        ));
+        // Ambient Codex backend auth alone triggers a refresh.
+        let ambient = codex_login::model_provider_auth_manager(Some(
+            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        ));
+        assert!(refreshes_provider_catalog(
+            /*defaults*/ None,
+            &plain,
+            ambient.as_deref()
+        ));
+        // An API-key auth manager exists but is not Codex backend auth, so it
+        // must not be mistaken for "ambient Codex auth is present".
+        let api_key = codex_login::model_provider_auth_manager(Some(
+            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("sk-test")),
+        ));
+        assert!(!refreshes_provider_catalog(
+            /*defaults*/ None,
+            &plain,
+            api_key.as_deref()
+        ));
+        // Nothing triggers it: this is the case that must keep the legacy manager.
+        assert!(!refreshes_provider_catalog(
+            /*defaults*/ None, &plain, /*auth_manager*/ None
+        ));
+    }
+
+    #[tokio::test]
+    async fn provider_without_sparse_defaults_keeps_uncached_empty_manager() {
+        // ark/modelhub expose no discoverable catalog, so they must keep the
+        // pre-existing empty, uncached manager instead of gaining a scoped cache.
+        let provider = create_model_provider_for_id(
+            "ark",
+            provider_for("https://example.invalid/v1".to_string()),
+            /*auth_manager*/ None,
+        );
+        let manager = provider.models_manager(
+            "ark",
+            test_codex_home(),
+            /*config_model_catalog*/ None,
+            /*model_metadata_overrides*/ &[],
+        );
+
+        let catalog = manager
+            .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+            .await;
+
+        assert!(catalog.models.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ambient_codex_auth_provider_without_sparse_defaults_serves_configured_fallback() {
+        // A custom provider with no command auth still refreshes `/models` when it
+        // rides ambient ChatGPT auth, so it must not be left on the blocking path.
+        let provider = create_model_provider_for_id(
+            "custom-ambient-auth",
+            provider_for("https://example.invalid/v1".to_string()),
+            Some(AuthManager::from_auth_for_testing(
+                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            )),
+        );
+        let overrides = vec![model_service_api::ModelMetadataOverride {
+            model: "ambient-model".to_string(),
+            provider: Some("custom-ambient-auth".to_string()),
+            context_window: Some(128_000),
+            max_context_window: Some(128_000),
+            auto_compact_token_limit: None,
+        }];
+        let manager = provider.models_manager(
+            "custom-ambient-auth",
+            test_codex_home(),
+            /*config_model_catalog*/ None,
+            &overrides,
+        );
+
+        let catalog = manager
+            .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+            .await;
+
+        assert_eq!(
+            catalog
+                .models
+                .iter()
+                .map(|model| model.slug.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ambient-model"],
+            "ambient-auth providers must serve configured models without blocking"
+        );
+    }
+
+    #[tokio::test]
+    async fn sparse_defaults_provider_without_configured_models_stays_empty() {
+        // A provider with sparse defaults but no matching `model_options` has
+        // nothing to serve, so it keeps the documented empty-fallback behavior
+        // and still fetches inline on a cold catalog.
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(ModelsResponse {
+                models: vec![remote_model("Seed-Evolving")],
+            }))
+            .mount(&server)
+            .await;
+
+        let provider = create_model_provider_for_id(
+            TRAEX_PROVIDER_ID,
+            provider_for(server.uri()),
+            /*auth_manager*/ None,
+        );
+        let codex_home = tempfile::tempdir().expect("temp dir");
+        let manager = provider.models_manager(
+            TRAEX_PROVIDER_ID,
+            codex_home.path().to_path_buf(),
+            /*config_model_catalog*/ None,
+            /*model_metadata_overrides*/ &[],
+        );
+
+        let catalog = manager
+            .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+            .await;
+
+        assert_eq!(
+            catalog
+                .models
+                .iter()
+                .map(|model| model.slug.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Seed-Evolving"],
+            "with no configured models the empty catalog must still fetch inline"
+        );
     }
 
     #[tokio::test]
@@ -1064,6 +1477,7 @@ mod tests {
             Some(ModelsResponse {
                 models: vec![custom_model],
             }),
+            /*model_metadata_overrides*/ &[],
         );
 
         let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
@@ -1105,6 +1519,7 @@ mod tests {
             "openai-custom",
             test_codex_home(),
             /*config_model_catalog*/ None,
+            /*model_metadata_overrides*/ &[],
         );
         let catalog = manager.raw_model_catalog(RefreshStrategy::Online).await;
 
