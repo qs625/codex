@@ -445,13 +445,52 @@ Accepted residual: traex will refetch once after upgrade because
 fallback-vs-full-catalog differences (`shell_type`, `web_search_tool_type`,
 `apply_patch_tool_type`, verbosity) are pre-existing and out of scope.
 
-### Capsule 0d8e9360 built, not yet installed (2026-11-21)
+### dev2 follow-up merged: guard the single head read (2026-11-21)
 
-Built from `8cccb281b`; release `sha256:0d8e9360…`; 111 manifest file hashes
-verified, `codesign --verify --deep --strict` passes. **Deliberately not
-activated yet** — dev2 is adding the review-mandated "read_thread is called
-exactly once" guard test, and the capsule should be rebuilt after that lands so
-the installed artifact contains the full tranche.
+`b946530a8` merged as `79f1bf427` (3 files +130/−11). The independent reviewer
+raised a real gap: the first test only proved two pure functions read the same
+struct, so it could not catch `Session::new` going back to two reads. Now:
+
+- `session_new_reads_stored_thread_head_once` drives a real `Session::new`
+  against an `InMemoryThreadStore` and asserts `calls().read_thread == 1`.
+  Owner proved it bites by inserting an extra read and getting
+  `got InMemoryThreadStoreCalls { …, read_thread: 2, … }` with the test
+  failing, then reverting.
+- `read_stored_thread_head_for_session_init` now documents the accepted P2:
+  the snapshot is taken *before* read-time self-healing, so a repaired
+  title/preview/skills is deliberately not visible; both consumers must agree
+  on one snapshot and the normal path never needs the repaired values.
+- Test coverage extended to `forked_from_id`/`git_info`/`skills` and title
+  boundaries (`"  padded  "`→`padded`, `"   "`→`None`, `None`→`None`).
+- PM re-verified on merged canonical: all three new tests pass.
+
+### Capsule 61af21d3 installed and active (2026-11-21)
+
+Built from `79f1bf427`; release `sha256:61af21d3…`; control revision **549293**;
+`externalCurrent == selected == directChild`, previous `48de85d7…`. 111 manifest
+file hashes verified, `codesign --verify --deep --strict` passes, launcher
+direct child PID 52907 runs from the new artifact path. (`0d8e9360` was built
+from the pre-guard commit and superseded before activation, so it never
+installed.)
+
+First post-restart installed samples:
+
+- `turn/start` `loaded_projected` — `resume_load_ms=138.6`,
+  `resume_projected_read_ms=46.8`, `resume_apply_metadata_ms=87.2`,
+  `resume_load_config_ms=4.4`, `listener_ms=5.8`.
+- `turn/start` `cold_full` — `resume_full_read_ms=80.4`,
+  **`resume_full_repair_ms=503.6`**, `resume_load_config_ms=37.5`,
+  `listener_ms=184.3`.
+- `thread/read` — `handler_ms=487.7`, `auto_resume_ms=408.4`,
+  `view_ms=44.7`, `projected_resume_applied=false`.
+
+So the leading-meta fast path is installed, but `cold_full`
+`resume_full_repair_ms` is still 504ms on this sample and the un-attributed
+remainder (dev1 measured ~27–30ms in isolation, plus process-level effects)
+dominates it. Note both installed `thread/read` samples here are
+`projected_resume_applied=false`, i.e. the unloaded/full path, so they do not
+exercise the hook-skip optimization.
+
 
 ### dev2 merged: settings commit fencing (2026-11-21)
 
