@@ -239,6 +239,63 @@ Next candidates, in priority order:
 2. Attribute `cold_full` `resume_full_repair_ms` (645–875ms installed).
 3. Turn-side hook rebuild (~85ms/turn) — the separate cache-invalidation task.
 
+### cold_full attribution done; three tranches dispatched (2026-11-21)
+
+dev1 attributed `resume_full_repair_ms` on two real subagent threads
+(11.3MB / 33.5MB head segments, release, isolated real config, n=5). The
+largest single term is a **full-file scan that only needs one field**:
+
+`Session::new` → `live_thread_factory.resume` → `RolloutRecorder::new(Resume)`
+→ `read_latest_session_meta_line` walks every line (envelope parse, then a full
+typed parse for matches) just to return the last `session_meta`, and the
+`Resume` branch only consumes `meta_line.meta.id`. Measured **≈2.2ms/MB**:
+25.2ms on 11.3MB (13.3% of repair), 68.0ms on 33.5MB (24.9%).
+
+Decisive contrast: truncating the same head to its first 210 lines drops that
+step 25.2→7.9ms and 137.1→7.2ms while `thread_name_lookup` and
+`stored_presentation` stay flat — the dependency on file length is causal, not
+correlational. Everything else was excluded with numbers: `skills_for_config`
+12–15ms, `agents_md` <1ms, `exec_policy` <1ms, plugin agent roles <1ms,
+catalog/model_info ≈0 (subagents run `Offline`), hooks/mcp/events ≈3ms.
+
+Also quantified: `thread_name_lookup` (34ms) and `stored_presentation` (28ms)
+are two separate `read_thread(include_history=false)` calls on the same thread,
+~62ms together, and neither scales with file size (both go through
+`read_head_summary`, ≤210 lines).
+
+Three tranches dispatched from canonical `bd4940a6c`:
+- dev1: make `RolloutRecorderParams::Resume` read the first line and fall back
+  to the existing full scan when it is not `session_meta`, so legacy single-file
+  rollouts keep working. `prepare_segment_for_compaction` keeps the old path.
+- dev2: collapse the two duplicate `read_thread(include_history=false)` calls
+  into one and feed both consumers. No cache, no TTL.
+- dev3: give custom command-auth providers (`traex`/`deepseek`/`modelhub`/`ark`)
+  a servable catalog so the default installed provider stops blocking on
+  `/models`; needs provider-scoped cache or config-derived fallback.
+
+### Observability gap found while measuring send→first-visible
+
+The new capsule has 143 `response_first_visible_text_emit` samples, but only
+**1** `turn_start_phases` sample, so the send→first-visible boundary cannot be
+measured at millisecond precision from installed logs yet. Two independent
+causes:
+
+1. `TURN_ACK_BUDGET` (`app-server/src/message_processor.rs:1093`) is a single
+   process-wide `AtomicUsize` of 256. Once exhausted, no further `turn/start`
+   is instrumented for the life of the process. With heavy subagent traffic it
+   is consumed early, which is why a 55-minute-old process reports 1 sample.
+2. 107 of the 143 first-visible samples belong to subagent threads, which never
+   go through the app-server `turn/start` RPC at all — they are spawned inside
+   the thread service, so the RPC-level budget can never cover them.
+
+Also note `first_visible_text` is reset per sampling attempt, not per turn, so
+one turn can legitimately emit many markers (33 observed for a single turn).
+Any future latency metric must dedupe per turn, not count markers.
+
+These are measurement gaps, not regressions; they block proving the
+send→first-visible part of the goal, so they need fixing before that boundary
+can be reported as measured.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
