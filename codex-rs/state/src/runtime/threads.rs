@@ -1199,6 +1199,7 @@ INSERT INTO thread_skills (
         }
         if let Some(existing_metadata) = existing_metadata.as_ref() {
             metadata.prefer_existing_git_info(existing_metadata);
+            metadata.prefer_existing_reconciled_run_config(existing_metadata);
         }
         let updated_at = match updated_at_override {
             Some(updated_at) => Some(updated_at),
@@ -4088,6 +4089,100 @@ END
             persisted.git_origin_url.as_deref(),
             Some("git@example.com:openai/codex.git")
         );
+    }
+
+    #[tokio::test]
+    async fn apply_rollout_items_keeps_a_reconciled_run_config() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let thread_id =
+            ThreadId::from_string("00000000-0000-0000-0000-000000000459").expect("valid thread id");
+        let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+        // The stored row is the reconciled one: the model columns agree with it.
+        metadata.model = Some("live-model".to_string());
+        metadata.model_provider = "live-provider".to_string();
+        metadata.reasoning_effort = None;
+        metadata.run_config = Some(ThreadRunConfig {
+            model: "live-model".to_string(),
+            model_provider: "live-provider".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        });
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("reconciled row should persist");
+
+        let mut builder = ThreadMetadataBuilder::new(
+            thread_id,
+            codex_home.join("rollout.jsonl"),
+            metadata.created_at,
+            SessionSource::Cli,
+        );
+        builder.model_provider = Some("session-provider".to_string());
+        builder.cwd = codex_home.clone();
+        // A live flush re-applies the rollout's older run config alongside a
+        // newer turn context. It must not roll the repaired column back.
+        let items = vec![
+            RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                protocol::protocol::ThreadRunConfigUpdatedEvent {
+                    run_config: ThreadRunConfig {
+                        model: "stale-model".to_string(),
+                        model_provider: "stale-provider".to_string(),
+                        reasoning_effort: None,
+                        service_tier: None,
+                    },
+                },
+            )),
+            RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+                turn_id: None,
+                trace_id: None,
+                cwd: codex_home.clone(),
+                current_date: None,
+                timezone: None,
+                approval_policy: protocol::protocol::AskForApproval::Never,
+                sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+                permission_profile: None,
+                network: None,
+                file_system_sandbox_policy: None,
+                model: "live-model".to_string(),
+                personality: None,
+                collaboration_mode: None,
+                realtime_active: None,
+                effort: None,
+                summary: protocol::config_types::ReasoningSummary::Auto,
+                user_instructions: None,
+                developer_instructions: None,
+                init_context_snapshot: None,
+                final_output_json_schema: None,
+                truncation_policy: None,
+            }),
+        ];
+
+        runtime
+            .apply_rollout_items(
+                &builder, &items, /*new_thread_memory_mode*/ None,
+                /*updated_at_override*/ None,
+            )
+            .await
+            .expect("rollout items should apply");
+
+        let persisted = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("thread should load")
+            .expect("thread should exist");
+        assert_eq!(
+            persisted
+                .run_config
+                .as_ref()
+                .map(|run_config| run_config.model.as_str()),
+            Some("live-model"),
+            "a live flush must not roll back the reconciled run config"
+        );
+        assert_eq!(persisted.model.as_deref(), Some("live-model"));
     }
 
     #[tokio::test]

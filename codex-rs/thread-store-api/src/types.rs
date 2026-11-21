@@ -600,6 +600,33 @@ pub struct ThreadTitleUpdate {
     pub outcome: ThreadTitleUpdateOutcome,
 }
 
+/// How a `run_config` patch interacts with the derived model columns.
+///
+/// Only meaningful when the patch also carries `run_config`; a mode without a
+/// run config is inert and does not by itself make a patch non-empty.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunConfigPatchMode {
+    /// Write the run config and derive `model`, `model_provider`, and
+    /// `reasoning_effort` from it. Explicit model fields in the same patch are
+    /// ignored, so the atomic run config always wins.
+    #[default]
+    DeriveModelColumns,
+    /// Write only the `run_config` column. The model columns keep their stored
+    /// values unless the same patch also carries them explicitly, in which case
+    /// those explicit values win over the run config.
+    ///
+    /// Used when the run config is a derived repair and the model columns are
+    /// owned by a newer observation that must not be replayed from it.
+    RunConfigColumnOnly,
+}
+
+impl RunConfigPatchMode {
+    pub fn is_derive_model_columns(&self) -> bool {
+        matches!(self, Self::DeriveModelColumns)
+    }
+}
+
 /// Patch for thread metadata.
 ///
 /// Unless documented otherwise, `None` leaves a field unchanged while `Some`
@@ -628,6 +655,24 @@ pub struct ThreadMetadataPatch {
     pub reasoning_effort: Option<ReasoningEffort>,
     /// Latest atomic thread run configuration override.
     pub run_config: Option<ThreadRunConfig>,
+    /// Whether a `run_config` in this patch also rewrites the derived model
+    /// columns. Defaults to [`RunConfigPatchMode::DeriveModelColumns`].
+    #[serde(
+        default,
+        skip_serializing_if = "RunConfigPatchMode::is_derive_model_columns"
+    )]
+    pub run_config_patch_mode: RunConfigPatchMode,
+    /// Whether the model columns in this patch replace the stored values
+    /// instead of being merged field by field.
+    ///
+    /// Only meaningful for [`RunConfigPatchMode::RunConfigColumnOnly`]. A plain
+    /// `Option` cannot distinguish "leave unchanged" from "clear", so this flag
+    /// is how a column-only repair states that its `reasoning_effort: None` is
+    /// authoritative. `model_provider` and `model` still need a value to
+    /// replace, since their stored form is non-nullable/nullable-with-absence
+    /// respectively.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub model_columns_authoritative: bool,
     /// Creation timestamp when known.
     pub created_at: Option<DateTime<Utc>>,
     /// Last update timestamp for this metadata observation.
@@ -720,6 +765,8 @@ impl ThreadMetadataPatch {
         }
         if next.run_config.is_some() {
             self.run_config = next.run_config;
+            self.run_config_patch_mode = next.run_config_patch_mode;
+            self.model_columns_authoritative = next.model_columns_authoritative;
         }
         if next.created_at.is_some() {
             self.created_at = next.created_at;
@@ -920,6 +967,128 @@ mod tests {
             serde_json::from_value(json!({})).expect("deserialize legacy patch");
 
         assert!(decoded.is_empty());
+        assert_eq!(
+            decoded.run_config_patch_mode,
+            RunConfigPatchMode::DeriveModelColumns
+        );
+    }
+
+    #[test]
+    fn run_config_patch_mode_round_trips_and_defaults_to_derive() {
+        let run_config = ThreadRunConfig {
+            model: "gpt-6".to_string(),
+            model_provider: "openai".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        };
+        let column_only = ThreadMetadataPatch {
+            run_config: Some(run_config.clone()),
+            run_config_patch_mode: RunConfigPatchMode::RunConfigColumnOnly,
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&column_only).expect("serialize column-only patch");
+        assert_eq!(
+            value["run_config_patch_mode"],
+            json!("run_config_column_only")
+        );
+        let decoded: ThreadMetadataPatch =
+            serde_json::from_value(value).expect("deserialize column-only patch");
+        assert_eq!(
+            decoded.run_config_patch_mode,
+            RunConfigPatchMode::RunConfigColumnOnly
+        );
+
+        // The default mode is omitted on the wire and restores on decode, so
+        // existing callers keep the deriving behaviour without a new field.
+        let deriving = ThreadMetadataPatch {
+            run_config: Some(run_config),
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&deriving).expect("serialize default patch");
+        assert!(value.get("run_config_patch_mode").is_none());
+        let decoded: ThreadMetadataPatch =
+            serde_json::from_value(value).expect("deserialize default patch");
+        assert_eq!(
+            decoded.run_config_patch_mode,
+            RunConfigPatchMode::DeriveModelColumns
+        );
+    }
+
+    #[test]
+    fn run_config_patch_mode_merge_follows_run_config_presence() {
+        let mut current = ThreadMetadataPatch {
+            run_config: Some(ThreadRunConfig {
+                model: "old".to_string(),
+                model_provider: "openai".to_string(),
+                reasoning_effort: None,
+                service_tier: None,
+            }),
+            run_config_patch_mode: RunConfigPatchMode::DeriveModelColumns,
+            ..Default::default()
+        };
+
+        current.merge(ThreadMetadataPatch {
+            run_config: Some(ThreadRunConfig {
+                model: "new".to_string(),
+                model_provider: "openai".to_string(),
+                reasoning_effort: None,
+                service_tier: None,
+            }),
+            run_config_patch_mode: RunConfigPatchMode::RunConfigColumnOnly,
+            ..Default::default()
+        });
+        assert_eq!(
+            current.run_config_patch_mode,
+            RunConfigPatchMode::RunConfigColumnOnly
+        );
+
+        // A merge without a run config must not flip the mode on its own.
+        current.merge(ThreadMetadataPatch {
+            preview: Some("preview".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(
+            current.run_config_patch_mode,
+            RunConfigPatchMode::RunConfigColumnOnly
+        );
+    }
+
+    #[test]
+    fn model_columns_authoritative_defaults_off_and_follows_run_config_merge() {
+        let decoded: ThreadMetadataPatch =
+            serde_json::from_value(json!({})).expect("deserialize legacy patch");
+        assert!(!decoded.model_columns_authoritative);
+        let value =
+            serde_json::to_value(&ThreadMetadataPatch::default()).expect("serialize default patch");
+        assert!(
+            value.get("model_columns_authoritative").is_none(),
+            "the default must stay off the wire for existing callers"
+        );
+
+        let run_config = ThreadRunConfig {
+            model: "m".to_string(),
+            model_provider: "p".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        };
+        let mut current = ThreadMetadataPatch::default();
+        current.merge(ThreadMetadataPatch {
+            run_config: Some(run_config.clone()),
+            run_config_patch_mode: RunConfigPatchMode::RunConfigColumnOnly,
+            model_columns_authoritative: true,
+            ..Default::default()
+        });
+        assert!(current.model_columns_authoritative);
+
+        current.merge(ThreadMetadataPatch {
+            run_config: Some(run_config),
+            run_config_patch_mode: RunConfigPatchMode::DeriveModelColumns,
+            ..Default::default()
+        });
+        assert!(
+            !current.model_columns_authoritative,
+            "a deriving run config patch must reset the authoritative flag"
+        );
     }
 
     #[test]

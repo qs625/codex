@@ -280,9 +280,10 @@ impl TracingHarness {
 ///
 /// The fixture is the steady state the previous defect produced: `model`
 /// already reflects the newest `turn_context`, while `run_config` still holds
-/// the older explicit set. Reconciling from the run config alone rewrites
-/// `model` back to that stale value, so the projection never converges and the
-/// projected resume declines on every attempt.
+/// the older explicit set. Reconciling from the run config alone would rewrite
+/// `model` back to that stale value, so the projection would never converge.
+/// The projection now repairs the stored run config in place through the
+/// store's column-only patch mode, leaving the newer live model intact.
 #[test]
 #[serial(app_server_tracing)]
 fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<()> {
@@ -412,9 +413,185 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 "the live thread's model must win over the superseded run config"
             );
             assert_eq!(
-                repaired.run_config,
-                Some(stale_run_config),
-                "the recorded explicit set must not be rewritten from a projection"
+                repaired.run_config.as_ref().map(|run_config| {
+                    (
+                        run_config.model.as_str(),
+                        run_config.model_provider.as_str(),
+                        run_config.reasoning_effort,
+                    )
+                }),
+                Some((
+                    "live-model",
+                    "mock_provider",
+                    Some(protocol::openai_models::ReasoningEffort::Low)
+                )),
+                "the stored run config must be repaired to the reconciled projection"
+            );
+
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+/// A projected read of a loaded thread repairs a stale stored run config to
+/// agree with the live model facts, without rewriting the model columns.
+///
+/// The cold path deliberately leaves a superseded run config untouched (it
+/// cannot tell which fact is newer), so a repaired `run_config` proves the
+/// projected path wrote it through the column-only patch mode.
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_read_projected_path_repairs_stale_run_config_column_only",
+        async move {
+            let (mut harness, db) = TracingHarness::new_with_state_db().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 54_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+            let stale_run_config = protocol::protocol::ThreadRunConfig {
+                model: "superseded-model".to_string(),
+                model_provider: "mock_provider".to_string(),
+                reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                service_tier: None,
+            };
+            let _: app_server_protocol::ThreadRunConfigSetResponse = harness
+                .request(
+                    ClientRequest::ThreadRunConfigSet {
+                        request_id: RequestId::Integer(54_001),
+                        params: app_server_protocol::ThreadRunConfigSetParams {
+                            thread_id: thread_id.clone(),
+                            run_config: stale_run_config.clone(),
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            let _: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(54_002),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            model: Some("live-model".to_string()),
+                            input: vec![UserInput::Text {
+                                text: "seed turn".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+
+            // Wait for the turn's own metadata sync before pinning the fixture.
+            tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+                loop {
+                    let model = db
+                        .get_thread(thread_uuid)
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|metadata| metadata.model);
+                    if model.as_deref() == Some("live-model") {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await?;
+            let mut metadata = db
+                .get_thread(thread_uuid)
+                .await?
+                .expect("thread metadata should exist");
+            metadata.model = Some("live-model".to_string());
+            metadata.model_provider = "mock_provider".to_string();
+            metadata.run_config = Some(stale_run_config.clone());
+            db.upsert_thread(&metadata).await?;
+
+            let response: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(54_003),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: false,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert_eq!(response.thread.id, thread_id);
+            assert_eq!(
+                response.run_config.as_ref().map(|run_config| {
+                    (
+                        run_config.model.as_str(),
+                        run_config.model_provider.as_str(),
+                        run_config.reasoning_effort,
+                    )
+                }),
+                Some((
+                    "live-model",
+                    "mock_provider",
+                    Some(protocol::openai_models::ReasoningEffort::Low)
+                )),
+                "the repair must be visible in the same thread/read response"
+            );
+
+            let repaired = db
+                .get_thread(thread_uuid)
+                .await?
+                .expect("thread metadata should remain durable");
+            assert_eq!(
+                repaired.model.as_deref(),
+                Some("live-model"),
+                "the projected read must not rewrite model from the stale run config"
+            );
+            assert_eq!(repaired.model_provider, "mock_provider");
+            let repaired_run_config = repaired
+                .run_config
+                .as_ref()
+                .expect("the stored run config should remain present");
+            assert_eq!(repaired_run_config.model, "live-model");
+            assert_eq!(repaired_run_config.model_provider, "mock_provider");
+            assert_eq!(
+                repaired_run_config.reasoning_effort, repaired.reasoning_effort,
+                "the repaired run config must follow the reconciled projection"
+            );
+
+            // A second read must keep reporting the repaired run config rather
+            // than falling back to the older rollout snapshot.
+            let second: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(54_004),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: false,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            assert_eq!(
+                second.run_config.as_ref().map(|run_config| {
+                    (
+                        run_config.model.as_str(),
+                        run_config.model_provider.as_str(),
+                        run_config.reasoning_effort,
+                    )
+                }),
+                Some((
+                    "live-model",
+                    "mock_provider",
+                    Some(protocol::openai_models::ReasoningEffort::Low)
+                )),
+                "a converged read must keep reporting the repaired run config"
             );
 
             harness.shutdown().await;

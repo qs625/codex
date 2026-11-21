@@ -866,6 +866,157 @@ mod thread_processor_behavior_tests {
         assert!(!reconciled, "a steady-state read must not write to the database");
     }
 
+    #[test]
+    fn projected_read_repairs_only_a_stale_run_config() {
+        let thread_id = ThreadId::new();
+        // The model columns already agree with the live session; only the run
+        // config still holds the superseded explicit set.
+        let mut metadata = metadata_with_run_config(
+            thread_id,
+            ThreadRunConfig {
+                model: "deepseek-flash".to_string(),
+                model_provider: "deepseek".to_string(),
+                reasoning_effort: Some(ReasoningEffort::High),
+                service_tier: Some("priority".to_string()),
+            },
+        );
+        metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
+        metadata.model_provider = "traex".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        let live_config = ThreadConfigSnapshot {
+            model: "DeepSeek-V4.1-Flash".to_string(),
+            model_provider_id: "traex".to_string(),
+            service_tier: None,
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        let reconciled = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+        assert!(
+            reconciled,
+            "a stale run config must be repaired even when no model column changed"
+        );
+
+        let repaired = reconciled_run_config(&metadata).expect("run config should be repairable");
+        assert_eq!(repaired.model, "DeepSeek-V4.1-Flash");
+        assert_eq!(repaired.model_provider, "traex");
+        assert_eq!(repaired.reasoning_effort, Some(ReasoningEffort::Low));
+        assert_eq!(
+            repaired.service_tier.as_deref(),
+            Some("priority"),
+            "the projection has no service tier, so the recorded one is kept"
+        );
+        assert_eq!(
+            metadata.model.as_deref(),
+            Some("DeepSeek-V4.1-Flash"),
+            "building the repaired run config must not mutate the model columns"
+        );
+    }
+
+    #[test]
+    fn reconciled_run_config_is_none_without_an_explicit_run_config() {
+        let thread_id = ThreadId::new();
+        let mut metadata = ThreadMetadataBuilder::new(
+            thread_id,
+            test_path_buf("/tmp/rollout.jsonl"),
+            Utc::now(),
+            SessionSource::Cli,
+        )
+        .build("openai");
+        metadata.model = Some("live-model".to_string());
+        assert_eq!(reconciled_run_config(&metadata), None);
+    }
+
+    #[test]
+    fn reconciled_run_config_patch_still_repairs_provider_without_a_model() {
+        let thread_id = ThreadId::new();
+        let mut metadata = metadata_with_run_config(
+            thread_id,
+            ThreadRunConfig {
+                model: "old-model".to_string(),
+                model_provider: "old-provider".to_string(),
+                reasoning_effort: Some(ReasoningEffort::Low),
+                service_tier: None,
+            },
+        );
+        // A run config with no reconciled model fact cannot restate the run
+        // config, but the provider column is still repairable.
+        metadata.model = None;
+        metadata.model_provider = "new-provider".to_string();
+
+        let patch = reconciled_run_config_patch(&metadata);
+        assert!(patch.run_config.is_none());
+        assert!(patch.model.is_none());
+        assert_eq!(patch.model_provider.as_deref(), Some("new-provider"));
+        assert!(
+            !patch.is_empty(),
+            "a provider-only repair must not be skipped"
+        );
+    }
+
+    #[test]
+    fn projected_read_repairs_a_cleared_reasoning_effort() {
+        let thread_id = ThreadId::new();
+        let mut metadata = metadata_with_run_config(
+            thread_id,
+            ThreadRunConfig {
+                model: "DeepSeek-V4.1-Flash".to_string(),
+                model_provider: "traex".to_string(),
+                reasoning_effort: Some(ReasoningEffort::Low),
+                service_tier: None,
+            },
+        );
+        metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
+        metadata.model_provider = "traex".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        // The live session cleared the effort override without a new
+        // `turn_context` yet, so the projection is `None` while the DB is not.
+        let live_config = ThreadConfigSnapshot {
+            model: "DeepSeek-V4.1-Flash".to_string(),
+            model_provider_id: "traex".to_string(),
+            service_tier: None,
+            reasoning_effort: None,
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+
+        let reconciled = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+        assert!(reconciled);
+        assert_eq!(metadata.reasoning_effort, None);
+        assert_eq!(
+            metadata.run_config.as_ref().map(|run_config| run_config.reasoning_effort),
+            Some(None),
+            "the in-memory run config must be repaired to the cleared projection"
+        );
+
+        // A second read over the now-coherent metadata must be a no-op.
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        let reconciled_again = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+        assert!(
+            !reconciled_again,
+            "a repaired run config must converge so later reads stop writing"
+        );
+    }
+
     #[tokio::test]
     async fn head_only_snapshot_never_rewrites_model_from_a_superseded_run_config()
     -> Result<()> {
