@@ -2879,6 +2879,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
             turn_context.config.cwd.clone(),
             None,
             Some("resume-role".to_string()),
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
         .expect("resume metadata applies");
@@ -2945,6 +2946,7 @@ async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata
             rejected_cwd,
             Some(claimed_path.to_string()),
             None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
         .expect_err("conflicting persisted path must be rejected");
@@ -3026,6 +3028,7 @@ async fn persisted_resume_metadata_cannot_take_an_active_path_reservation() {
             rejected_cwd,
             Some(claimed_path.to_string()),
             None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
         .expect_err("active path reservation must reject direct metadata registration");

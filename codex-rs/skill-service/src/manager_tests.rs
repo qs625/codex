@@ -222,6 +222,51 @@ async fn skills_for_config_reuses_cache_for_same_effective_config() {
     assert_eq!(outcome2.skills, outcome1.skills);
 }
 
+/// The config-aware skills cache is keyed on config content only, so edited
+/// `SKILL.md` bodies are only observable after the caller clears the cache.
+///
+/// Turn admission always clears the cache before rebuilding hooks; this test
+/// pins that contract so a future read-path change cannot silently leave skill
+/// content stale for the next turn.
+#[tokio::test]
+async fn skills_for_config_reflects_edited_skill_body_after_cache_clear() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+
+    write_user_skill(&codex_home, "a", "skill-a", "first description");
+    let before =
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+    let before_description = before
+        .skills
+        .iter()
+        .find(|skill| skill.name == "skill-a")
+        .map(|skill| skill.description.clone())
+        .expect("skill-a must be discovered");
+    assert_eq!(before_description, "first description");
+
+    // Edit the skill body without changing any config.
+    write_user_skill(&codex_home, "a", "skill-a", "second description");
+    skill_service.clear_cache();
+
+    let after =
+        skills_for_config_with_stack(&skill_service, &cwd, &config_layer_stack, &[]).await;
+    let after_description = after
+        .skills
+        .iter()
+        .find(|skill| skill.name == "skill-a")
+        .map(|skill| skill.description.clone())
+        .expect("skill-a must still be discovered");
+    assert_eq!(
+        after_description, "second description",
+        "edited SKILL.md content must be visible after a cache clear"
+    );
+}
+
 #[tokio::test]
 async fn skills_for_config_disables_plugin_skills_by_name() {
     let codex_home = tempfile::tempdir().expect("tempdir");

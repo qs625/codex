@@ -3764,6 +3764,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
+        hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3779,6 +3780,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
                 cwd,
                 root_agent_path,
                 root_agent_role,
+                hooks_policy,
             )
             .await;
             if let Some(expected) = expected_owner.as_ref() {
@@ -4242,6 +4244,7 @@ delegate_thread_service_state_runtime! {
             cwd: AbsolutePathBuf,
             root_agent_path: Option<String>,
             root_agent_role: Option<String>,
+            hooks_policy: thread_service_api::LiveThreadHooksPolicy,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }

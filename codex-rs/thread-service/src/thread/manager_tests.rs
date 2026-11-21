@@ -1162,7 +1162,13 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
     let owner = manager.live_thread_listener_handle(id).await?.unwrap();
     let settings = crate::session::tests::hold_settings_update_for_test(&original.thread.codex.session).await;
     let mut applying = std::pin::pin!(manager.apply_live_thread_persisted_resume_metadata(
-        id, Some(owner), Arc::new(config.clone()), config.cwd.clone(), None, None,
+        id,
+        Some(owner),
+        Arc::new(config.clone()),
+        config.cwd.clone(),
+        None,
+        None,
+        thread_service_api::LiveThreadHooksPolicy::Rebuild,
     ));
     assert!(futures::poll!(&mut applying).is_pending());
     manager.state.threads.write().await.insert(id, replacement.thread.clone());

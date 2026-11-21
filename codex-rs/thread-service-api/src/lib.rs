@@ -403,6 +403,19 @@ pub trait LiveThreadListenerRuntime: Send + Sync {
 ///
 /// Implementations validate turn-scoped inputs against the live thread but do
 /// not enqueue or apply those inputs.
+/// Whether a persisted-resume metadata application must also rebuild the
+/// session hook runtime.
+///
+/// Only turn admission consumes the session hook runtime; a read-only refresh
+/// publishes the same session settings without paying for a hook rebuild. The
+/// next turn admission still rebuilds hooks, so hook, skill, and plugin
+/// freshness is unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveThreadHooksPolicy {
+    Rebuild,
+    Skip,
+}
+
 pub trait LiveThreadTurnRuntime: Send + Sync {
     /// Persist and apply one atomic current run configuration update.
     fn update_live_thread_run_config<'a>(
@@ -428,6 +441,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
+        hooks_policy: LiveThreadHooksPolicy,
     ) -> ThreadServiceFuture<'a, CodexResult<()>>;
 }
 
@@ -645,6 +659,7 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
+        hooks_policy: LiveThreadHooksPolicy,
     ) -> impl Future<Output = ConstraintResult<()>> + Send + '_;
 
     /// Return a copied usage snapshot from this live thread's session state.

@@ -2438,6 +2438,7 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
             config.cwd.clone(),
             None,
             None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
         ),
     )
     .await
@@ -2557,6 +2558,7 @@ async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
             resume_config.cwd.clone(),
             None,
             None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )
         .await
         .expect("resume metadata applies");
@@ -3989,4 +3991,67 @@ async fn request_permissions_response_materializes_session_cwd_grants_before_rec
         session.granted_session_permissions().await,
         Some(expected_permissions.into())
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding_hooks() {
+    let (session, turn_context) = make_session_and_context().await;
+    let config = (*turn_context.config).clone();
+    let before_hooks = session.hooks();
+
+    session
+        .apply_persisted_resume_metadata(
+            config.clone(),
+            config.cwd.clone(),
+            None,
+            None,
+            thread_service_api::LiveThreadHooksPolicy::Skip,
+        )
+        .await
+        .expect("read-only resume metadata applies");
+
+    // The read-only policy must leave the published hook runtime untouched so a
+    // later turn admission still owns the rebuild.
+    assert!(
+        Arc::ptr_eq(&before_hooks, &session.hooks()),
+        "Skip must not republish the hook runtime"
+    );
+    // Settings still commit, so the session is never left "assigned but
+    // uncommitted" and the next turn build can publish immediately.
+    {
+        let state = session.state.lock().await;
+        assert_eq!(
+            state.settings_commit_revision, state.settings_revision,
+            "Skip must commit the settings assignment"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
+    let (session, turn_context) = make_session_and_context().await;
+    let config = (*turn_context.config).clone();
+    let before_hooks = session.hooks();
+
+    session
+        .apply_persisted_resume_metadata(
+            config.clone(),
+            config.cwd.clone(),
+            None,
+            None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("turn resume metadata applies");
+
+    // Turn admission consumes the hook runtime, so it must always get a freshly
+    // built one rather than the stale read-time instance.
+    assert!(
+        !Arc::ptr_eq(&before_hooks, &session.hooks()),
+        "Rebuild must republish the hook runtime"
+    );
+    {
+        let state = session.state.lock().await;
+        assert_eq!(state.settings_commit_revision, state.settings_revision);
+    }
 }

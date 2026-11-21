@@ -1,5 +1,74 @@
 use super::*;
 
+/// Plugin hook sources must never be served stale after their on-disk content
+/// changes, even when the plugin config layer stack is byte-identical.
+///
+/// `plugins_for_config` keys its cache on the effective config TOML only, so
+/// hook source freshness depends on the caller clearing the cache whenever it
+/// may have changed plugin content. This test pins the observable contract that
+/// the turn-admission path relies on: edit a plugin hook file, clear the cache,
+/// and the next load reports the new content.
+#[tokio::test]
+async fn plugin_hook_sources_reflect_edited_hook_file_after_cache_clear() {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex_home = tmp.path();
+    let plugin_root = codex_home.join("plugins/cache/test/sample/1.0.0");
+    write_plugin_with_version(
+        &codex_home.join("plugins/cache/test"),
+        "sample/1.0.0",
+        "sample",
+        Some("1.0.0"),
+    );
+    fs::create_dir_all(plugin_root.join("hooks")).unwrap();
+    fs::write(
+        plugin_root.join("hooks/hooks.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo first"}]}]}}"#,
+    )
+    .unwrap();
+
+    let config_toml =
+        plugin_config_toml_with_plugin_hooks(/*enabled*/ true, /*plugins_feature*/ true, true);
+    write_file(&codex_home.join(CONFIG_TOML_FILE), &config_toml);
+    let config = load_config(codex_home, codex_home).await;
+    let manager = PluginsManager::new(codex_home.to_path_buf());
+
+    let (before, _) = PluginRuntime::plugin_hook_sources_for_config(
+        &manager,
+        &config,
+        /*plugin_hooks_enabled*/ true,
+    )
+        .await;
+    let before_text = format!("{before:?}");
+    assert!(
+        before_text.contains("echo first"),
+        "baseline hook source must be visible: {before_text}"
+    );
+
+    // Edit the plugin content without touching the config layer stack.
+    fs::write(
+        plugin_root.join("hooks/hooks.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo second"}]}]}}"#,
+    )
+    .unwrap();
+    manager.clear_cache();
+
+    let (after, _) = PluginRuntime::plugin_hook_sources_for_config(
+        &manager,
+        &config,
+        /*plugin_hooks_enabled*/ true,
+    )
+        .await;
+    let after_text = format!("{after:?}");
+    assert!(
+        after_text.contains("echo second"),
+        "edited hook source must be visible after a cache clear: {after_text}"
+    );
+    assert!(
+        !after_text.contains("echo first"),
+        "stale hook source must not survive a cache clear: {after_text}"
+    );
+}
+
 #[test]
 fn refresh_curated_plugin_cache_replaces_existing_local_version_with_short_sha_version() {
     let tmp = tempfile::tempdir().unwrap();
@@ -483,4 +552,3 @@ enabled = true
             .is_dir()
     );
 }
-

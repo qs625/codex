@@ -1707,6 +1707,10 @@ impl ThreadRequestProcessor {
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
                         .or_else(|| stored_thread.agent_role.clone()),
+                    // A read-only refresh publishes the same session settings.
+                    // Only turn admission consumes the hook runtime, so it
+                    // rebuilds hooks on its own path and freshness is unchanged.
+                    thread_service_api::LiveThreadHooksPolicy::Skip,
                 )
                 .await
                 .map_err(|err| match err {
