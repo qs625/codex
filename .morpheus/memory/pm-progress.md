@@ -1637,3 +1637,40 @@ Also observed and worth a separate slice: one subagent turn issued **80 serial
 provider requests**, each with a healthy 30ms first packet but 3–12s of
 generation. Serial tool loops, not connection setup, are where subagent wall
 clock goes. Not dispatched; recorded as evidence.
+
+### Correction: client `snapshot` timing excludes the RPC round trip
+
+`App.tsx:1880-1885` creates the client performance operation **after**
+`await window.codexDesktop.readThread(threadId)` returns. So the measured
+`snapshot` p50 26.6ms covers only normalize + projection + React commit, not
+the server round trip. The client has **no measurement at all** of how long
+`readThread` itself takes, i.e. the "cold/warm thread open" boundary in the
+objective is currently unmeasured on the client side. Combined with the
+WARN-only log filter, neither side of that boundary is observable today.
+
+This makes the queued log-filter fix a prerequisite, not a nice-to-have.
+
+### Queued tranche: the loaded-thread full scan in `turn/start`
+
+Found while reading the resume path; evidence is from the one closed
+`turn_start_phases` sample (`resume_projected_read_ms=166.4` of a 424ms ACK).
+
+- `turn_processor.rs:1207` calls `read_loaded_resume_thread` whenever a live
+  listener exists.
+- That goes to `RolloutRecorder::load_loaded_resume_snapshot`
+  (`recorder.rs:1055`). The head branch does skip
+  `response_item`/`turn_context`/`compacted` decoding, **but the
+  `loaded_resume_only` branch at `recorder.rs:1162-1178` still walks the file
+  to the end** to keep the last `ThreadRunConfigUpdated`. So the cost is still
+  O(file length), not head-only.
+- That value is taken as `history_run_config` (`start.rs:1541-1544`) and then
+  **unconditionally overwritten** by the DB column whenever
+  `persisted_metadata.run_config` is present (`start.rs:1656-1660`).
+
+On an installed thread whose DB row exists, the whole-file walk buys nothing.
+Queued to dev1 as a third tranche (after its current one, since the files
+overlap): decide at the call site whether the rollout run config is needed,
+add a narrow head-only store entry when the DB already has one, keep the
+precedence rule identical, and report `resume_projected_read_ms` separately
+from `resume_apply_metadata_ms` so the gain is attributable against dev3's
+hook work.
