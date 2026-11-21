@@ -1674,3 +1674,27 @@ add a narrow head-only store entry when the DB already has one, keep the
 precedence rule identical, and report `resume_projected_read_ms` separately
 from `resume_apply_metadata_ms` so the gain is attributable against dev3's
 hook work.
+
+### Baseline drift found: the scan-count guard has been red since `6f69625b4`
+
+dev1 reported `app-server --lib thread_read_phase_measurement_real_handler_baseline`
+failing on canonical `7a860cc37`. PM reproduced it independently on a clean
+canonical tree: FAILED at `message_processor_tracing_tests.rs:1333`,
+`snapshot_reads` 1 vs expected 2 for index 0.
+
+Root cause located with `git log -S`: `6f69625b4
+perf(thread-store): narrow rollout subscription fallback` (2026-11-19, already
+on main) rewrote the assertion from a single `snapshot_reads == [3,2,1]` into
+`reads.len() == [3,2,1]` **plus** `snapshot_reads == [2,2,1]`. Only full-snapshot
+events are counted in the second assertion, and after that commit one of the
+two reads on index 0 is a narrow scan, so the real value is 1. The commit
+shipped an expectation it never observed.
+
+Why this matters beyond one red test: it is the **only** end-to-end guard on
+how many rollout scans a `thread/read` performs. A permanently red guard is an
+absent guard, and dev1's tranche changes exactly that count. dev1 has been told
+to (a) read the real `counted_rollout_scans`/`snapshot_loader_reads` values,
+(b) correct the assertion to the true design-intended values with a comment
+explaining that narrow scans are not full snapshots, (c) add the new invariant
+that a history-backed subscription fold adds no extra scan, and (d) report it
+as a `6f69625b4` leftover rather than pre-existing noise.
