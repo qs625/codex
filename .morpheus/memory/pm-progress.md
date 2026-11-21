@@ -1900,3 +1900,29 @@ persistence-format change; the acceptable shape is "derive `assembly.sections`
 from `prepared_display_item` on read, keep old archives readable, no migration
 step", with an explicit ban on merely stopping the rewrite without shrinking
 new writes.
+
+### Duplication proven globally; stage B approved
+
+PM ran the check over **every** real rollout, not just the one thread:
+
+- 105 archives, 1,570.1MB total.
+- 822 `turn_context` items carry both fields; `sections_equal = 822`,
+  `sections_differ = 0`, `id_differ = 0`.
+- Duplicated `assembly.sections` = **649.8MB = 41.4% of all rollout bytes**.
+
+So this is not a single-file quirk; over 40% of every rollout written to disk
+is a verbatim second copy.
+
+Also verified that derivation is safe: every write site that refreshes
+`assembly.sections` (`events_history.rs:4244-4255`, `:4307-4311`,
+`:4928-4931`, `:5043-5046`) has just set `prepared_display_item` in the same
+block and then copies it. There is **no** path that updates `assembly` alone,
+so "empty assembly sections ⇒ derive from the same-id prepared item" loses
+nothing.
+
+Stage B approved with that shape: make `InjectedContextEnvelope.sections`
+omittable, write it empty at all four sites, derive on read, keep
+`can_project`'s decision identical (empty counts as equal), keep all 822 old
+archives readable with no migration. Flagged `payload_capacity_probe.rs`
+(`:425`, `:461`, `:480`, `:501`) as the place most likely to panic or
+misreport after the semantic change.
