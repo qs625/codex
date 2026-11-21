@@ -2054,3 +2054,50 @@ either it does not, or the assertion is stale), narrow
 `observe_latest_subscriptions` to `pub(crate)`, and document that ownership is
 decided by the first `SessionMeta` while the fold takes the last one with
 subscriptions — inherited behaviour, not id filtering.
+
+### dev1 addressed all three; PM verified
+
+- Counter reset now happens at function entry with a comment stating it runs
+  before every early return, so a failed or non-skipping scan cannot leak a
+  previous value. The exact 2/2 assertion is safe.
+- `reads.len() == [3,2,1]` kept **with a comment** explaining this fixture goes
+  through auto-resume and never reaches `load_persisted_thread_for_read`, so it
+  cannot observe the subscription reuse; the real guard is
+  `thread-store`'s `history_subscriptions_*` tests. That resolves reviewer
+  finding 1 as case (a) with documentation instead of a silently stale
+  assertion.
+- `snapshot_reads` corrected to `[1,1,1]` with a comment attributing the stale
+  `[2,2,1]` to `6f69625b4`.
+- `observe_latest_subscriptions` is no longer exported; only
+  `latest_subscriptions_from_rollout_items` stays `pub`.
+
+### dev3's probe numbers overturn the hook-cache premise
+
+dev3 re-ran with output persisted under
+`analysis-artifacts/dev3-hook-rebuild-20261122/` (probe sources + logs saved,
+following the new rule). Results, n=12, 18 plugins:
+
+| mode | release p50 | debug p50 |
+| --- | ---: | ---: |
+| hook only | 2.40ms | 3.05ms |
+| full miss (cache cleared) | **33.40ms** | 36.97ms |
+| cache hit | 0.03ms | 0.08ms |
+
+So a full plugin reload is 33ms, not the 72–242ms class. My "cache key needs
+file state" direction would have chased at most 33ms and would not explain the
+installed `resume_apply_metadata_ms = 242.29ms`. **Third wrong hypothesis of
+this batch**, and the same lesson as before: measure before prescribing.
+
+New primary suspect, from reading the code: `apply_persisted_resume_metadata`
+holds `settings_update_lock` (acquired `:1867`) while awaiting
+`AgentsMdManager::user_instruction_assembly_with_fs` (`:1879-1881`), which runs
+`assemble_instruction_files` → `instruction_candidates` →
+`fs.canonicalize_identity(...)` per candidate (`agents_md.rs:237-240`) plus
+`get_metadata` and `read_file`. That is real filesystem I/O inside the lock,
+once per turn.
+
+Told dev3 to time exactly that segment on the real installed config (n≥10),
+splitting canonicalize and directory traversal, and to keep going down the
+list (`SessionConfiguration::apply`, `build_effective_session_config`,
+`emit_config_changed_contributors`, `maybe_refresh_shell_snapshot_for_cwd`) if
+it comes in under 100ms — with the freshness contract unchanged.
