@@ -1411,3 +1411,46 @@ Also observed and not yet explained: the installed `thread/read` sample with
 `queue_wait_ms=455` occurred in the restart-recovery burst. Steady-state
 sampling is still too thin (one post-install sample) to claim an
 `include_turns` improvement; that claim stays unproven until more samples land.
+
+### Root cause found: thread-service suite dies by stack overflow, not hang (2026-11-22)
+
+PM reproduced the "hang" and then found the actual mechanism, which changes the
+diagnosis substantially.
+
+Running the full suite (`RUST_MIN_STACK=33554432`, `--test-threads=4`) produced
+1100 completed tests, 113 failures, and then **no `test result` line at all** —
+the process vanished. The crash report explains it:
+
+`~/Library/Logs/DiagnosticReports/thread_service-8c03bc7542a64132-2026-11-21-140357.ips`
+
+- `EXC_BAD_ACCESS` / `SIGABRT` / `KERN_PROTECTION_FAILURE`
+- `"Could not determine thread index for stack guard region"`
+- `Abort trap: 6`
+- faulting thread:
+  `agent::control::tests::duplicate_generations_require_explicit_t…`
+- stack chain:
+  `stack_overflow::signal_handler → process::abort`, entered from
+  `thread_store::local::update_thread_metadata::update_thread_metadata` ←
+  `persist_derived_metadata` ← `LocalThreadStore::persist_derived_metadata` ←
+  `LiveThread::persist_derived_metadata` ← `LiveThread::append_items` ←
+  `LiveThreadHandle::append_items`
+
+So it is **stack exhaustion on a deep async call chain**, not a lost wakeup.
+Two consequences worth stating plainly:
+
+1. This explains why `RUST_MIN_STACK` has been needed at all: the default 2MB
+   stack does not fit `append_items → persist_derived_metadata →
+   update_thread_metadata`.
+2. Raising the env var is not a fix — PM's run had it set to 32MB and still
+   aborted. The real fix is reducing stack usage on that chain.
+
+Retargeted dev2's brief accordingly: find the actual stack consumer (suspect
+large values threaded by value through many `await` points, which inflate every
+async state machine frame), prefer reference/`Arc` passing or breaking the
+state machine with `Box::pin`, and prove it by running **without**
+`RUST_MIN_STACK` 5 times. Also asked for failure visibility: right now the
+process disappears with no indication of which test died.
+
+This is a genuine reliability defect on the persistence path
+(`append_items` → `persist_derived_metadata`), not merely test hygiene, so it is
+in scope for the goal rather than a side quest.
