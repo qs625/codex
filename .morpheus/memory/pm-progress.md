@@ -1926,3 +1926,26 @@ omittable, write it empty at all four sites, derive on read, keep
 archives readable with no migration. Flagged `payload_capacity_probe.rs`
 (`:425`, `:461`, `:480`, `:501`) as the place most likely to panic or
 misreport after the semantic change.
+
+### Incident 3: dev2 lost uncommitted work on branch switch (recovered from patch)
+
+`source_workspace-dev-2` was found clean at `696a65685` on branch
+`perf/dedupe-turn-context-sections`, but the earlier stack-overflow fix
+(`Box::pin` in `session/bootstrap.rs` and `session/codex_runtime.rs`) was gone.
+
+Verified it was not committed anywhere: `fix/thread-service-test-hang` has the
+same log as main; reflog shows
+`checkout: moving from fix/thread-service-test-hang to perf/dedupe-turn-context-sections`;
+and none of the 738 dangling commits contain `Box::pin(async` in
+`bootstrap.rs`.
+
+No work lost: dev2 had saved `/tmp/stack-fix-wip.patch` (1,940 bytes) and PM
+verified it contains exactly the two intended hunks. Told dev2 to
+`git apply` it onto the **current** branch (not switch back), inspect the diff
+for unintended reversions, and commit immediately at each stage boundary.
+
+This is the third git-state incident in this batch (shared stash stack, blanket
+restore, and now branch switch with uncommitted work). Standing rules reinforced:
+no `git stash` across these checkouts; stage by writing `git diff` to
+`/tmp/*.patch`; never leave long-lived uncommitted work when switching branches;
+commit at every task boundary.
