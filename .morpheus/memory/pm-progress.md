@@ -2140,3 +2140,34 @@ is exactly why the rule exists.
 
 Told dev3 to redo only the wiring, commit or patch it immediately **before**
 measuring, and keep redirecting output into the artifacts directory.
+
+### Fourth wrong hypothesis: instruction assembly is 0.67ms
+
+dev3's `instr_assembly_probe` (real installed config, n=12, debug) measured:
+
+- `user_instruction_assembly_with_fs` — min 0.28ms, **p50 0.67ms**, max 1.71ms
+- `instruction_candidates` — min 0.24ms, p50 0.45ms, max 1.15ms
+
+So the "filesystem I/O inside `settings_update_lock` explains the 242ms" theory
+is dead. `resume_apply_metadata_ms = 242.29ms` is still unattributed.
+
+The `hooks_probe` did not compile (`E0433: cannot find PluginStore in
+plugin_service`); not worth repairing. Plugin full-miss (33.40ms) and hook build
+(2.40ms) already bound that segment.
+
+New dev3 brief: split the remainder of `apply_persisted_resume_metadata`
+(`session/mod.rs:1857-2019`) into ten independent timers — `settings_update_lock`
+wait, `state.lock` wait, `session_configuration.apply`,
+`build_effective_session_config` (×2), `emit_config_changed_contributors`,
+`maybe_refresh_shell_snapshot_for_cwd`, both `clear_cache` calls,
+`build_hooks_for_config`, `sync_mcp_policy_for_committed_settings` (especially
+`mcp_connection_manager.read()` wait), and
+`bump_settings_revision_after_commit` — n≥12, p50/min/max, wire → immediate WIP
+commit → persist data → analyze. Any segment over 100ms must be split further.
+
+Working suspicion, still unproven: `mcp_connection_manager` is an
+`Arc<RwLock<...>>`; `mcp_session.rs:289` and `handlers.rs:625` take the **write**
+lock and then `await` `shutdown()`, and `turn.rs:353` takes a read guard and then
+`await`s `list_all_tools()`. A long-held write lock would make
+`sync_mcp_policy_for_committed_settings`'s `read()` wait — which is exactly the
+kind of cost that would land inside `apply_metadata`.
