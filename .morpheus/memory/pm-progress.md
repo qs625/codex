@@ -2200,3 +2200,57 @@ miss means one of the two persisted generations was intermittently not visible
 to that traversal — a metadata write not yet observable to the next reader,
 which is a durability/ordering question, not merely test timing. Out of scope
 for the stack fix, but queued for its own investigation.
+
+### Falsified: the whole 242ms `apply_metadata` hypothesis (dev3, n=12)
+
+dev3 timed `apply_persisted_resume_metadata` end to end on the real
+`~/.morpheus` config and real cwd, in-process, debug:
+
+- whole function: **p50 2.72ms**, max 6.36ms
+- split: instr 0.33 | state_block 1.37 | emit 0.05 | shell 0 |
+  clear 0.004 | build_hooks 0.78 | sync_mcp 0.007 | bump 0.001 ms
+- inside `state_block`: `state_lock` 0.001 | `apply` 0.035 |
+  `build_effective` 0.030 ms
+- 18 real plugins, full cache miss: p50 39.6ms (min 37.9 / max 42.0)
+- `Hooks::new` real discovery: p50 0.002ms
+
+So every attributable CPU + IO segment totals ~3ms, and even adding one plugin
+cache miss only reaches ~43ms. **The installed
+`resume_apply_metadata_ms = 242.29` cannot be explained by hook/plugin rebuild.**
+My "MCP lock inside apply_metadata" suspicion is also unsupported: the probe
+measures `sync_mcp` at 0.007ms because the test session's MCP runtime is an
+uninitialized stub.
+
+Also important: `logs_2.sqlite` contains exactly **one** complete
+`turn_start_phases` sample. 242.29ms is a **single observation**, and could be a
+first-MCP-start or cold-disk outlier rather than steady state.
+
+Decision: **B — close the measurement gap before optimizing.** Do not do hook
+caching (option C: at most ~40ms, and it breaks SKILL/hook freshness). Do not
+chase lock contention (option A) until the installed timers can actually see it.
+
+dev3's next tranche is measurement-only: (1) let
+`app_server.performance` INFO reach `logs_2.sqlite` without widening other
+targets, (2) decouple the `turn/start` ACK timer from
+`ProviderPhase::enabled()` while preserving the per-connection
+`TurnAckBudget` window, (3) add cheap `Instant`-only fields for
+`settings_update_lock` wait, `state.lock` wait, and
+`mcp_connection_manager.read()` wait. No behavior, lock-holding, cache, or
+schema change.
+
+### Baseline was red: derived-title fixture never created a chat thread
+
+While verifying dev1 I found `thread-store --lib` failing on
+`local::tests::live_thread_observes_appended_items_into_sqlite_metadata`:
+`metadata.title` was `""` instead of `"observed append"`.
+
+This reproduced **8/8 on canonical `48350c1bb`**, so it was not dev1's doing.
+Root cause: `observe_items_with_update` only promotes the first user message to
+`title` when `root_thread_mode == Some(RootThreadMode::Chat)`, a gate introduced
+by `7a8bd05700`; the shared `create_thread_params`/`thread_metadata` fixture
+leaves it `None`, so the title was never derived.
+
+Fixed in canonical as `0d7217455` by setting
+`params.metadata.root_thread_mode = Some(RootThreadMode::Chat)` **inside that
+one test**, leaving the shared fixture untouched. `thread-store --lib` is now
+135 passed / 0 failed / 1 ignored.
