@@ -15,6 +15,7 @@ use protocol::ThreadId;
 use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutRecorder;
 use rollout::StateDbHandle;
+use rollout::resolve_current_segment_path;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::PathBuf;
@@ -28,6 +29,7 @@ use crate::ListThreadsParams;
 use crate::LoadThreadHistoryParams;
 use crate::ReadThreadByRolloutPathParams;
 use crate::ReadThreadParams;
+use crate::ReadThreadProviderFactsParams;
 use crate::ResumeThreadParams;
 use crate::StoredThread;
 use crate::StoredThreadHistory;
@@ -37,6 +39,11 @@ use crate::ThreadStoreError;
 use crate::ThreadStoreFuture;
 use crate::ThreadStoreResult;
 use crate::UpdateThreadMetadataParams;
+
+use helpers::matching_rollout_file_name;
+use helpers::rollout_path_is_archived;
+use metadata::read_sqlite_metadata;
+use metadata::stored_thread_from_sqlite_metadata_with_forked_from_id;
 
 /// Local filesystem/SQLite-backed implementation of [`ThreadStore`].
 ///
@@ -62,6 +69,8 @@ pub struct LocalThreadStore {
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
+    pub(crate) provider_facts_bytes_read: Arc<std::sync::atomic::AtomicUsize>,
     state_db: Option<StateDbHandle>,
 }
 
@@ -108,6 +117,8 @@ impl LocalThreadStore {
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            provider_facts_bytes_read: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             state_db,
         }
     }
@@ -213,6 +224,142 @@ impl LocalThreadStore {
             }
         }
     }
+}
+
+/// Reads provider-facts metadata without materializing rollout history.
+///
+/// The history-bearing read projects SQLite current-state metadata and only then overlays the
+/// rollout; provider classification reads the same metadata fields. Answering from the metadata
+/// row alone therefore keeps classification identical while avoiding a full replay parse.
+async fn read_thread_provider_facts(
+    store: &LocalThreadStore,
+    params: ReadThreadProviderFactsParams,
+) -> ThreadStoreResult<StoredThread> {
+    let thread_id = params.thread_id;
+    if live_writer::rollout_path(store, thread_id).await.is_ok() {
+        // A writer can appear after the caller's liveness check. Its in-memory state may be ahead
+        // of current-state metadata, so fall back to the history read that already handles it.
+        return read_thread_with_history(store, params).await;
+    }
+    let Some(metadata) = read_sqlite_metadata(store, thread_id).await else {
+        return read_thread_without_history(store, params).await;
+    };
+    let Some(head_path) = resolve_provider_facts_head_path(&metadata).await else {
+        return read_thread_with_history(store, params).await;
+    };
+    let archived = metadata.archived_at.is_some()
+        || rollout_path_is_archived(
+            store.config.codex_home.as_path(),
+            metadata.rollout_path.as_path(),
+        );
+    if !params.include_archived && archived {
+        return read_thread_with_history(store, params).await;
+    }
+    // The history path rejects a head that no longer starts with this thread's metadata. Keep the
+    // same gate so a moved or recreated rollout cannot be classified from stale SQLite facts. Only
+    // the first record is needed, and canonical rollouts always start with `session_meta`.
+    let Ok((meta_line, bytes_read)) = read_leading_session_meta_line(head_path.as_path()).await
+    else {
+        return read_thread_with_history(store, params).await;
+    };
+    if meta_line.meta.id != thread_id {
+        return read_thread_with_history(store, params).await;
+    }
+    let forked_from_id = meta_line.meta.forked_from_id;
+    #[cfg(test)]
+    store
+        .provider_facts_bytes_read
+        .fetch_add(bytes_read, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(test))]
+    let _ = bytes_read;
+    let mut metadata = metadata;
+    metadata.rollout_path = head_path;
+    Ok(
+        stored_thread_from_sqlite_metadata_with_forked_from_id(store, metadata, forked_from_id)
+            .await,
+    )
+}
+
+/// Returns the leading `session_meta` record and the number of bytes consumed to read it.
+///
+/// The byte count is the logical length of the consumed lines, not the underlying buffered I/O, so
+/// it is only used by tests to prove the full rollout is never parsed.
+async fn read_leading_session_meta_line(
+    path: &std::path::Path,
+) -> std::io::Result<(protocol::protocol::SessionMetaLine, usize)> {
+    use tokio::io::AsyncBufReadExt;
+
+    let file = tokio::fs::File::open(path).await?;
+    let mut lines = tokio::io::BufReader::new(file).lines();
+    while let Some(line) = lines.next_line().await? {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let bytes_read = line.len() + 1;
+        return serde_json::from_str::<protocol::protocol::RolloutLine>(trimmed)
+            .map_err(std::io::Error::other)
+            .and_then(|line| match line.item {
+                protocol::protocol::RolloutItem::SessionMeta(meta_line) => {
+                    Ok((meta_line, bytes_read))
+                }
+                _ => Err(std::io::Error::other(
+                    "rollout does not start with session metadata",
+                )),
+            });
+    }
+    Err(std::io::Error::other("empty rollout"))
+}
+
+async fn read_thread_without_history(
+    store: &LocalThreadStore,
+    params: ReadThreadProviderFactsParams,
+) -> ThreadStoreResult<StoredThread> {
+    let mut thread = read_thread::read_thread(
+        store,
+        ReadThreadParams {
+            thread_id: params.thread_id,
+            include_archived: params.include_archived,
+            include_history: false,
+        },
+    )
+    .await?;
+    thread.history = None;
+    Ok(thread)
+}
+
+/// Preserves the history read's error semantics for metadata rows whose rollout cannot be trusted.
+///
+/// The rare fallbacks still pay for the history read, but they never leak it to the caller: the
+/// provider-facts contract is metadata-only.
+async fn read_thread_with_history(
+    store: &LocalThreadStore,
+    params: ReadThreadProviderFactsParams,
+) -> ThreadStoreResult<StoredThread> {
+    let mut thread = read_thread::read_thread(
+        store,
+        ReadThreadParams {
+            thread_id: params.thread_id,
+            include_archived: params.include_archived,
+            include_history: true,
+        },
+    )
+    .await?;
+    thread.history = None;
+    Ok(thread)
+}
+
+async fn resolve_provider_facts_head_path(metadata: &state::ThreadMetadata) -> Option<PathBuf> {
+    let rollout_path = metadata.rollout_path.as_path();
+    if !tokio::fs::try_exists(rollout_path).await.unwrap_or(false) {
+        return None;
+    }
+    if matching_rollout_file_name(rollout_path, metadata.id, rollout_path).is_err() {
+        return None;
+    }
+    // The history read requires the current segment to resolve; when it cannot, that read falls
+    // through to the rollout lookup instead of trusting the metadata path.
+    resolve_current_segment_path(rollout_path).await.ok()
 }
 
 impl ThreadStore for LocalThreadStore {
@@ -321,6 +468,13 @@ impl ThreadStore for LocalThreadStore {
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
         Box::pin(async move { read_thread::read_thread(self, params).await })
+    }
+
+    fn read_thread_provider_facts(
+        &self,
+        params: ReadThreadProviderFactsParams,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
+        Box::pin(read_thread_provider_facts(self, params))
     }
 
     fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) -> ThreadStoreFuture<'_, ()> {
@@ -438,6 +592,445 @@ mod tests {
     use crate::local::test_support::test_config;
     use crate::local::test_support::write_archived_session_file;
     use crate::local::test_support::write_session_file;
+
+    #[tokio::test]
+    async fn provider_facts_read_matches_history_read_metadata_without_materializing_history() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(911);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        );
+        builder.model_provider = Some("claude_cli".to_string());
+        builder.thread_source = Some(protocol::protocol::ThreadSource::User);
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let metadata = builder.build("claude_cli");
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        // Grow the rollout well past its first line so a full parse is observable in byte counts.
+        for _ in 0..2_000 {
+            rollout::append_rollout_item_to_path(
+                &rollout_path,
+                &user_message_item(&"x".repeat(200)),
+            )
+            .await
+            .expect("append rollout item");
+        }
+        let store = LocalThreadStore::new(config, Some(runtime));
+        store
+            .provider_facts_bytes_read
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        let first_line_bytes = std::fs::read(&rollout_path)
+            .expect("read rollout")
+            .split(|byte| *byte == b'\n')
+            .next()
+            .map(|line| line.len() + 1)
+            .expect("leading line");
+
+        let with_history = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+            .expect("history read");
+        let facts = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await
+            .expect("provider facts read");
+
+        assert!(with_history.history.is_some());
+        assert!(
+            facts.history.is_none(),
+            "provider facts must not load history"
+        );
+        assert_eq!(facts.thread_id, with_history.thread_id);
+        assert_eq!(facts.model_provider, with_history.model_provider);
+        assert_eq!(facts.source, with_history.source);
+        assert_eq!(facts.thread_source, with_history.thread_source);
+        assert_eq!(facts.agent_role, with_history.agent_role);
+        assert_eq!(facts.agent_nickname, with_history.agent_nickname);
+        assert_eq!(facts.rollout_path, with_history.rollout_path);
+        assert_eq!(
+            store
+                .provider_facts_bytes_read
+                .load(std::sync::atomic::Ordering::Relaxed),
+            first_line_bytes,
+            "provider facts must read only the leading session_meta line, not the whole rollout"
+        );
+        let rollout_len = std::fs::metadata(&rollout_path).expect("metadata").len() as usize;
+        assert!(
+            first_line_bytes * 100 < rollout_len,
+            "test rollout should be much larger than its leading line"
+        );
+    }
+
+    #[tokio::test]
+    async fn provider_facts_read_keeps_missing_rollout_semantics() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(912);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+        let missing_rollout = home.path().join(format!(
+            "sessions/2025/01/03/rollout-2025-01-03T12-00-00-{thread_id}.jsonl"
+        ));
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            missing_rollout,
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        );
+        builder.model_provider = Some("claude_cli".to_string());
+        builder.cwd = home.path().to_path_buf();
+        runtime
+            .upsert_thread(&builder.build("claude_cli"))
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+
+        let history_error = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+            .expect_err("history read should fail without a rollout");
+        let facts_error = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await
+            .expect_err("provider facts read should fail without a rollout");
+        assert_eq!(history_error.to_string(), facts_error.to_string());
+
+        // Unknown thread ids take the metadata-less summary branch; keep that error identical too.
+        let unknown_id = ThreadId::from_string("00000000-0000-4000-8000-0000000009cc")
+            .expect("valid thread id");
+        let history_error = store
+            .read_thread(ReadThreadParams {
+                thread_id: unknown_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+            .expect_err("history read should fail for an unknown thread");
+        let facts_error = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id: unknown_id,
+                include_archived: true,
+            })
+            .await
+            .expect_err("provider facts read should fail for an unknown thread");
+        assert_eq!(history_error.to_string(), facts_error.to_string());
+    }
+
+    #[tokio::test]
+    async fn provider_facts_read_falls_back_to_history_semantics_but_drops_history() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(913);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        // Deliberately misnamed so the fast path's thread-id gate rejects it.
+        let day = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).expect("create day dir");
+        let rollout_path = day.join("rollout-2025-01-03T12-00-00-mismatched.jsonl");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+        let meta = serde_json::json!({
+            "timestamp": "2025-01-03T12:00:00Z",
+            "type": "session_meta",
+            "payload": {
+                "id": thread_id,
+                "timestamp": "2025-01-03T12:00:00Z",
+                "cwd": home.path(),
+                "originator": "test",
+                "cli_version": "test",
+                "source": "cli",
+                "model_provider": "claude_cli"
+            }
+        });
+        let user = serde_json::json!({
+            "timestamp": "2025-01-03T12:01:00Z",
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "hi"}
+        });
+        std::fs::write(&rollout_path, format!("{meta}\n{user}\n")).expect("write rollout");
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        );
+        builder.model_provider = Some("claude_cli".to_string());
+        builder.cwd = home.path().to_path_buf();
+        runtime
+            .upsert_thread(&builder.build("claude_cli"))
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+
+        let facts = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await
+            .expect("provider facts read should succeed through the fallback");
+        assert!(
+            facts.history.is_none(),
+            "provider facts must not expose history even on fallback"
+        );
+        assert_eq!(facts.model_provider, "claude_cli");
+    }
+
+    /// Seeds a thread whose SQLite row points at a well-named rollout with the given leading line.
+    async fn provider_facts_thread_with_leading_line(
+        leading_line: serde_json::Value,
+        uuid_seed: u128,
+    ) -> (TempDir, LocalThreadStore, ThreadId, PathBuf) {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(uuid_seed);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let day = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).expect("create day dir");
+        let rollout_path = day.join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let session_meta = serde_json::json!({
+            "timestamp": "2025-01-03T12:00:00Z",
+            "type": "session_meta",
+            "payload": {
+                "id": thread_id,
+                "timestamp": "2025-01-03T12:00:00Z",
+                "cwd": home.path(),
+                "originator": "test",
+                "cli_version": "test",
+                "source": "cli",
+                "model_provider": "claude_cli"
+            }
+        });
+        let user = serde_json::json!({
+            "timestamp": "2025-01-03T12:01:00Z",
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "hi"}
+        });
+        std::fs::write(&rollout_path, format!("{leading_line}\n{session_meta}\n{user}\n"))
+            .expect("write rollout");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        );
+        builder.model_provider = Some("claude_cli".to_string());
+        builder.cwd = home.path().to_path_buf();
+        runtime
+            .upsert_thread(&builder.build("claude_cli"))
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        (home, store, thread_id, rollout_path)
+    }
+
+    #[tokio::test]
+    async fn provider_facts_read_falls_back_when_leading_line_is_not_session_meta() {
+        let leading_event = serde_json::json!({
+            "timestamp": "2025-01-03T11:59:00Z",
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "not session meta"}
+        });
+        let (_home, store, thread_id, _path) =
+            provider_facts_thread_with_leading_line(leading_event, 915).await;
+
+        let facts = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await
+            .expect("provider facts read should fall back to the history read");
+        assert!(facts.history.is_none());
+        assert_eq!(facts.model_provider, "claude_cli");
+    }
+
+    #[tokio::test]
+    async fn provider_facts_read_falls_back_when_leading_session_meta_id_mismatches() {
+        let other_id = ThreadId::from_string("00000000-0000-4000-8000-0000000009bb")
+            .expect("valid thread id");
+        let foreign_meta = serde_json::json!({
+            "timestamp": "2025-01-03T12:00:00Z",
+            "type": "session_meta",
+            "payload": {
+                "id": other_id,
+                "timestamp": "2025-01-03T12:00:00Z",
+                "cwd": "/tmp",
+                "originator": "test",
+                "cli_version": "test",
+                "source": "cli",
+                "model_provider": "claude_cli"
+            }
+        });
+        let (_home, store, thread_id, _path) =
+            provider_facts_thread_with_leading_line(foreign_meta, 916).await;
+
+        let facts = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await
+            .expect("provider facts read should fall back to the history read");
+        assert!(facts.history.is_none());
+        // The history read trusts the leading record, so the fallback reports the foreign id.
+        assert_eq!(facts.thread_id, other_id);
+        assert_eq!(facts.model_provider, "claude_cli");
+    }
+
+    #[tokio::test]
+    async fn provider_facts_read_matches_history_read_for_a_registered_live_writer() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let thread_id = ThreadId::default();
+        store
+            .create_thread(create_thread_params(thread_id))
+            .await
+            .expect("create live thread");
+
+        // A registered writer can be ahead of current-state metadata, so the fast path must defer
+        // to the history read. Whatever that read does, provider facts must do the same.
+        let history_result = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await;
+        let facts_result = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await;
+        match (history_result, facts_result) {
+            (Ok(history), Ok(facts)) => {
+                assert!(facts.history.is_none());
+                assert_eq!(facts.thread_id, history.thread_id);
+                assert_eq!(facts.model_provider, history.model_provider);
+            }
+            (Err(history_error), Err(facts_error)) => {
+                assert_eq!(history_error.to_string(), facts_error.to_string());
+            }
+            (history, facts) => panic!(
+                "live writer read diverged: history ok={} facts ok={}",
+                history.is_ok(),
+                facts.is_ok()
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn provider_facts_read_keeps_archived_error_semantics() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(914);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let archived_path = write_archived_session_file(home.path(), "2025-01-03T12-00-00", uuid)
+            .expect("archived session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        runtime
+            .mark_backfill_complete(/*last_watermark*/ None)
+            .await
+            .expect("backfill should be complete");
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            archived_path,
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        );
+        builder.model_provider = Some("claude_cli".to_string());
+        builder.cwd = home.path().to_path_buf();
+        let mut metadata = builder.build("claude_cli");
+        metadata.archived_at = Some(chrono::Utc::now());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+
+        let history_error = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: true,
+            })
+            .await
+            .expect_err("history read should reject archived threads");
+        let facts_error = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: false,
+            })
+            .await
+            .expect_err("provider facts read should reject archived threads");
+        assert_eq!(history_error.to_string(), facts_error.to_string());
+    }
 
     #[tokio::test]
     async fn live_writer_lifecycle_writes_and_closes() {

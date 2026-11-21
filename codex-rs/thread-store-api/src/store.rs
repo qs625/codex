@@ -13,6 +13,7 @@ use crate::ListTurnsParams;
 use crate::LoadThreadHistoryParams;
 use crate::ReadThreadByRolloutPathParams;
 use crate::ReadThreadParams;
+use crate::ReadThreadProviderFactsParams;
 use crate::ResumeThreadParams;
 use crate::StoredThread;
 use crate::StoredThreadHistory;
@@ -78,6 +79,38 @@ pub trait ThreadStore: Any + Send + Sync {
         &self,
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
+
+    /// Reads only the thread metadata needed to classify persisted provider facts.
+    ///
+    /// Callers that only need `StoredThread`'s metadata fields should not pay for rollout history
+    /// materialization. Implementations may answer from current-state metadata; the returned
+    /// thread must still carry the same metadata and error semantics as
+    /// [`ThreadStore::read_thread`] with `include_history: true`, and must never populate
+    /// `StoredThread::history`.
+    ///
+    /// The default implementation keeps the history read's error semantics, so a store that does
+    /// not override this method stays correct even though it loses the optimization. It drops the
+    /// materialized history before returning, so the "never populate history" contract holds for
+    /// every implementation.
+    ///
+    /// Stores without a metadata index may answer from a rollout head summary instead. That keeps
+    /// the classification facts identical; only the wording of an `Internal` read failure can
+    /// differ, because the summary read and the history read report a broken rollout separately.
+    fn read_thread_provider_facts(
+        &self,
+        params: ReadThreadProviderFactsParams,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
+        Box::pin(async move {
+            let params = ReadThreadParams {
+                thread_id: params.thread_id,
+                include_archived: params.include_archived,
+                include_history: true,
+            };
+            let mut thread = self.read_thread(params).await?;
+            thread.history = None;
+            Ok(thread)
+        })
+    }
 
     /// Preserve read effects when lifecycle already has a live status.
     /// Only stores that can rule out repair and backend side effects may skip the read.

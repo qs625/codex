@@ -133,6 +133,7 @@ use thread_store_api::ArchiveThreadParams;
 use thread_store_api::CreateThreadParams;
 use thread_store_api::LiveThreadFactory;
 use thread_store_api::ReadThreadByRolloutPathParams;
+use thread_store_api::ReadThreadProviderFactsParams;
 use thread_store_api::ReadThreadParams;
 use thread_store_api::ResumeThreadParams;
 use thread_store_api::SharedLiveThread;
@@ -1716,15 +1717,14 @@ impl ThreadService {
         {
             return Ok(ExternalThreadInputRoute::NativeRequired);
         }
-        if let Some(facts) = self
-            .persisted_external_thread_facts(PersistedThreadProviderFactsSelector::ThreadId(
-                thread_id,
-            ))
+        if let Some((thread_id, provider_id)) = self
+            .state
+            .persisted_external_thread_route_facts(thread_id)
             .await?
         {
             return Ok(ExternalThreadInputRoute::PersistedExternal {
-                thread_id: facts.thread_id,
-                provider_id: facts.provider_id,
+                thread_id,
+                provider_id,
             });
         }
         Ok(ExternalThreadInputRoute::NativeRequired)
@@ -2644,6 +2644,37 @@ impl ThreadServiceState {
             provider_id: provider_id.to_string(),
             restore_eligibility: external_live_restore_eligibility(&stored_thread),
         }))
+    }
+
+    /// Resolves the persisted external provider facts that turn routing consumes.
+    ///
+    /// Routing only consumes the provider id, so it reads provider-facts metadata instead of the
+    /// full stored thread. Classification still goes through the shared
+    /// `persisted_external_provider_id` predicate, so the rule cannot drift from
+    /// [`Self::persisted_external_thread_facts`].
+    async fn persisted_external_thread_route_facts(
+        &self,
+        thread_id: ThreadId,
+    ) -> CodexResult<Option<(ThreadId, String)>> {
+        let stored_thread = match self
+            .thread_store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: true,
+            })
+            .await
+        {
+            Ok(stored_thread) => stored_thread,
+            Err(ThreadStoreError::ThreadNotFound { .. }) => return Ok(None),
+            Err(ThreadStoreError::InvalidRequest { message })
+                if message == format!("no rollout found for thread id {thread_id}") =>
+            {
+                return Ok(None);
+            }
+            Err(err) => return Err(persisted_provider_facts_read_error(thread_id, err)),
+        };
+        Ok(persisted_external_provider_id(&stored_thread)
+            .map(|provider_id| (stored_thread.thread_id, provider_id.to_string())))
     }
 
     pub(crate) async fn create_external_thread_persistence(

@@ -19,6 +19,7 @@ use crate::ListThreadsParams;
 use crate::LoadThreadHistoryParams;
 use crate::ReadThreadByRolloutPathParams;
 use crate::ReadThreadParams;
+use crate::ReadThreadProviderFactsParams;
 use crate::ResumeThreadParams;
 use crate::StoredThread;
 use crate::StoredThreadHistory;
@@ -135,6 +136,104 @@ mod tests {
         assert_eq!(stored.root_thread_mode, Some(RootThreadMode::Chat));
     }
 
+    /// Forwards the trait methods `read_thread_provider_facts` depends on, so the trait default is
+    /// exercised. Optional trait methods keep their default behavior.
+    struct DefaultFactsStore(InMemoryThreadStore);
+
+    macro_rules! forward {
+        ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+            $(
+                fn $name(&self, $($arg: $ty),*) -> ThreadStoreFuture<'_, ThreadStoreResult<$ret>> {
+                    self.0.$name($($arg),*)
+                }
+            )*
+        };
+    }
+
+    impl ThreadStore for DefaultFactsStore {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        forward! {
+            create_thread(params: CreateThreadParams) -> ();
+            resume_thread(params: ResumeThreadParams) -> ();
+            append_items(params: AppendThreadItemsParams) -> ();
+            persist_thread(thread_id: ThreadId) -> ();
+            flush_thread(thread_id: ThreadId) -> ();
+            shutdown_thread(thread_id: ThreadId) -> ();
+            discard_thread(thread_id: ThreadId) -> ();
+            load_history(params: LoadThreadHistoryParams) -> StoredThreadHistory;
+            read_thread(params: ReadThreadParams) -> StoredThread;
+            read_thread_by_rollout_path(params: ReadThreadByRolloutPathParams) -> StoredThread;
+            list_threads(params: ListThreadsParams) -> ThreadPage;
+            update_thread_metadata(params: UpdateThreadMetadataParams) -> StoredThread;
+            archive_thread(params: ArchiveThreadParams) -> ();
+            unarchive_thread(params: ArchiveThreadParams) -> StoredThread;
+        }
+
+        fn set_thread_title_if_absent(
+            &self,
+            thread_id: ThreadId,
+            title: String,
+            include_archived: bool,
+        ) -> ThreadStoreFuture<'_, ThreadStoreResult<ThreadTitleUpdate>> {
+            self.0
+                .set_thread_title_if_absent(thread_id, title, include_archived)
+        }
+    }
+
+    #[tokio::test]
+    async fn default_provider_facts_read_keeps_metadata_but_never_returns_history() {
+        let inner = InMemoryThreadStore::default();
+        let thread_id = ThreadId::default();
+        inner
+            .create_thread(chat_thread_params(thread_id))
+            .await
+            .expect("create thread");
+        inner
+            .append_items(AppendThreadItemsParams {
+                thread_id,
+                items: vec![protocol::protocol::RolloutItem::EventMsg(
+                    protocol::protocol::EventMsg::UserMessage(
+                        protocol::protocol::UserMessageEvent {
+                            message: "hello".to_string(),
+                            images: None,
+                            local_images: Vec::new(),
+                            skills: Vec::new(),
+                            text_elements: Vec::new(),
+                        },
+                    ),
+                )],
+            })
+            .await
+            .expect("append item");
+        let store = DefaultFactsStore(inner);
+
+        let with_history = store
+            .0
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: true,
+            })
+            .await
+            .expect("history read");
+        assert!(
+            with_history.history.is_some(),
+            "precondition: history must be non-empty before the default impl drops it"
+        );
+
+        let facts = store
+            .read_thread_provider_facts(ReadThreadProviderFactsParams {
+                thread_id,
+                include_archived: false,
+            })
+            .await
+            .expect("default provider facts read");
+        assert!(facts.history.is_none(), "default impl must drop history");
+        assert_eq!(facts.thread_id, thread_id);
+        assert_eq!(facts.model_provider, "test");
+    }
 }
 
 fn stores_guard() -> MutexGuard<'static, HashMap<String, Arc<InMemoryThreadStore>>> {
@@ -156,6 +255,7 @@ pub struct InMemoryThreadStoreCalls {
     pub discard_thread: usize,
     pub load_history: usize,
     pub read_thread: usize,
+    pub read_thread_provider_facts: usize,
     pub read_thread_by_rollout_path: usize,
     pub list_threads: usize,
     pub update_thread_metadata: usize,
@@ -338,6 +438,17 @@ impl ThreadStore for InMemoryThreadStore {
             let mut state = self.state.lock().await;
             state.calls.read_thread += 1;
             stored_thread_from_state(&state, params.thread_id, params.include_history)
+        })
+    }
+
+    fn read_thread_provider_facts(
+        &self,
+        params: ReadThreadProviderFactsParams,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
+        Box::pin(async move {
+            let mut state = self.state.lock().await;
+            state.calls.read_thread_provider_facts += 1;
+            stored_thread_from_state(&state, params.thread_id, /*include_history*/ false)
         })
     }
 
