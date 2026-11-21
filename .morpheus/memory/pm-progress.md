@@ -1994,3 +1994,30 @@ refresh, settings commit fence, `Arc::ptr_eq` publish check) must not be
 skipped along with the hook rebuild. Also asked for a cache-hit breakdown of
 all four probe phases — if `create` is still expensive on a hit, the target
 may need to be the runtime itself rather than the plugin scan.
+
+### Incident 4: dev3 lost its probe the same way; rule now enforced in the agent spec
+
+`source_workspace-dev-3` was found clean at `7a860cc37` on
+`perf/turn-hook-rebuild`, with the `PROBE build_hooks_for_config` instrumentation
+in `session/mod.rs` and `plugin-service/src/zz_attrib_probe.rs` both gone.
+Reflog again shows a branch switch
+(`from sync/1795293659-source_workspace-dev-3 to perf/turn-hook-rebuild`).
+Unlike dev2, **no patch and no saved measurements existed** — the attribution
+run has to be redone.
+
+That is the fourth git-state incident this batch and the second one with the
+identical mechanism, so a verbal reminder is not enough. Updated
+`.morpheus/agents/feature-owner.agent.md` with enforceable rules:
+
+- Uncommitted work must not survive a branch switch: commit first, or write
+  `git diff` to `/tmp/<name>.patch` before `git checkout`.
+- `git stash` is forbidden in these checkouts (shared stack).
+- Commit at every stage boundary — investigation/attribution, implementation,
+  review fixes, verification — rather than accumulating one long-lived dirty
+  tree.
+- Throwaway probes must be removed before commit, but their **measurements
+  must be persisted first** under `~/.morpheus/analysis-artifacts/<task>/`.
+
+Told dev3 to redo the attribution with the output redirected into an
+artifacts directory, save the probe source alongside it, and commit or patch
+immediately after the numbers land.
