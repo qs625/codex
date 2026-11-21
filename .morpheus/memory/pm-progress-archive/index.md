@@ -1,5 +1,7 @@
 # PM Progress Archive Index
 
+- [2026-11-19 goal narrative and early batches](2026-11-19-20-goal-narrative-and-early-batches.md): verbatim former active-file body from the 2026-11-19 goal narrative through the 2026-11-20 batch records (cold-open/send baselines, listener/symbol/space recovery, 429 retry, compact guard, skills reference scan). Current queue, capsule `022da2ae` acceptance and the model-catalog attribution are in `../pm-progress.md`; consumed measurements and installed capsules here are not current authority.
+
 - [First batch and installed recovery failure](2026-11-19-first-batch-and-installed-recovery-failure.md): installed273807/df7b, consumed diagnostic capture, first recovery tests vs actual failure, catalog mismatch, normal VM evidence and retained-display investigation. Current queue is in `../pm-progress.md`; old states do not override it.
 
 - [2026-11-19 allocation and diagnostic preparation](2026-11-19-allocation-and-diagnostic-preparation.md): preceding active-file snapshot through concrete backend/renderer fixes, rejected CPU experiments, diagnostic capability and non-priority failures. Current build/install/capture state is in `../pm-progress.md`; consumed scopes and old process bindings are not renewed authority.
