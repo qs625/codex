@@ -1775,3 +1775,140 @@ fn stale_compaction_completion_does_not_replace_typed_only_bound_compact_turn() 
         compaction_pair("new-live-compact-id", "new summary")
     );
 }
+
+#[test]
+fn rebinds_compact_summary_when_turn_context_precedes_compacted_event() {
+    let turn_id = "01a0d249-650b-73f3-89ab-7074cb750ed9";
+    let init_context_id = "5c5f34a2-5543-43a0-b7b1-db49bd3cadbb";
+    let items = vec![
+        protocol::protocol::RolloutItem::Compacted(protocol::protocol::CompactedItem {
+            message: "summary".into(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        protocol::protocol::RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some(turn_id.into()),
+            trace_id: None,
+            cwd: PathBuf::from("/tmp"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".into(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: None,
+            final_output_json_schema: None,
+            truncation_policy: None,
+        }),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ContextCompacted(
+            protocol::protocol::ContextCompactedEvent {},
+        )),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(
+            protocol::protocol::ItemCompletedEvent {
+                thread_id: protocol::ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                    .expect("valid thread id"),
+                turn_id: turn_id.into(),
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        id: init_context_id.into(),
+                        injection_reason: Some("compaction".into()),
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        title: "Init Context".into(),
+                        preview: "Permissions • Apps • Skills".into(),
+                        sections: vec![protocol::items::InjectedContextSection {
+                            id: Some(format!("{init_context_id}:0")),
+                            kind: "tools".into(),
+                            channel: Some("developer".into()),
+                            placement: Some("compactionBoundary".into()),
+                            order: Some(0),
+                            label: "Tools".into(),
+                            text: "[]".into(),
+                            structured: Some(
+                                protocol::protocol::InitContextStructured::Tools {
+                                    tools: vec![protocol::protocol::InitContextToolFact {
+                                        namespace: Some("functions".into()),
+                                        name: Some("example".into()),
+                                        description: None,
+                                        audit_json: serde_json::json!({
+                                            "type": "function",
+                                            "name": "example",
+                                            "parameters": {"type": "object"}
+                                        }),
+                                        input_schema:
+                                            protocol::protocol::InitContextToolInputSchema::Complete {
+                                                schema: serde_json::json!({"type": "object"}),
+                                                captured_bytes: 17,
+                                            },
+                                    }],
+                                },
+                            ),
+                        }],
+                    },
+                ),
+                completed_at_ms: 1,
+            },
+        )),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].id, turn_id);
+    assert_eq!(
+        turns[0].items,
+        vec![
+            ThreadItem::ContextCompaction {
+                id: "item-1".into(),
+                summary: None,
+            },
+            ThreadItem::AgentMessage {
+                id: "item-1:summary".into(),
+                text: "summary".into(),
+                phase: None,
+                memory_citation: None,
+            },
+            ThreadItem::InjectedContext {
+                id: init_context_id.into(),
+                injection_reason: Some("compaction".into()),
+                kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                title: "Init Context".into(),
+                preview: "Permissions • Apps • Skills".into(),
+                sections: vec![InjectedContextSection {
+                    id: Some(format!("{init_context_id}:0")),
+                    kind: "tools".into(),
+                    channel: Some("developer".into()),
+                    placement: Some("compactionBoundary".into()),
+                    order: Some(0),
+                    label: "Tools".into(),
+                    text: "[]".into(),
+                    structured: Some(protocol::protocol::InitContextStructured::Tools {
+                        tools: vec![protocol::protocol::InitContextToolFact {
+                            namespace: Some("functions".into()),
+                            name: Some("example".into()),
+                            description: None,
+                            audit_json: serde_json::json!({
+                                "type": "function",
+                                "name": "example",
+                                "parameters": {"type": "object"}
+                            }),
+                            input_schema:
+                                protocol::protocol::InitContextToolInputSchema::Complete {
+                                    schema: serde_json::json!({"type": "object"}),
+                                    captured_bytes: 17,
+                                },
+                        }],
+                    }),
+                }],
+            },
+        ]
+    );
+}

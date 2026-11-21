@@ -1,5 +1,10 @@
+/// Projects the goal-related user messages a client would render.
+///
+/// This checks the "session → rollout items → display projection" path: it
+/// depends on `thread_history`'s user-message projection, so it verifies how the
+/// session records goal inputs, not the history builder itself.
 fn goal_display_messages(items: &[RolloutItem]) -> Vec<(String, String, String)> {
-    app_server_protocol::thread_history::build_turns_from_rollout_items(items)
+    thread_history::build_turns_from_rollout_items(items)
         .into_iter()
         .flat_map(|turn| {
             turn.items.into_iter().filter_map(move |item| match item {

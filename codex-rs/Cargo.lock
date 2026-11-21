@@ -13503,6 +13503,7 @@ dependencies = [
  "tempfile",
  "test-case",
  "test-log",
+ "thread-history",
  "thread-service-api",
  "thread-store",
  "thread-store-api",

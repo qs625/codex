@@ -8,7 +8,6 @@ mod item_builders;
 pub mod response_item_projection;
 mod serde_helpers;
 mod shared;
-pub mod thread_history;
 
 mod account;
 mod apps;
