@@ -536,7 +536,7 @@ mod init_context_tool_fact_tests {
             assert!(!snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
             assert!(!snapshot.assembly.as_ref().unwrap().sections.is_empty());
             let display = session.live_display_snapshot().await;
-            let projected = display.items.iter().find_map(|item| match item {
+            let projected = display.items.iter().find_map(|item| match item.as_ref() {
                 RolloutItem::TurnContext(context) if context.turn_id.as_deref() == Some(&turn.sub_id) => Some(context),
                 _ => None,
             }).unwrap();
@@ -822,7 +822,9 @@ mod init_context_tool_fact_tests {
             let started = std::time::Instant::now();
             let snapshot = session.live_display_snapshot().await;
             let elapsed = started.elapsed().as_micros();
-            let counts = measured_rollout_bytes(&snapshot.items, true);
+            let shared_items: Vec<&RolloutItem> =
+                snapshot.items.iter().map(|item| item.as_ref()).collect();
+            let counts = measured_rollout_bytes(shared_items.iter().copied(), true);
             let materializations = session.display_rollout_items.lock().await.materializations();
             println!("ownership rounds={rounds} operation=full_snapshot selected_cloned_cap={} full_materializations={} local_materializations={}",
                 counts.0 + counts.1 + counts.2,
@@ -830,8 +832,8 @@ mod init_context_tool_fact_tests {
             println!("ownership rounds={rounds} owner=actual_display_snapshot flat_cap={} nested_cap={} completion_cap={} elapsed_us={elapsed}",
                 counts.0, counts.1, counts.2);
             println!("ownership rounds={rounds} owner=actual_display_snapshot vec_backing={}",
-                snapshot.items.capacity() * std::mem::size_of::<RolloutItem>());
-            let expanded_lengths = measured_rollout_bytes(&snapshot.items, false);
+                snapshot.items.capacity() * std::mem::size_of::<std::sync::Arc<RolloutItem>>());
+            let expanded_lengths = measured_rollout_bytes(shared_items.iter().copied(), false);
             assert_eq!(expanded_lengths, (steady_lengths.0 + steady_lengths.1, steady_lengths.1, steady_lengths.2));
             let started = std::time::Instant::now();
             let identity = session.presentation_identity().await;
@@ -845,8 +847,9 @@ mod init_context_tool_fact_tests {
             println!("ownership rounds={rounds} owner=actual_identity_api selected_payload_cap={selected_payload_cap} elapsed_us={identity_elapsed}");
             // Construction-only upper bound; not an actual PendingResume request.
             let second = snapshot.items.clone();
-            assert_eq!(measured_rollout_bytes(&second, false), expanded_lengths);
-            let second_caps = measured_rollout_bytes(&second, true);
+            let second_refs: Vec<&RolloutItem> = second.iter().map(|item| item.as_ref()).collect();
+            assert_eq!(measured_rollout_bytes(second_refs.iter().copied(), false), expanded_lengths);
+            let second_caps = measured_rollout_bytes(second_refs.iter().copied(), true);
             println!("ownership rounds={rounds} owner=hypothetical_pending_clone payload_cap={}",
                 second_caps.0 + second_caps.1 + second_caps.2);
             drop(second);
@@ -4526,7 +4529,7 @@ impl Session {
             let mut display_items = self.display_rollout_items.lock().await;
             let capacity_sample = display_items.capacity_sample();
             let presentation = self.display_presentation.lock().await;
-            (display_items.to_vec(), presentation.clone(), capacity_sample)
+            (display_items.snapshot(), presentation.clone(), capacity_sample)
         };
         if let Some(sample) = capacity_sample {
             sample.emit(self.thread_id());
@@ -4535,7 +4538,7 @@ impl Session {
             .iter()
             .enumerate()
             .rev()
-            .find_map(|(index, item)| match item {
+            .find_map(|(index, item)| match item.as_ref() {
                 RolloutItem::SessionMeta(meta) if meta.meta.subscriptions.is_some() => {
                     Some(index + 1)
                 }
@@ -5734,7 +5737,7 @@ mod retraction_tests {
         let snapshot = session.live_display_snapshot().await;
         assert!(snapshot.items.iter().any(|item| {
             matches!(
-                item,
+                item.as_ref(),
                 RolloutItem::EventMsg(EventMsg::ReasoningContentDelta(event))
                     if event.item_id == "provider-id-attempt-first"
                         && event.delta == "keep first"
@@ -5963,7 +5966,7 @@ mod legacy_delivery_tests {
                 .items
                 .iter()
                 .filter(|item| matches!(
-                    item,
+                    item.as_ref(),
                     RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
                         if matches!(
                             &event.item,
@@ -5984,7 +5987,7 @@ mod legacy_delivery_tests {
             snapshot
                 .items
                 .iter()
-                .all(|item| !matches!(item, RolloutItem::EventMsg(EventMsg::AgentMessage(_)))),
+                .all(|item| !matches!(item.as_ref(), RolloutItem::EventMsg(EventMsg::AgentMessage(_)))),
             "derived legacy alias must not enter live display history"
         );
     }

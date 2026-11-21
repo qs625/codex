@@ -193,7 +193,10 @@ pub enum LiveThreadContextUsageMode {
 #[derive(Clone, Debug, Default)]
 pub struct LiveThreadDisplaySnapshot {
     pub cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
-    pub items: Vec<RolloutItem>,
+    /// Shared display items. Callers that only read may project from this
+    /// without cloning payloads; callers that need owned mutations must
+    /// materialize.
+    pub items: Vec<std::sync::Arc<RolloutItem>>,
     pub token_usage: Option<TokenUsageInfo>,
     pub context_usage: Option<ThreadContextUsage>,
     pub active_subscription_events_start: usize,

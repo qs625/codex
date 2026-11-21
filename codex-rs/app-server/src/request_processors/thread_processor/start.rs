@@ -1394,7 +1394,9 @@ impl ThreadRequestProcessor {
                 .thread_state_manager
                 .thread_state(existing_thread_id)
                 .await;
-            let history_items = display_snapshot.items.clone();
+            let history_items = super::listing::materialize_display_items(
+                display_snapshot.items.clone(),
+            );
             let mut thread_summary = project_thread_from_runtime_snapshots(
                 existing_thread_id,
                 &live_snapshot,

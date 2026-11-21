@@ -6,6 +6,7 @@ use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
 use protocol::protocol::{EventMsg, InitContextSnapshot, InjectedContextEnvelope, TurnContextItem};
 use protocol::protocol::SessionConfiguredEvent;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 fn injected_context(item: &RolloutItem) -> Option<&InjectedContextItem> {
     match item {
@@ -322,8 +323,11 @@ mod tests {
     #[test]
     fn resumed_prefix_boundary_uses_tail_and_interior_insert_matches_plain_growth() {
         let packed = || (0..8).map(rollback_item).collect::<Vec<_>>();
-        let capacity = packed().capacity();
         let mut boundary = DisplayRolloutItems::from_resumed(packed());
+        let Group::ResumedPrefix(prefix) = &boundary.groups[0] else {
+            panic!("resumed prefix")
+        };
+        let capacity = prefix.capacity();
         boundary.insert(8, rollback_item(9));
         boundary.insert(8, rollback_item(8));
         assert_items(&boundary.to_vec(), &(0..10).map(rollback_item).collect::<Vec<_>>());
@@ -649,8 +653,8 @@ mod tests {
         let Group::Items(items) = &mut display.groups[0] else {
             panic!("expanded group")
         };
-        items[2] = RolloutItem::ResponseItem(response("changed independent post"));
-        let RolloutItem::Compacted(compacted) = &items[0] else {
+        items[2] = Arc::new(RolloutItem::ResponseItem(response("changed independent post")));
+        let RolloutItem::Compacted(compacted) = items[0].as_ref() else {
             panic!("compacted")
         };
         assert_eq!(compacted.replacement_history, Some(vec![response("first")]));
@@ -660,39 +664,132 @@ mod tests {
         expected.extend(second);
         assert_items(&display.to_vec(), &expected);
     }
+
+    #[test]
+    fn snapshot_shares_payloads_without_materializing() {
+        let items = vec![
+            RolloutItem::ResponseItem(response("one")),
+            RolloutItem::ResponseItem(response("two")),
+            rollback_item(1),
+        ];
+        let display = DisplayRolloutItems::from(items.clone());
+        assert_eq!(display.materializations(), (0, 0));
+
+        let snapshot = display.snapshot();
+        assert_eq!(snapshot.len(), items.len());
+        // Pointer table only: every entry must alias the stored payload.
+        for (shared, stored) in snapshot.iter().zip(display.retained_items()) {
+            assert!(std::ptr::eq(shared.as_ref(), stored));
+        }
+        // A snapshot is a pointer-table build, not a payload clone, so it must
+        // not register as a full materialization.
+        assert_eq!(display.materializations(), (0, 0));
+    }
+
+    #[test]
+    fn snapshot_materializes_only_checkpoint_replacement_history() {
+        // `append_checkpoint` only forms a checkpoint group when the tail holds
+        // turn-context or event records.
+        let suffix = vec![rollback_item(1)];
+        let mut items = checkpoint(Some(vec![response("post-one"), response("post-two")]));
+        items.extend(suffix.clone());
+        let mut display = DisplayRolloutItems::default();
+        display.append_checkpoint(&items);
+        let Group::Checkpoint { compacted, suffix: stored } = &display.groups[0] else {
+            panic!("checkpoint group")
+        };
+
+        let snapshot = display.snapshot();
+        // compacted + two virtual replacement entries + one suffix item.
+        assert_eq!(snapshot.len(), 4);
+        assert!(std::ptr::eq(snapshot[0].as_ref(), compacted.as_ref()));
+        assert!(std::ptr::eq(snapshot[3].as_ref(), stored[0].as_ref()));
+        // The two virtual entries are owned copies of nested replacement items,
+        // not pointers into the shared `CompactedItem`.
+        assert!(matches!(
+            snapshot[1].as_ref(),
+            RolloutItem::ResponseItem(item) if *item == response("post-one")
+        ));
+        assert!(matches!(
+            snapshot[2].as_ref(),
+            RolloutItem::ResponseItem(item) if *item == response("post-two")
+        ));
+    }
+
+    #[tokio::test]
+    async fn live_snapshot_is_isolated_from_later_canonical_install_and_insert() {
+        let (context, canonical) = projection_fixture().await;
+        let RolloutItem::TurnContext(turn) = &context else { unreachable!() };
+        let turn_id = turn.turn_id.clone().unwrap();
+        let mut display = DisplayRolloutItems::from(vec![context.clone()]);
+
+        // A reader keeps this snapshot across both later mutations.
+        let snapshot = display.snapshot();
+        let before = display.to_vec();
+
+        // `retain_for_canonical_install` rewrites the matching turn in place;
+        // copy-on-write must keep the outstanding snapshot untouched.
+        display.retain_for_canonical_install(&canonical, Some(&turn_id));
+        assert_items(
+            &snapshot.iter().map(|item| item.as_ref().clone()).collect::<Vec<_>>(),
+            &before,
+        );
+        assert_ne!(
+            serde_json::to_value(display.to_vec()).unwrap(),
+            serde_json::to_value(&before).unwrap(),
+        );
+
+        // Inserting into a checkpoint group's virtual post-response expands the
+        // whole group into owned items; a snapshot taken beforehand must still
+        // reflect the pre-insert contents.
+        let mut items = checkpoint(Some(vec![response("nested")]));
+        items.push(rollback_item(1));
+        display.append_checkpoint(&items);
+        let stable = display.snapshot();
+        let expected = display.to_vec();
+        display.insert(2, RolloutItem::ResponseItem(response("inserted")));
+        assert_items(
+            &stable.iter().map(|item| item.as_ref().clone()).collect::<Vec<_>>(),
+            &expected,
+        );
+        assert_ne!(
+            serde_json::to_value(display.to_vec()).unwrap(),
+            serde_json::to_value(&expected).unwrap(),
+        );
+    }
 }
 
 enum Group {
-    Items(Vec<RolloutItem>),
+    Items(Vec<Arc<RolloutItem>>),
     // Bootstrap's packed resume history is not an append target.
-    ResumedPrefix(Vec<RolloutItem>),
+    ResumedPrefix(Vec<Arc<RolloutItem>>),
     Checkpoint {
-        compacted: RolloutItem,
-        suffix: Vec<RolloutItem>,
+        compacted: Arc<RolloutItem>,
+        suffix: Vec<Arc<RolloutItem>>,
     },
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum DisplayItemRef<'a> {
-    Stored(&'a RolloutItem),
+    Stored(&'a Arc<RolloutItem>),
     PostResponse(&'a ResponseItem),
 }
 
 impl DisplayItemRef<'_> {
     fn owned(self) -> RolloutItem {
         match self {
-            Self::Stored(item) => item.clone(),
+            Self::Stored(item) => item.as_ref().clone(),
             Self::PostResponse(item) => RolloutItem::ResponseItem(item.clone()),
         }
     }
 }
 
 impl Group {
-    fn parts(&self) -> (&[RolloutItem], &[ResponseItem], &[RolloutItem]) {
+    fn parts(&self) -> (&[Arc<RolloutItem>], &[ResponseItem], &[Arc<RolloutItem>]) {
         match self {
             Self::Items(items) | Self::ResumedPrefix(items) => (items, &[], &[]),
             Self::Checkpoint { compacted, suffix } => {
-                let RolloutItem::Compacted(item) = compacted else {
+                let RolloutItem::Compacted(item) = compacted.as_ref() else {
                     unreachable!()
                 };
                 (
@@ -753,11 +850,11 @@ impl DisplayRolloutItems {
             let group = &self.groups[probe::index(self.groups.len(), sample.roots_selected, slot)];
             sample.root(|walker| match group {
                 Group::Items(items) | Group::ResumedPrefix(items) => {
-                    walker.vector(items, |walker, item| walker.rollout(item));
+                    walker.vector(items, |walker, item| walker.rollout(item.as_ref()));
                 }
                 Group::Checkpoint { compacted, suffix } => {
-                    walker.rollout(compacted);
-                    walker.vector(suffix, |walker, item| walker.rollout(item));
+                    walker.rollout(compacted.as_ref());
+                    walker.vector(suffix, |walker, item| walker.rollout(item.as_ref()));
                 }
             });
         }
@@ -771,7 +868,7 @@ impl DisplayRolloutItems {
     /// These consumers intentionally inspect stored events/meta/markers only.
     pub(crate) fn stored_items(&self) -> impl DoubleEndedIterator<Item = &RolloutItem> + Clone {
         self.iter().filter_map(|item| match item {
-            DisplayItemRef::Stored(item) => Some(item),
+            DisplayItemRef::Stored(item) => Some(item.as_ref()),
             DisplayItemRef::PostResponse(_) => None,
         })
     }
@@ -785,6 +882,37 @@ impl DisplayRolloutItems {
         self.full_materializations
             .set(self.full_materializations.get() + 1);
         self.iter().map(DisplayItemRef::owned).collect()
+    }
+
+    /// Copies only the pointer table: no payload traversal, no deep clone.
+    ///
+    /// A checkpoint group's `replacement_history` entries are virtual display
+    /// items nested inside the compacted payload, so they are materialized here
+    /// (the protocol type stays untouched). Every other item is shared.
+    pub(crate) fn snapshot(&self) -> Vec<Arc<RolloutItem>> {
+        let mut out = Vec::with_capacity(self.len());
+        for group in &self.groups {
+            match group {
+                Group::Items(items) | Group::ResumedPrefix(items) => {
+                    out.extend(items.iter().cloned());
+                }
+                Group::Checkpoint { compacted, suffix } => {
+                    out.push(Arc::clone(compacted));
+                    if let RolloutItem::Compacted(item) = compacted.as_ref()
+                        && let Some(replacement) = item.replacement_history.as_deref()
+                    {
+                        out.extend(
+                            replacement
+                                .iter()
+                                .cloned()
+                                .map(|item| Arc::new(RolloutItem::ResponseItem(item))),
+                        );
+                    }
+                    out.extend(suffix.iter().cloned());
+                }
+            }
+        }
+        out
     }
 
     pub(crate) fn extend(&mut self, mut items: Vec<RolloutItem>) {
@@ -806,6 +934,7 @@ impl DisplayRolloutItems {
 
     fn append_owned_items(&mut self, items: Vec<RolloutItem>) {
         if items.is_empty() { return; }
+        let items = items.into_iter().map(Arc::new).collect::<Vec<_>>();
         if let Some(Group::Items(tail)) = self.groups.last_mut() {
             tail.extend(items);
         } else {
@@ -858,8 +987,8 @@ impl DisplayRolloutItems {
             suffix.to_vec()
         };
         self.groups.push(Group::Checkpoint {
-            compacted: items[0].clone(),
-            suffix,
+            compacted: Arc::new(items[0].clone()),
+            suffix: suffix.into_iter().map(Arc::new).collect(),
         });
     }
 
@@ -871,7 +1000,9 @@ impl DisplayRolloutItems {
                 Group::Items(items) | Group::ResumedPrefix(items) => items,
                 Group::Checkpoint { suffix, .. } => suffix,
             };
-            items.retain(|item| !matches!(item, RolloutItem::EventMsg(_)) || keep(item));
+            items.retain(|item| {
+                !matches!(item.as_ref(), RolloutItem::EventMsg(_)) || keep(item.as_ref())
+            });
         }
     }
 
@@ -887,15 +1018,21 @@ impl DisplayRolloutItems {
                 Group::Checkpoint { suffix, .. } => suffix,
             };
             items.retain_mut(|item| {
-                if let RolloutItem::TurnContext(turn) = item
-                    && turn_id.is_some()
-                    && turn.turn_id.as_deref() == turn_id
-                    && !candidate_seen
-                {
+                let projects_this_turn = matches!(
+                    item.as_ref(),
+                    RolloutItem::TurnContext(turn)
+                        if turn_id.is_some()
+                            && turn.turn_id.as_deref() == turn_id
+                            && !candidate_seen
+                );
+                if projects_this_turn {
                     candidate_seen = true;
-                    project_owned(item, context);
+                    // Only the single matched item pays for a copy when a
+                    // reader still holds a snapshot.
+                    project_owned(Arc::make_mut(item), context);
                 }
-                injected_context(item).is_none_or(|existing| existing.id != context.id)
+                injected_context(item.as_ref())
+                    .is_none_or(|existing| existing.id != context.id)
             });
         }
     }
@@ -917,24 +1054,27 @@ impl DisplayRolloutItems {
                 continue;
             }
             match &mut self.groups[group_index] {
-                Group::Items(items) | Group::ResumedPrefix(items) => items.insert(index, item),
+                Group::Items(items) | Group::ResumedPrefix(items) => {
+                    items.insert(index, Arc::new(item));
+                }
                 Group::Checkpoint { compacted, suffix } => {
-                    let RolloutItem::Compacted(compact) = compacted else {
+                    let RolloutItem::Compacted(compact) = compacted.as_ref() else {
                         unreachable!()
                     };
                     let suffix_start = 1 + compact.replacement_history.as_ref().unwrap().len();
                     if index >= suffix_start {
-                        suffix.insert(index - suffix_start, item);
+                        suffix.insert(index - suffix_start, Arc::new(item));
                     } else if index == 0 {
-                        self.groups.insert(group_index, Group::Items(vec![item]));
+                        self.groups
+                            .insert(group_index, Group::Items(vec![Arc::new(item)]));
                     } else {
                         // Editing one formerly independent post response must not
                         // mutate its nested replacement. Only this group expands.
                         let mut expanded: Vec<_> = self.groups[group_index]
                             .iter()
-                            .map(DisplayItemRef::owned)
+                            .map(|item| Arc::new(item.owned()))
                             .collect();
-                        expanded.insert(index, item);
+                        expanded.insert(index, Arc::new(item));
                         self.groups[group_index] = Group::Items(expanded);
                         #[cfg(test)]
                         {
@@ -960,7 +1100,7 @@ impl DisplayRolloutItems {
     pub(crate) fn retained_items(&self) -> impl Iterator<Item = &RolloutItem> {
         self.groups.iter().flat_map(|group| {
             let (head, _, suffix) = group.parts();
-            head.iter().chain(suffix)
+            head.iter().chain(suffix).map(|item| item.as_ref())
         })
     }
 
@@ -972,10 +1112,10 @@ impl DisplayRolloutItems {
                 .iter()
                 .map(|group| match group {
                     Group::Items(items) | Group::ResumedPrefix(items) => {
-                        items.capacity() * std::mem::size_of::<RolloutItem>()
+                        items.capacity() * std::mem::size_of::<Arc<RolloutItem>>()
                     }
                     Group::Checkpoint { suffix, .. } => {
-                        suffix.capacity() * std::mem::size_of::<RolloutItem>()
+                        suffix.capacity() * std::mem::size_of::<Arc<RolloutItem>>()
                     }
                 })
                 .sum::<usize>()

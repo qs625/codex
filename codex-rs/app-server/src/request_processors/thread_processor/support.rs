@@ -415,6 +415,16 @@ pub(super) fn persisted_compaction_count(items: &[RolloutItem]) -> u32 {
         .count() as u32
 }
 
+pub(super) fn persisted_compaction_count_refs(items: &[&RolloutItem]) -> u32 {
+    items
+        .iter()
+        .filter(|item| {
+            matches!(item, RolloutItem::Compacted(_))
+                && is_persisted_rollout_item(item, EventPersistenceMode::Limited)
+        })
+        .count() as u32
+}
+
 pub(super) fn thread_stats_from_compaction_count(
     history_count: u32,
     rollout_path: Option<&Path>,
@@ -433,6 +443,16 @@ pub(in crate::request_processors) fn apply_thread_stats_from_rollout_items(
 ) {
     thread.stats = Some(thread_stats_from_rollout_items_and_path(
         items,
+        thread.path.as_deref(),
+    ));
+}
+
+pub(in crate::request_processors) fn apply_thread_stats_from_rollout_item_refs(
+    thread: &mut Thread,
+    items: &[&RolloutItem],
+) {
+    thread.stats = Some(thread_stats_from_compaction_count(
+        persisted_compaction_count_refs(items),
         thread.path.as_deref(),
     ));
 }
