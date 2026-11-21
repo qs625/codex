@@ -331,10 +331,21 @@ mod tests {
     /// same stored facts for that thread.
     #[test]
     fn stored_thread_supplies_presentation_and_title_from_one_snapshot() {
+        let forked_from_id = ThreadId::default();
+        let git_info = protocol::protocol::GitInfo {
+            commit_hash: Some(protocol::protocol::GitSha::new("abc123")),
+            branch: Some("feature/one-read".to_string()),
+            repository_url: Some("https://example.com/repo.git".to_string()),
+        };
+        let skills = vec![ThreadSkill {
+            name: "skill-one".to_string(),
+            path: "/tmp/skill-one/SKILL.md".to_string(),
+            kind: ThreadSkillKind::Explicit,
+        }];
         let stored = StoredThread {
             thread_id: ThreadId::default(),
             rollout_path: None,
-            forked_from_id: None,
+            forked_from_id: Some(forked_from_id),
             preview: "first user message".to_string(),
             name: Some("renamed thread".to_string()),
             model_provider: "test-provider".to_string(),
@@ -353,6 +364,67 @@ mod tests {
             agent_nickname: None,
             agent_role: None,
             agent_path: None,
+            git_info: Some(git_info),
+            approval_mode: Default::default(),
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            token_usage: None,
+            first_user_message: None,
+            thread_status: None,
+            skills: skills.clone(),
+            history: None,
+        };
+
+        let presentation = presentation_from_stored_thread(&stored);
+        assert_eq!(presentation.name.as_deref(), Some("renamed thread"));
+        assert_eq!(presentation.preview, "first user message");
+        assert_eq!(presentation.created_at, 1_700_000_000);
+        assert_eq!(presentation.updated_at, 1_700_000_100);
+        assert_eq!(presentation.cli_version, "9.9.9");
+        assert_eq!(presentation.forked_from_id, Some(forked_from_id));
+        let stored_git = presentation
+            .git_info
+            .as_ref()
+            .expect("presentation must carry stored git info");
+        assert_eq!(
+            stored_git.commit_hash.as_ref().map(|sha| sha.0.as_str()),
+            Some("abc123")
+        );
+        assert_eq!(stored_git.branch.as_deref(), Some("feature/one-read"));
+        assert_eq!(
+            stored_git.repository_url.as_deref(),
+            Some("https://example.com/repo.git")
+        );
+        assert_eq!(presentation.skills, skills);
+
+        // The title derivation reads the same snapshot and trims it.
+        let title = crate::session::thread_title_from_stored_thread(&stored);
+        assert_eq!(title.as_deref(), Some("renamed thread"));
+    }
+
+    #[test]
+    fn thread_title_trims_padding_and_rejects_blank_or_missing_names() {
+        let mut stored = StoredThread {
+            thread_id: ThreadId::default(),
+            rollout_path: None,
+            forked_from_id: None,
+            preview: String::new(),
+            name: None,
+            model_provider: "test-provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: chrono::DateTime::from_timestamp(1_700_000_000, 0)
+                .expect("valid created_at"),
+            updated_at: chrono::DateTime::from_timestamp(1_700_000_100, 0)
+                .expect("valid updated_at"),
+            archived_at: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            cli_version: String::new(),
+            source: Default::default(),
+            thread_source: None,
+            root_thread_mode: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
             git_info: None,
             approval_mode: Default::default(),
             sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
@@ -363,15 +435,19 @@ mod tests {
             history: None,
         };
 
-        let presentation = presentation_from_stored_thread(&stored);
-        assert_eq!(presentation.name.as_deref(), Some("renamed thread"));
-        assert_eq!(presentation.preview, "first user message");
-        assert_eq!(presentation.created_at, 1_700_000_000);
-        assert_eq!(presentation.updated_at, 1_700_000_100);
-        assert_eq!(presentation.cli_version, "9.9.9");
+        // Padded names are trimmed.
+        stored.name = Some("  padded  ".to_string());
+        assert_eq!(
+            crate::session::thread_title_from_stored_thread(&stored).as_deref(),
+            Some("padded")
+        );
 
-        // The title derivation reads the same snapshot and trims it.
-        let title = crate::session::thread_title_from_stored_thread(&stored);
-        assert_eq!(title.as_deref(), Some("renamed thread"));
+        // Whitespace-only names are rejected.
+        stored.name = Some("   ".to_string());
+        assert_eq!(crate::session::thread_title_from_stored_thread(&stored), None);
+
+        // Missing names are rejected.
+        stored.name = None;
+        assert_eq!(crate::session::thread_title_from_stored_thread(&stored), None);
     }
 }

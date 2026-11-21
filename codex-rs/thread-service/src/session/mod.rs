@@ -441,6 +441,13 @@ pub(crate) fn thread_title_from_stored_thread(thread: &StoredThread) -> Option<S
 /// `include_history = false`, so the two consumers share a single read instead
 /// of issuing identical reads back to back. Failures collapse into one `None`
 /// so both consumers observe the same degraded result.
+///
+/// The returned snapshot is taken *before* any read-time self-healing. A
+/// store may repair missing or stale SQLite metadata while serving a read
+/// (for example after a writer miss), in which case a second read could
+/// observe a repaired title/preview/skills that this snapshot does not carry.
+/// That is deliberate: both consumers must agree on one consistent snapshot,
+/// and the normal path never needs the repaired values.
 async fn read_stored_thread_head_for_session_init(
     live_thread: Option<&dyn LiveThreadHandle>,
     thread_store: &Arc<dyn ThreadStore>,
