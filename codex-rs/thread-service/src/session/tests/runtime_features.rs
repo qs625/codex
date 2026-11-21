@@ -2203,10 +2203,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         AgentControl::default(),
         Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
         /*analytics_events_client*/ None,
-        Arc::new(thread_store::LocalThreadStore::new(
-            thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
-            /*state_db*/ None,
-        )),
+        thread_store_for_test_config(config.as_ref()),
         /*state_db*/ None,
         Arc::new(thread_store::DefaultLiveThreadFactory),
         rollout_trace::ThreadTraceContext::disabled(),
@@ -3498,10 +3495,7 @@ async fn make_session_with_config_home_and_agent_control_and_rx(
         agent_control,
         Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
         /*analytics_events_client*/ None,
-        Arc::new(thread_store::LocalThreadStore::new(
-            thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
-            /*state_db*/ None,
-        )),
+        thread_store_for_test_config(config.as_ref()),
         /*state_db*/ None,
         Arc::new(thread_store::DefaultLiveThreadFactory),
         rollout_trace::ThreadTraceContext::disabled(),
@@ -3517,6 +3511,48 @@ async fn make_session_with_config_home_and_agent_control_and_rx(
     .await?;
 
     Ok((session, rx_event))
+}
+
+/// `Session::new` publishes both the thread title and the stored presentation
+/// from a single `read_thread(include_history = false)` head read. Pin the
+/// call count so a future change cannot reintroduce a second read and silently
+/// give back the performance win.
+#[tokio::test]
+async fn session_new_reads_stored_thread_head_once() -> anyhow::Result<()> {
+    let store_id = format!("session-new-single-head-read-{}", uuid::Uuid::new_v4());
+    let (session, _rx) = make_session_with_config_and_rx(|config| {
+        config.experimental_thread_store = crate::config::ThreadStoreConfig::InMemory {
+            id: store_id.clone(),
+        };
+    })
+    .await?;
+    drop(session);
+
+    let calls = thread_store::InMemoryThreadStore::for_id(&store_id)
+        .calls()
+        .await;
+    assert_eq!(
+        calls.read_thread, 1,
+        "session init must read the stored thread head exactly once; \
+         a value of 2 means the title and presentation reads were split again; \
+         got {calls:?}"
+    );
+    Ok(())
+}
+
+/// Build the thread store a test session should use, honoring the config's
+/// `experimental_thread_store` so a test can swap in an in-memory store and
+/// inspect its call counts.
+fn thread_store_for_test_config(config: &Config) -> Arc<dyn ThreadStore> {
+    match &config.experimental_thread_store {
+        crate::config::ThreadStoreConfig::Local => Arc::new(thread_store::LocalThreadStore::new(
+            thread_store::LocalThreadStoreConfig::from_config(config),
+            /*state_db*/ None,
+        )),
+        crate::config::ThreadStoreConfig::InMemory { id } => {
+            thread_store::InMemoryThreadStore::for_id(id)
+        }
+    }
 }
 
 async fn make_session_with_history_source_and_agent_control_and_rx(
