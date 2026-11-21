@@ -236,6 +236,24 @@ pub trait ThreadStore: Any + Send + Sync {
         })
     }
 
+    /// Reads the latest persisted subscription snapshot, reusing already-loaded history items.
+    ///
+    /// Callers that already paid for the thread's replay history can pass its items
+    /// so the store does not rescan the rollout file just for subscriptions. The
+    /// items must be the thread's own replay history; implementations verify that
+    /// from the leading `SessionMeta`. The default implementation ignores them and
+    /// delegates to
+    /// [`ThreadStore::read_thread_subscriptions`], which stays the authoritative
+    /// fallback for callers without history.
+    fn read_thread_subscriptions_with_history<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        include_archived: bool,
+        _history_items: Option<&'a [RolloutItem]>,
+    ) -> ThreadStoreFuture<'a, ThreadStoreResult<Option<Vec<PersistedSubscription>>>> {
+        self.read_thread_subscriptions(thread_id, include_archived)
+    }
+
     /// Lists active threads whose current-state subscription snapshot is non-empty.
     fn list_thread_ids_with_active_subscriptions(
         &self,

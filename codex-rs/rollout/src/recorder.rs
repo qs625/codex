@@ -943,13 +943,7 @@ impl RolloutRecorder {
             &["session_meta"],
             None,
             |item| matches!(item, RolloutItem::SessionMeta(_)),
-            |latest, item| {
-                if let RolloutItem::SessionMeta(meta) = item
-                    && let Some(subscriptions) = meta.meta.subscriptions
-                {
-                    *latest = Some(subscriptions);
-                }
-            },
+            |latest, item| observe_latest_subscriptions(latest, &item),
         )
         .await
     }
@@ -1266,6 +1260,42 @@ impl RolloutRecorder {
         };
         Ok(())
     }
+}
+
+/// Fold one rollout item into the latest persisted subscription snapshot.
+///
+/// This is the single definition of "latest subscriptions" semantics: scanning
+/// rollout items in file order, every `SessionMeta` that carries
+/// `Some(subscriptions)` replaces the previous snapshot, so the result is the
+/// **last** such snapshot, and `None` when no `SessionMeta` carries one. An
+/// explicit `Some(Vec::new())` is a real snapshot (a cleared subscription set)
+/// and wins over earlier ones.
+///
+/// Both the streaming file scan ([`RolloutRecorder::latest_subscriptions`]) and
+/// callers that already hold parsed rollout items must use this function so the
+/// two paths cannot drift.
+fn observe_latest_subscriptions(
+    latest: &mut Option<Vec<protocol::subscriptions::PersistedSubscription>>,
+    item: &RolloutItem,
+) {
+    if let RolloutItem::SessionMeta(meta) = item
+        && let Some(subscriptions) = meta.meta.subscriptions.as_ref()
+    {
+        *latest = Some(subscriptions.clone());
+    }
+}
+
+/// Compute the latest persisted subscription snapshot from already-parsed
+/// rollout items, using the same semantics as
+/// [`RolloutRecorder::latest_subscriptions`].
+pub fn latest_subscriptions_from_rollout_items(
+    items: &[RolloutItem],
+) -> Option<Vec<protocol::subscriptions::PersistedSubscription>> {
+    let mut latest = None;
+    for item in items {
+        observe_latest_subscriptions(&mut latest, item);
+    }
+    latest
 }
 
 /// Resolve a rollout path that may be a segment container directory, matching
@@ -2198,6 +2228,11 @@ async fn read_latest_session_meta_line(
     path: &Path,
     skip_other_types: bool,
 ) -> std::io::Result<SessionMetaLine> {
+    // Reset before any early return (directory resolution, open, read errors) so
+    // a failed or non-skipping scan can never leave a previous scan's counts
+    // visible to a later test on the same thread.
+    #[cfg(test)]
+    NARROW_METADATA_SCAN_COUNTS.with(|counts| *counts.borrow_mut() = (0, 0));
     let path = if path.is_dir() {
         resolve_current_segment_path(path).await?
     } else {
@@ -2236,6 +2271,10 @@ async fn read_latest_session_meta_line(
             skipped_other_types,
             "resume session metadata scan"
         );
+        #[cfg(test)]
+        NARROW_METADATA_SCAN_COUNTS.with(|counts| {
+            *counts.borrow_mut() = (skipped_other_types, typed_decode_attempts);
+        });
     }
     latest.ok_or_else(|| {
         IoError::other(format!(
@@ -2243,6 +2282,23 @@ async fn read_latest_session_meta_line(
             path.display()
         ))
     })
+}
+
+// Per-thread observation of the narrow metadata scan's classification counters.
+//
+// Thread-local so parallel tests scanning different rollouts cannot overwrite
+// each other's values. The production build has no counter at all.
+#[cfg(test)]
+thread_local! {
+    static NARROW_METADATA_SCAN_COUNTS: std::cell::RefCell<(usize, usize)> =
+        const { std::cell::RefCell::new((0, 0)) };
+}
+
+/// Returns `(skipped_other_types, typed_decode_attempts)` from the most recent
+/// narrow metadata scan on this thread.
+#[cfg(test)]
+pub(crate) fn last_narrow_metadata_scan_counts() -> (usize, usize) {
+    NARROW_METADATA_SCAN_COUNTS.with(|counts| *counts.borrow())
 }
 
 fn precompute_log_file_info(

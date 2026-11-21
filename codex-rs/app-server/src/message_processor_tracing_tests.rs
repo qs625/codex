@@ -1329,22 +1329,33 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                 })
                 .collect();
             let snapshot_reads = reads.iter().filter(|event| event.name.ends_with("(full snapshot)")).count();
-            assert_eq!(reads.len(), [3, 2, 1][index]);
-            assert_eq!(snapshot_reads, [2, 2, 1][index]);
+            // `reads.len()` counts every rollout segment read in this RPC trace,
+            // including the narrow subscription fold. It is `[2, 2, 1]` rather
+            // than the historical `[3, 2, 1]` because the resume path now
+            // derives subscriptions from the history it already loaded instead
+            // of rescanning the rollout.
+            assert_eq!(reads.len(), [2, 2, 1][index]);
+            // Only the cold full-history load is a `(full snapshot)` read; the
+            // remaining reads stream and no longer emit that event. The old
+            // `[2, 2, 1]` expectation was left behind by `75655bc48`, which
+            // switched the live-branch restart read to a narrow fold without
+            // updating this count.
+            assert_eq!(snapshot_reads, [1, 1, 1][index]);
             let metadata_scans: Vec<_> = spans.iter()
                 .filter(|span| span.span_context.trace_id() == remote.trace_id)
                 .flat_map(|span| span.events.iter())
                 .filter(|event| event.name == "resume session metadata scan")
                 .collect();
-            assert_eq!(metadata_scans.len(), usize::from(index == 0));
+            // `d7ffc676e` made resume read only the leading meta line, so the
+            // fallback metadata scan no longer runs on this path at all. Keep
+            // asserting its absence so a regression back to the full scan shows
+            // up here rather than only as latency. Its classification counters
+            // are pinned separately by the rollout-crate narrow-scan test.
+            assert_eq!(metadata_scans.len(), 0);
             let metadata_scan: BTreeMap<_, _> = metadata_scans.iter()
                 .flat_map(|event| event.attributes.iter())
                 .map(|field| (field.key.as_str(), field.value.to_string()))
                 .collect();
-            if index == 0 {
-                assert!(metadata_scan["skipped_other_types"].parse::<usize>()? > 0);
-                assert!(metadata_scan["typed_decode_attempts"].parse::<usize>()? > 0);
-            }
             let current_bytes = std::fs::metadata(&path)?.len();
             eprintln!("thread_read_phase_baseline {}", serde_json::json!({
                 "iteration": index, "include_turns": include_turns,

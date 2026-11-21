@@ -3425,3 +3425,119 @@ async fn resume_falls_back_when_the_first_line_meta_is_unparsable() -> std::io::
     assert_eq!(resume_thread_id_of(&path).await?, thread_id);
     Ok(())
 }
+
+#[tokio::test]
+async fn latest_subscriptions_from_items_matches_file_scan() -> std::io::Result<()> {
+    use protocol::subscriptions::PersistedSubscription;
+    use protocol::subscriptions::ScheduleSpec;
+
+    let home = TempDir::new()?;
+    let path = home.path().join("subscriptions-items.jsonl");
+    let thread_id = ThreadId::new();
+    let schedule = |id: &str| PersistedSubscription::Schedule {
+        subscription_id: id.to_string(),
+        schedule: ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        label: None,
+        message: None,
+    };
+    let meta = |subscriptions: Option<Vec<PersistedSubscription>>| {
+        let ts = "2026-11-17T00:00:00Z";
+        let mut payload = serde_json::json!({
+            "id": thread_id.to_string(), "timestamp": ts, "cwd": ".", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"
+        });
+        if let Some(subscriptions) = subscriptions {
+            payload["subscriptions"] = serde_json::to_value(subscriptions).unwrap();
+        }
+        serde_json::json!({"timestamp": ts, "type": "session_meta", "payload": payload}).to_string()
+    };
+
+    let cases: Vec<(Vec<String>, Option<Vec<PersistedSubscription>>)> = vec![
+        // No SessionMeta carries subscriptions at all.
+        (vec![meta(None), RESPONSE_LINE_FIXTURE.to_string()], None),
+        // Only the first one does.
+        (
+            vec![meta(Some(vec![schedule("a")])), meta(None)],
+            Some(vec![schedule("a")]),
+        ),
+        // Last one wins over an earlier non-empty snapshot.
+        (
+            vec![
+                meta(Some(vec![schedule("a")])),
+                meta(None),
+                meta(Some(vec![schedule("b")])),
+            ],
+            Some(vec![schedule("b")]),
+        ),
+        // An explicit empty snapshot is a real value and wins.
+        (
+            vec![
+                meta(Some(vec![schedule("a")])),
+                meta(Some(Vec::new())),
+                meta(None),
+            ],
+            Some(Vec::new()),
+        ),
+        // A trailing SessionMeta without subscriptions must not clear the last one.
+        (
+            vec![
+                meta(Some(Vec::new())),
+                meta(Some(vec![schedule("c")])),
+                meta(None),
+            ],
+            Some(vec![schedule("c")]),
+        ),
+    ];
+
+    for (lines, expected) in cases {
+        tokio::fs::write(&path, lines.join("\n") + "\n").await?;
+        let items = RolloutRecorder::load_rollout_snapshot(&path).await?.items;
+        assert_eq!(latest_subscriptions_from_rollout_items(&items), expected);
+        assert_eq!(RolloutRecorder::latest_subscriptions(&path).await?, expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn narrow_metadata_scan_still_classifies_skipped_and_typed_lines() -> std::io::Result<()> {
+    // `d7ffc676e` made resume read only the leading meta, so the fallback scan
+    // no longer runs on the common path. It is still the correctness backstop
+    // for legacy shapes, so pin its classification counters here rather than
+    // relying on an app-server trace that no longer reaches it.
+    let home = TempDir::new()?;
+    let path = home.path().join("narrow-scan.jsonl");
+    let thread_id = ThreadId::new();
+    let text = [
+        session_meta_line_for(thread_id, None),
+        RESPONSE_LINE_FIXTURE.to_string(),
+        r#"{"timestamp":"2026-11-17T00:00:02Z","type":"event_msg","payload":{"type":"user_message","message":"hi","images":[]}}"#.to_string(),
+        session_meta_line_for(thread_id, Some(&["event_command"])),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    let scanned = read_latest_session_meta_line(&path, /*skip_other_types*/ true).await?;
+    assert_eq!(scanned.meta.id, thread_id);
+    // Pin the classification itself: non-meta lines must be skipped by the
+    // envelope prefilter while every `session_meta` still gets a typed decode.
+    // Without this, a prefilter that skipped everything (or parsed everything)
+    // would still produce the right id and silently lose the narrowing.
+    let (skipped_other_types, typed_decode_attempts) = last_narrow_metadata_scan_counts();
+    assert_eq!(
+        skipped_other_types, 2,
+        "the response_item and event_msg lines must be classified as skippable"
+    );
+    assert_eq!(
+        typed_decode_attempts, 2,
+        "both session_meta lines must still be typed-decoded"
+    );
+    // And the scan still agrees with the full parser on the final meta.
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    let last_meta = full.items.iter().rev().find_map(|item| match item {
+        RolloutItem::SessionMeta(meta) => Some(meta.meta.id),
+        _ => None,
+    });
+    assert_eq!(last_meta, Some(thread_id));
+    Ok(())
+}
