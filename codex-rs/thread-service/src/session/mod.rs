@@ -179,6 +179,7 @@ use thread_store_api::LiveThreadHandle;
 use thread_store_api::ReadThreadParams;
 use thread_store_api::ResumeThreadParams;
 use thread_store_api::SharedLiveThread;
+use thread_store_api::StoredThread;
 use thread_store_api::ThreadEventPersistenceMode;
 use thread_store_api::ThreadPersistenceMetadata;
 use thread_store_api::ThreadStore;
@@ -428,19 +429,29 @@ pub(crate) fn session_loop_termination_from_handle(
     .shared()
 }
 
-async fn thread_title_from_thread_store(
+pub(crate) fn thread_title_from_stored_thread(thread: &StoredThread) -> Option<String> {
+    let title = thread.name.as_deref()?.trim();
+    (!title.is_empty()).then(|| title.to_string())
+}
+
+/// Read the head summary once for a session that is about to publish both its
+/// thread title and its stored presentation.
+///
+/// A live thread and the plain thread store return the same `StoredThread` for
+/// `include_history = false`, so the two consumers share a single read instead
+/// of issuing identical reads back to back. Failures collapse into one `None`
+/// so both consumers observe the same degraded result.
+async fn read_stored_thread_head_for_session_init(
     live_thread: Option<&dyn LiveThreadHandle>,
     thread_store: &Arc<dyn ThreadStore>,
     conversation_id: ThreadId,
-) -> Option<String> {
-    let thread = match live_thread {
-        Some(live_thread) => {
-            live_thread
-                .read_thread(
-                    /*include_archived*/ true, /*include_history*/ false,
-                )
-                .await
-        }
+) -> Option<StoredThread> {
+    match live_thread {
+        Some(live_thread) => live_thread
+            .read_thread(
+                /*include_archived*/ true, /*include_history*/ false,
+            )
+            .await,
         None => {
             thread_store
                 .read_thread(ReadThreadParams {
@@ -451,10 +462,7 @@ async fn thread_title_from_thread_store(
                 .await
         }
     }
-    .ok()?;
-
-    let title = thread.name.as_deref()?.trim();
-    (!title.is_empty()).then(|| title.to_string())
+    .ok()
 }
 
 impl Session {
