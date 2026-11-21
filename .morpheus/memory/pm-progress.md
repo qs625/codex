@@ -1583,3 +1583,57 @@ Installed evidence: 16 `Payload Too Large` rows in `logs_2.sqlite` with
 hours of wall clock and kept hammering the provider. Recorded as a queued
 tranche for dev1 (after its current task); 429/5xx/400 semantics must be
 preserved, and a bounded retry ceiling must be introduced.
+
+### Measurement gap is now the top blocker for installed acceptance
+
+Two independent filters hide the fast path from the installed product:
+
+1. The SQLite log layer only accepts `WARN`/`ERROR`
+   (`app-server/src/lib.rs:651`), so every `thread_read_completed` below
+   200ms is discarded before it reaches the DB.
+2. The stderr layer uses `EnvFilter::from_default_env()`, and the packaged
+   Electron app pipes app-server stderr into `process.stderr`
+   (`electron/appServerClient.cjs:432-435`) with no `RUST_LOG` set, so INFO is
+   not persisted anywhere either.
+3. `turn_start_completed` is additionally gated by
+   `measure_turn_ack`, which requires `ProviderPhase::enabled()` (the
+   `diagnostics/provider-phase-trace.flag` file). Only 13 rows exist, min
+   handler_ms 213.3.
+
+Net effect: **the installed product can only ever show the slow tail of
+`thread/read`**, which is exactly the wrong instrument for proving an
+improvement. This is a measurement defect, not a performance one, and it
+blocks the objective's "installed evidence" requirement outright.
+
+Queued fix (small, after the in-flight owner tasks): add a targeted filter so
+`app_server.performance` is admitted at INFO into the log DB
+(`Targets::new().with_default(Level::WARN).with_target("app_server.performance", Level::INFO)`),
+keeping the global default at WARN so unrelated INFO volume does not explode.
+`turn/start` ACK measurement should not require the provider-phase flag for the
+handler/queue timings, since those are local facts. Both need a test that a
+sub-200ms `thread_read_completed` reaches the log DB.
+
+### What the installed evidence does and does not prove (as of now)
+
+Proven, from client-side renderer capture (not affected by the WARN filter):
+thread switching and snapshot commit are **not** the bottleneck
+(`switch` p50 14.3ms / p90 35.8ms; `snapshot` p50 26.6ms / p90 73.8ms;
+ingress→visible p50 11.4ms / p90 17.6ms).
+
+Proven, from provider phase events: a single request's first business event
+arrives in **44.6ms p50 / 88.0ms p90** after `http_transport invoked`. So the
+per-request connection and first-packet path is healthy.
+
+Proven, from `turn_start_completed` (slow-tail rows only): the local
+`turn/start` ACK handler costs **345–454ms**, all `loaded_projected`, with
+queue_wait under 0.15ms. That is local work, not queueing and not provider.
+
+Not yet proven: end-to-end send→first-visible-text for a root user turn. The
+only pairing available today is subagent turns (5 pairs, p50 13.4s), which
+include their whole tool loop and are not the user-visible path. Treat the
+13.4s figure as "subagent turn span", not "user send latency".
+
+Also observed and worth a separate slice: one subagent turn issued **80 serial
+provider requests**, each with a healthy 30ms first packet but 3–12s of
+generation. Serial tool loops, not connection setup, are where subagent wall
+clock goes. Not dispatched; recorded as evidence.
