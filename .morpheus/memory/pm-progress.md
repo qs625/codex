@@ -2171,3 +2171,32 @@ lock and then `await` `shutdown()`, and `turn.rs:353` takes a read guard and the
 `await`s `list_all_tools()`. A long-held write lock would make
 `sync_mcp_policy_for_committed_settings`'s `read()` wait — which is exactly the
 kind of cost that would land inside `apply_metadata`.
+
+### Pre-existing flake: duplicate-generation auto-restore assertion (6%)
+
+dev2's first `duplicate_generations_*` run failed, but **not** by stack
+overflow: it panicked at `control_tests.rs:9405` with
+`automatic restore must not choose the first duplicate generation`.
+
+To classify it I ran the same test on **canonical `48350c1bb`** with
+`RUST_MIN_STACK=33554432` (so the stack overflow cannot mask it), 16 times:
+15 passed, run 10 failed with the identical assertion. Logs in
+`analysis-artifacts/pm-dupgen-flaky-check/run_10.log`.
+
+So it is a **pre-existing 6% flake, not caused by dev2's `Box::pin` work**, and
+not dev2's to fix. Also confirmed on canonical that without the stack variable
+the test aborts with `has overflowed its stack` — the overflow is the real
+baseline defect.
+
+Consequence for acceptance: dev2's 5-run matrix must count stack overflows and
+assertion flakes **separately**; an `:9405` failure is recorded as a
+pre-existing flake and re-run once, and does not invalidate the stack fix.
+
+Why it matters beyond the test: the assertion depends on
+`persisted_child_is_auto_resumable_generation` →
+`persisted_agent_target_for_path` → `select_persisted_agent_path_target`
+returning `AgentPathAmbiguous` when two generations share one `agent_path`. A 6%
+miss means one of the two persisted generations was intermittently not visible
+to that traversal — a metadata write not yet observable to the next reader,
+which is a durability/ordering question, not merely test timing. Out of scope
+for the stack fix, but queued for its own investigation.
