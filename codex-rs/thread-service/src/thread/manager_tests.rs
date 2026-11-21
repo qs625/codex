@@ -3492,6 +3492,31 @@ async fn persisted_external_thread_facts_classifies_stored_threads() {
         thread_service_api::ExternalThreadInputRoute::NativeRequired
     );
 
+    let calls_before_persisted_routes = in_memory_store.calls().await;
+    let persisted_route_ids = [
+        terminal_external_id,
+        running_external_id,
+        external_subagent_id,
+        native_id,
+    ];
+    for persisted_id in persisted_route_ids {
+        manager
+            .external_thread_input_route(persisted_id)
+            .await
+            .expect("persisted input route should load");
+    }
+    let calls_after_persisted_routes = in_memory_store.calls().await;
+    assert_eq!(
+        calls_after_persisted_routes.read_thread, calls_before_persisted_routes.read_thread,
+        "persisted input routing must not read stored thread history"
+    );
+    assert_eq!(
+        calls_after_persisted_routes.read_thread_provider_facts
+            - calls_before_persisted_routes.read_thread_provider_facts,
+        4,
+        "each persisted input route resolves provider facts exactly once"
+    );
+
     live_native_thread
         .thread
         .shutdown_and_wait()

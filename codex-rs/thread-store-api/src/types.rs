@@ -177,6 +177,18 @@ pub struct ReadThreadParams {
     pub include_history: bool,
 }
 
+/// Parameters for reading only the thread metadata that persisted provider facts need.
+///
+/// This read never materializes rollout history; it exists so provider classification does not
+/// pay for a full replay parse.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadThreadProviderFactsParams {
+    /// Thread id to read.
+    pub thread_id: ThreadId,
+    /// Whether archived threads are eligible.
+    pub include_archived: bool,
+}
+
 /// Parameters for reading a local rollout-backed thread by path.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadThreadByRolloutPathParams {
