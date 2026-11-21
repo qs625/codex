@@ -20,6 +20,7 @@ transport-client-identity = { workspace = true }
 codex-file-search = { workspace = true }
 codex-git-info = { workspace = true }
 metrics-api = { workspace = true }
+memchr = { workspace = true }
 protocol = { workspace = true }
 rollout-api = { workspace = true }
 state = { workspace = true }

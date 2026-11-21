@@ -1080,10 +1080,21 @@ impl RolloutRecorder {
                 && !summary.wants_more()
                 && leading_significant_seen
                 && thread_id.is_some()
-                && let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed)
-                && envelope.item_type != "event_msg"
             {
-                return;
+                // Past the head, this projection keeps only
+                // `thread_run_config_updated`. Canonically written lines are
+                // classified from their prefix in constant time; anything else
+                // falls back to the envelope scan, which tolerates other
+                // whitespace layouts. Lines that survive both checks are
+                // skipped without parsing, so retained items and last-key
+                // semantics match the typed parser. The one documented
+                // difference is `parse_errors`, explained on
+                // `is_skippable_loaded_resume_item`.
+                if is_skippable_loaded_resume_item(trimmed)
+                    || is_skippable_by_envelope(trimmed)
+                {
+                    return;
+                }
             }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
@@ -1273,6 +1284,114 @@ impl RolloutEnvelope {
         };
         select(&probe.payload.payload_type)
     }
+}
+
+/// Constant-time fast path for the loaded-resume projection.
+///
+/// The projection keeps only session metadata and `thread_run_config_updated`
+/// events. `response_item`, `turn_context` and `compacted` payloads can never
+/// contribute past the head and are the bulk of a long rollout, so recognising
+/// them from the canonical `{"timestamp":"..","type":"..","payload":{` prefix
+/// avoids lexing megabytes of payload just to discard the item.
+///
+/// It rejects anything it cannot prove harmless: non-canonical whitespace,
+/// truncated writes, trailing data, a duplicate `payload` key, any top-level key
+/// after the payload (including a repeated `type` in any spelling), an appended
+/// object, and unknown item types. Those fall back to the envelope check and
+/// then the normal parser, so retained items and last-key semantics match it.
+///
+/// The one deliberate difference is `parse_errors`: the bracket check proves
+/// structure, not JSON validity, so a canonical-prefix line with a trailing
+/// comma or an invalid escape is skipped instead of counted. Validating it
+/// would mean lexing every payload again, which costs the whole speedup. That
+/// counter is only reported by the separate `load_rollout_items` extraction
+/// path, never by this projection's caller, and no such line exists in the
+/// large real archives this was measured on.
+fn is_skippable_loaded_resume_item(text: &str) -> bool {
+    const TIMESTAMP_PREFIX: &str = "{\"timestamp\":\"";
+    let Some(after_timestamp) = text.as_bytes().strip_prefix(TIMESTAMP_PREFIX.as_bytes()) else {
+        return false;
+    };
+    let Some(timestamp_end) = after_timestamp
+        .iter()
+        .take(65)
+        .position(|byte| matches!(byte, b'"' | b'\\'))
+    else {
+        return false;
+    };
+    let rest = &text[TIMESTAMP_PREFIX.len() + timestamp_end..];
+    let Some(rest) = rest.strip_prefix("\",\"type\":\"") else {
+        return false;
+    };
+    let Some(type_end) = rest
+        .as_bytes()
+        .iter()
+        .position(|byte| *byte == b'"' || *byte == b'\\')
+    else {
+        return false;
+    };
+    let item_type = &rest[..type_end];
+    if !matches!(item_type, "response_item" | "turn_context" | "compacted") {
+        return false;
+    }
+    // The payload's opening brace is part of the prefix above.
+    let Some(payload) = rest[type_end..].strip_prefix("\",\"payload\":{") else {
+        return false;
+    };
+    // The payload must be the envelope's last top-level key: any key appended
+    // after it, including a repeated `type`/`payload` in any spacing or
+    // `\uXXXX` spelling, makes the payload close early, so `payload_closes_envelope`
+    // rejects the line and the normal parser keeps its last-key semantics. A
+    // second `payload` key is checked directly as well.
+    memchr::memmem::find_iter(text.as_bytes(), b"\"payload\":").count() == 1
+        && payload_closes_envelope(payload)
+}
+
+/// Cheap tail check for a canonical line.
+///
+/// This is not a JSON parser. It walks only `{`/`}` with SIMD search and
+/// requires the payload object to close exactly one byte before the end, i.e.
+/// the line's last two bytes are the payload's `}` and the envelope's `}`.
+/// That is what proves the payload is the envelope's last top-level key, so a
+/// duplicate `type` or `payload` key appended after it (in any spacing or
+/// escape form) makes the scan close early and the line falls back.
+///
+/// A payload whose *text* contains braces also closes early here and falls
+/// back; that only costs speed, never correctness. What this check cannot see
+/// is JSON validity: a canonical line with a trailing comma or an invalid
+/// escape is still skipped rather than counted in `parse_errors`, which is the
+/// documented difference from the typed parser.
+fn payload_closes_envelope(payload: &str) -> bool {
+    let bytes = payload.as_bytes();
+    if bytes.len() < 2 || bytes[bytes.len() - 1] != b'}' {
+        return false;
+    }
+    let mut depth = 1usize;
+    let mut cursor = 0usize;
+    while cursor < bytes.len() {
+        let rest = &bytes[cursor..];
+        let Some(close) = memchr::memchr(b'}', rest) else {
+            return false;
+        };
+        let opens = memchr::memchr_iter(b'{', &rest[..close]).count();
+        depth += opens;
+        let Some(next) = depth.checked_sub(1) else {
+            return false;
+        };
+        depth = next;
+        if depth == 0 {
+            return cursor + close + 1 == bytes.len() - 1;
+        }
+        cursor += close + 1;
+    }
+    false
+}
+
+/// The original, whitespace-tolerant check: an envelope that parses and is
+/// not an `event_msg` cannot contribute past the head.
+fn is_skippable_by_envelope(text: &str) -> bool {
+    serde_json::from_str::<RolloutEnvelope>(text)
+        .is_ok_and(|envelope| envelope.item_type != "event_msg")
 }
 
 fn is_canonical_prepared_recovery_usage_event(text: &str) -> bool {

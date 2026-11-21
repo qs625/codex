@@ -11395,6 +11395,7 @@ dependencies = [
  "codex-git-info",
  "codex-utils-path",
  "codex-utils-string",
+ "memchr",
  "metrics-api",
  "pretty_assertions",
  "protocol",
