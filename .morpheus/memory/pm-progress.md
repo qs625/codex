@@ -952,3 +952,38 @@ metadata fields. Dispatched to dev1 as `perf/turn-route-provider-facts`, with
 the constraint that the shared predicate function family must not be
 duplicated and that the other `persisted_external_thread_facts` callers keep
 `restore_eligibility` unchanged.
+
+### dev3 merged: streaming fold projections (2026-11-21)
+
+`31df4ea25` merged as `1cd8c4680` (2 files +166/−23; `rollout/src/recorder.rs`,
+`rollout_tests`).
+
+- `fold_selected_rollout_items` no longer `read_to_string`s the whole segment.
+  It streams via the existing `for_each_rollout_line`, buffers selected items,
+  and folds only after a fully successful read, so a read/UTF-8 failure still
+  fires zero callbacks (the previous atomicity contract). Items are moved, not
+  cloned. New `resolve_fold_path` keeps directory→current-segment resolution.
+- Prefilter is a *necessary condition*, not a looser parser: a line is skipped
+  only when it spells none of the `selectable_types` names literally and
+  contains no `\u` (the only JSON escape that can produce ASCII letters). The
+  same list drives both prefilter and type check, so they cannot drift.
+- Owner abandoned an earlier canonical-prefix + brace-scanning fast path after
+  measuring it: the shipped capsule is a debug build (303MB with `.debug_info`),
+  where hand-written byte scanning costs the same as the `IgnoredAny` lexing it
+  replaced. That plan also had a real correctness bug the reviewer caught
+  (string-internal `{` counted toward brace depth, so a duplicate `type` after
+  the payload could be missed and `session_meta` dropped). Dropping the plan
+  was the right call; the reviewer's finding was correct.
+- Measured on real rollouts: 167MB `latest_subscriptions` 118→52ms release,
+  1045→309ms debug; 22.8MB debug 150→56ms. Peak RSS 175→11.7MB
+  (`latest_subscriptions`), 183→19.4MB (prepared recovery).
+- PM re-ran `cargo test -p rollout --lib` on the merged tree: 117 passed,
+  0 failed. The one `thread-store` failure
+  (`live_thread_observes_appended_items_into_sqlite_metadata`) is pre-existing
+  at baseline.
+
+Accepted residual: a malformed line that names none of the selectable types no
+longer logs a `warn!`; returned items are identical. The prefilter soundness
+depends on all current type names being ASCII alnum/underscore — documented in
+the code with the widening condition. Target 3 (double `load_rollout_snapshot`)
+was explicitly out of scope.
