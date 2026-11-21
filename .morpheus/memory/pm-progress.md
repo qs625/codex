@@ -1343,3 +1343,37 @@ dead code. Enumerate the module's actual exports first.
 separate facts (what the file contains, that the 6-line
 `thread-service/src/event_mapping.rs` is a re-export and not a copy, and that
 the zero-consumer claim only ever held for those five helpers).
+
+### Capsule 5f7707f7 installed and verified (2026-11-22)
+
+Built from canonical `344d8583b`; release `sha256:5f7707f7…`; control revision
+**549296**; previous `61af21d3…`. `externalCurrent == directChild == 5f7707f7…`,
+launcher PID 49082's direct child is 30261 running from the new artifact path,
+app-server PID 30274 is its child. All **111** file entries verified by SHA-256,
+`codesign --verify --deep --strict` passes, `capsule.json` metadata
+`sourceCommit = 344d8583bee165cc90f0e02a79e4ca2e66c70fb1` matches canonical HEAD.
+
+First installed samples, which confirm the shipped changes are live:
+
+- `route_ms` **0.50ms** on `cold_full`, down from 113.8ms on the previous
+  capsule — the provider-facts route fix is real in the product, not just in a
+  probe home.
+- `thread/read` `include_turns=true`: `view_ms` **31.5ms**,
+  `persisted_history_ms` 16.6ms, `auto_resume_ms` 96.7ms,
+  `projected_resume_applied=true`. Compare the pre-round distribution
+  (avg view 718.8ms over 135 samples); a single sample cannot prove a
+  distribution shift, but it is consistent with the display-projection and
+  head-read work.
+- `turn_start_completed` now carries `thread_id` and `turn_id`, and
+  `turn_start_phases` still emits with unchanged field names. The
+  ack→first-visible-text pairing that was impossible before now works: the first
+  measurement gives **6671.5ms**, and the provider phase trace shows it is
+  provider-side (1.7s gap after `auth_prepare`, then 5.4s from the first
+  business stream event to first text), not local work. That is the first time
+  this end-to-end boundary is measurable at millisecond precision.
+
+One `thread/read` sample showed `queue_wait_ms=455ms`; it lands in the
+restart-recovery burst at 04:38:39 together with `auto-compact-0` provider
+traffic, so it is restart-time concurrency, not a steady-state regression. Noted
+rather than dismissed: it needs re-checking on steady-state samples before any
+conclusion.
