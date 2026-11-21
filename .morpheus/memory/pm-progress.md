@@ -2021,3 +2021,36 @@ identical mechanism, so a verbal reminder is not enough. Updated
 Told dev3 to redo the attribution with the output redirected into an
 artifacts directory, save the probe source alongside it, and commit or patch
 immediately after the numbers land.
+
+### dev1 reviewer caught a real weakened guard; PM confirmed and extended it
+
+Reviewer's finding was correct and I verified it independently: after dev1
+deleted the app-server assertions, `skipped_other_types` and
+`typed_decode_attempts` (`recorder.rs:2196-2240`) were only consumed by a
+`trace!`, with no observable exit. A test that only asserts the final meta id
+stays green even if the prefilter degenerates to "parse everything" or "skip
+everything", so removing those assertions genuinely weakened coverage rather
+than updating it.
+
+dev1 has since implemented the right shape — a `#[cfg(test)] thread_local!`
+counter with `last_narrow_metadata_scan_counts()`, asserting **exact** 2/2
+rather than the `>= 1` I suggested. That is stronger and I accepted it.
+
+But I found a defect in that implementation before it could land: the counter
+is written only inside `if skip_other_types { ... }`, and the
+`latest.ok_or_else(...)` error path never writes it. Several tests on the same
+thread call `read_latest_session_meta_line` with `skip_other_types=false`
+(`recorder_tests.rs:1986`, `:2000`) or expect failure (`:3362`), and
+`tokio::test` runs on a current-thread runtime with 53 tests sharing worker
+threads. So the new exact-value assertion can read a stale value from an
+earlier test and flake. Told dev1 to reset the counter at function entry,
+before every early return including `path.is_dir()` and `File::open`, then
+prove the test bites by making the prefilter unconditional.
+
+Also relayed the reviewer's other points: confirm whether the
+`thread_read_phase_measurement_real_handler_baseline` fixture actually
+exercises the new subscription path (`reads.len() == [3,2,1]` unchanged means
+either it does not, or the assertion is stale), narrow
+`observe_latest_subscriptions` to `pub(crate)`, and document that ownership is
+decided by the first `SessionMeta` while the fold takes the last one with
+subscriptions — inherited behaviour, not id filtering.
