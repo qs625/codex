@@ -1180,3 +1180,55 @@ inside the `include_turns=true` path on a fixed large thread rather than to
 assume the cost is spread evenly.
 
 Kept as evidence, not yet dispatched: dev1 and dev2 both have in-flight work.
+
+### dev1 merged: skip decoding summary-irrelevant head lines (2026-11-22)
+
+`feb26aa25` + `a53e9a75c` merged as `876c3f191` (3 files, +607/−4;
+`rollout/src/list.rs`, `rollout/src/tests.rs`, `rollout-api/src/reconstruction.rs`).
+
+The head-summary readers now classify the canonical
+`{"timestamp":…,"type":…,"payload":{…}}` envelope before decoding and skip
+`serde` entirely for lines the projection can never use: `turn_context` and
+`compacted` always, `response_item` once `created_at` is already set.
+
+Soundness verified by PM against the accumulator itself:
+`observe_nonempty_line` writes the summary only from `SessionMeta` and
+`ResponseItem`, so the skipped types genuinely contribute nothing. Scan window
+and stop conditions are unchanged — `wants_more` still bounds on
+`lines_scanned`, and the new `observe_opaque_line` increments `lines_scanned` so
+the window does not silently widen.
+
+The canonical-envelope check is deliberately narrow and falls back to the typed
+parser on anything unusual (duplicate keys, unusual whitespace, escapes, legacy
+shapes). `payload_is_the_last_top_level_value` is **string-aware** — it tracks
+`in_string`/`escaped`, so a `}` inside a payload string cannot close the object
+early. That is the exact class of bug the dev3 reviewer caught earlier in a
+different proposal, and this time it is handled correctly.
+
+PM re-ran on the merged tree: `rollout --lib` 126 passed, `rollout-api --lib`
+38 passed.
+
+Honest accounting: the owner reported end-to-end `repair_ms` as within noise.
+The measured gain is that 65–81% of bytes inside the head-scan window are no
+longer typed-decoded. That is a real CPU/alloc reduction on a hot path, not a
+latency claim, and it should be re-measured in the installed product rather
+than assumed.
+
+The second commit is documentation only: `reconstruction.rs`'s "stop at the
+first surviving checkpoint" comment was wrong about real behavior (proven by
+dev1's earlier attribution: all four arms scanned every item, `break_index=None`).
+Correcting it prevents a future editor from optimizing toward a break that
+never fires.
+
+### Incident: shared git stash across parallel checkouts (2026-11-22)
+
+dev1 ran `git stash pop` in `source_workspace-dev` and picked up dev2's WIP,
+because all checkouts share one stash stack and indices shift as other agents
+push/pop. No work was lost, but the recovered entry was only reachable as an
+unreachable commit (`d7edca90a`), i.e. eligible for GC.
+
+PM pinned it as `refs/heads/recovered/owner-dev-2-turn-ack-wip`, verified its
+diff is byte-identical to dev2's live working tree (8 files +405/−15), and told
+dev2 the content is safe and it should not attempt recovery. Rule going
+forward for all owners: do not use `git stash` in these checkouts; use
+`git diff > /tmp/<name>.patch` plus `git checkout --` instead.
