@@ -183,6 +183,7 @@ impl ModelProvider for TestModelProvider {
         provider_id: &str,
         codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
+        _model_metadata_overrides: &[model_service_api::ModelMetadataOverride],
     ) -> SharedModelsManager {
         match config_model_catalog {
             Some(model_catalog) => Arc::new(StaticModelsManager::new(
@@ -201,12 +202,13 @@ impl ModelProvider for TestModelProvider {
                         self.auth_manager.clone(),
                     ))
                 } else {
-                    Arc::new(OpenAiModelsManager::new_with_fallback_models(
+                    Arc::new(OpenAiModelsManager::new_for_provider(
                         codex_home,
                         endpoint,
                         self.auth_manager.clone(),
                         Vec::new(),
                         ModelCachePolicy::Disabled,
+                        Some(provider_id),
                     ))
                 }
             }
@@ -375,7 +377,12 @@ pub fn models_manager_with_provider(
     provider: ModelProviderInfo,
 ) -> SharedModelsManager {
     let provider = create_model_provider_for_tests(provider, Some(auth_manager));
-    provider.models_manager(provider_id, codex_home, /*config_model_catalog*/ None)
+    provider.models_manager(
+        provider_id,
+        codex_home,
+        /*config_model_catalog*/ None,
+        &[],
+    )
 }
 
 pub fn get_model_offline(model: Option<&str>) -> String {

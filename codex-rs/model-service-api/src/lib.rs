@@ -293,6 +293,9 @@ pub struct ModelsManagerConfig {
 #[derive(Debug, Clone, Default)]
 pub struct ModelMetadataOverride {
     pub model: String,
+    /// Provider that owns this model option. `None` for overrides that are not
+    /// scoped to a configured provider.
+    pub provider: Option<String>,
     pub context_window: Option<i64>,
     pub max_context_window: Option<i64>,
     pub auto_compact_token_limit: Option<i64>,

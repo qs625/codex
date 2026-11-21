@@ -28,6 +28,30 @@ use tracing::info;
 const MODEL_CACHE_FILE: &str = "models_cache.json";
 const DEFAULT_MODEL_CACHE_TTL: Duration = Duration::from_secs(300);
 
+/// Cache file for a provider-scoped catalog.
+///
+/// OpenAI keeps the historical unscoped `models_cache.json`; every other
+/// provider gets its own file so switching providers can never serve another
+/// provider's models.
+fn model_cache_path(codex_home: &PathBuf, provider: Option<&str>) -> PathBuf {
+    match provider {
+        None => codex_home.join(MODEL_CACHE_FILE),
+        Some(provider) => {
+            let sanitized: String = provider
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                        ch
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            codex_home.join(format!("models_cache.{sanitized}.json"))
+        }
+    }
+}
+
 /// Remote endpoint used by the OpenAI-compatible model manager.
 ///
 /// Implementations own provider-specific auth and transport details. The model
@@ -82,6 +106,8 @@ struct OpenAiModelsManagerInner {
     cache_manager: ModelsCacheManager,
     cache_policy: ModelCachePolicy,
     catalog_client_version: Option<&'static str>,
+    /// Provider that owns the on-disk cache; `None` is the shared OpenAI file.
+    cache_provider: Option<String>,
     endpoint_client: SharedModelsEndpointClient,
     auth_manager: Option<SharedModelProviderAuthManager>,
     /// Held while a background refresh runs, so concurrent callers coalesce
@@ -110,6 +136,7 @@ impl OpenAiModelsManager {
             load_remote_models_from_file().unwrap_or_default(),
             ModelCachePolicy::Enabled,
             Some(crate::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION),
+            /*cache_provider*/ None,
         )
     }
 
@@ -124,6 +151,26 @@ impl OpenAiModelsManager {
         fallback_models: Vec<ModelInfo>,
         cache_policy: ModelCachePolicy,
     ) -> Self {
+        Self::new_for_provider(
+            codex_home,
+            endpoint_client,
+            auth_manager,
+            fallback_models,
+            cache_policy,
+            /*provider*/ None,
+        )
+    }
+
+    /// Construct a provider-scoped manager whose cache is keyed by provider
+    /// identity, so switching providers never serves another provider's models.
+    pub fn new_for_provider(
+        codex_home: PathBuf,
+        endpoint_client: Arc<dyn ModelsEndpointClient>,
+        auth_manager: Option<SharedModelProviderAuthManager>,
+        fallback_models: Vec<ModelInfo>,
+        cache_policy: ModelCachePolicy,
+        provider: Option<&str>,
+    ) -> Self {
         Self::new_with_catalog_contract(
             codex_home,
             endpoint_client,
@@ -131,6 +178,7 @@ impl OpenAiModelsManager {
             fallback_models,
             cache_policy,
             /*catalog_client_version*/ None,
+            provider.map(str::to_string),
         )
     }
 
@@ -141,9 +189,11 @@ impl OpenAiModelsManager {
         fallback_models: Vec<ModelInfo>,
         cache_policy: ModelCachePolicy,
         catalog_client_version: Option<&'static str>,
+        cache_provider: Option<String>,
     ) -> Self {
-        let cache_path = codex_home.join(MODEL_CACHE_FILE);
-        let cache_manager = ModelsCacheManager::new(cache_path, DEFAULT_MODEL_CACHE_TTL);
+        let cache_path = model_cache_path(&codex_home, cache_provider.as_deref());
+        let cache_manager =
+            ModelsCacheManager::new(cache_path, DEFAULT_MODEL_CACHE_TTL, cache_provider.clone());
         Self {
             inner: Arc::new(OpenAiModelsManagerInner {
                 remote_models: RwLock::new(fallback_models.clone()),
@@ -152,6 +202,7 @@ impl OpenAiModelsManager {
                 cache_manager,
                 cache_policy,
                 catalog_client_version,
+                cache_provider,
                 endpoint_client,
                 auth_manager,
                 refresh_in_flight: Arc::new(tokio::sync::Mutex::new(())),
@@ -384,11 +435,9 @@ impl OpenAiModelsManager {
         let (models, etag) = self.inner.endpoint_client.list_models(client_version).await?;
         self.apply_remote_models(models.clone()).await;
         *self.inner.etag.write().await = etag.clone();
-        if self.inner.cache_policy == ModelCachePolicy::Enabled
-            && let Some(client_version) = client_version
-        {
+        if self.inner.cache_policy == ModelCachePolicy::Enabled {
             self.inner.cache_manager
-                .persist_cache(&models, etag, client_version.to_string())
+                .persist_cache(&models, etag, client_version.map(str::to_string))
                 .await;
         }
         Ok(())
@@ -428,8 +477,11 @@ impl OpenAiModelsManager {
     /// Renew the shared cache TTL when the on-disk entry is still current.
     async fn renew_cache_ttl_if_current(&self) {
         if self.inner.cache_policy == ModelCachePolicy::Enabled
-            && let Some(client_version) = self.inner.catalog_client_version
-            && let Err(err) = self.inner.cache_manager.renew_cache_ttl(client_version).await
+            && let Err(err) = self
+                .inner
+                .cache_manager
+                .renew_cache_ttl(self.inner.catalog_client_version)
+                .await
         {
             error!("failed to renew cache TTL: {err}");
         }
@@ -478,13 +530,12 @@ impl OpenAiModelsManager {
 
         let _timer =
             codex_otel::start_global_timer("codex.remote_models.load_cache.duration_ms", &[]);
-        let Some(client_version) = self.inner.catalog_client_version else {
-            info!("models cache: no catalog compatibility version for provider");
-            return false;
-        };
-        info!(client_version, "models cache: evaluating cache eligibility");
-        // TODO(celia-oai): Include provider identity in cache eligibility so switching
-        // providers does not reuse a fresh models_cache.json entry from another provider.
+        let client_version = self.inner.catalog_client_version;
+        info!(
+            client_version = ?client_version,
+            provider = ?self.inner.cache_provider,
+            "models cache: evaluating cache eligibility"
+        );
         let cache = match self.inner.cache_manager.load_fresh(client_version).await {
             Some(cache) => cache,
             None => {

@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::BearerAuthProvider;
+use crate::ModelMetadataOverride;
 use crate::ModelProviderInfo;
 use crate::ModelServiceError;
 use crate::Provider;
@@ -290,11 +291,15 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
     }
 
     /// Creates the model manager implementation appropriate for this provider.
+    ///
+    /// `model_metadata_overrides` lets providers derive a servable fallback
+    /// catalog from configured `model_options` before any network call.
     fn models_manager(
         &self,
         provider_id: &str,
         codex_home: PathBuf,
         config_model_catalog: Option<ModelsResponse>,
+        model_metadata_overrides: &[ModelMetadataOverride],
     ) -> SharedModelsManager;
 }
 
