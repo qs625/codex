@@ -3155,3 +3155,38 @@ an actual merge rather than assuming.
   deep-clones (unchanged behavior, no gain) and is a legitimate `thread/read`
   route — separate slice if external threads are common. Per-item Arc means
   2598 small allocations; RSS impact not measured.
+
+### dev2 merged: run_config column-only repair (2026-11-21)
+
+`c66704f71` (12 files +1338/−36) merged as `6bb174111`. The store now has
+`RunConfigPatchMode { DeriveModelColumns (default), RunConfigColumnOnly }` on
+`ThreadMetadataPatch`, so a patch can write `run_config` without overwriting
+model/provider/effort. Default mode is field-for-field identical to the old
+`if let ... else` behavior.
+
+Scope grew beyond the original 7 files, and the growth is justified: without
+it the repair is undone by rollout re-extraction. `prefer_existing_reconciled_run_config`
+(`state-api/src/thread_metadata.rs`, called from `rollout/src/metadata.rs` and
+`state_db.rs`) keeps a reconciled run config when re-extracting an older
+rollout, and `state/src/runtime/threads.rs` gained the column-only write path.
+
+Verified on merged canonical: `thread-store` `update_thread_metadata` 38P/1
+ignored, `thread-store-api` 16P, `state --lib threads` 55P. `app-server --lib
+thread_processor` gives 240P/2F — both failures
+(`cold_list_projection_emits_only_semantic_lifecycle_statuses`,
+`runtime_restart_outcome_allows_new_terminal_and_runtime_facts`) reproduce
+identically on a clean worktree at baseline `4f3500319` (230P/2F), so they are
+pre-existing and not caused by this change.
+
+### Disk pressure recurs under parallel builds (2026-11-21)
+
+Free space hit **16GiB** mid-round with three owners building concurrently.
+Cause: the fork-cargo layout keeps one `debug/build/<crate>/<hash>` directory per
+compilation hash — `app-server` alone had 93 directories / 27G. Reclaimed by
+deleting `debug/incremental` (18G) and pruning each large crate's build
+directories down to the newest 7 (≈28G), restoring 57–73GiB.
+
+Operational rule going forward: check `df` before building, stay serial, and
+prune `debug/build/<crate>` to the newest handful of hashes rather than assuming
+incremental is the only growth. Owners were told to report if free space drops
+below 40GiB instead of starting a build.
