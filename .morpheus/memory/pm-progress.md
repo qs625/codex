@@ -3127,3 +3127,31 @@ and `persist_reconciled_thread_run_config` bodies (570–870); dev2 touches
 `request_processors.rs:424` and dev3 touches `:671`. Hunk ranges are disjoint,
 so both branches should merge without manual conflict resolution — verify with
 an actual merge rather than assuming.
+
+### dev3 merged: pointer-table display snapshots (2026-11-21)
+
+`49ac384c5` (14 files +762/−96) merged as `bbadbe10f` with no conflicts.
+
+- `DisplayRolloutItems` now stores `Arc<RolloutItem>`; `snapshot()` copies only
+  the pointer table. Checkpoint groups materialize `replacement_history`
+  virtually as before — `protocol` was not changed.
+- `LiveThreadDisplaySnapshot.items` is `Vec<Arc<RolloutItem>>`; consumers that
+  need owned data call `materialize_display_items` explicitly.
+- Two read-only probes (`legacy_init_context_needs_upgrade`,
+  `display_projection_requires_owned_rewrite`) let the view take a borrowed
+  projection (`build_turns_from_rollout_item_refs`) whenever no in-place rewrite
+  is needed; 8 differential tests pin the borrowed and owned paths to the same
+  output.
+- Measured on the real 310MB / 2598-line archive (release, idle loopback, 3×3
+  interleaved, zero cargo/rustc/app-server during sampling):
+  **view p50 124.9 → 48.5ms (−61.3%)**, handler p50 451.9 → 388.1ms (−14.1%).
+  Target was ≤85ms, so this overshot.
+- Response equivalence: zero leaf differences across arms apart from
+  `sessionId`/`runtimeSessionId`/`updatedAt`; same-binary cold vs warm also 0.
+- Verified on merged canonical: `display_history` 16P,
+  `thread_read_activity_projection` 59P, `bespoke_event_handling` 39P,
+  `app-server --bin` build ok.
+- Known limits: the `external_live_threads` path in `thread/manager.rs` still
+  deep-clones (unchanged behavior, no gain) and is a legitimate `thread/read`
+  route — separate slice if external threads are common. Per-item Arc means
+  2598 small allocations; RSS impact not measured.
