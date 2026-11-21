@@ -296,6 +296,64 @@ These are measurement gaps, not regressions; they block proving the
 send→first-visible part of the goal, so they need fixing before that boundary
 can be reported as measured.
 
+### dev2 merged: one head read for title and presentation (2026-11-21)
+
+`4e2ab6c68` merged as `796cd3118` (3 files +88/−30). `Session::new` published
+the thread title and the stored presentation from two back-to-back
+`read_thread(include_history=false)` calls on the same thread; both now come
+from a single `read_stored_thread_head_for_session_init` snapshot.
+
+- `thread_title_from_thread_store` became
+  `thread_title_from_stored_thread(&StoredThread)` plus one shared read helper;
+  derivation (trim, reject empty) is unchanged.
+- `stored_presentation` is still only taken when a live thread exists, so a
+  session without one keeps hydrating presentation from rollout items.
+- One deliberate semantic change, documented in the commit: two independent
+  failure domains collapse into one, so both consumers now degrade together.
+- Owner-measured (debug, real installed state, same thread, n=15 each,
+  alternating cold-process resumes): combined name+presentation p50
+  **358.1 → 176.7ms (−50.6%)**, `thread/read` responses leaf-identical.
+- PM re-verified on merged canonical:
+  `stored_thread_supplies_presentation_and_title_from_one_snapshot` 1P,
+  `presentation` 6P, `app-server --bin` builds.
+
+### dev3 merged: command-auth providers serve models immediately (2026-11-21)
+
+`a880da1ad` merged as `3c8e9d613` (13 files +870/−29). Root cause: non-OpenAI
+providers were always built with an empty catalog and `ModelCachePolicy::
+Disabled`, so `OnlineIfUncached` had nothing to serve and fell through to an
+inline `/models` fetch bounded by the 5s timeout.
+
+- New `refreshes_provider_catalog()` mirrors `should_refresh_models`
+  (sparse defaults / command auth / ambient Codex auth). Only providers that
+  would actually fetch `/models` get the new path; `ark`/`modelhub` keep the
+  unchanged empty, uncached manager.
+- Those providers now use `new_for_provider`: a config-derived fallback catalog
+  is servable immediately, the background refresh replaces it with the
+  provider's full catalog, and a provider-scoped cache
+  (`models_cache.<sanitized>.json`; OpenAI keeps `models_cache.json`) makes it
+  visible to later sessions.
+- Cache entries record and validate provider identity, so a provider's models
+  can never be served to another provider. Legacy unscoped
+  `models_cache.json` has no `provider` field, which matches OpenAI's `None`
+  and stays valid — verified by reading the loader, not assumed.
+- `ModelMetadataOverride` gained a public `provider` field (breaking for
+  out-of-repo constructors; all 4 in-repo sites updated).
+- Owner A/B (release, traex `/models` proxied at 2s, 3 alternating rounds):
+  `list_models` p50 **5002ms → 0.07–0.11ms**, `thread/start` wall clock
+  **10.3–10.7s → 0.25–0.54s**; deepseek 0.075ms. At 2ms proxy latency the
+  served metadata (DeepSeek-V4.1-Flash, 500000/500000, reasoning
+  low+medium+high) is identical to the online path.
+- PM re-verified on merged canonical: `model-service --lib` 322P/1F/1 ignored;
+  `provider_` 61P. The single failure
+  (`responses_websocket_client::tests::phase_trace_records_pending_websocket_locks_and_dropped_waiters`)
+  passes in isolation and fails identically on a clean worktree at
+  `bd4940a6c` (307P/1F), so it is a pre-existing order-dependent flake.
+
+Recorded residual: `with_config_overrides` still matches by slug only and
+ignores the new `provider` field (pre-existing behavior; traex/deepseek slugs
+do not collide today). Separate task.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
