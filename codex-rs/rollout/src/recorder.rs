@@ -913,9 +913,11 @@ impl RolloutRecorder {
     }
 
     /// Read one complete segment for prepared-context recovery, retaining only
-    /// injected-context completion events and compaction boundaries. All other
-    /// payloads are syntax-checked without constructing their typed history.
-    /// Callers retain responsibility for lineage order and canonical validation.
+    /// injected-context completion events and compaction boundaries. Lines whose
+    /// envelope type is neither `event_msg` nor `compacted` are skipped without
+    /// parsing; retained lines are fully parsed without building their typed
+    /// history. Callers retain responsibility for lineage order and canonical
+    /// validation.
     pub async fn fold_prepared_recovery_items<S>(
         path: &Path,
         state: S,
@@ -924,7 +926,7 @@ impl RolloutRecorder {
         Self::fold_selected_rollout_items(
             path,
             state,
-            |kind| matches!(kind, "event_msg" | "compacted"),
+            &["event_msg", "compacted"],
             None,
             is_prepared_recovery_item,
             fold,
@@ -938,7 +940,7 @@ impl RolloutRecorder {
         Self::fold_selected_rollout_items(
             path,
             None,
-            |kind| kind == "session_meta",
+            &["session_meta"],
             None,
             |item| matches!(item, RolloutItem::SessionMeta(_)),
             |latest, item| {
@@ -953,14 +955,15 @@ impl RolloutRecorder {
     }
 
     /// Read one segment keeping only events needed to rebuild runtime-restart
-    /// history and the latest durable run config. Other payloads are
-    /// syntax-checked without constructing their typed history, and the
-    /// returned items preserve file order.
+    /// history and the latest durable run config. Lines whose envelope type is
+    /// not `event_msg` are skipped without parsing; retained lines are fully
+    /// parsed without building their typed history. The returned items preserve
+    /// file order.
     pub async fn load_restart_history_items(path: &Path) -> std::io::Result<Vec<RolloutItem>> {
         Self::fold_selected_rollout_items(
             path,
             Vec::new(),
-            |kind| kind == "event_msg",
+            &["event_msg"],
             Some(&is_restart_history_event_type),
             is_restart_history_item,
             |items, item| items.push(item),
@@ -971,42 +974,74 @@ impl RolloutRecorder {
     async fn fold_selected_rollout_items<S>(
         path: &Path,
         mut state: S,
-        select_type: impl Fn(&str) -> bool,
+        // The only envelope types that can be selected. A line that spells none
+        // of these names cannot parse to a selectable envelope, so it is skipped
+        // before the JSON parse. Escapes are handled by also keeping any line
+        // that contains `\u`; see the prefilter below. This single list drives
+        // both the prefilter and the type check, so the two cannot disagree.
+        selectable_types: &[&str],
         select_payload_type: Option<&(dyn Fn(&str) -> bool + Sync)>,
         select_item: impl Fn(&RolloutItem) -> bool,
         mut fold: impl FnMut(&mut S, RolloutItem),
     ) -> std::io::Result<S> {
-        let text = read_fold_segment(path).await?;
-        for line in text.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
+        // Stream lines instead of retaining the whole segment as one string: a
+        // large rollout is tens to hundreds of megabytes, and these projections
+        // keep only a small slice of it. Selected items are buffered and folded
+        // only after the whole segment reads successfully, so a read or UTF-8
+        // failure still fires no callback (the previous `read_to_string`
+        // contract). The buffered items are moved into `state`, never cloned.
+        let path = resolve_fold_path(path).await?;
+        let mut selected = Vec::new();
+        Self::for_each_rollout_line(path.as_path(), |trimmed| {
             if is_canonical_prepared_recovery_usage_event(trimmed) {
-                continue;
+                return;
+            }
+            // Sound necessary condition: the parsed envelope type is one of
+            // `selectable_types` only if that type's characters appear in the
+            // line, either literally or as `\uXXXX` escapes. This holds because
+            // every `selectable_types` entry is currently ASCII letters, digits
+            // and `_`, and `\uXXXX` is the only JSON escape that can produce
+            // such a character (`\/`, `\"`, `\\` and the control escapes cannot).
+            // If a future type name ever contains `/`, `"` or `\`, this fallback
+            // must be widened. When neither a literal name nor any `\u` is
+            // present the line cannot be selected, so skipping it is exactly
+            // equivalent to parsing and rejecting it.
+            // This is not a looser parser: matching lines still go through the
+            // full envelope parse and the typed parser unchanged. The only
+            // observable difference is that a malformed line which names none of
+            // these types no longer logs a `warn!`; the returned items are
+            // identical because it was never selectable.
+            if !trimmed.contains("\\u")
+                && !selectable_types.iter().any(|name| trimmed.contains(name))
+            {
+                return;
             }
             // Envelope errors require the old parser's DOM fallback, including
             // its last-key behavior for duplicate fields.
             if let Ok(envelope) = serde_json::from_str::<RolloutEnvelope>(trimmed) {
-                if !select_type(&envelope.item_type) {
-                    continue;
+                if !selectable_types.contains(&envelope.item_type.as_str()) {
+                    return;
                 }
                 if let Some(select_payload_type) = select_payload_type
                     && !RolloutEnvelope::payload_type_matches(trimmed, select_payload_type)
                 {
-                    continue;
+                    return;
                 }
             }
             match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => match parsed.after_legacy_filter() {
                     Some(Ok(line)) if select_item(&line.item) => {
-                        fold(&mut state, line.item);
+                        selected.push(line.item);
                     }
                     Some(Err(err)) => trace!("failed to parse rollout line: {err}"),
                     _ => {}
                 },
-                Err(err) => warn!("failed to parse line as JSON: {line:?}, error: {err}"),
+                Err(err) => warn!("failed to parse line as JSON: {trimmed:?}, error: {err}"),
             }
+        })
+        .await?;
+        for item in selected {
+            fold(&mut state, item);
         }
         Ok(state)
     }
@@ -1233,13 +1268,21 @@ impl RolloutRecorder {
     }
 }
 
-async fn read_fold_segment(path: &Path) -> std::io::Result<String> {
+/// Resolve a rollout path that may be a segment container directory, matching
+/// the full-snapshot reader. Callers that stream a segment must not open the
+/// directory itself.
+async fn resolve_fold_path(path: &Path) -> std::io::Result<PathBuf> {
     let path = if path.is_dir() {
         resolve_current_segment_path(path).await?
     } else {
         path.to_path_buf()
     };
     trace!("Resuming rollout from {path:?}");
+    Ok(path)
+}
+
+async fn read_fold_segment(path: &Path) -> std::io::Result<String> {
+    let path = resolve_fold_path(path).await?;
     let text = tokio::fs::read_to_string(path).await?;
     if text.trim().is_empty() {
         return Err(IoError::other("empty session file"));
