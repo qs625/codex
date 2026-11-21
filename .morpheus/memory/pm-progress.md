@@ -860,3 +860,38 @@ Operational rule going forward: check `df` before building, stay serial, and
 prune `debug/build/<crate>` to the newest handful of hashes rather than assuming
 incremental is the only growth. Owners were told to report if free space drops
 below 40GiB instead of starting a build.
+
+### dev3 attribution: view_ms is not the real thread/read cost (2026-11-21)
+
+Owner ran a read-only instrumented attribution on canonical `04e0749b4`
+(instrumentation reverted, worktree clean) and refuted the PM hypothesis.
+
+- `recover_cold_read_compaction_fact` is **not** a hot spot: 0.030ms
+  (p90 0.033ms) on a real 160MB segmented lineage, `segments=0`,
+  `parsed_bytes=0`, early return because `head_items` already carries the
+  boundary. The "parse every lineage segment" branch was never reached by a
+  real sample, so its worst case remains unmeasured (not assumed).
+- The installed 470–1125ms `view_ms` samples are **not reproducible** in a
+  clean environment: the same 22.8MB live thread measures
+  `read_thread_view.total` 19.1ms (p90 20.8ms). The 1000ms samples came from
+  processes running with `cwd=/Users/bytedance/Projects/psm-analysis`, i.e.
+  another project's runtime, and every `thread_read_completed` sample after
+  19:34 is `view_ms=469` once. So `view_ms` must not be optimized on that
+  evidence; the earlier "view_ms is the biggest item" claim is withdrawn.
+- Live branch real breakdown (n=6): `live_thread_snapshot` 2.7ms,
+  `live_thread_display_snapshot` 12.2ms of which
+  `usage_snapshot.context_usage` 11.3ms (59% of view),
+  `project_thread_from_runtime_snapshots` 2.7ms
+  (`populate_shared_rollout_items` 2.2ms), `lifecycle_overlay` 1.2ms.
+- Persisted branch real breakdown (n=8): `thread_store_read_thread` 254.6ms,
+  **`read_thread_subscriptions` 128.9ms**, `populate_thread_turns` 40.0ms.
+  The subscriptions read is expensive because `read_thread_subscriptions`
+  (`thread-store/src/local/read_thread.rs:490-511`) falls back to
+  `RolloutRecorder::latest_subscriptions` on the whole rollout whenever the
+  SQLite row is absent — 129ms for a one-line answer.
+- Confirmed duplicated work (the actionable finding): the same rollout file is
+  fully read more than once per request. Live branch: `load_rollout_snapshot`
+  247.7ms plus `read_fold_segment` 4.7ms (still `read_to_string` on the whole
+  22.8MB just to keep `event_msg` lines). Persisted branch: `load_rollout_snapshot`
+  twice (31.5MB parsed) plus `read_fold_segment`. `prepare_persisted_display_projection`
+  and `recover_cold_read_compaction_fact` do **not** double-parse.
