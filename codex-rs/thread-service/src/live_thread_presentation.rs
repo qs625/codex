@@ -325,4 +325,53 @@ mod tests {
         assert!(presentation.preview.is_empty());
         assert!(presentation.skills.is_empty());
     }
+
+    /// Session bootstrap derives the thread title and the stored presentation
+    /// from the same `include_history = false` head read. Both must report the
+    /// same stored facts for that thread.
+    #[test]
+    fn stored_thread_supplies_presentation_and_title_from_one_snapshot() {
+        let stored = StoredThread {
+            thread_id: ThreadId::default(),
+            rollout_path: None,
+            forked_from_id: None,
+            preview: "first user message".to_string(),
+            name: Some("renamed thread".to_string()),
+            model_provider: "test-provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: chrono::DateTime::from_timestamp(1_700_000_000, 0)
+                .expect("valid created_at"),
+            updated_at: chrono::DateTime::from_timestamp(1_700_000_100, 0)
+                .expect("valid updated_at"),
+            archived_at: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            cli_version: "9.9.9".to_string(),
+            source: Default::default(),
+            thread_source: None,
+            root_thread_mode: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            approval_mode: Default::default(),
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            token_usage: None,
+            first_user_message: None,
+            thread_status: None,
+            skills: Vec::new(),
+            history: None,
+        };
+
+        let presentation = presentation_from_stored_thread(&stored);
+        assert_eq!(presentation.name.as_deref(), Some("renamed thread"));
+        assert_eq!(presentation.preview, "first user message");
+        assert_eq!(presentation.created_at, 1_700_000_000);
+        assert_eq!(presentation.updated_at, 1_700_000_100);
+        assert_eq!(presentation.cli_version, "9.9.9");
+
+        // The title derivation reads the same snapshot and trims it.
+        let title = crate::session::thread_title_from_stored_thread(&stored);
+        assert_eq!(title.as_deref(), Some("renamed thread"));
+    }
 }

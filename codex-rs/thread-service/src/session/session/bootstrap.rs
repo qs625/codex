@@ -352,7 +352,10 @@ impl Session {
                 default_shell.shell_snapshot = rx;
                 tx
             };
-            let thread_name = thread_title_from_thread_store(
+            // One head read serves both the thread title and the stored
+            // presentation below; both consume the same `include_history =
+            // false` snapshot.
+            let stored_thread_head = read_stored_thread_head_for_session_init(
                 live_thread_init
                     .as_ref()
                     .map(std::convert::AsRef::as_ref),
@@ -364,6 +367,9 @@ impl Session {
                 otel.name = "session_init.thread_name_lookup",
             ))
             .await;
+            let thread_name = stored_thread_head
+                .as_ref()
+                .and_then(thread_title_from_stored_thread);
             session_configuration.thread_name = thread_name.clone();
             validate_config_lock_if_configured(&session_configuration).await?;
             export_config_lock_if_configured(&session_configuration, init.thread_id).await?;
@@ -595,21 +601,16 @@ impl Session {
                 }
             };
             let now = Utc::now().timestamp();
-            let stored_presentation = match live_thread_init.as_ref() {
-                Some(live_thread) => live_thread
-                    .read_thread(
-                        /*include_archived*/ true,
-                        /*include_history*/ false,
-                    )
-                    .await
-                    .ok()
-                    .map(|stored_thread| {
-                        crate::live_thread_presentation::presentation_from_stored_thread(
-                            &stored_thread,
-                        )
-                    }),
-                None => None,
-            };
+            // A stored presentation only exists when a live thread is being
+            // initialized. Without a live thread the shared head read still
+            // supplies the title, but presentation facts must keep coming from
+            // the rollout items as before.
+            let stored_presentation = live_thread_init
+                .as_ref()
+                .and_then(|_| stored_thread_head.as_ref())
+                .map(|stored_thread| {
+                    crate::live_thread_presentation::presentation_from_stored_thread(stored_thread)
+                });
             let has_stored_presentation = stored_presentation.is_some();
             let mut display_presentation = match stored_presentation {
                 Some(presentation) => presentation,
