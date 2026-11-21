@@ -1867,3 +1867,36 @@ enter model input, or use a structural estimate). Also asked for a
 measurement-only assessment of whether `prepared_display_item` and `assembly`
 both need to be persisted — that is 85% of the file — with an explicit ban on
 changing the persistence schema without analysis.
+
+### Confirmed: `assembly.sections` is byte-identical to `prepared_display_item.sections`
+
+Verified on the real archive rather than by reading the type:
+
+- `assembly.sections` and `prepared_display_item.sections` serialize to the
+  **same 111,583 bytes**.
+- `assembly.id == prepared_display_item.id`, and
+  `assembly.injectionReason == prepared_display_item.injectionReason`.
+- The producer does it explicitly at `events_history.rs:4244-4255`:
+  `assembly: Some(InjectedContextEnvelope { id: display_item.id.clone(),
+  injection_reason: display_item.injection_reason.clone(),
+  sections: display_item.sections.clone() })`.
+
+So `assembly` currently carries no information beyond `prepared_display_item`.
+With 9 near-2MB turn contexts in one thread, that is ~19MB of pure duplication
+in a 22MB file.
+
+Why it was never reclaimed: `clear_snapshot_payload` and `project_owned`
+(`display_history.rs:60`, `:71`) are only called from
+`retain_for_canonical_install` (`:1008`), which mutates the in-memory `Arc`
+display copy. **Nothing ever rewrites the rollout**, so every turn persists a
+full snapshot again and the file grows monotonically.
+
+Dispatched to dev2 as a two-stage task. Stage A is read-only: confirm the write
+path line numbers, count how many real `turn_context` items carry both fields
+and whether `sections` is always equal (any counter-example disproves pure
+redundancy), and estimate the size and `serialized_json_len` impact. Stage B
+(changing what gets persisted) is gated on my approval because it is a
+persistence-format change; the acceptable shape is "derive `assembly.sections`
+from `prepared_display_item` on read, keep old archives readable, no migration
+step", with an explicit ban on merely stopping the rewrite without shrinking
+new writes.
