@@ -409,10 +409,17 @@ impl CodexThread {
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
+        hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
         self.codex
             .session
-            .apply_persisted_resume_metadata(resume_config, cwd, root_agent_path, root_agent_role)
+            .apply_persisted_resume_metadata(
+                resume_config,
+                cwd,
+                root_agent_path,
+                root_agent_role,
+                hooks_policy,
+            )
             .await
     }
 
@@ -848,6 +855,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
+        hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> impl std::future::Future<Output = ConstraintResult<()>> + Send + '_ {
         let resume_config = resume_config
             .downcast::<Config>()
@@ -866,6 +874,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
                 cwd,
                 root_agent_path,
                 root_agent_role,
+                hooks_policy,
             )
             .await
         }

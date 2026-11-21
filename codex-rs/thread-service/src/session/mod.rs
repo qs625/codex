@@ -1845,6 +1845,7 @@ impl Session {
         cwd: AbsolutePathBuf,
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
+        hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let root_agent_path = root_agent_path
@@ -1985,30 +1986,49 @@ impl Session {
             &codex_home,
             &session_source,
         );
-        self.services.skill_service.clear_cache();
-        self.services.plugins_manager.clear_cache();
-        if permission_profile_changed {
-            self.refresh_managed_network_proxy_for_current_permission_profile()
-                .await;
-        }
-        let hooks = build_hooks_for_config(
-            config.as_ref(),
-            self.services.plugins_manager.as_ref(),
-            self.services.user_shell.as_ref(),
-            self.services.hook_runtime_factory.as_ref(),
-        )
-        .await;
+        // A read-only refresh publishes the same session settings, but only turn
+        // admission consumes the hook runtime. Skipping the hook rebuild here
+        // keeps plugin, skill, and hook freshness unchanged: the next turn
+        // admission still rebuilds them from the authoritative config.
+        let rebuilt_hooks = match hooks_policy {
+            thread_service_api::LiveThreadHooksPolicy::Rebuild => {
+                self.services.skill_service.clear_cache();
+                self.services.plugins_manager.clear_cache();
+                if permission_profile_changed {
+                    self.refresh_managed_network_proxy_for_current_permission_profile()
+                        .await;
+                }
+                Some(
+                    build_hooks_for_config(
+                        config.as_ref(),
+                        self.services.plugins_manager.as_ref(),
+                        self.services.user_shell.as_ref(),
+                        self.services.hook_runtime_factory.as_ref(),
+                    )
+                    .await,
+                )
+            }
+            thread_service_api::LiveThreadHooksPolicy::Skip => {
+                if permission_profile_changed {
+                    self.refresh_managed_network_proxy_for_current_permission_profile()
+                        .await;
+                }
+                None
+            }
+        };
 
         let state = self.state.lock().await;
         if Arc::ptr_eq(
             &state.session_configuration.original_config_do_not_use,
             &config,
         ) {
-            *self
-                .services
-                .hooks
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
+            if let Some(hooks) = rebuilt_hooks {
+                *self
+                    .services
+                    .hooks
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
+            }
             drop(state);
             self.sync_mcp_policy_for_committed_settings().await;
             self.bump_settings_revision_after_commit().await;

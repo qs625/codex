@@ -1376,6 +1376,9 @@ impl TurnRequestProcessor {
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
                         .or_else(|| stored_thread.agent_role.clone()),
+                    // Turn admission consumes the hook runtime, so it must
+                    // rebuild hooks and refresh plugin/skill caches here.
+                    thread_service_api::LiveThreadHooksPolicy::Rebuild,
                 )
                 .await;
             mark(&mut phases.resume.lap, &mut phases.resume.apply_metadata);
