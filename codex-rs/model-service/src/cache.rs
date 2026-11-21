@@ -129,12 +129,6 @@ impl ModelsCacheManager {
     }
 
     #[cfg(test)]
-    /// Set the cache TTL.
-    pub(crate) fn set_ttl(&mut self, ttl: Duration) {
-        self.cache_ttl = ttl;
-    }
-
-    #[cfg(test)]
     /// Manipulate cache file for testing. Allows setting a custom fetched_at timestamp.
     pub(crate) async fn manipulate_cache_for_test<F>(&self, f: F) -> io::Result<()>
     where

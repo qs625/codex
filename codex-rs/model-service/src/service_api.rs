@@ -7,7 +7,6 @@ use model_service_api::ModelFuture;
 use model_service_api::ModelServiceApi;
 use model_service_api::ModelServiceError;
 use model_service_api::ProviderHttpRequest;
-use model_service_api::RefreshStrategy;
 use model_service_api::ResolveDefaultModelRequest;
 use model_service_api::SharedHttpClientApi;
 use model_service_api::SharedModelClientApi;
@@ -63,13 +62,13 @@ impl ModelServiceApi for ModelService {
     ) -> ModelFuture<'_, Result<Option<ModelPreset>, ModelServiceError>> {
         let manager = self.deps.models_manager.clone();
         Box::pin(async move {
-            let selected_model = manager
-                .get_default_model(
-                    &request.selection.requested_model,
-                    RefreshStrategy::from(request.selection.refresh),
-                )
-                .await;
             let presets = manager.list_models(request.selection.refresh.into()).await;
+            // Derive the default from the presets already fetched above: a second
+            // `get_default_model` call would re-enter the refresh path for nothing.
+            let selected_model = match request.selection.requested_model.as_ref() {
+                Some(model) => model.clone(),
+                None => crate::manager::default_model_from_available(&presets),
+            };
             Ok(presets
                 .into_iter()
                 .find(|preset| preset.model == selected_model || preset.id == selected_model))

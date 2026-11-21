@@ -66,8 +66,16 @@ pub enum ModelCachePolicy {
 type SharedModelsEndpointClient = Arc<dyn ModelsEndpointClient>;
 
 /// OpenAI-compatible model manager backed by bundled models, cache, and `/models`.
-#[derive(Debug)]
+///
+/// All mutable state lives behind one `Arc`, so a background refresh can own a
+/// handle to exactly the same state without duplicating it.
+#[derive(Debug, Clone)]
 pub struct OpenAiModelsManager {
+    inner: Arc<OpenAiModelsManagerInner>,
+}
+
+#[derive(Debug)]
+struct OpenAiModelsManagerInner {
     remote_models: RwLock<Vec<ModelInfo>>,
     fallback_models: Vec<ModelInfo>,
     etag: RwLock<Option<String>>,
@@ -76,6 +84,9 @@ pub struct OpenAiModelsManager {
     catalog_client_version: Option<&'static str>,
     endpoint_client: SharedModelsEndpointClient,
     auth_manager: Option<SharedModelProviderAuthManager>,
+    /// Held while a background refresh runs, so concurrent callers coalesce
+    /// into one network request instead of each spawning their own.
+    refresh_in_flight: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Static model manager backed by an authoritative in-process catalog.
@@ -134,14 +145,17 @@ impl OpenAiModelsManager {
         let cache_path = codex_home.join(MODEL_CACHE_FILE);
         let cache_manager = ModelsCacheManager::new(cache_path, DEFAULT_MODEL_CACHE_TTL);
         Self {
-            remote_models: RwLock::new(fallback_models.clone()),
-            fallback_models,
-            etag: RwLock::new(None),
-            cache_manager,
-            cache_policy,
-            catalog_client_version,
-            endpoint_client,
-            auth_manager,
+            inner: Arc::new(OpenAiModelsManagerInner {
+                remote_models: RwLock::new(fallback_models.clone()),
+                fallback_models,
+                etag: RwLock::new(None),
+                cache_manager,
+                cache_policy,
+                catalog_client_version,
+                endpoint_client,
+                auth_manager,
+                refresh_in_flight: Arc::new(tokio::sync::Mutex::new(())),
+            }),
         }
     }
 }
@@ -192,6 +206,7 @@ impl ModelsManager for OpenAiModelsManager {
 
     fn try_list_models(&self) -> Result<Vec<ModelPreset>, TryListModelsError> {
         let remote_models = self
+            .inner
             .remote_models
             .try_read()
             .map_err(|_| TryListModelsError)?
@@ -213,7 +228,7 @@ impl ModelsManager for OpenAiModelsManager {
                 if let Some(model) = model.as_ref() {
                     return model.to_string();
                 }
-                default_model_from_available(self.list_models(refresh_strategy).await)
+                default_model_from_available(&self.list_models(refresh_strategy).await)
             }
             .instrument(tracing::info_span!(
                 "get_default_model",
@@ -237,19 +252,28 @@ impl ModelsManager for OpenAiModelsManager {
         )
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the refresh guard must stay held across the fetch so refreshes stay single-flight"
+    )]
     fn refresh_if_new_etag(&self, etag: String) -> ModelsManagerFuture<'_, ()> {
         Box::pin(async move {
-            let current_etag = self.get_etag().await;
-            if current_etag.clone().is_some() && current_etag.as_deref() == Some(etag.as_str()) {
-                if self.cache_policy == ModelCachePolicy::Enabled
-                    && let Some(client_version) = self.catalog_client_version
-                    && let Err(err) = self.cache_manager.renew_cache_ttl(client_version).await
-                {
-                    error!("failed to renew cache TTL: {err}");
-                }
+            if self.etag_matches(&etag).await {
+                self.renew_cache_ttl_if_current().await;
                 return;
             }
-            if let Err(err) = self.refresh_available_models(RefreshStrategy::Online).await {
+            if !self.should_refresh_models().await {
+                return;
+            }
+            // Serialize with any in-flight background refresh, then re-check: the refresh
+            // that just finished may already have applied this exact ETag, so a second
+            // fetch would only add latency without changing the catalog.
+            let _guard = self.inner.refresh_in_flight.lock().await;
+            if self.etag_matches(&etag).await {
+                self.renew_cache_ttl_if_current().await;
+                return;
+            }
+            if let Err(err) = self.fetch_and_update_models_locked().await {
                 error!("failed to refresh available models: {err}");
             }
         })
@@ -258,13 +282,13 @@ impl ModelsManager for OpenAiModelsManager {
 
 impl OpenAiModelsManager {
     async fn get_remote_models(&self) -> Vec<ModelInfo> {
-        self.remote_models.read().await.clone()
+        self.inner.remote_models.read().await.clone()
     }
 
     fn build_available_models(&self, remote_models: Vec<ModelInfo>) -> Vec<ModelPreset> {
         build_available_models(
             remote_models,
-            self.auth_manager
+            self.inner.auth_manager
                 .as_ref()
                 .is_some_and(|auth_manager| auth_manager.current_auth_uses_codex_backend()),
         )
@@ -294,8 +318,23 @@ impl OpenAiModelsManager {
                     info!("models cache: using cached models for OnlineIfUncached");
                     return Ok(());
                 }
-                info!("models cache: cache miss, fetching remote models");
-                self.fetch_and_update_models().await
+                // A servable catalog (bundled fallback or a previously loaded one) means no
+                // caller needs to wait on the network: refresh in the background and let the
+                // next lookup observe the result. Only an empty catalog has nothing to serve,
+                // so that case keeps the blocking fetch.
+                if self.inner.remote_models.read().await.is_empty() {
+                    info!("models cache: cache miss with empty catalog, fetching remote models");
+                    return self.fetch_and_update_models().await;
+                }
+                info!("models cache: cache miss, scheduling a background refresh");
+                if self.schedule_background_refresh() {
+                    Ok(())
+                } else {
+                    // No async runtime can own the task, so keep the refresh instead of
+                    // dropping it.
+                    info!("models cache: no async runtime, fetching remote models inline");
+                    self.fetch_and_update_models().await
+                }
             }
             RefreshStrategy::Online => {
                 // Always fetch from network
@@ -304,29 +343,96 @@ impl OpenAiModelsManager {
         }
     }
 
+    /// Start one background refresh and return without waiting for the network.
+    ///
+    /// The owned lock guard lives inside the spawned task, so the refresh stays
+    /// single-flight until the fetch finishes and concurrent callers coalesce
+    /// into one request. The next caller retries after a failure instead of
+    /// assuming the catalog is current.
+    fn schedule_background_refresh(&self) -> bool {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return false;
+        };
+        let refresh_lock = Arc::clone(&self.inner.refresh_in_flight);
+        let Ok(guard) = refresh_lock.try_lock_owned() else {
+            info!("models cache: refresh already in flight");
+            return true;
+        };
+        let this = self.clone();
+        handle.spawn(async move {
+            let _guard = guard;
+            if let Err(err) = this.fetch_and_update_models_locked().await {
+                error!("failed to refresh available models: {err}");
+            }
+        });
+        true
+    }
+
+    /// Fetch the catalog, serialized against every other real network refresh.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the refresh guard must stay held across the fetch so refreshes stay single-flight"
+    )]
     async fn fetch_and_update_models(&self) -> CoreResult<()> {
-        let client_version = self.catalog_client_version;
-        let (models, etag) = self.endpoint_client.list_models(client_version).await?;
+        let _guard = self.inner.refresh_in_flight.lock().await;
+        self.fetch_and_update_models_locked().await
+    }
+
+    /// Fetch body; callers must already hold `refresh_in_flight`.
+    async fn fetch_and_update_models_locked(&self) -> CoreResult<()> {
+        let client_version = self.inner.catalog_client_version;
+        let (models, etag) = self.inner.endpoint_client.list_models(client_version).await?;
         self.apply_remote_models(models.clone()).await;
-        *self.etag.write().await = etag.clone();
-        if self.cache_policy == ModelCachePolicy::Enabled
+        *self.inner.etag.write().await = etag.clone();
+        if self.inner.cache_policy == ModelCachePolicy::Enabled
             && let Some(client_version) = client_version
         {
-            self.cache_manager
+            self.inner.cache_manager
                 .persist_cache(&models, etag, client_version.to_string())
                 .await;
         }
         Ok(())
     }
 
-    async fn should_refresh_models(&self) -> bool {
-        self.endpoint_client.supports_provider_catalog()
-            || self.endpoint_client.uses_codex_backend().await
-            || self.endpoint_client.has_command_auth()
+    /// Wait until no background refresh is running.
+    ///
+    /// The refresh task holds the lock guard for its whole lifetime, so
+    /// acquiring it proves the catalog has been applied. Test-only: production
+    /// paths must never wait on a background refresh.
+    #[cfg(test)]
+    async fn wait_for_background_refresh(&self) {
+        let _guard = self.inner.refresh_in_flight.lock().await;
     }
 
+    async fn should_refresh_models(&self) -> bool {
+        self.inner.endpoint_client.supports_provider_catalog()
+            || self.inner.endpoint_client.uses_codex_backend().await
+            || self.inner.endpoint_client.has_command_auth()
+    }
+
+    #[cfg(test)]
     async fn get_etag(&self) -> Option<String> {
-        self.etag.read().await.clone()
+        self.inner.etag.read().await.clone()
+    }
+
+    /// Whether the catalog currently in memory was fetched with `etag`.
+    async fn etag_matches(&self, etag: &str) -> bool {
+        self.inner
+            .etag
+            .read()
+            .await
+            .as_deref()
+            .is_some_and(|current| current == etag)
+    }
+
+    /// Renew the shared cache TTL when the on-disk entry is still current.
+    async fn renew_cache_ttl_if_current(&self) {
+        if self.inner.cache_policy == ModelCachePolicy::Enabled
+            && let Some(client_version) = self.inner.catalog_client_version
+            && let Err(err) = self.inner.cache_manager.renew_cache_ttl(client_version).await
+        {
+            error!("failed to renew cache TTL: {err}");
+        }
     }
 
     /// Replace the cached remote models and rebuild the derived presets list.
@@ -337,18 +443,18 @@ impl OpenAiModelsManager {
             && models
                 .iter()
                 .any(|model| model.visibility == ModelVisibility::List)
-            && self.auth_manager.as_ref().is_some_and(|auth_manager| {
+            && self.inner.auth_manager.as_ref().is_some_and(|auth_manager| {
                 matches!(
                     auth_manager.auth_mode(),
                     Some(AuthMode::Chatgpt | AuthMode::ChatgptAuthTokens)
                 )
             });
         if should_use_remote_models_only {
-            *self.remote_models.write().await = models;
+            *self.inner.remote_models.write().await = models;
             return;
         }
 
-        let mut existing_models = self.fallback_models.clone();
+        let mut existing_models = self.inner.fallback_models.clone();
         for model in models {
             if let Some(existing_index) = existing_models
                 .iter()
@@ -360,26 +466,26 @@ impl OpenAiModelsManager {
                 existing_models.push(model);
             }
         }
-        *self.remote_models.write().await = existing_models;
+        *self.inner.remote_models.write().await = existing_models;
     }
 
     /// Attempt to satisfy the refresh from the cache when it matches the provider and TTL.
     async fn try_load_cache(&self) -> bool {
-        if self.cache_policy == ModelCachePolicy::Disabled {
+        if self.inner.cache_policy == ModelCachePolicy::Disabled {
             info!("models cache: disabled for provider");
             return false;
         }
 
         let _timer =
             codex_otel::start_global_timer("codex.remote_models.load_cache.duration_ms", &[]);
-        let Some(client_version) = self.catalog_client_version else {
+        let Some(client_version) = self.inner.catalog_client_version else {
             info!("models cache: no catalog compatibility version for provider");
             return false;
         };
         info!(client_version, "models cache: evaluating cache eligibility");
         // TODO(celia-oai): Include provider identity in cache eligibility so switching
         // providers does not reuse a fresh models_cache.json entry from another provider.
-        let cache = match self.cache_manager.load_fresh(client_version).await {
+        let cache = match self.inner.cache_manager.load_fresh(client_version).await {
             Some(cache) => cache,
             None => {
                 info!("models cache: no usable cache entry");
@@ -389,7 +495,7 @@ impl OpenAiModelsManager {
         let models_count = cache.models.len();
         let etag = cache.etag;
         let models = cache.models;
-        *self.etag.write().await = etag.clone();
+        *self.inner.etag.write().await = etag.clone();
         self.apply_remote_models(models).await;
         info!(
             models_count,
@@ -461,7 +567,7 @@ impl ModelsManager for StaticModelsManager {
                 if let Some(model) = model.as_ref() {
                     return model.to_string();
                 }
-                default_model_from_available(self.list_models(refresh_strategy).await)
+                default_model_from_available(&self.list_models(refresh_strategy).await)
             }
             .instrument(tracing::info_span!(
                 "get_default_model",
@@ -509,7 +615,7 @@ fn load_remote_models_from_file() -> Result<Vec<ModelInfo>, std::io::Error> {
     Ok(crate::bundled_models_response()?.models)
 }
 
-fn default_model_from_available(available: Vec<ModelPreset>) -> String {
+pub(crate) fn default_model_from_available(available: &[ModelPreset]) -> String {
     available
         .iter()
         .find(|model| model.is_default)
