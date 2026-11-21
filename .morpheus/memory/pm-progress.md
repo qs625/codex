@@ -895,3 +895,60 @@ Owner ran a read-only instrumented attribution on canonical `04e0749b4`
   22.8MB just to keep `event_msg` lines). Persisted branch: `load_rollout_snapshot`
   twice (31.5MB parsed) plus `read_fold_segment`. `prepare_persisted_display_projection`
   and `recover_cold_read_compaction_fact` do **not** double-parse.
+
+### dev1 attribution: cold_full decomposition (2026-11-21)
+
+Read-only instrumented attribution on canonical `04e0749b4`, four real rollout
+arms, n=5 each, release build, pristine reset per sample. Instrumentation
+reverted; worktree clean apart from the pre-existing untracked
+`.morpheus/design/annotation-input-inspect/`. Evidence files under
+`~/.morpheus/analysis-artifacts/dev1-cold-resume-attribution/`.
+
+Slopes (ms/MB, four-point fit): `resume_full_read` 2.00, `head_read` 0.53,
+`record_initial_history` 0.87 (of which `recon_items` 0.40 and
+`new_default_turn` ≈0), whole `repair` 2.23, whole `handler` 6.44.
+
+At 310MB / 2598 items: handler 2221ms = `route` 738 (33%), `resume_full_read`
+640 (29%), `repair` 871 (39%), `listener` 22 (1%). Inside `repair`:
+`head_read` 182, `record_initial_history` 315 (recon 134 + un-split 126),
+`Session::new` other 152, `spawn_remainder` 45 (p90 542, memory pressure),
+`display_input_clone` 16, `restore_display_turns` 32.
+
+Two prior beliefs corrected:
+
+- `reconstruct_history_from_rollout` never breaks early on real data. All four
+  arms scanned `total_items` with `break_index=None`. The break needs
+  `base_compaction_summary`, set only by `RolloutItem::Compacted`; A/B have
+  their single `compacted` at index 1 (last reverse iteration), C/D have none.
+  So the comment at `rollout-api/src/reconstruction.rs:125` is wrong about
+  real behavior, and adding an "early break" would gain ~0. The real cost driver
+  is per-item payload size: 0.6µs/item at 11MB vs 46.7µs/item at 310MB,
+  consistent with `Latest(Box::new(ctx.clone()))` cloning 1.9MB `TurnContext`
+  items (inferred from code path, not separately timed).
+- `record_initial_history` is dominated by `new_default_turn` only for small
+  files; at 86/310MB it is `recon_items` plus un-split
+  `initial_history_has_prior_user_turns` / `flush_rollout` linear scans.
+
+Closure: with `prefix` added, every sample's sub-phases sum to 100.0% of
+`resume_full_repair_ms` (residual 0.2–0.3ms). Sub-level closure exact
+(0.00ms). Un-split remainder listed honestly rather than apportioned.
+
+Highest-leverage next steps from this evidence: eliminate full-history JSON
+deserialization in resume (1.00–2.00 ms/MB), then merge the two full linear
+scans in `record_initial_history` with that same design, then reduce
+`head_read` (measured: reads the first 210 lines, which at 310MB is 15.6MB
+because single lines are huge).
+
+### PM follow-up: route_ms root cause found in code (2026-11-21)
+
+`route_ms` is not inherent. `turn_processor.rs:773` calls
+`external_thread_input_route`; `thread/manager.rs:1704` falls through to
+`persisted_external_thread_facts(ThreadId)`; `manager.rs:2601` reads
+`include_history=true` and parses the entire rollout just to derive
+`model_provider` / `source` / `thread_source` / `agent_role` /
+`agent_nickname`, plus a `restore_eligibility` value that the route caller
+discards. The predicate (`thread-store-api/src/types.rs:494-528`) needs only
+metadata fields. Dispatched to dev1 as `perf/turn-route-provider-facts`, with
+the constraint that the shared predicate function family must not be
+duplicated and that the other `persisted_external_thread_facts` callers keep
+`restore_eligibility` unchanged.
