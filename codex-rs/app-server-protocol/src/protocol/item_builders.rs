@@ -9,20 +9,16 @@ use crate::protocol::GuardianApprovalReview;
 use crate::protocol::GuardianApprovalReviewStatus;
 use crate::protocol::ItemGuardianApprovalReviewCompletedNotification;
 use crate::protocol::ItemGuardianApprovalReviewStartedNotification;
-use crate::protocol::PatchApplyStatus;
 use crate::protocol::PatchChangeKind;
 use crate::protocol::ThreadItem;
 use crate::protocol::common::ServerNotification;
 use protocol::ThreadId;
-use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::ExecCommandBeginEvent;
 use protocol::protocol::ExecCommandEndEvent;
 use protocol::protocol::ExecCommandNotifyOn as CoreExecCommandNotifyOn;
 use protocol::protocol::FileChange;
 use protocol::protocol::GuardianAssessmentAction;
 use protocol::protocol::GuardianAssessmentEvent;
-use protocol::protocol::PatchApplyBeginEvent;
-use protocol::protocol::PatchApplyEndEvent;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -32,32 +28,6 @@ impl From<CoreExecCommandNotifyOn> for CommandExecutionNotifyOn {
             CoreExecCommandNotifyOn::Output => Self::Output,
             CoreExecCommandNotifyOn::Exit => Self::Exit,
         }
-    }
-}
-
-pub(crate) fn build_file_change_approval_request_item(
-    payload: &ApplyPatchApprovalRequestEvent,
-) -> ThreadItem {
-    ThreadItem::FileChange {
-        id: payload.effective_display_item_id().to_string(),
-        changes: convert_patch_changes(&payload.changes),
-        status: PatchApplyStatus::InProgress,
-    }
-}
-
-pub(crate) fn build_file_change_begin_item(payload: &PatchApplyBeginEvent) -> ThreadItem {
-    ThreadItem::FileChange {
-        id: payload.call_id.clone(),
-        changes: convert_patch_changes(&payload.changes),
-        status: PatchApplyStatus::InProgress,
-    }
-}
-
-pub(crate) fn build_file_change_end_item(payload: &PatchApplyEndEvent) -> ThreadItem {
-    ThreadItem::FileChange {
-        id: payload.call_id.clone(),
-        changes: convert_patch_changes(&payload.changes),
-        status: (&payload.status).into(),
     }
 }
 

@@ -563,3 +563,327 @@ fn preserves_agent_message_phase_in_history() {
         }
     );
 }
+
+#[test]
+fn filters_raw_subagent_notification_user_message() {
+    let events = vec![EventMsg::UserMessage(UserMessageEvent {
+        message: raw_subagent_notification_message(),
+        images: None,
+        local_images: Vec::new(),
+        skills: Vec::new(),
+        text_elements: Vec::new(),
+    })];
+
+    let turns = build_turns_from_rollout_items(&rollout_items_from_events(events));
+
+    assert!(turns.is_empty());
+}
+
+#[test]
+fn preserves_user_message_that_mentions_subagent_notification_marker() {
+    let message = "Please inspect <subagent_notification> output".to_string();
+    let events = vec![EventMsg::UserMessage(UserMessageEvent {
+        message: message.clone(),
+        images: None,
+        local_images: Vec::new(),
+        skills: Vec::new(),
+        text_elements: Vec::new(),
+    })];
+
+    let turns = build_turns_from_rollout_items(&rollout_items_from_events(events));
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::UserMessage {
+            id: "item-1".into(),
+            content: vec![UserInput::Text {
+                text: message,
+                text_elements: Vec::new(),
+            }],
+            model_input_provenance: None,
+        }]
+    );
+}
+
+#[test]
+fn preserves_raw_marker_text_with_skills() {
+    let skill_path = test_path_buf("/tmp/skills/demo/SKILL.md");
+    let events = vec![EventMsg::UserMessage(UserMessageEvent {
+        message: raw_subagent_notification_message(),
+        images: None,
+        local_images: Vec::new(),
+        skills: vec![UserMessageSkill {
+            name: "demo".into(),
+            path: skill_path.clone(),
+        }],
+        text_elements: Vec::new(),
+    })];
+
+    let turns = build_turns_from_rollout_items(&rollout_items_from_events(events));
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].items[0],
+        ThreadItem::UserMessage {
+            id: "item-1".into(),
+            content: vec![
+                UserInput::Skill {
+                    name: "demo".into(),
+                    path: skill_path,
+                },
+                UserInput::Text {
+                    text: raw_subagent_notification_message(),
+                    text_elements: Vec::new(),
+                },
+            ],
+            model_input_provenance: None,
+        }
+    );
+}
+
+#[test]
+fn ignores_non_plan_item_lifecycle_events() {
+    let turn_id = "turn-1";
+    let thread_id = ThreadId::new();
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::UserMessage(UserMessageEvent {
+            message: "hello".into(),
+            images: None,
+            text_elements: Vec::new(),
+            local_images: Vec::new(),
+            skills: Vec::new(),
+        }),
+        EventMsg::ItemStarted(ItemStartedEvent {
+            thread_id,
+            turn_id: turn_id.to_string(),
+            item: CoreTurnItem::UserMessage(CoreUserMessageItem {
+                id: "user-item-id".to_string(),
+                content: Vec::new(),
+                model_input_provenance: None,
+            }),
+            started_at_ms: 0,
+        }),
+        EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: turn_id.to_string(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(&rollout_items_from_events(events));
+
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].items.len(), 1);
+    assert_eq!(
+        turns[0].items[0],
+        ThreadItem::UserMessage {
+            id: "item-1".into(),
+            content: vec![UserInput::Text {
+                text: "hello".into(),
+                text_elements: Vec::new(),
+            }],
+            model_input_provenance: None,
+        }
+    );
+}
+
+/// A typed app-dom conversation annotation, used to pin legacy-alias suppression.
+fn app_annotation() -> protocol::user_input::UserInput {
+    protocol::user_input::UserInput::ConversationAnnotation {
+        id: "annotation-1".into(),
+        destination_thread_id: "thread-1".into(),
+        source: ConversationAnnotationSource::AppDom {
+            surface: "morpheus_app".into(),
+        },
+        comment: "Tighten this response.".into(),
+        selections: vec![ConversationAnnotationSelection::AppDom {
+            id: "selection-1".into(),
+            ordinal: 1,
+            summary: "Assistant response".into(),
+            comment: "Tighten this response.".into(),
+            descriptor: AppDomAnnotationDescriptor {
+                surface: "morpheus_app".into(),
+                region: "conversation".into(),
+                tag: "article".into(),
+                role: Some("article".into()),
+                label: Some("Assistant response".into()),
+                text_excerpt: None,
+                ancestry_hints: Vec::new(),
+            },
+        }],
+    }
+}
+
+fn typed_user_completion(
+    turn_id: &str,
+    input: &protocol::user_input::UserInput,
+) -> ItemCompletedEvent {
+    ItemCompletedEvent {
+        thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+            .expect("thread id"),
+        turn_id: turn_id.into(),
+        item: CoreTurnItem::UserMessage(CoreUserMessageItem::new(std::slice::from_ref(input))),
+        completed_at_ms: 1,
+    }
+}
+
+fn legacy_user(message: &str) -> UserMessageEvent {
+    UserMessageEvent {
+        message: message.into(),
+        images: None,
+        local_images: Vec::new(),
+        skills: Vec::new(),
+        text_elements: Vec::new(),
+    }
+}
+
+#[test]
+fn replay_suppresses_empty_legacy_agent_message_without_consuming_item_id() {
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_agent_message(String::new(), None, None);
+
+    assert_eq!(builder.next_item_id(), "item-1");
+    assert!(builder.finish().is_empty());
+}
+
+#[test]
+fn typed_app_annotation_is_authoritative_over_lossy_legacy_user_alias() {
+    let annotation = app_annotation();
+    let completed = typed_user_completion("turn-1", &annotation);
+    let typed_id = completed.item.id().to_string();
+    let mut builder = ThreadHistoryBuilder::new();
+
+    builder.handle_item_completed(&completed);
+    builder.handle_user_message(&legacy_user(
+        "Conversation annotation\nAnnotation: internal metadata",
+    ));
+
+    let turns = builder.finish();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::UserMessage {
+            id: typed_id,
+            content: vec![annotation.into()],
+            model_input_provenance: None,
+        }]
+    );
+}
+
+#[test]
+fn typed_annotation_model_input_provenance_survives_rollout_replay() {
+    let annotation = app_annotation();
+    let expected = "exact provider annotation input".to_string();
+    let mut completed = typed_user_completion("turn-1", &annotation);
+    let CoreTurnItem::UserMessage(user_message) = &mut completed.item else {
+        panic!("expected typed user message");
+    };
+    user_message.model_input_provenance = Some(protocol::items::ModelInputProvenance {
+        segments: vec![protocol::items::ModelInputProvenanceSegment {
+            source_input_index: 0,
+            content: vec![protocol::models::ContentItem::InputText {
+                text: expected.clone(),
+            }],
+        }],
+    });
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_item_completed(&completed);
+
+    let turns = builder.finish();
+    let [
+        ThreadItem::UserMessage {
+            model_input_provenance: Some(provenance),
+            ..
+        },
+    ] = turns[0].items.as_slice()
+    else {
+        panic!("expected replayed provenance");
+    };
+    assert_eq!(provenance.segments[0].source_input_index, 0);
+    assert_eq!(
+        provenance.segments[0].content,
+        vec![protocol::models::ContentItem::InputText { text: expected }]
+    );
+}
+
+#[test]
+fn consecutive_legacy_only_user_messages_remain_distinct_turns() {
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_user_message(&legacy_user("first"));
+    builder.handle_user_message(&legacy_user("second"));
+
+    let turns = builder.finish();
+    assert_eq!(turns.len(), 2);
+    assert!(matches!(
+        &turns[0].items[..],
+        [ThreadItem::UserMessage { content, .. }]
+            if content == &vec![UserInput::Text {
+                text: "first".into(),
+                text_elements: Vec::new(),
+            }]
+    ));
+    assert!(matches!(
+        &turns[1].items[..],
+        [ThreadItem::UserMessage { content, .. }]
+            if content == &vec![UserInput::Text {
+                text: "second".into(),
+                text_elements: Vec::new(),
+            }]
+    ));
+}
+
+#[test]
+fn legacy_first_user_alias_is_replaced_by_typed_completion() {
+    let annotation = app_annotation();
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_user_message(&legacy_user("lossy alias"));
+    let turn_id = builder
+        .current_turn
+        .as_ref()
+        .expect("legacy turn")
+        .id
+        .clone();
+    let completed = typed_user_completion(&turn_id, &annotation);
+    let typed_id = completed.item.id().to_string();
+
+    builder.handle_item_completed(&completed);
+
+    let turns = builder.finish();
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::UserMessage {
+            id: typed_id,
+            content: vec![annotation.into()],
+            model_input_provenance: None,
+        }]
+    );
+}
+
+#[test]
+fn typed_alias_pending_does_not_suppress_a_later_turn_legacy_message() {
+    let annotation = app_annotation();
+    let mut builder = ThreadHistoryBuilder::new();
+    builder.handle_item_completed(&typed_user_completion("turn-1", &annotation));
+    builder.finish_current_turn();
+    builder.handle_user_message(&legacy_user("next turn"));
+
+    let turns = builder.finish();
+    assert_eq!(turns.len(), 2);
+    assert!(matches!(
+        &turns[1].items[..],
+        [ThreadItem::UserMessage { content, .. }]
+            if content == &vec![UserInput::Text {
+                text: "next turn".into(),
+                text_elements: Vec::new(),
+            }]
+    ));
+}

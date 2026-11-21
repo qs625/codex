@@ -1197,3 +1197,49 @@ fn replays_client_recovery_from_limited_rollout() {
             ]
         );
     }
+
+#[test]
+fn provisional_item_start_retracted_keeps_completed_item_from_earlier_attempt() {
+    let thread_id = protocol::ThreadId::new();
+    let items = vec![
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(
+            protocol::protocol::ItemCompletedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item: protocol::items::TurnItem::Plan(protocol::items::PlanItem {
+                    id: "provider-plan-attempt-first".into(),
+                    text: "keep committed".into(),
+                }),
+                completed_at_ms: 1,
+            },
+        )),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemStarted(
+            protocol::protocol::ItemStartedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item: protocol::items::TurnItem::Plan(protocol::items::PlanItem {
+                    id: "provider-plan-attempt-second".into(),
+                    text: "discard provisional".into(),
+                }),
+                started_at_ms: 2,
+            },
+        )),
+        protocol::protocol::RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemRetracted(
+            protocol::protocol::ItemRetractedEvent {
+                thread_id,
+                turn_id: "turn-1".into(),
+                item_ids: vec!["provider-plan-attempt-second".into()],
+            },
+        )),
+    ];
+
+    let turns = build_turns_from_rollout_items(&items);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(
+        turns[0].items,
+        vec![ThreadItem::Plan {
+            id: "provider-plan-attempt-first".into(),
+            text: "keep committed".into(),
+        }]
+    );
+}

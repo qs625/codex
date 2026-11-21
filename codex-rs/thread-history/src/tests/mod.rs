@@ -80,6 +80,9 @@ use protocol::protocol::TurnContextItem;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use protocol::protocol::UserMessageSkill;
+use protocol::user_input::AppDomAnnotationDescriptor;
+use protocol::user_input::ConversationAnnotationSelection;
+use protocol::user_input::ConversationAnnotationSource;
 use protocol::protocol::WebSearchEndEvent;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -110,6 +113,19 @@ fn turn_context_item_with_id(turn_id: &str) -> TurnContextItem {
         final_output_json_schema: None,
         truncation_policy: None,
     }
+}
+
+fn rollout_items_from_events(events: Vec<EventMsg>) -> Vec<RolloutItem> {
+    events.into_iter().map(RolloutItem::EventMsg).collect()
+}
+
+fn raw_subagent_notification_message() -> String {
+    concat!(
+        "<subagent_notification>\n",
+        r#"{"agent_path":"/root/worker","status":{"completed":"done"}}"#,
+        "\n</subagent_notification>"
+    )
+    .to_string()
 }
 
 fn completed_exec_event(call_id: &str, process_id: Option<String>) -> EventMsg {

@@ -156,6 +156,7 @@ approval-service = { workspace = true }
 assert_matches = { workspace = true }
 async-trait = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
+thread-history = { workspace = true }
 config-service = { workspace = true, features = ["test-support"] }
 skill-service = { workspace = true }
 permissions-service = { workspace = true }
