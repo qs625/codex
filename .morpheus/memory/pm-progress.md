@@ -366,6 +366,40 @@ path where it previously was not. Needs verification and, if confirmed, the
 fallback must carry the same capability flags the remote path sets. This must
 be resolved before the provider tranche is considered done end-to-end.
 
+### dev1 merged: resume reads only the leading meta (2026-11-21)
+
+`d7ffc676e` merged as `c805aee63` (2 files +241/−4). The `Resume` branch now
+calls `resume_thread_id`, which reads **one line** via `BufReader::read_line`
+and returns its id only when that line is an unforked `session_meta`; anything
+else (empty file, blank line, unparsable JSON, non-meta first line, or a fork's
+leading meta) falls back to the unchanged `read_latest_session_meta_line` scan.
+`prepare_segment_for_compaction` keeps the scan.
+
+- The fork exclusion is a real P1 the reviewer caught: a forked rollout's first
+  line is the *new* thread's meta carrying `forked_from_id`, while the second
+  line is the copied parent meta — and the scan has always resolved those to
+  the **parent** id. Without the guard the fast path would silently change
+  fork resume identity. Owner confirmed on a real fork file
+  (`01a180d7…` leading meta `forked_from` `01a17cde…`, second line
+  `01a17cde…`).
+- 7 new tests: leading meta, later same-id meta appended by metadata updates,
+  fork keeps the parent id, legacy first-line-not-meta falls back, empty/no-meta
+  errors byte-identical, manifest id wins over file contents, unparsable
+  leading meta falls back.
+- Owner A/B (release, real non-fork threads, pristine head reset each round,
+  n=5): resume-meta p50 **25.17 → 0.32ms** (11.3MB) and **105.20 → 0.59ms**
+  (33.5MB). End to end in the same rounds: `resume_full_repair_ms`
+  201.7→164.2 and 380.9→283.7; `handler_ms` 304.7→267.0 and 650.6→605.2.
+  Fast-path hit rate 10/10 for these two threads (both unforked).
+- PM re-verified on merged canonical: `rollout --lib` 115P (incl. 16 `resume_`),
+  `app-server --bin` builds. `thread-store --lib` 126P/1F; that failure
+  (`live_thread_observes_appended_items_into_sqlite_metadata`) reproduces on a
+  clean worktree at `bd4940a6c`, so it is pre-existing.
+
+Residual: single-file forked rollouts without a manifest still take the full
+scan (old sessions only), and the fast path no longer emits the
+`resume session metadata scan` trace.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
