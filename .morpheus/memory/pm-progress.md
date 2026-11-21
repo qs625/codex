@@ -400,6 +400,59 @@ Residual: single-file forked rollouts without a manifest still take the full
 scan (old sessions only), and the fast path no longer emits the
 `resume session metadata scan` trace.
 
+### dev3 follow-up merged: reasoning effort survives the first turn (2026-11-21)
+
+`09c43a364` merged as `c0b92f80d` (9 files +445/−10). The PM-flagged gap was
+real and worse than "pre-existing": `configured_fallback_models` built entries
+from `model_info_stub`, which reports `supports_reasoning_summaries = false`.
+Both `TurnContext::effective_reasoning_effort` and
+`ModelClient::build_reasoning` gate on that flag, so the first turn after a
+cold cache sent **no `reasoning` object at all**, silently dropping the
+configured `low` effort, while later turns carried it.
+
+- Owner proved by live probing that this was a fallback-construction bug, not
+  an inherited limitation: the **traex** `/models` payload is a full catalog
+  advertising `supports_reasoning_summaries`/`supports_parallel_tool_calls`
+  true and `tokens(10_000)`, while **deepseek** is the genuinely sparse one.
+  deepseek's endpoint also accepts `reasoning.effort`/`reasoning.summary`/
+  `parallel_tool_calls` and returns reasoning content, so filling those bits is
+  evidence-based rather than invented.
+- Fix uses one source of truth: `SparseModelDefaults` now carries
+  `supports_reasoning_summaries`, `supports_parallel_tool_calls` and an
+  **optional** `truncation_policy`, read by both the sparse remote decode and
+  the configured fallback, so the two paths cannot diverge. deepseek keeps
+  `None` truncation (stub policy unchanged, byte-identical to before).
+- The reviewer caught an upgrade trap: a pre-fix `models_cache.<provider>.json`
+  would keep serving `srs=false` after the upgrade and reproduce the bug.
+  Provider-scoped caches now carry `PROVIDER_CACHE_SCHEMA_VERSION = 2`; missing
+  or mismatched versions are a miss and are refetched, and `renew_cache_ttl`
+  refuses them. Scoped to `defaults.is_some()`, so ark/modelhub and the shared
+  OpenAI cache are untouched (pinned by
+  `non_capability_provider_keeps_pre_schema_cache`).
+- Regression pinned at the real decision points:
+  `cold_cache_fallback_keeps_configured_reasoning_effort` (traex and deepseek,
+  asserting `Some(Low)`), plus a request-level
+  `build_reasoning_matches_fallback_capability_bits`. Owner proved the test
+  bites by removing the capability assignment and getting
+  `left: None, right: Some(Low)`.
+- PM re-verified on merged canonical: the cold-cache test passes,
+  `model-service --lib` 328P/1F/1 ignored, `app-server --bin` builds. The one
+  failure is the same pre-existing `phase_trace_records_pending_websocket_locks…`
+  flake.
+
+Accepted residual: traex will refetch once after upgrade because
+`defaults.is_some()` also flags its full-catalog cache; harmless. Remaining
+fallback-vs-full-catalog differences (`shell_type`, `web_search_tool_type`,
+`apply_patch_tool_type`, verbosity) are pre-existing and out of scope.
+
+### Capsule 0d8e9360 built, not yet installed (2026-11-21)
+
+Built from `8cccb281b`; release `sha256:0d8e9360…`; 111 manifest file hashes
+verified, `codesign --verify --deep --strict` passes. **Deliberately not
+activated yet** — dev2 is adding the review-mandated "read_thread is called
+exactly once" guard test, and the capsule should be rebuilt after that lands so
+the installed artifact contains the full tranche.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
