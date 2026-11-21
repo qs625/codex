@@ -405,9 +405,17 @@ impl Drop for CacheUsageGuard {
 /// Reconstruct cache facts from exactly this prefix. A later live source
 /// snapshot must never be substituted for a fork's earlier cut.
 pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> CacheUsageSnapshot {
-    if items.iter().all(|item| matches!(item, RolloutItem::SessionMeta(_))) {
-        return CacheUsageState::new(initial_epoch.to_string()).snapshot();
-    }
+    cache_usage_from_rollout_refs(initial_epoch, items.iter())
+}
+
+/// Borrowed variant for callers that only hold `Arc<RolloutItem>` pointers and
+/// must not materialize an owned slice just to replay usage. Inputs made only
+/// of `SessionMeta` records yield the same empty state as
+/// [`cache_usage_from_rollout`].
+pub(crate) fn cache_usage_from_rollout_refs<'a>(
+    initial_epoch: &str,
+    items: impl IntoIterator<Item = &'a RolloutItem>,
+) -> CacheUsageSnapshot {
     let mut state = CacheUsageState::new(initial_epoch.to_string());
     let mut found = false;
     let mut gap = false;
@@ -418,7 +426,11 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
     let mut pending: Option<(String, String)> = None;
     let mut active = HashSet::new();
     let mut closed_turn: Option<String> = None;
+    let mut saw_non_session_meta = false;
     for item in items {
+        if !matches!(item, RolloutItem::SessionMeta(_)) {
+            saw_non_session_meta = true;
+        }
         match item {
             RolloutItem::Compacted(_) => {
                 pre_compact_gap = gap;
@@ -545,6 +557,9 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
             _ => {}
         }
     }
+    if !saw_non_session_meta {
+        return CacheUsageState::new(initial_epoch.to_string()).snapshot();
+    }
     if !found {
         state.aggregate.unknown = Some(CacheUsageUnknownReason::Legacy);
         state.aggregate.ended = None;
@@ -558,6 +573,8 @@ pub fn cache_usage_from_rollout(initial_epoch: &str, items: &[RolloutItem]) -> C
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::protocol::SessionMeta;
+    use protocol::protocol::SessionMetaLine;
     use protocol::protocol::TokenCountEvent;
 
     fn generation_usage() -> ModelRequestUsage {
@@ -862,6 +879,88 @@ mod tests {
         assert_eq!(
             snapshot.result,
             CacheUsageResult::Unknown { reason: CacheUsageUnknownReason::UnclosedScope },
+        );
+    }
+
+    #[test]
+    fn borrowed_scan_matches_expected_session_meta_and_token_states() {
+        let meta = RolloutItem::SessionMeta(SessionMetaLine {
+            meta: SessionMeta::default(),
+            git: None,
+        });
+        let mut state = CacheUsageState::new("epoch".into());
+        state.pending("turn");
+        let pending = record(state.checkpoint());
+        state.aggregate.merge(ModelRequestUsage {
+            reported_requests: 1,
+            ended_requests: Some(1),
+            input_tokens: 10,
+            cached_input_tokens: 5,
+            ..ModelRequestUsage::default()
+        });
+        let closed = record(state.seal("turn").unwrap());
+
+        // Metadata-only prefixes take the empty shortcut. Compare against the
+        // borrowed scan for parity, but also pin the exact shape so the test
+        // cannot pass merely because both sides share an implementation.
+        for items in [
+            vec![],
+            vec![meta.clone()],
+            vec![meta.clone(), meta.clone()],
+        ] {
+            let owned = cache_usage_from_rollout("epoch", &items);
+            let shared: Vec<Arc<RolloutItem>> = items.iter().cloned().map(Arc::new).collect();
+            let borrowed = cache_usage_from_rollout_refs(
+                "epoch",
+                shared.iter().map(Arc::as_ref),
+            );
+            assert_eq!(borrowed, owned, "items: {items:?}");
+            assert_eq!(borrowed.result, CacheUsageResult::Empty);
+            assert_eq!(borrowed.ended_requests.as_deref(), Some("0"));
+            assert!(borrowed.generation.is_some());
+        }
+
+        // Prefixes with real records must not take the empty shortcut.
+        for items in [
+            vec![meta.clone(), pending.clone()],
+            vec![meta.clone(), pending.clone(), closed.clone()],
+            vec![pending.clone()],
+        ] {
+            let owned = cache_usage_from_rollout("epoch", &items);
+            let shared: Vec<Arc<RolloutItem>> = items.iter().cloned().map(Arc::new).collect();
+            let borrowed = cache_usage_from_rollout_refs(
+                "epoch",
+                shared.iter().map(Arc::as_ref),
+            );
+            assert_eq!(borrowed, owned, "items: {items:?}");
+            assert_ne!(borrowed.result, CacheUsageResult::Empty);
+        }
+
+        // A `TokenCount` without a cache checkpoint is still non-metadata
+        // input. Pin the exact legacy shape independently of the shared
+        // implementation: taking the empty shortcut here would yield `Empty`
+        // with `ended_requests = Some("0")` and `Some` generation instead.
+        let token_count_only = [RolloutItem::EventMsg(EventMsg::TokenCount(
+            TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: None,
+            },
+        ))];
+        let borrowed = cache_usage_from_rollout_refs("epoch", token_count_only.iter());
+        assert_eq!(
+            borrowed.result,
+            CacheUsageResult::Unknown {
+                reason: CacheUsageUnknownReason::Legacy,
+            },
+        );
+        assert_eq!(borrowed.ended_requests, None);
+        assert!(borrowed.generation.is_none());
+        let shared: Vec<Arc<RolloutItem>> =
+            token_count_only.iter().cloned().map(Arc::new).collect();
+        assert_eq!(
+            cache_usage_from_rollout_refs("epoch", shared.iter().map(Arc::as_ref)),
+            borrowed,
         );
     }
 
