@@ -1377,3 +1377,37 @@ restart-recovery burst at 04:38:39 together with `auto-compact-0` provider
 traffic, so it is restart-time concurrency, not a steady-state regression. Noted
 rather than dismissed: it needs re-checking on steady-state samples before any
 conclusion.
+
+### Round 5 dispatch (2026-11-22, from installed 5f7707f7 evidence)
+
+All three dev checkouts synced to canonical `696a65685`.
+
+- dev1: `perf/record-initial-history-single-pass`. `record_initial_history`
+  (`thread-service/src/session/mod.rs:1516-1600`) traverses the same resumed
+  items at least four times: `new_default_turn` (unconditional full turn build),
+  `initial_history_has_prior_user_turns` (full predicate scan),
+  `apply_rollout_reconstruction` (full reverse scan), and
+  `last_token_info_from_rollout` (another scan). Brief asks to fold the
+  predicate and token-info into the reconstruction pass and to justify or defer
+  the `new_default_turn` construction, with equivalence tests for rollback and
+  mixed user-boundary corpora.
+- dev2: `fix/thread-service-test-hang`. PM reproduced the `thread-service --lib`
+  suite hanging twice at 0% CPU for 33 minutes and 62 minutes; a third instance
+  from another owner also hung. The brief requires locating the exact test and
+  line, deciding whether it is a test-harness defect or a **real production
+  lost-wakeup**, and fixing the root cause — with an explicit prohibition on
+  weakening assertions to timeouts-only.
+
+PM error, recorded so it is not repeated: I claimed
+`make_session_and_context_with_code_mode_runtime` and
+`..._with_native_runtime` were dead code after grepping only
+`thread-service/src`. They have 1 and 2 real call sites in `tool-service`. That
+is the second time this round I concluded "dead" from a partial search — the
+first was `event_mapping.rs`. Rule: a dead-code claim requires a repo-wide
+search, and for `test_support` helpers specifically, a check of every crate
+that depends on `thread-service`.
+
+Also observed and not yet explained: the installed `thread/read` sample with
+`queue_wait_ms=455` occurred in the restart-recovery burst. Steady-state
+sampling is still too thin (one post-install sample) to claim an
+`include_turns` improvement; that claim stays unproven until more samples land.
