@@ -3133,3 +3133,195 @@ async fn restart_history_items_tolerate_malformed_lines() -> std::io::Result<()>
     );
     Ok(())
 }
+
+fn session_meta_line_for(id: ThreadId, subscriptions: Option<&[&str]>) -> String {
+    let ts = "2026-11-17T00:00:00Z";
+    let mut payload = serde_json::json!({
+        "id": id.to_string(), "timestamp": ts, "cwd": ".", "originator": "fixture",
+        "cli_version": "fixture", "source": "cli"
+    });
+    if let Some(subscriptions) = subscriptions {
+        payload["subscriptions"] = serde_json::json!(subscriptions);
+    }
+    serde_json::json!({"timestamp": ts, "type": "session_meta", "payload": payload}).to_string()
+}
+
+const RESPONSE_LINE_FIXTURE: &str =
+    r#"{"timestamp":"2026-11-17T00:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"fixture"}]}}"#;
+
+async fn resume_thread_id_of(path: &Path) -> std::io::Result<ThreadId> {
+    resume_thread_id(path).await
+}
+
+#[tokio::test]
+async fn resume_reads_thread_id_from_a_leading_session_meta() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("rollout.jsonl");
+    let thread_id = ThreadId::new();
+    let text = [
+        session_meta_line_for(thread_id, None),
+        RESPONSE_LINE_FIXTURE.to_string(),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    // The fast path must agree with the scan it replaces.
+    let scanned = read_latest_session_meta_line(&path, true).await?;
+    assert_eq!(resume_thread_id_of(&path).await?, scanned.meta.id);
+    assert_eq!(resume_thread_id_of(&path).await?, thread_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_tolerates_a_later_same_id_meta_appended_by_metadata_updates()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("rollout.jsonl");
+    let thread_id = ThreadId::new();
+    // Metadata updates (memory mode, subscriptions, external reconnect) append a
+    // second session_meta that carries the same id, so first line == last line.
+    let text = [
+        session_meta_line_for(thread_id, None),
+        RESPONSE_LINE_FIXTURE.to_string(),
+        session_meta_line_for(thread_id, Some(&["event_command"])),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    assert_eq!(resume_thread_id_of(&path).await?, thread_id);
+    let scanned = read_latest_session_meta_line(&path, true).await?;
+    assert_eq!(scanned.meta.id, thread_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_keeps_the_scan_result_for_forked_rollouts() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("rollout.jsonl");
+    let fork_id = ThreadId::new();
+    let parent_id = ThreadId::new();
+    // Fork layout: the leading meta is the new thread and records forked_from_id;
+    // the copied parent meta follows. The scan has always resolved this to the
+    // parent, and the fast path must not change that.
+    let forked_meta = session_meta_line_for(fork_id, None).replacen(
+        "\"id\":",
+        &format!("\"forked_from_id\":\"{parent_id}\",\"id\":"),
+        1,
+    );
+    let text = [
+        forked_meta,
+        session_meta_line_for(parent_id, None),
+        RESPONSE_LINE_FIXTURE.to_string(),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    let scanned = read_latest_session_meta_line(&path, true).await?;
+    assert_eq!(scanned.meta.id, parent_id, "fixture must look like a fork");
+    assert_eq!(resume_thread_id_of(&path).await?, parent_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_falls_back_to_the_scan_for_legacy_files_without_a_leading_meta()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("rollout.jsonl");
+    let thread_id = ThreadId::new();
+    // Legacy single-file rollout: content first, session_meta later.
+    let text = [
+        RESPONSE_LINE_FIXTURE.to_string(),
+        r#"{"timestamp":"2026-11-17T00:00:02Z","type":"event_msg","payload":{"type":"user_message","message":"hi","images":[]}}"#.to_string(),
+        session_meta_line_for(thread_id, None),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    assert_eq!(resume_thread_id_of(&path).await?, thread_id);
+    assert_eq!(
+        resume_thread_id_of(&path).await?,
+        read_latest_session_meta_line(&path, true).await?.meta.id
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_rejects_files_without_session_metadata_like_the_scan() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let empty = home.path().join("empty.jsonl");
+    fs::write(&empty, "")?;
+    let no_meta = home.path().join("no-meta.jsonl");
+    fs::write(&no_meta, format!("{RESPONSE_LINE_FIXTURE}\n"))?;
+
+    for path in [&empty, &no_meta] {
+        let fast = resume_thread_id_of(path).await.unwrap_err();
+        let scanned = read_latest_session_meta_line(path, true).await.unwrap_err();
+        assert_eq!(fast.kind(), scanned.kind(), "{}", path.display());
+        assert_eq!(fast.to_string(), scanned.to_string(), "{}", path.display());
+        assert!(
+            fast.to_string().contains("does not contain session metadata"),
+            "unexpected error for {}: {fast}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_prefers_the_manifest_thread_id_over_the_file_contents() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let container = home.path().join("thread");
+    fs::create_dir(&container)?;
+    let manifest_thread_id = ThreadId::new();
+    let file_thread_id = ThreadId::new();
+    assert_ne!(manifest_thread_id, file_thread_id);
+    let head = container.join("compact-000001.jsonl");
+    fs::write(
+        &head,
+        format!("{}\n{RESPONSE_LINE_FIXTURE}\n", session_meta_line_for(file_thread_id, None)),
+    )?;
+    fs::write(
+        segment_manifest_path_for_rollout(&container),
+        serde_json::json!({
+            "version": 1,
+            "thread_id": manifest_thread_id.to_string(),
+            "head": "compact-000001.jsonl",
+            "segments": ["compact-000001.jsonl"],
+            "updated_at": "2026-11-18T00:00:00Z"
+        })
+        .to_string(),
+    )?;
+
+    // Resolution and the recorded identity both follow the manifest.
+    assert_eq!(
+        resolve_current_segment_path(&container).await?,
+        head
+    );
+    assert_eq!(resume_thread_id_of(&head).await?, file_thread_id);
+    let chain = SegmentChain::new(container.clone(), file_thread_id);
+    assert_eq!(chain.thread_id, manifest_thread_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn resume_falls_back_when_the_first_line_meta_is_unparsable() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("rollout.jsonl");
+    let thread_id = ThreadId::new();
+    let broken_meta = r#"{"timestamp":"2026-11-17T00:00:00Z","type":"session_meta","payload":{"id":"not-a-uuid"}}"#;
+    let text = [
+        broken_meta.to_string(),
+        RESPONSE_LINE_FIXTURE.to_string(),
+        session_meta_line_for(thread_id, None),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    assert_eq!(resume_thread_id_of(&path).await?, thread_id);
+    Ok(())
+}
