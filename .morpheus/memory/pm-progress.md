@@ -115,6 +115,86 @@ Dev checkouts fast-forwarded to `30f896a86`. dev1 retains its known untracked
 `annotation-input-inspect` design folder (previously recorded as intentionally
 kept). Disk 53GiB free.
 
+### dev1 merged: model catalog refresh off the ACK path (2026-11-21)
+
+`7864649a9` merged as `9a6594b9b` (6 files +621/−73). `OnlineIfUncached` no
+longer blocks on `/models`: with a servable in-memory catalog it serves
+immediately and schedules a single-flight background refresh; only a genuinely
+empty catalog (no bundled fallback) still fetches inline.
+
+- Manager state moved behind one `Arc<Inner>`; `refresh_in_flight` is taken with
+  `try_lock_owned` before spawn and moved into the task, so concurrent callers
+  coalesce and `Online`/background refreshes cannot race. No tokio runtime →
+  inline fetch, so a refresh is never dropped.
+- `refresh_if_new_etag` now takes the lock and re-checks the ETag instead of
+  waiting out the background refresh and then fetching again.
+- `resolve_default_model` derives the default from the presets it already
+  fetched, removing the second refresh entry per spawn.
+- `codex debug models` switched to `Online` after review caught that it would
+  otherwise regress to the bundled catalog; `get_etag` became `#[cfg(test)]`
+  after review caught it as dead code that `-D warnings` would reject.
+- Owner A/B (release, mock `/models` at 1500ms, 10 runs each): `handler_ms` p50
+  **1597.8 → 42.1**, with `/models` unfinished at ACK and completing afterwards.
+- PM re-verified on merged canonical: `model-service manager::tests` 42P,
+  `codex-cli --lib` 13P, `app-server --bin` builds.
+
+Accepted tradeoffs (recorded, not defects):
+- The model picker's first `/models` call after a cold cache now shows the
+  bundled catalog and picks up the refreshed one from the next call (disk cache
+  carries it); baseline blocked and returned fresh. `openai` is the default
+  provider and always has a bundled catalog, so the common path is covered.
+- Custom command-auth providers (`traex`/`deepseek`-style, empty catalog with
+  `ModelCachePolicy::Disabled`) still block up to 5s per new session. This is
+  unchanged from baseline, not a regression; fixing it needs a bundled fallback
+  or a persisted cache for those providers — separate task.
+- Single-flight is per manager instance; `/models` builds a fresh manager each
+  call, so two concurrent picker calls can still each fetch (same as baseline).
+
+### dev2 merged: skip hook rebuild on read-only resume (2026-11-21)
+
+`bba71ffc9` merged as `dad0e8526` (11 files +262/−21). `thread/read` on a loaded
+thread re-applied persisted resume metadata, which unconditionally cleared the
+plugin and skill caches and then rebuilt the session hook runtime — re-running
+`plugins_for_config` for every enabled plugin.
+
+- New explicit `LiveThreadHooksPolicy { Rebuild, Skip }` on
+  `apply_persisted_resume_metadata`; the caller states its need rather than the
+  callee inferring it from config equality (that inference was rejected earlier
+  because both caches key on config content only, so an edited `SKILL.md` would
+  never take effect).
+- `thread/read` passes `Skip`: settings still commit (assignment + commit
+  revision fence intact), permission-profile proxy refresh still runs, but no
+  cache clear, no hook rebuild, no hook publish.
+- `turn/start` passes `Rebuild`: field-for-field identical to before, so the
+  next turn admission still rebuilds from the authoritative config. This is why
+  freshness is unchanged: read and turn previously each paid the rebuild; only
+  the read-side copy is removed.
+- Owner attribution first proved the shape: `store_ms + repair_ms` p50 358ms vs
+  `auto_resume_ms` p50 359ms (no missing term); `build_hooks_ms` p50 84.7ms /
+  max 294.3ms, `plugin_hook_sources_ms` p50 72.5ms. The earlier "7 plugins cold
+  load 95MB" claim was self-retracted — those config entries are
+  `plugin is not installed` in the real store; the real cost is the 25
+  chatgpt-global plugins (`openai-templates` 47ms alone).
+- Owner A/B (debug, real installed state, 20MB rollout, n=20/16 alternating):
+  `auto_resume_ms` p50 **413 → 174 (−57.8%)**, distributions disjoint
+  (after max 201 < before min 217), `view_ms` unchanged, responses leaf-equal.
+- Freshness pinned by tests: edited `SKILL.md` visible after a cache clear;
+  edited plugin `hooks.json` visible after a cache clear; `Skip` leaves the
+  published hook runtime `ptr_eq`-identical and commit == assignment; `Rebuild`
+  republishes.
+- PM re-verified on merged canonical: `resume_metadata_` 5P/1F,
+  `skills_for_config_reflects_edited_skill_body` 1P,
+  `thread_read_activity_projection` 59P, `app-server --bin` builds. The one
+  failure (`persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ordinary_diff`)
+  reproduces identically in a clean worktree at `9a6594b9b`, so it is
+  pre-existing.
+
+Residual: the rollout re-read (`load_loaded_resume_snapshot`, p50 ~163ms on a
+20MB file) is untouched. dev2 proved it cannot be skipped without either a new
+in-memory authoritative item list or an mtime/size cache, both excluded, so it
+stays as a known residual. The turn-side hook rebuild (~85ms per turn) is also
+untouched and needs the separate cache-invalidation task.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
