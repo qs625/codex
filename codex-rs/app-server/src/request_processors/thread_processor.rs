@@ -567,7 +567,19 @@ pub(super) fn merge_persisted_resume_metadata_from_live_config(
     if !caller_selected_model {
         seed_model_overrides_from_live_config(request_overrides, typesafe_overrides, live_config);
     }
-    projection_changed
+    // The stored run config is a derived repair target too: once the projection
+    // is authoritative, a run config that disagrees with it is stale and must be
+    // rewritten even though no model column changed. Threads without a run
+    // config have nothing to repair.
+    let run_config_stale = persisted_metadata.run_config.is_some()
+        && !run_config_matches_projection(persisted_metadata);
+    if run_config_stale {
+        // Keep the in-memory projection coherent with what is about to be
+        // persisted, so callers that read the repaired run config from this
+        // metadata (rather than re-reading the DB) see the new value.
+        persisted_metadata.run_config = reconciled_run_config(persisted_metadata);
+    }
+    projection_changed || run_config_stale
 }
 
 pub(super) fn latest_thread_run_config(
@@ -802,29 +814,8 @@ pub(super) async fn persist_reconciled_thread_run_config(
     thread_store: &Arc<dyn ThreadStore>,
     metadata: &ThreadMetadata,
 ) -> Result<(), JSONRPCErrorError> {
-    // The store derives model/provider/effort from a run config patch, so a
-    // stale run config would undo the last model fact observed in the rollout.
-    // Only write the atomic run config when it agrees with the reconciled
-    // projection; otherwise keep the run config untouched and repair just the
-    // projected columns.
-    let run_config = metadata
-        .run_config
-        .clone()
-        .filter(|_| run_config_matches_projection(metadata));
-    let patch = if run_config.is_some() {
-        StoreThreadMetadataPatch {
-            run_config,
-            ..Default::default()
-        }
-    } else {
-        StoreThreadMetadataPatch {
-            model: metadata.model.clone(),
-            model_provider: Some(metadata.model_provider.clone()),
-            reasoning_effort: metadata.reasoning_effort,
-            ..Default::default()
-        }
-    };
-    if patch.run_config.is_none() && patch.model.is_none() {
+    let patch = reconciled_run_config_patch(metadata);
+    if patch.is_empty() {
         return Ok(());
     }
     thread_store
@@ -841,6 +832,53 @@ pub(super) async fn persist_reconciled_thread_run_config(
                 metadata.id
             ))
         })
+}
+
+/// Build the patch that writes a reconciled run config without deriving it.
+fn reconciled_run_config_patch(metadata: &ThreadMetadata) -> StoreThreadMetadataPatch {
+    // The reconciled projection is the newest model fact, but a run config only
+    // records an explicit `thread/runConfig/set`, so the stored run config can
+    // lag behind it. Writing that stale run config back through the default
+    // patch would derive the model columns from it and undo the repair, so the
+    // run config is rewritten in column-only mode: the store touches just that
+    // column, and the model trio is repaired from the projection explicitly.
+    let run_config = reconciled_run_config(metadata);
+    let column_only = run_config.is_some();
+    StoreThreadMetadataPatch {
+        run_config,
+        run_config_patch_mode: if column_only {
+            StoreRunConfigPatchMode::RunConfigColumnOnly
+        } else {
+            StoreRunConfigPatchMode::DeriveModelColumns
+        },
+        // The projection is authoritative for the model columns on this path,
+        // including a cleared `reasoning_effort`, which a bare `None` cannot
+        // express in column-only mode.
+        model_columns_authoritative: column_only,
+        model: metadata.model.clone(),
+        model_provider: Some(metadata.model_provider.clone()),
+        reasoning_effort: metadata.reasoning_effort,
+        ..Default::default()
+    }
+}
+
+/// The stored run config, restated in terms of the reconciled model columns.
+///
+/// `service_tier` is not part of the projection, so it keeps the value the run
+/// config already recorded. Returns `None` when the thread never had an
+/// explicit run config, or when the projection has no model fact to repair it
+/// with; callers then fall back to repairing just the model columns.
+fn reconciled_run_config(metadata: &ThreadMetadata) -> Option<protocol::protocol::ThreadRunConfig> {
+    let run_config = metadata.run_config.clone()?;
+    if run_config_matches_projection(metadata) {
+        return Some(run_config);
+    }
+    Some(protocol::protocol::ThreadRunConfig {
+        model: metadata.model.clone()?,
+        model_provider: metadata.model_provider.clone(),
+        reasoning_effort: metadata.reasoning_effort,
+        service_tier: run_config.service_tier,
+    })
 }
 
 fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {

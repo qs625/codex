@@ -302,19 +302,32 @@ async fn write_metadata_update(
     if let Some(name) = patch.name {
         metadata.title = name.unwrap_or_default();
     }
+    // A run config normally derives the model columns, and then wins over any
+    // explicit model fields in the same patch. In column-only mode the run
+    // config touches just its own column, so explicit model fields still apply.
+    // `model_columns_authoritative` additionally lets that mode clear
+    // `reasoning_effort`, which a plain `None` cannot express.
+    let derive_model_columns_from_run_config =
+        patch.run_config.is_some() && patch.run_config_patch_mode.is_derive_model_columns();
+    let run_config_present = patch.run_config.is_some();
     if let Some(run_config) = patch.run_config {
-        metadata.model_provider = run_config.model_provider.clone();
-        metadata.model = Some(run_config.model.clone());
-        metadata.reasoning_effort = run_config.reasoning_effort;
+        if derive_model_columns_from_run_config {
+            metadata.model_provider = run_config.model_provider.clone();
+            metadata.model = Some(run_config.model.clone());
+            metadata.reasoning_effort = run_config.reasoning_effort;
+        }
         metadata.run_config = Some(run_config);
-    } else {
+    }
+    if !derive_model_columns_from_run_config {
         if let Some(model_provider) = patch.model_provider {
             metadata.model_provider = model_provider;
         }
         if let Some(model) = patch.model {
             metadata.model = Some(model);
         }
-        if let Some(reasoning_effort) = patch.reasoning_effort {
+        if patch.model_columns_authoritative && run_config_present {
+            metadata.reasoning_effort = patch.reasoning_effort;
+        } else if let Some(reasoning_effort) = patch.reasoning_effort {
             metadata.reasoning_effort = Some(reasoning_effort);
         }
     }
@@ -1943,6 +1956,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn default_run_config_patch_wins_over_explicit_model_columns() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_056);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-40-00", uuid).expect("session file");
+
+        let run_config = protocol::protocol::ThreadRunConfig {
+            model: "run-config-model".to_string(),
+            model_provider: "run-config-provider".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            service_tier: None,
+        };
+        // No explicit mode: the documented default is that the atomic run
+        // config derives and therefore wins over the explicit model columns.
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    run_config: Some(run_config.clone()),
+                    model: Some("explicit-model".to_string()),
+                    model_provider: Some("explicit-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+                    model_columns_authoritative: true,
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("default run config patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(metadata.run_config, Some(run_config.clone()));
+        assert_eq!(metadata.model.as_deref(), Some("run-config-model"));
+        assert_eq!(metadata.model_provider, "run-config-provider");
+        assert_eq!(
+            metadata.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::Low)
+        );
+    }
+
+    #[tokio::test]
     async fn run_config_patch_atomically_repairs_model_provider_and_effort() {
         let home = TempDir::new().expect("temp dir");
         let config = test_config(home.path());
@@ -1990,6 +2056,451 @@ mod tests {
             Some(protocol::openai_models::ReasoningEffort::Low)
         );
         assert_eq!(metadata.run_config, Some(run_config));
+    }
+
+    #[tokio::test]
+    async fn run_config_column_only_patch_leaves_model_columns_untouched() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_052);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-36-00", uuid).expect("session file");
+
+        // The stored projection already reflects the newest model fact.
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("live-model".to_string()),
+                    model_provider: Some("live-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("seed projection");
+
+        let run_config = protocol::protocol::ThreadRunConfig {
+            model: "live-model".to_string(),
+            model_provider: "live-provider".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            service_tier: Some("priority".to_string()),
+        };
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    run_config: Some(run_config.clone()),
+                    run_config_patch_mode: crate::RunConfigPatchMode::RunConfigColumnOnly,
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("column-only run config patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(metadata.run_config, Some(run_config));
+        assert_eq!(metadata.model.as_deref(), Some("live-model"));
+        assert_eq!(metadata.model_provider, "live-provider");
+        assert_eq!(
+            metadata.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::Low)
+        );
+    }
+
+    #[tokio::test]
+    async fn run_config_column_only_patch_prefers_explicit_model_fields() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_053);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-37-00", uuid).expect("session file");
+
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("live-model".to_string()),
+                    model_provider: Some("live-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("seed projection");
+
+        let run_config = protocol::protocol::ThreadRunConfig {
+            model: "older-model".to_string(),
+            model_provider: "older-provider".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::High),
+            service_tier: None,
+        };
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("newest-model".to_string()),
+                    model_provider: Some("newest-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Medium),
+                    run_config: Some(run_config.clone()),
+                    run_config_patch_mode: crate::RunConfigPatchMode::RunConfigColumnOnly,
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("column-only run config patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(metadata.run_config, Some(run_config));
+        assert_eq!(
+            metadata.model.as_deref(),
+            Some("newest-model"),
+            "column-only mode must not derive the model column from the run config"
+        );
+        assert_eq!(metadata.model_provider, "newest-provider");
+        assert_eq!(
+            metadata.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::Medium)
+        );
+    }
+
+    #[tokio::test]
+    async fn name_or_preview_patch_does_not_touch_model_columns() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_054);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-38-00", uuid).expect("session file");
+
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("live-model".to_string()),
+                    model_provider: Some("live-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("seed projection");
+
+        // A name patch also re-reconciles the rollout (a pre-existing path), so
+        // assert the patch-application semantics directly here: the name write
+        // itself must not derive the model columns.
+        let state_db = store
+            .state_db()
+            .await
+            .expect("state db should be configured");
+        write_metadata_update(
+            &store,
+            &state_db,
+            thread_id,
+            ThreadMetadataPatch {
+                name: Some(Some("Renamed thread".to_string())),
+                ..Default::default()
+            },
+            /*include_archived*/ false,
+            /*live_rollout_path*/ None,
+        )
+        .await
+        .expect("name patch should apply");
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    preview: Some("Updated preview".to_string()),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("preview patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(metadata.title, "Renamed thread");
+        assert_eq!(metadata.preview.as_deref(), Some("Updated preview"));
+        assert_eq!(metadata.model.as_deref(), Some("live-model"));
+        assert_eq!(metadata.model_provider, "live-provider");
+        assert_eq!(
+            metadata.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::Low)
+        );
+    }
+
+    #[tokio::test]
+    async fn column_only_authoritative_patch_clears_reasoning_effort() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_055);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-39-00", uuid).expect("session file");
+
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("live-model".to_string()),
+                    model_provider: Some("live-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("seed projection");
+
+        // A bare `None` means "unchanged"; the authoritative flag is what lets
+        // this patch actually clear the column.
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    run_config: Some(protocol::protocol::ThreadRunConfig {
+                        model: "live-model".to_string(),
+                        model_provider: "live-provider".to_string(),
+                        reasoning_effort: None,
+                        service_tier: None,
+                    }),
+                    run_config_patch_mode: crate::RunConfigPatchMode::RunConfigColumnOnly,
+                    model_columns_authoritative: true,
+                    model: Some("live-model".to_string()),
+                    model_provider: Some("live-provider".to_string()),
+                    reasoning_effort: None,
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("authoritative column-only patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(
+            metadata.reasoning_effort, None,
+            "the authoritative flag must let a column-only patch clear the effort"
+        );
+        assert_eq!(metadata.model.as_deref(), Some("live-model"));
+        assert_eq!(metadata.model_provider, "live-provider");
+    }
+
+    #[tokio::test]
+    async fn repaired_run_config_survives_a_later_rollout_reconcile() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_058);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path =
+            write_session_file(home.path(), "2025-01-03T15-42-00", uuid).expect("session file");
+
+        // The rollout records an older run config, then a newer turn fact.
+        let stale_run_config = protocol::protocol::ThreadRunConfig {
+            model: "stale-model".to_string(),
+            model_provider: "stale-provider".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            service_tier: None,
+        };
+        {
+            use std::io::Write;
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .expect("open rollout");
+            writeln!(
+                file,
+                "{}",
+                serde_json::json!({
+                    "timestamp": "2025-01-03T15:42:01Z",
+                    "type": "event_msg",
+                    "payload": {"type": "thread_run_config_updated", "runConfig": stale_run_config}
+                })
+            )
+            .expect("append run config");
+            writeln!(
+                file,
+                "{}",
+                serde_json::json!({
+                    "timestamp": "2025-01-03T15:42:02Z",
+                    "type": "turn_context",
+                    "payload": {
+                        "cwd": home.path(),
+                        "approval_policy": "never",
+                        "sandbox_policy": {"type": "danger-full-access"},
+                        "model": "live-model",
+                        "effort": "low",
+                        "summary": "auto"
+                    }
+                })
+            )
+            .expect("append turn context");
+        }
+
+        // A reconciled row: model columns follow the newest fact, run config
+        // already restated from them.
+        let repaired_run_config = protocol::protocol::ThreadRunConfig {
+            model: "live-model".to_string(),
+            model_provider: "test-provider".to_string(),
+            reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+            service_tier: None,
+        };
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model: Some("live-model".to_string()),
+                    model_provider: Some("test-provider".to_string()),
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    run_config: Some(repaired_run_config.clone()),
+                    run_config_patch_mode: crate::RunConfigPatchMode::RunConfigColumnOnly,
+                    model_columns_authoritative: true,
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("seed repaired row");
+
+        // A rename re-extracts the whole rollout. Its older run config must not
+        // overwrite the repaired column.
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    name: Some(Some("Renamed after repair".to_string())),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("rename should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(metadata.title, "Renamed after repair");
+        assert_eq!(
+            metadata.run_config,
+            Some(repaired_run_config),
+            "a rollout re-extraction must not roll back the repaired run config"
+        );
+        assert_eq!(metadata.model.as_deref(), Some("live-model"));
+        assert_eq!(
+            metadata.model_provider, "test-provider",
+            "the provider must stay consistent with the repaired run config"
+        );
+    }
+
+    #[tokio::test]
+    async fn authoritative_flag_without_a_run_config_keeps_effort() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        let uuid = Uuid::from_u128(3_057);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        write_session_file(home.path(), "2025-01-03T15-41-00", uuid).expect("session file");
+
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    reasoning_effort: Some(protocol::openai_models::ReasoningEffort::Low),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("seed effort");
+
+        // The flag is documented as column-only-only; a patch without a run
+        // config must not use it to clear the effort.
+        store
+            .update_thread_metadata(UpdateThreadMetadataParams {
+                thread_id,
+                patch: ThreadMetadataPatch {
+                    model_columns_authoritative: true,
+                    model: Some("live-model".to_string()),
+                    reasoning_effort: None,
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("non-run-config patch should apply");
+
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("state read should succeed")
+            .expect("thread metadata should exist");
+        assert_eq!(
+            metadata.reasoning_effort,
+            Some(protocol::openai_models::ReasoningEffort::Low),
+            "the authoritative flag must be inert without a run config"
+        );
+        assert_eq!(metadata.model.as_deref(), Some("live-model"));
     }
 
     #[tokio::test]

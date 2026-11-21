@@ -1544,7 +1544,7 @@ impl ThreadRequestProcessor {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
             None => None,
         };
-        let run_config = history_run_config.or_else(|| {
+        let mut run_config = history_run_config.or_else(|| {
             persisted_metadata
                 .as_ref()
                 .and_then(|metadata| metadata.run_config.clone())
@@ -1646,6 +1646,16 @@ impl ThreadRequestProcessor {
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
             }
+        }
+        // The head-only snapshot keeps the rollout's last `ThreadRunConfigUpdated`,
+        // which can be older than a run config repaired against the live session.
+        // The persisted column is the reconciled value, so it wins whenever it
+        // exists; the rollout only supplies a run config when the DB has none.
+        if let Some(persisted_run_config) = persisted_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.run_config.clone())
+        {
+            run_config = Some(persisted_run_config);
         }
 
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {

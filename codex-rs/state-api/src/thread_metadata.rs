@@ -296,6 +296,49 @@ impl ThreadMetadata {
         }
     }
 
+    /// Keep a reconciled run config when re-extracting an older rollout.
+    ///
+    /// `thread_metadata_sync` records `model` for both `TurnContext` and
+    /// `ThreadRunConfigUpdated`, so a rollout whose run config disagrees with
+    /// the model columns extracted from the same rollout has an older run
+    /// config. Re-extracting such a rollout must not overwrite a run config
+    /// that reconciliation already repaired against a newer live fact.
+    ///
+    /// The rule is deliberately narrow. It only defers to the stored run
+    /// config when all of these hold:
+    /// - the extracted run config disagrees with the model columns extracted
+    ///   alongside it, so the rollout's run config is itself superseded;
+    /// - the stored run config agrees with the stored model columns, so the
+    ///   stored row is a reconciled one rather than a half-written row;
+    /// - the extracted and stored models are the same fact, so the rollout has
+    ///   not moved on to a newer model since the repair.
+    ///
+    /// The provider is not part of the trigger: `turn_context` carries no
+    /// provider, so re-extraction can report a session-level provider that
+    /// differs from the live provider a repair recorded. When the rule fires it
+    /// restores the stored provider alongside the run config, keeping the row
+    /// internally consistent.
+    pub fn prefer_existing_reconciled_run_config(&mut self, existing: &Self) {
+        let incoming_run_config_is_current = self.run_config.as_ref().is_some_and(|run_config| {
+            self.model.as_deref() == Some(run_config.model.as_str())
+                && self.model_provider == run_config.model_provider
+                && self.reasoning_effort == run_config.reasoning_effort
+        });
+        let existing_run_config_is_reconciled =
+            existing.run_config.as_ref().is_some_and(|run_config| {
+                existing.model.as_deref() == Some(run_config.model.as_str())
+                    && existing.model_provider == run_config.model_provider
+                    && existing.reasoning_effort == run_config.reasoning_effort
+            });
+        // `existing_run_config_is_reconciled` already guarantees `existing.model`
+        // is set; the explicit check keeps "both sides None" from counting.
+        let same_model_fact = existing.model.is_some() && existing.model == self.model;
+        if !incoming_run_config_is_current && existing_run_config_is_reconciled && same_model_fact {
+            self.run_config = existing.run_config.clone();
+            self.model_provider.clone_from(&existing.model_provider);
+        }
+    }
+
     /// Return the list of field names that differ between `self` and `other`.
     pub fn diff_fields(&self, other: &Self) -> Vec<&'static str> {
         let mut diffs = Vec::new();
@@ -416,5 +459,109 @@ fn enum_to_string<T: Serialize>(value: &T) -> String {
         Ok(serde_json::Value::String(value)) => value,
         Ok(other) => other.to_string(),
         Err(_) => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod run_config_precedence_tests {
+    use super::*;
+
+    fn metadata(model: &str, provider: &str, run_config: Option<(&str, &str)>) -> ThreadMetadata {
+        let mut metadata = ThreadMetadataBuilder::new(
+            ThreadId::new(),
+            PathBuf::from("/tmp/rollout.jsonl"),
+            Utc::now(),
+            protocol::protocol::SessionSource::Cli,
+        )
+        .build(provider);
+        metadata.model = Some(model.to_string());
+        metadata.model_provider = provider.to_string();
+        metadata.reasoning_effort = None;
+        metadata.run_config = run_config.map(|(model, provider)| ThreadRunConfig {
+            model: model.to_string(),
+            model_provider: provider.to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        });
+        metadata
+    }
+
+    #[test]
+    fn keeps_a_reconciled_run_config_when_the_rollout_one_is_superseded() {
+        // Stored row is the reconciled one: same model fact, run config agrees.
+        let existing = metadata(
+            "live-model",
+            "live-provider",
+            Some(("live-model", "live-provider")),
+        );
+        // Re-extraction of the rollout: same model fact, but its older run config.
+        let mut incoming = metadata(
+            "live-model",
+            "session-provider",
+            Some(("stale-model", "stale-provider")),
+        );
+
+        incoming.prefer_existing_reconciled_run_config(&existing);
+
+        assert_eq!(
+            incoming.run_config, existing.run_config,
+            "a superseded rollout run config must not replace the repaired column"
+        );
+        assert_eq!(
+            incoming.model_provider, "live-provider",
+            "the stored provider is restored so the row stays internally consistent"
+        );
+    }
+
+    #[test]
+    fn keeps_a_current_rollout_run_config() {
+        let existing = metadata(
+            "live-model",
+            "live-provider",
+            Some(("live-model", "live-provider")),
+        );
+        // The rollout's run config is the newest fact and agrees with its columns.
+        let mut incoming = metadata(
+            "newer-model",
+            "newer-provider",
+            Some(("newer-model", "newer-provider")),
+        );
+
+        incoming.prefer_existing_reconciled_run_config(&existing);
+
+        assert_eq!(
+            incoming
+                .run_config
+                .as_ref()
+                .map(|run_config| run_config.model.as_str()),
+            Some("newer-model"),
+            "a current rollout run config must win"
+        );
+    }
+
+    #[test]
+    fn keeps_a_rollout_run_config_when_the_model_fact_advanced() {
+        // Stored row is coherent, but the rollout has since moved to a newer model.
+        let existing = metadata(
+            "old-model",
+            "old-provider",
+            Some(("old-model", "old-provider")),
+        );
+        let mut incoming = metadata(
+            "newer-model",
+            "newer-provider",
+            Some(("newer-run-config", "newer-provider")),
+        );
+
+        incoming.prefer_existing_reconciled_run_config(&existing);
+
+        assert_eq!(
+            incoming
+                .run_config
+                .as_ref()
+                .map(|run_config| run_config.model.as_str()),
+            Some("newer-run-config"),
+            "a run config from a newer model fact must not be masked"
+        );
     }
 }

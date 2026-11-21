@@ -423,6 +423,7 @@ use thread_store::GitInfoPatch as StoreGitInfoPatch;
 use thread_store::ListThreadsParams as StoreListThreadsParams;
 use thread_store::ReadThreadByRolloutPathParams as StoreReadThreadByRolloutPathParams;
 use thread_store::ReadThreadParams as StoreReadThreadParams;
+use thread_store::RunConfigPatchMode as StoreRunConfigPatchMode;
 use thread_store::SortDirection as StoreSortDirection;
 use thread_store::StoredThread;
 use thread_store::ThreadMetadataPatch as StoreThreadMetadataPatch;

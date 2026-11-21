@@ -564,6 +564,7 @@ pub async fn reconcile_rollout(
     if let Ok(Some(existing_metadata)) = ctx.get_thread(metadata.id).await {
         metadata.prefer_existing_identity(&existing_metadata);
         metadata.prefer_existing_git_info(&existing_metadata);
+        metadata.prefer_existing_reconciled_run_config(&existing_metadata);
     }
     match archived_only {
         Some(true) if metadata.archived_at.is_none() => {
