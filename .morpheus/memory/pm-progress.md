@@ -354,6 +354,18 @@ Recorded residual: `with_config_overrides` still matches by slug only and
 ignores the new `provider` field (pre-existing behavior; traex/deepseek slugs
 do not collide today). Separate task.
 
+**Higher-priority residual found by PM review** (not accepted as-is): the
+config-derived fallback is built from `model_info_stub`, which sets
+`supports_reasoning_summaries: false`. `TurnContext::effective_reasoning_effort`
+(`turn_context.rs:632-638`) returns `None` whenever that flag is false, so the
+first turn after a cold cache can be sent **without** the configured reasoning
+effort even though the provider does support it. dev3's note says the
+post-refresh remote sparse path behaves the same way, which would make this
+pre-existing — but the fallback now makes it reachable in the default `traex`
+path where it previously was not. Needs verification and, if confirmed, the
+fallback must carry the same capability flags the remote path sets. This must
+be resolved before the provider tranche is considered done end-to-end.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
