@@ -731,9 +731,7 @@ impl RolloutRecorder {
                 let head_path = resolve_current_segment_path(path.as_path())
                     .await
                     .unwrap_or(path);
-                let meta_line =
-                    read_latest_session_meta_line(head_path.as_path(), /*skip_other_types*/ true)
-                        .await?;
+                let thread_id = resume_thread_id(head_path.as_path()).await?;
                 (
                     Some(
                         tokio::fs::OpenOptions::new()
@@ -744,7 +742,7 @@ impl RolloutRecorder {
                     None,
                     head_path,
                     None,
-                    meta_line.meta.id,
+                    thread_id,
                 )
             }
         };
@@ -2104,6 +2102,53 @@ async fn persist_segment_manifest(
     let json = serde_json::to_vec_pretty(manifest).map_err(IoError::other)?;
     tokio::fs::write(temp_path.as_path(), json).await?;
     tokio::fs::rename(temp_path, manifest_path).await
+}
+
+/// Resolve the thread id a resumed rollout belongs to.
+///
+/// Every segment the writer creates starts with its `session_meta` line, so the
+/// common case reads exactly one line instead of scanning the whole file. The
+/// result is validated against the file itself rather than trusting the caller:
+/// a first line that is missing, unparsable, or not `session_meta` falls back to
+/// the full scan, which keeps legacy single-file rollouts working unchanged.
+///
+/// Forked rollouts are excluded from the fast path: their first line is the new
+/// thread's metadata (carrying `forked_from_id`) while the following line is the
+/// copied parent metadata, and the scan has always resolved those to the parent.
+async fn resume_thread_id(path: &Path) -> std::io::Result<ThreadId> {
+    if let Some(thread_id) = read_leading_session_meta_thread_id(path).await? {
+        return Ok(thread_id);
+    }
+    let meta_line = read_latest_session_meta_line(path, /*skip_other_types*/ true).await?;
+    Ok(meta_line.meta.id)
+}
+
+/// Read only the first line and return its session id when it is an unforked
+/// `session_meta`; anything else defers to the scan.
+async fn read_leading_session_meta_thread_id(path: &Path) -> std::io::Result<Option<ThreadId>> {
+    let file = tokio::fs::File::open(path).await?;
+    let mut reader = tokio::io::BufReader::new(file);
+    let mut first_line = String::new();
+    // `read_line` stops at the first newline, so this never touches the rest of
+    // the segment even when it is tens of megabytes.
+    if reader.read_line(&mut first_line).await? == 0 {
+        return Ok(None);
+    }
+    let trimmed = first_line.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) else {
+        return Ok(None);
+    };
+    match rollout_line.item {
+        // A fork's leading meta describes the new thread, not the one the scan
+        // resolves; keep the scan for it.
+        RolloutItem::SessionMeta(meta_line) if meta_line.meta.forked_from_id.is_none() => {
+            Ok(Some(meta_line.meta.id))
+        }
+        _ => Ok(None),
+    }
 }
 
 async fn read_latest_session_meta_line(
