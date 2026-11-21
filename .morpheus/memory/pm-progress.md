@@ -1097,12 +1097,12 @@ own domain derivation. Verified violations currently inside it:
   is the right direction). PM's earlier brief said "just delete it"; that was
   wrong and has been corrected to "move the derivation tests into
   `thread-history`, keep pure DTO tests in the contract crate".
-- `protocol/event_mapping.rs` (1749 lines) has **no consumer at all**:
-  `thread-service/src/event_mapping.rs` is a 6-line re-export of
-  `codex-turn-items`, and `rg` finds zero `app_server_protocol::parse_turn_item`
-  / `started_display_event_from_model_item` / ... users. `turn-items` is the
-  real domain home. This one is genuine dead code, not a layering judgement
-  call.
+- `protocol/event_mapping.rs` (1749 lines) — **PM initially called this dead
+  code and was wrong**; see the correction entry below. Its real exports are
+  `item_event_to_server_notification` / `_at` with 20 live call sites, and it
+  stays. The five helper names PM searched (`parse_turn_item`,
+  `started_display_event_from_model_item`, …) belong to `codex-turn-items`, so
+  searching for them proved nothing about this file.
 - `protocol/event_item_projection.rs` (1080 lines) does have real consumers
   (`thread-history`, `app-server`'s `ops.rs` and
   `thread_read_activity_projection.rs`), but it is also domain projection
@@ -1312,25 +1312,6 @@ PM verification on the merged tree: `app-server-protocol --lib` 237 passed,
 `thread-history --lib` 155 passed, `app-server --bin` builds. The owner also
 reported the `app-server-protocol` test name set as removed=29/added=0, i.e.
 tests were deleted or moved, never silently added to paper over a gap.
-
-### Correction: `event_mapping.rs` really is unused (2026-11-22)
-
-The owner pushed back that `event_mapping.rs` has 18 call sites and is a
-legitimate protocol-edge adapter. PM re-checked and the pushback is wrong:
-
-- `rg 'app_server_protocol::(parse_turn_item|started_display_event_from_model_item|completed_display_event_from_model_item|is_structured_display_response_item|injected_context_item_from_response_items)'`
-  returns **0** hits repo-wide.
-- The 18 sites the owner saw resolve to `codex_turn_items`, because
-  `thread-service/src/event_mapping.rs` is a 6-line re-export of that crate,
-  not a copy.
-- Inside `app-server-protocol`, the only reference to `event_mapping` is
-  `lib.rs:27`'s `pub use protocol::event_mapping::*` — it re-exports itself.
-
-That is exactly the hazard worth removing: a same-named, possibly-drifted copy
-in the contract crate makes readers believe it is still in use. Asked dev1 to
-delete it and to fix the progress note that conflated the 1749-line file with
-the 6-line re-export. If the build actually fails on real call sites, the
-owner must send the exact error lines rather than re-assert the count.
 
 ### PM error, corrected: `event_mapping.rs` is live, not dead (2026-11-22)
 
