@@ -1494,3 +1494,38 @@ actual hot spot. Verified by PM: `rollout-api --lib` 40 passed.
 
 Remaining, still unattributed: `new_default_turn` 23–60ms per resume and the
 forward replay 10–12ms. Not this round.
+
+### Round 6 dispatch (2026-11-22, from dev3's thread/read attribution)
+
+Canonical `7a860cc37`; dev1 and dev3 checkouts fast-forwarded and idle, dev2
+still holds `source_workspace-dev-2` for the stack-overflow fix. Dispatched two
+non-overlapping tranches:
+
+- dev1 `perf/read-subscriptions-from-loaded-history`: `thread/read` with
+  `include_turns=true` on an unloaded thread loads the full rollout
+  (`load_verified_sqlite_history` → `load_rollout_snapshot`) and then calls
+  `read_thread_subscriptions`, which falls back to
+  `RolloutRecorder::latest_subscriptions` and streams the same file again just
+  to read the last `SessionMeta.subscriptions` (dev3 measured 128.9ms on a real
+  archive). Brief: fold subscriptions from the already-loaded history when it
+  provably belongs to the thread, keep SQLite authoritative (including an empty
+  vec), and fall back to the existing read otherwise. Forbidden: deleting
+  `read_thread_subscriptions` (the lifecycle caller at `start.rs:1859` still
+  needs it), TTL caches, protocol changes, loosening
+  `fold_selected_rollout_items` atomicity.
+- dev3 `perf/turn-hook-rebuild`: `turn/start` rebuilds the hook runtime every
+  turn (p50 ~84.7ms, `plugin_hook_sources_ms` p50 72.5ms, 25 chatgpt-global
+  plugins with `openai-templates` alone ~47ms). Brief: attribute inside
+  `build_hooks_for_config` first, then pick one minimal fix; explicit
+  invalidation only (no TTL, no "config content equal ⇒ skip"), freshness tests
+  must still pass, and it must not touch `bootstrap.rs` or the
+  `thread-store` append/persist chain that dev2 is editing.
+
+Noted for this round: `turn_start_phases` is still effectively unmeasured in
+the installed product (exactly 1 sample, 2026-11-21 14:42, from a process that
+is no longer running). The current app-server process (pid 30274) has emitted
+zero `thread_read_completed` and zero `turn_start_phases` samples, so no
+installed `include_turns` distribution shift can be claimed yet — the earlier
+"include_turns=true avg view 718.8ms" figure remains a pre-optimization
+baseline, not a current-state measurement. Steady-state sampling on a fixed
+large thread is still owed before any installed claim.
