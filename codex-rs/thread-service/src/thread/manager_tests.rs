@@ -1239,6 +1239,175 @@ async fn presentation_identity_matches_native_external_and_missing_display() -> 
     Ok(())
 }
 
+fn external_display_session_meta(
+    thread_id: ThreadId,
+    subscriptions: Option<Vec<protocol::subscriptions::PersistedSubscription>>,
+) -> RolloutItem {
+    RolloutItem::SessionMeta(SessionMetaLine {
+        meta: SessionMeta {
+            id: thread_id,
+            subscriptions,
+            ..Default::default()
+        },
+        git: None,
+    })
+}
+
+fn external_display_turn_started(turn_id: &str) -> RolloutItem {
+    RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+        turn_id: turn_id.to_string(),
+        started_at: None,
+        model_context_window: None,
+        collaboration_mode_kind: Default::default(),
+    }))
+}
+
+fn external_display_token_checkpoint(epoch_id: &str, input: u64) -> RolloutItem {
+    RolloutItem::EventMsg(EventMsg::TokenCount(
+        protocol::protocol::TokenCountEvent {
+            info: None,
+            rate_limits: None,
+            cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
+                snapshot: protocol::protocol::CacheUsageSnapshot {
+                    epoch_id: epoch_id.to_string(),
+                    reported_requests: "1".to_string(),
+                    ended_requests: Some("1".to_string()),
+                    reported_usage: None,
+                    generation: None,
+                    result: protocol::protocol::CacheUsageResult::Known {
+                        input_tokens: input.to_string(),
+                        cached_input_tokens: "5".to_string(),
+                    },
+                },
+                turn_id: Some("turn-0".to_string()),
+                settled: true,
+            }),
+        },
+    ))
+}
+
+async fn external_display_fixture(
+    thread_id: ThreadId,
+    initial_display_items: Vec<RolloutItem>,
+) -> anyhow::Result<(ThreadService, tempfile::TempDir, ThreadId)> {
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth = AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    manager
+        .state
+        .register_external_live_thread_snapshot_with_features(
+            thread_id,
+            live_thread_snapshot_for_config(&config, thread_id),
+            Vec::new(),
+            None,
+            codex_features::Features::with_defaults(),
+            AgentStatus::Running,
+            initial_display_items,
+        )
+        .await;
+    // The caller owns the temp dir so the fixture outlives registration.
+    Ok((manager, temp_dir, thread_id))
+}
+
+#[tokio::test]
+async fn external_live_display_snapshot_shares_payloads_and_isolates_appends() -> anyhow::Result<()> {
+    use thread_service_api::LiveThreadHistoryRuntime;
+
+    let first = RolloutItem::ResponseItem(assistant_msg("first"));
+    let second = RolloutItem::ResponseItem(assistant_msg("second"));
+    let (manager, _temp_dir, thread_id) =
+        external_display_fixture(ThreadId::new(), vec![first.clone(), second.clone()]).await?;
+
+    let before = manager.live_thread_display_snapshot(thread_id).await?;
+    assert_eq!(
+        serde_json::to_value(&before.items).unwrap(),
+        serde_json::to_value(vec![first.clone(), second.clone()]).unwrap(),
+    );
+    // The snapshot must alias the record's payloads instead of re-allocating them.
+    {
+        let records = manager.state.external_live_threads.read().await;
+        let record = records.get(&thread_id).expect("external record");
+        for (snapshot_item, record_item) in before.items.iter().zip(record.display_items.iter()) {
+            assert!(Arc::ptr_eq(snapshot_item, record_item));
+        }
+    }
+
+    let appended = RolloutItem::ResponseItem(assistant_msg("appended"));
+    manager
+        .state
+        .append_external_live_thread_display_items(
+            thread_id,
+            std::slice::from_ref(&appended),
+            None,
+        )
+        .await;
+
+    // The already returned snapshot must not observe the append.
+    assert_eq!(before.items.len(), 2);
+    assert_eq!(
+        serde_json::to_value(before.items[0].as_ref()).unwrap(),
+        serde_json::to_value(&first).unwrap(),
+    );
+
+    let after = manager.live_thread_display_snapshot(thread_id).await?;
+    assert_eq!(
+        serde_json::to_value(&after.items).unwrap(),
+        serde_json::to_value(vec![first, second, appended]).unwrap(),
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn external_live_display_snapshot_matches_rollout_cache_and_subscription_facts()
+-> anyhow::Result<()> {
+    use thread_service_api::LiveThreadHistoryRuntime;
+
+    let thread_id = ThreadId::new();
+    let subscriptions = Some(vec![protocol::subscriptions::PersistedSubscription::EventCommand {
+        subscription_id: "sub-1".to_string(),
+        command: "true".to_string(),
+        cwd: None,
+        label: None,
+    }]);
+    let items = vec![
+        external_display_session_meta(thread_id, subscriptions.clone()),
+        external_display_turn_started("turn-0"),
+        external_display_token_checkpoint(&thread_id.to_string(), 42),
+        external_display_session_meta(thread_id, subscriptions),
+        external_display_turn_started("turn-1"),
+    ];
+    let (manager, _temp_dir, thread_id) = external_display_fixture(thread_id, items).await?;
+
+    let snapshot = manager.live_thread_display_snapshot(thread_id).await?;
+    // Two turns start but neither completes, so the replay is unknown; the
+    // expected shape is pinned here rather than recomputed with the same
+    // borrowed implementation the snapshot path uses.
+    let cache_usage = snapshot.cache_usage.expect("external cache usage");
+    assert_eq!(cache_usage.epoch_id, thread_id.to_string());
+    assert_eq!(
+        cache_usage.result,
+        protocol::protocol::CacheUsageResult::Unknown {
+            reason: protocol::protocol::CacheUsageUnknownReason::UnclosedScope,
+        },
+    );
+    assert_eq!(cache_usage.ended_requests, None);
+    assert!(cache_usage.generation.is_none());
+    // The last SessionMeta carrying subscriptions starts the active window.
+    assert_eq!(snapshot.active_subscription_events_start, 4);
+    Ok(())
+}
+
 #[tokio::test]
 async fn external_live_thread_feature_enabled_reads_registered_features() -> anyhow::Result<()> {
     let temp_dir = tempdir().expect("tempdir");
@@ -4429,5 +4598,104 @@ async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
             .status,
     );
 
+    Ok(())
+}
+
+/// Isolated measurement of the external live thread display snapshot.
+///
+/// Run with `cargo test -p thread-service --release --lib
+/// external_live_display_snapshot_measurement -- --ignored --nocapture`.
+///
+/// `EXTERNAL_DISPLAY_SIZES` points at a rollout `.jsonl`; each generated item
+/// then carries a payload as large as the corresponding rollout line, so the
+/// measurement tracks real archive weight instead of tiny fixture strings.
+/// Line lengths include the JSON envelope, so payloads are slightly oversized.
+///
+/// Memory note: with the built-in default size table the payload is ~3.3GiB,
+/// and the pre-fix baseline transiently holds roughly twice that. Prefer
+/// `EXTERNAL_DISPLAY_SIZES` (real archive line widths, ~580MiB for 5000 items)
+/// on machines with limited memory.
+#[tokio::test]
+#[ignore = "isolated external live display snapshot measurement"]
+async fn external_live_display_snapshot_measurement() -> anyhow::Result<()> {
+    use thread_service_api::LiveThreadHistoryRuntime;
+
+    let item_count: usize = std::env::var("EXTERNAL_DISPLAY_ITEMS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(5_000);
+    let rounds: usize = std::env::var("EXTERNAL_DISPLAY_ROUNDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(7);
+    assert!(rounds > 0, "EXTERNAL_DISPLAY_ROUNDS must be positive");
+    let (sizes, sizes_source): (Vec<usize>, String) =
+        match std::env::var("EXTERNAL_DISPLAY_SIZES") {
+            Ok(path) => (
+                std::fs::read(&path)?
+                    .split(|byte| *byte == b'\n')
+                    .filter(|line| !line.is_empty())
+                    .map(|line| line.len())
+                    .collect(),
+                path,
+            ),
+            Err(_) => (
+                vec![785, 869, 4_434, 1_049_481, 2_439_329],
+                "default".to_string(),
+            ),
+    };
+    assert!(!sizes.is_empty(), "size table must not be empty");
+    let total_bytes: usize = (0..item_count).map(|index| sizes[index % sizes.len()]).sum();
+    let items: Vec<RolloutItem> = (0..item_count)
+        .map(|index| {
+            let bytes = sizes[index % sizes.len()];
+            RolloutItem::ResponseItem(assistant_msg(&"x".repeat(bytes)))
+        })
+        .collect();
+
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth = AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let thread_id = ThreadId::new();
+    manager
+        .state
+        .register_external_live_thread_snapshot_with_features(
+            thread_id,
+            live_thread_snapshot_for_config(&config, thread_id),
+            Vec::new(),
+            None,
+            codex_features::Features::with_defaults(),
+            AgentStatus::Running,
+            items,
+        )
+        .await;
+
+    let mut samples = Vec::with_capacity(rounds);
+    for _ in 0..rounds {
+        let started = std::time::Instant::now();
+        let snapshot = manager.live_thread_display_snapshot(thread_id).await?;
+        samples.push(started.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(snapshot.items.len(), item_count);
+        drop(snapshot);
+    }
+    samples.sort_by(|a, b| a.total_cmp(b));
+    println!(
+        "external_display_snapshot items={item_count} payload_mib={:.1} rounds={rounds} sizes={sizes_source} p50_ms={:.3} min_ms={:.3} max_ms={:.3}",
+        total_bytes as f64 / (1024.0 * 1024.0),
+        samples[samples.len() / 2],
+        samples[0],
+        samples[samples.len() - 1],
+    );
     Ok(())
 }

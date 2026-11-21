@@ -168,7 +168,7 @@ struct ExternalLiveThreadRecord {
     snapshot: LiveThreadSnapshot,
     session_layers: Vec<config_service::ConfigLayerEntry>,
     _live_thread: Option<SharedLiveThread>,
-    display_items: Vec<RolloutItem>,
+    display_items: Vec<Arc<RolloutItem>>,
     presentation: thread_service_api::LiveThreadPresentationSnapshot,
     features: codex_features::Features,
     status: AgentStatus,
@@ -2806,7 +2806,7 @@ impl ThreadServiceState {
                 snapshot,
                 session_layers,
                 _live_thread: live_thread,
-                display_items: initial_display_items,
+                display_items: initial_display_items.into_iter().map(Arc::new).collect(),
                 presentation,
                 features,
                 status,
@@ -2833,7 +2833,9 @@ impl ThreadServiceState {
         stored_thread: Option<&StoredThread>,
     ) {
         if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
-            record.display_items.extend_from_slice(items);
+            record
+                .display_items
+                .extend(items.iter().cloned().map(Arc::new));
             crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
                 &mut record.presentation,
                 items,
@@ -3640,7 +3642,7 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                     .iter()
                     .enumerate()
                     .rev()
-                    .find_map(|(index, item)| match item {
+                    .find_map(|(index, item)| match item.as_ref() {
                         RolloutItem::SessionMeta(meta) if meta.meta.subscriptions.is_some() => {
                             Some(index + 1)
                         }
@@ -3648,16 +3650,11 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                     })
                     .unwrap_or_default();
                 return Ok(thread_service_api::LiveThreadDisplaySnapshot {
-                    cache_usage: Some(crate::cache_usage_from_rollout(
+                    cache_usage: Some(crate::cache_usage::cache_usage_from_rollout_refs(
                         &thread_id.to_string(),
-                        &record.display_items,
+                        record.display_items.iter().map(Arc::as_ref),
                     )),
-                    items: record
-                        .display_items
-                        .iter()
-                        .cloned()
-                        .map(std::sync::Arc::new)
-                        .collect(),
+                    items: record.display_items.clone(),
                     token_usage: None,
                     context_usage: None,
                     active_subscription_events_start,
