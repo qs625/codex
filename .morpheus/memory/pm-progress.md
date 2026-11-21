@@ -1771,3 +1771,45 @@ Main target hit 31GiB free with three owners building. Removed
 `debug/incremental` (13G) and pruned each `debug/build/<crate>` to the newest
 4 hash dirs, restoring **57GiB**. `shared-deps` (36G) was left alone because it
 is shared across checkouts and deleting it would force full rebuilds.
+
+### Real algorithmic defect: O(n·q) quarantine scan inside the usage snapshot
+
+Re-parsing the installed slow-tail (`include_turns=true`, n=135) showed
+`view_ms` p50 1045.8 / max 1177.9 — a suspiciously *narrow* band, i.e. a fixed
+cost rather than size scaling. Tracing where it comes from:
+
+- 79 of the 135 samples are the **same** thread
+  (`01a1ed40-…`, a 22MB / 2382-line subagent rollout) read 79 times across 22
+  short-lived processes in one hour. That is benchmark-like traffic, not user
+  behaviour, so it must not be quoted as a general baseline.
+- But the 1.05s is real and reproducible-looking, and it contradicts dev3's
+  48.5ms view measurement on a 310MB archive.
+
+Root cause found by reading the code (not yet confirmed by offline repro):
+
+- `thread-service/src/session/mod.rs:1430` `usage_snapshot` holds the
+  `self.state` lock while calling `build_thread_context_usage_from_history`
+  **and** `compact_token_usage_estimate`.
+- `compact_token_usage_estimate` →
+  `token_usage_estimate_for_model_input_with_coverage`
+  (`context-manager/src/history.rs:591`) calls
+  `projected_model_input_items()`, which allocates a full
+  `Vec<(usize, Cow<ResponseItem>)>`.
+- `projected_model_input_items` → `projected_model_context_items`
+  (`history.rs:295-313`) does, **for every item**, a linear `.any(...)` over the
+  whole `quarantined` vector → **O(n × q)**.
+- `get_total_token_usage_breakdown` (`:640+`) rebuilds the same projection
+  again.
+
+This thread has 713 `thread_context_usage_updated` events and 11 turn contexts,
+so a quadratic term has room to bite. Dispatched to dev3 as a tranche separate
+from the hook work (non-overlapping files, must be its own commit), with a hard
+requirement to first prove offline whether the 1.05s reproduces — if it does
+not, stop and report rather than changing code speculatively.
+
+Correctness constraints given: quarantine filtering semantics, item order and
+indices must stay byte-identical; `TokenUsageEstimate` and
+`TotalTokenUsageBreakdown` must match field-for-field across the
+`reasoning_coverage` × `last_usage_is_local_projection` × `retain_reasoning`
+matrix. Explicitly forbade deleting or loosening the quarantine filter as a
+shortcut, since it is a correctness feature.
