@@ -509,3 +509,61 @@ fn build_token_limited_compacted_history_truncates_overlong_user_messages() {
     };
     assert_eq!(summary_text, "SUMMARY");
 }
+
+#[test]
+fn newest_surviving_turn_context_is_the_only_one_promoted() {
+    reset_reference_context_clone_count();
+    let contexts: Vec<TurnContextItem> = (1..=5)
+        .map(|index| turn_context_item(&format!("turn-{index}"), &format!("model-{index}")))
+        .collect();
+    let mut rollout_items = Vec::new();
+    for (index, context) in contexts.iter().enumerate() {
+        let turn_id = format!("turn-{}", index + 1);
+        rollout_items.push(turn_started(&turn_id));
+        rollout_items.push(user_event(&format!("turn {} user", index + 1)));
+        rollout_items.push(RolloutItem::TurnContext(context.clone()));
+        rollout_items.push(turn_complete(&turn_id));
+    }
+
+    let reconstructed = reconstruct_history_from_rollout(&rollout_items, options());
+
+    assert_eq!(
+        serde_json::to_value(reconstructed.reference_context_item).unwrap(),
+        serde_json::to_value(Some(contexts.last().unwrap().clone())).unwrap()
+    );
+    assert_eq!(
+        reconstructed.previous_turn_settings,
+        Some(PreviousTurnSettings {
+            model: "model-5".to_string(),
+            realtime_active: Some(true),
+        })
+    );
+    // Replay borrows contexts and materializes only the promoted one.
+    assert_eq!(reference_context_clone_count(), 1);
+}
+
+#[test]
+fn rolled_back_newest_turn_context_promotes_the_previous_surviving_one() {
+    reset_reference_context_clone_count();
+    let surviving = turn_context_item("turn-1", "model-1");
+    let rolled_back = turn_context_item("turn-2", "model-2");
+    let rollout_items = vec![
+        turn_started("turn-1"),
+        user_event("turn 1 user"),
+        RolloutItem::TurnContext(surviving.clone()),
+        turn_complete("turn-1"),
+        turn_started("turn-2"),
+        user_event("turn 2 user"),
+        RolloutItem::TurnContext(rolled_back),
+        turn_complete("turn-2"),
+        rollback(1),
+    ];
+
+    let reconstructed = reconstruct_history_from_rollout(&rollout_items, options());
+
+    assert_eq!(
+        serde_json::to_value(reconstructed.reference_context_item).unwrap(),
+        serde_json::to_value(Some(surviving)).unwrap()
+    );
+    assert_eq!(reference_context_clone_count(), 1);
+}
