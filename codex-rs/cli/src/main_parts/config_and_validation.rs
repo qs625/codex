@@ -290,7 +290,9 @@ async fn run_debug_models_command(
             model_supports_reasoning_summaries: config.model_supports_reasoning_summaries,
             attestation_provider: None,
         }))
-        .raw_model_catalog(ModelCatalogRefresh::OnlineIfUncached)
+        // `debug models` is an explicit diagnostic dump: it must reflect the network
+        // catalog, so it waits for the refresh instead of returning bundled fallback.
+        .raw_model_catalog(ModelCatalogRefresh::Online)
         .await
         .map_err(anyhow::Error::msg)?
     };

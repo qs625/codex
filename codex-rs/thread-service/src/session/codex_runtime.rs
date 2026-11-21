@@ -16,6 +16,67 @@ pub(crate) struct QueuedSubmission {
 #[derive(Debug)]
 pub(crate) struct SubmissionAdmission(Arc<AtomicUsize>);
 
+/// Opt-in timing for the catalog lookups a new session performs before it can
+/// build a model client. Gated by the existing provider-phase marker, so a
+/// normal install only reads the clock when tracing is explicitly enabled.
+///
+/// `resolve_default_model` resolves against the catalog internally, so its lap
+/// includes a `list_models` pass of its own; it is not disjoint from
+/// `list_models`.
+#[derive(Clone, Copy)]
+enum CatalogPhase {
+    ListModels,
+    ResolveDefaultModel,
+}
+
+struct CatalogTiming {
+    enabled: bool,
+    lap: Option<std::time::Instant>,
+    list_models: Option<std::time::Duration>,
+    resolve_default_model: Option<std::time::Duration>,
+}
+
+impl CatalogTiming {
+    fn start() -> Self {
+        let enabled = model_service::ProviderPhase::enabled();
+        Self {
+            enabled,
+            lap: enabled.then(std::time::Instant::now),
+            list_models: None,
+            resolve_default_model: None,
+        }
+    }
+
+    fn mark(&mut self, phase: CatalogPhase) {
+        let Some(started) = self.lap else {
+            return;
+        };
+        let elapsed = started.elapsed();
+        self.lap = Some(std::time::Instant::now());
+        match phase {
+            CatalogPhase::ListModels => self.list_models = Some(elapsed),
+            CatalogPhase::ResolveDefaultModel => self.resolve_default_model = Some(elapsed),
+        }
+    }
+
+    fn emit(&self, provider_id: &str, refresh: ModelCatalogRefresh, ok: bool) {
+        if !self.enabled {
+            return;
+        }
+        let ms = |value: Option<std::time::Duration>| {
+            value.map(|duration| duration.as_secs_f64() * 1000.0)
+        };
+        tracing::warn!(
+            target: "app_server.performance",
+            event = "session_catalog_lookup", provider_id, ok,
+            refresh = ?refresh,
+            list_models_ms = ms(self.list_models),
+            resolve_default_model_ms = ms(self.resolve_default_model),
+            "session catalog lookup timing"
+        );
+    }
+}
+
 pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
 
 impl Drop for SubmissionReceiver {
@@ -340,6 +401,7 @@ impl Codex {
         } else {
             ModelCatalogRefresh::OnlineIfUncached
         };
+        let mut catalog_timing = CatalogTiming::start();
         if config.model.is_none() || !matches!(refresh, ModelCatalogRefresh::Offline) {
             let _ = model_service
                 .list_models(ListModelsRequest {
@@ -347,8 +409,9 @@ impl Codex {
                     refresh,
                 })
                 .await;
+            catalog_timing.mark(CatalogPhase::ListModels);
         }
-        let model = model_service
+        let resolved_model = model_service
             .resolve_default_model(ResolveDefaultModelRequest {
                 selection: ModelSelectionPolicy {
                     requested_model: config.model.clone(),
@@ -357,7 +420,11 @@ impl Codex {
                     refresh,
                 },
             })
-            .await
+            .await;
+        catalog_timing.mark(CatalogPhase::ResolveDefaultModel);
+        // Emit before surfacing the error so a failed lookup is attributable too.
+        catalog_timing.emit(&config.model_provider_id, refresh, resolved_model.is_ok());
+        let model = resolved_model
             .map_err(|err| CodexErr::Fatal(format!("failed to resolve default model: {err}")))?
             .map(|preset| preset.model)
             .unwrap_or_else(|| config.model.clone().unwrap_or_default());

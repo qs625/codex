@@ -132,6 +132,9 @@ struct TestModelsEndpoint {
     responses: Mutex<VecDeque<Vec<ModelInfo>>>,
     fetch_count: AtomicUsize,
     requested_versions: Mutex<Vec<Option<String>>>,
+    fetch_gate: Option<Arc<tokio::sync::Semaphore>>,
+    fail: bool,
+    etag: Option<String>,
 }
 
 impl TestModelsEndpoint {
@@ -142,6 +145,9 @@ impl TestModelsEndpoint {
             responses: Mutex::new(responses.into()),
             fetch_count: AtomicUsize::new(0),
             requested_versions: Mutex::new(Vec::new()),
+            fetch_gate: None,
+            fail: false,
+            etag: None,
         })
     }
 
@@ -152,6 +158,59 @@ impl TestModelsEndpoint {
             responses: Mutex::new(responses.into()),
             fetch_count: AtomicUsize::new(0),
             requested_versions: Mutex::new(Vec::new()),
+            fetch_gate: None,
+            fail: false,
+            etag: None,
+        })
+    }
+
+    /// Hold every fetch open until the returned gate is released, so a test can
+    /// observe a refresh that is genuinely still in flight.
+    fn gated(responses: Vec<Vec<ModelInfo>>) -> (Arc<Self>, Arc<tokio::sync::Semaphore>) {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let endpoint = Arc::new(Self {
+            has_command_auth: false,
+            uses_codex_backend: true,
+            responses: Mutex::new(responses.into()),
+            fetch_count: AtomicUsize::new(0),
+            requested_versions: Mutex::new(Vec::new()),
+            fetch_gate: Some(Arc::clone(&gate)),
+            fail: false,
+            etag: None,
+        });
+        (endpoint, gate)
+    }
+
+    /// Gated fetch that also reports an ETag, for refresh/etag interplay tests.
+    fn gated_with_etag(
+        responses: Vec<Vec<ModelInfo>>,
+        etag: &str,
+    ) -> (Arc<Self>, Arc<tokio::sync::Semaphore>) {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let endpoint = Arc::new(Self {
+            has_command_auth: false,
+            uses_codex_backend: true,
+            responses: Mutex::new(responses.into()),
+            fetch_count: AtomicUsize::new(0),
+            requested_versions: Mutex::new(Vec::new()),
+            fetch_gate: Some(Arc::clone(&gate)),
+            fail: false,
+            etag: Some(etag.to_string()),
+        });
+        (endpoint, gate)
+    }
+
+    /// Always fail the fetch so the failure path can be exercised.
+    fn failing(responses: Vec<Vec<ModelInfo>>) -> Arc<Self> {
+        Arc::new(Self {
+            has_command_auth: false,
+            uses_codex_backend: true,
+            responses: Mutex::new(responses.into()),
+            fetch_count: AtomicUsize::new(0),
+            requested_versions: Mutex::new(Vec::new()),
+            fetch_gate: None,
+            fail: true,
+            etag: None,
         })
     }
 
@@ -230,13 +289,26 @@ impl ModelsEndpointClient for TestModelsEndpoint {
             .lock()
             .expect("requested versions lock should not be poisoned")
             .push(client_version.map(str::to_string));
+        if let Some(gate) = &self.fetch_gate {
+            // A permit is stored until acquired, so releasing before the fetch starts
+            // cannot be lost.
+            let _permit = gate
+                .acquire()
+                .await
+                .expect("test fetch gate should stay open");
+        }
+        if self.fail {
+            return Err(protocol::error::CodexErr::UnsupportedOperation(
+                "test endpoint failure".to_string(),
+            ));
+        }
         let models = self
             .responses
             .lock()
             .expect("responses lock should not be poisoned")
             .pop_front()
             .unwrap_or_default();
-        Ok((models, None))
+        Ok((models, self.etag.clone()))
     }
 }
 
@@ -482,7 +554,7 @@ async fn refresh_available_models_sorts_by_priority() {
     let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("refresh succeeds");
     let cached_remote = manager.get_remote_models().await;
@@ -541,6 +613,9 @@ async fn non_openai_catalog_requests_do_not_use_openai_compatibility_version() {
         ),
         fetch_count: AtomicUsize::new(0),
         requested_versions: Mutex::new(Vec::new()),
+        fetch_gate: None,
+        fail: false,
+        etag: None,
     });
     let manager = OpenAiModelsManager::new_with_fallback_models(
         codex_home.path().to_path_buf(),
@@ -572,6 +647,7 @@ async fn non_openai_etag_match_does_not_renew_shared_openai_cache() {
         .await
         .expect("OpenAI cache write succeeds");
     writer
+        .inner
         .cache_manager
         .manipulate_cache_for_test(|fetched_at| {
             *fetched_at = Utc::now() - chrono::Duration::hours(1);
@@ -630,6 +706,7 @@ async fn openai_etag_match_does_not_renew_legacy_version_cache() {
         .await
         .expect("OpenAI cache write succeeds");
     manager
+        .inner
         .cache_manager
         .mutate_cache_for_test(|cache| {
             cache.client_version = Some("0.0.0".to_string());
@@ -677,7 +754,7 @@ async fn refresh_available_models_uses_remote_only_catalog_for_chatgpt_auth() {
     let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("refresh succeeds");
 
@@ -721,10 +798,11 @@ async fn refresh_available_models_uses_cached_remote_only_catalog_for_chatgpt_au
         openai_manager_for_tests(codex_home.path().to_path_buf(), fetch_endpoint.clone());
 
     fetch_manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("initial refresh succeeds");
     fetch_manager
+        .inner
         .cache_manager
         .mutate_cache_for_test(|cache| cache.etag = Some("cached-etag".to_string()))
         .await
@@ -769,7 +847,7 @@ async fn get_model_info_uses_fallback_for_bundled_models_when_chatgpt_remote_is_
         .clone();
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("refresh succeeds");
 
@@ -789,7 +867,7 @@ async fn refresh_available_models_preserves_bundled_catalog_for_empty_chatgpt_re
     let expected = load_remote_models_from_file().expect("bundled models should parse");
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("refresh succeeds");
 
@@ -811,7 +889,7 @@ async fn refresh_available_models_merges_hidden_only_chatgpt_remote_with_bundled
     expected.push(hidden_remote);
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("refresh succeeds");
 
@@ -832,6 +910,9 @@ async fn refresh_available_models_keeps_merging_for_api_auth() {
         responses: Mutex::new(vec![remote_models.clone()].into()),
         fetch_count: AtomicUsize::new(0),
         requested_versions: Mutex::new(Vec::new()),
+        fetch_gate: None,
+        fail: false,
+        etag: None,
     });
     let manager = openai_manager_for_tests_with_auth(
         codex_home.path().to_path_buf(),
@@ -844,7 +925,7 @@ async fn refresh_available_models_keeps_merging_for_api_auth() {
     expected.extend(remote_models);
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("refresh succeeds");
 
@@ -860,7 +941,7 @@ async fn refresh_available_models_uses_cache_when_fresh() {
     let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("first refresh succeeds");
     assert_models_contain(&manager.get_remote_models().await, &remote_models);
@@ -887,12 +968,13 @@ async fn refresh_available_models_refetches_when_cache_stale() {
     let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("initial refresh succeeds");
 
     // Rewrite cache with an old timestamp so it is treated as stale.
     manager
+        .inner
         .cache_manager
         .manipulate_cache_for_test(|fetched_at| {
             *fetched_at = Utc::now() - chrono::Duration::hours(1);
@@ -904,6 +986,7 @@ async fn refresh_available_models_refetches_when_cache_stale() {
         .refresh_available_models(RefreshStrategy::OnlineIfUncached)
         .await
         .expect("second refresh succeeds");
+    manager.wait_for_background_refresh().await;
     assert_models_contain(&manager.get_remote_models().await, &updated_models);
     assert_eq!(
         endpoint.fetch_count(),
@@ -921,11 +1004,12 @@ async fn refresh_available_models_refetches_when_0_159_catalog_is_cached() {
     let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("initial refresh succeeds");
 
     manager
+        .inner
         .cache_manager
         .mutate_cache_for_test(|cache| {
             cache.client_version = Some("0.159.1".to_string());
@@ -937,6 +1021,7 @@ async fn refresh_available_models_refetches_when_0_159_catalog_is_cached() {
         .refresh_available_models(RefreshStrategy::OnlineIfUncached)
         .await
         .expect("second refresh succeeds");
+    manager.wait_for_background_refresh().await;
     assert_models_contain(&manager.get_remote_models().await, &updated_models);
     assert_eq!(
         endpoint.fetch_count(),
@@ -961,10 +1046,11 @@ async fn offline_refresh_rejects_0_159_catalog_without_fetching() {
     let writer = openai_manager_for_tests(codex_home.path().to_path_buf(), writer_endpoint.clone());
 
     writer
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("initial refresh succeeds");
     writer
+        .inner
         .cache_manager
         .mutate_cache_for_test(|cache| {
             cache.client_version = Some("0.159.1".to_string());
@@ -1001,18 +1087,28 @@ async fn refresh_available_models_drops_removed_remote_models() {
         /*priority*/ 1,
     )];
     let endpoint = TestModelsEndpoint::new(vec![initial_models, refreshed_models]);
-    let mut manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
-    manager.cache_manager.set_ttl(Duration::ZERO);
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
 
     manager
-        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .refresh_available_models(RefreshStrategy::Online)
         .await
         .expect("initial refresh succeeds");
+
+    // Make the freshly written cache stale so the next lookup refreshes again.
+    manager
+        .inner
+        .cache_manager
+        .manipulate_cache_for_test(|fetched_at| {
+            *fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await
+        .expect("cache timestamp mutation succeeds");
 
     manager
         .refresh_available_models(RefreshStrategy::OnlineIfUncached)
         .await
         .expect("second refresh succeeds");
+    manager.wait_for_background_refresh().await;
 
     let available = manager
         .try_list_models()
@@ -1359,4 +1455,288 @@ fn bundled_models_json_roundtrips() {
             "bundled catalog should preserve {legacy_slug}"
         );
     }
+}
+
+/// Poll until `condition` holds, yielding so a spawned refresh can make progress.
+async fn wait_until(mut condition: impl FnMut() -> bool) {
+    for _ in 0..2_000 {
+        if condition() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("condition was not met before the deadline");
+}
+
+#[tokio::test]
+async fn online_if_uncached_serves_catalog_without_waiting_for_the_network() {
+    let remote_models = vec![remote_model("served-from-memory", "Served", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let (endpoint, gate) = TestModelsEndpoint::gated(vec![remote_models.clone()]);
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+
+    // With a bundled fallback already in memory the lookup must not block on a fetch
+    // that we deliberately keep open.
+    let available = tokio::time::timeout(
+        Duration::from_secs(5),
+        manager.list_models(RefreshStrategy::OnlineIfUncached),
+    )
+    .await
+    .expect("lookup must not block on the network");
+    assert!(!available.is_empty(), "bundled catalog should be servable");
+
+    // The refresh still happens in the background once the network returns. Wait
+    // for the spawned task to actually issue its fetch before releasing the gate.
+    wait_until(|| endpoint.fetch_count() == 1).await;
+    gate.add_permits(1);
+    manager.wait_for_background_refresh().await;
+    assert_models_contain(&manager.get_remote_models().await, &remote_models);
+    assert_eq!(endpoint.fetch_count(), 1, "background refresh should fetch once");
+}
+
+#[tokio::test]
+async fn concurrent_online_if_uncached_lookups_share_one_refresh() {
+    let remote_models = vec![remote_model("single-flight", "Single Flight", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let (endpoint, gate) = TestModelsEndpoint::gated(vec![remote_models.clone()]);
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+
+    for _ in 0..8 {
+        manager
+            .list_models(RefreshStrategy::OnlineIfUncached)
+            .await;
+    }
+    wait_until(|| endpoint.fetch_count() == 1).await;
+
+    gate.add_permits(1);
+    manager.wait_for_background_refresh().await;
+
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "concurrent lookups must coalesce into a single network refresh"
+    );
+    assert_models_contain(&manager.get_remote_models().await, &remote_models);
+}
+
+#[tokio::test]
+async fn refresh_failure_keeps_serving_the_bundled_catalog() {
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::failing(Vec::new());
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+    let expected = load_remote_models_from_file().expect("bundled models should parse");
+
+    let available = manager
+        .list_models(RefreshStrategy::OnlineIfUncached)
+        .await;
+    manager.wait_for_background_refresh().await;
+
+    assert_eq!(endpoint.fetch_count(), 1, "a failing refresh is still attempted once");
+    assert!(!available.is_empty(), "lookup must succeed despite the failed refresh");
+    assert_eq!(
+        manager.get_remote_models().await,
+        expected,
+        "a failed refresh must not clear the bundled catalog"
+    );
+
+    // The next lookup retries instead of assuming the catalog is current.
+    manager
+        .list_models(RefreshStrategy::OnlineIfUncached)
+        .await;
+    wait_until(|| endpoint.fetch_count() == 2).await;
+}
+
+#[tokio::test]
+async fn empty_catalog_still_fetches_inline_for_online_if_uncached() {
+    let remote_models = vec![remote_model("only-after-fetch", "Only After Fetch", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::new(vec![remote_models.clone()]);
+    let manager = OpenAiModelsManager::new_with_fallback_models(
+        codex_home.path().to_path_buf(),
+        endpoint.clone(),
+        /*auth_manager*/ None,
+        Vec::new(),
+        ModelCachePolicy::Disabled,
+    );
+
+    manager
+        .refresh_available_models(RefreshStrategy::OnlineIfUncached)
+        .await
+        .expect("refresh succeeds");
+
+    assert_eq!(
+        manager.get_remote_models().await,
+        remote_models,
+        "an empty catalog has nothing to serve, so the fetch must be awaited"
+    );
+    assert_eq!(endpoint.fetch_count(), 1);
+}
+
+fn provider_info_for_tests() -> model_service_api::ModelProviderInfo {
+    model_service_api::ModelProviderInfo {
+        name: "mock".into(),
+        base_url: Some("https://example.invalid/v1".into()),
+        env_key: None,
+        env_key_instructions: None,
+        experimental_bearer_token: None,
+        auth: None,
+        aws: None,
+        wire_api: model_service_api::WireApi::Responses,
+        query_params: None,
+        http_headers: None,
+        env_http_headers: None,
+        request_max_retries: Some(0),
+        stream_max_retries: Some(0),
+        stream_idle_timeout_ms: Some(5_000),
+        websocket_connect_timeout_ms: None,
+        requires_openai_auth: false,
+        supports_websockets: false,
+    }
+}
+
+fn model_service_for_tests(
+    _codex_home: &Path,
+    models_manager: OpenAiModelsManager,
+) -> crate::ModelService {
+    let provider = provider_info_for_tests();
+    crate::ModelService::new(crate::ModelServiceDeps {
+        models_manager: Arc::new(models_manager),
+        model_catalog_provider_id: provider.name.clone(),
+        api_runtime_factory: Arc::new(crate::DefaultApiRuntimeFactory),
+        provider_auth_manager: None,
+        model_provider_factory: Arc::new(crate::DefaultModelProviderFactory),
+        default_provider: Some(provider.clone()),
+        providers_by_id: std::collections::HashMap::from([(provider.name.clone(), provider)]),
+        model_metadata_overrides: Vec::new(),
+        model_supports_reasoning_summaries: None,
+        attestation_provider: None,
+    })
+}
+
+#[tokio::test]
+async fn resolve_default_model_without_config_model_uses_bundled_catalog_on_cold_cache() {
+    use model_service_api::ModelSelectionPolicy;
+    use model_service_api::ModelServiceApi;
+    use model_service_api::ResolveDefaultModelRequest;
+
+    let remote_models = vec![remote_model("resolved-after-refresh", "Resolved", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let (endpoint, gate) = TestModelsEndpoint::gated(vec![remote_models]);
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+    let service = model_service_for_tests(codex_home.path(), manager);
+
+    let resolved = tokio::time::timeout(
+        Duration::from_secs(5),
+        service.resolve_default_model(ResolveDefaultModelRequest {
+            selection: ModelSelectionPolicy {
+                requested_model: None,
+                provider_hint: None,
+                allow_default_fallback: true,
+                refresh: model_service_api::ModelCatalogRefresh::OnlineIfUncached,
+            },
+        }),
+    )
+    .await
+    .expect("default resolution must not block on the network")
+    .expect("default resolution should succeed");
+
+    let resolved = resolved.expect("a bundled default model must resolve with an empty config model");
+    assert!(
+        !resolved.model.is_empty(),
+        "resolved default model must not be empty"
+    );
+
+    gate.add_permits(1);
+}
+
+#[tokio::test]
+async fn background_refresh_persists_catalog_for_the_next_manager() {
+    // `/models` builds a short-lived manager per call, so the only channel from a
+    // background refresh to the next lookup is the on-disk cache. Prove the refresh
+    // writes it and a fresh manager then serves the new models without another fetch.
+    let remote_models = vec![remote_model("persisted-model", "Persisted", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::new(vec![remote_models.clone()]);
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+
+    manager
+        .list_models(RefreshStrategy::OnlineIfUncached)
+        .await;
+    wait_until(|| endpoint.fetch_count() == 1).await;
+    manager.wait_for_background_refresh().await;
+
+    let next_endpoint = TestModelsEndpoint::new(Vec::new());
+    let next_manager =
+        openai_manager_for_tests(codex_home.path().to_path_buf(), next_endpoint.clone());
+    let available = next_manager
+        .list_models(RefreshStrategy::OnlineIfUncached)
+        .await;
+
+    assert!(
+        available.iter().any(|preset| preset.model == "persisted-model"),
+        "the next manager should serve the persisted background result"
+    );
+    assert_eq!(
+        next_endpoint.fetch_count(),
+        0,
+        "a fresh cache written by the background refresh must avoid another fetch"
+    );
+}
+
+#[tokio::test]
+async fn refresh_if_new_etag_reuses_a_just_completed_background_refresh() {
+    // The bootstrap background refresh and the first ModelsEtag event can overlap.
+    // Once the background refresh applies this ETag, the etag path must not wait on
+    // the lock and then fetch a second time.
+    let remote_models = vec![remote_model("etag-model", "Etag", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let (endpoint, gate) = TestModelsEndpoint::gated_with_etag(vec![remote_models.clone()], "etag-1");
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+
+    manager
+        .list_models(RefreshStrategy::OnlineIfUncached)
+        .await;
+    wait_until(|| endpoint.fetch_count() == 1).await;
+    gate.add_permits(1);
+    manager.wait_for_background_refresh().await;
+
+    manager.refresh_if_new_etag("etag-1".to_string()).await;
+
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "a matching ETag from the finished background refresh must not trigger another fetch"
+    );
+}
+
+#[tokio::test]
+async fn refresh_if_new_etag_waits_for_an_in_flight_refresh_instead_of_refetching() {
+    // Call the etag path while the bootstrap refresh still holds the lock and has not
+    // applied its ETag yet. It must block on the lock, observe the applied ETag, and
+    // return without a second fetch.
+    let remote_models = vec![remote_model("etag-inflight", "Etag Inflight", /*priority*/ 0)];
+    let codex_home = tempdir().expect("temp dir");
+    let (endpoint, gate) = TestModelsEndpoint::gated_with_etag(vec![remote_models], "etag-2");
+    let manager = openai_manager_for_tests(codex_home.path().to_path_buf(), endpoint.clone());
+
+    manager
+        .list_models(RefreshStrategy::OnlineIfUncached)
+        .await;
+    wait_until(|| endpoint.fetch_count() == 1).await;
+
+    let etag_manager = manager.clone();
+    let etag_task = tokio::spawn(async move {
+        etag_manager.refresh_if_new_etag("etag-2".to_string()).await;
+    });
+    tokio::task::yield_now().await;
+
+    gate.add_permits(1);
+    etag_task.await.expect("etag task should finish");
+    manager.wait_for_background_refresh().await;
+
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "the etag path must reuse the in-flight refresh's result instead of fetching again"
+    );
 }
