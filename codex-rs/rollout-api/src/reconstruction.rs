@@ -122,9 +122,12 @@ pub fn reconstruct_history_from_rollout(
 ) -> RolloutReconstruction {
     // Replay metadata should already match the shape of the future lazy reverse
     // loader, even while history materialization still uses an eager bridge.
-    // Scan newest-to-oldest, stopping once a surviving compaction checkpoint
-    // and the required resume metadata are both known; then replay only the
-    // buffered surviving tail forward to preserve exact history semantics.
+    // Scan newest-to-oldest, stopping only once a surviving compaction
+    // checkpoint and all required resume metadata are known; then replay only
+    // the buffered surviving tail forward to preserve exact history semantics.
+    // A checkpoint is only observed as a `Compacted` item, so rollouts without
+    // one (for example a compaction outside the loaded window, or none at all)
+    // scan every item rather than stopping early.
     let mut base_compaction_summary: Option<Option<ResponseItem>> = None;
     let mut previous_turn_settings = None;
     let mut reference_context_item = TurnReferenceContextItem::NeverSet;
