@@ -1722,3 +1722,52 @@ while keeping `thread_id`/`turn_id` semantics and per-connection window limits.
 Separately recorded as a client-side gap (not yet dispatched): `App.tsx`
 creates the `snapshot` client operation only after `readThread` resolves, so
 the client never measures the RPC round trip of opening a thread.
+
+### dev2 corrected the stack-overflow root cause (accepted)
+
+dev2 disproved my `append_items` clone hypothesis with measurements:
+
+- `AppendThreadItemsParams` is only **40 bytes**; `RolloutItem` is 736B.
+  The clone is real waste but not the stack driver.
+- Actual drivers: `Session` 6632B, `Config` 9360B, `CodexSpawnArgs` 10480B
+  passed by value through many `await` points.
+- The decisive mechanism: `#[tokio::test(flavor = "multi_thread")]` workers
+  **ignore `RUST_MIN_STACK`** (tokio defaults to 2MB), so raising the env var
+  could never fix the suite. Production is unaffected: the runtime worker
+  stack is 16MB (`arg0/src/lib.rs:19`) and `just test` already sets 8MiB.
+- Two `Box::pin` prototypes (`Session::new` async block, `Codex::spawn_internal`)
+  already move `duplicate_generations_*` from abort to pass at 2MB.
+
+Accepted, with three conditions I added: prove the root-cause criterion
+(enumerate other same-scale async frames and justify exclusion rather than just
+turning two tests green), still remove the whole-vector `canonical_items.clone()`
+as a genuine memory/CPU waste, and provide evidence that `duplicate_generations_*`
+**and** the full `thread-service --lib` suite pass 5/5 **without**
+`RUST_MIN_STACK`. Also asked how a stack abort can leave a diagnosable signal
+instead of vanishing with no `test result` line.
+
+### dev3 given the decisive fact about the hook cache
+
+`plugin-service/src/manager.rs:287-329` already caches the plugin load outcome
+keyed on `version_for_toml(config_layer_stack.effective_config())` +
+`plugin_hooks_enabled`. So `plugin_hook_sources_for_config` should already be
+near-free on a repeat turn; the 72–242ms cost comes from
+`apply_persisted_resume_metadata`'s `Rebuild` path calling
+`plugins_manager.clear_cache()` every turn.
+
+That reframes the task from "add a cache" to "stop clearing the existing one
+needlessly". Told dev3 the freshness contract that makes the naive
+config-equality shortcut invalid — editing `SKILL.md`/`hooks.json` does not
+change config content — and gave two acceptable shapes: fold the hook/skill
+file state (`path`, `mtime`, `size`) into the cache key so edits invalidate
+naturally, or keep `clear_cache` but only run it when a change is actually
+possible. Either way the same four freshness tests gate it, and if file state
+enters the key dev3 must prove the per-turn stat cost (only enabled plugins'
+`hooks.json` plus skill roots) rather than silently degrading.
+
+### Disk reclaimed again
+
+Main target hit 31GiB free with three owners building. Removed
+`debug/incremental` (13G) and pruned each `debug/build/<crate>` to the newest
+4 hash dirs, restoring **57GiB**. `shared-deps` (36G) was left alone because it
+is shared across checkouts and deleting it would force full rebuilds.
