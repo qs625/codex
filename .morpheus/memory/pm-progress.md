@@ -1232,3 +1232,26 @@ diff is byte-identical to dev2's live working tree (8 files +405/−15), and tol
 dev2 the content is safe and it should not attempt recovery. Rule going
 forward for all owners: do not use `git stash` in these checkouts; use
 `git diff > /tmp/<name>.patch` plus `git checkout --` instead.
+
+### Incident 2: dev2 working tree reset, recovered from pinned ref (2026-11-22)
+
+After the shared-stash incident, dev2's checkout was found at `04e0749b4` with
+a clean tree and a `reset: moving to HEAD` entry in its reflog, i.e. its 405-line
+observability change had left the working tree.
+
+No work lost: the content is in `refs/heads/recovered/owner-dev-2-turn-ack-wip`
+(`d7edca90a`), which PM pinned earlier precisely because it was only reachable
+as an unreachable commit. PM verified the ref still contains dev2's 8-file
+change and told dev2 to restore **only those 8 files** onto canonical
+`876c3f191` via `git checkout <ref> -- <files>`, so that already-merged route
+and head-read work cannot be rolled back by a blanket restore.
+
+Operational rules added for all owners:
+- never `git stash` in these checkouts (one shared stack across worktrees);
+- never blanket-restore a recovered ref over the tree; restore an explicit file
+  list and then inspect `git diff` for unexpected reversions of merged work;
+- a clean tree with no new commit is a red flag, not a success signal.
+
+This is the second time in one batch that parallel-checkout git state, not code,
+was the risk. Worth keeping the pinned ref until dev2's commit lands on
+canonical, then it can be deleted.
