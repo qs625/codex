@@ -808,6 +808,46 @@ thread_processor` gives 240P/2F — both failures
 identically on a clean worktree at baseline `4f3500319` (230P/2F), so they are
 pre-existing and not caused by this change.
 
+### Round 3 dispatch (2026-11-21, from installed 61af21d3 evidence)
+
+Canonical `04e0749b4`, all three dev checkouts synced. Dispatched two parallel
+tranches; dev3 held for the next slice because the third tranche depends on
+dev1's attribution result.
+
+- dev1 (attribution only, no product code): split the remaining
+  `resume_full_repair_ms` ~465ms. Known sub-phases account for ~38ms. Must
+  instrument `InitialHistory`/agent-metadata construction, `Codex::spawn`
+  prep, `Session::new` internals (`record_initial_history`,
+  `apply_rollout_reconstruction`, projection, hooks, listener), and the
+  previously uninstrumented tail of `repair_or_resume_native_thread`
+  (`compact_native_turn_resume_display_input` at
+  `thread_read_activity_projection.rs:35`, `live_thread_config_snapshot`,
+  `build_thread_from_snapshot`,
+  `restore_persisted_display_turns_from_rollout_items`, `upsert_…`). Must prove
+  with data how many rollout rows `reconstruct_history_from_rollout` actually
+  scans and whether it really breaks at the first checkpoint — the comment at
+  `rollout-api/src/reconstruction.rs:125` is not evidence. n>=5, >=1 sample at
+  the 500ms scale, decomposition must reconcile within 10%.
+- dev2: fix the `TURN_ACK_BUDGET` observability gap (`message_processor.rs:1093`,
+  process-wide `AtomicUsize = 256`, never replenished, so no `turn_start_phases`
+  after the 257th turn/start). Also must resolve the subagent path — subagent
+  `turn/start` never crosses the app-server RPC, so either cover it at the real
+  entry layer or prove with evidence why it needs no coverage. Non-goals: no
+  new persisted state/schema, no change to phase field semantics, no touching
+  other probes, keep `turn_ack_test_budget` injectable. Regression matrix:
+  >256 consecutive turn/start still emits; one exhausted connection cannot
+  starve another; disabled flag stays zero-cost; existing tracing and
+  turn_processor phase tests pass; `app-server --lib` failures diffed against
+  baseline.
+
+Self-found candidate handed to dev1 for verification, not adopted: the cold
+tail does a full deep clone of the entire history via
+`compact_native_turn_resume_display_input` (`items.iter().map(...).collect()`,
+including rebuilding every `TurnContextItem`), and
+`restore_persisted_display_turns_from_rollout_items` then scans the same
+history again. If the copy is linear, it should scale at the ~2.2ms/MB rate
+already measured for rollout scanning; dev1 must confirm or reject.
+
 ### Disk pressure recurs under parallel builds (2026-11-21)
 
 Free space hit **16GiB** mid-round with three owners building concurrently.
