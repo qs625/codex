@@ -1019,3 +1019,36 @@ persisted_external_thread_facts_classifies_stored_threads` passed. The
 `thread-service --lib` suite needs `RUST_MIN_STACK=33554432` at baseline (a
 pre-existing stack overflow) and its failure set matches the parent commit
 line-for-line.
+
+### Goal expanded: performance + code/architecture slimming (2026-11-21)
+
+User asked to also slim code and tests. Scope now covers, in addition to
+latency work: duplication removal, dead-path deletion, large-module
+decomposition, test consolidation, and API surface narrowing — all
+behavior-preserving, reviewed before validation, per the repo's
+`refactor-code-health` skill.
+
+First inventory finding (evidence, not impression): the display projection in
+`app-server/src/request_processors/thread_processor/thread_read_activity_projection.rs`
+exists in **four parallel implementations** that must be kept in lockstep by
+hand, and the code says so in its own comment:
+
+- `compact_display_projection_rollout_items` (owned clone path),
+- `compact_display_projection_owned_rollout_items` (move path),
+- `build_display_turns_from_borrowed_rollout_items` (zero-clone path),
+- `display_projection_requires_owned_rewrite` (the probe that decides which
+  path is safe), plus
+  `normalize_injected_context_for_display_keeps` as a read-only mirror of
+  `normalize_injected_context_for_display`.
+
+The doc comment at `:186-195` literally instructs future editors to mirror any
+change across all of them. That is a correctness hazard, not a style nit: the
+projection decides which items a user sees after compaction. A behavior-
+preserving consolidation behind one item-source abstraction is the right fix,
+provided the borrowed path keeps zero-copy.
+
+Other observed-but-not-yet-justified candidates (must be measured or proven
+before dispatching): `reconstruct_thread_turns_for_turns_list` and
+`..._owned` exist only under `#[cfg(test)]` as oracle helpers, and
+`read_fold_segment` now has a single remaining caller after the streaming
+change.
