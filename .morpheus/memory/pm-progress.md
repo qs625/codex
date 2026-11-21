@@ -1081,3 +1081,34 @@ in the crate to make tests pass.
 
 Both slimming tranches are behavior-preserving by contract; neither is allowed
 to trade away the zero-copy or streaming wins already merged.
+
+### Architecture constraint from user (2026-11-21)
+
+User: "要注意现在依赖倒置的设计模式和规范" and "不要为了简洁违反设计模式 和好的架构".
+
+So slimming must not be achieved by breaking layering. Concretely, the
+contract crate `app-server-protocol` must stay a DTO/contract layer and must not
+own domain derivation. Verified violations currently inside it:
+
+- `protocol/thread_history/` (~2537 lines) derives turns from
+  `protocol::protocol::EventMsg` / `RolloutItem`, which are domain/persistence
+  types. The correct owner already exists as the `thread-history` crate (it
+  depends on `app-server-protocol` for DTOs and on `protocol` for events, which
+  is the right direction). PM's earlier brief said "just delete it"; that was
+  wrong and has been corrected to "move the derivation tests into
+  `thread-history`, keep pure DTO tests in the contract crate".
+- `protocol/event_mapping.rs` (1749 lines) has **no consumer at all**:
+  `thread-service/src/event_mapping.rs` is a 6-line re-export of
+  `codex-turn-items`, and `rg` finds zero `app_server_protocol::parse_turn_item`
+  / `started_display_event_from_model_item` / ... users. `turn-items` is the
+  real domain home. This one is genuine dead code, not a layering judgement
+  call.
+- `protocol/event_item_projection.rs` (1080 lines) does have real consumers
+  (`thread-history`, `app-server`'s `ops.rs` and
+  `thread_read_activity_projection.rs`), but it is also domain projection
+  sitting in the contract crate. Moving it is a larger change than the others;
+  not dispatched yet.
+
+Rule going forward for this project: when code must move, move it *down* the
+dependency graph toward the domain crate that already owns the types, never up
+into the contract crate, and never keep a shim copy "for compatibility".
