@@ -987,3 +987,35 @@ longer logs a `warn!`; returned items are identical. The prefilter soundness
 depends on all current type names being ASCII alnum/underscore — documented in
 the code with the widening condition. Target 3 (double `load_rollout_snapshot`)
 was explicitly out of scope.
+
+### dev1 merged: turn route provider facts without history (2026-11-21)
+
+`962195a0d` merged as `884faba68` (7 files +812/−6).
+
+`turn/start` routing classified persisted external threads with
+`read_thread(include_history: true)`, parsing the entire rollout to read five
+metadata fields, then discarding the `restore_eligibility` it computed.
+
+- New `ThreadStore::read_thread_provider_facts` (`ReadThreadProviderFactsParams`)
+  is metadata-only by contract. `LocalThreadStore` answers from current-state
+  SQLite metadata plus the rollout's leading `session_meta` line (verifying the
+  thread id matches), reusing `stored_thread_from_sqlite_metadata_with_forked_from_id`
+  and `persisted_external_provider_id` so classification cannot drift.
+- Six untrusted cases fall back to the original history read and then drop the
+  history: live writer registered, no metadata row, missing/misnamed rollout,
+  archived, head is not `session_meta`, head id mismatch. Error strings match.
+- `persisted_external_thread_facts` is untouched, so `restore_eligibility`
+  consumers (`agent/control.rs`, `thread_processor/start.rs`) keep full history.
+- The trait default implementation is the safe history-read-then-clear-history
+  path, documented as such, so future stores are correct before they are fast.
+
+route_ms (release, isolated probe home, n=5–7 per arm): 11.3MB 44.5→4.7ms,
+86.2MB 293.4→5.0ms, 310.3MB 449.3→4.5ms. Bytes read per route:
+≈11.3MB/86.2MB/310.3MB → ≈22KB in all three, so the cost is now flat.
+
+PM re-verified on the merged tree: `thread-store --lib` provider-facts filter
+8 passed; `thread-service --lib
+persisted_external_thread_facts_classifies_stored_threads` passed. The
+`thread-service --lib` suite needs `RUST_MIN_STACK=33554432` at baseline (a
+pre-existing stack overflow) and its failure set matches the parent commit
+line-for-line.
