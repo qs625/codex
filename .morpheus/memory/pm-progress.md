@@ -1949,3 +1949,48 @@ restore, and now branch switch with uncommitted work). Standing rules reinforced
 no `git stash` across these checkouts; stage by writing `git diff` to
 `/tmp/*.patch`; never leave long-lived uncommitted work when switching branches;
 commit at every task boundary.
+
+### Global byte profile: 80.6% of all rollout history is `turn_context`
+
+Aggregated across all 105 real rollouts (1,570MB):
+
+| bucket | MB | share |
+| --- | ---: | ---: |
+| `turn_context` | 1,264.9 | **80.6%** |
+| `event_msg/item_completed` | 109.3 | 7.0% |
+| `event_msg/exec_command_end` | 37.1 | 2.4% |
+| `event_msg/thread_context_usage_updated` | 34.0 | 2.2% |
+| `response_item/function_call_output` | 30.0 | 1.9% |
+| `response_item/reasoning` | 22.6 | 1.4% |
+
+So the duplication dev2 is removing is not a single-file curiosity: it is over
+four fifths of every byte this product has ever written to session history, and
+41.4% of the total is the verbatim `assembly.sections` second copy. That
+reorders the remaining work — a storage fix here is worth more than most
+micro-optimizations on the read path.
+
+### dev2's stack fix recovered intact
+
+Verified the re-applied patch: `codex_runtime.rs` +15/−5 (the `Box::pin`
+wrapper plus its comment) and `bootstrap.rs` +2/−2 (`Box::pin(async {` … `})`).
+Exactly the intended two hunks, no unrelated reversions. dev2 is now on
+`perf/dedupe-turn-context-sections` with the fix restored in the working tree.
+
+### dev3 hook attribution: scope confirmed narrow
+
+`LiveThreadHooksPolicy::Rebuild` has exactly **one** non-test call site
+(`turn_processor.rs:1402`, the `turn/start` loaded path). The three
+`clear_cache()` sites in `session/mod.rs` (`:2010-2011`, `:2162-2163`,
+`:2370-2371`) all sit on genuinely-changed-config rebuild paths, so clearing is
+correct there; the waste is that an unchanged-config turn still enters
+`Rebuild` and therefore clears a cache that would otherwise have hit.
+
+Told dev3 the fix criterion should be "is this turn's config snapshot actually
+different from the one the published hooks were built from", plus file-level
+change detection, while preserving: edited `SKILL.md`/`hooks.json` must take
+effect next turn, and the other side effects in
+`apply_live_thread_persisted_resume_metadata` (permission-profile proxy
+refresh, settings commit fence, `Arc::ptr_eq` publish check) must not be
+skipped along with the hook rebuild. Also asked for a cache-hit breakdown of
+all four probe phases — if `create` is still expensive on a hit, the target
+may need to be the runtime itself rather than the plugin scan.
