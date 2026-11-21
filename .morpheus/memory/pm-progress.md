@@ -1293,3 +1293,41 @@ is covered at selection level only; external-root `turn_id` has no dedicated
 assertion (the code path fills it). `UserShellCommandTask` is also `Regular`, so
 a shell command inside a subagent logs a start marker with no matching first
 text — documented in the code comment.
+
+### dev1 merged: contract layer lost its duplicate thread-history (2026-11-22)
+
+`4ffa483e2` (amended to `141e6644e` after PM removed two trailing blank lines)
+merged as `bc22fb350`: 28 files, **+534 / −8639**, net **−8105 lines**.
+
+Deleted the entire `app-server-protocol/src/protocol/thread_history/` tree
+(7575 lines of derivation that duplicated the `thread-history` crate and had
+already drifted — the crate has checkpoint-compaction handling the copy never
+got), removed the domain item builders that only that copy used
+(`build_file_change_*`, `build_command_execution_*` now exist only in
+`thread-history/src/compat_items.rs`), and moved 6 derivation tests into
+`thread-history/src/tests/` while leaving the pure DTO/round-trip tests in the
+contract crate. `thread-service`'s one oracle call now uses the real crate.
+
+PM verification on the merged tree: `app-server-protocol --lib` 237 passed,
+`thread-history --lib` 155 passed, `app-server --bin` builds. The owner also
+reported the `app-server-protocol` test name set as removed=29/added=0, i.e.
+tests were deleted or moved, never silently added to paper over a gap.
+
+### Correction: `event_mapping.rs` really is unused (2026-11-22)
+
+The owner pushed back that `event_mapping.rs` has 18 call sites and is a
+legitimate protocol-edge adapter. PM re-checked and the pushback is wrong:
+
+- `rg 'app_server_protocol::(parse_turn_item|started_display_event_from_model_item|completed_display_event_from_model_item|is_structured_display_response_item|injected_context_item_from_response_items)'`
+  returns **0** hits repo-wide.
+- The 18 sites the owner saw resolve to `codex_turn_items`, because
+  `thread-service/src/event_mapping.rs` is a 6-line re-export of that crate,
+  not a copy.
+- Inside `app-server-protocol`, the only reference to `event_mapping` is
+  `lib.rs:27`'s `pub use protocol::event_mapping::*` — it re-exports itself.
+
+That is exactly the hazard worth removing: a same-named, possibly-drifted copy
+in the contract crate makes readers believe it is still in use. Asked dev1 to
+delete it and to fix the progress note that conflated the 1749-line file with
+the 6-line re-export. If the build actually fails on real call sites, the
+owner must send the exact error lines rather than re-assert the count.
