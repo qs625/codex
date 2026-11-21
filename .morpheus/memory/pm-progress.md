@@ -195,6 +195,50 @@ in-memory authoritative item list or an mtime/size cache, both excluded, so it
 stays as a known residual. The turn-side hook rebuild (~85ms per turn) is also
 untouched and needs the separate cache-invalidation task.
 
+### Capsule 48de85d7 installed (2026-11-21)
+
+Built from canonical `d33a1481d` and activated; control revision **549290**,
+`externalCurrent == selected == directChild == sha256:48de85d7…`, previous
+`022da2ae…`. Verified before restart: 111 manifest file hashes match,
+`codesign --verify --deep --strict` passes, entrypoint is a direct child of the
+launcher at the new artifact path. `dist-app` / `dist-seed-capsule` staging
+removed afterwards (disk back to 45GiB).
+
+First post-restart installed samples:
+
+- `thread/read` 15:41:27 — `handler_ms=617.4`, `auto_resume_ms=569.9`,
+  `view_ms=24.1`, `persisted_history_ms=13.0`, `projected_resume_applied=false`.
+  Not the optimized path: the thread was unloaded, so this is a full read.
+- `turn/start` 15:41:29 `loaded_projected` — `resume_load_ms=117.7`,
+  `resume_projected_read_ms=45.5`, `resume_apply_metadata_ms=67.9`,
+  `resume_load_config_ms=4.0`. The hook-skip change is visible: apply-metadata
+  is now 68ms instead of the previous 85ms-class rebuild-plus-clear.
+- `turn/start` 15:41:29/28 `cold_full` ×2 — `resume_full_read_ms` 35.7/74.0 but
+  `resume_full_repair_ms` **875.5/645.3**, `resume_load_config_ms` 5.6/59.1.
+
+### Important: the installed default provider is `traex`, not `openai`
+
+`config.toml` sets `model_provider = "traex"` (local TRAE CLI at
+127.0.0.1:8766) and the active thread is `DeepSeek-V4.1-Flash` on `traex`;
+13 threads use `traex` vs 871 `openai`. `traex` is one of the custom
+command-auth providers that get an **empty** catalog with
+`ModelCachePolicy::Disabled`, so dev1's non-blocking fix does not apply to it —
+each new session can still block on `/models`. That matches dev1's declared
+limitation, but it means the most common local path is still uncovered.
+
+`resume_full_repair_ms` of 645–875ms on `cold_full` is now the largest observed
+installed cost. It is not explained by the measured sub-laps
+(`resume_state_db_ms` 0.07–0.14, `resume_merge_ms` 0.24, `resume_persist_ms`
+~0, `resume_load_config_ms` 5.6–59.1), so the rest sits inside
+`repair_or_resume_native_thread`'s cold spawn path — likely the model-catalog
+lookup for `traex` plus thread materialization. Needs its own attribution.
+
+Next candidates, in priority order:
+1. Give custom command-auth providers a servable fallback (or a persisted
+   cache) so the default `traex` path stops paying a blocking `/models`.
+2. Attribute `cold_full` `resume_full_repair_ms` (645–875ms installed).
+3. Turn-side hook rebuild (~85ms/turn) — the separate cache-invalidation task.
+
 ### dev2 merged: settings commit fencing (2026-11-21)
 
 `5902cf667` (reviewed diff sha256 acdcd814…, 10 files +1073/−53) merged as
