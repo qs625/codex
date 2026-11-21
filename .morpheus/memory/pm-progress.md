@@ -1698,3 +1698,27 @@ to (a) read the real `counted_rollout_scans`/`snapshot_loader_reads` values,
 explaining that narrow scans are not full snapshots, (c) add the new invariant
 that a history-backed subscription fold adds no extra scan, and (d) report it
 as a `6f69625b4` leftover rather than pre-existing noise.
+
+### Measurement fix scoped and queued to dev2
+
+Confirmed both filters are removable with one-line-per-cause changes:
+
+- `Targets` supports per-target levels, and `app_server.performance` is the
+  single target used by every performance event
+  (`message_processor.rs:1250/1261/1270`,
+  `turn_processor.rs:116`, `thread_processor.rs:1383`). So
+  `.with_default(Level::WARN).with_target("app_server.performance", Level::INFO)`
+  admits the fast path without flooding the 249k-row WARN corpus.
+- `select_turn_ack_budget` (`message_processor.rs:344-350`) gates the
+  `turn/start` ACK on `ProviderPhase::enabled()`, i.e. a provider-side flag
+  controls a purely local handler/queue measurement. Decoupling it keeps the
+  existing per-connection `TurnAckBudget` window semantics.
+
+Queued to dev2 after its stack-overflow task. Tests required: a sub-200ms
+`thread/read` must reach the log DB; a non-`app_server.performance` INFO must
+still not; `turn_start_completed` must emit with the provider-phase flag off
+while keeping `thread_id`/`turn_id` semantics and per-connection window limits.
+
+Separately recorded as a client-side gap (not yet dispatched): `App.tsx`
+creates the `snapshot` client operation only after `readThread` resolves, so
+the client never measures the RPC round trip of opening a thread.
