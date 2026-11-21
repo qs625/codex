@@ -630,12 +630,7 @@ impl TurnContext {
     }
 
     pub(crate) fn effective_reasoning_effort(&self) -> Option<ReasoningEffortConfig> {
-        if self.model_info.supports_reasoning_summaries {
-            self.reasoning_effort
-                .or(self.model_info.default_reasoning_level)
-        } else {
-            None
-        }
+        effective_reasoning_effort(&self.model_info, self.reasoning_effort)
     }
 
     pub(crate) fn effective_reasoning_effort_for_tracing(&self) -> String {
@@ -1642,6 +1637,60 @@ impl Session {
             && turn_environment.cwd != *runtime_cwd
         {
             turn_environment.cwd = runtime_cwd.clone();
+        }
+    }
+}
+
+/// Resolve the reasoning effort a turn actually sends.
+///
+/// A model that does not advertise reasoning-summary support must not receive
+/// an effort or summary, so this gates both on that capability bit.
+fn effective_reasoning_effort(
+    model_info: &ModelInfo,
+    reasoning_effort: Option<ReasoningEffortConfig>,
+) -> Option<ReasoningEffortConfig> {
+    if model_info.supports_reasoning_summaries {
+        reasoning_effort.or(model_info.default_reasoning_level)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod reasoning_effort_tests {
+    use model_service::test_support::configured_fallback_models_for_tests;
+    use model_service_api::DEEPSEEK_PROVIDER_ID;
+    use model_service_api::ModelMetadataOverride;
+    use model_service_api::TRAEX_PROVIDER_ID;
+    use protocol::openai_models::ReasoningEffort;
+
+    use super::effective_reasoning_effort;
+
+    /// `TurnContext::effective_reasoning_effort` returns `None` unless the
+    /// model advertises reasoning-summary support. On a cold cache the first
+    /// turn's `model_info` comes from the configured fallback catalog, so that
+    /// fallback must carry the same capability bits as the remote catalog or
+    /// the user's `model_reasoning_effort` is silently dropped.
+    #[test]
+    fn cold_cache_fallback_keeps_configured_reasoning_effort() {
+        for provider_id in [TRAEX_PROVIDER_ID, DEEPSEEK_PROVIDER_ID] {
+            let overrides = vec![ModelMetadataOverride {
+                model: "configured-model".to_string(),
+                provider: Some(provider_id.to_string()),
+                context_window: None,
+                max_context_window: None,
+                auto_compact_token_limit: None,
+            }];
+            let fallback = configured_fallback_models_for_tests(provider_id, &overrides);
+            let model_info = fallback.first().expect("configured fallback model");
+
+            let effective = effective_reasoning_effort(model_info, Some(ReasoningEffort::Low));
+
+            assert_eq!(
+                effective,
+                Some(ReasoningEffort::Low),
+                "{provider_id}: first turn must keep the configured reasoning effort"
+            );
         }
     }
 }

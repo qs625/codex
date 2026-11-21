@@ -38,6 +38,7 @@ use protocol::openai_models::ModelVisibility;
 use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
+use protocol::openai_models::TruncationPolicyConfig;
 use serde::Deserialize;
 
 const MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -57,6 +58,17 @@ pub(crate) struct SparseModelDefaults {
     pub(crate) supported_reasoning_levels: Vec<ReasoningEffortPreset>,
     pub(crate) context_window: i64,
     pub(crate) max_context_window: i64,
+    /// Capability bits a sparse `/models` response cannot express.
+    ///
+    /// Sparse payloads only carry ids, so these must describe the provider's
+    /// real request contract. Both the remote decode path and the configured
+    /// fallback catalog read them from here so the first turn and later turns
+    /// describe the same model.
+    pub(crate) supports_reasoning_summaries: bool,
+    pub(crate) supports_parallel_tool_calls: bool,
+    /// Only set when the provider's own catalog specifies it. Providers whose
+    /// remote catalog is sparse (ids only) keep the generic stub policy.
+    pub(crate) truncation_policy: Option<TruncationPolicyConfig>,
 }
 
 impl OpenAiModelsEndpoint {
@@ -235,6 +247,11 @@ fn decode_models_response(
             model.visibility = ModelVisibility::List;
             model.context_window = Some(defaults.context_window);
             model.max_context_window = Some(defaults.max_context_window);
+            model.supports_reasoning_summaries = defaults.supports_reasoning_summaries;
+            model.supports_parallel_tool_calls = defaults.supports_parallel_tool_calls;
+            if let Some(truncation_policy) = defaults.truncation_policy {
+                model.truncation_policy = truncation_policy;
+            }
             model
         })
         .collect();
@@ -404,5 +421,60 @@ mod tests {
         );
 
         assert!(!endpoint.has_command_auth());
+    }
+
+    /// A sparse `/models` payload carries only ids, so capability bits must
+    /// come from the provider's defaults. This is what later turns see; the
+    /// configured fallback catalog must agree with it.
+    #[test]
+    fn sparse_decode_applies_provider_capability_bits() {
+        let defaults = SparseModelDefaults {
+            default_reasoning_level: ReasoningEffort::High,
+            supported_reasoning_levels: vec![ReasoningEffortPreset {
+                effort: ReasoningEffort::Low,
+                description: "low".to_string(),
+            }],
+            context_window: 500_000,
+            max_context_window: 1_048_576,
+            supports_reasoning_summaries: true,
+            supports_parallel_tool_calls: true,
+            truncation_policy: Some(TruncationPolicyConfig::tokens(10_000)),
+        };
+
+        let response =
+            decode_models_response(br#"{"data":[{"id":"deepseek-flash"}]}"#, Some(&defaults))
+                .expect("sparse response should decode");
+
+        let model = &response.models[0];
+        assert_eq!(model.slug, "deepseek-flash");
+        assert!(model.supports_reasoning_summaries);
+        assert!(model.supports_parallel_tool_calls);
+        assert_eq!(
+            model.truncation_policy,
+            TruncationPolicyConfig::tokens(10_000)
+        );
+        assert_eq!(model.context_window, Some(500_000));
+    }
+
+    /// A provider with no catalog-specified truncation policy must keep the
+    /// generic stub policy rather than inheriting an invented one.
+    #[test]
+    fn sparse_decode_keeps_stub_truncation_when_defaults_omit_it() {
+        let defaults = SparseModelDefaults {
+            default_reasoning_level: ReasoningEffort::High,
+            supported_reasoning_levels: Vec::new(),
+            context_window: 500_000,
+            max_context_window: 1_048_576,
+            supports_reasoning_summaries: true,
+            supports_parallel_tool_calls: true,
+            truncation_policy: None,
+        };
+        let stub_policy = crate::model_info::model_info_stub("deepseek-flash").truncation_policy;
+
+        let response =
+            decode_models_response(br#"{"data":[{"id":"deepseek-flash"}]}"#, Some(&defaults))
+                .expect("sparse response should decode");
+
+        assert_eq!(response.models[0].truncation_policy, stub_policy);
     }
 }

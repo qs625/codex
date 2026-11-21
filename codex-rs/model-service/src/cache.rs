@@ -19,15 +19,34 @@ pub(crate) struct ModelsCacheManager {
     /// Provider identity that owns this cache file. `None` is the OpenAI
     /// shared file, which predates provider scoping.
     provider: Option<String>,
+    /// Whether entries must carry the current schema version.
+    ///
+    /// Only providers whose catalog carries capability bits the schema
+    /// describes (sparse-default providers) need this; other provider caches
+    /// keep their pre-existing semantics and are not invalidated on upgrade.
+    require_schema_version: bool,
 }
+
+/// On-disk schema version for provider-scoped caches.
+///
+/// Bump this whenever the persisted `ModelInfo` semantics change in a way that
+/// makes older entries misleading. Entries without the current version are
+/// treated as a miss so an upgrade cannot keep serving stale capability bits.
+pub(crate) const PROVIDER_CACHE_SCHEMA_VERSION: u32 = 2;
 
 impl ModelsCacheManager {
     /// Create a new cache manager with the given path and TTL.
-    pub(crate) fn new(cache_path: PathBuf, cache_ttl: Duration, provider: Option<String>) -> Self {
+    pub(crate) fn new(
+        cache_path: PathBuf,
+        cache_ttl: Duration,
+        provider: Option<String>,
+        require_schema_version: bool,
+    ) -> Self {
         Self {
             cache_path,
             cache_ttl,
             provider,
+            require_schema_version,
         }
     }
 
@@ -58,6 +77,14 @@ impl ModelsCacheManager {
                 expected_provider = ?self.provider,
                 cached_provider = ?cache.provider,
                 "models cache: cache provider mismatch"
+            );
+            return None;
+        }
+        if let Some(reason) = self.schema_mismatch(&cache) {
+            info!(
+                cache_path = %self.cache_path.display(),
+                reason,
+                "models cache: cache schema mismatch"
             );
             return None;
         }
@@ -101,6 +128,9 @@ impl ModelsCacheManager {
             etag,
             client_version,
             provider: self.provider.clone(),
+            schema_version: self
+                .require_schema_version
+                .then_some(PROVIDER_CACHE_SCHEMA_VERSION),
             models: models.to_vec(),
         };
         if let Err(err) = self.save_internal(&cache).await {
@@ -118,6 +148,12 @@ impl ModelsCacheManager {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
                 "cache provider mismatch",
+            ));
+        }
+        if self.schema_mismatch(&cache).is_some() {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "cache schema mismatch",
             ));
         }
         if let Some(expected_version) = expected_version
@@ -141,6 +177,25 @@ impl ModelsCacheManager {
             }
             Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
             Err(err) => Err(err),
+        }
+    }
+
+    /// Returns a reason when a loaded entry predates the current schema.
+    ///
+    /// Provider-scoped caches must carry the current schema version; an entry
+    /// written before capability bits were persisted would otherwise keep
+    /// serving `supports_reasoning_summaries = false` after an upgrade.
+    fn schema_mismatch(&self, cache: &ModelsCache) -> Option<&'static str> {
+        if !self.require_schema_version {
+            // The shared OpenAI file predates provider scoping, and providers
+            // whose catalog does not carry these capability bits have nothing
+            // to migrate.
+            return None;
+        }
+        match cache.schema_version {
+            Some(version) if version == PROVIDER_CACHE_SCHEMA_VERSION => None,
+            Some(_) => Some("unsupported schema version"),
+            None => Some("missing schema version"),
         }
     }
 
@@ -194,6 +249,10 @@ pub(crate) struct ModelsCache {
     /// scoping, which therefore never match a scoped provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) provider: Option<String>,
+    /// Persisted model-schema version. Absent in entries written before
+    /// capability bits were stored, which are therefore treated as a miss.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) schema_version: Option<u32>,
     pub(crate) models: Vec<ModelInfo>,
 }
 

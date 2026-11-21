@@ -989,4 +989,38 @@ mod tests {
         assert_eq!(external_auth.resolve_calls.load(Ordering::Relaxed), 2);
         assert_eq!(later_auth.auth_mode(), AuthMode::Chatgpt);
     }
+
+    /// The request body only carries a `reasoning` object when the model
+    /// advertises reasoning-summary support. The configured fallback catalog
+    /// must therefore set that bit, or the first turn silently drops the
+    /// user's configured effort.
+    #[test]
+    fn build_reasoning_matches_fallback_capability_bits() {
+        use model_service_api::DEEPSEEK_PROVIDER_ID;
+        use model_service_api::ModelMetadataOverride;
+        use model_service_api::TRAEX_PROVIDER_ID;
+        use protocol::openai_models::ReasoningEffort;
+
+        for provider_id in [TRAEX_PROVIDER_ID, DEEPSEEK_PROVIDER_ID] {
+            let overrides = vec![ModelMetadataOverride {
+                model: "configured-model".to_string(),
+                provider: Some(provider_id.to_string()),
+                context_window: None,
+                max_context_window: None,
+                auto_compact_token_limit: None,
+            }];
+            let fallback =
+                crate::test_support::configured_fallback_models_for_tests(provider_id, &overrides);
+            let model_info = fallback.first().expect("configured fallback model");
+
+            let reasoning = ModelClient::build_reasoning(
+                model_info,
+                Some(ReasoningEffort::Low),
+                ReasoningSummaryConfig::Auto,
+            )
+            .unwrap_or_else(|| panic!("{provider_id}: first turn must send a reasoning object"));
+
+            assert_eq!(reasoning.effort, Some(ReasoningEffort::Low));
+        }
+    }
 }

@@ -1578,6 +1578,25 @@ fn provider_manager_for_tests(
     fallback_models: Vec<ModelInfo>,
     provider: &str,
 ) -> OpenAiModelsManager {
+    provider_manager_for_tests_with_capability_catalog(
+        codex_home,
+        endpoint,
+        fallback_models,
+        provider,
+        // Tests here model sparse-default providers (traex/deepseek), whose
+        // catalogs carry the capability bits the cache schema describes.
+        /*capability_bearing_catalog*/
+        true,
+    )
+}
+
+fn provider_manager_for_tests_with_capability_catalog(
+    codex_home: &std::path::Path,
+    endpoint: Arc<dyn ModelsEndpointClient>,
+    fallback_models: Vec<ModelInfo>,
+    provider: &str,
+    capability_bearing_catalog: bool,
+) -> OpenAiModelsManager {
     OpenAiModelsManager::new_for_provider(
         codex_home.to_path_buf(),
         endpoint,
@@ -1585,6 +1604,7 @@ fn provider_manager_for_tests(
         fallback_models,
         ModelCachePolicy::Enabled,
         Some(provider),
+        capability_bearing_catalog,
     )
 }
 
@@ -1702,6 +1722,106 @@ async fn scoped_provider_ignores_legacy_unscoped_cache_file() {
         endpoint.fetch_count(),
         1,
         "scoped provider must fetch instead"
+    );
+}
+
+/// An upgrade must not keep serving a cache entry written before capability
+/// bits were persisted. Such an entry says `supports_reasoning_summaries =
+/// false`, which would silently drop the user's configured reasoning effort on
+/// the first turn again.
+#[tokio::test]
+async fn scoped_provider_discards_pre_capability_cache_schema() {
+    let codex_home = tempdir().expect("temp dir");
+    // Shape written by the previous release: provider-scoped, still fresh, but
+    // with no schema version and capability bits disabled.
+    let mut stale_model = remote_model("DeepSeek-V4.1-Flash", "Stale", /*priority*/ 0);
+    stale_model.supports_reasoning_summaries = false;
+    stale_model.supports_parallel_tool_calls = false;
+    let legacy = serde_json::json!({
+        "fetched_at": Utc::now(),
+        "provider": "deepseek",
+        "models": [stale_model],
+    });
+    std::fs::write(
+        codex_home.path().join("models_cache.deepseek.json"),
+        serde_json::to_vec(&legacy).expect("legacy provider cache json"),
+    )
+    .expect("write legacy provider cache");
+
+    // The refetched catalog must advertise reasoning support, so the test can
+    // prove the upgrade path actually restores the capability bit.
+    let mut refetched = remote_model("deepseek-flash", "DeepSeek", /*priority*/ 0);
+    refetched.supports_reasoning_summaries = true;
+    refetched.supports_parallel_tool_calls = true;
+    let endpoint = TestModelsEndpoint::new(vec![vec![refetched]]);
+    let manager =
+        provider_manager_for_tests(codex_home.path(), endpoint.clone(), Vec::new(), "deepseek");
+    let catalog = manager
+        .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+        .await;
+
+    assert_eq!(
+        endpoint.fetch_count(),
+        1,
+        "a pre-schema cache entry must be treated as a miss and refetched"
+    );
+    // Exactly the refetched catalog, never the stale entry.
+    assert_eq!(
+        catalog
+            .models
+            .iter()
+            .map(|model| model.slug.as_str())
+            .collect::<Vec<_>>(),
+        vec!["deepseek-flash"],
+        "the stale entry must be replaced by the refetched catalog"
+    );
+    let served = &catalog.models[0];
+    assert!(
+        served.supports_reasoning_summaries,
+        "an upgrade must restore reasoning support on the first turn"
+    );
+    assert!(served.supports_parallel_tool_calls);
+}
+
+/// Providers whose catalog does not carry these capability bits must not lose
+/// their cache on upgrade: the schema requirement is scoped, not global.
+#[tokio::test]
+async fn non_capability_provider_keeps_pre_schema_cache() {
+    let codex_home = tempdir().expect("temp dir");
+    let legacy = serde_json::json!({
+        "fetched_at": Utc::now(),
+        "provider": "ark",
+        "models": [remote_model("ark-cached", "Ark", /*priority*/ 0)],
+    });
+    std::fs::write(
+        codex_home.path().join("models_cache.ark.json"),
+        serde_json::to_vec(&legacy).expect("legacy provider cache json"),
+    )
+    .expect("write legacy provider cache");
+
+    let endpoint = TestModelsEndpoint::new(Vec::new());
+    let manager = provider_manager_for_tests_with_capability_catalog(
+        codex_home.path(),
+        endpoint.clone(),
+        Vec::new(),
+        "ark",
+        /*capability_bearing_catalog*/ false,
+    );
+    let catalog = manager
+        .raw_model_catalog(RefreshStrategy::OnlineIfUncached)
+        .await;
+
+    assert_eq!(
+        endpoint.fetch_count(),
+        0,
+        "a provider without capability-bearing catalogs must keep its cache"
+    );
+    assert!(
+        catalog
+            .models
+            .iter()
+            .any(|model| model.slug == "ark-cached"),
+        "the pre-schema cache must still be served"
     );
 }
 
