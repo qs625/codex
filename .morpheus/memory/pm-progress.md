@@ -1052,3 +1052,32 @@ before dispatching): `reconstruct_thread_turns_for_turns_list` and
 `..._owned` exist only under `#[cfg(test)]` as oracle helpers, and
 `read_fold_segment` now has a single remaining caller after the streaming
 change.
+
+### Slimming finding 2: two parallel thread_history implementations (2026-11-21)
+
+Verified by inspection, not impression:
+
+- `codex-rs/thread-history/` (crate) is the **production** implementation:
+  `app-server`'s `thread_read_activity_projection.rs`, `context_usage_replay.rs`,
+  `token_usage_replay.rs`, `thread_state.rs`, `bespoke_event_handling.rs` and
+  `external-agent-sessions` all call it.
+- `codex-rs/app-server-protocol/src/protocol/thread_history.rs` + its 7 sibling
+  modules (~2537 lines) has **no production consumer**. Its only users are
+  `app-server-protocol/src/protocol/tests/thread_and_turn.rs` (heavily) and one
+  line in `thread-service/src/session/tests/context_and_history.rs:2`.
+
+The two have drifted materially: `lifecycle.rs` differs by 415 lines,
+`basic_events.rs` by 391, `turn_helpers.rs` by 283. The crate version has
+checkpoint-compaction handling (`handle_response_item`,
+`apply_pending_checkpoint_compaction`) that the protocol copy lacks — so the
+test oracle describes older behavior than production.
+
+Dispatched to dev2 as `refactor/delete-protocol-thread-history` (after it lands
+its in-flight observability task). The brief deliberately makes test migration
+the hard part: every newly failing test must be classified as "pins old
+behavior → change the test, explain" versus "crate version is missing a real
+requirement → stop and report", and it forbids reverting the checkpoint logic
+in the crate to make tests pass.
+
+Both slimming tranches are behavior-preserving by contract; neither is allowed
+to trade away the zero-copy or streaming wins already merged.
