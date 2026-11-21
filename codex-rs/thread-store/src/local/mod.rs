@@ -1183,7 +1183,14 @@ mod tests {
         .expect("state db should initialize");
         let store = Arc::new(LocalThreadStore::new(config, Some(runtime.clone())));
         let thread_id = ThreadId::default();
-        let live_thread = LiveThread::create(store.clone(), create_thread_params(thread_id))
+        // Derived titles are a chat-thread concept: `observe_items_with_update`
+        // only promotes the first user message to `title` when
+        // `root_thread_mode == Chat`. This test asserts that title derivation, so
+        // it must create a chat thread rather than relying on the default
+        // (mode-less) fixture.
+        let mut params = create_thread_params(thread_id);
+        params.metadata.root_thread_mode = Some(protocol::protocol::RootThreadMode::Chat);
+        let live_thread = LiveThread::create(store.clone(), params)
             .await
             .expect("create live thread");
 
