@@ -1529,3 +1529,57 @@ installed `include_turns` distribution shift can be claimed yet — the earlier
 "include_turns=true avg view 718.8ms" figure remains a pre-optimization
 baseline, not a current-state measurement. Steady-state sampling on a fixed
 large thread is still owed before any installed claim.
+
+### PM error, corrected: the installed log DB only keeps WARN/ERROR
+
+`codex-rs/app-server/src/lib.rs:648-651` attaches the SQLite log layer with
+`Targets::new().with_default(Level::WARN)`, so **INFO never reaches
+`logs_2.sqlite`**. Verified directly: `select distinct level from logs` returns
+only `WARN` and `ERROR`, over 249,819 rows.
+
+Consequences that invalidate earlier readings:
+
+- `thread_read_completed` is emitted at INFO when
+  `handler_ms + queue_wait_ms < 200` (`thread_processor.rs:1395-1400`), so the
+  153 rows in the DB are **only the slow tail**. Proof: the minimum
+  `handler_ms` in that set is **200.288ms**, i.e. exactly the cutoff.
+- Therefore "include_turns=true avg view 718.8ms over 135 samples" is the mean
+  of a truncated distribution, not a population mean. It cannot be used to
+  claim an improvement, and it must not be re-quoted as the current baseline.
+- The same truncation applies to `turn_start_completed` (13 rows, min
+  handler_ms 213.3) and explains the "1 sample" for `turn_start_phases`
+  (that event is `tracing::warn!`, so it does land — but it is gated by
+  `ProviderPhase::enabled()`).
+
+Real client-side baseline recovered instead, from
+`~/.morpheus/diagnostics/renderer-output-*.jsonl` (31 files, 4,602 rows,
+independent of the WARN filter):
+
+| metric | n | p50 | p90 | max |
+| --- | ---: | ---: | ---: | ---: |
+| `snapshot` `react_layout_commit` elapsedMs | 52 | 26.6 | 73.8 | 116.3 |
+| `snapshot` projectionMs | 52 | 9.4 | 21.0 | 33.5 |
+| `snapshot` mergeNormalizeMs | 52 | 1.9 | 6.1 | 12.5 |
+| stream `delta_ingress`→next `visible_layout_commit` | 782 | 11.4 | 17.6 | 692.4 |
+| stream `maxInterDeltaMs` | 1444 | 0.0 | 0.1 | 370.5 |
+
+So client render/commit is **not** the bottleneck on the common path
+(~11ms ingress→visible, ~27ms snapshot commit). The latency that matters is
+server-side handler time and provider time.
+
+### New reliability defect found: permanent 4xx are retried forever
+
+`CodexErr::is_retryable()` (`protocol/src/error.rs:245`) returns `true` for
+`UnexpectedStatus(_)`, and `map_api_error` (`model-service-api/src/wire/api_bridge.rs:50`)
+only special-cases 400/429/500/503 — every other status falls into that
+retryable bucket, including **413 Payload Too Large**, 401, 403, 404.
+
+The sampling retry loop (`thread-service/src/session/turn.rs:2459-2607`) has no
+retry ceiling at all; `retry_delay` caps the *wait* at `backoff(8)` (~25s).
+
+Installed evidence: 16 `Payload Too Large` rows in `logs_2.sqlite` with
+`retries` climbing to **624**, spanning 2026-11-21 15:39:47 → 20:07:49
+(**~4.5 hours**) against `127.0.0.1:8766`. A permanent client error burned
+hours of wall clock and kept hammering the provider. Recorded as a queued
+tranche for dev1 (after its current task); 429/5xx/400 semantics must be
+preserved, and a bounded retry ceiling must be introduced.
