@@ -585,6 +585,21 @@ fn emit_visible_text_marker(thread_id: &impl std::fmt::Display, turn_id: &str, i
     );
 }
 
+/// Start marker for a subagent turn, which never crosses the app-server RPC
+/// boundary and so never produces a `turn/start` phase event.
+///
+/// Shares `delivery_clock_us` with `response_first_visible_text_emit` so the two
+/// can be subtracted without mixing clocks.
+pub fn trace_subagent_turn_start(thread_id: &impl std::fmt::Display, turn_id: &str) {
+    if !ENABLED.load(Ordering::Relaxed) { return; }
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "subagent_turn_start_emit", thread_id = %thread_id, turn_id,
+        monotonic_us = delivery_clock_us(),
+        "subagent turn start marker; not an RPC turn/start"
+    );
+}
+
 pub fn trace_first_visible_item(
     thread_id: &impl std::fmt::Display, turn_id: &str,
     item: &protocol::items::TurnItem, first: &mut bool,

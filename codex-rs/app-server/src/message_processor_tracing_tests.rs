@@ -366,9 +366,9 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
             // Capture the ack of exactly one turn/start.
             Arc::get_mut(&mut harness.processor)
                 .expect("test harness owns processor")
-                .turn_ack_test_budget = Some(std::sync::atomic::AtomicUsize::new(1));
+                .turn_ack_test_budget = Some(crate::message_processor::TurnAckBudget::for_test(1));
             TURN_ACK_EVENTS.lock().unwrap().clear();
-            let _: TurnStartResponse = harness
+            let turn_start_response: TurnStartResponse = harness
                 .request(
                     ClientRequest::TurnStart {
                         request_id: RequestId::Integer(53_003),
@@ -402,6 +402,14 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 "a superseded run config must not decline into a full restore"
             );
             assert_eq!(ack["handler_failed"], "false");
+            assert_eq!(
+                ack["thread_id"], thread_id,
+                "the ack must carry the request thread id so it pairs with first-text markers"
+            );
+            assert_eq!(
+                ack["turn_id"], turn_start_response.turn.id,
+                "the ack must carry the accepted turn id"
+            );
 
             let repaired = db
                 .get_thread(thread_uuid)
@@ -1578,7 +1586,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             let mut harness = TracingHarness::new().await?;
             Arc::get_mut(&mut harness.processor)
                 .expect("test harness owns processor")
-                .turn_ack_test_budget = Some(std::sync::atomic::AtomicUsize::new(1));
+                .turn_ack_test_budget = Some(crate::message_processor::TurnAckBudget::for_test(1));
             let thread_start_response =
                 harness.start_thread(/*request_id*/ 2, /*trace*/ None).await;
             let thread_id = thread_start_response.thread.id.clone();
@@ -1596,7 +1604,7 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
                         request_id: RequestId::Integer(3),
                         params: TurnStartParams {
                             environments: None,
-                            thread_id,
+                            thread_id: thread_id.clone(),
                             input: vec![UserInput::Text {
                                 text: "hello".to_string(),
                                 text_elements: Vec::new(),
@@ -1653,7 +1661,12 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             assert!(matches!(ack["turn_path"].as_str(), "loaded_projected" | "loaded_full"));
             assert!(ack["queue_wait_ms"].parse::<f64>()? >= 0.0);
             assert!(ack["handler_ms"].parse::<f64>()? > 0.0);
-            assert!(!ack.contains_key("thread_id"));
+            assert_eq!(ack["thread_id"], thread_id);
+            assert_eq!(
+                ack["turn_id"],
+                turn_start_response.turn.id,
+                "the ack turn id must match the turn/start response"
+            );
             harness.shutdown().await;
 
             Ok(())

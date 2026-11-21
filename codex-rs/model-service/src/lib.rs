@@ -37,6 +37,7 @@ pub use phase_trace::ProviderPhase;
 pub use phase_trace::initialize_provider_phase_trace;
 pub use phase_trace::trace_first_visible_text;
 pub use phase_trace::trace_first_visible_item;
+pub use phase_trace::trace_subagent_turn_start;
 
 pub use api_runtime_factory::DefaultApiRuntimeFactory;
 pub use chat_completions_client::ChatCompletionsClient;

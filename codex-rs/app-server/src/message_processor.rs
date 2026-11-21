@@ -238,7 +238,7 @@ impl ExternalAuth for ExternalAuthRefreshBridge {
 
 pub(crate) struct MessageProcessor {
     #[cfg(test)]
-    turn_ack_test_budget: Option<std::sync::atomic::AtomicUsize>,
+    turn_ack_test_budget: Option<TurnAckBudget>,
     outgoing: Arc<OutgoingMessageSender>,
     account_processor: AccountRequestProcessor,
     apps_processor: AppsRequestProcessor,
@@ -266,10 +266,94 @@ pub(crate) struct MessageProcessor {
     runtime_shutdown: OnceCell<futures::future::Shared<futures::future::BoxFuture<'static, Result<(), String>>>>,
 }
 
+/// Time-windowed allowance for the opt-in `turn/start` ack timing event.
+///
+/// The ack event is a hot-path diagnostic, so it stays rate limited rather than
+/// firing on every turn. A permanent one-shot counter would stop producing
+/// evidence for the rest of the process lifetime once exhausted, so the
+/// allowance refills at the start of each window instead.
+///
+/// Each connection owns its own budget, which keeps one busy connection from
+/// starving another and lets the allowance die with the connection (no shared
+/// map to clean up).
+#[derive(Debug)]
+pub(crate) struct TurnAckBudget {
+    /// `(window_start, remaining_in_window)`, kept together so a rollover and
+    /// the decrement that follows it happen under one lock.
+    state: std::sync::Mutex<(std::time::Instant, usize)>,
+    per_window: usize,
+    window: std::time::Duration,
+}
+
+impl TurnAckBudget {
+    const DEFAULT_PER_WINDOW: usize = 256;
+    const DEFAULT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+    fn new(per_window: usize, window: std::time::Duration) -> Self {
+        Self {
+            state: std::sync::Mutex::new((std::time::Instant::now(), per_window)),
+            per_window,
+            window,
+        }
+    }
+
+    fn default_windowed() -> Self {
+        Self::new(Self::DEFAULT_PER_WINDOW, Self::DEFAULT_WINDOW)
+    }
+
+    /// Test constructor: a single-shot allowance with a window long enough that
+    /// the existing tracing tests still measure exactly one turn.
+    #[cfg(test)]
+    pub(crate) fn for_test(per_window: usize) -> Self {
+        Self::new(per_window, std::time::Duration::from_secs(3600))
+    }
+
+    /// Test constructor with an explicit window so a test can prove the
+    /// allowance refills instead of exhausting for good.
+    #[cfg(test)]
+    pub(crate) fn with_window(per_window: usize, window: std::time::Duration) -> Self {
+        Self::new(per_window, window)
+    }
+
+    /// Consume one slot if any remain in the current window, refilling first if
+    /// the window has elapsed. Returns whether this turn should be measured.
+    fn try_acquire(&self) -> bool {
+        let now = std::time::Instant::now();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if now.duration_since(state.0) >= self.window {
+            *state = (now, self.per_window);
+        }
+        if state.1 == 0 {
+            return false;
+        }
+        state.1 -= 1;
+        true
+    }
+}
+
+/// Pick the budget that may gate the opt-in turn/start ack timing.
+///
+/// An explicit test budget wins unconditionally so a test can force one ack
+/// regardless of the process-wide gate. Otherwise the per-connection budget is
+/// used only when the provider-phase gate is enabled, which keeps the hot path
+/// free of any budget work in normal installs (the caller short-circuits on
+/// `None`).
+fn select_turn_ack_budget<'a>(
+    provider_phase_enabled: bool,
+    test_budget: Option<&'a TurnAckBudget>,
+    connection_budget: &'a TurnAckBudget,
+) -> Option<&'a TurnAckBudget> {
+    test_budget.or_else(|| provider_phase_enabled.then_some(connection_budget))
+}
+
 #[derive(Debug)]
 pub(crate) struct ConnectionSessionState {
     pub(crate) rpc_gate: Arc<ConnectionRpcGate>,
     initialized: OnceLock<InitializedConnectionSessionState>,
+    turn_ack_budget: TurnAckBudget,
 }
 
 #[derive(Debug)]
@@ -292,6 +376,7 @@ impl ConnectionSessionState {
         Self {
             rpc_gate: Arc::new(ConnectionRpcGate::new()),
             initialized: OnceLock::new(),
+            turn_ack_budget: TurnAckBudget::default_windowed(),
         }
     }
 
@@ -1090,17 +1175,23 @@ impl MessageProcessor {
         );
 
         let serialization_scope = codex_request.serialization_scope();
-        static TURN_ACK_BUDGET: std::sync::atomic::AtomicUsize =
-            std::sync::atomic::AtomicUsize::new(256);
-        let turn_ack_budget = model_service::ProviderPhase::enabled().then_some(&TURN_ACK_BUDGET);
+        // The ack timing event is opt-in and rate limited per connection. A
+        // permanent one-shot allowance would stop emitting evidence for the
+        // rest of the process lifetime, so each connection refills a small
+        // allowance per time window instead. Failures before the thread/turn is
+        // known emit the ack without `thread_id`/`turn_id` (tracing omits a
+        // `None` field); consumers must treat that as a normal branch.
         #[cfg(test)]
-        let turn_ack_budget = self.turn_ack_test_budget.as_ref().or(turn_ack_budget);
+        let test_budget = self.turn_ack_test_budget.as_ref();
+        #[cfg(not(test))]
+        let test_budget: Option<&TurnAckBudget> = None;
+        let turn_ack_budget = select_turn_ack_budget(
+            model_service::ProviderPhase::enabled(),
+            test_budget,
+            &session.turn_ack_budget,
+        );
         let measure_turn_ack = matches!(&codex_request, ClientRequest::TurnStart { .. })
-            && turn_ack_budget.is_some_and(|budget| budget.fetch_update(
-                std::sync::atomic::Ordering::Relaxed,
-                std::sync::atomic::Ordering::Relaxed,
-                |remaining| remaining.checked_sub(1),
-            ).is_ok());
+            && turn_ack_budget.is_some_and(TurnAckBudget::try_acquire);
         let measured_method = match &codex_request {
             ClientRequest::TurnStart { .. } if measure_turn_ack => Some("turn/start"),
             ClientRequest::ThreadRead { .. } => Some("thread/read"),
@@ -1131,6 +1222,8 @@ impl MessageProcessor {
                 let queue_wait = queued_at.map(|start| start.elapsed()).unwrap_or_default();
                 let processor_for_request = Arc::clone(&processor);
                 let mut turn_path = "unclassified";
+                let mut turn_observation =
+                    crate::request_processors::TurnStartObservation::default();
                 let result = processor_for_request
                     .handle_initialized_client_request(
                         connection_request_id,
@@ -1140,6 +1233,7 @@ impl MessageProcessor {
                         client_version,
                         queue_wait,
                         &mut turn_path,
+                        &mut turn_observation,
                     )
                     .await;
                 let failed = result.as_ref().copied().unwrap_or(true);
@@ -1156,6 +1250,8 @@ impl MessageProcessor {
                             target: "app_server.performance",
                             parent: None,
                             event = "turn_start_completed", rpc_method = "turn/start",
+                            thread_id = turn_observation.thread_id.as_deref(),
+                            turn_id = turn_observation.turn_id.as_deref(),
                             turn_path, queue_wait_ms, handler_ms, handler_failed = failed,
                             total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
                             "turn start handler and response enqueue attempt"
@@ -1206,6 +1302,7 @@ impl MessageProcessor {
         client_version: Option<String>,
         queue_wait: Duration,
         turn_path: &mut &'static str,
+        turn_observation: &mut crate::request_processors::TurnStartObservation,
     ) -> Result<bool, JSONRPCErrorError> {
         let connection_id = connection_request_id.connection_id;
         let request_id = ConnectionRequestId {
@@ -1663,6 +1760,7 @@ impl MessageProcessor {
                         app_server_client_name.clone(),
                         client_version.clone(),
                         turn_path,
+                        turn_observation,
                     )
                     .await
             }
@@ -1929,5 +2027,133 @@ mod external_auth_refresh_error_classification_tests {
             codex_login::auth::RefreshTokenFailedReason::Other
         );
         assert_eq!(error.to_string(), "client rejected refresh");
+    }
+}
+
+#[cfg(test)]
+mod turn_ack_budget_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn budget_keeps_emitting_past_a_single_process_wide_allotment() {
+        // A window long enough that scheduler jitter cannot roll it over mid
+        // test, yet short enough to keep the test fast.
+        let budget = TurnAckBudget::with_window(/*per_window*/ 256, Duration::from_secs(2));
+        for _ in 0..256 {
+            assert!(budget.try_acquire(), "each of the first 256 turns is measured");
+        }
+        // The current window is exhausted.
+        assert!(!budget.try_acquire(), "window budget is spent before rollover");
+
+        // Roll the window over explicitly rather than sleeping, so the test
+        // cannot flake on a loaded machine.
+        *budget
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            (std::time::Instant::now() - Duration::from_secs(3), 0);
+        assert!(
+            budget.try_acquire(),
+            "a new window must refill the allowance so evidence survives long runs"
+        );
+    }
+
+    #[test]
+    fn each_connection_owns_its_own_budget() {
+        // `ConnectionSessionState::new` is the only production constructor, so
+        // assert the wiring there rather than on two hand-built budgets.
+        let mut busy = ConnectionSessionState::new();
+        // One slot, so a shared process-wide budget would fail the idle check.
+        busy.turn_ack_budget =
+            TurnAckBudget::with_window(/*per_window*/ 1, Duration::from_secs(3600));
+        let idle = ConnectionSessionState::new();
+
+        assert!(
+            busy.turn_ack_budget.try_acquire(),
+            "busy connection spends a slot from its own budget"
+        );
+        assert!(
+            !busy.turn_ack_budget.try_acquire(),
+            "the busy connection's own allowance is now spent"
+        );
+        assert!(
+            !std::ptr::eq(&busy.turn_ack_budget, &idle.turn_ack_budget),
+            "connections must not share one process-wide budget"
+        );
+        assert!(
+            idle.turn_ack_budget.try_acquire(),
+            "an exhausted connection must not starve another connection's budget"
+        );
+    }
+
+    #[test]
+    fn test_budget_wins_and_the_gate_only_governs_the_connection_budget() {
+        let connection_budget = TurnAckBudget::default_windowed();
+        let test_budget = TurnAckBudget::for_test(1);
+
+        // An explicit test budget must win even when the gate is off; the ack
+        // tests rely on forcing exactly one measured turn.
+        assert!(
+            std::ptr::eq(
+                select_turn_ack_budget(
+                    /*provider_phase_enabled*/ false,
+                    Some(&test_budget),
+                    &connection_budget,
+                )
+                .expect("test budget is selected regardless of the gate"),
+                &test_budget,
+            )
+        );
+
+        // Without a test budget the gate decides: disabled means no budget at
+        // all, so the caller skips the per-turn accounting entirely.
+        assert!(
+            select_turn_ack_budget(
+                /*provider_phase_enabled*/ false,
+                None,
+                &connection_budget,
+            )
+            .is_none(),
+            "disabled provider phase must select no budget"
+        );
+
+        // Enabled gate with no test budget falls back to the connection budget.
+        let selected = select_turn_ack_budget(
+            /*provider_phase_enabled*/ true,
+            None,
+            &connection_budget,
+        )
+        .expect("enabled provider phase selects a budget");
+        assert!(std::ptr::eq(selected, &connection_budget));
+    }
+
+    #[test]
+    fn gate_enabled_dispatch_uses_the_connections_own_budget() {
+        // Mirror the production selection: gate on, no test budget, so the
+        // budget must come from the connection that served the request.
+        let mut busy = ConnectionSessionState::new();
+        busy.turn_ack_budget = TurnAckBudget::with_window(/*per_window*/ 1, Duration::from_secs(3600));
+        let idle = ConnectionSessionState::new();
+
+        let busy_budget =
+            select_turn_ack_budget(true, None, &busy.turn_ack_budget).expect("gate on selects");
+        assert!(
+            std::ptr::eq(busy_budget, &busy.turn_ack_budget),
+            "dispatch must use the serving connection's budget, not a shared one"
+        );
+        assert!(busy_budget.try_acquire(), "busy connection spends its only slot");
+        assert!(
+            !select_turn_ack_budget(true, None, &busy.turn_ack_budget)
+                .expect("gate on selects")
+                .try_acquire(),
+            "the same connection is now exhausted"
+        );
+        assert!(
+            select_turn_ack_budget(true, None, &idle.turn_ack_budget)
+                .expect("gate on selects")
+                .try_acquire(),
+            "another connection still has its own allowance"
+        );
     }
 }

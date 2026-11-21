@@ -42,6 +42,7 @@ use metrics_api::TURN_TOOL_CALL_METRIC;
 use model_service_api::SharedModelProviderAuthManager;
 use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
+use protocol::protocol::SessionSource;
 use protocol::protocol::TokenUsage;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::TurnAbortedEvent;
@@ -491,6 +492,20 @@ impl Session {
             turn_state.accept_async_input_for_current_turn();
         }
         self.emit_turn_start_lifecycle(turn_context.extension_data.as_ref());
+        // Subagent turns are submitted straight into the session loop and never
+        // cross the app-server RPC boundary, so they get no `turn/start` phase
+        // event. This separate marker pairs with the session-layer
+        // `response_first_visible_text_emit` on the same monotonic clock; the
+        // RPC `turn_start_phases` field semantics stay untouched. Only regular
+        // tasks are marked: compact/review never emit first visible text, so
+        // marking them would look like a missing first text rather than a
+        // latency signal. User shell commands also report `Regular`, so they
+        // stay marked and simply have no paired first text.
+        if task_kind == TaskKind::Regular
+            && matches!(turn_context.session_source(), SessionSource::SubAgent(_))
+        {
+            model_service::trace_subagent_turn_start(&self.conversation_id, &turn_context.sub_id);
+        }
 
         let turn_extension_data = Arc::clone(&turn_context.extension_data);
         let mut active = self.active_turn.lock().await;

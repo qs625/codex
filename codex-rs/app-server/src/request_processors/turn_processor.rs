@@ -161,6 +161,18 @@ fn finish_turn_start<T>(
     result
 }
 
+/// Identity facts the `turn/start` ack event needs to pair with
+/// `response_first_visible_text_emit`.
+///
+/// Filled in only after the corresponding value actually exists: an invalid
+/// `threadId` or a failure before submit leaves the field `None` rather than
+/// guessing.
+#[derive(Default)]
+pub(crate) struct TurnStartObservation {
+    pub(crate) thread_id: Option<String>,
+    pub(crate) turn_id: Option<String>,
+}
+
 /// Parses the request thread id and only then exposes it to the phase log, so
 /// an invalid `threadId` can never be recorded.
 fn parse_turn_start_thread_id(
@@ -285,6 +297,7 @@ impl TurnRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
         turn_path: &mut &'static str,
+        observation: &mut TurnStartObservation,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let mut phases = TurnStartPhases::start();
         let result = self
@@ -294,6 +307,7 @@ impl TurnRequestProcessor {
                 app_server_client_name,
                 app_server_client_version,
                 turn_path,
+                observation,
                 &mut phases,
             )
             .await;
@@ -663,6 +677,7 @@ impl TurnRequestProcessor {
         params: TurnStartParams,
         // Some means both the external params and provider message were validated before load.
         prevalidated_message: Option<String>,
+        observation: &mut TurnStartObservation,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
         let message = match prevalidated_message {
             Some(message) => message,
@@ -706,6 +721,7 @@ impl TurnRequestProcessor {
                     self.track_error_response(request_id, &error, /*error_type*/ None);
                     error
                 })?;
+        observation.turn_id = Some(turn_id.clone());
         self.outgoing
             .record_request_turn_id(request_id, &turn_id)
             .await;
@@ -749,6 +765,7 @@ impl TurnRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
         turn_path: &mut &'static str,
+        observation: &mut TurnStartObservation,
         phases: &mut TurnStartPhases,
     ) -> Result<TurnStartResponse, JSONRPCErrorError> {
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
@@ -763,6 +780,7 @@ impl TurnRequestProcessor {
             parse_turn_start_thread_id(phases, &params.thread_id).inspect_err(|error| {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
+        observation.thread_id = Some(thread_id.to_string());
         let input_route = self
             .external_thread_runtime
             .external_thread_input_route(thread_id)
@@ -781,6 +799,7 @@ impl TurnRequestProcessor {
                         thread_id,
                         params,
                         /*prevalidated_message*/ None,
+                        observation,
                     )
                     .await;
             }
@@ -811,6 +830,7 @@ impl TurnRequestProcessor {
                         thread_id,
                         params,
                         Some(prevalidated_message),
+                        observation,
                     )
                     .await;
             }
@@ -1106,6 +1126,7 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, &error, /*error_type*/ None);
                 error
             })?;
+        observation.turn_id = Some(turn_id.clone());
         mark(&mut phases.lap, &mut phases.submit);
         // The runtime can acknowledge submission before publishing turn/started.
         // Joined callers must see the admitted input even in that interval.
