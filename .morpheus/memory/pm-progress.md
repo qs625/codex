@@ -1331,3 +1331,34 @@ in the contract crate makes readers believe it is still in use. Asked dev1 to
 delete it and to fix the progress note that conflated the 1749-line file with
 the 6-line re-export. If the build actually fails on real call sites, the
 owner must send the exact error lines rather than re-assert the count.
+
+### PM error, corrected: `event_mapping.rs` is live, not dead (2026-11-22)
+
+I claimed `app-server-protocol/src/protocol/event_mapping.rs` (1749 lines) had
+zero consumers and asked for its deletion. That was wrong. I searched five
+helper names (`parse_turn_item`, `started_display_event_from_model_item`, …)
+that live in `turn-items`, and concluded from their 0 hits that the whole file
+was dead — without checking what the file actually exports.
+
+Its real public entry points are `item_event_to_server_notification` (`:35`) and
+`item_event_to_server_notification_at` (`:628`), with **20 real call sites**:
+`app-server/src/bespoke_event_handling.rs` (14),
+`app-server/src/request_processors/thread_processor/ops.rs` (4), and
+`thread-service/examples/thread_service_sample.rs` (2).
+
+The owner proved it the right way: it ran the deletion, hit 5 real compile
+errors, rolled the experiment back cleanly, and reported the exact error lines
+instead of re-asserting a count. Signature is `EventMsg → ServerNotification`,
+a stateless DTO→DTO projection, the same role as `event_item_projection.rs`.
+Keeping it in the contract crate is correct; moving it would either reverse the
+dependency (domain crate depending on the contract crate's DTOs is fine, but
+this maps *to* a server notification, which is the contract crate's own output
+type) or require an out-of-scope cross-crate refactor.
+
+Lesson recorded for me: "zero hits for the names I guessed" is not evidence of
+dead code. Enumerate the module's actual exports first.
+
+`event_mapping.rs` stays untouched. The progress note was corrected to three
+separate facts (what the file contains, that the 6-line
+`thread-service/src/event_mapping.rs` is a re-export and not a copy, and that
+the zero-consumer claim only ever held for those five helpers).
