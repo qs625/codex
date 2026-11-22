@@ -334,19 +334,91 @@ impl TurnAckBudget {
     }
 }
 
-/// Pick the budget that may gate the opt-in turn/start ack timing.
+/// Pick the budget that gates the turn/start ack timing.
 ///
-/// An explicit test budget wins unconditionally so a test can force one ack
-/// regardless of the process-wide gate. Otherwise the per-connection budget is
-/// used only when the provider-phase gate is enabled, which keeps the hot path
-/// free of any budget work in normal installs (the caller short-circuits on
-/// `None`).
+/// An explicit test budget wins unconditionally so a test can force one ack.
+/// Otherwise the per-connection budget applies regardless of the provider-phase
+/// marker: the marker only governs provider-wait tracing, while the ack sample
+/// is needed from normal installs too. The budget keeps this cheap by capping
+/// the event at one per window per connection.
 fn select_turn_ack_budget<'a>(
-    provider_phase_enabled: bool,
     test_budget: Option<&'a TurnAckBudget>,
     connection_budget: &'a TurnAckBudget,
 ) -> Option<&'a TurnAckBudget> {
-    test_budget.or_else(|| provider_phase_enabled.then_some(connection_budget))
+    test_budget.or(Some(connection_budget))
+}
+
+/// Rate limit for routine per-request INFO timings.
+///
+/// Log rows are pruned per thread partition (10 MiB / 1000 rows, oldest first),
+/// so an unbounded INFO stream from repeated requests would evict older
+/// WARN/ERROR rows for the same thread. This budget keeps routine INFO samples
+/// rare; slow or failed requests are always reported at WARN and never budgeted.
+#[derive(Debug)]
+pub(crate) struct ThreadReadInfoBudget {
+    /// Same windowed shape as [`TurnAckBudget`], sized for a lower-rate signal.
+    state: std::sync::Mutex<(std::time::Instant, usize)>,
+    per_window: usize,
+    window: std::time::Duration,
+}
+
+impl ThreadReadInfoBudget {
+    const DEFAULT_PER_WINDOW: usize = 8;
+    const DEFAULT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+    fn new(per_window: usize, window: std::time::Duration) -> Self {
+        Self {
+            state: std::sync::Mutex::new((std::time::Instant::now(), per_window)),
+            per_window,
+            window,
+        }
+    }
+
+    fn default_windowed() -> Self {
+        Self::new(Self::DEFAULT_PER_WINDOW, Self::DEFAULT_WINDOW)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(per_window: usize) -> Self {
+        Self::new(per_window, std::time::Duration::from_secs(3600))
+    }
+
+    /// Consume one routine INFO slot for the current window.
+    pub(crate) fn try_acquire(&self) -> bool {
+        let now = std::time::Instant::now();
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if now.duration_since(state.0) >= self.window {
+            *state = (now, self.per_window);
+        }
+        if state.1 == 0 {
+            return false;
+        }
+        state.1 -= 1;
+        true
+    }
+}
+
+/// Log level for one completed `thread/read` summary.
+///
+/// Slow or failed reads are always WARN and bypass the INFO budget, so they can
+/// never be dropped. Routine reads are INFO only while the connection budget
+/// allows; once it is spent the summary is skipped entirely, so repeated reads
+/// cannot churn a thread's log partition.
+pub(crate) fn thread_read_log_level(
+    total_ms: f64,
+    failed: bool,
+    budget_allows_info: bool,
+) -> Option<tracing::Level> {
+    if failed || total_ms >= 200.0 {
+        Some(tracing::Level::WARN)
+    } else if budget_allows_info {
+        Some(tracing::Level::INFO)
+    } else {
+        None
+    }
 }
 
 #[derive(Debug)]
@@ -354,6 +426,8 @@ pub(crate) struct ConnectionSessionState {
     pub(crate) rpc_gate: Arc<ConnectionRpcGate>,
     initialized: OnceLock<InitializedConnectionSessionState>,
     turn_ack_budget: TurnAckBudget,
+    thread_read_info_budget: Arc<ThreadReadInfoBudget>,
+    thread_request_info_budget: Arc<ThreadReadInfoBudget>,
 }
 
 #[derive(Debug)]
@@ -377,6 +451,8 @@ impl ConnectionSessionState {
             rpc_gate: Arc::new(ConnectionRpcGate::new()),
             initialized: OnceLock::new(),
             turn_ack_budget: TurnAckBudget::default_windowed(),
+            thread_read_info_budget: Arc::new(ThreadReadInfoBudget::default_windowed()),
+            thread_request_info_budget: Arc::new(ThreadReadInfoBudget::default_windowed()),
         }
     }
 
@@ -1175,21 +1251,19 @@ impl MessageProcessor {
         );
 
         let serialization_scope = codex_request.serialization_scope();
-        // The ack timing event is opt-in and rate limited per connection. A
-        // permanent one-shot allowance would stop emitting evidence for the
-        // rest of the process lifetime, so each connection refills a small
-        // allowance per time window instead. Failures before the thread/turn is
-        // known emit the ack without `thread_id`/`turn_id` (tracing omits a
-        // `None` field); consumers must treat that as a normal branch.
+        // The ack timing event is rate limited per connection rather than gated
+        // by the provider-phase marker, so installed builds still produce
+        // evidence when that marker is off. A permanent one-shot allowance
+        // would stop emitting evidence for the rest of the process lifetime, so
+        // each connection refills a small allowance per time window instead.
+        // Failures before the thread/turn is known emit the ack without
+        // `thread_id`/`turn_id` (tracing omits a `None` field); consumers must
+        // treat that as a normal branch.
         #[cfg(test)]
         let test_budget = self.turn_ack_test_budget.as_ref();
         #[cfg(not(test))]
         let test_budget: Option<&TurnAckBudget> = None;
-        let turn_ack_budget = select_turn_ack_budget(
-            model_service::ProviderPhase::enabled(),
-            test_budget,
-            &session.turn_ack_budget,
-        );
+        let turn_ack_budget = select_turn_ack_budget(test_budget, &session.turn_ack_budget);
         let measure_turn_ack = matches!(&codex_request, ClientRequest::TurnStart { .. })
             && turn_ack_budget.is_some_and(TurnAckBudget::try_acquire);
         let measured_method = match &codex_request {
@@ -1211,6 +1285,8 @@ impl MessageProcessor {
         let client_version = session.client_version().map(str::to_string);
         let error_request_id = connection_request_id.clone();
         let rpc_gate = Arc::clone(&session.rpc_gate);
+        let thread_read_info_budget = Arc::clone(&session.thread_read_info_budget);
+        let thread_request_info_budget = Arc::clone(&session.thread_request_info_budget);
         let processor = Arc::clone(self);
         let span = request_context.span();
         let request = QueuedInitializedRequest::new(
@@ -1234,6 +1310,7 @@ impl MessageProcessor {
                         queue_wait,
                         &mut turn_path,
                         &mut turn_observation,
+                        &thread_read_info_budget,
                     )
                     .await;
                 let failed = result.as_ref().copied().unwrap_or(true);
@@ -1256,7 +1333,7 @@ impl MessageProcessor {
                             total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
                             "turn start handler and response enqueue attempt"
                         );
-                    } else if handler_ms + queue_wait_ms >= 200.0 {
+                    } else if failed || handler_ms + queue_wait_ms >= 200.0 {
                         tracing::warn!(
                             target: "app_server.performance",
                             event = "thread_request_completed", rpc_method = method,
@@ -1265,7 +1342,9 @@ impl MessageProcessor {
                             total_to_response_enqueue_ms = handler_ms + queue_wait_ms,
                             "slow thread request handler and response enqueue"
                         );
-                    } else {
+                    } else if thread_request_info_budget.try_acquire() {
+                        // Routine INFO is budgeted so repeated list/archive/delete
+                        // calls cannot churn a thread's log partition.
                         tracing::info!(
                             target: "app_server.performance",
                             event = "thread_request_completed", rpc_method = method,
@@ -1303,6 +1382,7 @@ impl MessageProcessor {
         queue_wait: Duration,
         turn_path: &mut &'static str,
         turn_observation: &mut crate::request_processors::TurnStartObservation,
+        thread_read_info_budget: &ThreadReadInfoBudget,
     ) -> Result<bool, JSONRPCErrorError> {
         let connection_id = connection_request_id.connection_id;
         let request_id = ConnectionRequestId {
@@ -1655,7 +1735,12 @@ impl MessageProcessor {
             }
             ClientRequest::ThreadRead { params, .. } => {
                 self.thread_processor
-                    .thread_read(params, connection_id, queue_wait)
+                    .thread_read(
+                        params,
+                        connection_id,
+                        queue_wait,
+                        thread_read_info_budget,
+                    )
                     .await
             }
             ClientRequest::ThreadRunConfigSet { params, .. } => {
@@ -2088,72 +2173,82 @@ mod turn_ack_budget_tests {
     }
 
     #[test]
-    fn test_budget_wins_and_the_gate_only_governs_the_connection_budget() {
+    fn test_budget_wins_and_production_always_uses_the_connection_budget() {
         let connection_budget = TurnAckBudget::default_windowed();
         let test_budget = TurnAckBudget::for_test(1);
 
-        // An explicit test budget must win even when the gate is off; the ack
-        // tests rely on forcing exactly one measured turn.
+        // An explicit test budget must win; the ack tests rely on forcing
+        // exactly one measured turn.
         assert!(
             std::ptr::eq(
-                select_turn_ack_budget(
-                    /*provider_phase_enabled*/ false,
-                    Some(&test_budget),
-                    &connection_budget,
-                )
-                .expect("test budget is selected regardless of the gate"),
+                select_turn_ack_budget(Some(&test_budget), &connection_budget)
+                    .expect("test budget is selected"),
                 &test_budget,
             )
         );
 
-        // Without a test budget the gate decides: disabled means no budget at
-        // all, so the caller skips the per-turn accounting entirely.
+        // Ack timing must not depend on the provider-phase marker, so the
+        // connection budget is selected even when that marker is off.
         assert!(
-            select_turn_ack_budget(
-                /*provider_phase_enabled*/ false,
-                None,
+            std::ptr::eq(
+                select_turn_ack_budget(None, &connection_budget)
+                    .expect("connection budget is always selected"),
                 &connection_budget,
             )
-            .is_none(),
-            "disabled provider phase must select no budget"
         );
-
-        // Enabled gate with no test budget falls back to the connection budget.
-        let selected = select_turn_ack_budget(
-            /*provider_phase_enabled*/ true,
-            None,
-            &connection_budget,
-        )
-        .expect("enabled provider phase selects a budget");
-        assert!(std::ptr::eq(selected, &connection_budget));
     }
 
     #[test]
-    fn gate_enabled_dispatch_uses_the_connections_own_budget() {
-        // Mirror the production selection: gate on, no test budget, so the
-        // budget must come from the connection that served the request.
+    fn dispatch_uses_the_connections_own_budget() {
+        // Mirror the production selection: no test budget, so the budget must
+        // come from the connection that served the request.
         let mut busy = ConnectionSessionState::new();
         busy.turn_ack_budget = TurnAckBudget::with_window(/*per_window*/ 1, Duration::from_secs(3600));
         let idle = ConnectionSessionState::new();
 
         let busy_budget =
-            select_turn_ack_budget(true, None, &busy.turn_ack_budget).expect("gate on selects");
+            select_turn_ack_budget(None, &busy.turn_ack_budget).expect("selects");
         assert!(
             std::ptr::eq(busy_budget, &busy.turn_ack_budget),
             "dispatch must use the serving connection's budget, not a shared one"
         );
         assert!(busy_budget.try_acquire(), "busy connection spends its only slot");
         assert!(
-            !select_turn_ack_budget(true, None, &busy.turn_ack_budget)
-                .expect("gate on selects")
+            !select_turn_ack_budget(None, &busy.turn_ack_budget)
+                .expect("selects")
                 .try_acquire(),
             "the same connection is now exhausted"
         );
         assert!(
-            select_turn_ack_budget(true, None, &idle.turn_ack_budget)
-                .expect("gate on selects")
+            select_turn_ack_budget(None, &idle.turn_ack_budget)
+                .expect("selects")
                 .try_acquire(),
             "another connection still has its own allowance"
         );
+    }
+
+    #[test]
+    fn thread_read_info_budget_truncates_routine_reads_but_never_slow_or_failed_ones() {
+        // A tiny allowance stands in for one connection's window.
+        let budget = ThreadReadInfoBudget::new(/*per_window*/ 2, Duration::from_secs(3600));
+
+        let mut routine_info = 0;
+        let mut must_warn = 0;
+        for i in 0..12 {
+            let (total_ms, failed) = match i % 3 {
+                0 => (250.0, false),
+                1 => (10.0, true),
+                _ => (10.0, false),
+            };
+            let budget_allows_info = !failed && total_ms < 200.0 && budget.try_acquire();
+            match thread_read_log_level(total_ms, failed, budget_allows_info) {
+                Some(tracing::Level::INFO) => routine_info += 1,
+                Some(tracing::Level::WARN) => must_warn += 1,
+                other => assert_eq!(other, None, "only INFO may be dropped"),
+            }
+        }
+
+        assert_eq!(routine_info, 2, "routine INFO must stop at the window budget");
+        assert_eq!(must_warn, 8, "slow and failed reads must always reach the log");
     }
 }
