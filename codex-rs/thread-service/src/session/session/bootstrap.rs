@@ -595,7 +595,9 @@ impl Session {
 
             let (mailbox, mailbox_rx) = Mailbox::new();
             let display_rollout_items = match &initial_history {
-                InitialHistory::Resumed(history) => history.history.clone(),
+                InitialHistory::Resumed(history) => {
+                    crate::session::display_history::clone_resumed_display_items(&history.history)
+                }
                 history => {
                     let mut items = match live_thread_init.as_ref() {
                         Some(live_thread) => live_thread

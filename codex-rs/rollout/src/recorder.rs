@@ -19,6 +19,8 @@ use time::format_description::FormatItem;
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
 use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncSeekExt;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::Sender;
@@ -83,6 +85,13 @@ pub struct RolloutRecorder {
 pub struct RolloutSnapshot {
     pub items: Vec<RolloutItem>,
     pub thread_id: Option<ThreadId>,
+    /// Number of malformed lines rejected while producing this snapshot.
+    ///
+    /// The full scan counts every malformed line in the file. The loaded-resume
+    /// projection only reads the head prefix and the tail region it scans, so it
+    /// counts malformed lines in those regions only; a malformed line in the
+    /// unread middle is not counted. No caller of the loaded-resume projection
+    /// branches on this value; the full scan's value feeds the backfill metric.
     pub parse_errors: usize,
     pub thread_item: Option<ThreadItem>,
     pub session_meta_line: Option<SessionMetaLine>,
@@ -1041,13 +1050,280 @@ impl RolloutRecorder {
     }
 
     pub async fn load_rollout_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
-        Self::load_rollout_snapshot_inner(path, false).await
+        Self::load_rollout_snapshot_inner(path).await
     }
 
     /// Keep the normal metadata summary, the first session cwd and the latest
     /// run config event. These items are not sufficient for replay.
     pub async fn load_loaded_resume_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
-        Self::load_rollout_snapshot_inner(path, true).await
+        Self::load_loaded_resume_snapshot_inner(path).await
+    }
+
+    /// Loaded-resume projection over a head prefix plus a backward tail scan.
+    ///
+    /// The projection retains only the leading identity/summary items and the
+    /// last `thread_run_config_updated` event, so the middle of a large rollout
+    /// can never contribute. The head is read until the summary is satisfied;
+    /// the tail is then scanned backwards from EOF and stops at the first run
+    /// config. A large rollout is dominated by `turn_context` payloads that are
+    /// discarded anyway, so stopping before the middle is the win. A rollout
+    /// whose last run config is near EOF pays a few blocks; one with no run
+    /// config pays a single backward pass over the tail — never a re-read.
+    ///
+    /// `parse_errors` counts malformed lines in the head and in the tail region
+    /// actually scanned. A malformed line in the unread middle is not counted,
+    /// because that region is never parsed; the previous full scan counted it.
+    /// For the same reason, invalid UTF-8 in the unread middle no longer fails
+    /// this projection, though it still fails the full scan. Both differences
+    /// are intentional: reading the middle would undo the whole speedup.
+    async fn load_loaded_resume_snapshot_inner(path: &Path) -> std::io::Result<RolloutSnapshot> {
+        let path = if path.is_dir() {
+            resolve_current_segment_path(path).await?
+        } else {
+            path.to_path_buf()
+        };
+        let path = path.as_path();
+        trace!("Resuming rollout from {path:?} (loaded resume snapshot)");
+
+        let mut items: Vec<RolloutItem> = Vec::new();
+        let mut thread_id: Option<ThreadId> = None;
+        let mut parse_errors = 0usize;
+        let mut summary = HeadSummaryAccumulator::default();
+        let mut leading_significant_seen = false;
+        let mut session_meta_line = None;
+        let mut last_run_config: Option<RolloutItem> = None;
+
+        // Head: consume lines until the summary has everything it needs. This
+        // also yields the first session meta and thread id.
+        let mut head_end: Option<u64> = None;
+        let mut bytes_read = 0u64;
+        let mut nonempty_lines = 0usize;
+        let mut reader =
+            tokio::io::BufReader::with_capacity(64 * 1024, tokio::fs::File::open(path).await?);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = reader.read_line(&mut line).await?;
+            if read == 0 {
+                break;
+            }
+            bytes_read += read as u64;
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            nonempty_lines += 1;
+            let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
+                Ok(parsed) => parsed,
+                Err(e) => {
+                    summary.observe_nonempty_line(None);
+                    warn!("failed to parse line as JSON: {trimmed:?}, error: {e}");
+                    parse_errors = parse_errors.saturating_add(1);
+                    if !summary.wants_more() && leading_significant_seen && thread_id.is_some() {
+                        head_end = Some(bytes_read);
+                        break;
+                    }
+                    continue;
+                }
+            };
+            summary.observe_nonempty_line(parsed.line.as_ref().ok());
+            if !leading_significant_seen {
+                match parsed.line.as_ref().ok().map(|line| &line.item) {
+                    Some(RolloutItem::SessionMeta(meta_line)) => {
+                        leading_significant_seen = true;
+                        session_meta_line = Some(meta_line.clone());
+                    }
+                    Some(RolloutItem::ResponseItem(_)) => {
+                        leading_significant_seen = true;
+                    }
+                    Some(
+                        RolloutItem::Compacted(_)
+                        | RolloutItem::TurnContext(_)
+                        | RolloutItem::EventMsg(_),
+                    )
+                    | None => {}
+                }
+            }
+            let Some(rollout_line) = parsed.after_legacy_filter() else {
+                continue;
+            };
+            match rollout_line {
+                Ok(line) => match line.item {
+                    RolloutItem::SessionMeta(meta) if thread_id.is_none() => {
+                        thread_id = Some(meta.meta.id);
+                        items.push(RolloutItem::SessionMeta(meta));
+                    }
+                    item @ RolloutItem::EventMsg(
+                        protocol::protocol::EventMsg::ThreadRunConfigUpdated(_),
+                    ) => {
+                        // A run config inside the head is still "latest so far";
+                        // the tail scan below overwrites it if a later one exists.
+                        last_run_config = Some(item);
+                    }
+                    _ => {}
+                },
+                Err(_) => parse_errors = parse_errors.saturating_add(1),
+            }
+            if !summary.wants_more() && leading_significant_seen && thread_id.is_some() {
+                head_end = Some(bytes_read);
+                break;
+            }
+        }
+        drop(reader);
+
+        if nonempty_lines == 0 {
+            return Err(IoError::other("empty session file"));
+        }
+
+        // Tail: find the last run config after the head. A run config in the
+        // tail supersedes any head one, matching the full scan's last-wins.
+        if let Some(head_end) = head_end {
+            let (tail_run_config, tail_parse_errors) =
+                Self::load_last_run_config_from_tail(path, head_end).await?;
+            parse_errors = parse_errors.saturating_add(tail_parse_errors);
+            if let Some(tail_run_config) = tail_run_config {
+                last_run_config = Some(tail_run_config);
+            }
+        }
+        items.extend(last_run_config);
+
+        tracing::debug!(
+            "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
+            items.len(),
+            thread_id,
+            parse_errors,
+        );
+        let thread_item = summary.into_thread_item(path.to_path_buf(), /*updated_at*/ None);
+        Ok(RolloutSnapshot {
+            items,
+            thread_id,
+            parse_errors,
+            thread_item,
+            session_meta_line,
+        })
+    }
+
+    /// Scan backwards from EOF for the last `thread_run_config_updated` line.
+    ///
+    /// Only bytes at or after `skip_before` are read, so the head the caller
+    /// already parsed is never read twice. The scan walks fixed-size blocks
+    /// backwards and reconstructs every line exactly once: the leading fragment
+    /// of a block is carried into the next (earlier) block, so a line split
+    /// across a block boundary is still parsed whole. Walking backwards means
+    /// the first run config found is the last one in file order, which is the
+    /// only one the projection keeps.
+    ///
+    /// This is a single pass over the scanned region: a rollout whose last run
+    /// config sits near EOF stops after a few blocks, and a rollout with no run
+    /// config costs one full read of the tail — the same work as the previous
+    /// full scan minus the head, never a re-read. The typed item is returned so
+    /// last-key and legacy-filter semantics stay identical to the full path.
+    async fn load_last_run_config_from_tail(
+        path: &Path,
+        skip_before: u64,
+    ) -> std::io::Result<(Option<RolloutItem>, usize)> {
+        // Large blocks amortise the per-block allocation and seek over a
+        // hundred-megabyte segment, while still letting a run config near EOF
+        // finish after a single read. Observed single lines top out around
+        // 1 MiB, so `carry` stays small in practice; it is not bounded, though —
+        // a line longer than `BLOCK` grows `carry` to that line's length, which
+        // is the same peak the old `read_line` scan paid for one whole line.
+        const BLOCK: u64 = 8 * 1024 * 1024;
+        let mut file = tokio::fs::File::open(path).await?;
+        let len = file.metadata().await?.len();
+        let mut parse_errors = 0usize;
+        if len <= skip_before {
+            return Ok((None, parse_errors));
+        }
+        let mut found = None;
+        let mut pos = len;
+        // Right-hand fragment of a line whose beginning lies in an earlier,
+        // not-yet-read block. Appended *after* each block (`buf = block ++
+        // carry`) so the split line becomes contiguous and is parsed whole.
+        let mut carry: Vec<u8> = Vec::new();
+        let mut buf: Vec<u8> = Vec::new();
+        'blocks: while pos > skip_before {
+            let block_start = pos.saturating_sub(BLOCK).max(skip_before);
+            // `skip_before` is a line boundary (the head ended after a complete
+            // line), so the first fragment of the earliest block is complete.
+            let region_starts_here = block_start == skip_before;
+            file.seek(std::io::SeekFrom::Start(block_start)).await?;
+            // `carry` holds the right-hand fragment of a line whose head is in
+            // an earlier block, so it belongs *after* the block: the combined
+            // `buf` is the earlier block followed by that fragment, which makes
+            // the split line contiguous and parseable. Reserving up front keeps
+            // the append from reallocating the whole block.
+            let block_len = (pos - block_start) as usize;
+            buf.clear();
+            buf.reserve(carry.len().saturating_add(block_len));
+            buf.resize(block_len, 0);
+            file.read_exact(&mut buf[..]).await?;
+            buf.extend_from_slice(&carry);
+            carry.clear();
+            // `buf` ends at a line boundary: EOF for the last block, or the
+            // newline that terminated the carried fragment for an earlier one.
+            // Its first line is complete only when this block starts at
+            // `skip_before`; otherwise that leading fragment began in an
+            // earlier block and is carried forward instead of parsed here.
+            let lo = if region_starts_here {
+                0
+            } else {
+                match memchr::memchr(b'\n', &buf) {
+                    Some(first_newline) => {
+                        carry.extend_from_slice(&buf[..first_newline]);
+                        first_newline + 1
+                    }
+                    None => {
+                        carry.extend_from_slice(&buf);
+                        buf.len()
+                    }
+                }
+            };
+            let mut end = buf.len();
+            while end > lo {
+                let line_start = match memchr::memrchr(b'\n', &buf[lo..end]) {
+                    Some(newline) => lo + newline + 1,
+                    None => lo,
+                };
+                let segment = &buf[line_start..end];
+                // Point `end` at the newline that precedes this line (or below
+                // `lo` for the first line) so the next `memrchr` skips it and
+                // the `while end > lo` test ends the loop. Do not "fix" this to
+                // `end = line_start`.
+                end = line_start.saturating_sub(1);
+                let text = std::str::from_utf8(segment)
+                    .map_err(|err| IoError::other(format!("invalid UTF-8 in rollout: {err}")))?;
+                let trimmed = text.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                // Same classification as the full scan: provably harmless lines
+                // are skipped without parsing, everything else keeps the typed
+                // parser's error accounting.
+                if is_skippable_loaded_resume_item(trimmed) || is_skippable_by_envelope(trimmed) {
+                    continue;
+                }
+                let Ok(parsed) = parse_rollout_line_before_legacy_filter(trimmed) else {
+                    parse_errors = parse_errors.saturating_add(1);
+                    continue;
+                };
+                match parsed.after_legacy_filter() {
+                    Some(Ok(rollout_line)) => {
+                        if let item @ RolloutItem::EventMsg(
+                            protocol::protocol::EventMsg::ThreadRunConfigUpdated(_),
+                        ) = rollout_line.item
+                        {
+                            found = Some(item);
+                            break 'blocks;
+                        }
+                    }
+                    Some(Err(_)) => parse_errors = parse_errors.saturating_add(1),
+                    None => {}
+                }
+            }
+            pos = block_start;
+        }
+        Ok((found, parse_errors))
     }
 
     /// Visit non-empty rollout lines without retaining the complete file text.
@@ -1081,10 +1357,7 @@ impl RolloutRecorder {
         Ok(())
     }
 
-    async fn load_rollout_snapshot_inner(
-        path: &Path,
-        loaded_resume_only: bool,
-    ) -> std::io::Result<RolloutSnapshot> {
+    async fn load_rollout_snapshot_inner(path: &Path) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
         } else {
@@ -1099,30 +1372,7 @@ impl RolloutRecorder {
         let mut summary = HeadSummaryAccumulator::default();
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
-        let mut last_run_config = None;
         Self::for_each_rollout_line(path, |trimmed| {
-            // Continue to parse the normal summary/identity prefix. After it,
-            // only session metadata (if still missing) and events can matter.
-            if loaded_resume_only
-                && !summary.wants_more()
-                && leading_significant_seen
-                && thread_id.is_some()
-            {
-                // Past the head, this projection keeps only
-                // `thread_run_config_updated`. Canonically written lines are
-                // classified from their prefix in constant time; anything else
-                // falls back to the envelope scan, which tolerates other
-                // whitespace layouts. Lines that survive both checks are
-                // skipped without parsing, so retained items and last-key
-                // semantics match the typed parser. The one documented
-                // difference is `parse_errors`, explained on
-                // `is_skippable_loaded_resume_item`.
-                if is_skippable_loaded_resume_item(trimmed)
-                    || is_skippable_by_envelope(trimmed)
-                {
-                    return;
-                }
-            }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
                 Err(e) => {
@@ -1153,22 +1403,6 @@ impl RolloutRecorder {
             let Some(rollout_line) = parsed.after_legacy_filter() else {
                 return;
             };
-            if loaded_resume_only {
-                match rollout_line {
-                    Ok(line) => match line.item {
-                        RolloutItem::SessionMeta(meta) if thread_id.is_none() => {
-                            thread_id = Some(meta.meta.id);
-                            items.push(RolloutItem::SessionMeta(meta));
-                        }
-                        item @ RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRunConfigUpdated(_)) => {
-                            last_run_config = Some(item);
-                        }
-                        _ => {}
-                    },
-                    Err(_) => parse_errors = parse_errors.saturating_add(1),
-                }
-                return;
-            }
             match rollout_line {
                 Ok(rollout_line) => match rollout_line.item {
                     RolloutItem::SessionMeta(session_meta_line) => {
@@ -1200,7 +1434,6 @@ impl RolloutRecorder {
         })
         .await?;
 
-        items.extend(last_run_config);
         tracing::debug!(
             "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
             items.len(),

@@ -843,6 +843,145 @@ So the shape is "one full snapshot, re-persisted N times", not "N different
 snapshots". The fix surface is small: that clone-forward block plus whatever
 needs the payload at read time.
 
+#### Two independent layers, now both staffed
+
+dev3 independently confirmed the memory side and corrected my model:
+
+- `compact_native_turn_resume_display_input` replaces `TurnContext` with a
+  **stub**, it does not deep-copy — so that "copy" is only ~8MB here, not a
+  major cost.
+- The real memory retention is `bootstrap.rs:598`'s `history.history.clone()`
+  feeding `DisplayRolloutItems`, where none of the 135 snapshots get cleared:
+  this segment contains `item_retracted`, so `batch_facts` returns empty,
+  `batch_canonical` is `None` for every item, and `clear_snapshot_payload`
+  never runs. ~124MB of `init_context_snapshot` payload is retained in the
+  display store while the display path only reads `prepared_display_item.id`
+  and `kind` (`listing.rs:1329`).
+
+So there are two orthogonal layers, and they are now split across two owners:
+
+| layer | owner | scope |
+| --- | --- | --- |
+| on-disk: stop re-persisting the same snapshot every turn | dev1 | `events_history.rs:4664-4691`, read-only attribution first |
+| in-memory: stop retaining snapshot sections the display never reads | dev3 | display store / clone path only, no format change |
+
+Explicit constraint given to both: neither may change the other's layer.
+dev3 must not touch persisted format; dev1 must not touch the in-memory clone
+path. Both must prove display output is field-for-field identical.
+
+Third tranche (dev2): the warm path's 73.7ms `resume_projected_read` streams the
+whole segment every turn. Assigned to make it stop early or skip
+`turn_context` deserialization, with `session_meta_line` id verification and the
+`snapshot.thread_item` presence requirement preserved.
+
+### Delivered: display-store payload slimming (2026-11-23)
+
+dev3's memory-layer fix is merged as `b84c5ff0e` (owner commit `534ce75ac`,
+two files: `display_history.rs`, `bootstrap.rs`).
+
+What it does: cold-resume display clones now go through
+`clone_resumed_display_items`, which clears `prepared_display_item.sections`,
+`developer_sections` and `contextual_user_sections` while preserving
+`prepared_display_item.{id,kind,title,preview}` and `assembly.id`.
+
+Two things I verified independently rather than trusting the report:
+
+- The legacy guard is correct. `slim_turn_context_payload` returns early when
+  `prepared_display_item.is_none()`, and `legacy_init_context_needs_upgrade`
+  (`legacy_init_context.rs:118`) fires only when `prepared_display_item.is_none()`
+  **and** a developer/contextual section is non-empty. So legacy text-only
+  snapshots keep their sections and the upgrade path still works.
+- The durable and runtime copies are untouched: `persist_rollout_items` and
+  `state.reference_context_item()` write the original, and runtime replay reads
+  `resumed_history.history` directly. Only the display store's own `Vec` is slim.
+
+Measured (owner, alternating 3 rounds): 132MB session peak RSS
+**1300–1338MB → 790–828MB (−38–40%)**; 16.5MB session 512–716MB → 457–577MB with
+no regression. `thread/read` byte-identical after removing per-process
+`sessionId`/`runtimeSessionId` and wall-clock `updatedAt`.
+
+PM verification on canonical: `display_history` 23 passed, app-server
+`thread_read_activity_projection` 64 passed, app-server builds.
+
+Known remaining gap, now assigned to dev3: runtime appends
+(`append_display_rollout_items`) bypass the slim path, so a long-running session
+still re-accumulates full sections turn by turn. The cold-resume peak is fixed;
+the steady-state growth is not.
+
+### Process notes from this round (2026-11-23)
+
+Three things I got wrong and had to correct, worth keeping so I don't repeat them:
+
+1. **I trusted a stale `git status` reading.** I told dev3 its uncommitted
+   `display_history.rs` change had vanished and asked for an urgent explanation.
+   The change was there; I had caught a transient view. Lesson: before raising
+   data-loss alarm, re-read with `git diff --stat` and, if still ambiguous, ask
+   the owner rather than asserting loss. Raising a false alarm costs the owner a
+   real interruption.
+2. **My first fix shape for runtime append was incomplete.** I suggested slimming
+   only the `Group::Items` tail branch; dev3 correctly pointed out the first
+   runtime append after a resume lands on a `ResumedPrefix` group and would take
+   the `else` branch, silently escaping the slim. The correct predicate is
+   "groups is non-empty" (i.e. this is an append onto an existing display), not
+   "the last group is Items". Good catch by the owner; I should have traced the
+   group layout before proposing a shape.
+3. **Two of my concerns were already answerable by reading code, not by asking.**
+   `updated_at` comes from file mtime (`list.rs:1645`), so the head early-exit
+   cannot stale it; and the legacy guard holds because
+   `legacy_init_context_needs_upgrade` requires `prepared_display_item.is_none()`
+   while `slim_turn_context_payload` only fires on `is_some()`. I verified both
+   myself in the end, but I first spent turns asking owners to check. Next time,
+   read the two functions before spending an owner round-trip.
+
+Also worth recording: dev1 reported that it briefly used `git stash` to obtain a
+baseline, then popped it within 40s. Stash is global and can touch other agents'
+work; the standing rule is worktree for baselines. The stash stack was verified
+back to its original top entry (`r301-reviewed-products-for-baseline`).
+
+Disk pressure recurred and was handled by deleting only consumed historical
+analysis artifacts (11-17/11-19 probe binaries and dSYM bundles) plus
+regenerable `debug/incremental` when no rustc was running: 24GiB → 34GiB. Nothing
+an owner was actively using was removed.
+
+### Root cause of the ~600MB fixed RSS baseline: 971 threads loaded at boot (2026-11-23)
+
+I bisected this myself with a boot-only probe (`initialize` + `initialized`, no
+`turn/start`) in an isolated HOME, adding back one file at a time. Result:
+
+| isolated HOME contents | boot RSS |
+| --- | --- |
+| everything (skills, plugins, state db, WAL, logs) | **638–643MB** |
+| skills + plugins removed | 638MB |
+| also state db / WAL / logs removed | **43MB** |
+| only `state_5.sqlite` (3.4MB, 0 threads visible without WAL) | 42MB |
+| `state_5.sqlite` + its 4MB WAL (971 threads) | **640MB** |
+| same, WAL checkpointed to 0 bytes | 639MB |
+| same, but `delete from threads; delete from thread_spawn_edges` | **42MB** |
+
+So it is not the WAL file, not skills, not plugins, and not the binary. It is
+**971 thread rows**: with 971 threads present the app-server reaches ~640MB RSS
+before doing any work; with the same database emptied it stays at ~42MB.
+
+Supporting facts:
+
+- `footprint -p` shows **305–377MB phys_footprint**, of which
+  `MALLOC_SMALL` dirty is 271–332MB with ~307MB reclaimable. So a large part is
+  allocator-retained small-object churn, not live data.
+- Only 21 threads and 36 open fds in the process, so this is not thread stacks
+  or MCP child processes.
+- The rows themselves are small: summed `rollout_path` 118KB, `preview` 50KB,
+  `title` 41KB, `first_user_message` 49KB, `thread_spawn_edges` 878 rows. So
+  ~640MB is **not** the data size; it is per-thread work/allocations during boot.
+- Growth is stepped, not gradual: 128 → 193 → 201 → 316 → 625 → 631 → 643MB
+  within the first ~3s, which looks like per-thread or per-page work happening
+  in batches.
+
+This is the largest remaining resource item and it is unrelated to history
+size, which is why optimizing history could never move it. The honest open
+question is *which* boot path touches all threads: listing hydration, spawn-edge
+graph building, or SQLx pool/page-cache warmup. dev3 is assigned a read-only
+attribution for that.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
