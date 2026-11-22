@@ -273,7 +273,6 @@ impl CodexErr {
             CodexErr::RuntimeRestartPreparing
             | CodexErr::Stream(..)
             | CodexErr::Timeout
-            | CodexErr::UnexpectedStatus(_)
             | CodexErr::ResponseStreamFailed(_)
             | CodexErr::ConnectionFailed(_)
             | CodexErr::InternalServerError
@@ -281,6 +280,14 @@ impl CodexErr {
             | CodexErr::TaskJoin(_)
             | CodexErr::Io(_)
             | CodexErr::Json(_) => true,
+            // An unexpected HTTP status is only transient when the server says
+            // "try again later". Permanent client errors such as 413, 401, 403,
+            // 404, 409 and 422 will never succeed on replay, so retrying them
+            // only burns quota and stalls the turn.
+            CodexErr::UnexpectedStatus(error) => {
+                error.status.is_server_error()
+                    || error.status == StatusCode::REQUEST_TIMEOUT
+            }
             #[cfg(target_os = "linux")]
             CodexErr::LandlockRuleset(_) | CodexErr::LandlockPathFd(_) => false,
         }
@@ -336,6 +343,11 @@ impl CodexErr {
     }
 
     pub fn http_status_code_value(&self) -> Option<u16> {
+        self.http_status_code().map(|status| status.as_u16())
+    }
+
+    /// The HTTP status this error carries, when it came from an HTTP response.
+    pub fn http_status_code(&self) -> Option<StatusCode> {
         let http_status_code = match self {
             CodexErr::RetryLimit(err) => Some(err.status),
             CodexErr::UnexpectedStatus(err) => Some(err.status),
@@ -343,7 +355,7 @@ impl CodexErr {
             CodexErr::ResponseStreamFailed(err) => err.status,
             _ => None,
         };
-        http_status_code.as_ref().map(StatusCode::as_u16)
+        http_status_code
     }
 }
 
@@ -424,6 +436,33 @@ impl UnexpectedResponseError {
     }
 
     fn friendly_message(&self) -> Option<String> {
+        if self.status == StatusCode::PAYLOAD_TOO_LARGE {
+            let body = self.display_body();
+            // The local proxy rejects oversized request bodies before the
+            // provider sees them, e.g. "unexpected status 413 Payload Too
+            // Large: Failed to buffer the request body: length limit exceeded,
+            // url http://127.0.0.1:8766/v1/responses". That is a payload-size
+            // problem, not a context-window overflow, so the advice differs.
+            let mut message = if is_local_proxy_body_limit(&body) {
+                format!(
+                    "request body exceeds the local proxy limit (status {}): {body}. \
+                     Reduce the request size: shorten the input, remove or shrink \
+                     attachments, and trim large duplicated context sections.",
+                    self.status
+                )
+            } else {
+                format!(
+                    "request body too large (status {}): {body}. \
+                     Shorten the input, remove or shrink attachments, or switch to a \
+                     model with a larger context window.",
+                    self.status
+                )
+            };
+            if let Some(id) = &self.request_id {
+                message.push_str(&format!(", request id: {id}"));
+            }
+            return Some(message);
+        }
         if self.status != StatusCode::FORBIDDEN {
             return None;
         }
@@ -483,6 +522,13 @@ impl std::fmt::Display for UnexpectedResponseError {
 }
 
 impl std::error::Error for UnexpectedResponseError {}
+
+/// Whether a 413 body came from the local proxy's request-body buffer limit
+/// rather than from a provider's context window.
+fn is_local_proxy_body_limit(body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    body.contains("failed to buffer the request body") || body.contains("length limit exceeded")
+}
 
 fn truncate_with_ellipsis(text: &str, max_bytes: usize) -> String {
     if text.len() <= max_bytes {

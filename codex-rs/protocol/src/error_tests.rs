@@ -537,3 +537,93 @@ fn usage_limit_reached_with_promo_message() {
         assert_eq!(err.to_string(), expected);
     });
 }
+
+#[test]
+fn unexpected_status_retryability_follows_http_semantics() {
+    let unexpected = |status: u16, body: &str| {
+        CodexErr::UnexpectedStatus(UnexpectedResponseError {
+            status: StatusCode::from_u16(status).expect("valid status"),
+            body: body.to_string(),
+            url: None,
+            cf_ray: None,
+            request_id: None,
+            identity_authorization_error: None,
+            identity_error_code: None,
+        })
+    };
+
+    // Permanent client errors must fail immediately instead of burning quota.
+    for status in [400, 401, 403, 404, 405, 409, 413, 422] {
+        assert!(
+            !unexpected(status, "fixture body").is_retryable(),
+            "HTTP {status} must not be retryable"
+        );
+    }
+    // Transient conditions keep their existing retry semantics.
+    for status in [408, 500, 502, 503, 504] {
+        assert!(
+            unexpected(status, "fixture body").is_retryable(),
+            "HTTP {status} must stay retryable"
+        );
+    }
+}
+
+#[test]
+fn payload_too_large_message_names_status_and_is_actionable() {
+    let error = CodexErr::UnexpectedStatus(UnexpectedResponseError {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        body: r#"{"error":{"message":"request body exceeds the 10MB limit"}}"#.to_string(),
+        url: None,
+        cf_ray: None,
+        request_id: None,
+        identity_authorization_error: None,
+        identity_error_code: None,
+    });
+    let message = error.to_string();
+    assert!(message.contains("413"), "message must name the status: {message}");
+    assert!(
+        message.contains("request body exceeds the 10MB limit"),
+        "message must carry the provider body: {message}"
+    );
+    assert!(
+        message.contains("Shorten the input"),
+        "message must be actionable: {message}"
+    );
+}
+
+/// Real installed-state log line:
+/// `unexpected status 413 Payload Too Large: Failed to buffer the request body:
+/// length limit exceeded, url http://127.0.0.1:8766/v1/responses`
+/// This comes from the local proxy's request-body buffer, not the provider's
+/// context window, so the message must point at the proxy limit and size
+/// reduction rather than at compaction or a bigger model.
+#[test]
+fn local_proxy_body_limit_413_is_reported_as_a_proxy_size_problem() {
+    let error = CodexErr::UnexpectedStatus(UnexpectedResponseError {
+        status: StatusCode::PAYLOAD_TOO_LARGE,
+        body: "Failed to buffer the request body: length limit exceeded".to_string(),
+        url: Some("http://127.0.0.1:8766/v1/responses".to_string()),
+        cf_ray: None,
+        request_id: None,
+        identity_authorization_error: None,
+        identity_error_code: None,
+    });
+    let message = error.to_string();
+    assert!(message.contains("413"), "{message}");
+    assert!(
+        message.contains("local proxy limit"),
+        "must name the local proxy limit: {message}"
+    );
+    assert!(
+        message.contains("Reduce the request size"),
+        "must ask for a smaller request body: {message}"
+    );
+    assert!(
+        !message.contains("context window"),
+        "must not suggest a context-window fix: {message}"
+    );
+    assert!(
+        !error.is_retryable(),
+        "an oversized local-proxy body will never succeed on replay"
+    );
+}
