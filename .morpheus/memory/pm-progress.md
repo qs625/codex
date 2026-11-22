@@ -736,6 +736,42 @@ measured 8.7×. Candidate directions, none approved yet:
 This is a **separate tranche** from latency. It must not be bundled into the
 `resume_full_read` attribution task; that one stays read-only.
 
+### Warm path: every turn re-streams the whole rollout for head metadata (2026-11-23)
+
+I built a two-turn probe in one process (`analysis-artifacts/warm-probe/run.py`)
+against the same 132MB session, so the second turn exercises the
+`loaded_projected` path instead of a cold resume.
+
+| turn | ack | `resume_load` | `resume_projected_read` | `resume_projected_repair` |
+| --- | --- | --- | --- | --- |
+| 1 (cold) | ~850ms | ~830ms | 0.0001ms | — |
+| 2 (warm) | **82.3ms** | 79.4ms | **73.7ms** | 0.005ms |
+
+So the warm path is cheap overall, but **90% of it is `resume_projected_read`** —
+and that read is `ThreadStore::read_loaded_resume_thread`, which calls
+`RolloutRecorder::load_loaded_resume_snapshot`. That snapshot walks **every line
+of the whole segment** and only stops parsing early
+(`recorder.rs:1104-1123`); it still reads all 132MB from disk each turn.
+
+This matters more than it looks: it is a per-turn cost, not a per-open cost, and
+it scales with history length. On the 132MB session it is ~74ms per turn of pure
+file streaming whose only product is a handful of head fields plus the last
+`thread_run_config_updated`.
+
+Not yet assigned. Candidate directions (all need care, none approved):
+
+- Keep the last-loaded snapshot on the live handle so a warm turn does not
+  re-read the file at all (needs an invalidation story when the writer appends).
+- If re-reading is required for correctness, stop after the head window plus the
+  last run-config record instead of streaming the entire segment.
+- Distinguish "needs only head metadata" from "needs verified history" in the
+  store API rather than overloading one snapshot loader.
+
+Constraint for whoever takes this: `read_loaded_resume_thread` deliberately
+verifies `session_meta_line.meta.id == thread_id` and requires
+`snapshot.thread_item` to be present, falling back to the ordinary reader when
+it is not. Any change must keep that verification.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
