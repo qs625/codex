@@ -3086,3 +3086,24 @@ is honest: the win is on the cold path, which is exactly the 101.8ms
 Follow-up worth remembering: converting the skill scan to `tokio::fs` (or
 otherwise yielding) would unlock the same parallelism on the warm path. Not
 dispatched — it touches a much broader IO surface and needs its own measurement.
+
+### Merged: provider request body size observation (`0a622b6ab`)
+
+dev3's `dbde588ce`. `transport-client-types` gains `BodySizeFacts`
+(`json_bytes`, `wire_bytes`, `instructions_bytes`, `tools_bytes`, `input_bytes`,
+`input_items`) and an optional `BodySizeProbe` attached to `Request`. The probe
+measures spans on the **already-serialized** JSON, so nothing is serialized
+twice; default is no probe, so non-opted-in callers pay nothing.
+
+Verified by me in canonical: `transport-client-types` **8 passed**, including
+`measured_body_parts_reconcile_with_total_bytes` and
+`json_observer_sees_exact_uncompressed_wire_bytes_once`.
+
+Why this matters: the 413 incident (624 retries on
+`Failed to buffer the request body: length limit exceeded`) has a known hard
+limit — the local proxy's `MAX_REQUEST_BYTES = 8MB`
+(`~/traex-responses/src/api.rs:44`) — but we had **zero** visibility into how
+close real requests get. Any compaction work without this number would be
+guessing. Now the next step is to turn the marker on, capture a few real
+requests, and decide whether the fix belongs in prompt assembly, compaction
+thresholds, or the proxy limit.
