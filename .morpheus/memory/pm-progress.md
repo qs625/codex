@@ -2784,3 +2784,37 @@ dev1's follow-up `553b62078` added exactly the invariant I was worried about:
 `known_discriminators_are_serde_accepting` asserts every `strum` variant name is
 serde-accepting, so `is_known_discriminator == true` can never mean "serde
 rejects this". I ran it: 1 passed.
+
+### Merged: head-scan fast path (`c537785ac`) and assembly dedup (`eae6c5b7e`)
+
+Both tranches are now in canonical main.
+
+**Head scan** (`e0a61ccb5`, dev1): `is_skippable_loaded_resume_item` now also
+accepts `event_msg`, reads the payload's first top-level `type` structurally, and
+skips when the discriminator is a known non-`thread_run_config_updated` variant.
+Reviewer found a real P3 during review — a *duplicate* `type` key later in the
+payload would be collapsed last-key-wins by the typed parser's DOM fallback, so a
+line whose first discriminator is `token_count` but whose later duplicate is
+`thread_run_config_updated` would be dropped by the fast path. dev1 added a guard
+(fall back whenever the config discriminator appears anywhere else in the line)
+plus a test that fails without it. One narrow exemption remains, documented in
+code: a later duplicate spelled with a JSON `\u` escape is not matched by the
+literal search. Non-canonical/hand-edited input only.
+
+Verified in canonical by me: `rollout --lib loaded_resume_fast_path*` = 10 passed,
+`protocol known_discriminators_are_serde_accepting` = 1 passed.
+
+**Assembly dedup** (`07125df92` + `5ea6b4980`, dev3): every production write path
+now persists only identity in `assembly`, with `prepared_display_item` as the
+single durable section copy. dev3 found two extra write points my brief missed
+(`persist_initial_tools_before_dispatch`, which re-filled the envelope on every
+dispatch) — worth noting that the brief's line numbers were stale and the owner
+re-derived the real set from `rg 'InjectedContextEnvelope {'`.
+
+Verified in canonical by me: `display_history::` 20 passed, `session::events_history`
+16 passed. Byte measurements: synthetic 209293 → 122719 (−41.4%); real 2.17MB
+`turn_context` snapshot 2.279MB → 1.164MB (−48.9%).
+
+**Reviewer hash convention**: fixed reviewers report *git blob* hashes, not
+sha256. `c0dc84aa…` for `display_history.rs` and `d805203681…` are the same file
+in different hash spaces — do not treat a mismatch as unreviewed content.
