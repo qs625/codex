@@ -175,6 +175,10 @@ export type ClientPerformanceOperation = {
   threadId: string | null;
   requestId: number | null;
   started: number;
+  // Round-trip for the thread/read RPC (including backend work), measured
+  // separately from the local projection so `elapsedMs`, `mergeNormalizeMs`
+  // and `projectionMs` keep meaning "local snapshot processing only".
+  readRpcMs: number | null;
   mergeNormalizeMs: number | null;
   projectionMs: number | null;
   turnCount: number | null;
@@ -192,9 +196,24 @@ export function beginClientOperation(
   if (!enabled) return null;
   return {
     kind, threadId, requestId, started: performance.now(),
-    mergeNormalizeMs: null, projectionMs: null,
+    readRpcMs: null, mergeNormalizeMs: null, projectionMs: null,
     turnCount: null, turnItemCount: null, cellCount: null, finished: false,
   };
+}
+
+// Attribute the elapsed time since `rpcStarted` to `readRpcMs`, then re-anchor
+// `started` so the remaining phases (`mergeNormalizeMs`, `projectionMs`,
+// `elapsedMs`) keep expressing only local snapshot processing. Idempotent: a
+// second call (e.g. from the error path after the RPC already completed) is a
+// no-op, so the RPC window is never overwritten or double-counted.
+export function endClientReadRpc(
+  operation: ClientPerformanceOperation | null,
+  rpcStarted: number | null,
+): void {
+  if (!operation || operation.finished || rpcStarted === null || operation.readRpcMs !== null) return;
+  const now = performance.now();
+  operation.readRpcMs = now - rpcStarted;
+  operation.started = now;
 }
 
 export function clientPhaseStart(operation: ClientPerformanceOperation | null): number {
@@ -241,6 +260,7 @@ export function finishClientOperation(
       (operation.kind === "switch" || operation.kind === "snapshot")) {
       console.info(`[morpheus] client-layout ${JSON.stringify({
         operation: operation.kind, elapsedMs: performance.now() - operation.started,
+        readRpcMs: operation.readRpcMs,
         mergeNormalizeMs: operation.mergeNormalizeMs, projectionMs: operation.projectionMs,
         turnCount: operation.turnCount, turnItemCount: operation.turnItemCount,
         cellCount: operation.cellCount,
@@ -252,6 +272,7 @@ export function finishClientOperation(
       threadId: operation.threadId?.slice(0, 128) ?? null,
       requestId: operation.requestId,
       elapsedMs: performance.now() - operation.started,
+      readRpcMs: operation.readRpcMs,
       mergeNormalizeMs: operation.mergeNormalizeMs,
       projectionMs: operation.projectionMs,
       turnCount: operation.turnCount, turnItemCount: operation.turnItemCount,
