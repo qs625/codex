@@ -843,6 +843,37 @@ So the shape is "one full snapshot, re-persisted N times", not "N different
 snapshots". The fix surface is small: that clone-forward block plus whatever
 needs the payload at read time.
 
+#### Two independent layers, now both staffed
+
+dev3 independently confirmed the memory side and corrected my model:
+
+- `compact_native_turn_resume_display_input` replaces `TurnContext` with a
+  **stub**, it does not deep-copy — so that "copy" is only ~8MB here, not a
+  major cost.
+- The real memory retention is `bootstrap.rs:598`'s `history.history.clone()`
+  feeding `DisplayRolloutItems`, where none of the 135 snapshots get cleared:
+  this segment contains `item_retracted`, so `batch_facts` returns empty,
+  `batch_canonical` is `None` for every item, and `clear_snapshot_payload`
+  never runs. ~124MB of `init_context_snapshot` payload is retained in the
+  display store while the display path only reads `prepared_display_item.id`
+  and `kind` (`listing.rs:1329`).
+
+So there are two orthogonal layers, and they are now split across two owners:
+
+| layer | owner | scope |
+| --- | --- | --- |
+| on-disk: stop re-persisting the same snapshot every turn | dev1 | `events_history.rs:4664-4691`, read-only attribution first |
+| in-memory: stop retaining snapshot sections the display never reads | dev3 | display store / clone path only, no format change |
+
+Explicit constraint given to both: neither may change the other's layer.
+dev3 must not touch persisted format; dev1 must not touch the in-memory clone
+path. Both must prove display output is field-for-field identical.
+
+Third tranche (dev2): the warm path's 73.7ms `resume_projected_read` streams the
+whole segment every turn. Assigned to make it stop early or skip
+`turn_context` deserialization, with `session_meta_line` id verification and the
+`snapshot.thread_item` presence requirement preserved.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
