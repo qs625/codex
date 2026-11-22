@@ -673,6 +673,49 @@ with iteration, which suggests state-db repair work is being paid on resume.
 Next: attribute `resume_full_read` and `resume_full_repair` before writing code —
 the same discipline that caught two wrong hypotheses on `http_transport_open`.
 
+### Memory amplification on cold resume is the resource-usage gap (2026-11-23)
+
+The goal also covers resource usage, and cold resume is where it is worst. I
+measured peak RSS directly rather than inferring it: one isolated `turn/start`
+against the installed release binary on session `01a1f90e`, sampled every 100ms.
+
+- Rollout head segment: **132,330,793 bytes / 2,605 lines** (1,990 `event_msg`,
+  488 `response_item`, 125 `turn_context`, 1 `session_meta`, 1 `compacted`).
+- Peak RSS of the app-server process during that single cold resume:
+  **1153MB** — roughly **8.7× the on-disk head segment**.
+- Same run: `resume_full_read` 391.7ms, `resume_full_repair` 417.0ms,
+  `resume_load` 829.1ms, ack 843.8ms.
+
+The resident live app-server is at **1961MB RSS**, consistent with the
+amplification rather than a one-off probe artifact.
+
+Where the copies come from (code reading, not yet measured individually):
+
+1. `turn_processor.rs:1313` — `stored_thread.history.take()` moves the parsed
+   items into `InitialHistory::Resumed`, so the parsed representation is one
+   full copy of the file's semantic content.
+2. `turn_processor.rs:1449` — `compact_native_turn_resume_display_input`
+   **clones every item** (`other => other.clone()`) to build a display input,
+   even though it only rewrites `TurnContext`. That is a second full copy,
+   resident simultaneously with the first.
+3. `bootstrap.rs:597` — `InitialHistory::Resumed(history) => history.history.clone()`
+   clones again for `display_rollout_items`, which is then moved into
+   `DisplayRolloutItems`. Third copy, overlapping the other two.
+4. `tasks/mod.rs:713` — `initial_history.get_event_msgs()` clones all 1,990
+   `event_msg` items into `SessionConfiguredEvent.initial_messages`.
+
+So a 132MB session plausibly holds ~3–4 live copies at peak, which matches the
+measured 8.7×. Candidate directions, none approved yet:
+
+- Make the display input borrow instead of clone (only `TurnContext` is
+  rewritten, and that variant is 125/2605 lines).
+- Move rather than clone into `DisplayRolloutItems` on the resume path.
+- Stop materializing `initial_messages` eagerly for resumed sessions if no
+  consumer needs the full set at configure time.
+
+This is a **separate tranche** from latency. It must not be bundled into the
+`resume_full_read` attribution task; that one stays read-only.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
