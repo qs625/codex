@@ -95,7 +95,10 @@ pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
 enum SpawnPhase {
     MergePluginAgentRoles,
     EffectiveSkillRoots,
-    SkillsForConfig,
+    /// Time to *dispatch* the background skill prewarm, not to run it.
+    /// The real cold scan cost is reported by the skill service's
+    /// `skills_for_config_phases` event (`total_ms` + `cache_hit`).
+    SkillsPrewarmDispatch,
     UserInstructions,
     ExecPolicy,
     SessionNew,
@@ -108,7 +111,10 @@ struct SpawnPhases {
     total: Option<std::time::Duration>,
     merge_plugin_agent_roles: Option<std::time::Duration>,
     effective_skill_roots: Option<std::time::Duration>,
-    skills_for_config: Option<std::time::Duration>,
+    /// Spawn cost of handing the skill load to a background task. It is near
+    /// zero by construction; the actual cold scan happens off the critical
+    /// path and is measured by `skills_for_config_phases`, not here.
+    skills_prewarm_dispatch: Option<std::time::Duration>,
     user_instructions: Option<std::time::Duration>,
     exec_policy: Option<std::time::Duration>,
     session_new: Option<std::time::Duration>,
@@ -125,7 +131,7 @@ impl SpawnPhases {
             total: None,
             merge_plugin_agent_roles: None,
             effective_skill_roots: None,
-            skills_for_config: None,
+            skills_prewarm_dispatch: None,
             user_instructions: None,
             exec_policy: None,
             session_new: None,
@@ -141,7 +147,7 @@ impl SpawnPhases {
         match phase {
             SpawnPhase::MergePluginAgentRoles => self.merge_plugin_agent_roles = Some(elapsed),
             SpawnPhase::EffectiveSkillRoots => self.effective_skill_roots = Some(elapsed),
-            SpawnPhase::SkillsForConfig => self.skills_for_config = Some(elapsed),
+            SpawnPhase::SkillsPrewarmDispatch => self.skills_prewarm_dispatch = Some(elapsed),
             SpawnPhase::UserInstructions => self.user_instructions = Some(elapsed),
             SpawnPhase::ExecPolicy => self.exec_policy = Some(elapsed),
             SpawnPhase::SessionNew => {
@@ -175,7 +181,7 @@ impl SpawnPhases {
             let named = [
                 self.merge_plugin_agent_roles,
                 self.effective_skill_roots,
-                self.skills_for_config,
+                self.skills_prewarm_dispatch,
                 self.user_instructions,
                 self.exec_policy,
                 self.session_new,
@@ -192,7 +198,7 @@ impl SpawnPhases {
             unaccounted_ms = ms(unaccounted),
             merge_plugin_agent_roles_ms = ms(self.merge_plugin_agent_roles),
             effective_skill_roots_ms = ms(self.effective_skill_roots),
-            skills_for_config_ms = ms(self.skills_for_config),
+            skills_prewarm_dispatch_ms = ms(self.skills_prewarm_dispatch),
             user_instructions_ms = ms(self.user_instructions),
             exec_policy_ms = ms(self.exec_policy),
             session_new_ms = ms(self.session_new),
@@ -477,15 +483,15 @@ impl Codex {
             .await;
         spawn_phases.mark(SpawnPhase::EffectiveSkillRoots);
         let skills_input = build_skill_service_input_from_config(&config, effective_skill_roots);
-        // Prewarm the skill cache off the spawn critical path. The first turn
+        // Prewarm the skill cache off the spawn critical path: the first turn
         // loads the same config-keyed entry in `new_turn_from_configuration`,
-        // so blocking here only delayed the resume ack by a full cold scan
-        // (~22–27 ms). `SkillService` coalesces concurrent cold loads for the
-        // same key via single-flight, so this background task and the first
-        // turn share one scan instead of racing two; if the prewarm loses that
-        // race it simply waits. Parse errors are still logged exactly once per
-        // spawn here, so observability is unchanged even though the work no
-        // longer blocks the ack.
+        // so awaiting here only delayed the resume ack by a cold scan this
+        // function never consumed. `SkillService` single-flight (see
+        // `skill-service/src/manager.rs`) coalesces this with the turn's
+        // concurrent load when they share a key (same primary environment and
+        // cwd); a turn that overrides either pays a second, still-correct scan.
+        // Parse errors are logged once per completed prewarm, and a panic here
+        // no longer fails the resume — the turn's retry surfaces it instead.
         let prewarm_skill_service = Arc::clone(&skill_service);
         let prewarm_skills = async move {
             let loaded = prewarm_skill_service
@@ -506,7 +512,7 @@ impl Codex {
             // errors are still observed.
             futures::executor::block_on(prewarm_skills);
         }
-        spawn_phases.mark(SpawnPhase::SkillsForConfig);
+        spawn_phases.mark(SpawnPhase::SkillsPrewarmDispatch);
 
         let user_instructions = AgentsMdManager::new(&config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())

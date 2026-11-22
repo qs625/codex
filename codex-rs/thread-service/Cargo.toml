@@ -122,7 +122,7 @@ codex-utils-stream-parser = { workspace = true }
 codex-utils-template = { workspace = true }
 codex-workflow-api = { workspace = true }
 codex-workflow = { workspace = true, optional = true }
-futures = { workspace = true }
+futures = { workspace = true, features = ["executor"] }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
