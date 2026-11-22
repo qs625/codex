@@ -90,6 +90,7 @@ struct ResumePhases {
     cold_build_thread: Option<std::time::Duration>,
     cold_cache_usage: Option<std::time::Duration>,
     cold_prepare_display: Option<std::time::Duration>,
+    cold_apply_display: Option<std::time::Duration>,
     cold_stored_agent_metadata: Option<std::time::Duration>,
     cold_upsert_thread: Option<std::time::Duration>,
 }
@@ -155,6 +156,7 @@ impl TurnStartPhases {
             resume_cold_build_thread_ms = ms(self.resume.cold_build_thread),
             resume_cold_cache_usage_ms = ms(self.resume.cold_cache_usage),
             resume_cold_prepare_display_ms = ms(self.resume.cold_prepare_display),
+            resume_cold_apply_display_ms = ms(self.resume.cold_apply_display),
             resume_cold_stored_agent_metadata_ms = ms(self.resume.cold_stored_agent_metadata),
             resume_cold_upsert_thread_ms = ms(self.resume.cold_upsert_thread),
             "turn start handler phase timing"
@@ -1491,6 +1493,7 @@ impl TurnRequestProcessor {
         );
         mark(&mut cold_lap, &mut phases.resume.cold_prepare_display);
         display_projection.apply(&mut loaded_thread);
+        mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,
