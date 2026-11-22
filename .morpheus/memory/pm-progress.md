@@ -2964,3 +2964,35 @@ Not dispatched as a separate tranche yet — dev1 is fixing the plugin case firs
 be reused here rather than invented twice. Deliberately keeping them sequential
 so the second implementation reuses a proven pattern instead of growing two
 divergent caches.
+
+### Merged: plugin cold-load single-flight (`6723f7f05`)
+
+dev1's `1cfc28fa1` merged. `SingleFlight<K, T, E>` uses
+`Mutex<HashMap<K, watch::Receiver<Option<Result<Arc<T>, E>>>>>`; the leader runs
+the load and broadcasts, waiters clone the receiver. No lock is held across an
+`.await`; `LeaderGuard::drop` removes the slot on panic/cancel, and a waiter that
+sees a dropped sender deletes the stale slot and retakes leadership.
+
+`PluginsManager` gains `in_flight_enabled_loads` keyed by
+`{config_version, plugin_hooks_enabled}`. `force_reload` bypasses single-flight so
+it can never join another caller's result. Cache hits still return before the key
+is constructed.
+
+Verified by me in canonical: `cargo test -p plugin-service` → **229 passed**,
+including `concurrent_same_key_cold_load_runs_once`,
+`different_config_versions_load_independently`,
+`force_reload_does_not_join_an_in_flight_load`,
+`cache_hit_after_load_is_fast_and_does_not_reload`, and the four generic
+`single_flight` unit tests (failure sharing, cancelled-leader retake).
+
+dev1 measured same-key 8-way concurrency: **8 loads → 1** (bypassing single-flight
+reproduces 8, so the test genuinely catches regression).
+
+Known bounded window (documented, P3): `clear_cache` does not evict in-flight
+slots, so a load already running for an unchanged config version can still
+publish. That is no worse than the previous last-writer-wins behaviour, and
+changing `clear_cache` was explicitly out of scope.
+
+**Next**: the identical defect exists in `skill-service/src/manager.rs:66`. Rather
+than write a second implementation, dev1 is hoisting `SingleFlight` into
+`codex-async-utils` and reusing it for skills.
