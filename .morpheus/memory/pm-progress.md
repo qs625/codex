@@ -2385,3 +2385,27 @@ Two process defects were rejected:
 Also asked for the post-rebase status of
 `thread_read_phase_measurement_real_handler_baseline` so we know whether its
 failure is the known 113-failure baseline or an artifact of the stale base.
+
+### A test run was silently poisoned by disk pressure — treat this as a gate
+
+dev2's `full16m_run_3` reported **457 failures** where runs 1/2/4 reported 113.
+Inspection found **417 rows of `No space left on device` / `StorageFull`**,
+e.g. `create temp dir: ... kind: StorageFull ... "/var/folders/.../T/.tmpn7EcNY"`.
+
+So the run was invalid, not a regression. This is the second time in one hour
+that disk pressure corrupted evidence (first the model checkpoint abort at
+116MiB, then this). Consequences now adopted:
+
+- **Any test run whose log contains `No space left on device` is void** and must
+  be discarded and rerun, never counted as a pass or a failure.
+- Check `df -h` for ≥30GiB free before any full `thread-service --lib` or
+  release A/B, and record the free-space figure next to the result.
+- Owners run tests with `CARGO_INCREMENTAL=0` and write logs to
+  `analysis-artifacts`.
+
+Second cleanup pass reclaimed the accumulated temp dirs:
+`/var/folders/.../T` held 8.2G with 10,116 stale `.tmp*` dirs older than 3h
+(left over from earlier fixture runs). Removing those took free space from
+23GiB to **44GiB**. Remaining large consumers were left alone on purpose:
+`~/.cargo/targets/...` 70G+ (needed for builds), `analysis-artifacts` 28G and
+`archived_sessions` 41G (evidence and user history).
