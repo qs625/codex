@@ -517,8 +517,14 @@ The local traex provider is plain HTTP (`scheme="http" host="local"`), so 49ms
 cannot be TLS. The cause is structural: `model-service/src/api_runtime_factory.rs`
 constructs `ReqwestTransport::new(build_reqwest_client())` **inside each request
 handler** — compact, memories, chat-completions, realtime. Every new
-`reqwest::Client` owns a fresh connection pool, so the pool can never be reused
-across requests and each send pays a new TCP handshake.
+`reqwest::Client` owns a fresh connection pool, so the pool can never be reused.
+
+Correction to an earlier guess in this file: it is **not** the TCP handshake.
+I measured a fresh loopback HTTP connection at p50 0.63ms, so a new socket
+cannot explain 49ms. The cost must be constructing `reqwest::Client` itself
+(building the pool/TLS stack, resolver setup) on every request. That makes the
+fix — build once, reuse — even more clearly correct, and it also means the win
+is CPU/allocation, not just latency.
 
 This is a clean, high-leverage fix: build the client once per factory (or per
 provider runtime) and reuse it. Expected effect is most of the 49ms p50, and it
