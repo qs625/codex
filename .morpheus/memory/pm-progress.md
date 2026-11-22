@@ -874,6 +874,40 @@ whole segment every turn. Assigned to make it stop early or skip
 `turn_context` deserialization, with `session_meta_line` id verification and the
 `snapshot.thread_item` presence requirement preserved.
 
+### Delivered: display-store payload slimming (2026-11-23)
+
+dev3's memory-layer fix is merged as `b84c5ff0e` (owner commit `534ce75ac`,
+two files: `display_history.rs`, `bootstrap.rs`).
+
+What it does: cold-resume display clones now go through
+`clone_resumed_display_items`, which clears `prepared_display_item.sections`,
+`developer_sections` and `contextual_user_sections` while preserving
+`prepared_display_item.{id,kind,title,preview}` and `assembly.id`.
+
+Two things I verified independently rather than trusting the report:
+
+- The legacy guard is correct. `slim_turn_context_payload` returns early when
+  `prepared_display_item.is_none()`, and `legacy_init_context_needs_upgrade`
+  (`legacy_init_context.rs:118`) fires only when `prepared_display_item.is_none()`
+  **and** a developer/contextual section is non-empty. So legacy text-only
+  snapshots keep their sections and the upgrade path still works.
+- The durable and runtime copies are untouched: `persist_rollout_items` and
+  `state.reference_context_item()` write the original, and runtime replay reads
+  `resumed_history.history` directly. Only the display store's own `Vec` is slim.
+
+Measured (owner, alternating 3 rounds): 132MB session peak RSS
+**1300–1338MB → 790–828MB (−38–40%)**; 16.5MB session 512–716MB → 457–577MB with
+no regression. `thread/read` byte-identical after removing per-process
+`sessionId`/`runtimeSessionId` and wall-clock `updatedAt`.
+
+PM verification on canonical: `display_history` 23 passed, app-server
+`thread_read_activity_projection` 64 passed, app-server builds.
+
+Known remaining gap, now assigned to dev3: runtime appends
+(`append_display_rollout_items`) bypass the slim path, so a long-running session
+still re-accumulates full sections turn by turn. The cold-resume peak is fixed;
+the steady-state growth is not.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
