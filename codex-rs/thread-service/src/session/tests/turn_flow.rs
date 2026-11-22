@@ -1160,6 +1160,73 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
 }
 
 #[tokio::test]
+#[serial(auto_compact_test_hook)]
+async fn pre_turn_compact_triggers_on_byte_limit_without_token_limit() {
+    let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
+    // Keep the token trigger far out of reach so only bytes can fire.
+    turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
+    turn_context.model_info.auto_compact_byte_limit = Some(1_000);
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
+    session
+        .replace_history_for_test(vec![test_user_message(&"x".repeat(8_000))], None)
+        .await;
+
+    let compact_attempts = Arc::new(AtomicUsize::new(0));
+    let compact_attempts_for_hook = Arc::clone(&compact_attempts);
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if !matches!(reason, CompactionReason::ContextLimit)
+                || !matches!(phase, CompactionPhase::PreTurn)
+            {
+                return Some(Ok(false));
+            }
+            compact_attempts_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
+            Some(Ok(true))
+        },
+    ));
+
+    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    Box::pin(crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+            request_count: Arc::clone(&regular_request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    ))
+    .await;
+
+    assert_eq!(
+        compact_attempts.load(AtomicOrdering::SeqCst),
+        1,
+        "a byte-only overrun must trigger pre-turn compaction"
+    );
+}
+
+#[tokio::test]
 async fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
     let (session, mut turn_context) = make_session_and_context().await;
     turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
