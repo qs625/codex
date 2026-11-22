@@ -407,26 +407,52 @@ fn session_permission_profile_state_from_config(
     Ok(config.permissions.permission_profile_state().clone())
 }
 
-/// Lock waits measured while resuming a live thread's persisted metadata.
+/// Phase timings and lock waits measured while resuming a live thread's
+/// persisted metadata.
 ///
 /// `resume_apply_metadata_ms` in the turn/start phase log covers the whole
-/// manager → thread → session chain, so a CPU-only profile cannot tell a slow
-/// rebuild from a lock wait. These fields name the waits directly. They are
-/// always measured (two `Instant` pairs per lock) and emitted as their own
+/// manager → thread → session chain, so it cannot tell a slow rebuild from a
+/// lock wait. These fields split the same call into named phases. They are
+/// always measured with `Instant` pairs only and emitted as their own
 /// `app_server.performance` event, which the log DB admits at INFO.
 #[derive(Clone, Copy, Debug, Default)]
-struct ResumeApplyWaits {
+struct ResumeApplyTimings {
+    /// Whole call, from entry to just before the event is emitted.
+    total: Duration,
+    /// `user_instruction_assembly_with_fs` (AGENTS.md / instruction files).
+    instr: Duration,
     /// Time spent waiting for `settings_update_lock` (concurrent turn start).
     settings_lock_wait: Duration,
+    /// The whole `state` block: waiting for `state.lock()`, applying the
+    /// settings overlay, and building the new effective config.
+    state_block: Duration,
     /// Time spent waiting for `state.lock()` while assigning the settings.
     state_lock_wait: Duration,
+    /// `emit_config_changed_contributors`.
+    emit: Duration,
+    /// `maybe_refresh_shell_snapshot_for_cwd` (returns immediately when the cwd
+    /// is unchanged).
+    shell: Duration,
+    /// `skill_service.clear_cache()`.
+    skill_clear: Duration,
+    /// `plugins_manager.clear_cache()`.
+    plugin_clear: Duration,
+    /// `build_hooks_for_config` (plugin hook sources plus runtime creation).
+    build_hooks: Duration,
     /// Time spent waiting for `state.lock()` again before publishing hooks.
     final_state_lock_wait: Duration,
+    /// `sync_mcp_policy_for_committed_settings`, including its lock waits.
+    sync_mcp: Duration,
     /// Time spent waiting for `state.lock()` inside the MCP policy sync.
     mcp_state_lock_wait: Duration,
     /// Time spent waiting for the MCP connection manager read lock. MCP
     /// startup/refresh holds the write lock across awaits.
     mcp_read_wait: Duration,
+    /// `bump_settings_revision_after_commit`.
+    bump: Duration,
+    /// `total` minus the named phases above. Nonzero means work outside the
+    /// instrumented segments (for example the network proxy refresh).
+    other: Duration,
 }
 
 /// Lock waits inside one MCP policy sync.
@@ -436,34 +462,76 @@ struct McpPolicySyncWaits {
     mcp_read_wait: Duration,
 }
 
-/// Field values emitted for `resume_apply_waits`, in emit order.
-///
-/// Kept separate from the `tracing` call so the mapping from measured waits to
-/// reported fields can be asserted without a global subscriber.
-fn resume_apply_wait_fields(waits: ResumeApplyWaits) -> [(&'static str, f64); 5] {
+/// Named phase durations in emit order. `total` is emitted separately and
+/// `other` is derived, so both are excluded here.
+fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64); 12] {
     let ms = |value: Duration| value.as_secs_f64() * 1000.0;
     [
-        ("settings_lock_ms", ms(waits.settings_lock_wait)),
-        ("state_lock_ms", ms(waits.state_lock_wait)),
-        ("final_state_lock_ms", ms(waits.final_state_lock_wait)),
-        ("mcp_state_lock_ms", ms(waits.mcp_state_lock_wait)),
-        ("mcp_read_wait_ms", ms(waits.mcp_read_wait)),
+        ("instr_ms", ms(timings.instr)),
+        ("settings_lock_ms", ms(timings.settings_lock_wait)),
+        ("state_block_ms", ms(timings.state_block)),
+        ("state_lock_ms", ms(timings.state_lock_wait)),
+        ("emit_ms", ms(timings.emit)),
+        ("shell_ms", ms(timings.shell)),
+        ("skill_clear_ms", ms(timings.skill_clear)),
+        ("plugin_clear_ms", ms(timings.plugin_clear)),
+        ("build_hooks_ms", ms(timings.build_hooks)),
+        ("final_state_lock_ms", ms(timings.final_state_lock_wait)),
+        ("sync_mcp_ms", ms(timings.sync_mcp)),
+        ("bump_ms", ms(timings.bump)),
     ]
 }
 
-fn emit_resume_apply_waits(thread_id: ThreadId, waits: ResumeApplyWaits) {
-    let fields = resume_apply_wait_fields(waits);
+/// Sum of the named phases that are sequential siblings of `total`.
+///
+/// `state_block` contains `state_lock_wait`, and `sync_mcp` contains
+/// `mcp_state_lock_wait`/`mcp_read_wait`, so the nested waits are not added
+/// again.
+fn resume_apply_named_total(timings: ResumeApplyTimings) -> Duration {
+    timings.instr
+        + timings.settings_lock_wait
+        + timings.state_block
+        + timings.emit
+        + timings.shell
+        + timings.skill_clear
+        + timings.plugin_clear
+        + timings.build_hooks
+        + timings.final_state_lock_wait
+        + timings.sync_mcp
+        + timings.bump
+}
+
+fn resume_apply_other(timings: ResumeApplyTimings) -> Duration {
+    timings
+        .total
+        .saturating_sub(resume_apply_named_total(timings))
+}
+
+fn emit_resume_apply_waits(thread_id: ThreadId, timings: ResumeApplyTimings) {
+    let fields = resume_apply_phase_fields(timings);
+    let ms = |value: Duration| value.as_secs_f64() * 1000.0;
     tracing::info!(
         target: "app_server.performance",
         parent: None,
         event = "resume_apply_waits",
         thread_id = %thread_id,
-        settings_lock_ms = fields[0].1,
-        state_lock_ms = fields[1].1,
-        final_state_lock_ms = fields[2].1,
-        mcp_state_lock_ms = fields[3].1,
-        mcp_read_wait_ms = fields[4].1,
-        "resume metadata apply lock waits"
+        total_ms = ms(timings.total),
+        instr_ms = fields[0].1,
+        settings_lock_ms = fields[1].1,
+        state_block_ms = fields[2].1,
+        state_lock_ms = fields[3].1,
+        emit_ms = fields[4].1,
+        shell_ms = fields[5].1,
+        skill_clear_ms = fields[6].1,
+        plugin_clear_ms = fields[7].1,
+        build_hooks_ms = fields[8].1,
+        final_state_lock_ms = fields[9].1,
+        sync_mcp_ms = fields[10].1,
+        bump_ms = fields[11].1,
+        mcp_state_lock_ms = ms(timings.mcp_state_lock_wait),
+        mcp_read_wait_ms = ms(timings.mcp_read_wait),
+        other_ms = ms(resume_apply_other(timings)),
+        "resume metadata apply phase timings"
     );
 }
 
@@ -1936,6 +2004,7 @@ impl Session {
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
+        let call_started = Instant::now();
         let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let settings_lock_wait = settings_lock_started.elapsed();
@@ -1952,10 +2021,13 @@ impl Session {
             })
             .transpose()?;
         let update_root_agent_metadata = root_agent_path.is_some() || root_agent_role.is_some();
+        let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
             .await;
+        let instr = instr_started.elapsed();
 
+        let state_block_started = Instant::now();
         let (
             previous_config,
             new_config,
@@ -2074,34 +2146,47 @@ impl Session {
                 state_lock_wait,
             )
         };
+        let state_block = state_block_started.elapsed();
+        let emit_started = Instant::now();
         self.emit_config_changed_contributors(Some(&previous_config), Some(&new_config));
+        let emit = emit_started.elapsed();
+        let shell_started = Instant::now();
         self.maybe_refresh_shell_snapshot_for_cwd(
             &previous_cwd,
             &next_cwd,
             &codex_home,
             &session_source,
         );
+        let shell = shell_started.elapsed();
         // A read-only refresh publishes the same session settings, but only turn
         // admission consumes the hook runtime. Skipping the hook rebuild here
         // keeps plugin, skill, and hook freshness unchanged: the next turn
         // admission still rebuilds them from the authoritative config.
+        let mut skill_clear = Duration::ZERO;
+        let mut plugin_clear = Duration::ZERO;
+        let mut build_hooks = Duration::ZERO;
         let rebuilt_hooks = match hooks_policy {
             thread_service_api::LiveThreadHooksPolicy::Rebuild => {
+                let started = Instant::now();
                 self.services.skill_service.clear_cache();
+                skill_clear = started.elapsed();
+                let started = Instant::now();
                 self.services.plugins_manager.clear_cache();
+                plugin_clear = started.elapsed();
                 if permission_profile_changed {
                     self.refresh_managed_network_proxy_for_current_permission_profile()
                         .await;
                 }
-                Some(
-                    build_hooks_for_config(
-                        config.as_ref(),
-                        self.services.plugins_manager.as_ref(),
-                        self.services.user_shell.as_ref(),
-                        self.services.hook_runtime_factory.as_ref(),
-                    )
-                    .await,
+                let started = Instant::now();
+                let hooks = build_hooks_for_config(
+                    config.as_ref(),
+                    self.services.plugins_manager.as_ref(),
+                    self.services.user_shell.as_ref(),
+                    self.services.hook_runtime_factory.as_ref(),
                 )
+                .await;
+                build_hooks = started.elapsed();
+                Some(hooks)
             }
             thread_service_api::LiveThreadHooksPolicy::Skip => {
                 if permission_profile_changed {
@@ -2127,27 +2212,55 @@ impl Session {
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
             }
             drop(state);
+            let sync_mcp_started = Instant::now();
             let mcp_waits = self.sync_mcp_policy_for_committed_settings().await;
+            let sync_mcp = sync_mcp_started.elapsed();
+            let bump_started = Instant::now();
             self.bump_settings_revision_after_commit().await;
-            emit_resume_apply_waits(self.conversation_id, ResumeApplyWaits {
+            let bump = bump_started.elapsed();
+            emit_resume_apply_waits(self.conversation_id, ResumeApplyTimings {
+                total: call_started.elapsed(),
+                instr,
                 settings_lock_wait,
+                state_block,
                 state_lock_wait,
+                emit,
+                shell,
+                skill_clear,
+                plugin_clear,
+                build_hooks,
                 final_state_lock_wait,
+                sync_mcp,
                 mcp_state_lock_wait: mcp_waits.state_lock_wait,
                 mcp_read_wait: mcp_waits.mcp_read_wait,
+                bump,
+                other: Duration::ZERO,
             });
         } else {
             // A newer mutation superseded this one while hooks were building;
             // it owns the published hooks. Still publish this mutation's commit
             // so the session never stays permanently "assigned but uncommitted".
             drop(state);
+            let bump_started = Instant::now();
             self.bump_settings_revision_after_commit().await;
-            emit_resume_apply_waits(self.conversation_id, ResumeApplyWaits {
+            let bump = bump_started.elapsed();
+            emit_resume_apply_waits(self.conversation_id, ResumeApplyTimings {
+                total: call_started.elapsed(),
+                instr,
                 settings_lock_wait,
+                state_block,
                 state_lock_wait,
+                emit,
+                shell,
+                skill_clear,
+                plugin_clear,
+                build_hooks,
                 final_state_lock_wait,
+                sync_mcp: Duration::ZERO,
                 mcp_state_lock_wait: Duration::ZERO,
                 mcp_read_wait: Duration::ZERO,
+                bump,
+                other: Duration::ZERO,
             });
         }
         Ok(())
