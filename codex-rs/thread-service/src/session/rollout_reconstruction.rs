@@ -91,26 +91,32 @@ fn resolve_prepared_sections_backward(
     let Some(reference_index) = reference_index else {
         return Err(UnresolvedPreparedSections { reference });
     };
-    // Keep the nearest record strictly before the reference turn.
+    // Keep the nearest record strictly before the reference turn. Both the
+    // prepared display item and its `assembly` envelope are restored as whole
+    // values: durable rollouts store them as independent copies, and
+    // `can_project` compares `assembly.id`/`injection_reason`/`sections`
+    // against the prepared item, so restoring only one of them would either
+    // leave an empty payload or fail the equality check.
     let resolved = rollout_items[..reference_index]
         .iter()
         .filter_map(|item| match item {
-            RolloutItem::TurnContext(context) => context
-                .init_context_snapshot
-                .as_ref()
-                .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
-                .filter(|display| {
-                    display.id == prepared_id && !display.sections.is_empty()
-                }),
+            RolloutItem::TurnContext(context) => {
+                let snapshot = context.init_context_snapshot.as_ref()?;
+                let display = snapshot.prepared_display_item.as_ref()?;
+                (display.id == prepared_id && !display.sections.is_empty()).then(|| {
+                    (display.clone(), snapshot.assembly.clone())
+                })
+            }
             _ => None,
         })
-        .next_back()
-        .cloned();
+        .next_back();
     let Some(resolved) = resolved else {
         return Err(UnresolvedPreparedSections { reference });
     };
+    let (resolved_display, resolved_assembly) = resolved;
     if let Some(snapshot) = reference.init_context_snapshot.as_mut() {
-        snapshot.prepared_display_item = Some(resolved);
+        snapshot.prepared_display_item = Some(resolved_display);
+        snapshot.assembly = resolved_assembly;
     }
     Ok(reference)
 }

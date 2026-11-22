@@ -394,6 +394,130 @@ async fn reconstruction_resolves_identity_only_reference_to_nearest_earlier_full
     assert_eq!(resolved.sections, full.sections);
 }
 
+/// Build a `TurnContext` whose snapshot carries both a prepared display item
+/// and an independent `assembly` copy, mirroring what durable rollouts write.
+fn turn_context_with_display_and_assembly(
+    turn_context: &TurnContext,
+    turn_id: &str,
+    display: protocol::items::InjectedContextItem,
+) -> RolloutItem {
+    let mut item = turn_context_with_display(turn_context, turn_id, display.clone());
+    if let RolloutItem::TurnContext(context) = &mut item
+        && let Some(snapshot) = context.init_context_snapshot.as_mut()
+    {
+        snapshot.assembly = Some(protocol::protocol::InjectedContextEnvelope {
+            id: display.id.clone(),
+            injection_reason: display.injection_reason.clone(),
+            sections: display.sections.clone(),
+        });
+    }
+    item
+}
+
+/// Identity-only records keep `prepared`/`assembly` ids but drop both payloads,
+/// which is exactly what `load_rollout_snapshot_inner` produces for a repeat.
+fn shrink_turn_context(item: &RolloutItem) -> RolloutItem {
+    let mut shrunk = item.clone();
+    if let RolloutItem::TurnContext(context) = &mut shrunk
+        && let Some(snapshot) = context.init_context_snapshot.as_mut()
+    {
+        if let Some(prepared) = snapshot.prepared_display_item.as_mut() {
+            prepared.sections.clear();
+        }
+        if let Some(assembly) = snapshot.assembly.as_mut() {
+            assembly.sections.clear();
+        }
+    }
+    shrunk
+}
+
+#[tokio::test]
+async fn reconstruction_restores_assembly_payload_alongside_prepared_item() {
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-1", 3);
+    let rollout_items = vec![
+        turn_context_with_display_and_assembly(&turn_context, "turn-1", full.clone()),
+        shrink_turn_context(&turn_context_with_display_and_assembly(
+            &turn_context,
+            "turn-2",
+            full.clone(),
+        )),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let snapshot = reconstructed
+        .reference_context_item
+        .expect("reference context item")
+        .init_context_snapshot
+        .expect("snapshot");
+    assert_eq!(
+        snapshot.prepared_display_item.as_ref().map(|item| &item.sections),
+        Some(&full.sections),
+        "prepared payload restored"
+    );
+    let assembly = snapshot.assembly.expect("assembly restored");
+    assert_eq!(assembly.id, full.id, "assembly id restored");
+    assert_eq!(
+        assembly.injection_reason, full.injection_reason,
+        "assembly injection reason restored"
+    );
+    assert_eq!(
+        assembly.sections, full.sections,
+        "assembly sections restored, not just the prepared copy"
+    );
+}
+
+#[tokio::test]
+async fn reconstruction_reference_stays_equivalent_across_rollback_depths() {
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-1", 3);
+
+    // Three turns of identical content, parsed as they would be on resume: the
+    // first keeps the payload, later repeats are identity-only.
+    let mut rollout_items = vec![turn_context_with_display_and_assembly(
+        &turn_context,
+        "turn-1",
+        full.clone(),
+    )];
+    for turn in ["turn-2", "turn-3"] {
+        rollout_items.push(shrink_turn_context(&turn_context_with_display_and_assembly(
+            &turn_context,
+            turn,
+            full.clone(),
+        )));
+    }
+
+    for depth in [1usize, 2, 5, 10] {
+        let mut items = rollout_items.clone();
+        items.push(RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent {
+                num_turns: depth as u32,
+            },
+        )));
+        let reconstructed = session
+            .reconstruct_history_from_rollout(&turn_context, &items)
+            .await;
+        let Some(reference) = reconstructed.reference_context_item else {
+            // Rolling back past every turn legitimately clears the baseline.
+            continue;
+        };
+        let snapshot = reference.init_context_snapshot.expect("snapshot");
+        let prepared = snapshot.prepared_display_item.expect("prepared");
+        assert_eq!(
+            prepared.sections, full.sections,
+            "rollback {depth}: prepared payload restored"
+        );
+        let assembly = snapshot.assembly.expect("assembly");
+        assert_eq!(assembly.id, full.id, "rollback {depth}: assembly id");
+        assert_eq!(
+            assembly.sections, full.sections,
+            "rollback {depth}: assembly payload restored"
+        );
+    }
+}
+
 #[tokio::test]
 async fn reconstruction_keeps_identity_only_reference_when_no_earlier_full_record_exists() {
     let (session, turn_context) = make_session_and_context().await;
