@@ -10,8 +10,9 @@ use crate::request_processors::thread_processor::merge_persisted_resume_metadata
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_live_config;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
 use crate::request_processors::thread_processor::persist_reconciled_thread_run_config;
-use crate::request_processors::thread_processor::restore_persisted_display_turns_from_rollout_items;
 use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
+use crate::request_processors::thread_processor::prepare_persisted_display_projection;
+use crate::request_processors::thread_processor::thread_id_for_display_projection;
 use crate::request_processors::thread_processor::stored_thread_root_agent_metadata_with_persisted;
 use crate::request_processors::thread_processor::stored_thread_session_source_with_agent_metadata;
 use crate::request_processors::thread_processor::thread_processor_new_thread;
@@ -81,6 +82,16 @@ struct ResumePhases {
     refresh_snapshot: Option<std::time::Duration>,
     load_config: Option<std::time::Duration>,
     apply_metadata: Option<std::time::Duration>,
+    // `full_repair` covers the whole cold restore; these are its nested
+    // sub-laps in call order.
+    cold_display_input: Option<std::time::Duration>,
+    cold_resume_thread: Option<std::time::Duration>,
+    cold_config_snapshot: Option<std::time::Duration>,
+    cold_build_thread: Option<std::time::Duration>,
+    cold_cache_usage: Option<std::time::Duration>,
+    cold_prepare_display: Option<std::time::Duration>,
+    cold_stored_agent_metadata: Option<std::time::Duration>,
+    cold_upsert_thread: Option<std::time::Duration>,
 }
 
 fn take_lap(lap: &mut Option<std::time::Instant>) -> Option<std::time::Duration> {
@@ -138,6 +149,14 @@ impl TurnStartPhases {
             resume_refresh_snapshot_ms = ms(self.resume.refresh_snapshot),
             resume_load_config_ms = ms(self.resume.load_config),
             resume_apply_metadata_ms = ms(self.resume.apply_metadata),
+            resume_cold_display_input_ms = ms(self.resume.cold_display_input),
+            resume_cold_resume_thread_ms = ms(self.resume.cold_resume_thread),
+            resume_cold_config_snapshot_ms = ms(self.resume.cold_config_snapshot),
+            resume_cold_build_thread_ms = ms(self.resume.cold_build_thread),
+            resume_cold_cache_usage_ms = ms(self.resume.cold_cache_usage),
+            resume_cold_prepare_display_ms = ms(self.resume.cold_prepare_display),
+            resume_cold_stored_agent_metadata_ms = ms(self.resume.cold_stored_agent_metadata),
+            resume_cold_upsert_thread_ms = ms(self.resume.cold_upsert_thread),
             "turn start handler phase timing"
         );
     }
@@ -1421,10 +1440,15 @@ impl TurnRequestProcessor {
         if projected {
             return Ok(false);
         }
+        // Separate lap so `resume_full_repair_ms` keeps covering the whole call;
+        // these cold sub-laps are nested inside it, not carved out of it.
+        // `phases.enabled` is false on a normal install, so no clock is read.
+        let mut cold_lap = phases.enabled.then(std::time::Instant::now);
         let display_input = match &thread_history {
             InitialHistory::Resumed(history) => compact_native_turn_resume_display_input(&history.history),
             _ => unreachable!("native turn restore always uses resumed history"),
         };
+        mark(&mut cold_lap, &mut phases.resume.cold_display_input);
         let new_thread = self
             .native_thread_creation
             .resume_thread_with_history_and_source(
@@ -1440,6 +1464,7 @@ impl TurnRequestProcessor {
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;
+        mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
         let new_thread = thread_processor_new_thread(new_thread);
         let thread_id = new_thread.thread_id;
         let session_configured = new_thread.session_configured;
@@ -1450,24 +1475,35 @@ impl TurnRequestProcessor {
             .map_err(|err| {
                 internal_error(format!("failed to read live thread config snapshot: {err}"))
             })?;
+        mark(&mut cold_lap, &mut phases.resume.cold_config_snapshot);
         let mut loaded_thread = build_thread_from_snapshot(
             thread_id,
             session_configured.session_id.to_string(),
             &config_snapshot,
             session_configured.rollout_path,
         );
-        restore_persisted_display_turns_from_rollout_items(&mut loaded_thread, &display_input);
+        mark(&mut cold_lap, &mut phases.resume.cold_build_thread);
+        apply_thread_cache_usage_from_rollout_items(&mut loaded_thread, &display_input);
+        mark(&mut cold_lap, &mut phases.resume.cold_cache_usage);
+        let display_projection = prepare_persisted_display_projection(
+            thread_id_for_display_projection(&loaded_thread),
+            &display_input,
+        );
+        mark(&mut cold_lap, &mut phases.resume.cold_prepare_display);
+        display_projection.apply(&mut loaded_thread);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,
             stored_agent_role,
         );
+        mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
         self.thread_watch_manager
             .upsert_thread_silently_with_lifecycle_status(
                 loaded_thread,
                 stored_thread.thread_status.clone(),
             )
             .await;
+        mark(&mut cold_lap, &mut phases.resume.cold_upsert_thread);
         Ok(false)
     }
 
@@ -2417,6 +2453,10 @@ mod tests {
         phases.resume.begin(/*enabled*/ true);
         super::mark(&mut phases.lap, &mut phases.resume_lock);
         super::mark(&mut phases.resume.lap, &mut phases.resume.projected_read);
+        // Cold sub-laps use their own request-local lap; a disabled gate must
+        // leave them unset and read no clock.
+        let mut cold_lap = phases.enabled.then(std::time::Instant::now);
+        super::mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
 
         let (_, events) =
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
@@ -2426,6 +2466,10 @@ mod tests {
         assert_eq!(events[0].fields["turn_path"], "loaded_projected");
         assert_eq!(events[0].fields["thread_id"], "thread-1");
         assert_eq!(events[0].fields["ok"], "true");
+        let cold_ms = events[0].fields["resume_cold_resume_thread_ms"]
+            .parse::<f64>()
+            .expect("cold sub-lap must be emitted under its own resume_cold_* key");
+        assert!(cold_ms >= 0.0);
     }
 
     #[test]

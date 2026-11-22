@@ -64,12 +64,12 @@ pub(crate) fn compact_native_turn_resume_display_input(items: &[RolloutItem]) ->
     }).collect()
 }
 
-pub(super) struct PersistedDisplayProjection {
+pub(crate) struct PersistedDisplayProjection {
     persisted_turns: Vec<Turn>,
     history_compaction_count: u32,
 }
 
-pub(super) fn prepare_persisted_display_projection(
+pub(crate) fn prepare_persisted_display_projection(
     thread_id: Option<ThreadId>,
     rollout_items: &[RolloutItem],
 ) -> PersistedDisplayProjection {
@@ -107,7 +107,7 @@ pub(super) fn prepare_persisted_display_projection(
 }
 
 impl PersistedDisplayProjection {
-    pub(super) fn apply(self, thread: &mut Thread) {
+    pub(crate) fn apply(self, thread: &mut Thread) {
         thread.stats = Some(super::support::thread_stats_from_compaction_count(
             self.history_compaction_count,
             thread.path.as_deref(),
@@ -472,7 +472,7 @@ fn slots_into_owned(slots: Vec<DisplaySlot<'_>>) -> Vec<RolloutItem> {
         .collect()
 }
 
-fn thread_id_for_display_projection(thread: &Thread) -> Option<ThreadId> {
+pub(crate) fn thread_id_for_display_projection(thread: &Thread) -> Option<ThreadId> {
     ThreadId::from_string(&thread.id).ok()
 }
 
