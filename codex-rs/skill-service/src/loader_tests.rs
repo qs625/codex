@@ -13,11 +13,22 @@ use pretty_assertions::assert_eq;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use std::fs;
+use std::collections::HashMap;
+use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tempfile::TempDir;
 use toml::Value as TomlValue;
+
+use codex_file_system::CopyOptions;
+use codex_file_system::CreateDirectoryOptions;
+use codex_file_system::ExecutorFileSystem;
+use codex_file_system::FileMetadata;
+use codex_file_system::FileSystemFuture;
+use codex_file_system::FileSystemSandboxContext;
+use codex_file_system::ReadDirectoryEntry;
+use codex_file_system::RemoveOptions;
 
 const REPO_ROOT_CONFIG_DIR_NAME: &str = ".morpheus";
 
@@ -2036,4 +2047,406 @@ async fn skill_roots_include_admin_with_lowest_priority() {
     }
     expected.push(SkillScope::Admin);
     assert_eq!(scopes, expected);
+}
+
+/// Deterministic in-memory filesystem used to pin discovery order. Entries are
+/// returned in insertion order (like the serial implementation observes them),
+/// and each metadata call yields asynchronously so a bounded-concurrency
+/// implementation must rely on `buffered` ordering rather than completion order.
+struct OrderedTestFs {
+    dirs: HashMap<PathBuf, Vec<ReadDirectoryEntry>>,
+    files: HashMap<PathBuf, String>,
+    metadata: HashMap<PathBuf, FileMetadata>,
+}
+
+impl OrderedTestFs {
+    fn new() -> Self {
+        Self {
+            dirs: HashMap::new(),
+            files: HashMap::new(),
+            metadata: HashMap::new(),
+        }
+    }
+
+    fn dir_metadata() -> FileMetadata {
+        FileMetadata {
+            is_directory: true,
+            is_file: false,
+            is_symlink: false,
+            created_at_ms: 0,
+            modified_at_ms: 0,
+        }
+    }
+
+    fn file_metadata() -> FileMetadata {
+        FileMetadata {
+            is_directory: false,
+            is_file: true,
+            is_symlink: false,
+            created_at_ms: 0,
+            modified_at_ms: 0,
+        }
+    }
+
+    fn add_dir(&mut self, path: &Path) {
+        self.metadata.insert(path.to_path_buf(), Self::dir_metadata());
+        self.dirs.entry(path.to_path_buf()).or_default();
+    }
+
+    fn add_child_dir(&mut self, parent: &Path, name: &str) -> PathBuf {
+        let path = parent.join(name);
+        self.add_dir(&path);
+        self.dirs
+            .entry(parent.to_path_buf())
+            .or_default()
+            .push(ReadDirectoryEntry {
+                file_name: name.to_string(),
+                is_directory: true,
+                is_file: false,
+            });
+        path
+    }
+
+    fn add_skill(&mut self, parent: &Path, name: &str, frontmatter: &str) -> PathBuf {
+        let dir = self.add_child_dir(parent, name);
+        let skill_path = dir.join(SKILLS_FILENAME);
+        self.metadata
+            .insert(skill_path.clone(), Self::file_metadata());
+        self.files.insert(
+            skill_path.clone(),
+            format!("---\n{frontmatter}\n---\nbody\n"),
+        );
+        self.dirs
+            .entry(dir)
+            .or_default()
+            .push(ReadDirectoryEntry {
+                file_name: SKILLS_FILENAME.to_string(),
+                is_directory: false,
+                is_file: true,
+            });
+        skill_path
+    }
+
+    fn add_skill_in(&mut self, dir: &Path, frontmatter: &str) -> PathBuf {
+        let skill_path = dir.join(SKILLS_FILENAME);
+        self.metadata
+            .insert(skill_path.clone(), Self::file_metadata());
+        self.files.insert(
+            skill_path.clone(),
+            format!("---\n{frontmatter}\n---\nbody\n"),
+        );
+        self.dirs
+            .entry(dir.to_path_buf())
+            .or_default()
+            .push(ReadDirectoryEntry {
+                file_name: SKILLS_FILENAME.to_string(),
+                is_directory: false,
+                is_file: true,
+            });
+        skill_path
+    }
+
+    fn add_file(&mut self, parent: &Path, name: &str) {
+        let path = parent.join(name);
+        self.metadata.insert(path.clone(), Self::file_metadata());
+        self.files.insert(path, "x".to_string());
+        self.dirs
+            .entry(parent.to_path_buf())
+            .or_default()
+            .push(ReadDirectoryEntry {
+                file_name: name.to_string(),
+                is_directory: false,
+                is_file: true,
+            });
+    }
+}
+
+impl ExecutorFileSystem for OrderedTestFs {
+    fn read_file<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            self.files
+                .get(path.as_path())
+                .map(|contents| contents.as_bytes().to_vec())
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        })
+    }
+
+    fn write_file<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _contents: Vec<u8>,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+
+    fn create_directory<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _options: CreateDirectoryOptions,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+
+    fn get_metadata<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, FileMetadata> {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            self.metadata
+                .get(path.as_path())
+                .cloned()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        })
+    }
+
+    fn read_directory<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, Vec<ReadDirectoryEntry>> {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            self.dirs
+                .get(path.as_path())
+                .cloned()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+        })
+    }
+
+    fn remove<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _options: RemoveOptions,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+
+    fn copy<'a>(
+        &'a self,
+        _source: &'a AbsolutePathBuf,
+        _destination: &'a AbsolutePathBuf,
+        _options: CopyOptions,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+}
+
+async fn load_from_ordered_fs(fs: Arc<OrderedTestFs>, root: &Path) -> SkillLoadOutcome {
+    super::load_skills_from_roots([SkillRoot {
+        path: root.abs(),
+        scope: SkillScope::User,
+        file_system: fs,
+        plugin_id: None,
+    }])
+    .await
+}
+
+/// Serial reference walk over the same fixture, used to prove the production
+/// walk still yields identical order. Kept deliberately simple: this is a test
+/// oracle, not a second implementation of truncation.
+#[tokio::test]
+async fn ordered_parallel_scan_preserves_skill_and_error_order() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().join("skills");
+    let mut fs = OrderedTestFs::new();
+    fs.add_dir(&root);
+
+    // Interleave valid skills and invalid ones so error ordering is observable.
+    let good_a = fs.add_skill(&root, "a-good", "name: a-good\ndescription: a");
+    let bad_yaml = fs.add_skill(&root, "b-bad", "name: b-bad\nbroken: [unclosed");
+    let good_b = fs.add_skill(&root, "c-good", "name: c-good\ndescription: c");
+    // A skill directory whose SKILL.md cannot be read (metadata present, file missing).
+    let broken_dir = fs.add_child_dir(&root, "d-broken");
+    let broken = broken_dir.join(SKILLS_FILENAME);
+    fs.metadata.insert(broken.clone(), OrderedTestFs::file_metadata());
+    fs.dirs
+        .entry(broken_dir.clone())
+        .or_default()
+        .push(ReadDirectoryEntry {
+            file_name: SKILLS_FILENAME.to_string(),
+            is_directory: false,
+            is_file: true,
+        });
+    let good_c = fs.add_skill(&root, "e-good", "name: e-good\ndescription: e");
+    fs.add_file(&root, "f-notes.txt");
+
+    let fs = Arc::new(fs);
+    let outcome = load_from_ordered_fs(Arc::clone(&fs), &root).await;
+
+    let names: Vec<&str> = outcome.skills.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, vec!["a-good", "c-good", "e-good"]);
+    let paths: Vec<AbsolutePathBuf> = outcome
+        .skills
+        .iter()
+        .map(|s| s.path_to_skills_md.clone())
+        .collect();
+    assert_eq!(
+        paths,
+        vec![
+            normalized(&good_a),
+            normalized(&good_b),
+            normalized(&good_c),
+        ]
+    );
+    let error_paths: Vec<AbsolutePathBuf> = outcome
+        .errors
+        .iter()
+        .map(|error| error.path.clone())
+        .collect();
+    assert_eq!(
+        error_paths,
+        vec![normalized(&bad_yaml), normalized(&broken)],
+        "errors must be reported in discovery order"
+    );
+    assert!(outcome.errors[0].message.contains("missing field `description`"));
+    assert!(outcome.errors[1].message.contains("failed to read file"));
+}
+
+/// Serial reference of the directory walk used only to pin truncation. Mirrors
+/// the documented invariants: depth cap, 2000-directory cap checked before
+/// insertion, and skill paths recorded in BFS discovery order.
+async fn serial_scan_skill_paths(
+    fs: &OrderedTestFs,
+    root: &Path,
+    scope: SkillScope,
+) -> Vec<AbsolutePathBuf> {
+    let follow_symlinks = matches!(
+        scope,
+        SkillScope::Repo | SkillScope::User | SkillScope::Admin
+    );
+    let mut visited: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    visited.insert(root.to_path_buf());
+    let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0usize)]);
+    let mut skills = Vec::new();
+    while let Some((dir, depth)) = queue.pop_front() {
+        let Some(entries) = fs.dirs.get(&dir) else {
+            continue;
+        };
+        for entry in entries {
+            if entry.file_name.starts_with('.') {
+                continue;
+            }
+            let path = dir.join(&entry.file_name);
+            let Some(metadata) = fs.metadata.get(&path) else {
+                continue;
+            };
+            if metadata.is_symlink {
+                if !follow_symlinks {
+                    continue;
+                }
+                if fs.dirs.contains_key(&path) {
+                    if depth + 1 > super::MAX_SCAN_DEPTH {
+                        continue;
+                    }
+                    if visited.len() >= super::MAX_SKILLS_DIRS_PER_ROOT {
+                        continue;
+                    }
+                    if visited.insert(path.clone()) {
+                        queue.push_back((path, depth + 1));
+                    }
+                }
+                continue;
+            }
+            if metadata.is_directory {
+                if depth + 1 > super::MAX_SCAN_DEPTH {
+                    continue;
+                }
+                if visited.len() >= super::MAX_SKILLS_DIRS_PER_ROOT {
+                    continue;
+                }
+                if visited.insert(path.clone()) {
+                    queue.push_back((path, depth + 1));
+                }
+                continue;
+            }
+            if metadata.is_file && entry.file_name == SKILLS_FILENAME {
+                skills.push(normalized(&path));
+            }
+        }
+    }
+    skills
+}
+
+#[tokio::test]
+async fn directory_limit_truncation_matches_serial_walk() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().join("skills");
+    let mut fs = OrderedTestFs::new();
+    fs.add_dir(&root);
+    // Two levels of fan-out so BFS order matters and the limit is hit mid-level.
+    for i in 0..45 {
+        let level_one = fs.add_child_dir(&root, &format!("group-{i:02}"));
+        // Give each group its own skill so some skills are discovered before
+        // the directory cap is reached.
+        fs.add_skill_in(&level_one, &format!("name: group-{i:02}\ndescription: d"));
+        for j in 0..45 {
+            let level_two = fs.add_child_dir(&level_one, &format!("sub-{j:02}"));
+            fs.add_skill_in(&level_two, &format!("name: s-{i:02}-{j:02}\ndescription: d"));
+        }
+    }
+
+    let expected = serial_scan_skill_paths(&fs, &root, SkillScope::User).await;
+    assert!(
+        expected.len() < 45 * 46,
+        "fixture must exceed the directory limit to exercise truncation"
+    );
+    assert!(
+        !expected.is_empty(),
+        "truncation must happen after some skills are discovered"
+    );
+
+    // Every skill the fixture could discover, independent of the cap.
+    let mut all_skills: Vec<AbsolutePathBuf> = fs
+        .metadata
+        .iter()
+        .filter(|(path, metadata)| {
+            metadata.is_file && path.file_name().is_some_and(|name| name == SKILLS_FILENAME)
+        })
+        .map(|(path, _)| normalized(path))
+        .collect();
+    all_skills.sort();
+
+    let fs = Arc::new(fs);
+    let outcome = load_from_ordered_fs(Arc::clone(&fs), &root).await;
+    let mut actual: Vec<AbsolutePathBuf> = outcome
+        .skills
+        .iter()
+        .map(|skill| skill.path_to_skills_md.clone())
+        .collect();
+    actual.sort();
+
+    // The set of loaded skills pins the truncation boundary: the walk stops
+    // inserting directories once `visited_dirs.len()` reaches the cap, so any
+    // change to discovery order would include a different subset of skills.
+    // `outcome.skills` is sorted by the loader, so compare sorted sets here and
+    // leave discovery-order pinning to
+    // `ordered_parallel_scan_preserves_skill_and_error_order`.
+    let mut expected_sorted = expected.clone();
+    expected_sorted.sort();
+    assert_eq!(actual.len(), expected.len());
+    assert_eq!(actual, expected_sorted);
+
+    let excluded: Vec<&AbsolutePathBuf> = all_skills
+        .iter()
+        .filter(|path| !expected.contains(path))
+        .collect();
+    assert!(
+        !excluded.is_empty(),
+        "the directory cap must exclude some skills for this test to be meaningful"
+    );
+    assert!(
+        actual.iter().all(|path| !excluded.contains(&path)),
+        "skills discovered after the cap must not be loaded"
+    );
 }
