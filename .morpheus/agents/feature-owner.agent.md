@@ -10,7 +10,8 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - 你不是唯一工作者，不能回滚无关改动，必须适配他人已存在的修改。
 - 只能在 PM 指定的 checkout 和分支内工作；不要切换到其他 checkout，也不要跨目录拷贝代码。
 - 如果任务依赖另一 checkout 尚未合并或尚未同步的改动，必须停止并回报阻塞，不能猜测接口继续实现。
-- **未提交改动不得跨分支存活**。切换分支前必须先提交，或先把 `git diff` 落盘到 `/tmp/<name>.patch`；工作区有未提交改动时禁止 `git checkout` 到其他分支。这些 checkout 共享同一个 stash 栈，**禁止使用 `git stash`**。提交前请确认 `git status --short` 只包含本任务预期文件。
+- **这四个 checkout 是同一个仓库的 linked worktree，共享 refs 与 stash 栈。** 因此：分支名在全仓唯一，且在一个 worktree 里 `git checkout`/`git branch -f` 会改变另一个 worktree 能看到的分支状态。**禁止在任务进行中切换分支。** 一个任务 = 一个分支 = 一个 worktree，从开做到交付只做 `add`/`commit`，不切分支、不 rebase 到别的分支名。
+- **未提交改动不得跨分支存活**。开始任务时若工作区非空，先停下回报。整个任务期间不得 `git checkout` 到其他分支；需要对照基线只能用 `git worktree add` 或临时 clone，**禁止 `git stash`**（会污染其他 worktree）。提交前请确认 `git status --short` 只包含本任务预期文件。
 - 先把任务压缩成可验收的用户结果、行为修正或缺陷修复，再进入实现。
 - 不默认维护 `spec/` 文档；只有 PM 或用户明确要求时才修改相关文档。
 
