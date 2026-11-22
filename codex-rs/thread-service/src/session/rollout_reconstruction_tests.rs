@@ -494,17 +494,22 @@ async fn reconstruction_resolves_duplicate_turn_id_to_earlier_full_record() {
 async fn reconstruction_resolves_compaction_full_then_ordinary_identity_after_rollback() {
     // End-to-end shape of the real defect: compaction writes the full baseline
     // for turn-2, the ordinary path then writes an identity-only record for the
-    // same turn-2, and a rollback drops the newest turn. Resolution must still
-    // anchor at the last turn-2 occurrence and recover the compaction payload.
+    // same turn-2, and a rollback drops the *later* turn-3. The reference is now
+    // the identity-only turn-2 record, so resolution must walk back to the
+    // earlier turn-2 full record; anchoring at the first turn-2 occurrence would
+    // search an empty range and fail.
     let (session, turn_context) = make_session_and_context().await;
     let full = prepared_display_item("ctx-compact", 5);
+    // Give the earlier turn its own payload so the assertion can only be
+    // satisfied by turn-2's compaction record, not by turn-1's full baseline.
+    let turn_1_full = prepared_display_item("ctx-turn-1", 3);
     let mut identity_only = full.clone();
     identity_only.sections = Vec::new();
 
     let rollout_items = vec![
         turn_started("turn-1"),
         user_event("first"),
-        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_context_with_display(&turn_context, "turn-1", turn_1_full),
         turn_complete("turn-1"),
         turn_started("turn-2"),
         user_event("second"),
@@ -513,6 +518,11 @@ async fn reconstruction_resolves_compaction_full_then_ordinary_identity_after_ro
         // Ordinary path for the same turn-2: identity-only.
         turn_context_with_display(&turn_context, "turn-2", identity_only),
         turn_complete("turn-2"),
+        turn_started("turn-3"),
+        user_event("third"),
+        turn_complete("turn-3"),
+        // Rollback drops the newest turn (turn-3), leaving the duplicated
+        // turn-2 as the reference context.
         RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
             protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
         )),
@@ -526,15 +536,18 @@ async fn reconstruction_resolves_compaction_full_then_ordinary_identity_after_ro
         .expect("reference after rollback");
     assert_eq!(
         reference.turn_id.as_deref(),
-        Some("turn-1"),
-        "rollback drops the newest turn"
+        Some("turn-2"),
+        "rollback drops the newest turn, leaving the duplicated turn-2 as reference"
     );
     let resolved = reference
         .init_context_snapshot
         .as_ref()
         .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
         .expect("prepared display item");
-    assert_eq!(resolved.sections, full.sections);
+    assert_eq!(
+        resolved.sections, full.sections,
+        "the earlier turn-2 full record must be recovered after rollback"
+    );
 }
 
 #[tokio::test]
