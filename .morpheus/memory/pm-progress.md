@@ -2439,3 +2439,51 @@ What this buys: `turn_start_phases`, `thread_read_completed` and the new
 `resume_apply_waits` event now actually persist for normal installs. The 242ms
 is still unexplained — that is the point: the next installed samples will show
 whether `mcp_read_wait_ms` or `settings_lock_ms` is non-zero instead of guessing.
+
+### Installed: capsule e95cd2ff, and the lock hypothesis is dead
+
+Capsule `e95cd2ff…` (sourceCommit `8a8d52512`) is installed and active:
+`externalCurrent == selected ==` the new artifact, `directChild` pid 97308
+running the new entrypoint, app-server pid 97315 from the new payload path.
+Control revision 549300. Signature verified deep-strict before selection;
+`release` profile, 288 manifest entries, releaseId recomputed and matching.
+
+First post-restart evidence — the measurement gap is now closed:
+
+- `resume_apply_waits` reached `logs_2.sqlite` at INFO with real values:
+  `settings_lock_ms=0.000541`, `state_lock_ms=0.000584`,
+  `final_state_lock_ms=0.0005`, `mcp_state_lock_ms=0.000459`,
+  **`mcp_read_wait_ms=0.000334`**.
+- `turn_start_phases` also persisted (3 samples now, previously 1).
+- `thread_read_completed` persists as WARN when slow.
+
+**So every lock wait is in microseconds.** Both my `settings_update_lock`
+theory and the `mcp_connection_manager` read/write-lock theory are falsified by
+installed measurement. This is the fifth falsified hypothesis in this batch,
+and again the lesson is the same: measure before prescribing.
+
+What the same samples actually show, on a loaded thread:
+
+```
+turn_path=loaded_projected  resume_load_ms=196.0
+  resume_projected_read_ms=50.3  resume_load_config_ms=10.9
+  resume_apply_metadata_ms=134.0
+turn_path=cold_full  resume_load_ms=446.3
+  resume_full_read_ms=55.1  resume_full_repair_ms=376.1
+```
+
+Inside `resume_apply_metadata_ms=134`, the parts we already know are tiny
+(instruction assembly ~0.7ms, locks microseconds, `state_block` ~1.4ms). The
+remaining candidates are state-dependent and therefore invisible to the earlier
+standalone probe, which built its own Session rather than using the live one:
+`skill_service.clear_cache()` + `plugins_manager.clear_cache()` and
+`build_hooks_for_config` against a **populated** plugin/skill/hook state.
+
+That is why the in-process probe said 2.72ms while production says 134ms — the
+probe's Session did not carry the real loaded plugin/skill caches.
+
+Next tranche: instrument the production function itself with per-segment
+timings inside the existing `resume_apply_waits` event (instr, clear caches,
+build hooks, state block, emit contributors, shell snapshot, bump), n≥10 real
+turn/start samples. Then we will know which segment owns the 134ms instead of
+guessing a sixth time.
