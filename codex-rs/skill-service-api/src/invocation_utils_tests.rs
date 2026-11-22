@@ -402,3 +402,24 @@ fn collect_reference_files_matches_legacy_for_relative_targets() {
             .collect::<HashSet<_>>()
     );
 }
+
+/// The parallel reference scan must emit files in exactly the same order as the
+/// original serial depth-first recursion, not merely the same set.
+#[test]
+fn collect_reference_files_preserves_depth_first_order() {
+    let tempdir = tempfile::tempdir().expect("tempdir");
+    let references = tempdir.path().join("references");
+    fs::create_dir_all(references.join("a/deep")).expect("mkdirs");
+    fs::create_dir_all(references.join("b")).expect("mkdirs");
+    fs::write(references.join("first.md"), "1").expect("write");
+    fs::write(references.join("a/one.md"), "2").expect("write");
+    fs::write(references.join("a/deep/two.md"), "3").expect("write");
+    fs::write(references.join("a/three.md"), "4").expect("write");
+    fs::write(references.join("b/four.md"), "5").expect("write");
+    fs::write(references.join("last.md"), "6").expect("write");
+
+    let expected = legacy_collect_reference_files(&references);
+    let actual = collect_reference_files(&references);
+
+    assert_eq!(actual, expected, "depth-first order must be preserved");
+}

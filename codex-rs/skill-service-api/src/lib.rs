@@ -6,6 +6,7 @@ pub mod injection;
 pub(crate) mod invocation_utils;
 mod manager;
 mod mention_counts;
+pub mod phase_trace;
 pub mod model;
 pub mod render;
 
@@ -28,6 +29,8 @@ pub use manager::SharedSkillServiceApi;
 pub use manager::SkillServiceApi;
 pub use manager::SkillServiceApiFuture;
 pub use manager::SkillsLoadInput;
+pub use phase_trace::install_phase_trace_hook;
+pub use phase_trace::phase_trace_enabled;
 pub use manager::bundled_skills_enabled_from_stack;
 pub use mention_counts::build_skill_name_counts;
 pub use model::SkillError;
