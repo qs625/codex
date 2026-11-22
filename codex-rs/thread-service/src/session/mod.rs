@@ -439,6 +439,12 @@ struct ResumeApplyTimings {
     plugin_clear: Duration,
     /// `build_hooks_for_config` (plugin hook sources plus runtime creation).
     build_hooks: Duration,
+    /// Inside `build_hooks`: `plugin_hook_sources_for_config`, which loads the
+    /// plugin outcome and walks hook sources.
+    build_hooks_plugin_sources: Duration,
+    /// Inside `build_hooks`: `hook_runtime_factory.create`, which discovers
+    /// handlers and constructs the runtime.
+    build_hooks_runtime_create: Duration,
     /// Time spent waiting for `state.lock()` again before publishing hooks.
     final_state_lock_wait: Duration,
     /// `sync_mcp_policy_for_committed_settings`, including its lock waits.
@@ -459,9 +465,47 @@ struct McpPolicySyncWaits {
     mcp_read_wait: Duration,
 }
 
+/// Record the plugin config version and report whether it differs from the last
+/// recorded one.
+///
+/// The plugin cache is already keyed by this exact version, so an unchanged
+/// version means the cache is still valid and clearing it would only force a
+/// full reload. A `None` record (first load) counts as changed so the first
+/// admission keeps today's behavior.
+fn plugin_config_changed_since_last_load(
+    last_version: &std::sync::Mutex<Option<String>>,
+    plugins_input: &plugin_service_api::PluginsConfigInput,
+) -> bool {
+    let version = config_service::version_for_toml(
+        &plugins_input.config_layer_stack.effective_config(),
+    );
+    let mut last_version = last_version
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if last_version.as_deref() == Some(version.as_str()) {
+        false
+    } else {
+        *last_version = Some(version);
+        true
+    }
+}
+
+/// Split of `build_hooks_for_config` for diagnostics only.
+#[derive(Clone, Copy, Debug, Default)]
+struct BuildHooksTimings {
+    /// Whole `build_hooks_for_config` call.
+    total: Duration,
+    /// `plugin_hook_sources_for_config` (plugin load + hook source walk).
+    plugin_sources: Duration,
+    /// `hook_runtime_factory.create` (discovery + runtime construction).
+    runtime_create: Duration,
+}
+
 /// Named phase durations in emit order. `total` is emitted separately and
-/// `other` is derived, so both are excluded here.
-fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64); 12] {
+/// `other` is derived, so both are excluded here. The two `build_hooks_*`
+/// fields are nested inside `build_hooks_ms`, so they are reported but not
+/// added to the named total again.
+fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64); 14] {
     let ms = |value: Duration| value.as_secs_f64() * 1000.0;
     [
         ("instr_ms", ms(timings.instr)),
@@ -473,6 +517,14 @@ fn resume_apply_phase_fields(timings: ResumeApplyTimings) -> [(&'static str, f64
         ("skill_clear_ms", ms(timings.skill_clear)),
         ("plugin_clear_ms", ms(timings.plugin_clear)),
         ("build_hooks_ms", ms(timings.build_hooks)),
+        (
+            "build_hooks_plugin_sources_ms",
+            ms(timings.build_hooks_plugin_sources),
+        ),
+        (
+            "build_hooks_runtime_create_ms",
+            ms(timings.build_hooks_runtime_create),
+        ),
         ("final_state_lock_ms", ms(timings.final_state_lock_wait)),
         ("sync_mcp_ms", ms(timings.sync_mcp)),
         ("bump_ms", ms(timings.bump)),
@@ -522,9 +574,11 @@ fn emit_resume_apply_waits(thread_id: ThreadId, timings: ResumeApplyTimings) {
         skill_clear_ms = fields[6].1,
         plugin_clear_ms = fields[7].1,
         build_hooks_ms = fields[8].1,
-        final_state_lock_ms = fields[9].1,
-        sync_mcp_ms = fields[10].1,
-        bump_ms = fields[11].1,
+        build_hooks_plugin_sources_ms = fields[9].1,
+        build_hooks_runtime_create_ms = fields[10].1,
+        final_state_lock_ms = fields[11].1,
+        sync_mcp_ms = fields[12].1,
+        bump_ms = fields[13].1,
         mcp_state_lock_ms = ms(timings.mcp_state_lock_wait),
         mcp_read_wait_ms = ms(timings.mcp_read_wait),
         other_ms = ms(resume_apply_other(timings)),
@@ -2162,20 +2216,39 @@ impl Session {
         let mut skill_clear = Duration::ZERO;
         let mut plugin_clear = Duration::ZERO;
         let mut build_hooks = Duration::ZERO;
+        let mut build_hooks_plugin_sources = Duration::ZERO;
+        let mut build_hooks_runtime_create = Duration::ZERO;
         let rebuilt_hooks = match hooks_policy {
             thread_service_api::LiveThreadHooksPolicy::Rebuild => {
                 let started = Instant::now();
                 self.services.skill_service.clear_cache();
                 skill_clear = started.elapsed();
                 let started = Instant::now();
-                self.services.plugins_manager.clear_cache();
+                // The plugin cache is keyed by the effective plugin config
+                // version, so clearing it when that version is unchanged only
+                // throws away a valid cache and forces a full plugin reload on
+                // every turn. Explicit invalidation paths (install, uninstall,
+                // upgrade, config handlers, `reload_user_config_layer`) still
+                // clear the cache directly.
+                //
+                // Plugin directories are managed state: editing files under the
+                // plugin cache directory by hand is not observed here. Use an
+                // explicit plugin refresh (or reload the user config) to pick
+                // such an edit up.
+                let plugin_config_changed = plugin_config_changed_since_last_load(
+                    &self.plugin_cache_config_version,
+                    &config.plugins_config_input(),
+                );
+                if plugin_config_changed {
+                    self.services.plugins_manager.clear_cache();
+                }
                 plugin_clear = started.elapsed();
                 if permission_profile_changed {
                     self.refresh_managed_network_proxy_for_current_permission_profile()
                         .await;
                 }
                 let started = Instant::now();
-                let hooks = build_hooks_for_config(
+                let (hooks, hooks_timings) = build_hooks_for_config_timed(
                     config.as_ref(),
                     self.services.plugins_manager.as_ref(),
                     self.services.user_shell.as_ref(),
@@ -2183,6 +2256,8 @@ impl Session {
                 )
                 .await;
                 build_hooks = started.elapsed();
+                build_hooks_plugin_sources = hooks_timings.plugin_sources;
+                build_hooks_runtime_create = hooks_timings.runtime_create;
                 Some(hooks)
             }
             thread_service_api::LiveThreadHooksPolicy::Skip => {
@@ -2226,6 +2301,8 @@ impl Session {
                 skill_clear,
                 plugin_clear,
                 build_hooks,
+                build_hooks_plugin_sources,
+                build_hooks_runtime_create,
                 final_state_lock_wait,
                 sync_mcp,
                 mcp_state_lock_wait: mcp_waits.state_lock_wait,
@@ -2251,6 +2328,8 @@ impl Session {
                 skill_clear,
                 plugin_clear,
                 build_hooks,
+                build_hooks_plugin_sources,
+                build_hooks_runtime_create,
                 final_state_lock_wait,
                 sync_mcp: Duration::ZERO,
                 mcp_state_lock_wait: Duration::ZERO,
@@ -2964,18 +3043,38 @@ async fn build_hooks_for_config(
     user_shell: &crate::runtime_shell_model::Shell,
     hook_runtime_factory: &dyn hooks_api::HookRuntimeFactory,
 ) -> SharedHookRuntime {
+    build_hooks_for_config_timed(config, plugins_manager, user_shell, hook_runtime_factory)
+        .await
+        .0
+}
+
+/// Same as [`build_hooks_for_config`], but also reports how the time split
+/// between loading plugin hook sources and constructing the runtime.
+///
+/// Diagnostic-only: both timers are plain `Instant` pairs around the existing
+/// calls, so behavior is identical.
+async fn build_hooks_for_config_timed(
+    config: &Config,
+    plugins_manager: &dyn PluginRuntime,
+    user_shell: &crate::runtime_shell_model::Shell,
+    hook_runtime_factory: &dyn hooks_api::HookRuntimeFactory,
+) -> (SharedHookRuntime, BuildHooksTimings) {
+    let total_started = Instant::now();
     let mut hook_shell_argv = user_shell.derive_exec_args("", /*use_login_shell*/ false);
     let hook_shell_program = hook_shell_argv.remove(0);
     let _ = hook_shell_argv.pop();
     let plugins_input = config.plugins_config_input();
+    let sources_started = Instant::now();
     let (plugin_hook_sources, plugin_hook_load_warnings) = plugins_manager
         .plugin_hook_sources_for_config(
             &plugins_input,
             config.features.enabled(Feature::PluginHooks),
         )
         .await;
+    let plugin_sources = sources_started.elapsed();
 
-    hook_runtime_factory.create(HooksConfig {
+    let create_started = Instant::now();
+    let hooks = hook_runtime_factory.create(HooksConfig {
         legacy_notify_argv: config.notify.clone(),
         feature_enabled: config.features.enabled(Feature::CodexHooks),
         bypass_hook_trust: config.bypass_hook_trust,
@@ -2986,7 +3085,16 @@ async fn build_hooks_for_config(
         plugin_hook_load_warnings,
         shell_program: Some(hook_shell_program),
         shell_args: hook_shell_argv,
-    })
+    });
+    let runtime_create = create_started.elapsed();
+    (
+        hooks,
+        BuildHooksTimings {
+            total: total_started.elapsed(),
+            plugin_sources,
+            runtime_create,
+        },
+    )
 }
 
 async fn merge_plugin_agent_roles_for_config(

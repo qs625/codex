@@ -3342,6 +3342,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         services,
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
+        plugin_cache_config_version: std::sync::Mutex::new(None),
     };
 
     (session, turn_context)
@@ -4063,6 +4064,62 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    let config_path = codex_home.path().join(crate::config::CONFIG_TOML_FILE);
+
+    std::fs::write(
+        &config_path,
+        "[plugins.\"sample@test\"]\nenabled = true\n",
+    )
+    .expect("write config");
+    let first_config = build_test_config(codex_home.path()).await;
+    let first_input = first_config.plugins_config_input();
+    let last_version = std::sync::Mutex::new(None);
+
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
+        "the first load must invalidate so the cache starts from real content"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
+        "an unchanged plugin config version must keep the cache"
+    );
+
+    // A real config-layer change (plugin enablement) yields a new version.
+    std::fs::write(
+        &config_path,
+        "[plugins.\"sample@test\"]\nenabled = false\n",
+    )
+    .expect("rewrite config");
+    let changed_config = build_test_config(codex_home.path()).await;
+    let changed_input = changed_config.plugins_config_input();
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
+        "a changed plugin config version must invalidate the cache"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
+        "the new version is recorded, so a repeat of it keeps the cache"
+    );
+
+    // `plugin_hooks` is a config-layer feature today, so toggling it must also
+    // change the version. This keeps the version-only comparison honest if the
+    // flag ever moves out of the config layer.
+    std::fs::write(
+        &config_path,
+        "[features]\nplugin_hooks = false\n\n[plugins.\"sample@test\"]\nenabled = false\n",
+    )
+    .expect("rewrite config with hooks disabled");
+    let hooks_disabled_config = build_test_config(codex_home.path()).await;
+    let hooks_disabled_input = hooks_disabled_config.plugins_config_input();
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled_input),
+        "toggling plugin_hooks must change the plugin config version"
+    );
+}
+
 #[test]
 fn resume_apply_phase_fields_report_every_measured_phase() {
     use std::time::Duration;
@@ -4078,6 +4135,8 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
         skill_clear: Duration::from_micros(6_500),
         plugin_clear: Duration::from_micros(7_500),
         build_hooks: Duration::from_millis(8),
+        build_hooks_plugin_sources: Duration::from_micros(7_000),
+        build_hooks_runtime_create: Duration::from_micros(1_000),
         final_state_lock_wait: Duration::from_micros(8_500),
         sync_mcp: Duration::from_millis(9),
         mcp_state_lock_wait: Duration::from_micros(9_500),
@@ -4096,6 +4155,8 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
             ("skill_clear_ms", 6.5),
             ("plugin_clear_ms", 7.5),
             ("build_hooks_ms", 8.0),
+            ("build_hooks_plugin_sources_ms", 7.0),
+            ("build_hooks_runtime_create_ms", 1.0),
             ("final_state_lock_ms", 8.5),
             ("sync_mcp_ms", 9.0),
             ("bump_ms", 11.5),

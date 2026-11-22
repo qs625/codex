@@ -69,6 +69,82 @@ async fn plugin_hook_sources_reflect_edited_hook_file_after_cache_clear() {
     );
 }
 
+/// When the caller keeps the cache (unchanged plugin config version), a second
+/// load must be served from the cache rather than re-reading plugin content.
+///
+/// This pins the behavior the turn-admission path now relies on: skipping the
+/// unconditional `clear_cache` makes repeated admissions reuse one load.
+#[tokio::test]
+async fn plugin_hook_sources_reuse_cache_when_the_caller_does_not_clear() {
+    let tmp = tempfile::tempdir().unwrap();
+    let codex_home = tmp.path();
+    let plugin_root = codex_home.join("plugins/cache/test/sample/1.0.0");
+    write_plugin_with_version(
+        &codex_home.join("plugins/cache/test"),
+        "sample/1.0.0",
+        "sample",
+        Some("1.0.0"),
+    );
+    fs::create_dir_all(plugin_root.join("hooks")).unwrap();
+    fs::write(
+        plugin_root.join("hooks/hooks.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo first"}]}]}}"#,
+    )
+    .unwrap();
+
+    let config_toml =
+        plugin_config_toml_with_plugin_hooks(/*enabled*/ true, /*plugins_feature*/ true, true);
+    write_file(&codex_home.join(CONFIG_TOML_FILE), &config_toml);
+    let config = load_config(codex_home, codex_home).await;
+    let manager = PluginsManager::new(codex_home.to_path_buf());
+
+    let (first, _) = PluginRuntime::plugin_hook_sources_for_config(
+        &manager,
+        &config,
+        /*plugin_hooks_enabled*/ true,
+    )
+    .await;
+    assert!(format!("{first:?}").contains("echo first"));
+
+    // Edit plugin content without clearing the cache. An unchanged config
+    // version must keep serving the cached outcome.
+    fs::write(
+        plugin_root.join("hooks/hooks.json"),
+        r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo second"}]}]}}"#,
+    )
+    .unwrap();
+
+    let (second, _) = PluginRuntime::plugin_hook_sources_for_config(
+        &manager,
+        &config,
+        /*plugin_hooks_enabled*/ true,
+    )
+    .await;
+    let second_text = format!("{second:?}");
+    assert!(
+        second_text.contains("echo first"),
+        "an unchanged config version must reuse the cached load: {second_text}"
+    );
+    assert!(
+        !second_text.contains("echo second"),
+        "the cache must not be re-read while it is still valid: {second_text}"
+    );
+
+    // The documented escape hatch: an explicit clear picks up the edit.
+    manager.clear_cache();
+    let (third, _) = PluginRuntime::plugin_hook_sources_for_config(
+        &manager,
+        &config,
+        /*plugin_hooks_enabled*/ true,
+    )
+    .await;
+    let third_text = format!("{third:?}");
+    assert!(
+        third_text.contains("echo second"),
+        "explicit refresh must pick up hand-edited plugin content: {third_text}"
+    );
+}
+
 #[test]
 fn refresh_curated_plugin_cache_replaces_existing_local_version_with_short_sha_version() {
     let tmp = tempfile::tempdir().unwrap();
