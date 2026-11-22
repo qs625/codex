@@ -606,12 +606,21 @@ impl ContextManager {
         let last_tokens = last_api_usage.as_ref().map_or(0, |usage| usage.total_tokens);
         let start = self.token_usage_history_boundary();
         let projected_items = self.projected_model_input_items();
-        let items_after_last_model_generated_tokens = projected_items
-            .iter()
-            .filter(|(index, _)| *index >= start)
-            .filter(|(_, item)| retain_reasoning || !matches!(item.as_ref(), ResponseItem::Reasoning { .. }))
-            .map(|(_, item)| estimate_item_token_count(item.as_ref()))
-            .fold(0i64, i64::saturating_add);
+        // Measure model-visible bytes once per item and derive the per-item
+        // token estimate from that same number. Serializing twice here would
+        // double the cost of every compaction check on a large history.
+        let mut items_after_last_model_generated_tokens = 0i64;
+        let mut total_bytes = 0i64;
+        for (index, item) in &projected_items {
+            let item_bytes = estimate_response_item_model_visible_bytes(item.as_ref());
+            total_bytes = total_bytes.saturating_add(item_bytes);
+            let counts_toward_tokens = *index >= start
+                && (retain_reasoning || !matches!(item.as_ref(), ResponseItem::Reasoning { .. }));
+            if counts_toward_tokens {
+                items_after_last_model_generated_tokens = items_after_last_model_generated_tokens
+                    .saturating_add(approx_tokens_from_byte_count_i64(item_bytes));
+            }
+        }
         let reasoning_end = self.items.iter().rposition(is_user_turn_boundary)
             .unwrap_or(0).min(start);
         let added_reasoning_tokens = if reasoning_coverage != Some(false)
@@ -635,10 +644,6 @@ impl ContextManager {
                 .saturating_add(added_reasoning_tokens)
                 .saturating_add(items_after_last_model_generated_tokens)
         };
-        let total_bytes = projected_items
-            .iter()
-            .map(|(_, item)| estimate_response_item_model_visible_bytes(item.as_ref()))
-            .fold(0i64, i64::saturating_add);
         TokenUsageEstimate {
             total_tokens,
             total_bytes,
