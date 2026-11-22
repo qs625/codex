@@ -519,12 +519,30 @@ constructs `ReqwestTransport::new(build_reqwest_client())` **inside each request
 handler** — compact, memories, chat-completions, realtime. Every new
 `reqwest::Client` owns a fresh connection pool, so the pool can never be reused.
 
-Correction to an earlier guess in this file: it is **not** the TCP handshake.
-I measured a fresh loopback HTTP connection at p50 0.63ms, so a new socket
-cannot explain 49ms. The cost must be constructing `reqwest::Client` itself
-(building the pool/TLS stack, resolver setup) on every request. That makes the
-fix — build once, reuse — even more clearly correct, and it also means the win
-is CPU/allocation, not just latency.
+**Both of my guesses were wrong, and dev2 proved it before writing code.**
+It measured `build_reqwest_client()`: first call 5.5–11.4ms, steady state
+150–470µs; release A/B against a local wiremock was 646µs fresh vs 152µs shared.
+More importantly it read the timing boundary: `http_transport_open` wraps only
+`transport.stream(request)` (`model-service/src/endpoint_session.rs:229`), while
+the client is built in the factory before that call. So client construction can
+never be inside the 49ms, no matter how slow it is. I confirmed the installed
+processes (2069 and children 2072/2073/2096) have no `SSL_CERT_FILE` /
+`CODEX_CA_CERTIFICATE` / `SSL_CERT_DIR`, so the slow custom-CA branch is not in
+play either.
+
+So 49ms lives inside `transport.stream()`: connect + write + wait for response
+headers. That is TTFB territory, possibly upstream (traex proxy), not local
+construction. Next step is dev2 splitting that call into measurable segments;
+if it turns out to be upstream TTFB, this optimization line stops and we record
+it as not-ours-to-fix rather than inventing a change.
+
+Client reuse is still a real (small) CPU/allocation win — 646µs → 152µs on the
+mock — but it does not explain the 49ms and is deliberately **not** being
+implemented until there is evidence it moves a target metric.
+
+Process note: my two successive wrong hypotheses here (TCP handshake, then client
+construction) both came from reasoning about the code instead of measuring the
+boundary. dev2's `2ms` gate caught it.
 
 This is a clean, high-leverage fix: build the client once per factory (or per
 provider runtime) and reuse it. Expected effect is most of the 49ms p50, and it
