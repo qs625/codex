@@ -232,7 +232,11 @@ impl ExecutorFileSystem for LocalFileSystem {
     ) -> FileSystemFuture<'a, AbsolutePathBuf> {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
-            AbsolutePathBuf::try_from(std::fs::canonicalize(path.as_path())?)
+            let path = path.clone();
+            run_blocking_read(move || {
+                AbsolutePathBuf::try_from(std::fs::canonicalize(path.as_path())?)
+            })
+            .await
         })
     }
 
@@ -243,14 +247,18 @@ impl ExecutorFileSystem for LocalFileSystem {
     ) -> FileSystemFuture<'a, Vec<u8>> {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
-            let metadata = std::fs::metadata(path.as_path())?;
-            if metadata.len() > MAX_READ_FILE_BYTES {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("file is too large to read: limit is {MAX_READ_FILE_BYTES} bytes"),
-                ));
-            }
-            std::fs::read(path.as_path())
+            let path = path.clone();
+            run_blocking_read(move || {
+                let metadata = std::fs::metadata(path.as_path())?;
+                if metadata.len() > MAX_READ_FILE_BYTES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("file is too large to read: limit is {MAX_READ_FILE_BYTES} bytes"),
+                    ));
+                }
+                std::fs::read(path.as_path())
+            })
+            .await
         })
     }
 
@@ -290,15 +298,19 @@ impl ExecutorFileSystem for LocalFileSystem {
     ) -> FileSystemFuture<'a, FileMetadata> {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
-            let metadata = std::fs::metadata(path.as_path())?;
-            let symlink_metadata = std::fs::symlink_metadata(path.as_path())?;
-            Ok(FileMetadata {
-                is_directory: metadata.is_dir(),
-                is_file: metadata.is_file(),
-                is_symlink: symlink_metadata.file_type().is_symlink(),
-                created_at_ms: metadata.created().ok().map_or(0, system_time_to_unix_ms),
-                modified_at_ms: metadata.modified().ok().map_or(0, system_time_to_unix_ms),
+            let path = path.clone();
+            run_blocking_read(move || {
+                let metadata = std::fs::metadata(path.as_path())?;
+                let symlink_metadata = std::fs::symlink_metadata(path.as_path())?;
+                Ok(FileMetadata {
+                    is_directory: metadata.is_dir(),
+                    is_file: metadata.is_file(),
+                    is_symlink: symlink_metadata.file_type().is_symlink(),
+                    created_at_ms: metadata.created().ok().map_or(0, system_time_to_unix_ms),
+                    modified_at_ms: metadata.modified().ok().map_or(0, system_time_to_unix_ms),
+                })
             })
+            .await
         })
     }
 
@@ -309,19 +321,23 @@ impl ExecutorFileSystem for LocalFileSystem {
     ) -> FileSystemFuture<'a, Vec<ReadDirectoryEntry>> {
         Box::pin(async move {
             reject_sandbox_context(sandbox)?;
-            let mut entries = Vec::new();
-            for entry in std::fs::read_dir(path.as_path())? {
-                let entry = entry?;
-                let Ok(metadata) = std::fs::metadata(entry.path()) else {
-                    continue;
-                };
-                entries.push(ReadDirectoryEntry {
-                    file_name: entry.file_name().to_string_lossy().into_owned(),
-                    is_directory: metadata.is_dir(),
-                    is_file: metadata.is_file(),
-                });
-            }
-            Ok(entries)
+            let path = path.clone();
+            run_blocking_read(move || {
+                let mut entries = Vec::new();
+                for entry in std::fs::read_dir(path.as_path())? {
+                    let entry = entry?;
+                    let Ok(metadata) = std::fs::metadata(entry.path()) else {
+                        continue;
+                    };
+                    entries.push(ReadDirectoryEntry {
+                        file_name: entry.file_name().to_string_lossy().into_owned(),
+                        is_directory: metadata.is_dir(),
+                        is_file: metadata.is_file(),
+                    });
+                }
+                Ok(entries)
+            })
+            .await
         })
     }
 
@@ -411,6 +427,34 @@ fn reject_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -> io::Res
         ));
     }
     Ok(())
+}
+
+/// Run a blocking local read off the async runtime's worker threads.
+///
+/// `LocalFileSystem` reads are real blocking syscalls; running them inline in an
+/// `async move` block stalls the current tokio worker and defeats the bounded
+/// concurrency used by plugin/skill loading. `spawn_blocking` moves the work to
+/// the runtime's blocking pool so concurrent callers actually overlap.
+///
+/// `spawn_blocking` requires a tokio runtime. Callers that poll these futures on
+/// a non-tokio executor (e.g. `futures::executor::block_on`) would otherwise
+/// panic, so fall back to running inline when no runtime handle is available.
+/// That fallback preserves the previous behavior exactly; it only forfeits the
+/// offloading, never correctness.
+async fn run_blocking_read<T, F>(op: F) -> io::Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> io::Result<T> + Send + 'static,
+{
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => match handle.spawn_blocking(op).await {
+            Ok(result) => result,
+            Err(join_err) => Err(io::Error::other(format!(
+                "filesystem blocking task failed: {join_err}"
+            ))),
+        },
+        Err(_) => op(),
+    }
 }
 
 fn copy_dir_recursive(source: &Path, target: &Path) -> io::Result<()> {
