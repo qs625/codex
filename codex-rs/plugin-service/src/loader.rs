@@ -16,6 +16,7 @@ use codex_config_types::PluginConfig;
 use codex_config_types::PluginMcpServerConfig;
 use codex_file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use futures::StreamExt;
 use plugin_service_api::AppConnectorId;
 use plugin_service_api::LoadedPlugin;
 use plugin_service_api::PluginCapabilitySummary;
@@ -53,6 +54,10 @@ const DEFAULT_MCP_CONFIG_FILE: &str = ".mcp.json";
 const DEFAULT_APP_CONFIG_FILE: &str = ".app.json";
 const CONFIG_TOML_FILE: &str = "config.toml";
 const CURATED_PLUGIN_CACHE_VERSION_SHA_PREFIX_LEN: usize = 8;
+/// Upper bound on plugins loaded concurrently. Plugin loads are independent
+/// (manifest + MCP + apps + skills), so a small bound overlaps their IO without
+/// exhausting file descriptors on machines with many installed plugins.
+const PLUGIN_LOAD_CONCURRENCY: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NonCuratedCacheRefreshMode {
@@ -121,18 +126,33 @@ pub async fn load_plugins_from_layer_stack(
     let mut configured_plugins: Vec<_> = configured_plugins.into_iter().collect();
     configured_plugins.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
 
-    let mut plugins = Vec::with_capacity(configured_plugins.len());
-    let mut seen_mcp_server_names = HashMap::<String, String>::new();
-    for (configured_name, plugin) in configured_plugins {
-        let loaded_plugin = load_plugin(
-            configured_name.clone(),
-            &plugin,
-            store,
-            restriction_product,
-            &skill_config_rules,
-            plugin_hooks_enabled,
-        )
+    // Load independent plugins with bounded concurrency, then fold them back in
+    // the configured order. `buffered` preserves input order, so the resulting
+    // `plugins` vec is identical to the previous serial loop, and the duplicate
+    // MCP-server dedup below runs in that same order (keeping the warning's
+    // `previous_plugin`/`plugin` attribution stable). No detached tasks: every
+    // load future is owned by this stream and cancelled if the caller drops.
+    let store_ref = store;
+    let rules_ref = &skill_config_rules;
+    let plugins = futures::stream::iter(configured_plugins)
+        .map(|(configured_name, plugin)| async move {
+            load_plugin(
+                configured_name,
+                &plugin,
+                store_ref,
+                restriction_product,
+                rules_ref,
+                plugin_hooks_enabled,
+            )
+            .await
+        })
+        .buffered(PLUGIN_LOAD_CONCURRENCY)
+        .collect::<Vec<_>>()
         .await;
+
+    let mut seen_mcp_server_names = HashMap::<String, String>::new();
+    for loaded_plugin in &plugins {
+        let configured_name = &loaded_plugin.config_name;
         for name in loaded_plugin.mcp_servers.keys() {
             if let Some(previous_plugin) =
                 seen_mcp_server_names.insert(name.clone(), configured_name.clone())
@@ -145,7 +165,6 @@ pub async fn load_plugins_from_layer_stack(
                 );
             }
         }
-        plugins.push(loaded_plugin);
     }
 
     PluginLoadOutcome::from_plugins(plugins)

@@ -176,6 +176,8 @@ mod install_and_read;
 mod load_and_summary;
 #[path = "manager_tests/marketplaces.rs"]
 mod marketplaces;
+#[path = "manager_tests/parallel_load.rs"]
+mod parallel_load;
 #[path = "manager_tests/project_scope.rs"]
 mod project_scope;
 #[path = "manager_tests/single_flight.rs"]
