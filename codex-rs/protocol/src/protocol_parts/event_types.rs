@@ -9,7 +9,9 @@ pub struct Event {
 
 /// Response event from the agent
 /// NOTE: Make sure none of these values have optional types, as it will mess up the extension code-gen.
-#[derive(Debug, Clone, Deserialize, Serialize, Display, JsonSchema, TS)]
+#[derive(
+    Debug, Clone, Deserialize, Serialize, Display, JsonSchema, TS, strum_macros::VariantNames,
+)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(tag = "type")]
 #[strum(serialize_all = "snake_case")]
@@ -236,6 +238,56 @@ pub enum EventMsg {
     CollabListAgentsBegin(CollabListAgentsBeginEvent),
     /// Collab interaction: list agents end.
     CollabListAgentsEnd(CollabListAgentsEndEvent),
+}
+
+impl EventMsg {
+    /// Whether `name` is a payload discriminator that this enum deserializes.
+    ///
+    /// The set is derived from the enum variants, so adding or removing a
+    /// variant keeps it in sync. Callers that see `false` must fall back to the
+    /// typed parser so an unknown discriminator keeps its existing error
+    /// accounting instead of being silently dropped.
+    ///
+    /// Note this uses variant names (`strum` snake_case), which can differ from
+    /// a `#[serde(rename)]` discriminator. That difference is safe for callers:
+    /// a name this returns `true` for is always accepted by serde (see
+    /// `known_discriminators_are_serde_accepting`), and a renamed discriminator
+    /// this returns `false` for simply falls back to the typed parser. Keep that
+    /// direction: returning `true` must never mean "serde rejects this".
+    pub fn is_known_discriminator(name: &str) -> bool {
+        <EventMsg as strum::VariantNames>::VARIANTS.contains(&name)
+    }
+}
+
+#[cfg(test)]
+mod event_msg_discriminator_tests {
+    use super::EventMsg;
+
+    /// Locks the safety invariant for [`EventMsg::is_known_discriminator`]:
+    /// every discriminator it reports as known must be one serde accepts. If a
+    /// variant is renamed with `#[serde(rename = ...)]` and loses its alias,
+    /// serde would reject the name while `is_known_discriminator` still returns
+    /// `true`, and a caller that skips on `true` would silently drop the line.
+    #[test]
+    fn known_discriminators_are_serde_accepting() {
+        fn serde_accepts(name: &str) -> bool {
+            let json = format!("{{\"type\":\"{name}\"}}");
+            match serde_json::from_str::<EventMsg>(&json) {
+                Ok(_) => true,
+                // A recognized variant with missing fields still proves the
+                // discriminator was accepted; only "unknown variant" fails it.
+                Err(error) => !error.to_string().contains("unknown variant"),
+            }
+        }
+
+        for name in <EventMsg as strum::VariantNames>::VARIANTS {
+            assert!(
+                serde_accepts(name),
+                "is_known_discriminator({name:?}) returns true but serde rejects it; \
+                 add a serde alias or stop treating it as known"
+            );
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS, EnumIter)]
