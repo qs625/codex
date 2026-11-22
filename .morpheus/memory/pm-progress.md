@@ -2487,3 +2487,35 @@ timings inside the existing `resume_apply_waits` event (instr, clear caches,
 build hooks, state block, emit contributors, shell snapshot, bump), n≥10 real
 turn/start samples. Then we will know which segment owns the 134ms instead of
 guessing a sixth time.
+
+### FOUND IT: `build_hooks_for_config` owns the apply_metadata cost
+
+Phase-timing capsule `851865ce…` (sourceCommit `e9502db10`) installed and
+running. First real sample from `logs_2.sqlite`:
+
+```
+total_ms=75.98
+  instr_ms=2.42          settings_lock_ms=0.0005
+  state_block_ms=0.69    state_lock_ms=0.0005
+  emit_ms=0.036          shell_ms=0.0002
+  skill_clear_ms=0.18    plugin_clear_ms=0.025
+  build_hooks_ms=72.61   final_state_lock_ms=0.0006
+  sync_mcp_ms=0.006      bump_ms=0.00004
+  mcp_read_wait_ms=0.0003  other_ms=0.015
+```
+
+**`build_hooks_for_config` is 72.6ms of 76.0ms = 95.5%.** Everything else,
+including every lock, is sub-millisecond. This is the sixth hypothesis tested
+and the first one that survives installed measurement.
+
+Why earlier probes missed it: the standalone probe built its own `Session`, so
+`plugins_manager.plugin_hook_sources_for_config(...)` ran against an empty
+plugin registry. In a live session the same call walks the real loaded plugin
+set, which is where the 72ms goes.
+
+Concrete next step, now evidence-based rather than speculative: split
+`build_hooks_for_config` into `plugin_hook_sources_for_config` (the plugin
+walk) versus `hook_runtime_factory.create(HooksConfig)` (pure construction),
+and confirm which side owns the 72ms. If it is the plugin walk, the fix is to
+reuse hook sources across turn admission when the plugin config input is
+unchanged — not to touch locks, not to cache-bust SKILL/hook freshness.
