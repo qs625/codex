@@ -10,6 +10,7 @@ use rollout::RolloutRecorder;
 use rollout::find_archived_thread_path_by_id_str;
 use rollout::find_thread_name_by_id;
 use rollout::find_thread_path_by_id_str;
+use rollout::latest_subscriptions_from_rollout_items;
 use rollout::read_session_meta_line;
 use rollout::read_thread_item_from_rollout;
 use rollout::resolve_current_segment_path;
@@ -492,6 +493,23 @@ pub(super) async fn read_thread_subscriptions(
     thread_id: protocol::ThreadId,
     include_archived: bool,
 ) -> ThreadStoreResult<Option<Vec<PersistedSubscription>>> {
+    read_thread_subscriptions_with_history(store, thread_id, include_archived, None).await
+}
+
+/// Read the latest subscription snapshot, reusing `history_items` when they
+/// provably belong to `thread_id`.
+///
+/// SQLite stays authoritative: a row with a current-state snapshot (including an
+/// explicit empty set) always wins. Only when SQLite has no row do we derive the
+/// snapshot from the items, and only when their first `SessionMeta`
+/// proves the thread identity. Otherwise we fall back to the rollout scan, which
+/// is also what callers without history get.
+pub(super) async fn read_thread_subscriptions_with_history(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+    include_archived: bool,
+    history_items: Option<&[RolloutItem]>,
+) -> ThreadStoreResult<Option<Vec<PersistedSubscription>>> {
     if let Some(runtime) = store.state_db().await {
         let subscriptions = runtime
             .get_thread_subscriptions(thread_id)
@@ -504,15 +522,62 @@ pub(super) async fn read_thread_subscriptions(
         }
     }
 
+    if let Some(items) = history_items
+        && let Some(subscriptions) = subscriptions_from_owned_history(items, thread_id)
+    {
+        return Ok(subscriptions);
+    }
+
     let Some(path) = resolve_rollout_path(store, thread_id, include_archived).await? else {
         return Ok(None);
     };
-    latest_thread_subscriptions_from_rollout_path(path.as_path()).await
+    latest_thread_subscriptions_from_rollout_path_inner(Some(store), path.as_path()).await
+}
+
+/// Derive the latest subscription snapshot from loaded replay history.
+///
+/// The outer `Option` is the ownership proof: `None` means the history has no
+/// `SessionMeta`, or its first one names a different thread, so the caller must
+/// fall back to a rollout scan. `Some(None)` is an authoritative "this thread has
+/// no persisted subscription snapshot", and `Some(Some(..))` is the snapshot —
+/// both derived with the rollout crate's shared `latest_subscriptions` semantics.
+///
+/// Ownership is decided by the **first** `SessionMeta` (matching how
+/// `load_verified_sqlite_history` and `read_session_meta_line` identify a
+/// rollout), while the snapshot itself is the **last** `SessionMeta` carrying
+/// `subscriptions`. Those two are deliberately different questions: the fold
+/// inherits `RolloutRecorder::latest_subscriptions`'s existing behavior of not
+/// filtering by id, so this function does not add per-item id filtering either.
+fn subscriptions_from_owned_history(
+    items: &[RolloutItem],
+    expected_thread_id: protocol::ThreadId,
+) -> Option<Option<Vec<PersistedSubscription>>> {
+    let first_session_meta_id = items.iter().find_map(|item| match item {
+        RolloutItem::SessionMeta(meta) => Some(meta.meta.id),
+        _ => None,
+    })?;
+    (first_session_meta_id == expected_thread_id)
+        .then(|| latest_subscriptions_from_rollout_items(items))
 }
 
 pub(super) async fn latest_thread_subscriptions_from_rollout_path(
     path: &std::path::Path,
 ) -> ThreadStoreResult<Option<Vec<PersistedSubscription>>> {
+    latest_thread_subscriptions_from_rollout_path_inner(None, path).await
+}
+
+async fn latest_thread_subscriptions_from_rollout_path_inner(
+    store: Option<&LocalThreadStore>,
+    path: &std::path::Path,
+) -> ThreadStoreResult<Option<Vec<PersistedSubscription>>> {
+    #[cfg(test)]
+    if let Some(store) = store {
+        store
+            .subscription_rollout_scans
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    #[cfg(not(test))]
+    let _ = store;
     RolloutRecorder::latest_subscriptions(path)
         .await
         .map_err(|err| ThreadStoreError::Internal {
@@ -1912,5 +1977,210 @@ mod tests {
             message,
             format!("no rollout found for thread id {thread_id}")
         );
+    }
+
+    fn subscription_snapshot_for(thread_id: ThreadId) -> Vec<PersistedSubscription> {
+        vec![PersistedSubscription::Schedule {
+            subscription_id: format!("sub-{thread_id}"),
+            schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }]
+    }
+
+    async fn append_subscriptions_to_rollout(
+        path: &std::path::Path,
+        thread_id: ThreadId,
+        subscriptions: Vec<PersistedSubscription>,
+    ) {
+        let mut meta = read_session_meta_line(path)
+            .await
+            .expect("rollout should have session metadata");
+        assert_eq!(meta.meta.id, thread_id);
+        meta.meta.subscriptions = Some(subscriptions);
+        rollout::append_rollout_item_to_path(path, &RolloutItem::SessionMeta(meta))
+            .await
+            .expect("append subscription snapshot");
+    }
+
+    #[tokio::test]
+    async fn history_subscriptions_skip_rollout_scan_when_history_is_proven() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(401);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path = write_session_file(home.path(), "2025-01-03T20-00-00", uuid)
+            .expect("session file");
+        let expected = subscription_snapshot_for(thread_id);
+        append_subscriptions_to_rollout(path.as_path(), thread_id, expected.clone()).await;
+
+        let history = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: true,
+            })
+            .await
+            .expect("read history")
+            .history
+            .expect("history should be present");
+
+        let scans = &store.subscription_rollout_scans;
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        assert_eq!(scans.load(ordering), 0);
+
+        let from_history = store
+            .read_thread_subscriptions_with_history(thread_id, false, Some(history.items.as_slice()))
+            .await
+            .expect("subscriptions from history");
+        assert_eq!(from_history, Some(expected.clone()));
+        assert_eq!(
+            scans.load(ordering),
+            0,
+            "loaded history must not trigger a rollout rescan"
+        );
+
+        let without_history = store
+            .read_thread_subscriptions_with_history(thread_id, false, None)
+            .await
+            .expect("subscriptions without history");
+        assert_eq!(without_history, Some(expected));
+        assert_eq!(
+            scans.load(ordering),
+            1,
+            "a caller without history still falls back to the rollout scan"
+        );
+
+        // `include_turns` only decides whether turns are projected into the
+        // response; it must not change subscription resolution. A
+        // metadata-only read that still loaded history reuses it as well.
+        let metadata_only = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: true,
+            })
+            .await
+            .expect("metadata read")
+            .history
+            .expect("history is still loaded for usage snapshots");
+        let from_metadata_only = store
+            .read_thread_subscriptions_with_history(thread_id, false, Some(metadata_only.items.as_slice()))
+            .await
+            .expect("subscriptions from metadata-only history");
+        assert_eq!(
+            from_metadata_only,
+            Some(subscription_snapshot_for(thread_id))
+        );
+        assert_eq!(
+            scans.load(ordering),
+            1,
+            "reusing history must stay scan-free regardless of include_turns"
+        );
+    }
+
+    #[tokio::test]
+    async fn history_subscriptions_require_proven_thread_identity() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(402);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path = write_session_file(home.path(), "2025-01-03T20-05-00", uuid)
+            .expect("session file");
+        let expected = subscription_snapshot_for(thread_id);
+        append_subscriptions_to_rollout(path.as_path(), thread_id, expected.clone()).await;
+
+        // Re-label the leading SessionMeta so the history no longer proves it
+        // belongs to `thread_id`; the snapshot itself is still present.
+        let mut items = RolloutRecorder::load_rollout_snapshot(path.as_path())
+            .await
+            .expect("snapshot")
+            .items;
+        let foreign_id = ThreadId::new();
+        for item in &mut items {
+            if let RolloutItem::SessionMeta(meta) = item {
+                meta.meta.id = foreign_id;
+                break;
+            }
+        }
+
+        let scans = &store.subscription_rollout_scans;
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        let subscriptions = store
+            .read_thread_subscriptions_with_history(thread_id, false, Some(items.as_slice()))
+            .await
+            .expect("subscriptions should fall back to rollout");
+        assert_eq!(subscriptions, Some(expected));
+        assert_eq!(
+            scans.load(ordering),
+            1,
+            "history for another thread must not be trusted"
+        );
+    }
+
+    #[tokio::test]
+    async fn sqlite_subscription_snapshot_wins_over_history() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(403);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path = write_session_file(home.path(), "2025-01-03T20-10-00", uuid)
+            .expect("session file");
+        append_subscriptions_to_rollout(
+            path.as_path(),
+            thread_id,
+            subscription_snapshot_for(thread_id),
+        )
+        .await;
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        store
+            .update_thread_metadata(crate::UpdateThreadMetadataParams {
+                thread_id,
+                patch: crate::ThreadMetadataPatch {
+                    subscriptions: Some(Vec::new()),
+                    ..Default::default()
+                },
+                include_archived: false,
+            })
+            .await
+            .expect("clear sqlite subscriptions");
+        assert_eq!(
+            runtime
+                .get_thread_subscriptions(thread_id)
+                .await
+                .expect("sqlite subscriptions"),
+            Some(Vec::new())
+        );
+        let history = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: true,
+            })
+            .await
+            .expect("read history")
+            .history
+            .expect("history should be present");
+
+        let scans = &store.subscription_rollout_scans;
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        let subscriptions = store
+            .read_thread_subscriptions_with_history(thread_id, false, Some(history.items.as_slice()))
+            .await
+            .expect("subscriptions");
+        assert_eq!(
+            subscriptions,
+            Some(Vec::new()),
+            "an explicit sqlite snapshot must win over history"
+        );
+        assert_eq!(scans.load(ordering), 0);
     }
 }

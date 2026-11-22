@@ -12,6 +12,7 @@ mod update_thread_metadata;
 mod test_support;
 
 use protocol::ThreadId;
+use protocol::protocol::RolloutItem;
 use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutRecorder;
 use rollout::StateDbHandle;
@@ -70,6 +71,8 @@ pub struct LocalThreadStore {
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
+    pub(crate) subscription_rollout_scans: Arc<std::sync::atomic::AtomicUsize>,
+    #[cfg(test)]
     pub(crate) provider_facts_bytes_read: Arc<std::sync::atomic::AtomicUsize>,
     state_db: Option<StateDbHandle>,
 }
@@ -117,6 +120,8 @@ impl LocalThreadStore {
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            subscription_rollout_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             provider_facts_bytes_read: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             state_db,
@@ -541,6 +546,23 @@ impl ThreadStore for LocalThreadStore {
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<Vec<PersistedSubscription>>>> {
         Box::pin(async move {
             read_thread::read_thread_subscriptions(self, thread_id, include_archived).await
+        })
+    }
+
+    fn read_thread_subscriptions_with_history<'a>(
+        &'a self,
+        thread_id: ThreadId,
+        include_archived: bool,
+        history_items: Option<&'a [RolloutItem]>,
+    ) -> ThreadStoreFuture<'a, ThreadStoreResult<Option<Vec<PersistedSubscription>>>> {
+        Box::pin(async move {
+            read_thread::read_thread_subscriptions_with_history(
+                self,
+                thread_id,
+                include_archived,
+                history_items,
+            )
+            .await
         })
     }
 

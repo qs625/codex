@@ -924,7 +924,11 @@ impl ThreadRequestProcessor {
                 );
                 let subscriptions = self
                     .thread_store
-                    .read_thread_subscriptions(thread_id, /*include_archived*/ true)
+                    .read_thread_subscriptions_with_history(
+                        thread_id,
+                        /*include_archived*/ true,
+                        history.as_ref().map(|history| history.items.as_slice()),
+                    )
                     .await
                     .map_err(|err| {
                         ThreadReadViewError::Internal(format!(
