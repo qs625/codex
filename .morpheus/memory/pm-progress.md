@@ -2591,3 +2591,36 @@ including `sampling_request_retry_budget_survives_transport_switch_reset`,
 **Explicitly not fixed here:** the 413 root cause (oversized request body, 41%
 of persisted bytes being duplicated `assembly.sections`). This tranche only
 stops the 4.5-hour retry storm and produces a readable error.
+
+### Merged and installed: plugin cache no longer discarded every turn
+
+dev3's `c0c27fd30` (+ test-only `943cf1d92`) merged as `bcb55b340`. The change
+is deliberately small: `Session` records the effective plugin config version
+(same `config_service::version_for_toml` the plugin cache itself uses) and
+`apply_persisted_resume_metadata` clears the plugin cache **only when that
+version changed**. Skill cache clearing, the Skip branch, and every explicit
+invalidation path (install/uninstall/upgrade/config handlers/
+`reload_user_config_layer`) are untouched. Chosen option B, with the boundary
+documented in code: hand-editing the managed plugin cache dir needs an explicit
+refresh.
+
+Verified in canonical: `plugin_config_version…` 1 passed, `plugin-service`
+cache tests 27 passed.
+
+Installed as capsule `843ab8d5…` (sourceCommit `bcb55b340`), running
+(pid 50673/50681), control revision 549308.
+
+Before/after on `build_hooks_ms`, the segment that owned 95.5% of
+`apply_metadata`:
+
+| | samples | min | p50 | p90 | max |
+|---|---|---|---|---|---|
+| before | 28 | 55.7 | **98.6** | 266.5 | 294.3 |
+| after (first admission, cold cache) | 1 | — | **38.9** | — | — |
+
+The first post-install admission is a genuine cold load (fresh process, empty
+cache) and still costs 38.9ms (`plugin_sources` 38.5, `runtime_create` 0.32).
+That is already better than the old cold samples (61–268ms), but the decisive
+claim — that later admissions in the same session hit the cache — needs a
+second `turn/start` on the same session. Pending that sample; do not claim the
+warm path is proven yet.
