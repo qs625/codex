@@ -499,3 +499,70 @@ async fn ambiguous_tool_execution_fails_closed_after_recording_later_determined_
         "a tool output without durable storage must not be admitted to model history"
     );
 }
+
+#[test]
+fn permanent_4xx_after_business_output_is_not_wrapped_as_retryable_partial_output() {
+    let error = CodexErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
+        status: http::StatusCode::PAYLOAD_TOO_LARGE,
+        body: "Failed to buffer the request body: length limit exceeded".to_string(),
+        url: None,
+        cf_ray: None,
+        request_id: None,
+        identity_authorization_error: None,
+        identity_error_code: None,
+    });
+    assert!(!error.is_retryable());
+
+    // A permanent client error must surface as itself, even after partial
+    // output: wrapping it in `StreamAfterPartialOutput` would advertise a
+    // retry that can never succeed.
+    let surfaced = non_replayable_after_business_output(error, /*received_business_output*/ true);
+    assert!(matches!(
+        surfaced,
+        CodexErr::UnexpectedStatus(ref status)
+            if status.status == http::StatusCode::PAYLOAD_TOO_LARGE
+    ));
+    assert!(!surfaced.is_retryable());
+}
+
+#[test]
+fn retryable_error_after_business_output_still_becomes_non_replayable() {
+    let surfaced = non_replayable_after_business_output(
+        CodexErr::Stream("dropped mid-stream".to_string(), None),
+        /*received_business_output*/ true,
+    );
+    assert!(matches!(surfaced, CodexErr::StreamAfterPartialOutput(_)));
+    assert!(!surfaced.is_retryable());
+}
+
+#[test]
+fn retry_budget_is_monotonic_and_never_resets() {
+    // Mirrors the loop shape: `retries` may be reset by a transport switch, but
+    // the budget only ever decrements, so the loop must terminate.
+    let mut budget = RetryBudget::new(3);
+    let mut short_term_retries = 0u64;
+    let mut total_retries = 0u64;
+    let mut attempts = 0usize;
+    loop {
+        attempts += 1;
+        if !budget.try_consume() {
+            break;
+        }
+        total_retries += 1;
+        short_term_retries += 1;
+        // Simulate a successful transport switch on every attempt.
+        if short_term_retries >= 1 {
+            short_term_retries = 0;
+        }
+        assert!(attempts < 100, "budget must bound the loop");
+    }
+    assert_eq!(attempts, 4, "1 initial attempt + 3 retries");
+    assert_eq!(total_retries, 3);
+}
+
+#[test]
+fn retry_budget_with_zero_limit_allows_no_retry() {
+    let mut budget = RetryBudget::new(0);
+    assert!(!budget.try_consume());
+    assert!(!budget.try_consume());
+}

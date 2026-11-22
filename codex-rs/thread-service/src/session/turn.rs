@@ -2457,6 +2457,11 @@ async fn run_sampling_request_inner(
     };
     client_session.begin_request_transport();
     let mut retries = 0u64;
+    // `retries` is reset whenever a transport switch succeeds, so it cannot
+    // bound the loop on its own. The budget never resets and caps every retry
+    // path, including durable-checkpoint recovery.
+    let mut retry_budget = RetryBudget::new(turn_context.provider.info().stream_max_retries());
+    let mut last_retry_status: Option<http::StatusCode> = None;
     let mut checkpoint_canonical_assistant_message = None;
     let mut checkpoint_recovery_context = Vec::new();
     let mut initial_input = Some(input);
@@ -2549,6 +2554,12 @@ async fn run_sampling_request_inner(
                 canonical_assistant_message,
                 reason,
             }) => {
+                if let Some(status) = source.http_status_code() {
+                    last_retry_status = Some(status);
+                }
+                if !retry_budget.try_consume() {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
                 retries = retries.saturating_add(1);
                 if canonical_assistant_message.is_some() {
                     checkpoint_canonical_assistant_message = canonical_assistant_message;
@@ -2587,6 +2598,12 @@ async fn run_sampling_request_inner(
         if !err.is_retryable() {
             return Err(err);
         }
+        if let Some(status) = err.http_status_code() {
+            last_retry_status = Some(status);
+        }
+        if !retry_budget.try_consume() {
+            return Err(retry_budget_exceeded(last_retry_status));
+        }
         retries = retries.saturating_add(1);
         if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
             retries = 0;
@@ -2624,6 +2641,39 @@ fn retry_delay(error: &CodexErr, retries: u64) -> std::time::Duration {
     match error {
         CodexErr::Stream(_, Some(requested_delay)) => *requested_delay,
         _ => backoff(retries.min(8)),
+    }
+}
+
+/// Terminal error once the per-turn retry budget is exhausted.
+fn retry_budget_exceeded(status: Option<http::StatusCode>) -> CodexErr {
+    CodexErr::RetryLimit(protocol::error::RetryLimitReachedError {
+        status: status.unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR),
+        request_id: None,
+    })
+}
+
+/// Hard, non-resetting retry allowance for one logical request.
+///
+/// The per-loop `retries` counter is reset whenever a transport switch
+/// succeeds, so it cannot terminate a loop that keeps switching transports.
+/// This budget is only ever decremented and therefore always terminates.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RetryBudget {
+    remaining: u64,
+}
+
+impl RetryBudget {
+    pub(crate) fn new(limit: u64) -> Self {
+        Self { remaining: limit }
+    }
+
+    /// Consume one retry. Returns `false` when the budget is exhausted.
+    pub(crate) fn try_consume(&mut self) -> bool {
+        if self.remaining == 0 {
+            return false;
+        }
+        self.remaining -= 1;
+        true
     }
 }
 

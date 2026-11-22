@@ -165,6 +165,9 @@ struct CompactFallbackTurnClient {
     http_fallback_active: bool,
     http_failures_remaining: Arc<AtomicUsize>,
     invalid_model_input: bool,
+    permanent_error: Option<CodexErr>,
+    always_retryable_error: bool,
+    always_switch_transport: bool,
     implicit_fallback_on_first_request: bool,
     compact_summary: Option<String>,
     stream_compact_summary: bool,
@@ -220,10 +223,22 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         let http_fallback_active = self.http_fallback_active;
         let http_failures_remaining = Arc::clone(&self.http_failures_remaining);
         let invalid_model_input = self.invalid_model_input;
+        let permanent_error = self.permanent_error.take();
+        let always_retryable_error = self.always_retryable_error;
         let http_request_count = Arc::clone(&self.http_request_count);
         let compact_summary = self.compact_summary.clone();
         let stream_compact_summary = self.stream_compact_summary;
         Box::pin(async move {
+            if always_retryable_error {
+                return Err(model_service_api::ModelRequestError::from_codex_err(
+                    CodexErr::Stream("stream disconnected".to_string(), None),
+                ));
+            }
+            if let Some(error) = permanent_error {
+                return Err(model_service_api::ModelRequestError::from_codex_err(
+                    error,
+                ));
+            }
             if invalid_model_input {
                 return Err(model_service_api::ModelRequestError::from_codex_err(
                     CodexErr::InvalidModelInput(InvalidModelInputError {
@@ -303,6 +318,10 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         _session_telemetry: session_telemetry_api::SharedSessionTelemetry,
         _model_info: protocol::openai_models::ModelInfo,
     ) -> bool {
+        if self.always_switch_transport {
+            self.fallback_activations.fetch_add(1, Ordering::SeqCst);
+            return true;
+        }
         if self.http_fallback_active {
             return false;
         }
@@ -366,6 +385,9 @@ fn compact_fallback_client(
             http_fallback_active: true,
             http_failures_remaining: Arc::new(AtomicUsize::new(http_failures)),
             invalid_model_input,
+            permanent_error: None,
+            always_retryable_error: false,
+            always_switch_transport: false,
             implicit_fallback_on_first_request: false,
             compact_summary: None,
             stream_compact_summary: false,
@@ -1510,4 +1532,83 @@ fn compact_preserves_item_quarantine_when_fingerprinted_call_survives() {
     reconcile_model_context_quarantines(&previous_history, &mut replacement_history);
 
     assert_eq!(replacement_history.last(), Some(&quarantine));
+}
+
+fn payload_too_large_error() -> CodexErr {
+    CodexErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
+        status: http::StatusCode::PAYLOAD_TOO_LARGE,
+        body: "Failed to buffer the request body: length limit exceeded".to_string(),
+        url: None,
+        cf_ray: None,
+        request_id: None,
+        identity_authorization_error: None,
+        identity_error_code: None,
+    })
+}
+
+#[tokio::test]
+async fn staged_compact_fails_cleanly_on_permanent_4xx_without_retrying() {
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    let (mut client, request_count, http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.permanent_error = Some(payload_too_large_error());
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+    )
+    .await;
+
+    let err = result.expect_err("a permanent 413 must fail the compact");
+    assert!(matches!(
+        err,
+        CodexErr::UnexpectedStatus(ref status) if status.status == http::StatusCode::PAYLOAD_TOO_LARGE
+    ));
+    assert!(!err.is_retryable());
+    // Exactly one attempt: no retry loop, no transport switch, no silent success.
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn staged_compact_retry_budget_survives_transport_switch_reset() {
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let mut turn_context =
+        Arc::into_inner(turn_context).expect("single owner");
+    let mut provider_info = turn_context.provider.info().clone();
+    provider_info.stream_max_retries = Some(2);
+    turn_context.provider =
+        crate::test_support::create_model_provider_for_tests(provider_info, None);
+    let turn_context = Arc::new(turn_context);
+
+    let (mut client, request_count, _http_request_count, fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.always_retryable_error = true;
+    client.always_switch_transport = true;
+
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        run_test_compact(
+            Arc::clone(&session),
+            Arc::clone(&turn_context),
+            CompactionTrigger::Auto,
+            vec![user_message("protected current request")],
+            client,
+        ),
+    )
+    .await
+    .expect("retry budget must terminate staged compact");
+
+    assert!(
+        matches!(result, Err(CodexErr::RetryLimit(_))),
+        "expected RetryLimit, got {result:?}"
+    );
+    // 1 initial attempt + exactly 2 retries, even though every switch succeeds.
+    assert_eq!(request_count.load(Ordering::SeqCst), 3);
+    // The first retry switches transport successfully (which resets the
+    // short-term `retries` counter); the budget still stops the loop.
+    assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
 }

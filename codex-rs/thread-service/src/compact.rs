@@ -383,6 +383,12 @@ async fn run_compact_task_inner_impl(
     }
 
     let mut retries = 0u64;
+    // Staged recovery resets `retries` on every successful transport switch, so
+    // it needs the same non-resetting budget as ordinary sampling. Non-staged
+    // compact keeps its existing behavior: it delegates retries to
+    // `run_sampling_request`, which owns the budget for that path.
+    let mut staged_retry_budget = staged_recovery
+        .then(|| crate::session::turn::RetryBudget::new(turn_context.provider.info().stream_max_retries()));
     // Staged compact retries are one caller-visible request.  Keep this scope
     // outside the retry loop so every isolated sampling attempt shares its id.
     let _staged_logical_request = staged_recovery.then(|| client_session.begin_logical_request());
@@ -515,6 +521,19 @@ async fn run_compact_task_inner_impl(
                 }
                 if !e.is_retryable() {
                     return Err(e);
+                }
+                let Some(budget) = staged_retry_budget.as_mut() else {
+                    unreachable!("staged retry budget is created for staged recovery");
+                };
+                if !budget.try_consume() {
+                    return Err(CodexErr::RetryLimit(
+                        protocol::error::RetryLimitReachedError {
+                            status: e
+                                .http_status_code()
+                                .unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR),
+                            request_id: None,
+                        },
+                    ));
                 }
                 retries = retries.saturating_add(1);
                 if (client_session.websocket_probe_active() || retries > 1)
