@@ -915,7 +915,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     auto_compact_trigger_reached || auto_compact_byte_limit_reached;
 
                 let estimated_token_count =
-                    sess.get_estimated_token_count(turn_context.as_ref()).await;
+                    estimated_token_count_for_diagnostics(sess.as_ref(), turn_context.as_ref())
+                        .await;
 
                 trace!(
                     turn_id = %turn_context.sub_id,
@@ -1754,6 +1755,21 @@ fn trace_auto_compact_trigger(
     );
 }
 
+/// Diagnostic-only full-history token estimate for the post-sampling trace.
+///
+/// The estimate walks and serializes the entire history, so gate off must not
+/// acquire the state lock or do that work. `compact_usage` remains the
+/// authoritative input for auto-compact decisions and is computed regardless.
+async fn estimated_token_count_for_diagnostics(
+    sess: &Session,
+    turn_context: &TurnContext,
+) -> Option<i64> {
+    if !model_service::ProviderPhase::enabled() {
+        return None;
+    }
+    sess.get_estimated_token_count(turn_context).await
+}
+
 async fn trace_context_window_recovery(
     sess: &Session,
     turn_context: &TurnContext,
@@ -1818,6 +1834,13 @@ mod compact_trigger_trace_tests {
             std::time::Duration::from_millis(100),
             trace_context_window_recovery(&sess, &tc, 0),
         ).await.expect("disabled diagnostic must not read history");
+        // Same contract for the post-sampling diagnostic estimate: with the gate
+        // off it must return None without touching the held state lock.
+        let estimate = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            estimated_token_count_for_diagnostics(&sess, &tc),
+        ).await.expect("disabled diagnostic must not walk history");
+        assert_eq!(estimate, None);
         drop(held);
 
         let bytes = Arc::new(Mutex::new(Vec::new()));
