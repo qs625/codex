@@ -182,7 +182,7 @@ fn clone_projected_context(context: &TurnContextItem) -> TurnContextItem {
 /// live display upgrades them via `legacy_init_context_needs_upgrade`, which
 /// keys off those text sections. They carry only small text, not the ~1MB
 /// `prepared_display_item.sections` payload this targets.
-fn slim_turn_context_payload(item: &mut RolloutItem) {
+pub(crate) fn slim_turn_context_payload(item: &mut RolloutItem) {
     let RolloutItem::TurnContext(context) = item else {
         return;
     };
@@ -558,6 +558,112 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn runtime_append_slims_modern_snapshot_onto_resumed_prefix() {
+        // The first runtime append after resume lands on a store whose only
+        // group is `ResumedPrefix`; it must still drop the ~1MB payload.
+        let (context, event) = projection_fixture().await;
+        let mut display = DisplayRolloutItems::from_resumed(vec![event]);
+
+        let mut appended = context.clone();
+        let RolloutItem::TurnContext(turn) = &mut appended else { panic!("context") };
+        turn.turn_id = Some("runtime-turn".into());
+        display.extend(vec![appended.clone()]);
+
+        let stored = display
+            .stored_items()
+            .find(|item| matches!(item, RolloutItem::TurnContext(t) if t.turn_id.as_deref() == Some("runtime-turn")))
+            .expect("appended turn context stored");
+        let RolloutItem::TurnContext(stored_turn) = stored else { panic!("context") };
+        let snapshot = stored_turn.init_context_snapshot.as_ref().unwrap();
+        assert!(snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
+        assert!(snapshot.assembly.as_ref().unwrap().sections.is_empty());
+        assert_eq!(snapshot.prepared_display_item.as_ref().unwrap().id, "canonical");
+        // Runtime history (the input) is untouched by the display slim.
+        let RolloutItem::TurnContext(original) = &appended else { panic!("context") };
+        assert!(
+            !original
+                .init_context_snapshot
+                .as_ref()
+                .unwrap()
+                .prepared_display_item
+                .as_ref()
+                .unwrap()
+                .sections
+                .is_empty(),
+            "the caller's TurnContext must keep its payload"
+        );
+    }
+
+    #[tokio::test]
+    async fn runtime_append_preserves_legacy_text_only_snapshot() {
+        let (context, event) = projection_fixture().await;
+        let mut display = DisplayRolloutItems::from_resumed(vec![event]);
+
+        let mut legacy_context = context;
+        let RolloutItem::TurnContext(turn) = &mut legacy_context else { panic!("context") };
+        turn.turn_id = Some("runtime-legacy".into());
+        turn.init_context_snapshot = Some(InitContextSnapshot {
+            developer_sections: vec!["legacy developer text".into()],
+            contextual_user_sections: vec!["legacy contextual text".into()],
+            prepared_display_item: None,
+            assembly: None,
+        });
+        display.extend(vec![legacy_context.clone()]);
+
+        let stored = display
+            .stored_items()
+            .find(|item| matches!(item, RolloutItem::TurnContext(t) if t.turn_id.as_deref() == Some("runtime-legacy")))
+            .expect("appended legacy context stored");
+        assert_eq!(
+            serde_json::to_value(stored).unwrap(),
+            serde_json::to_value(&legacy_context).unwrap(),
+            "legacy text-only snapshots append verbatim"
+        );
+        assert!(crate::legacy_init_context::legacy_init_context_needs_upgrade(&[stored]));
+    }
+
+    #[tokio::test]
+    async fn replace_display_slims_modern_but_keeps_legacy() {
+        // Rollback replaces the whole display from persisted history via
+        // `replace_display_rollout_items`, which runs each owned item through
+        // `slim_turn_context_payload`. Modern snapshots are trimmed; legacy
+        // text-only snapshots stay verbatim so their display upgrade still fires.
+        let (modern, _event) = projection_fixture().await;
+        let mut legacy = modern.clone();
+        let RolloutItem::TurnContext(turn) = &mut legacy else { panic!("context") };
+        turn.turn_id = Some("legacy-replace".into());
+        turn.init_context_snapshot = Some(InitContextSnapshot {
+            developer_sections: vec!["legacy developer text".into()],
+            contextual_user_sections: vec!["legacy contextual text".into()],
+            prepared_display_item: None,
+            assembly: None,
+        });
+        let mut items = vec![modern, legacy.clone()];
+        for item in &mut items {
+            slim_turn_context_payload(item);
+        }
+        let RolloutItem::TurnContext(modern_ctx) = &items[0] else { panic!("context") };
+        assert!(
+            modern_ctx
+                .init_context_snapshot
+                .as_ref()
+                .unwrap()
+                .prepared_display_item
+                .as_ref()
+                .unwrap()
+                .sections
+                .is_empty(),
+            "modern snapshot is trimmed on replace"
+        );
+        assert_eq!(
+            serde_json::to_value(&items[1]).unwrap(),
+            serde_json::to_value(&legacy).unwrap(),
+            "legacy text-only snapshot is preserved on replace"
+        );
+        assert!(crate::legacy_init_context::legacy_init_context_needs_upgrade(&[&items[1]]));
+    }
+
     fn canonical_initialization_item() -> InjectedContextItem {
         InjectedContextItem {
             id: "canonical".into(),
@@ -815,6 +921,12 @@ mod tests {
 
     #[tokio::test]
     async fn projection_nonempty_compact_waits_for_its_own_confirmed_boundary() {
+        // The checkpoint suffix intentionally keeps the full snapshot sections
+        // until the canonical install confirms the boundary: `can_project`
+        // requires non-empty `prepared.sections`, so pre-slimming the suffix
+        // would disable the boundary projection. Runtime appends still slim via
+        // `append_owned_items`; this compaction intermediate state is transient
+        // and cleared by `retain_for_canonical_install`.
         let (mut context, mut canonical) = projection_fixture().await;
         let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut canonical else { unreachable!() };
         let TurnItem::InjectedContext(boundary) = &mut event.item else { unreachable!() };
@@ -1250,8 +1362,20 @@ impl DisplayRolloutItems {
         self.append_owned_items(items);
     }
 
-    fn append_owned_items(&mut self, items: Vec<RolloutItem>) {
+    fn append_owned_items(&mut self, mut items: Vec<RolloutItem>) {
         if items.is_empty() { return; }
+        if !self.groups.is_empty() {
+            // Runtime append onto an already-populated display. `groups` is
+            // non-empty for every append after the cold first batch: a resumed
+            // display starts with a `ResumedPrefix` group, and a compacted one
+            // with a `Checkpoint` group. Drop the per-turn `init_context_snapshot`
+            // payload the display never reads so a long session does not grow by
+            // ~1MB per turn. The cold first batch (`groups` empty here) keeps its
+            // `batch_canonical` projection contract untouched.
+            for item in &mut items {
+                slim_turn_context_payload(item);
+            }
+        }
         let items = items.into_iter().map(Arc::new).collect::<Vec<_>>();
         if let Some(Group::Items(tail)) = self.groups.last_mut() {
             tail.extend(items);
@@ -1439,3 +1563,4 @@ impl DisplayRolloutItems {
                 .sum::<usize>()
     }
 }
+
