@@ -410,3 +410,47 @@ Also noteworthy for the merge: dev1's branch (`perf/skill-roots-cold`) carried a
 stale copy of `pm-progress.md`, so merging it would have deleted the newest
 memory entries. Checked the diff — it is a stale snapshot, not an intentional
 revert; keep main's version when merging.
+
+### Merged and installed: references prefill deleted (2026-11-22)
+
+`7cb6107ac` merged as `2284a62d8`; capsule `6610656b…` (sourceCommit
+`2284a62d8`, revision 549348) is installed and running.
+
+The change is net deletion in `skill-service-api/src/invocation_utils.rs`:
+the `collect_reference_files` loop and the function itself are gone (−72 lines
+there, −198 in its tests). `detect_skill_doc_read` is untouched; references files
+resolve through the existing `by_root_dir` ancestor walk. The comment records
+that an outward `references/` symlink is treated as misconfiguration.
+
+PM re-verification, independent of the owner's numbers — isolated HOME, real
+135MB session, 5 rounds per arm, installed app-server binaries:
+
+| arm | `skills_for_config_ms` p50 | min | max | `spawn_total` p50 |
+| --- | --- | --- | --- | --- |
+| before (`a919f1ab`) | 198.9 | 194.0 | 204.0 | 363.1 |
+| after (`6610656b`) | 24.2 | 20.5 | 44.3 | 136.5 |
+
+So `skills_for_config` dropped 88% and cold spawn total dropped 62%. That
+comfortably clears the ≤80ms target that three earlier attempts missed.
+
+Equivalence evidence: the owner's `equiv-bench` reconstructs the legacy index by
+walking references the old way, then checks each file against the new lookup.
+I ran it myself: `skills=97 by_doc_entries=67 reference_files=1855 resolved=1855
+unresolved=0`. All 1855 reference files resolve to the same skill.
+
+Verified on main after merge: `cargo build -p skill-service` (standalone),
+`cargo test -p skill-service --lib` (64), `-p skill-service-api --lib` (74),
+`-p thread-service --lib compact_trigger_trace` (2), `app-server` build.
+
+Note: the installed probe reported `spawn_total` p50 136–168ms across two runs
+and `skills_for_config` 24–33ms; variance comes from cold page cache, not the
+change. The remaining cold-spawn cost is now `session_new_ms` (~120–170ms), which
+is the next attribution target.
+
+### Process note: stale memory snapshot in an owner branch
+
+`perf/skill-roots-cold` carried a copy of `pm-progress.md` from before my latest
+entries, so a naive merge would have deleted them. The diff showed it was a stale
+snapshot rather than an intentional revert, and the merge kept main's version. In
+future, when an owner branch touches `.morpheus/memory`, check whether it is
+adding or reverting.
