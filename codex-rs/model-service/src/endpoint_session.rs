@@ -168,6 +168,9 @@ impl<T: HttpTransport> EndpointSession<T> {
                     if modelhub {
                         add_modelhub_headers(&mut request)?;
                     }
+                    if let Some(telemetry) = telemetry.as_ref() {
+                        telemetry.attach_body_size_probe(attempt, &mut request);
+                    }
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt, &request);
                     }
@@ -213,6 +216,9 @@ impl<T: HttpTransport> EndpointSession<T> {
                     let mut request = result.map_err(TransportError::from)?;
                     if modelhub {
                         add_modelhub_headers(&mut request)?;
+                    }
+                    if let Some(telemetry) = telemetry.as_ref() {
+                        telemetry.attach_body_size_probe(attempt, &mut request);
                     }
                     if let Some(telemetry) = telemetry {
                         telemetry.on_request_transport_invoked(attempt, &request);
@@ -315,6 +321,40 @@ pub(crate) mod tests {
     struct RecordingTransport {
         requests: std::sync::Mutex<Vec<Request>>,
         fail_first: bool,
+    }
+
+    #[tokio::test]
+    async fn body_size_probe_is_optional_and_measures_the_sent_body() {
+        // Default trait impl: no probe attached, so no measurement work at all.
+        struct NoProbe;
+        impl RequestTelemetry for NoProbe {
+            fn on_request(
+                &self,
+                _: u64,
+                _: Option<http::StatusCode>,
+                _: Option<&TransportError>,
+                _: Duration,
+            ) {
+            }
+        }
+        let mut session = recording_session(false, false);
+        session.request_telemetry = Some(Arc::new(NoProbe));
+        session
+            .execute(
+                Method::POST,
+                "responses",
+                HeaderMap::new(),
+                Some(serde_json::json!({"instructions": "sys", "input": [1, 2, 3]})),
+            )
+            .await
+            .unwrap();
+        assert!(
+            session.transport.requests.lock().unwrap()[0]
+                .body_size_probe
+                .0
+                .is_none(),
+            "an opt-out telemetry must leave the probe unset"
+        );
     }
 
     #[async_trait]

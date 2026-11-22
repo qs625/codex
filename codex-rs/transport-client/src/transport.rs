@@ -57,6 +57,7 @@ impl ReqwestTransport {
             body: _,
             compression: _,
             timeout,
+            body_size_probe: _,
         } = req;
 
         let mut builder = self.client.request(

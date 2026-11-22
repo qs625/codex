@@ -57,6 +57,130 @@ pub trait RequestTelemetry: Send + Sync {
     /// Records serialization at the concrete client serde boundary.  Existing
     /// transport users need not implement it.
     fn on_request_serialize(&self, _duration: Duration, _succeeded: bool) {}
+
+    /// Observes request-body size facts once per transport send. The facts are
+    /// measured on the bytes already produced for that send, so this never
+    /// re-serializes the request. Existing transport users need not implement
+    /// it.
+    fn on_request_body_size(&self, _attempt: u64, _facts: &BodySizeFacts) {}
+
+    /// Installs a per-send body-size probe. Default: no probe, so callers that
+    /// do not opt in pay no measurement cost.
+    fn attach_body_size_probe(&self, _attempt: u64, _request: &mut Request) {}
+}
+
+/// Payload-size facts for one request body.
+///
+/// `json_bytes` is the uncompressed serialized JSON length, which is stable
+/// across compression settings. `wire_bytes` is what the transport actually
+/// sends (post-compression when enabled) and is the number a byte-limit proxy
+/// enforces.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BodySizeFacts {
+    pub json_bytes: usize,
+    pub wire_bytes: usize,
+    pub instructions_bytes: Option<usize>,
+    pub tools_bytes: Option<usize>,
+    pub input_bytes: Option<usize>,
+    pub input_items: Option<usize>,
+}
+
+/// Observer invoked with the size facts of one serialized JSON body.
+pub type BodySizeObserver = std::sync::Arc<dyn Fn(&BodySizeFacts) + Send + Sync>;
+
+/// Optional per-request body-size observer. Wrapped so `Request` keeps its
+/// derived `Debug`/`Clone` without exposing the closure in debug output.
+#[derive(Clone, Default)]
+pub struct BodySizeProbe(pub Option<BodySizeObserver>);
+
+impl fmt::Debug for BodySizeProbe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("BodySizeProbe").field(&self.0.is_some()).finish()
+    }
+}
+
+impl BodySizeProbe {
+    pub fn new(observer: BodySizeObserver) -> Self {
+        Self(Some(observer))
+    }
+}
+
+/// Measures top-level `instructions` / `tools` / `input` spans on
+/// already-serialized JSON. Each span is the raw JSON text of that field, so a
+/// string value of length N reports N + 2 (its enclosing quotes). Returns
+/// `None` when the body is not a JSON object.
+///
+/// This parses the bytes once with `serde_json::RawValue` and never
+/// re-serializes them; `input_items` counts array elements without allocating.
+pub fn measure_json_body(bytes: &[u8]) -> Option<BodySizeFacts> {
+    use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+
+    struct Fields(BodySizeFacts);
+
+    struct ItemCount(std::rc::Rc<std::cell::Cell<usize>>);
+
+    impl<'de> Visitor<'de> for ItemCount {
+        type Value = ();
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a JSON array")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {
+                self.0.set(self.0.get() + 1);
+            }
+            Ok(())
+        }
+    }
+
+    impl<'de> Visitor<'de> for &mut Fields {
+        type Value = ();
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a JSON object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            while let Some(key) = map.next_key::<String>()? {
+                match key.as_str() {
+                    "instructions" => {
+                        let value = map.next_value::<&serde_json::value::RawValue>()?;
+                        self.0.instructions_bytes = Some(value.get().len());
+                    }
+                    "tools" => {
+                        let value = map.next_value::<&serde_json::value::RawValue>()?;
+                        self.0.tools_bytes = Some(value.get().len());
+                    }
+                    "input" => {
+                        let value = map.next_value::<&serde_json::value::RawValue>()?;
+                        self.0.input_bytes = Some(value.get().len());
+                        let count = std::rc::Rc::new(std::cell::Cell::new(0));
+                        let counter = ItemCount(std::rc::Rc::clone(&count));
+                        let mut deserializer =
+                            serde_json::Deserializer::from_str(value.get());
+                        if serde::de::Deserializer::deserialize_seq(&mut deserializer, counter)
+                            .is_ok()
+                        {
+                            self.0.input_items = Some(count.get());
+                        }
+                    }
+                    _ => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let mut fields = Fields(BodySizeFacts {
+        json_bytes: bytes.len(),
+        ..BodySizeFacts::default()
+    });
+    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
+    serde::de::Deserializer::deserialize_map(&mut deserializer, &mut fields).ok()?;
+    Some(fields.0)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -101,6 +225,8 @@ pub struct Request {
     pub body: Option<RequestBody>,
     pub compression: RequestCompression,
     pub timeout: Option<Duration>,
+    /// Diagnostic-only; `None` (the default) costs no measurement work.
+    pub body_size_probe: BodySizeProbe,
 }
 
 impl Request {
@@ -112,6 +238,7 @@ impl Request {
             body: None,
             compression: RequestCompression::None,
             timeout: None,
+            body_size_probe: BodySizeProbe::default(),
         }
     }
 
@@ -160,6 +287,13 @@ impl Request {
                 if self.compression != RequestCompression::None {
                     return Err("request compression cannot be used with raw bodies".to_string());
                 }
+                if let Some(observer) = self.body_size_probe.0.as_ref() {
+                    observer(&BodySizeFacts {
+                        json_bytes: raw_body.len(),
+                        wire_bytes: raw_body.len(),
+                        ..BodySizeFacts::default()
+                    });
+                }
                 Ok(PreparedRequestBody {
                     headers,
                     body: Some(raw_body.clone()),
@@ -168,6 +302,14 @@ impl Request {
             Some(RequestBody::Json(body)) => {
                 let json = serialize_json(body).map_err(|err| err.to_string())?;
                 observe_json(&json);
+                // Measure before `json` is consumed by compression below.
+                let measured = self.body_size_probe.0.as_ref().map(|observer| {
+                    let facts = measure_json_body(&json).unwrap_or(BodySizeFacts {
+                        json_bytes: json.len(),
+                        ..BodySizeFacts::default()
+                    });
+                    (observer, facts)
+                });
                 let bytes = if self.compression != RequestCompression::None {
                     if headers.contains_key(http::header::CONTENT_ENCODING) {
                         return Err(
@@ -191,6 +333,10 @@ impl Request {
                     );
                 }
 
+                if let Some((observer, mut facts)) = measured {
+                    facts.wire_bytes = bytes.len();
+                    observer(&facts);
+                }
                 Ok(PreparedRequestBody {
                     headers,
                     body: Some(Bytes::from(bytes)),
@@ -335,6 +481,70 @@ mod tests {
             err,
             "request compression was requested but content-encoding is already set"
         );
+    }
+
+    #[test]
+    fn measured_body_parts_reconcile_with_total_bytes() {
+        let body = json!({
+            "model": "m",
+            "instructions": "sys",
+            "tools": [{"type": "function", "name": "a"}],
+            "input": [{"role": "user"}, {"role": "assistant"}, {"role": "user"}],
+            "stream": true
+        });
+        let bytes = serde_json::to_vec(&body).expect("serialize fixture");
+        let facts = measure_json_body(&bytes).expect("object body");
+
+        assert_eq!(facts.json_bytes, bytes.len());
+        assert_eq!(facts.input_items, Some(3));
+        // Spans are raw JSON text: strings include their quotes.
+        assert_eq!(facts.instructions_bytes, Some("\"sys\"".len()));
+        assert_eq!(
+            facts.tools_bytes,
+            Some(
+                serde_json::to_string(&body["tools"])
+                    .expect("serialize tools")
+                    .len()
+            )
+        );
+        assert_eq!(
+            facts.input_bytes,
+            Some(
+                serde_json::to_string(&body["input"])
+                    .expect("serialize input")
+                    .len()
+            )
+        );
+
+        // Fixed overhead is the total minus the three measured spans. It is the
+        // key text, colons, commas, braces and the unmeasured `model`/`stream`
+        // fields, so assert the exact decomposition rather than a heuristic.
+        let measured = facts.instructions_bytes.unwrap()
+            + facts.tools_bytes.unwrap()
+            + facts.input_bytes.unwrap();
+        let unmeasured = serde_json::to_string(&body["model"]).unwrap().len()
+            + serde_json::to_string(&body["stream"]).unwrap().len();
+        let scaffolding = "{\"model\":,\"instructions\":,\"tools\":,\"input\":,\"stream\":}"
+            .len();
+        assert_eq!(bytes.len(), measured + unmeasured + scaffolding);
+    }
+
+    #[test]
+    fn body_size_probe_measures_once_and_reports_wire_bytes() {
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&seen);
+        let mut request = Request::new(Method::POST, "https://example.com".to_string())
+            .with_json(&json!({"instructions": "sys", "input": [1, 2]}));
+        request.body_size_probe = BodySizeProbe::new(std::sync::Arc::new(move |facts| {
+            sink.lock().unwrap().push(*facts);
+        }));
+
+        let prepared = request.prepare_body_for_send().expect("body should prepare");
+        let facts = seen.lock().unwrap().clone();
+        assert_eq!(facts.len(), 1, "the probe must fire exactly once per send");
+        assert_eq!(facts[0].input_items, Some(2));
+        assert_eq!(facts[0].wire_bytes, prepared.body.expect("body").len());
+        assert_eq!(facts[0].json_bytes, facts[0].wire_bytes);
     }
 
     #[test]

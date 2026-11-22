@@ -182,6 +182,7 @@ impl Provider {
             body: None,
             compression: RequestCompression::None,
             timeout: None,
+            body_size_probe: Default::default(),
         }
     }
 

@@ -312,6 +312,25 @@ impl ApiTelemetry {
     }
 }
 
+fn emit_body_size_facts(
+    logical_request_id: u64,
+    send_ordinal: u64,
+    facts: &transport_client_types::BodySizeFacts,
+) {
+    tracing::warn!(
+        target: "codex_otel.trace_safe.phase",
+        event = "provider_body_size",
+        logical_request_id,
+        send_ordinal,
+        json_bytes = facts.json_bytes,
+        wire_bytes = facts.wire_bytes,
+        instructions_bytes = facts.instructions_bytes,
+        tools_bytes = facts.tools_bytes,
+        input_bytes = facts.input_bytes,
+        input_items = facts.input_items,
+    );
+}
+
 impl RequestTelemetry for ApiTelemetry {
     fn on_request_send_started(&self, attempt: u64) {
         let context = self
@@ -344,6 +363,24 @@ impl RequestTelemetry for ApiTelemetry {
             usage.possible_send();
             usage.send_started();
         }
+    }
+
+    fn attach_body_size_probe(&self, attempt: u64, request: &mut transport_client_types::Request) {
+        if !crate::ProviderPhase::enabled() {
+            return;
+        }
+        let Some(context) = self.http_attempts.lock().ok()
+            .and_then(|attempts| attempts.get(&attempt).map(|(context, _, _)| *context))
+        else {
+            return;
+        };
+        let logical_request_id = context.logical_request_id;
+        let send_ordinal = context.send_ordinal;
+        request.body_size_probe = transport_client_types::BodySizeProbe::new(std::sync::Arc::new(
+            move |facts: &transport_client_types::BodySizeFacts| {
+                emit_body_size_facts(logical_request_id, send_ordinal, facts);
+            },
+        ));
     }
 
     fn on_request(
@@ -537,5 +574,85 @@ impl WebsocketTelemetry for ApiTelemetry {
     fn on_ws_event(&self, event: Option<&WebsocketEventTelemetry>, duration: Duration) {
         self.session_telemetry
             .record_websocket_event(event, duration);
+    }
+}
+
+#[cfg(test)]
+mod body_size_tests {
+    use super::emit_body_size_facts;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    #[derive(Clone, Default)]
+    struct Capture(
+        std::sync::Arc<std::sync::Mutex<Vec<std::collections::BTreeMap<String, String>>>>,
+    );
+
+    struct Fields(std::collections::BTreeMap<String, String>);
+
+    impl tracing::field::Visit for Fields {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            self.0.insert(field.name().to_string(), format!("{value:?}"));
+        }
+    }
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            let mut fields = Fields(Default::default());
+            event.record(&mut fields);
+            self.0.lock().unwrap().push(fields.0);
+        }
+    }
+
+    #[test]
+    fn body_size_event_carries_counts_only_and_no_payload() {
+        let capture = Capture::default();
+        let subscriber = tracing_subscriber::registry().with(capture.clone());
+        tracing::subscriber::with_default(subscriber, || {
+            emit_body_size_facts(
+                42,
+                3,
+                &transport_client_types::BodySizeFacts {
+                    json_bytes: 1606,
+                    wire_bytes: 1606,
+                    instructions_bytes: Some(1242),
+                    tools_bytes: Some(67),
+                    input_bytes: Some(168),
+                    input_items: Some(2),
+                },
+            );
+        });
+
+        let events = capture.0.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        let fields = &events[0];
+        assert_eq!(fields["event"], "\"provider_body_size\"");
+        assert_eq!(fields["logical_request_id"], "42");
+        assert_eq!(fields["send_ordinal"], "3");
+        assert_eq!(fields["json_bytes"], "1606");
+        assert_eq!(fields["wire_bytes"], "1606");
+        assert_eq!(fields["input_items"], "2");
+        // Counts only: no prompt/tool text, URLs, or headers.
+        for key in fields.keys() {
+            assert!(
+                matches!(
+                    key.as_str(),
+                    "event"
+                        | "message"
+                        | "logical_request_id"
+                        | "send_ordinal"
+                        | "json_bytes"
+                        | "wire_bytes"
+                        | "instructions_bytes"
+                        | "tools_bytes"
+                        | "input_bytes"
+                        | "input_items"
+                ),
+                "unexpected field {key}"
+            );
+        }
     }
 }
