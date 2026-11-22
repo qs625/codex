@@ -229,3 +229,30 @@ Fixed in `6fe962d1e` by declaring `features = ["alloc"]` explicitly. Re-verified
 
 Lesson for the gate: a new dependency use in a leaf crate must be validated with
 that crate built alone, not only through the app-server umbrella.
+
+### Attribution: where the remaining skill time actually is (2026-11-22)
+
+Two controlled experiments on main (temporary test, deleted, nothing committed):
+
+1. FS implementation cost. Same real roots, single thread,
+   `load_skills_from_roots`:
+
+   | FS impl | p50 | min |
+   | --- | --- | --- |
+   | `codex_file_system::LOCAL_FS` | 92.1ms | 89.7ms |
+   | `exec_server::LocalFileSystem::with_runtime_paths` | 112.4ms | 101.9ms |
+
+   Both do two syscalls per `get_metadata` (`metadata` + `symlink_metadata`);
+   the ~20ms delta is the `LocalFileSystem` → `file_system_for` →
+   `UnsandboxedFileSystem` double `Box::pin`/trait forwarding. So the FS wrapper
+   is worth at most ~20ms and is not where to spend effort.
+
+2. The real gap. Installed `skills_for_config_ms` is p50 ≈ 204ms while
+   `load_skills_from_roots` alone costs ~112ms on the production FS with the
+   same inputs. The ~90ms difference is entirely before `load_config_outcome`:
+   `skill_roots_for_config` (layer-stack folders, `repo_dot_codex_skill_roots`,
+   `repo_agents_skill_roots`, root dedupe/canonicalize),
+   `skill_config_rules_from_stack`, and the cache-key hash.
+
+Sent to dev1 so the next tranche targets `skill_roots_for_config` with
+sub-segment evidence rather than the FS layer.
