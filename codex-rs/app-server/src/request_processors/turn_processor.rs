@@ -2475,8 +2475,9 @@ mod tests {
             .parse::<f64>()
             .expect("cold sub-lap must be emitted under its own resume_cold_* key");
         assert!(cold_ms >= 0.0);
-        // Display-apply has its own slot; it must not be folded into the
-        // stored-agent-metadata lap that follows it.
+        // Emission coverage only: both cold keys exist and are independently
+        // parseable. Which work each lap encloses is a code-review invariant,
+        // not something this synthetic timing test can prove.
         let apply_ms = events[0].fields["resume_cold_apply_display_ms"]
             .parse::<f64>()
             .expect("display apply must be timed separately");
