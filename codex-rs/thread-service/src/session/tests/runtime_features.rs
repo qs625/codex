@@ -4103,6 +4103,21 @@ async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
         !crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
         "the new version is recorded, so a repeat of it keeps the cache"
     );
+
+    // `plugin_hooks` is a config-layer feature today, so toggling it must also
+    // change the version. This keeps the version-only comparison honest if the
+    // flag ever moves out of the config layer.
+    std::fs::write(
+        &config_path,
+        "[features]\nplugin_hooks = false\n\n[plugins.\"sample@test\"]\nenabled = false\n",
+    )
+    .expect("rewrite config with hooks disabled");
+    let hooks_disabled_config = build_test_config(codex_home.path()).await;
+    let hooks_disabled_input = hooks_disabled_config.plugins_config_input();
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled_input),
+        "toggling plugin_hooks must change the plugin config version"
+    );
 }
 
 #[test]
