@@ -5059,13 +5059,16 @@ async fn active_goal_continuation_runs_again_after_no_tool_turn_inner() -> anyho
 #[test]
 fn pending_request_user_input_does_not_spawn_extra_goal_continuation() {
     run_with_runtime_stack(|| async {
-        if let Err(err) = pending_request_user_input_does_not_spawn_extra_goal_continuation_inner().await {
+        if let Err(err) =
+            pending_request_user_input_does_not_spawn_extra_goal_continuation_inner().await
+        {
             panic!("{err:?}");
         }
     });
 }
 
-async fn pending_request_user_input_does_not_spawn_extra_goal_continuation_inner() -> anyhow::Result<()> {
+async fn pending_request_user_input_does_not_spawn_extra_goal_continuation_inner()
+-> anyhow::Result<()> {
     let server = start_mock_server().await;
     let mut builder = test_codex().with_config(|config| {
         config
@@ -5524,13 +5527,16 @@ async fn external_active_goal_set_marks_current_turn_for_accounting() -> anyhow:
 #[test]
 fn completed_goal_accounts_current_turn_tokens_before_tool_response() {
     run_with_runtime_stack(|| async {
-        if let Err(err) = completed_goal_accounts_current_turn_tokens_before_tool_response_inner().await {
+        if let Err(err) =
+            completed_goal_accounts_current_turn_tokens_before_tool_response_inner().await
+        {
             panic!("{err:?}");
         }
     });
 }
 
-async fn completed_goal_accounts_current_turn_tokens_before_tool_response_inner() -> anyhow::Result<()> {
+async fn completed_goal_accounts_current_turn_tokens_before_tool_response_inner()
+-> anyhow::Result<()> {
     let server = start_mock_server().await;
     let mut builder = test_codex().with_config(|config| {
         config
@@ -7048,7 +7054,9 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
 #[test]
 fn leftover_command_exit_display_does_not_enter_provider_request_history() {
     run_with_runtime_stack(|| async {
-        if let Err(err) = leftover_command_exit_display_does_not_enter_provider_request_history_inner().await {
+        if let Err(err) =
+            leftover_command_exit_display_does_not_enter_provider_request_history_inner().await
+        {
             panic!("{err:?}");
         }
     });

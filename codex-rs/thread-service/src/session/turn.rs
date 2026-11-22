@@ -2120,33 +2120,61 @@ mod recovery_snapshot_tests {
         }
     }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_success() { controlled_case("success").await; }
+    fn recovery_snapshot_controlled_success() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("success").await;
+        });
+    }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_returned_abort() { controlled_case("returned_abort").await; }
+    fn recovery_snapshot_controlled_returned_abort() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("returned_abort").await;
+        });
+    }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_future_drop() { controlled_case("future_drop").await; }
+    fn recovery_snapshot_controlled_future_drop() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("future_drop").await;
+        });
+    }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_new_input() { controlled_case("new_input").await; }
+    fn recovery_snapshot_controlled_new_input() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("new_input").await;
+        });
+    }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_quarantine() { controlled_case("quarantine").await; }
+    fn recovery_snapshot_controlled_quarantine() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("quarantine").await;
+        });
+    }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_bounded_retry() { controlled_case("bounded_retry").await; }
+    fn recovery_snapshot_controlled_bounded_retry() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("bounded_retry").await;
+        });
+    }
 
-    #[tokio::test]
+    #[test]
     #[serial_test::serial(auto_compact_test_hook)]
-    async fn recovery_snapshot_controlled_error_restore() { controlled_case("error").await; }
+    fn recovery_snapshot_controlled_error_restore() {
+        crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+            controlled_case("error").await;
+        });
+    }
 }
 
 async fn run_auto_compact(

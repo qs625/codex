@@ -337,8 +337,20 @@ async fn runtime_restart_timed_out_canonical_commit_remains_owned_for_retry() ->
     }).await.map_err(|_| anyhow::anyhow!("canonical commit barrier fixture timed out"))?
 }
 
-#[tokio::test]
-async fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input() -> anyhow::Result<()> {
+#[test]
+fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input() {
+    crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+        if let Err(err) =
+            runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input_inner()
+                .await
+        {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input_inner()
+-> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         use core_test_support::responses::{mount_sse_once, sse, ev_response_created, ev_assistant_message, ev_completed};
         let server = MockServer::start().await;
@@ -417,8 +429,20 @@ async fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_
     }).await.map_err(|_| anyhow::anyhow!("failure followup was not consumed by the normal turn path"))?
 }
 
-#[tokio::test]
-async fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output() -> anyhow::Result<()> {
+#[test]
+fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output() {
+    crate::session::tests::run_with_current_thread_runtime_stack(|| async {
+        if let Err(err) =
+            runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output_inner()
+                .await
+        {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output_inner()
+-> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         use core_test_support::responses::{mount_sse_once, sse, ev_response_created, ev_assistant_message, ev_completed};
         let server = MockServer::start().await;

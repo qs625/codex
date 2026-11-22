@@ -292,13 +292,16 @@ async fn shutdown_notification_drain_cancel_preserves_current_tail_and_order() {
 #[test]
 fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() {
     super::run_with_runtime_stack(|| async {
-        if let Err(err) = normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner().await {
+        if let Err(err) =
+            normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner().await
+        {
             panic!("{err:?}");
         }
     });
 }
 
-async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner() -> anyhow::Result<()> {
+async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
+-> anyhow::Result<()> {
     let server = start_mock_server().await;
     let script = "yield_control(); await new Promise(r => setTimeout(r, 2000)); text('after-normal-done');";
     mount_sse_sequence(&server, vec![
