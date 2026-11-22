@@ -2560,3 +2560,34 @@ cache: the config-version keyed cache already provides freshness semantics for
 an unchanged plugin config input, and `clear_cache()` should only be needed
 when the plugin configuration genuinely changed (or when a caller explicitly
 requests a forced reload, e.g. after install/uninstall).
+
+### Merged: permanent 4xx no longer retried, retries bounded (`7cc00cd18`)
+
+dev1's `1ac28d2cb` merged as `7cc00cd18`, plus one test-only follow-up
+`793c8421f`:
+
+- `CodexErr::is_retryable()` now classifies `UnexpectedStatus` by HTTP
+  semantics: 5xx and 408 stay retryable, other 4xx are terminal. New
+  `http_status_code()` accessor; `http_status_code_value()` delegates.
+- A 413 becomes `ContextWindowExceeded` **only** when the body carries an
+  explicit context-overflow code or a whole-word overflow phrase. The real
+  local-proxy body (`Failed to buffer the request body: length limit exceeded`)
+  deliberately does not match, and a 413 from that proxy now fails fast with an
+  actionable "request body exceeded the local proxy limit" message.
+- `RetryBudget` (monotonic, never reset by a transport switch) is consumed
+  before the transport-switch attempt in both sampling retry paths and in
+  compact's staged recovery; exhaustion returns `RetryLimit`. Ordinary
+  non-staged compact keeps delegating retries to `run_sampling_request`.
+
+Review caught a real test defect: the transport-switch case used
+`switch_on_attempt = Some(1)`, which never fires (the switch gate needs
+`retries > 1` after increment), so the test was identical to the no-switch case.
+Fixed to `Some(2)` plus a `fallback_activations` counter asserting exactly 1
+(and 0 for the no-switch case). Verified in canonical: `retry_budget` 4 passed
+including `sampling_request_retry_budget_survives_transport_switch_reset`,
+`permanent_4xx` 2 passed, `protocol --lib` 260 passed, `model-service-api --lib`
+85 passed.
+
+**Explicitly not fixed here:** the 413 root cause (oversized request body, 41%
+of persisted bytes being duplicated `assembly.sections`). This tranche only
+stops the 4.5-hour retry storm and produces a readable error.
