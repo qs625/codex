@@ -3175,3 +3175,29 @@ the `json` feature; no `content-encoding` handling in its source). Therefore
 "just delete the `is_openai()` condition" would break every request. Dispatched
 to dev1 as capability negotiation with default-off, explicitly requiring him to
 first prove the proxy rejects zstd before choosing a design.
+
+### Verified myself: the local proxy rejects compressed bodies
+
+I did not take this on trust from reading its source. Sent two real requests to
+`http://127.0.0.1:8766/v1/responses`:
+
+```
+plain JSON           -> HTTP 400 (expected: my fixture body is not a valid request)
+Content-Encoding: deflate + zlib body
+                     -> HTTP 400 "Failed to parse the request body as JSON:
+                        expected value at line 1 column 1"
+```
+
+The second error is the decisive one: the proxy's `Json<ResponsesRequest>`
+extractor receives the still-compressed bytes and tries to parse them as JSON.
+There is no decompression layer (its `axum` dep enables only the `json` feature).
+
+Therefore `responses_request_compression` must **not** simply drop the
+`is_openai() && uses_codex_backend()` gate — that would turn every request into a
+400. The correct shape is capability negotiation with default-off, which is what
+dev1 is implementing.
+
+This also means: **compression cannot be the 413 fix for this provider.** The
+real mitigations are (a) keep request bodies under the limit by trimming
+accumulated history, or (b) raise/remove the proxy's 8MB limit in that repo (out
+of this repo's scope). Recorded so nobody re-derives the wrong conclusion later.
