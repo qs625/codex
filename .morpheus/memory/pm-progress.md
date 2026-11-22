@@ -3029,3 +3029,35 @@ working in production, not just in the unit test.
 **Warm path on this capsule**: `load=145.7`, `proj_read=27.8`,
 `apply_meta=104.2`, `cfg=13.4`. Still one cold-ish `apply_meta` because the
 process had just started.
+
+### Merged: shared single-flight + cold skill coalescing (`ecbde9731`)
+
+`SingleFlight` moved from `plugin-service` into `codex-async-utils` (7 unit tests
+there) and is now reused by `SkillService`. `skills_for_config` coalesces on
+`ConfigSkillsCacheKey`; the cache write happens inside the leader before it
+publishes, so a waiter always sees the same value the cache will hold.
+
+Verified by me in canonical: `plugin-service` **225 passed** (the 4 generic
+single-flight tests now live in async-utils), `codex-async-utils` **7 passed**,
+`skill-service` **62 passed** including
+`concurrent_same_key_cold_load_runs_once`,
+`different_keys_load_independently`, and
+`cache_hit_after_load_is_fast_and_does_not_reload`.
+
+### Next attribution target: `spawn_internal`
+
+Installed data (capsule 5ce27ac5) shows cold `resume_thread` owns 87–98% of
+`resume_full_repair`, with every sibling phase ≤17ms. But `resume_thread` itself
+has no internal timing. `Codex::spawn_internal` runs several serial awaits before
+`Session::new`: plugin agent-role merge, effective skill roots, `skills_for_config`,
+AGENTS.md assembly, exec policy, then `Session::new`.
+
+Dispatched to dev2 (`perf/spawn-phase-timings`) to instrument exactly those, with
+the same gate discipline (`enabled.then(Instant::now)`, zero clock reads when the
+marker is off) and the constraint not to touch the single-flight caches that were
+just landed.
+
+**Deliberate sequencing note**: I did not guess which of those awaits dominates.
+The 1366ms sample is three-way contended, so a 4× inflation over the 253ms sample
+is plausible from lock/CPU contention rather than one slow step. Instrumenting
+first avoids optimizing the wrong await.
