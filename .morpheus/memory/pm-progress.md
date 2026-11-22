@@ -2254,3 +2254,48 @@ Fixed in canonical as `0d7217455` by setting
 `params.metadata.root_thread_mode = Some(RootThreadMode::Chat)` **inside that
 one test**, leaving the shared fixture untouched. `thread-store --lib` is now
 135 passed / 0 failed / 1 ignored.
+
+### Merged: thread/read subscription scan reuse (`18f8d6c34`, dev1)
+
+`acb6cfbb5` merged as `18f8d6c34`. Structural change is real and reviewer-PASSed
+with matching hashes:
+
+- one fold definition in `rollout` (`observe_latest_subscriptions` private,
+  `latest_subscriptions_from_rollout_items` public), shared by
+  `RolloutRecorder::latest_subscriptions`;
+- new `ThreadStore::read_thread_subscriptions_with_history(items)` with default
+  delegation, and a `LocalThreadStore` override that keeps SQLite authoritative
+  (including explicit empty), derives from items only when their first
+  `SessionMeta` proves ownership, and otherwise falls back to the scan;
+- both call sites now reuse already-loaded history, including moving the resume
+  resolution to **before** `stored_thread.history.take()` in `start.rs`.
+
+Verified in canonical after merge: `thread-store --lib` 138 passed, `rollout
+--lib` 128 passed.
+
+**Correction to the A/B claim.** dev1 reported `handler_ms` p50 580.8 → 564.8.
+Re-pairing the alternating 12-per-arm samples in order gives a paired delta
+(base − after) of **p50 −18.7ms, mean −14.4ms**, but the after arm was faster
+in only **4/12** pairs (one-sided sign test p≈0.93). Arm sd is 67–95ms, so the
+study is far underpowered: detecting a 17.8ms effect at 80% power needs ~332
+samples per arm. **The wall-clock improvement is not demonstrated.**
+
+What *is* demonstrated: one full-file fold per `thread/read` is structurally
+eliminated (pinned by `history_subscriptions_skip_rollout_scan_when_history_is_proven`
+asserting 0 scans vs 1), and a single fold on the real 47MB rollout costs
+**p50 17.78ms**. So the honest claim is "removes one ~18ms fold on a 47MB
+rollout", not "handler p50 improved". Do not use it as end-to-end evidence.
+
+### Baseline is red: canonical `thread-service --lib` has 113 failures
+
+`RUST_MIN_STACK=33554432 cargo test -p thread-service --lib -- --test-threads=4`
+on canonical `48350c1bb` → **981 passed, 113 failed, 7 ignored**. This is not
+concurrency pollution: `agent::control::tests::external_completion_after_close_does_not_notify_parent`
+fails alone with `does not have an open persisted spawn edge`. The failure set
+matches the earlier recorded baseline (113 failures), and traces to the
+external-agent lifecycle area touched by `f9fad7cd0c`.
+
+Consequence: "full `thread-service --lib` green" is **not** a valid acceptance
+criterion until that baseline is repaired. Focused suites (`rollout`,
+`thread-store`, `app-server thread_read`) are the usable gate. Repairing the
+113 is out of scope for the perf goal and needs its own tranche.
