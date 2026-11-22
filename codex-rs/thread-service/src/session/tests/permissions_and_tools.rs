@@ -2157,6 +2157,7 @@ where
         services,
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
+        plugin_cache_config_version: std::sync::Mutex::new(None),
     });
     let _ = session.self_weak.set(Arc::downgrade(&session));
     let mut turn_context = turn_context;

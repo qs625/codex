@@ -3342,6 +3342,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         services,
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
+        plugin_cache_config_version: std::sync::Mutex::new(None),
     };
 
     (session, turn_context)
@@ -4061,6 +4062,47 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
             "Skip must commit the settings assignment"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    let config_path = codex_home.path().join(crate::config::CONFIG_TOML_FILE);
+
+    std::fs::write(
+        &config_path,
+        "[plugins.\"sample@test\"]\nenabled = true\n",
+    )
+    .expect("write config");
+    let first_config = build_test_config(codex_home.path()).await;
+    let first_input = first_config.plugins_config_input();
+    let last_version = std::sync::Mutex::new(None);
+
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
+        "the first load must invalidate so the cache starts from real content"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
+        "an unchanged plugin config version must keep the cache"
+    );
+
+    // A real config-layer change (plugin enablement) yields a new version.
+    std::fs::write(
+        &config_path,
+        "[plugins.\"sample@test\"]\nenabled = false\n",
+    )
+    .expect("rewrite config");
+    let changed_config = build_test_config(codex_home.path()).await;
+    let changed_input = changed_config.plugins_config_input();
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
+        "a changed plugin config version must invalidate the cache"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
+        "the new version is recorded, so a repeat of it keeps the cache"
+    );
 }
 
 #[test]

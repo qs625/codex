@@ -144,6 +144,16 @@ pub struct Session {
     pub(crate) services: SessionServices,
     pub(super) next_internal_sub_id: AtomicU64,
     pub(super) thread_wait: ThreadWaitState,
+    /// Config version the plugin cache was last populated from.
+    ///
+    /// Turn admission used to clear the plugin cache unconditionally before
+    /// rebuilding hooks, which discarded a still-valid cache every turn. This
+    /// records the `plugins_config_input()` version that the cache was last
+    /// loaded with, so an unchanged config can keep the cache. Every explicit
+    /// invalidation path (install, uninstall, upgrade, config handlers,
+    /// `reload_user_config_layer`) clears the cache directly and does not rely
+    /// on this value.
+    pub(super) plugin_cache_config_version: std::sync::Mutex<Option<String>>,
 }
 
 #[derive(Clone)]

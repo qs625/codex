@@ -465,6 +465,31 @@ struct McpPolicySyncWaits {
     mcp_read_wait: Duration,
 }
 
+/// Record the plugin config version and report whether it differs from the last
+/// recorded one.
+///
+/// The plugin cache is already keyed by this exact version, so an unchanged
+/// version means the cache is still valid and clearing it would only force a
+/// full reload. A `None` record (first load) counts as changed so the first
+/// admission keeps today's behavior.
+fn plugin_config_changed_since_last_load(
+    last_version: &std::sync::Mutex<Option<String>>,
+    plugins_input: &plugin_service_api::PluginsConfigInput,
+) -> bool {
+    let version = config_service::version_for_toml(
+        &plugins_input.config_layer_stack.effective_config(),
+    );
+    let mut last_version = last_version
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if last_version.as_deref() == Some(version.as_str()) {
+        false
+    } else {
+        *last_version = Some(version);
+        true
+    }
+}
+
 /// Split of `build_hooks_for_config` for diagnostics only.
 #[derive(Clone, Copy, Debug, Default)]
 struct BuildHooksTimings {
@@ -2199,7 +2224,24 @@ impl Session {
                 self.services.skill_service.clear_cache();
                 skill_clear = started.elapsed();
                 let started = Instant::now();
-                self.services.plugins_manager.clear_cache();
+                // The plugin cache is keyed by the effective plugin config
+                // version, so clearing it when that version is unchanged only
+                // throws away a valid cache and forces a full plugin reload on
+                // every turn. Explicit invalidation paths (install, uninstall,
+                // upgrade, config handlers, `reload_user_config_layer`) still
+                // clear the cache directly.
+                //
+                // Plugin directories are managed state: editing files under the
+                // plugin cache directory by hand is not observed here. Use an
+                // explicit plugin refresh (or reload the user config) to pick
+                // such an edit up.
+                let plugin_config_changed = plugin_config_changed_since_last_load(
+                    &self.plugin_cache_config_version,
+                    &config.plugins_config_input(),
+                );
+                if plugin_config_changed {
+                    self.services.plugins_manager.clear_cache();
+                }
                 plugin_clear = started.elapsed();
                 if permission_profile_changed {
                     self.refresh_managed_network_proxy_for_current_permission_profile()
