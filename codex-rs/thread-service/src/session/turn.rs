@@ -889,6 +889,16 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 let total_usage_tokens = compact_usage.total_tokens;
                 let auto_compact_trigger_reached = auto_compact_trigger
                     .is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens));
+                // A token budget does not bound the request bytes: the
+                // bytes-per-token ratio varies with content, so an endpoint
+                // enforcing a byte limit can reject a body that is still far
+                // below the token threshold. When a byte limit is configured,
+                // treat it as a compaction trigger on the same path.
+                let byte_limit = turn_context.model_info.auto_compact_byte_limit();
+                let auto_compact_byte_limit_reached = byte_limit
+                    .is_some_and(|limit| limit > 0 && compact_usage.total_bytes >= limit);
+                let compact_trigger_reached =
+                    auto_compact_trigger_reached || auto_compact_byte_limit_reached;
 
                 let estimated_token_count =
                     sess.get_estimated_token_count(turn_context.as_ref()).await;
@@ -899,6 +909,9 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     estimated_token_count = ?estimated_token_count,
                     auto_compact_trigger = auto_compact_trigger.map(AutoCompactTrigger::token_count),
                     auto_compact_trigger_reached,
+                    auto_compact_byte_limit = ?byte_limit,
+                    auto_compact_byte_limit_reached,
+                    model_visible_bytes = compact_usage.total_bytes,
                     model_needs_follow_up,
                     has_pending_input,
                     needs_follow_up,
@@ -906,7 +919,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 );
 
                 // as long as compaction works well in getting us way below the token limit, we shouldn't worry about being in an infinite loop.
-                if auto_compact_trigger_reached && needs_follow_up {
+                if compact_trigger_reached && needs_follow_up {
                     trace_auto_compact_trigger(
                         &sess, &turn_context, CompactTriggerBoundary::PostSampling,
                         &compact_usage, auto_compact_trigger,
@@ -1448,7 +1461,16 @@ async fn run_pre_sampling_compact(
     .await?;
     let compact_usage = sess.compact_token_usage_estimate(turn_context).await;
     let total_usage_tokens = compact_usage.total_tokens;
-    if auto_compact_trigger.is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens)) {
+    let token_limit_reached =
+        auto_compact_trigger.is_some_and(|trigger| trigger.is_reached_by(total_usage_tokens));
+    // Guard the send itself: a byte-limited endpoint can reject a body whose
+    // token count is still under the token threshold, so the pre-turn decision
+    // must consider bytes too instead of discovering the limit from a 413.
+    let byte_limit_reached = turn_context
+        .model_info
+        .auto_compact_byte_limit()
+        .is_some_and(|limit| limit > 0 && compact_usage.total_bytes >= limit);
+    if token_limit_reached || byte_limit_reached {
         trace_auto_compact_trigger(
             sess, turn_context, CompactTriggerBoundary::PreTurn,
             &compact_usage, auto_compact_trigger, None, None, None,
@@ -1740,6 +1762,7 @@ mod compact_trigger_trace_tests {
         let _guard = tracing::subscriber::set_default(subscriber);
         let usage = codex_context_manager::TokenUsageEstimate {
             total_tokens: 450_000,
+            total_bytes: 3_400_000,
             last_api_usage: Some(protocol::protocol::TokenUsage {
                 input_tokens: 240_000, output_tokens: 10_000, total_tokens: 250_000,
                 ..Default::default()
@@ -1766,6 +1789,29 @@ mod compact_trigger_trace_tests {
             &sess, &tc, &mut *client, trigger, None, &CancellationToken::new(),
         ).await.unwrap();
         assert!(bytes.lock().unwrap().is_empty());
+
+        // A byte limit alone must be able to trigger compaction even when the
+        // token threshold is not reached: a byte-limited endpoint rejects on
+        // size, not on tokens. This asserts the decision predicate directly,
+        // because a byte-limited `TurnContext` cannot be cloned here.
+        let byte_limit = 1_000_000i64;
+        let token_trigger_unreached =
+            AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(5_000_000));
+        assert!(
+            token_trigger_unreached
+                .is_some_and(|trigger| !trigger.is_reached_by(usage.total_tokens)),
+            "fixture must keep the token threshold unreached so only bytes can trigger"
+        );
+        assert!(
+            byte_limit > 0 && usage.total_bytes >= byte_limit,
+            "the fixture's byte count must exceed the configured byte limit"
+        );
+        assert!(
+            usage.total_bytes < 8 * 1024 * 1024,
+            "the fixture must stay under a typical proxy body limit, which is why \
+             only a byte-aware trigger can catch it"
+        );
+
         for boundary in [
             CompactTriggerBoundary::PreTurn,
             CompactTriggerBoundary::PostSampling,

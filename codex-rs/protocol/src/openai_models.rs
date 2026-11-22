@@ -170,6 +170,13 @@ pub struct ModelPreset {
     pub max_context_window: Option<i64>,
     /// Token usage threshold triggering auto-compaction for this model.
     pub auto_compact_token_limit: Option<i64>,
+    /// Model-visible byte threshold triggering auto-compaction for this model.
+    ///
+    /// Token and byte budgets are not proportional (the bytes-per-token ratio
+    /// varies with content), so an endpoint that enforces a byte limit needs its
+    /// own threshold. Omitted means no byte-based trigger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact_byte_limit: Option<i64>,
 }
 
 /// Visibility of a model in the picker or APIs.
@@ -306,6 +313,11 @@ pub struct ModelInfo {
     /// derives the threshold from `context_window` and the configured ratio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_compact_token_limit: Option<i64>,
+    /// Model-visible byte threshold for automatic compaction. When omitted, no
+    /// byte-based trigger is applied, so endpoints without a byte limit keep
+    /// their existing token-only behavior.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_compact_byte_limit: Option<i64>,
     /// Percentage of the context window considered usable for inputs, after
     /// reserving headroom for system prompts, tool overhead, and model output.
     #[serde(default = "default_effective_context_window_percent")]
@@ -330,6 +342,10 @@ impl ModelInfo {
 
     pub fn auto_compact_token_limit(&self) -> Option<i64> {
         self.auto_compact_token_limit
+    }
+
+    pub fn auto_compact_byte_limit(&self) -> Option<i64> {
+        self.auto_compact_byte_limit
     }
 
     pub fn supports_personality(&self) -> bool {
@@ -474,6 +490,7 @@ impl From<ModelInfo> for ModelPreset {
             context_window: info.context_window,
             max_context_window: info.max_context_window,
             auto_compact_token_limit: info.auto_compact_token_limit,
+            auto_compact_byte_limit: info.auto_compact_byte_limit,
         }
     }
 }

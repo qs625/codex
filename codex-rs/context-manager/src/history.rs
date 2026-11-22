@@ -73,6 +73,11 @@ pub struct TotalTokenUsageBreakdown {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TokenUsageEstimate {
     pub total_tokens: i64,
+    /// Model-visible bytes of the projected model input. A byte budget is not
+    /// proportional to the token budget (the ratio varies with content), so
+    /// callers that must respect a byte limit cannot derive it from
+    /// `total_tokens`.
+    pub total_bytes: i64,
     pub last_api_usage: Option<TokenUsage>,
     pub added_history_tokens: i64,
     pub added_reasoning_tokens: i64,
@@ -630,8 +635,13 @@ impl ContextManager {
                 .saturating_add(added_reasoning_tokens)
                 .saturating_add(items_after_last_model_generated_tokens)
         };
+        let total_bytes = projected_items
+            .iter()
+            .map(|(_, item)| estimate_response_item_model_visible_bytes(item.as_ref()))
+            .fold(0i64, i64::saturating_add);
         TokenUsageEstimate {
             total_tokens,
+            total_bytes,
             last_api_usage,
             added_history_tokens: items_after_last_model_generated_tokens,
             added_reasoning_tokens,

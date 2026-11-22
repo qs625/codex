@@ -407,6 +407,7 @@ mod tests {
             context_window: None,
             max_context_window: None,
             auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
         }];
         assert_eq!(
             super::find_spawn_agent_model_name(&available, "ep-valid").unwrap(),
