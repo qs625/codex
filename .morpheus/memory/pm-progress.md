@@ -2519,3 +2519,44 @@ walk) versus `hook_runtime_factory.create(HooksConfig)` (pure construction),
 and confirm which side owns the 72ms. If it is the plugin walk, the fix is to
 reuse hook sources across turn admission when the plugin config input is
 unchanged — not to touch locks, not to cache-bust SKILL/hook freshness.
+
+### Root cause confirmed by code reading: the cache is cleared right before use
+
+`plugin_hook_sources_for_config` has **no plugin walk of its own**: its default
+implementation in `plugin-service-api/src/runtime.rs:73` just calls
+`self.plugins_for_config(config)`. So the 72.6ms is the whole plugin load.
+
+And `PluginsManager::plugins_for_config` (`plugin-service/src/manager.rs:287`)
+already has a correct cache:
+
+```
+config_version = version_for_toml(config.config_layer_stack.effective_config());
+if !force_reload && let Some(outcome) =
+    self.cached_enabled_outcome(&config_version, plugin_hooks_enabled) { return outcome; }
+```
+
+with `clear_cache()` (`:331`) simply setting that slot to `None`.
+
+So the sequence inside `apply_persisted_resume_metadata`
+(`thread-service/src/session/mod.rs:2164-2172`) is:
+
+```
+self.services.skill_service.clear_cache();      // 0.18ms
+self.services.plugins_manager.clear_cache();    // 0.025ms  <-- drops the cache
+...
+build_hooks_for_config(...)                     // 72.61ms <-- forced full reload
+```
+
+**The cache is invalidated unconditionally, immediately before the call that
+would have hit it.** The 72ms is not a missing cache, an expensive hook
+constructor, or lock contention — it is a cache that is deliberately thrown
+away every turn/start.
+
+That also explains why the plugin probe measured 33ms for a full miss and 0.03ms
+for a hit: both numbers were right, and production always takes the miss path.
+
+The fix must therefore be about **when to invalidate**, not about adding a
+cache: the config-version keyed cache already provides freshness semantics for
+an unchanged plugin config input, and `clear_cache()` should only be needed
+when the plugin configuration genuinely changed (or when a caller explicitly
+requests a forced reload, e.g. after install/uninstall).
