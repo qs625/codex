@@ -173,11 +173,22 @@ impl<T: HttpTransport> ChatCompletionsClient<T> {
         &self,
         request: ResponsesApiRequest,
         extra_headers: HeaderMap,
+        max_request_bytes: Option<usize>,
     ) -> Result<ResponseStream, ApiError> {
         let body = chat_request_from_responses(request)?;
         let body = serde_json::to_value(body).map_err(|e| {
             ApiError::Stream(format!("failed to encode chat completions request: {e}"))
         })?;
+        // Mirror the Responses byte guard so a configured `max_request_bytes`
+        // is not a silent no-op for chat-completions providers.
+        if let Some(limit) = max_request_bytes {
+            let bytes = crate::responses_client::measure_json_len(&body).map_err(|e| {
+                ApiError::Stream(format!("failed to measure chat completions request: {e}"))
+            })?;
+            if bytes > limit {
+                return Err(ApiError::RequestBodyTooLarge { bytes, limit });
+            }
+        }
         let response = self
             .session
             .execute(Method::POST, self.path.as_path(), extra_headers, Some(body))

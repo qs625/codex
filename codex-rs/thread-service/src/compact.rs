@@ -515,6 +515,12 @@ async fn run_compact_task_inner_impl(
                 // Ordinary compact delegates its complete WS/HTTP retry state machine to
                 // run_sampling_request. Only isolated staged recovery retries at this layer.
                 if !staged_recovery {
+                    // A byte-limited compact request is a terminal size failure
+                    // the owning turn reports with its own dedicated message, so
+                    // don't emit a second, differently-worded error here.
+                    if matches!(e, CodexErr::RequestBodyTooLarge { .. }) {
+                        return Err(e);
+                    }
                     let event = EventMsg::Error(e.to_error_event(/*message_prefix*/ None));
                     sess.send_event(&turn_context, event).await;
                     return Err(e);

@@ -567,6 +567,20 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         .await;
                     return None;
                 }
+                Err(CodexErr::RequestBodyTooLarge { bytes, limit }) => {
+                    error!(
+                        "Failed to run pre-sampling compact: request body is {bytes} bytes over \
+                         the {limit} byte limit"
+                    );
+                    send_request_body_too_large_error(
+                        sess.as_ref(),
+                        turn_context.as_ref(),
+                        bytes,
+                        limit,
+                    )
+                    .await;
+                    return None;
+                }
                 Err(err) => {
                     error!("Failed to run pre-sampling compact: {err:#}");
                     return None;
@@ -959,6 +973,20 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 .await;
                                 return None;
                             }
+                            Err(CodexErr::RequestBodyTooLarge { bytes, limit }) => {
+                                error!(
+                                    "Mid-turn compact error: request body is {bytes} bytes over \
+                                     the {limit} byte limit"
+                                );
+                                send_request_body_too_large_error(
+                                    sess.as_ref(),
+                                    turn_context.as_ref(),
+                                    bytes,
+                                    limit,
+                                )
+                                .await;
+                                return None;
+                            }
                             Err(_) => return None,
                         }
                     }
@@ -1121,7 +1149,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     .await;
                 break;
             }
-            Err(CodexErr::ContextWindowExceeded)
+            Err(CodexErr::ContextWindowExceeded | CodexErr::RequestBodyTooLarge { .. })
                 if context_window_compact_recovery_attempts
                     < MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES =>
             {
@@ -1194,6 +1222,14 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE,
                             )
                             .await;
+                        } else if let CodexErr::RequestBodyTooLarge { bytes, limit } = err {
+                            send_request_body_too_large_error(
+                                sess.as_ref(),
+                                turn_context.as_ref(),
+                                bytes,
+                                limit,
+                            )
+                            .await;
                         } else {
                             let event = EventMsg::Error(err.to_error_event(None));
                             sess.send_event(&turn_context, event).await;
@@ -1221,6 +1257,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     },
                 )
                 .await;
+                break;
+            }
+            Err(CodexErr::RequestBodyTooLarge { bytes, limit }) => {
+                send_request_body_too_large_error(sess.as_ref(), turn_context.as_ref(), bytes, limit)
+                    .await;
                 break;
             }
             Err(CodexErr::InvalidImageRequest()) => {
@@ -1544,6 +1585,26 @@ pub(crate) async fn send_controlled_context_window_error(
     .await;
 }
 
+pub(crate) async fn send_request_body_too_large_error(
+    sess: &Session,
+    turn_context: &TurnContext,
+    bytes: usize,
+    limit: usize,
+) {
+    sess.send_event(
+        turn_context,
+        EventMsg::Error(ErrorEvent {
+            message: format!(
+                "request body is {bytes} bytes, over the configured {limit} byte limit, and \
+                 compaction could not bring it below the limit (a single oversized item, such \
+                 as a tool output or system prompt, cannot be fixed by compacting history)"
+            ),
+            codex_error_info: Some(CodexErrorInfo::BadRequest),
+        }),
+    )
+    .await;
+}
+
 pub(crate) async fn replay_turn_scoped_injections_after_auto_compact(
     sess: &Session,
     turn_context: &TurnContext,
@@ -1671,6 +1732,11 @@ fn trace_auto_compact_trigger(
         explicit_auto_compact_token_limit = model.auto_compact_token_limit(),
         threshold = trigger.map(AutoCompactTrigger::token_count),
         threshold_reached = trigger.map(|trigger| trigger.is_reached_by(usage.total_tokens)),
+        auto_compact_byte_limit = model.auto_compact_byte_limit(),
+        byte_limit_reached = model
+            .auto_compact_byte_limit()
+            .is_some_and(|limit| limit > 0 && usage.total_bytes >= limit),
+        model_visible_bytes = usage.total_bytes,
         total_usage_tokens = usage.total_tokens,
         last_usage_total_tokens = last.map(|usage| usage.total_tokens),
         last_usage_input_tokens = last.map(|usage| usage.input_tokens),
@@ -1832,7 +1898,8 @@ mod compact_trigger_trace_tests {
         for fact in ["threshold=450000", "last_usage_total_tokens=250000",
                      "added_history_estimated_tokens=190000", "added_reasoning_tokens=10000",
                      "previous_effective_context_window=800000",
-                     "ui_picker_denominator=\"unknown\"", "recovery_trim_items=2"] {
+                     "ui_picker_denominator=\"unknown\"", "recovery_trim_items=2",
+                     "model_visible_bytes=3400000", "byte_limit_reached=false"] {
             assert!(text.contains(fact), "missing {fact}: {text}");
         }
     }

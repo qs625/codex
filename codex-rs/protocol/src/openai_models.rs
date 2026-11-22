@@ -318,6 +318,13 @@ pub struct ModelInfo {
     /// their existing token-only behavior.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_compact_byte_limit: Option<i64>,
+    /// Optional exact serialized request-body byte limit. When set, the model
+    /// service refuses to send an oversized body so the turn can compact instead
+    /// of hitting the provider's hard byte limit. Independent of the soft,
+    /// history-only `auto_compact_byte_limit` estimate. Omitted keeps existing
+    /// behaviour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_request_bytes: Option<i64>,
     /// Percentage of the context window considered usable for inputs, after
     /// reserving headroom for system prompts, tool overhead, and model output.
     #[serde(default = "default_effective_context_window_percent")]
@@ -346,6 +353,13 @@ impl ModelInfo {
 
     pub fn auto_compact_byte_limit(&self) -> Option<i64> {
         self.auto_compact_byte_limit
+    }
+
+    /// Configured serialized request-body byte limit, if any.
+    pub fn max_request_bytes(&self) -> Option<usize> {
+        self.max_request_bytes
+            .and_then(|limit| usize::try_from(limit).ok())
+            .filter(|limit| *limit > 0)
     }
 
     pub fn supports_personality(&self) -> bool {
@@ -615,6 +629,7 @@ mod tests {
             max_context_window: None,
             auto_compact_token_limit: None,
             auto_compact_byte_limit: None,
+            max_request_bytes: None,
             effective_context_window_percent: 95,
             experimental_supported_tools: vec![],
             input_modalities: default_input_modalities(),
@@ -637,6 +652,18 @@ mod tests {
         assert_eq!("minimal".parse(), Ok(ReasoningEffort::Minimal));
         assert_eq!("max".parse(), Ok(ReasoningEffort::Max));
         assert_eq!("ultra".parse(), Ok(ReasoningEffort::Ultra));
+    }
+
+    #[test]
+    fn max_request_bytes_accessor_ignores_non_positive_limits() {
+        let mut model = test_model(/*spec*/ None);
+        assert_eq!(model.max_request_bytes(), None);
+        model.max_request_bytes = Some(0);
+        assert_eq!(model.max_request_bytes(), None);
+        model.max_request_bytes = Some(-1);
+        assert_eq!(model.max_request_bytes(), None);
+        model.max_request_bytes = Some(1024);
+        assert_eq!(model.max_request_bytes(), Some(1024));
     }
 
     #[test]

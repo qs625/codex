@@ -2836,6 +2836,236 @@ async fn provider_context_window_compacts_prefix_with_one_item_suffix_then_retri
     assert_eq!(count_text(&retry_texts, "current request"), 1);
 }
 
+/// A serialized body over the configured byte limit must be routed into the
+/// existing compaction path instead of being sent, and the retry after
+/// compaction must be sent. The hook performs the compaction itself, so this
+/// pins the routing/error contract, not the real compactor's size reduction.
+#[test]
+#[serial(auto_compact_test_hook)]
+fn request_body_byte_limit_routes_to_compaction_and_retries() {
+    run_with_runtime_stack(|| async {
+        request_body_byte_limit_routes_to_compaction_and_retries_inner().await;
+    });
+}
+
+async fn request_body_byte_limit_routes_to_compaction_and_retries_inner() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let mut raw_session = Arc::try_unwrap(session)
+        .ok()
+        .expect("fixture has one strong owner");
+    raw_session.self_weak.take();
+    let _rollout = attach_thread_persistence(&mut raw_session).await;
+    let session = Arc::new(raw_session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let reference_context_item = session
+        .reference_context_item_for_turn(turn_context.as_ref())
+        .await;
+    session
+        .replace_history_for_test(
+            vec![
+                test_user_message("prefix before compact"),
+                test_user_message("tail before current"),
+            ],
+            Some(reference_context_item),
+        )
+        .await;
+
+    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    let compact_attempt_count = Arc::new(AtomicUsize::new(0));
+    let compact_attempt_count_for_hook = Arc::clone(&compact_attempt_count);
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::MidTurn)
+            {
+                compact_attempt_count_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
+                // Keep the persisted stable context identity: the tool audit on
+                // the retry needs the prepared display identity to still be
+                // resolvable, so this models a same-settings compact.
+                session
+                    .state
+                    .try_lock()
+                    .expect("session state should be available")
+                    .replace_in_memory_history_for_compact_prefix(vec![
+                        test_user_message("compacted prefix"),
+                    ]);
+                Some(Ok(true))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([
+                ScriptedTurnResponse::RequestBodyTooLarge {
+                    bytes: 9_000_000,
+                    limit: 8_000_000,
+                },
+                ScriptedTurnResponse::Completed,
+            ]),
+            request_count: Arc::clone(&regular_request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    assert_eq!(
+        compact_attempt_count.load(AtomicOrdering::SeqCst),
+        1,
+        "an oversized body must trigger one compaction"
+    );
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert_eq!(
+        regular_request_count.load(AtomicOrdering::SeqCst),
+        2,
+        "the compacted retry must be sent"
+    );
+    assert!(
+        visible_failures.errors.is_empty(),
+        "recovering from the byte limit must not surface a terminal error"
+    );
+}
+
+/// When the compact request itself exceeds the byte limit, the user must still
+/// see a terminal error. De-duplicating the compact-layer error must not turn
+/// this path into a silent no-op.
+#[test]
+#[serial(auto_compact_test_hook)]
+fn request_body_byte_limit_in_compact_request_surfaces_error() {
+    run_with_runtime_stack(|| async {
+        request_body_byte_limit_in_compact_request_surfaces_error_inner().await;
+    });
+}
+
+async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
+    let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    let mut turn_context = Arc::try_unwrap(turn_context)
+        .ok()
+        .expect("fixture has one strong turn context owner");
+    turn_context.model_info.auto_compact_token_limit = Some(1);
+    let turn_context = Arc::new(turn_context);
+    let mut raw_session = Arc::try_unwrap(session)
+        .ok()
+        .expect("fixture has one strong owner");
+    raw_session.self_weak.take();
+    let _rollout = attach_thread_persistence(&mut raw_session).await;
+    let session = Arc::new(raw_session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let reference_context_item = session
+        .reference_context_item_for_turn(turn_context.as_ref())
+        .await;
+    session
+        .replace_history_for_test(
+            vec![
+                test_user_message("prefix before compact"),
+                test_user_message("tail before current"),
+            ],
+            Some(reference_context_item),
+        )
+        .await;
+    session
+        .state
+        .lock()
+        .await
+        .set_token_info(Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 2,
+                ..TokenUsage::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 2,
+                ..TokenUsage::default()
+            },
+            model_context_window: turn_context.model_context_window(),
+        }));
+
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::PreTurn)
+            {
+                Some(Err(CodexErr::RequestBodyTooLarge {
+                    bytes: 9_000_000,
+                    limit: 8_000_000,
+                }))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+            request_count: Arc::new(AtomicUsize::new(0)),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    let visible_failures = drain_user_visible_failure_events(&rx);
+    assert_eq!(
+        visible_failures.errors.len(),
+        1,
+        "an oversized compact request must surface exactly one terminal error"
+    );
+    assert!(
+        visible_failures.errors[0].contains("byte limit"),
+        "unexpected error message: {}",
+        visible_failures.errors[0]
+    );
+}
+
 #[tokio::test]
 #[serial(auto_compact_test_hook)]
 async fn provider_context_window_compact_cancellation_does_not_emit_terminal_error() {
@@ -3801,6 +4031,7 @@ struct RequestLocalFallbackTurnClient {
 enum ScriptedTurnResponse {
     CancelAfterReasoningHeader(CancellationToken),
     ContextWindowExceeded,
+    RequestBodyTooLarge { bytes: usize, limit: usize },
     InvalidModelInput(protocol::error::InvalidModelInputError),
     Completed,
     Events(Vec<model_service_api::ModelResponseEvent>),
@@ -3959,6 +4190,11 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
                 }
                 ScriptedTurnResponse::ContextWindowExceeded => {
                     Err(model_service_api::ModelRequestError::context_window_exceeded())
+                }
+                ScriptedTurnResponse::RequestBodyTooLarge { bytes, limit } => {
+                    Err(model_service_api::ModelRequestError::from_codex_err(
+                        CodexErr::RequestBodyTooLarge { bytes, limit },
+                    ))
                 }
                 ScriptedTurnResponse::InvalidModelInput(error) => {
                     Err(model_service_api::ModelRequestError::from_codex_err(

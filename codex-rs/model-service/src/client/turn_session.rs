@@ -437,6 +437,7 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
         compression: Compression,
         auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        max_request_bytes: Option<usize>,
     ) -> ApiResponsesOptions {
         let turn_metadata_header = parse_turn_metadata_header(turn_metadata_header);
         let session_id = self.client.state.session_id.to_string();
@@ -464,6 +465,7 @@ impl ModelClientSession {
             },
             compression,
             turn_state: Some(Arc::clone(&self.turn_state)),
+            max_request_bytes,
         }
     }
 
@@ -552,6 +554,7 @@ impl ModelClientSession {
                     turn_metadata_header,
                     compression,
                     client_setup.auth.as_ref(),
+                    model_info.max_request_bytes(),
                 )
                 .await;
 
@@ -728,6 +731,7 @@ impl ModelClientSession {
                     turn_metadata_header,
                     compression,
                     client_setup.auth.as_ref(),
+                    model_info.max_request_bytes(),
                 )
                 .await;
             let request = self.client.build_responses_request(
@@ -793,12 +797,31 @@ impl ModelClientSession {
             let mut ws_request =
                 self.prepare_websocket_request(&request, client_metadata, generate);
             self.websocket_session.last_request = Some(request);
+            // Stamp the client-metadata timestamp first so the byte guard below
+            // measures exactly the frame that will be sent.
+            stamp_ws_stream_request_start_ms(&mut ws_request);
+            // The HTTP path measures the finalized body before sending; the
+            // WebSocket path serializes independently, so apply the same
+            // configured byte guard here. This is what the provider actually
+            // receives as a text frame, so it is not a conservative estimate.
+            // Checked before the inference trace starts so a rejected request
+            // never leaves a started-but-unterminated trace attempt.
+            if let Some(limit) = model_info.max_request_bytes() {
+                let bytes = crate::responses_client::measure_json_len(&ws_request)
+                    .map_err(|error| {
+                        map_api_error(ApiError::Stream(format!(
+                            "failed to measure websocket request: {error}"
+                        )))
+                    })?;
+                if bytes > limit {
+                    return Err(map_api_error(ApiError::RequestBodyTooLarge { bytes, limit }));
+                }
+            }
             let inference_trace_attempt = if warmup {
                 InferenceTraceAttempt::disabled()
             } else {
                 inference_trace.start_attempt()
             };
-            stamp_ws_stream_request_start_ms(&mut ws_request);
             inference_trace_attempt.record_started(&ws_request);
             let input_sources = ws_request.input_sources().to_vec();
             if self.websocket_session.connection.is_none() {

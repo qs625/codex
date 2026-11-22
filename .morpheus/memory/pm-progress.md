@@ -177,3 +177,176 @@ is running at that instant, so a build that starts seconds later simply
 recompiles. That is a time cost, not data loss, but a concurrent owner can be
 slowed. If that becomes a real problem, the script should also check the
 per-checkout `.git/index.lock` / recent mtimes rather than only live processes.
+
+### Acceptance correction: skill scan gain is 23%, not 9–10× (2026-11-22)
+
+I re-verified dev1's parallel skill scan with two independent methods and the
+owner's headline number does not hold for the installed product.
+
+Method: one isolated HOME (`analysis-artifacts/cold-probe-20261122`) holding a
+copy of the real 135MB session (`01a1f90e`), the real config/skills/plugins, and
+`diagnostics/provider-phase-trace.flag`. One `turn/start` per process, 5 rounds
+per arm, old and new capsule binaries, same input.
+
+| arm | `skills_for_config_ms` p50 | min | max |
+| --- | --- | --- | --- |
+| capsule 93aca991 (before) | 266.8 | 260.9 | 303.1 |
+| capsule a84c6e12 (after) | 205.3 | 201.0 | 217.2 |
+
+So the installed gain is about **−23%**, while the owner's bench reported
+757–829ms → 83–93ms. Both are real measurements; they measure different things:
+
+- the bench calls `load_skills_from_roots` directly with
+  `codex_file_system::LOCAL_FS`;
+- production `skills_for_config` also pays `skill_roots_for_config` (config-layer
+  resolution, plugin root enumeration, `repo_dot_codex_skill_roots` /
+  `repo_agents_skill_roots` metadata probes, root dedupe) and runs on
+  `exec-server::LocalFileSystem`, which adds a `file_system_for` dispatch and an
+  `UnsandboxedFileSystem` wrapper per call.
+
+`resume_cold_resume_thread_ms` is still ~330ms on the same probe, and
+`skills_for_config` is still its largest single component, so the ≤80ms target
+is not met. Dispatched to dev1 as `perf/skill-roots-cold`: add gated
+sub-segment timing inside `skills_for_config`, then optimize whichever of
+`skill_roots_for_config` / root probing / FS dispatch actually dominates. The
+timing hook must come from `skill-service-api` (`OnceLock<fn() -> bool>`
+injected by app-server) to avoid a `skill-service` → `model-service` cycle.
+
+### Fixed: main did not compile `skill-service` standalone
+
+`514bb6062` used `StreamExt::buffered` but declared only
+`futures = { workspace = true }`; the workspace sets
+`futures = { version = "0.3", default-features = false }` and `buffered` needs
+`alloc`. `cargo build -p skill-service` failed with E0599 on a clean feature
+resolution. `cargo test -p skill-service --lib` and `cargo build -p app-server`
+both passed only because feature unification from other workspace members
+enabled `alloc` — so the owner's verification could not have caught it.
+
+Fixed in `6fe962d1e` by declaring `features = ["alloc"]` explicitly. Re-verified
+`cargo build -p skill-service`, `cargo test -p skill-service --lib` (64 passed),
+`cargo build -p app-server --bin app-server`, and standalone builds of
+`plugin-service`, `thread-service`, `model-service`, `config-service`.
+
+Lesson for the gate: a new dependency use in a leaf crate must be validated with
+that crate built alone, not only through the app-server umbrella.
+
+### Attribution: where the remaining skill time actually is (2026-11-22)
+
+Two controlled experiments on main (temporary test, deleted, nothing committed):
+
+1. FS implementation cost. Same real roots, single thread,
+   `load_skills_from_roots`:
+
+   | FS impl | p50 | min |
+   | --- | --- | --- |
+   | `codex_file_system::LOCAL_FS` | 92.1ms | 89.7ms |
+   | `exec_server::LocalFileSystem::with_runtime_paths` | 112.4ms | 101.9ms |
+
+   Both do two syscalls per `get_metadata` (`metadata` + `symlink_metadata`);
+   the ~20ms delta is the `LocalFileSystem` → `file_system_for` →
+   `UnsandboxedFileSystem` double `Box::pin`/trait forwarding. So the FS wrapper
+   is worth at most ~20ms and is not where to spend effort.
+
+2. The real gap. Installed `skills_for_config_ms` is p50 ≈ 204ms while
+   `load_skills_from_roots` alone costs ~112ms on the production FS with the
+   same inputs. The ~90ms difference is entirely before `load_config_outcome`:
+   `skill_roots_for_config` (layer-stack folders, `repo_dot_codex_skill_roots`,
+   `repo_agents_skill_roots`, root dedupe/canonicalize),
+   `skill_config_rules_from_stack`, and the cache-key hash.
+
+Sent to dev1 so the next tranche targets `skill_roots_for_config` with
+sub-segment evidence rather than the FS layer.
+
+### Proof: the byte trigger fires on a real request (2026-11-22)
+
+Capsule `f2db4e05…` (sourceCommit `1f282c98f`, revision 549340) adds byte facts
+to the `auto_compact_trigger` event, so a byte-only trigger is no longer
+invisible in production logs.
+
+Decisive test on the isolated probe home with the byte limit temporarily lowered
+to 500KB (config restored afterwards). One cold `turn/start` produced:
+
+```
+reason="pre_turn_threshold"
+threshold=475000  threshold_reached=false
+auto_compact_byte_limit=500000  byte_limit_reached=true
+model_visible_bytes=645905
+total_usage_tokens=157090
+```
+
+and a real `turn_id="auto-compact-0"` provider request followed. That is the
+proof I previously lacked: compaction was triggered purely by bytes, with the
+token budget at one third of its threshold. The unit tests could only assert the
+predicate; this is the end-to-end behaviour.
+
+Current real traffic maxes at `body_bytes≈4.79MB` against the user's 6MB setting
+and the proxy's 8MB cap, so the guard has not yet fired in normal use — it is
+armed but not exercised. 4.79MB is close enough to 6MB that long threads will
+start compacting on bytes rather than tokens; that is the intended behaviour, but
+it means the 6MB value is a headroom choice, not a measured optimum. A better
+value needs the distribution of real long-thread body sizes plus the cost of a
+compaction round, which we do not have yet.
+
+Note: `total_usage_tokens` on the compacted thread was 157k while bytes were
+645KB — ~4.1 bytes/token, well below the 7.6 bytes/token ratio I measured
+earlier. So a single global bytes-per-token constant would be unsafe in either
+direction; the byte trigger has to stay independent.
+
+### Merged: hard request-body byte guard (`6cd57552a`, dev2)
+
+`ef8014586` merged as `6cd57552a`. This is the send-side counterpart to the soft
+byte trigger and is **not** a duplicate:
+
+- `auto_compact_byte_limit` (mine): soft, history-only estimate, fires before
+  the turn to compact early. Costs one extra estimate pass per turn.
+- `max_request_bytes` (dev2): hard, exact serialized-body limit measured with a
+  non-allocating `ByteCounter` over `serde_json::to_writer`, checked at the
+  moment of send. Unset costs nothing; set costs one extra serialization.
+
+Coverage: Responses HTTP, Responses WebSocket, Chat Completions. On overrun it
+returns `CodexErr::RequestBodyTooLarge` (not retryable, surfaces as
+`BadRequest`) which reuses the existing context-window compact recovery branch,
+so the turn compacts and retries. Terminal failure emits one actionable error
+that says a single oversized item cannot be fixed by compacting history.
+
+Merge had 11 conflicted files, all of the "both sides add a field" shape. The
+mechanical both-sides merge produced three broken blocks that I had to repair by
+hand: two `if let` without a closing brace (`model_info.rs`,
+`provider_runtime.rs`), a broken `format!` argument list
+(`model_settings.rs`), and an unclosed `auto_compact_byte_limit()` accessor
+(`openai_models.rs`). Lesson: after a both-sides merge on struct field lists,
+always compile — a textual merge can be syntactically invalid even when both
+sides look additive.
+
+Also added the missing `auto_compact_byte_limit: None` to
+`app-server/tests/common/models_cache.rs`, which dev2 flagged and which main
+itself was missing.
+
+Verified after merge: `cargo check` on protocol/model-service-api/config-service/
+model-service/thread-service/app-server, `cargo test -p model-service --lib
+responses_client::` (4 passed), `-p thread-service --lib request_body_byte_limit`
+(2 passed) and `compact_trigger_trace` (2 passed), `config_schema_matches_fixture`
+(1 passed), `app-server` build.
+
+### Decision: allow changing references indexing, with hard limits (2026-11-22)
+
+dev1's sub-segment timing refuted my earlier hypothesis: `skill_roots_for_config`
+costs 0.4ms. The whole cost is in `load_config_outcome`, and the single biggest
+item is `build_implicit_skill_path_indexes` recursively enumerating each skill's
+`references/` tree — `~/.agents/skills/bytedcli/references` alone (650 dirs /
+1314 files) is ~92ms of the total.
+
+Installed effect of dev1's work so far: ~205ms → **112ms p50 (−45%)**, measured
+on the same isolated HOME/thread with 5 rounds. Not yet ≤80ms.
+
+To get below 80ms the references index has to stop being eagerly enumerated. I
+approved that change with explicit limits: no change to `SkillLoadOutcome`
+shape/semantics, no persisted cache or on-disk index, results must stay
+deterministically equivalent to the serial full walk for every consumer, and any
+lazy path must report its measured worst-case latency. Before writing code dev1
+must answer who consumes the index and which consumers actually need the full
+file list.
+
+Also: `~/.morpheus/bin/disk-cleanup.sh` now covers the shared cargo target
+(`debug/incremental` plus newest-N fingerprint dirs per crate), which took free
+space from 13GiB back to 91GiB during this session.
