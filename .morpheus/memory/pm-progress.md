@@ -908,6 +908,41 @@ Known remaining gap, now assigned to dev3: runtime appends
 still re-accumulates full sections turn by turn. The cold-resume peak is fixed;
 the steady-state growth is not.
 
+### Process notes from this round (2026-11-23)
+
+Three things I got wrong and had to correct, worth keeping so I don't repeat them:
+
+1. **I trusted a stale `git status` reading.** I told dev3 its uncommitted
+   `display_history.rs` change had vanished and asked for an urgent explanation.
+   The change was there; I had caught a transient view. Lesson: before raising
+   data-loss alarm, re-read with `git diff --stat` and, if still ambiguous, ask
+   the owner rather than asserting loss. Raising a false alarm costs the owner a
+   real interruption.
+2. **My first fix shape for runtime append was incomplete.** I suggested slimming
+   only the `Group::Items` tail branch; dev3 correctly pointed out the first
+   runtime append after a resume lands on a `ResumedPrefix` group and would take
+   the `else` branch, silently escaping the slim. The correct predicate is
+   "groups is non-empty" (i.e. this is an append onto an existing display), not
+   "the last group is Items". Good catch by the owner; I should have traced the
+   group layout before proposing a shape.
+3. **Two of my concerns were already answerable by reading code, not by asking.**
+   `updated_at` comes from file mtime (`list.rs:1645`), so the head early-exit
+   cannot stale it; and the legacy guard holds because
+   `legacy_init_context_needs_upgrade` requires `prepared_display_item.is_none()`
+   while `slim_turn_context_payload` only fires on `is_some()`. I verified both
+   myself in the end, but I first spent turns asking owners to check. Next time,
+   read the two functions before spending an owner round-trip.
+
+Also worth recording: dev1 reported that it briefly used `git stash` to obtain a
+baseline, then popped it within 40s. Stash is global and can touch other agents'
+work; the standing rule is worktree for baselines. The stash stack was verified
+back to its original top entry (`r301-reviewed-products-for-baseline`).
+
+Disk pressure recurred and was handled by deleting only consumed historical
+analysis artifacts (11-17/11-19 probe binaries and dSYM bundles) plus
+regenerable `debug/incremental` when no rustc was running: 24GiB → 34GiB. Nothing
+an owner was actively using was removed.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
