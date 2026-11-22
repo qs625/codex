@@ -256,3 +256,38 @@ Two controlled experiments on main (temporary test, deleted, nothing committed):
 
 Sent to dev1 so the next tranche targets `skill_roots_for_config` with
 sub-segment evidence rather than the FS layer.
+
+### Proof: the byte trigger fires on a real request (2026-11-22)
+
+Capsule `f2db4e05…` (sourceCommit `1f282c98f`, revision 549340) adds byte facts
+to the `auto_compact_trigger` event, so a byte-only trigger is no longer
+invisible in production logs.
+
+Decisive test on the isolated probe home with the byte limit temporarily lowered
+to 500KB (config restored afterwards). One cold `turn/start` produced:
+
+```
+reason="pre_turn_threshold"
+threshold=475000  threshold_reached=false
+auto_compact_byte_limit=500000  byte_limit_reached=true
+model_visible_bytes=645905
+total_usage_tokens=157090
+```
+
+and a real `turn_id="auto-compact-0"` provider request followed. That is the
+proof I previously lacked: compaction was triggered purely by bytes, with the
+token budget at one third of its threshold. The unit tests could only assert the
+predicate; this is the end-to-end behaviour.
+
+Current real traffic maxes at `body_bytes≈4.79MB` against the user's 6MB setting
+and the proxy's 8MB cap, so the guard has not yet fired in normal use — it is
+armed but not exercised. 4.79MB is close enough to 6MB that long threads will
+start compacting on bytes rather than tokens; that is the intended behaviour, but
+it means the 6MB value is a headroom choice, not a measured optimum. A better
+value needs the distribution of real long-thread body sizes plus the cost of a
+compaction round, which we do not have yet.
+
+Note: `total_usage_tokens` on the compacted thread was 157k while bytes were
+645KB — ~4.1 bytes/token, well below the 7.6 bytes/token ratio I measured
+earlier. So a single global bytes-per-token constant would be unsafe in either
+direction; the byte trigger has to stay independent.
