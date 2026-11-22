@@ -2690,3 +2690,13 @@ Measured duplication is still real but **persistence-only**: on
 `prepared_display_item` 4.46MB **and** `assembly` 4.46MB — assembly is 23.9% of
 the segment. So dedup is a rollout-size/disk/cold-parse win, not a 413 fix. Any
 future tranche must state it that way.
+
+### Queued: client `snapshot` timer excludes the RPC round-trip
+
+`apps/root-worker-prototype/src/App.tsx:1885` creates the client operation
+**after** `await window.codexDesktop.readThread(threadId)` resolves, so
+`beginClientOperation("snapshot", …)` starts the clock post-response. The
+client-side "snapshot" number therefore measures only local projection, never
+the RPC/back-end latency it is compared against. Fix: begin the operation
+before the await (or start a separate `read_rpc` phase) and keep the existing
+projection phase as a nested lap. Not dispatched yet; no dev checkout free.
