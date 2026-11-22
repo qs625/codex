@@ -103,3 +103,53 @@ deleting `debug/incremental` and all but the newest 5 fingerprint dirs per crate
 (~3,450 dirs); free space went 10GB → 93GB. The scheduled `disk-cleanup.sh` only
 knows the old per-checkout `codex-rs/target` paths, so it does **not** cover this
 shared target and will not prevent a repeat.
+
+### Merged and installed: parallel cold skill scan (2026-11-22)
+
+`3fe2839cb` merges dev1 `514bb6062`
+(`perf(skill-service): parallelize cold skill scan`). Capsule `a84c6e12…`
+(sourceCommit `3fe2839cb`, control revision 549336) is installed:
+`externalCurrent == selected ==` direct child, pid 59084.
+
+What changed in `skill-service/src/loader.rs`, keeping every discovery rule
+intact:
+
+- Per-directory entry `get_metadata` now runs `buffered(16)`; the SKILL.md probe
+  reuses that same metadata instead of a second stat.
+- Discovery still walks BFS in the original order and only records skill paths;
+  `parse_skill_file` then runs `buffered(32)` and results are folded back in
+  discovery order, so `skills` and `errors` ordering is unchanged.
+- Unchanged: depth 6, 2000-dir cap and its truncation warning, `visited_dirs`
+  canonicalized symlink dedupe, System-scope symlink exclusion, `references/`
+  pruning only for a real non-symlink SKILL.md, error handling.
+
+Independent PM re-verification (not relying on the owner's numbers):
+
+- `cargo test -p skill-service --lib` → 64 passed; `app-server` build OK.
+- I rebuilt the baseline source from `36b80ec62` into
+  `analysis-artifacts/skill-scan-parallel/baseline-src` and ran the same bench
+  binary against both trees, single-thread, 3 rounds each:
+
+| arm | p50 (3 runs) | min |
+| --- | --- | --- |
+| base | 791.8 / 543.3 / 849.9 ms | 122.9–706.7 |
+| new | 86.0 / 82.1 / 86.3 ms | 70.5–71.3 |
+
+Both arms produced the identical fingerprint `skills=103 errors=0
+hash=24355e96713cbf97`, so the speedup did not change the discovered set.
+
+Installed `session_spawn_phases` after this capsule were three spawns inside 1.3s
+(`skills_for_config_ms` = 56.7 / 183.4 / 349.2), i.e. contaminated by mutual
+contention; they are not usable as a single-shot before/after. The clean bench
+numbers above are the evidence of record. A later uncontended spawn should be
+checked opportunistically.
+
+### Operational note: disk cleanup script does not cover the shared target
+
+`~/.morpheus/bin/disk-cleanup.sh` still only deletes
+`<checkout>/codex-rs/target/debug/{incremental,build,deps}` for the four
+checkouts. Builds here go to `~/.cargo/targets/source_workspace-50c3ce8f`
+(shared via `.cargo/config.toml`), so the scheduled job cannot reclaim the
+directory that actually grows. Free space fell to 10GB twice in one session and
+was recovered manually (10GB → 93GB). Fixing the script is a small, separate
+follow-up and has not been done.
