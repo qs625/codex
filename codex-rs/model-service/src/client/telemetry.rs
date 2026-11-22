@@ -234,7 +234,7 @@ pub(super) fn api_error_http_status(error: &ApiError) -> Option<u16> {
     }
 }
 
-pub(super) struct ApiTelemetry {
+pub(crate) struct ApiTelemetry {
     session_telemetry: SharedSessionTelemetry,
     auth_context: AuthRequestTelemetryContext,
     request_route_telemetry: RequestRouteTelemetry,
@@ -255,6 +255,18 @@ pub(super) struct ApiTelemetry {
 }
 
 impl ApiTelemetry {
+    fn body_size_probe_enabled(&self) -> bool {
+        crate::ProviderPhase::enabled()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_recorded_attempt_for_test(&self, attempt: u64) -> bool {
+        self.http_attempts
+            .lock()
+            .ok()
+            .is_some_and(|attempts| attempts.contains_key(&attempt))
+    }
+
     pub(super) fn new(
         session_telemetry: SharedSessionTelemetry,
         auth_context: AuthRequestTelemetryContext,
@@ -322,7 +334,7 @@ fn emit_body_size_facts(
         event = "provider_body_size",
         logical_request_id,
         send_ordinal,
-        json_bytes = facts.json_bytes,
+        body_bytes = facts.body_bytes,
         wire_bytes = facts.wire_bytes,
         instructions_bytes = facts.instructions_bytes,
         tools_bytes = facts.tools_bytes,
@@ -366,7 +378,7 @@ impl RequestTelemetry for ApiTelemetry {
     }
 
     fn attach_body_size_probe(&self, attempt: u64, request: &mut transport_client_types::Request) {
-        if !crate::ProviderPhase::enabled() {
+        if !self.body_size_probe_enabled() {
             return;
         }
         let Some(context) = self.http_attempts.lock().ok()
@@ -616,7 +628,7 @@ mod body_size_tests {
                 42,
                 3,
                 &transport_client_types::BodySizeFacts {
-                    json_bytes: 1606,
+                    body_bytes: 1606,
                     wire_bytes: 1606,
                     instructions_bytes: Some(1242),
                     tools_bytes: Some(67),
@@ -632,7 +644,7 @@ mod body_size_tests {
         assert_eq!(fields["event"], "\"provider_body_size\"");
         assert_eq!(fields["logical_request_id"], "42");
         assert_eq!(fields["send_ordinal"], "3");
-        assert_eq!(fields["json_bytes"], "1606");
+        assert_eq!(fields["body_bytes"], "1606");
         assert_eq!(fields["wire_bytes"], "1606");
         assert_eq!(fields["input_items"], "2");
         // Counts only: no prompt/tool text, URLs, or headers.
@@ -644,7 +656,7 @@ mod body_size_tests {
                         | "message"
                         | "logical_request_id"
                         | "send_ordinal"
-                        | "json_bytes"
+                        | "body_bytes"
                         | "wire_bytes"
                         | "instructions_bytes"
                         | "tools_bytes"
@@ -655,4 +667,5 @@ mod body_size_tests {
             );
         }
     }
+
 }

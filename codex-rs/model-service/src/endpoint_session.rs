@@ -322,7 +322,6 @@ pub(crate) mod tests {
         requests: std::sync::Mutex<Vec<Request>>,
         fail_first: bool,
     }
-
     #[tokio::test]
     async fn body_size_probe_is_optional_and_measures_the_sent_body() {
         // Default trait impl: no probe attached, so no measurement work at all.
