@@ -1360,10 +1360,12 @@ impl RolloutEnvelope {
 /// Constant-time fast path for the loaded-resume projection.
 ///
 /// The projection keeps only session metadata and `thread_run_config_updated`
-/// events. `response_item`, `turn_context` and `compacted` payloads can never
-/// contribute past the head and are the bulk of a long rollout, so recognising
-/// them from the canonical `{"timestamp":"..","type":"..","payload":{` prefix
-/// avoids lexing megabytes of payload just to discard the item.
+/// events. `response_item`, `turn_context` and `compacted` payloads, and any
+/// `event_msg` whose payload discriminator is a known event other than
+/// `thread_run_config_updated`, can never contribute past the head and are the
+/// bulk of a long rollout. Recognising them from the canonical
+/// `{"timestamp":"..","type":"..","payload":{` prefix avoids lexing megabytes of
+/// payload just to discard the item.
 ///
 /// It rejects anything it cannot prove harmless: non-canonical whitespace,
 /// truncated writes, trailing data, a duplicate `payload` key, any top-level key
@@ -1378,6 +1380,18 @@ impl RolloutEnvelope {
 /// counter is only reported by the separate `load_rollout_items` extraction
 /// path, never by this projection's caller, and no such line exists in the
 /// large real archives this was measured on.
+///
+/// That caveat applies to every item type this skips, including the
+/// `event_msg` lines added for the warm-head scan: a canonical, brace-balanced
+/// event whose payload is not valid JSON is skipped rather than counted. An
+/// unknown discriminator always falls back to the typed parser, so genuine
+/// parse errors on unfamiliar events are still reported.
+///
+/// Retained items are never affected. For an `event_msg`, the payload's first
+/// `type` decides, but the typed parser's DOM fallback is last-key-wins, so a
+/// duplicate `type` later in the object could otherwise retain a line the fast
+/// path drops. To keep retained semantics identical the fast path also falls
+/// back when `thread_run_config_updated` appears anywhere else in the line.
 fn is_skippable_loaded_resume_item(text: &str) -> bool {
     const TIMESTAMP_PREFIX: &str = "{\"timestamp\":\"";
     let Some(after_timestamp) = text.as_bytes().strip_prefix(TIMESTAMP_PREFIX.as_bytes()) else {
@@ -1402,7 +1416,10 @@ fn is_skippable_loaded_resume_item(text: &str) -> bool {
         return false;
     };
     let item_type = &rest[..type_end];
-    if !matches!(item_type, "response_item" | "turn_context" | "compacted") {
+    if !matches!(
+        item_type,
+        "response_item" | "turn_context" | "compacted" | "event_msg"
+    ) {
         return false;
     }
     // The payload's opening brace is part of the prefix above.
@@ -1414,8 +1431,65 @@ fn is_skippable_loaded_resume_item(text: &str) -> bool {
     // `\uXXXX` spelling, makes the payload close early, so `payload_closes_envelope`
     // rejects the line and the normal parser keeps its last-key semantics. A
     // second `payload` key is checked directly as well.
-    memchr::memmem::find_iter(text.as_bytes(), b"\"payload\":").count() == 1
-        && payload_closes_envelope(payload)
+    let structurally_closed =
+        memchr::memmem::find_iter(text.as_bytes(), b"\"payload\":").count() == 1
+            && payload_closes_envelope(payload);
+
+    if item_type != "event_msg" {
+        return structurally_closed;
+    }
+
+    // Past the head the projection only keeps `thread_run_config_updated`
+    // events, so every other known event is discarded. Deciding that from the
+    // payload's *first* top-level key (`type`, which the canonical prefix above
+    // already fixed) avoids lexing multi-megabyte payloads such as
+    // `token_count` and `thread_context_usage_updated`.
+    //
+    // The value is read structurally, not with a regex: if `type` is not the
+    // payload's first key, the prefix does not match and the line falls back,
+    // so a nested `type` can never be mistaken for the discriminator.
+    let Some(after_first_key) = payload.strip_prefix("\"type\":\"") else {
+        return false;
+    };
+    let Some(discriminator_end) = after_first_key
+        .as_bytes()
+        .iter()
+        .position(|byte| matches!(byte, b'"' | b'\\'))
+    else {
+        return false;
+    };
+    let discriminator = &after_first_key[..discriminator_end];
+    if discriminator == "thread_run_config_updated" {
+        // Retained; let the typed parser decode it.
+        return false;
+    }
+    // An unknown discriminator must reach the typed parser so it keeps its
+    // existing error accounting instead of being silently dropped.
+    if !protocol::protocol::EventMsg::is_known_discriminator(discriminator) {
+        return false;
+    }
+    // The payload's first `type` is not the retained event, but a duplicate
+    // `type` later in the same object would be collapsed to last-key-wins by
+    // the typed parser's DOM fallback. If that later value is a valid
+    // `thread_run_config_updated`, the typed parser retains the line while
+    // reading only the first discriminator here would drop it. Keep retained
+    // semantics identical by falling back whenever the config discriminator
+    // appears anywhere else in the line. This only affects corrupted /
+    // hand-edited input (the writer never emits duplicate keys); a payload that
+    // merely quotes this string also falls back, costing speed but never
+    // correctness. Real archives contain no such line past the head.
+    //
+    // Known exemption: this is a literal byte search, so a later duplicate
+    // `type` whose value is spelled with a JSON unicode escape (e.g.
+    // `thread_run_config_updat\u0065d`) decodes to the same variant for the
+    // typed parser but is not matched here. Such a line would be skipped and
+    // could drop the retained config. That spelling is hand-edited/foreign
+    // only — the writer emits the ASCII name unescaped and never duplicates
+    // keys — and closing it would mean a JSON-string-aware scan of the whole
+    // payload, which costs the speedup for a shape no real archive contains.
+    let has_later_config =
+        memchr::memmem::find(text.as_bytes(), b"thread_run_config_updated").is_some();
+    structurally_closed && !has_later_config
 }
 
 /// Cheap tail check for a canonical line.
