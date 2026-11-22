@@ -246,3 +246,360 @@ async fn record_initial_history_resumed_trailing_incomplete_turn_compaction_clea
     );
     assert!(session.reference_context_item().await.is_none());
 }
+
+fn prepared_display_item(id: &str, sections: usize) -> protocol::items::InjectedContextItem {
+    protocol::items::InjectedContextItem {
+        id: id.to_string(),
+        kind: Some(protocol::items::InjectedContextKind::Initialization),
+        injection_reason: Some("initialization".to_string()),
+        title: "Initialization Context".to_string(),
+        preview: format!("{sections} sections"),
+        sections: (0..sections)
+            .map(|order| protocol::items::InjectedContextSection {
+                id: Some(format!("{id}:{order}")),
+                kind: if order == sections - 1 { "tools" } else { "other" }.to_string(),
+                channel: Some("developer".to_string()),
+                placement: Some("initialContext".to_string()),
+                order: Some(order as u32),
+                label: format!("section {order}"),
+                text: format!("payload {order}"),
+                structured: None,
+            })
+            .collect(),
+    }
+}
+
+fn turn_context_with_display(
+    turn_context: &TurnContext,
+    turn_id: &str,
+    display: protocol::items::InjectedContextItem,
+) -> RolloutItem {
+    let mut item = turn_context_item(turn_context, Some(turn_id.to_string()), "model");
+    item.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+        prepared_display_item: Some(display),
+        ..Default::default()
+    });
+    RolloutItem::TurnContext(item)
+}
+
+#[test]
+fn durable_turn_context_item_keeps_identity_and_drops_only_sections() {
+    let display = prepared_display_item("ctx-1", 3);
+    let mut item = protocol::protocol::TurnContextItem {
+        turn_id: Some("turn-1".to_string()),
+        trace_id: None,
+        cwd: PathBuf::from("/tmp"),
+        current_date: None,
+        timezone: None,
+        approval_policy: protocol::protocol::AskForApproval::Never,
+        sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+        permission_profile: None,
+        network: None,
+        file_system_sandbox_policy: None,
+        model: "model".to_string(),
+        personality: None,
+        collaboration_mode: None,
+        realtime_active: None,
+        effort: None,
+        summary: protocol::config_types::ReasoningSummary::Auto,
+        user_instructions: None,
+        developer_instructions: None,
+        init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["dev".to_string()],
+            contextual_user_sections: vec!["user".to_string()],
+            prepared_display_item: Some(display.clone()),
+            assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                id: display.id.clone(),
+                injection_reason: display.injection_reason.clone(),
+                sections: Vec::new(),
+            }),
+        }),
+        final_output_json_schema: None,
+        truncation_policy: None,
+    };
+
+    let durable = super::durable_turn_context_item(&item);
+    let durable_snapshot = durable.init_context_snapshot.as_ref().expect("snapshot");
+    let durable_display = durable_snapshot
+        .prepared_display_item
+        .as_ref()
+        .expect("identity retained");
+    assert!(durable_display.sections.is_empty());
+    assert_eq!(durable_display.id, display.id);
+    assert_eq!(durable_display.kind, display.kind);
+    assert_eq!(durable_display.injection_reason, display.injection_reason);
+    assert_eq!(durable_display.title, display.title);
+    assert_eq!(durable_display.preview, display.preview);
+    assert_eq!(
+        durable_snapshot.developer_sections,
+        item.init_context_snapshot
+            .as_ref()
+            .unwrap()
+            .developer_sections
+    );
+    assert_eq!(
+        durable_snapshot.contextual_user_sections,
+        item.init_context_snapshot
+            .as_ref()
+            .unwrap()
+            .contextual_user_sections
+    );
+    assert_eq!(
+        durable_snapshot.assembly,
+        item.init_context_snapshot.as_ref().unwrap().assembly
+    );
+    // The source item is untouched.
+    assert_eq!(
+        item.init_context_snapshot
+            .as_ref()
+            .unwrap()
+            .prepared_display_item
+            .as_ref()
+            .unwrap()
+            .sections
+            .len(),
+        3
+    );
+}
+
+#[tokio::test]
+async fn reconstruction_resolves_identity_only_reference_to_nearest_earlier_full_record() {
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-1", 3);
+    let mut identity_only = full.clone();
+    identity_only.sections = Vec::new();
+
+    let rollout_items = vec![
+        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_context_with_display(&turn_context, "turn-2", identity_only.clone()),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("reference context item");
+    assert_eq!(
+        reference.turn_id.as_deref(),
+        Some("turn-2"),
+        "replay must still select the newest turn"
+    );
+    let resolved = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("prepared display item");
+    assert_eq!(resolved.sections.len(), full.sections.len());
+    assert_eq!(resolved.sections, full.sections);
+}
+
+#[tokio::test]
+async fn reconstruction_keeps_identity_only_reference_when_no_earlier_full_record_exists() {
+    let (session, turn_context) = make_session_and_context().await;
+    let mut identity_only = prepared_display_item("ctx-1", 3);
+    identity_only.sections = Vec::new();
+    let rollout_items = vec![turn_context_with_display(
+        &turn_context,
+        "turn-1",
+        identity_only,
+    )];
+
+    // Degrades explicitly instead of panicking or dropping the baseline.
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("baseline retained");
+    let prepared = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("identity retained");
+    assert_eq!(prepared.id, "ctx-1");
+    assert!(prepared.sections.is_empty());
+}
+
+#[tokio::test]
+async fn reconstruction_resolution_is_stable_after_rollback() {
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-1", 3);
+    let mut identity_only = full.clone();
+    identity_only.sections = Vec::new();
+    let rollout_items = vec![
+        turn_started("turn-1"),
+        user_event("first"),
+        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_complete("turn-1"),
+        turn_started("turn-2"),
+        user_event("second"),
+        turn_context_with_display(&turn_context, "turn-2", identity_only),
+        turn_complete("turn-2"),
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+        )),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("reference after rollback");
+    assert_eq!(reference.turn_id.as_deref(), Some("turn-1"));
+    let resolved = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("prepared display item");
+    assert_eq!(resolved.sections, full.sections);
+}
+
+#[tokio::test]
+async fn reconstruction_resolves_duplicate_turn_id_to_earlier_full_record() {
+    // A single turn can persist two `TurnContext`s: a compaction checkpoint
+    // writes one, and the turn's ordinary path writes another. The reference is
+    // the later duplicate, which is identity-only; resolution must anchor at the
+    // last occurrence of the turn id so the earlier full record stays in range.
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-dup", 4);
+    let mut identity_only = full.clone();
+    identity_only.sections = Vec::new();
+
+    let rollout_items = vec![
+        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_context_with_display(&turn_context, "turn-1", identity_only),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("reference context item");
+    assert_eq!(reference.turn_id.as_deref(), Some("turn-1"));
+    let resolved = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("prepared display item");
+    assert_eq!(
+        resolved.sections, full.sections,
+        "the earlier full record must be recovered despite the duplicate turn id"
+    );
+}
+
+#[tokio::test]
+async fn reconstruction_resolves_compaction_full_then_ordinary_identity_after_rollback() {
+    // End-to-end shape of the real defect: compaction writes the full baseline
+    // for turn-2, the ordinary path then writes an identity-only record for the
+    // same turn-2, and a rollback drops the newest turn. Resolution must still
+    // anchor at the last turn-2 occurrence and recover the compaction payload.
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-compact", 5);
+    let mut identity_only = full.clone();
+    identity_only.sections = Vec::new();
+
+    let rollout_items = vec![
+        turn_started("turn-1"),
+        user_event("first"),
+        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_complete("turn-1"),
+        turn_started("turn-2"),
+        user_event("second"),
+        // Compaction checkpoint for turn-2: full payload.
+        turn_context_with_display(&turn_context, "turn-2", full.clone()),
+        // Ordinary path for the same turn-2: identity-only.
+        turn_context_with_display(&turn_context, "turn-2", identity_only),
+        turn_complete("turn-2"),
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+        )),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("reference after rollback");
+    assert_eq!(
+        reference.turn_id.as_deref(),
+        Some("turn-1"),
+        "rollback drops the newest turn"
+    );
+    let resolved = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("prepared display item");
+    assert_eq!(resolved.sections, full.sections);
+}
+
+#[tokio::test]
+async fn ordinary_turns_do_not_rewrite_the_full_prepared_payload() {
+    use crate::session::tests::{attach_thread_persistence, make_session_and_context};
+
+    let (mut session, mut turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "retained",
+        "parameters": {"type": "object", "description": "schema ".repeat(2048)}
+    })];
+    let cancellation = CancellationToken::new();
+    session
+        .persist_initial_tools_before_dispatch(&turn_context, &tools, &cancellation)
+        .await
+        .expect("initial tools audit");
+
+    let mut sizes = Vec::new();
+    for index in 0..4 {
+        turn_context.sub_id = format!("ordinary-{index}");
+        session
+            .record_context_updates_and_set_reference_context_item(&turn_context)
+            .await;
+        session.flush_rollout().await.expect("flush");
+        sizes.push(std::fs::metadata(&rollout_path).expect("metadata").len());
+    }
+
+    // Each ordinary turn appends only identity-level data, so the growth per turn
+    // must stay far below one full prepared payload (~1MB in production).
+    for pair in sizes.windows(2) {
+        let growth = pair[1].saturating_sub(pair[0]);
+        assert!(
+            growth < 100 * 1024,
+            "an ordinary turn must not rewrite the full prepared payload (grew {growth} bytes)"
+        );
+    }
+
+    session.flush_rollout().await.expect("final flush");
+    let items = rollout::RolloutRecorder::load_rollout_items(&rollout_path)
+        .await
+        .expect("load rollout")
+        .0;
+    let mut full = 0usize;
+    let mut identity_only = 0usize;
+    for item in items.iter().filter(|item| matches!(item, RolloutItem::TurnContext(_))) {
+        let RolloutItem::TurnContext(context) = item else { unreachable!() };
+        let display = context
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .expect("prepared display");
+        if display.sections.is_empty() {
+            identity_only += 1;
+        } else {
+            full += 1;
+        }
+    }
+    assert_eq!(identity_only, 4, "one identity-only record per ordinary turn");
+    assert!(
+        full >= 1,
+        "at least the bootstrap turn owns the full payload"
+    );
+}

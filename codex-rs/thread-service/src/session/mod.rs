@@ -238,6 +238,8 @@ mod events_history;
 mod display_history;
 pub(crate) use events_history::response_item_id;
 pub(crate) use events_history::tool_facts;
+#[cfg(test)]
+pub(crate) use events_history::durable_turn_context_item;
 mod handlers;
 #[cfg(test)]
 pub(crate) mod history_test_support;

@@ -2684,13 +2684,52 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
             _ => None,
         })
         .unwrap();
+    // Ordinary turns persist the prepared display identity only; the full
+    // section payload stays in memory and is recovered by resolving backwards to
+    // the earlier full record. The durable baseline must therefore be the same
+    // identity with no sections, and must not have drifted in any other field.
+    let in_memory = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .expect("in-memory reference has a snapshot");
+    let durable_snapshot = durable
+        .init_context_snapshot
+        .clone()
+        .expect("durable turn context has a snapshot");
     assert_eq!(
-        durable.init_context_snapshot,
-        session
-            .reference_context_item()
-            .await
-            .unwrap()
-            .init_context_snapshot
+        durable_snapshot.developer_sections,
+        in_memory.developer_sections
+    );
+    assert_eq!(
+        durable_snapshot.contextual_user_sections,
+        in_memory.contextual_user_sections
+    );
+    assert_eq!(durable_snapshot.assembly, in_memory.assembly);
+    let durable_prepared = durable_snapshot
+        .prepared_display_item
+        .expect("durable identity is retained");
+    let in_memory_prepared = in_memory
+        .prepared_display_item
+        .expect("in-memory reference keeps the full display item");
+    assert_eq!(durable_prepared.id, in_memory_prepared.id);
+    assert_eq!(durable_prepared.kind, in_memory_prepared.kind);
+    assert_eq!(
+        durable_prepared.injection_reason,
+        in_memory_prepared.injection_reason
+    );
+    assert_eq!(durable_prepared.title, in_memory_prepared.title);
+    assert_eq!(durable_prepared.preview, in_memory_prepared.preview);
+    // Deduplicated on disk, but never lost: the in-memory copy still owns the
+    // full sections, and the durable record is the identity-only projection.
+    assert!(
+        durable_prepared.sections.is_empty(),
+        "ordinary turns must persist identity-only sections"
+    );
+    assert!(
+        !in_memory_prepared.sections.is_empty(),
+        "the in-memory reference must keep the full sections"
     );
     // Resume the same durable baseline; the next unchanged refresh emits nothing.
     session
@@ -3597,20 +3636,30 @@ async fn record_context_updates_does_not_propagate_legacy_assembly_across_turns(
         })
         .collect();
     assert_eq!(persisted.len(), 2, "one turn context per resumed turn");
+    // The first resumed turn bootstraps the legacy identity in full; later turns
+    // persist the identity only, and the payload is recovered from that first
+    // durable record.
+    let mut full = 0usize;
+    let mut identity_only = 0usize;
     for context in persisted {
         let snapshot = context.init_context_snapshot.expect("persisted snapshot");
-        assert_eq!(
-            snapshot
-                .prepared_display_item
-                .expect("prepared display")
-                .sections,
-            legacy_prepared.sections
-        );
+        let prepared = snapshot.prepared_display_item.expect("prepared display");
         assert!(
             snapshot.assembly.expect("envelope").sections.is_empty(),
             "the legacy copy must not reappear on a later turn"
         );
+        if prepared.sections.is_empty() {
+            identity_only += 1;
+        } else {
+            full += 1;
+            assert_eq!(
+                prepared.sections, legacy_prepared.sections,
+                "the bootstrap turn persists the byte-identical payload"
+            );
+        }
     }
+    assert_eq!(full, 1, "the legacy payload is written exactly once");
+    assert_eq!(identity_only, 1, "later turns persist identity only");
 }
 
 #[tokio::test]
