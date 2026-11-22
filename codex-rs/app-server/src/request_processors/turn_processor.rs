@@ -90,6 +90,7 @@ struct ResumePhases {
     cold_build_thread: Option<std::time::Duration>,
     cold_cache_usage: Option<std::time::Duration>,
     cold_prepare_display: Option<std::time::Duration>,
+    cold_apply_display: Option<std::time::Duration>,
     cold_stored_agent_metadata: Option<std::time::Duration>,
     cold_upsert_thread: Option<std::time::Duration>,
 }
@@ -155,6 +156,7 @@ impl TurnStartPhases {
             resume_cold_build_thread_ms = ms(self.resume.cold_build_thread),
             resume_cold_cache_usage_ms = ms(self.resume.cold_cache_usage),
             resume_cold_prepare_display_ms = ms(self.resume.cold_prepare_display),
+            resume_cold_apply_display_ms = ms(self.resume.cold_apply_display),
             resume_cold_stored_agent_metadata_ms = ms(self.resume.cold_stored_agent_metadata),
             resume_cold_upsert_thread_ms = ms(self.resume.cold_upsert_thread),
             "turn start handler phase timing"
@@ -1491,6 +1493,7 @@ impl TurnRequestProcessor {
         );
         mark(&mut cold_lap, &mut phases.resume.cold_prepare_display);
         display_projection.apply(&mut loaded_thread);
+        mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,
@@ -2457,6 +2460,8 @@ mod tests {
         // leave them unset and read no clock.
         let mut cold_lap = phases.enabled.then(std::time::Instant::now);
         super::mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
+        super::mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
+        super::mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
 
         let (_, events) =
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
@@ -2470,6 +2475,16 @@ mod tests {
             .parse::<f64>()
             .expect("cold sub-lap must be emitted under its own resume_cold_* key");
         assert!(cold_ms >= 0.0);
+        // Emission coverage only: both cold keys exist and are independently
+        // parseable. Which work each lap encloses is a code-review invariant,
+        // not something this synthetic timing test can prove.
+        let apply_ms = events[0].fields["resume_cold_apply_display_ms"]
+            .parse::<f64>()
+            .expect("display apply must be timed separately");
+        let metadata_ms = events[0].fields["resume_cold_stored_agent_metadata_ms"]
+            .parse::<f64>()
+            .expect("stored agent metadata must have its own lap");
+        assert!(apply_ms >= 0.0 && metadata_ms >= 0.0);
     }
 
     #[test]
