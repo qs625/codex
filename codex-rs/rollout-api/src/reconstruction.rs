@@ -38,7 +38,7 @@ pub struct RolloutReconstruction {
 }
 
 #[derive(Debug, Default)]
-enum TurnReferenceContextItem {
+enum TurnReferenceContextItem<'a> {
     /// No `TurnContextItem` has been seen for this replay span yet.
     ///
     /// This differs from `Cleared`: `NeverSet` means there is no evidence this
@@ -50,15 +50,18 @@ enum TurnReferenceContextItem {
     /// A previously established baseline was invalidated by later compaction.
     Cleared,
     /// The latest baseline established by this replay span.
-    Latest(Box<TurnContextItem>),
+    ///
+    /// Borrowed from the rollout items: only the segment promoted to the global
+    /// result is materialized, so replaying N contexts copies one, not N.
+    Latest(&'a TurnContextItem),
 }
 
 #[derive(Debug, Default)]
-struct ActiveReplaySegment {
+struct ActiveReplaySegment<'a> {
     turn_id: Option<String>,
     counts_as_user_turn: bool,
     previous_turn_settings: Option<PreviousTurnSettings>,
-    reference_context_item: TurnReferenceContextItem,
+    reference_context_item: TurnReferenceContextItem<'a>,
     base_compaction_summary: Option<Option<ResponseItem>>,
 }
 
@@ -67,11 +70,11 @@ fn turn_ids_are_compatible(active_turn_id: Option<&str>, item_turn_id: Option<&s
         .is_none_or(|turn_id| item_turn_id.is_none_or(|item_turn_id| item_turn_id == turn_id))
 }
 
-fn finalize_active_segment(
-    active_segment: ActiveReplaySegment,
+fn finalize_active_segment<'a>(
+    active_segment: ActiveReplaySegment<'a>,
     base_compaction_summary: &mut Option<Option<ResponseItem>>,
     previous_turn_settings: &mut Option<PreviousTurnSettings>,
-    reference_context_item: &mut TurnReferenceContextItem,
+    reference_context_item: &mut TurnReferenceContextItem<'a>,
     pending_rollback_turns: &mut usize,
 ) {
     // Thread rollback drops the newest surviving real user-message boundaries.
@@ -130,7 +133,8 @@ pub fn reconstruct_history_from_rollout(
     // scan every item rather than stopping early.
     let mut base_compaction_summary: Option<Option<ResponseItem>> = None;
     let mut previous_turn_settings = None;
-    let mut reference_context_item = TurnReferenceContextItem::NeverSet;
+    let mut reference_context_item: TurnReferenceContextItem<'_> =
+        TurnReferenceContextItem::NeverSet;
     // Rollback is "drop the newest N user turns". While scanning in reverse,
     // that becomes "skip the next N user-turn segments we finalize".
     let mut pending_rollback_turns = 0usize;
@@ -141,7 +145,7 @@ pub fn reconstruct_history_from_rollout(
     // Reverse replay accumulates rollout items into the newest in-progress turn
     // segment until we hit its matching `TurnStarted`, at which point the
     // segment can be finalized.
-    let mut active_segment: Option<ActiveReplaySegment> = None;
+    let mut active_segment: Option<ActiveReplaySegment<'_>> = None;
 
     for (index, item) in rollout_items.iter().enumerate().rev() {
         match item {
@@ -218,7 +222,7 @@ pub fn reconstruct_history_from_rollout(
                         TurnReferenceContextItem::NeverSet
                     ) {
                         active_segment.reference_context_item =
-                            TurnReferenceContextItem::Latest(Box::new(ctx.clone()));
+                            TurnReferenceContextItem::Latest(ctx);
                     }
                 }
             }
@@ -311,7 +315,9 @@ pub fn reconstruct_history_from_rollout(
     let reference_context_item = match reference_context_item {
         TurnReferenceContextItem::NeverSet | TurnReferenceContextItem::Cleared => None,
         TurnReferenceContextItem::Latest(turn_reference_context_item) => {
-            Some(*turn_reference_context_item)
+            #[cfg(test)]
+            REFERENCE_CONTEXT_CLONES.with(|clones| clones.set(clones.get() + 1));
+            Some(turn_reference_context_item.clone())
         }
     };
     RolloutReconstruction {
@@ -319,6 +325,26 @@ pub fn reconstruct_history_from_rollout(
         previous_turn_settings,
         reference_context_item,
     }
+}
+
+/// Counts `TurnContextItem` materializations in reconstruction.
+///
+/// Replay borrows contexts and only clones the one segment promoted to the
+/// result, so this must stay at 1 regardless of how many `TurnContext` items
+/// the rollout contains. Thread-local so parallel tests do not interfere.
+#[cfg(test)]
+thread_local! {
+    static REFERENCE_CONTEXT_CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reference_context_clone_count() -> usize {
+    REFERENCE_CONTEXT_CLONES.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_reference_context_clone_count() {
+    REFERENCE_CONTEXT_CLONES.with(|clones| clones.set(0));
 }
 
 fn compact_summary_response_item(compacted: &CompactedItem) -> Option<ResponseItem> {

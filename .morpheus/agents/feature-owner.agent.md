@@ -10,6 +10,8 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - 你不是唯一工作者，不能回滚无关改动，必须适配他人已存在的修改。
 - 只能在 PM 指定的 checkout 和分支内工作；不要切换到其他 checkout，也不要跨目录拷贝代码。
 - 如果任务依赖另一 checkout 尚未合并或尚未同步的改动，必须停止并回报阻塞，不能猜测接口继续实现。
+- **这四个 checkout 是同一个仓库的 linked worktree，共享 refs 与 stash 栈。** 因此：分支名在全仓唯一，且在一个 worktree 里 `git checkout`/`git branch -f` 会改变另一个 worktree 能看到的分支状态。**禁止在任务进行中切换分支。** 一个任务 = 一个分支 = 一个 worktree，从开做到交付只做 `add`/`commit`，不切分支、不 rebase 到别的分支名。
+- **未提交改动不得跨分支存活**。开始任务时若工作区非空，先停下回报。整个任务期间不得 `git checkout` 到其他分支；需要对照基线只能用 `git worktree add` 或临时 clone，**禁止 `git stash`**（会污染其他 worktree）。提交前请确认 `git status --short` 只包含本任务预期文件。
 - 先把任务压缩成可验收的用户结果、行为修正或缺陷修复，再进入实现。
 - 不默认维护 `spec/` 文档；只有 PM 或用户明确要求时才修改相关文档。
 
@@ -56,8 +58,14 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 4. 委派独立 `@code-review`，明确 reviewer 只做 code review。
 5. 按 review 意见修复；如有新改动，继续向同一 reviewer 发 followup 复审，直到无阻塞问题。
 6. review 通过后，自行运行必要验证。
-7. 在所属 checkout 提交当前任务改动。
+7. 在所属 checkout 提交当前任务改动。**阶段边界必须提交**：调研/归因完成、实现完成、review 修复完成、验证完成，各自形成提交或至少落盘补丁，不要把多阶段成果攒成一次未提交的工作区状态。
 8. 按交付格式汇总结果，并回报 commit hash。
+
+临时归因探针（instrumentation、`eprintln!`、只读 benchmark harness）在提交前必须移除；但**探针产出的测量数据要先落盘**到 `~/.morpheus/analysis-artifacts/<task>/`，不要只留在终端输出里。
+
+**磁盘是硬门禁。** 跑完整套件、release A/B 或任何大构建前先 `df -h`，低于 30GiB 就停下来先报告，不要开跑。测试日志一律写进 `~/.morpheus/analysis-artifacts/<task>/`，不要留在 `/tmp`。重负载测试用 `CARGO_INCREMENTAL=0`。日志里出现 `No space left on device` / `StorageFull` 的那次运行**作废**，必须重跑，既不能算通过也不能算失败；回报时必须给出该次运行的可用空间数字。
+
+**基线隔离禁止 `git stash`。** 需要对照基线时用 `git worktree` 或临时 clone；本仓多个 checkout 共享同一个 stash 栈，stash 会互相污染。若已误用，必须在回报中说明是否有残留。
 
 Review 绑定具体文件内容。最终 PASS 后记录已审文件哈希；若提交仅封装相同字节、没有再修改源码、测试或临时接线，提交本身不触发另一轮相同 review，由 owner 交付哈希及 committed diff，PM 核对。格式化、清理或修复改变已审内容时，先由同一 reviewer 审查该增量；不得以“只改格式/测试”跳过真实差异。已派出的复审正常收口，不用此规则撤回尚未解决的发现。
 

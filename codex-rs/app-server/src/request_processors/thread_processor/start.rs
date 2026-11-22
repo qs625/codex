@@ -1584,6 +1584,17 @@ impl ThreadRequestProcessor {
         let history = stored_thread.history.take().ok_or_else(|| {
             internal_error(format!("thread {thread_id} did not include persisted history"))
         })?;
+        // Resolve the lifecycle-relevant subscription snapshot from the history we
+        // just loaded, before it is moved into the resumed session. Otherwise the
+        // lifecycle check below rescans the whole rollout for the same facts.
+        let persisted_subscriptions = self
+            .thread_store
+            .read_thread_subscriptions_with_history(
+                thread_id,
+                /*include_archived*/ true,
+                Some(history.items.as_slice()),
+            )
+            .await;
         let thread_history = ResumedHistory {
             conversation_id: thread_id,
             history: history.items,
@@ -1780,6 +1791,7 @@ impl ThreadRequestProcessor {
                 &stored_thread,
                 thread_id,
                 has_history_subscriptions,
+                persisted_subscriptions,
             )
             .await;
         self.thread_watch_manager
@@ -1842,6 +1854,10 @@ impl ThreadRequestProcessor {
         stored_thread: &StoredThread,
         thread_id: ThreadId,
         has_history_subscriptions: bool,
+        persisted_subscriptions: Result<
+            Option<Vec<protocol::subscriptions::PersistedSubscription>>,
+            thread_store_api::ThreadStoreError,
+        >,
     ) -> Option<ThreadLifecycleStatus> {
         // Restoring a subscription does not consume a pending restart recovery.
         // The next ordinary turn owns the transition back to active/waiting.
@@ -1854,11 +1870,7 @@ impl ThreadRequestProcessor {
         ) {
             return stored_thread.thread_status.clone();
         }
-        let has_active_subscriptions = match self
-            .thread_store
-            .read_thread_subscriptions(thread_id, /*include_archived*/ true)
-            .await
-        {
+        let has_active_subscriptions = match persisted_subscriptions {
             Ok(Some(subscriptions)) => !subscriptions.is_empty(),
             Ok(None) => has_history_subscriptions,
             Err(err) => {

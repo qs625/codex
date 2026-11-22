@@ -1368,6 +1368,7 @@ impl ThreadRequestProcessor {
         params: ThreadReadParams,
         connection_id: ConnectionId,
         queue_wait: std::time::Duration,
+        info_budget: &crate::message_processor::ThreadReadInfoBudget,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let started = std::time::Instant::now();
         let thread_id = protocol::ThreadId::from_string(&params.thread_id)
@@ -1394,10 +1395,21 @@ impl ThreadRequestProcessor {
                 );
             };
         }
-        if handler_ms + queue_wait_ms >= 200.0 {
-            summary!(tracing::Level::WARN);
-        } else {
-            summary!(tracing::Level::INFO);
+        // Slow reads bypass the budget and always reach the log; routine reads
+        // are INFO only while the connection budget allows. Only the routine
+        // branch may consume a slot.
+        let total_ms = handler_ms + queue_wait_ms;
+        let failed = result.is_err();
+        let budget_allows_info = !failed && total_ms < 200.0 && info_budget.try_acquire();
+        match crate::message_processor::thread_read_log_level(total_ms, failed, budget_allows_info)
+        {
+            Some(tracing::Level::WARN) => {
+                summary!(tracing::Level::WARN);
+            }
+            Some(_) => {
+                summary!(tracing::Level::INFO);
+            }
+            None => {}
         }
         result.map(|response| Some(response.into()))
     }

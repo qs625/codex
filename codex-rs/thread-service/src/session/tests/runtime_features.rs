@@ -3342,6 +3342,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         services,
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
+        plugin_cache_config_version: std::sync::Mutex::new(None),
     };
 
     (session, turn_context)
@@ -4061,6 +4062,176 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
             "Skip must commit the settings assignment"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    let config_path = codex_home.path().join(crate::config::CONFIG_TOML_FILE);
+
+    std::fs::write(
+        &config_path,
+        "[plugins.\"sample@test\"]\nenabled = true\n",
+    )
+    .expect("write config");
+    let first_config = build_test_config(codex_home.path()).await;
+    let first_input = first_config.plugins_config_input();
+    let last_version = std::sync::Mutex::new(None);
+
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
+        "the first load must invalidate so the cache starts from real content"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &first_input),
+        "an unchanged plugin config version must keep the cache"
+    );
+
+    // A real config-layer change (plugin enablement) yields a new version.
+    std::fs::write(
+        &config_path,
+        "[plugins.\"sample@test\"]\nenabled = false\n",
+    )
+    .expect("rewrite config");
+    let changed_config = build_test_config(codex_home.path()).await;
+    let changed_input = changed_config.plugins_config_input();
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
+        "a changed plugin config version must invalidate the cache"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &changed_input),
+        "the new version is recorded, so a repeat of it keeps the cache"
+    );
+
+    // Toggling `plugin_hooks` today changes the raw config layer, so it both
+    // flips the parsed boolean and changes the version the helper compares.
+    std::fs::write(
+        &config_path,
+        "[features]\nplugin_hooks = false\n\n[plugins.\"sample@test\"]\nenabled = false\n",
+    )
+    .expect("rewrite config with hooks disabled");
+    let hooks_disabled_config = build_test_config(codex_home.path()).await;
+    let hooks_disabled_input = hooks_disabled_config.plugins_config_input();
+    assert!(
+        !hooks_disabled_input.plugin_hooks_enabled,
+        "sanity: `plugin_hooks = false` must reach the parsed flag"
+    );
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled_input),
+        "toggling plugin_hooks must change the plugin config version"
+    );
+}
+
+/// The helper compares the config version only, matching what it can observe.
+///
+/// `plugins_for_config` keys its cache on `(config_version, plugin_hooks_enabled)`
+/// and `plugin_hook_sources_for_config` returns empty when hooks are disabled,
+/// so a differing flag alone can never serve stale hooks. This test pins that
+/// the helper intentionally ignores the flag instead of pretending to cover it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plugin_cache_clear_is_keyed_on_the_config_version_only() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    std::fs::write(
+        codex_home.path().join(crate::config::CONFIG_TOML_FILE),
+        "[plugins.\"sample@test\"]\nenabled = true\n",
+    )
+    .expect("write config");
+    let config = build_test_config(codex_home.path()).await;
+    let mut hooks_enabled = config.plugins_config_input();
+    hooks_enabled.plugin_hooks_enabled = true;
+    let mut hooks_disabled = hooks_enabled.clone();
+    hooks_disabled.plugin_hooks_enabled = false;
+
+    let last_version = std::sync::Mutex::new(None);
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_enabled),
+        "first load invalidates"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled),
+        "an identical config layer is not invalidated by the flag alone; \
+         plugins_for_config still filters on the flag itself"
+    );
+}
+
+#[test]
+fn resume_apply_phase_fields_report_every_measured_phase() {
+    use std::time::Duration;
+
+    let timings = crate::session::ResumeApplyTimings {
+        total: Duration::from_millis(100),
+        instr: Duration::from_micros(1_500),
+        settings_lock_wait: Duration::from_micros(2_500),
+        state_block: Duration::from_millis(3),
+        state_lock_wait: Duration::from_micros(3_500),
+        emit: Duration::from_micros(4_500),
+        shell: Duration::from_micros(5_500),
+        skill_clear: Duration::from_micros(6_500),
+        plugin_clear: Duration::from_micros(7_500),
+        build_hooks: Duration::from_millis(8),
+        build_hooks_plugin_sources: Duration::from_micros(7_000),
+        build_hooks_runtime_create: Duration::from_micros(1_000),
+        final_state_lock_wait: Duration::from_micros(8_500),
+        sync_mcp: Duration::from_millis(9),
+        mcp_state_lock_wait: Duration::from_micros(9_500),
+        mcp_read_wait: Duration::from_micros(10_500),
+        bump: Duration::from_micros(11_500),
+    };
+    assert_eq!(
+        crate::session::resume_apply_phase_fields(timings),
+        [
+            ("instr_ms", 1.5),
+            ("settings_lock_ms", 2.5),
+            ("state_block_ms", 3.0),
+            ("state_lock_ms", 3.5),
+            ("emit_ms", 4.5),
+            ("shell_ms", 5.5),
+            ("skill_clear_ms", 6.5),
+            ("plugin_clear_ms", 7.5),
+            ("build_hooks_ms", 8.0),
+            ("build_hooks_plugin_sources_ms", 7.0),
+            ("build_hooks_runtime_create_ms", 1.0),
+            ("final_state_lock_ms", 8.5),
+            ("sync_mcp_ms", 9.0),
+            ("bump_ms", 11.5),
+        ],
+        "every named phase must be reported, in milliseconds"
+    );
+    // `state_block` contains `state_lock_wait` and `sync_mcp` contains the MCP
+    // waits, so the derived remainder must not double-count the nested waits.
+    assert_eq!(
+        crate::session::resume_apply_other(timings),
+        Duration::from_micros(32_000),
+        "other must be total minus the sequential sibling phases only"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_policy_sync_measures_time_spent_waiting_for_the_manager_lock() {
+    let (session, _turn_context) = make_session_and_context().await;
+
+    // Simulate an MCP startup/refresh holding the write lock across awaits.
+    let manager = Arc::clone(&session.services.mcp_connection_manager);
+    let held = manager.write().await;
+    let syncing = tokio::spawn({
+        let session = Arc::new(session);
+        async move {
+            session.sync_mcp_policy_for_committed_settings().await
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    drop(held);
+
+    let waits = tokio::time::timeout(std::time::Duration::from_secs(5), syncing)
+        .await
+        .expect("sync must finish once the write lock is released")
+        .expect("sync task joins");
+    assert!(
+        waits.mcp_read_wait >= std::time::Duration::from_millis(40),
+        "a blocked manager read must be measured, got {:?}",
+        waits.mcp_read_wait
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

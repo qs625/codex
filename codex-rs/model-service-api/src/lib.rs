@@ -1055,7 +1055,13 @@ mod tests {
             (400, "invalid request fixture", false),
             (400, r#"{"error":{"type":"invalid_request_error","message":"fixture","code":"fixture_code","param":"input[2]"}}"#, false),
             (400, r#"{"error":{"code":"cyber_policy"}}"#, false),
-            (401, "unauthorized fixture", true), // no recovery: existing policy
+            (401, "unauthorized fixture", false), // permanent; auth recovery runs before mapping
+            (403, "forbidden fixture", false),
+            (404, "not found fixture", false),
+            (405, "method not allowed fixture", false),
+            (409, "conflict fixture", false),
+            (413, "payload too large fixture", false),
+            (422, "unprocessable fixture", false),
             (408, "timeout fixture", true),
             (429, "rate limit fixture", false),
             (429, r#"{"error":{"type":"usage_limit_reached"}}"#, false),
@@ -1081,6 +1087,64 @@ mod tests {
             assert_eq!(restored.is_retryable(), retryable, "HTTP {status}");
             assert_eq!(restored.to_codex_protocol_error(), ui_error);
             assert_eq!(restored.to_string(), message);
+        }
+    }
+
+    #[test]
+    fn payload_too_large_maps_to_context_window_only_for_overflow_bodies() {
+        let map = |body: &str| {
+            map_api_error(ApiError::Transport(transport_client_types::TransportError::Http {
+                status: http::StatusCode::PAYLOAD_TOO_LARGE,
+                url: Some("https://fixture.invalid/responses".into()),
+                headers: None,
+                body: Some(body.into()),
+            }))
+        };
+
+        // Explicit provider codes win regardless of surrounding prose.
+        for body in [
+            r#"{"error":{"code":"context_length_exceeded"}}"#,
+            r#"{"error":{"type":"context_length_exceeded","message":"nope"}}"#,
+            r#"{"error":{"code":"CONTEXT_LENGTH_EXCEEDED"}}"#,
+        ] {
+            let err = map(body);
+            assert!(
+                matches!(err, CodexErr::ContextWindowExceeded),
+                "expected context window error for {body}, got {err:?}"
+            );
+        }
+
+        // Whole-word, case-insensitive message phrases are accepted.
+        for body in [
+            r#"{"error":{"message":"Your prompt is too long for this model"}}"#,
+            r#"{"error":{"message":"This model's maximum context length is 128000 tokens"}}"#,
+            r#"{"error":{"message":"Maximum Context Window exceeded"}}"#,
+        ] {
+            let err = map(body);
+            assert!(
+                matches!(err, CodexErr::ContextWindowExceeded),
+                "expected context window error for {body}, got {err:?}"
+            );
+        }
+
+        // A generic 413 must stay a terminal, non-retryable client error. The
+        // negative cases include phrases that merely *contain* the trigger text.
+        for body in [
+            r#"{"error":{"message":"request body exceeds the 10MB limit"}}"#,
+            "Payload Too Large",
+            // Real installed-state local-proxy body. It is a request-buffer
+            // limit, not a context overflow, and must never trigger compaction.
+            "Failed to buffer the request body: length limit exceeded",
+            r#"{"error":{"message":"context lengthsunknown is not a phrase"}}"#,
+            r#"{"error":{"message":"the maximum contexts were rejected"}}"#,
+            r#"{"error":{"message":"too many tokensx in payload"}}"#,
+        ] {
+            let err = map(body);
+            assert!(
+                !matches!(err, CodexErr::ContextWindowExceeded),
+                "generic 413 must not map to context window error: {body}"
+            );
+            assert!(!err.is_retryable(), "413 must not be retryable: {body}");
         }
     }
 

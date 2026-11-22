@@ -702,6 +702,7 @@ impl Session {
                 services,
                 next_internal_sub_id: AtomicU64::new(0),
                 thread_wait: ThreadWaitState::default(),
+                plugin_cache_config_version: std::sync::Mutex::new(None),
             });
             let _ = sess.self_weak.set(Arc::downgrade(&sess));
             if let Some(network_policy_decider_session) = network_policy_decider_session {

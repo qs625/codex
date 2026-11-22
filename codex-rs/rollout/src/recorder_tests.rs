@@ -195,6 +195,13 @@ fn loaded_resume_fast_path_recognises_canonical_discarded_items() {
         ("response_item", r#"{"type":"message","role":"assistant","content":[]}"#),
         ("turn_context", r#"{"cwd":"/tmp"}"#),
         ("compacted", r#"{"message":"summary","replacement_history":[]}"#),
+        // Known non-config events are discarded past the head, so the fast path
+        // skips them without lexing their payload.
+        ("event_msg", r#"{"type":"token_count","info":null}"#),
+        (
+            "event_msg",
+            r#"{"type":"thread_context_usage_updated","usage":{}}"#,
+        ),
     ] {
         assert!(
             is_skippable_loaded_resume_item(&line(item_type, payload)),
@@ -203,8 +210,10 @@ fn loaded_resume_fast_path_recognises_canonical_discarded_items() {
     }
 
     for (item_type, payload) in [
+        // The one retained event must still reach the typed parser.
         ("event_msg", r#"{"type":"thread_run_config_updated","runConfig":{}}"#),
-        ("event_msg", r#"{"type":"token_count","info":null}"#),
+        // An unknown discriminator must fall back so its parse error is kept.
+        ("event_msg", r#"{"type":"future_event","x":1}"#),
         ("session_meta", r#"{"id":"00000000-0000-4000-8000-000000000123"}"#),
     ] {
         assert!(
@@ -295,6 +304,244 @@ fn loaded_resume_envelope_fallback_skips_whitespace_variants() {
     // Event payloads must always reach the normal parser.
     let event = format!("{{\"timestamp\": \"{ts}\", \"type\": \"event_msg\", \"payload\": {{}}}}");
     assert!(!is_skippable_by_envelope(&event));
+}
+
+#[test]
+fn loaded_resume_fast_path_skips_known_event_payloads_without_parsing() {
+    let ts = "2026-11-17T00:00:00Z";
+    // The payload body is invalid JSON, but its braces are balanced and the
+    // discriminator is a known non-config event. Being skipped proves the fast
+    // path never deserializes the payload body, which is the whole point for
+    // multi-megabyte `token_count` / `thread_context_usage_updated` lines.
+    for discriminator in ["token_count", "thread_context_usage_updated"] {
+        let line = format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"{discriminator}\",\"blob\":this is not json}}}}"
+        );
+        assert!(
+            serde_json::from_str::<RolloutLine>(&line).is_err(),
+            "{discriminator}: fixture must be invalid JSON"
+        );
+        assert!(
+            is_skippable_loaded_resume_item(&line),
+            "{discriminator}: a known non-config event must be skipped without parsing"
+        );
+    }
+}
+
+#[test]
+fn loaded_resume_fast_path_declines_event_edge_cases() {
+    let ts = "2026-11-17T00:00:00Z";
+    let cases = [
+        // A top-level key after the payload means the payload is not last.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null}},\"extra\":1}}"
+        ),
+        // A duplicate `payload` key keeps the parser's last-key semantics.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\"}},\"payload\":{{\"type\":\"token_count\"}}}}"
+        ),
+        // Non-canonical whitespace falls back to the envelope scan.
+        format!(
+            "{{\"timestamp\": \"{ts}\", \"type\": \"event_msg\", \"payload\": {{\"type\":\"token_count\"}}}}"
+        ),
+        // An unknown discriminator must reach the typed parser.
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"future_event\",\"x\":1}}}}"),
+        // A nested `type` that is not the payload's first key must never be
+        // mistaken for the discriminator.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"info\":{{\"type\":\"token_count\"}}}}}}"
+        ),
+        // The retained event must always fall back to the typed parser.
+        format!(
+            "{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{}}}}}}"
+        ),
+    ];
+    for case in cases {
+        assert!(
+            !is_skippable_loaded_resume_item(&case),
+            "event edge case must fall back to the typed parser: {case}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn loaded_resume_fast_path_keeps_last_run_config_among_skipped_events()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("resume.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let config = |model: &str| {
+        serde_json::json!({
+            "timestamp": timestamp, "type": "event_msg",
+            "payload": {"type": "thread_run_config_updated",
+                "runConfig": {"model": model, "modelProvider": "mock_provider",
+                    "reasoningEffort": null, "serviceTier": null}}
+        })
+        .to_string()
+    };
+    // Large-ish skipped events interleaved with run configs. Only the last run
+    // config may survive. Build the lines by hand so the payload's first key is
+    // `type`, matching the canonical writer (`serde_json::json!` would sort the
+    // keys and hide the discriminator behind a non-canonical layout).
+    let big_event = |kind: &str, pad: usize| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"{kind}\",\"pad\":\"{}\"}}}}",
+            "x".repeat(pad)
+        )
+    };
+    let valid_token_count = |pad: usize| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":null,\"pad\":\"{}\"}}}}",
+            "x".repeat(pad)
+        )
+    };
+    // Push the scan past `HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT` so the
+    // fast path actually engages; before that every line goes through the typed
+    // parser by design.
+    let mut lines = vec![meta, user];
+    for _ in 0..208 {
+        lines.push(valid_token_count(8));
+    }
+    // From here on the fast path is active. These payload bodies are invalid
+    // JSON, so the retained item set only stays correct if they are skipped
+    // without parsing.
+    lines.push(big_event("thread_context_usage_updated", 4096));
+    lines.push(config("old"));
+    for _ in 0..50 {
+        lines.push(big_event("thread_context_usage_updated", 4096));
+    }
+    lines.push(config("latest"));
+    lines.push(big_event("token_count", 4096));
+    fs::write(&path, lines.join("\n"))?;
+
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    assert_eq!(projected.parse_errors, 0);
+    assert_eq!(projected.items.len(), 2);
+    assert!(matches!(&projected.items[0], RolloutItem::SessionMeta(meta) if meta.meta.cwd == Path::new("/first")));
+    assert!(matches!(
+        &projected.items[1],
+        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event))
+            if event.run_config.model == "latest"
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn loaded_resume_fast_path_event_fallbacks_keep_parse_errors() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let cases = [
+        // Known discriminator but a top-level key follows the payload: the typed
+        // parser still accepts the line, so this is a retained-eligible event.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null}},\"extra\":1}}"
+        ),
+        // Unknown discriminator: must be counted as a parse error like before.
+        format!("{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"future_event\",\"x\":1}}}}"),
+        // Truncated write: must still be counted as a parse error.
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\""
+        ),
+    ];
+    for (index, line) in cases.into_iter().enumerate() {
+        let path = home.path().join(format!("event-fallback-{index}.jsonl"));
+        fs::write(&path, [meta.clone(), user.clone(), line].join("\n"))?;
+
+        let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        assert_eq!(
+            projected.parse_errors, full.parse_errors,
+            "case {index}: event fallbacks must keep parse-error accounting"
+        );
+    }
+    Ok(())
+}
+
+/// A duplicate `type` *inside* the payload whose later value is a valid
+/// `thread_run_config_updated`: the typed parser's DOM fallback is last-key-wins
+/// and would retain the run config, so the fast path must not drop it. This is
+/// the real "retained semantics unchanged" guarantee for corrupted input; the
+/// writer never emits duplicate keys, but the projection must still agree with
+/// the full parser when it does.
+#[tokio::test]
+async fn loaded_resume_fast_path_preserves_run_config_from_duplicate_payload_type()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("duplicate-payload-type-valid.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    // First `type` is a known non-config event; a later duplicate `type` carries
+    // a *valid* run config. Last-key-wins retention must survive.
+    let duplicate_type = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"collapsed\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}}}}}}"
+    );
+    fs::write(&path, [meta, user, duplicate_type].join("\n"))?;
+
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    // The typed parser's DOM fallback retains the collapsed run config.
+    assert!(matches!(
+        full.items.last(),
+        Some(RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)))
+            if event.run_config.model == "collapsed"
+    ));
+    // The fast path must agree: it falls back to the typed parser rather than
+    // dropping the line, so the same run config is retained.
+    assert_eq!(
+        serde_json::to_value(&projected.items)?,
+        serde_json::to_value(
+            full.items
+                .iter()
+                .filter(|item| matches!(
+                    item,
+                    RolloutItem::SessionMeta(_)
+                        | RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_))
+                ))
+                .collect::<Vec<_>>()
+        )?,
+        "retained items must match the full parser"
+    );
+    assert!(matches!(
+        projected.items.last(),
+        Some(RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)))
+            if event.run_config.model == "collapsed"
+    ));
+    Ok(())
 }
 
 #[tokio::test]
@@ -3423,5 +3670,121 @@ async fn resume_falls_back_when_the_first_line_meta_is_unparsable() -> std::io::
     fs::write(&path, &text)?;
 
     assert_eq!(resume_thread_id_of(&path).await?, thread_id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn latest_subscriptions_from_items_matches_file_scan() -> std::io::Result<()> {
+    use protocol::subscriptions::PersistedSubscription;
+    use protocol::subscriptions::ScheduleSpec;
+
+    let home = TempDir::new()?;
+    let path = home.path().join("subscriptions-items.jsonl");
+    let thread_id = ThreadId::new();
+    let schedule = |id: &str| PersistedSubscription::Schedule {
+        subscription_id: id.to_string(),
+        schedule: ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        label: None,
+        message: None,
+    };
+    let meta = |subscriptions: Option<Vec<PersistedSubscription>>| {
+        let ts = "2026-11-17T00:00:00Z";
+        let mut payload = serde_json::json!({
+            "id": thread_id.to_string(), "timestamp": ts, "cwd": ".", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"
+        });
+        if let Some(subscriptions) = subscriptions {
+            payload["subscriptions"] = serde_json::to_value(subscriptions).unwrap();
+        }
+        serde_json::json!({"timestamp": ts, "type": "session_meta", "payload": payload}).to_string()
+    };
+
+    let cases: Vec<(Vec<String>, Option<Vec<PersistedSubscription>>)> = vec![
+        // No SessionMeta carries subscriptions at all.
+        (vec![meta(None), RESPONSE_LINE_FIXTURE.to_string()], None),
+        // Only the first one does.
+        (
+            vec![meta(Some(vec![schedule("a")])), meta(None)],
+            Some(vec![schedule("a")]),
+        ),
+        // Last one wins over an earlier non-empty snapshot.
+        (
+            vec![
+                meta(Some(vec![schedule("a")])),
+                meta(None),
+                meta(Some(vec![schedule("b")])),
+            ],
+            Some(vec![schedule("b")]),
+        ),
+        // An explicit empty snapshot is a real value and wins.
+        (
+            vec![
+                meta(Some(vec![schedule("a")])),
+                meta(Some(Vec::new())),
+                meta(None),
+            ],
+            Some(Vec::new()),
+        ),
+        // A trailing SessionMeta without subscriptions must not clear the last one.
+        (
+            vec![
+                meta(Some(Vec::new())),
+                meta(Some(vec![schedule("c")])),
+                meta(None),
+            ],
+            Some(vec![schedule("c")]),
+        ),
+    ];
+
+    for (lines, expected) in cases {
+        tokio::fs::write(&path, lines.join("\n") + "\n").await?;
+        let items = RolloutRecorder::load_rollout_snapshot(&path).await?.items;
+        assert_eq!(latest_subscriptions_from_rollout_items(&items), expected);
+        assert_eq!(RolloutRecorder::latest_subscriptions(&path).await?, expected);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn narrow_metadata_scan_still_classifies_skipped_and_typed_lines() -> std::io::Result<()> {
+    // `d7ffc676e` made resume read only the leading meta, so the fallback scan
+    // no longer runs on the common path. It is still the correctness backstop
+    // for legacy shapes, so pin its classification counters here rather than
+    // relying on an app-server trace that no longer reaches it.
+    let home = TempDir::new()?;
+    let path = home.path().join("narrow-scan.jsonl");
+    let thread_id = ThreadId::new();
+    let text = [
+        session_meta_line_for(thread_id, None),
+        RESPONSE_LINE_FIXTURE.to_string(),
+        r#"{"timestamp":"2026-11-17T00:00:02Z","type":"event_msg","payload":{"type":"user_message","message":"hi","images":[]}}"#.to_string(),
+        session_meta_line_for(thread_id, Some(&["event_command"])),
+    ]
+    .join("\n")
+        + "\n";
+    fs::write(&path, &text)?;
+
+    let scanned = read_latest_session_meta_line(&path, /*skip_other_types*/ true).await?;
+    assert_eq!(scanned.meta.id, thread_id);
+    // Pin the classification itself: non-meta lines must be skipped by the
+    // envelope prefilter while every `session_meta` still gets a typed decode.
+    // Without this, a prefilter that skipped everything (or parsed everything)
+    // would still produce the right id and silently lose the narrowing.
+    let (skipped_other_types, typed_decode_attempts) = last_narrow_metadata_scan_counts();
+    assert_eq!(
+        skipped_other_types, 2,
+        "the response_item and event_msg lines must be classified as skippable"
+    );
+    assert_eq!(
+        typed_decode_attempts, 2,
+        "both session_meta lines must still be typed-decoded"
+    );
+    // And the scan still agrees with the full parser on the final meta.
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    let last_meta = full.items.iter().rev().find_map(|item| match item {
+        RolloutItem::SessionMeta(meta) => Some(meta.meta.id),
+        _ => None,
+    });
+    assert_eq!(last_meta, Some(thread_id));
     Ok(())
 }

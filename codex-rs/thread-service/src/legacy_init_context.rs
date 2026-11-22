@@ -60,10 +60,12 @@ pub(crate) fn ensure_legacy_init_context_snapshot(
         sections: sections.clone(),
     };
     snapshot.prepared_display_item = Some(context.clone());
+    // Keep only the envelope identity: the prepared display item already owns
+    // this payload, so persisting the sections twice would double the bytes.
     snapshot.assembly = Some(InjectedContextEnvelope {
         id: context_id,
         injection_reason: Some("initialization".to_string()),
-        sections,
+        sections: Vec::new(),
     });
     Some(context)
 }

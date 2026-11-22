@@ -140,6 +140,14 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
                         status,
                         request_id: extract_request_tracking_id(headers.as_ref()),
                     })
+                } else if status == http::StatusCode::PAYLOAD_TOO_LARGE
+                    && is_context_window_overflow_body(&body_text)
+                {
+                    // A 413 is normally a permanent request-size failure, but some
+                    // providers reuse it for "context length exceeded". Only that
+                    // specific signal may enter the bounded auto-compaction path;
+                    // any other 413 stays a terminal client error.
+                    CodexErr::ContextWindowExceeded
                 } else {
                     CodexErr::UnexpectedStatus(UnexpectedResponseError {
                         status,
@@ -174,6 +182,86 @@ const X_OPENAI_AUTHORIZATION_ERROR_HEADER: &str = "x-openai-authorization-error"
 const CYBER_POLICY_ERROR_CODE: &str = "cyber_policy";
 const CYBER_POLICY_FALLBACK_MESSAGE: &str =
     "This request has been flagged for possible cybersecurity risk.";
+
+/// Provider error codes that mean "the prompt did not fit the context window".
+const CONTEXT_WINDOW_ERROR_CODES: &[&str] = &[
+    "context_length_exceeded",
+    "context_window_exceeded",
+    "string_above_max_length",
+    "input_too_long",
+    "prompt_too_long",
+];
+
+/// Whole-word (case-insensitive) phrases some providers put in the message
+/// instead of a machine-readable code.
+const CONTEXT_WINDOW_MESSAGE_PHRASES: &[&str] = &[
+    "context length",
+    "context window",
+    "maximum context",
+    "too many tokens",
+    "prompt is too long",
+    "input is too long",
+    "request too large for model context",
+];
+
+/// Whether a 413 body is really a context-window overflow.
+///
+/// Deliberately narrow: an explicit error `code`/`type` wins, and message text
+/// is only accepted as a whole-word phrase so a generic "payload too large"
+/// body can never be mistaken for an overflow and trigger compaction.
+///
+/// The installed-state failure that motivated the 413 fix was *not* an
+/// overflow: `unexpected status 413 Payload Too Large: Failed to buffer the
+/// request body: length limit exceeded, url http://127.0.0.1:8766/v1/responses`
+/// is the local proxy rejecting a request body it could not buffer. That body
+/// matches none of the phrases below and stays a terminal size error.
+fn is_context_window_overflow_body(body: &str) -> bool {
+    if let Ok(parsed) = serde_json::from_str::<Value>(body) {
+        let error = parsed.get("error").unwrap_or(&parsed);
+        for field in ["code", "type"] {
+            if let Some(code) = error.get(field).and_then(Value::as_str)
+                && CONTEXT_WINDOW_ERROR_CODES
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(code))
+            {
+                return true;
+            }
+        }
+    }
+    contains_whole_word_phrase(body, CONTEXT_WINDOW_MESSAGE_PHRASES)
+}
+
+/// Case-insensitive whole-word phrase search.
+///
+/// A match must start and end on a non-alphanumeric boundary so that e.g.
+/// "context length" does not match "context lengthsunknown" or a word that
+/// merely contains the phrase as a substring.
+fn contains_whole_word_phrase(haystack: &str, phrases: &[&str]) -> bool {
+    let haystack = haystack.to_ascii_lowercase();
+    phrases.iter().any(|phrase| {
+        let phrase = phrase.to_ascii_lowercase();
+        let mut from = 0;
+        while let Some(offset) = haystack[from..].find(&phrase) {
+            let start = from + offset;
+            let end = start + phrase.len();
+            let before_ok = start == 0
+                || !haystack[..start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric());
+            let after_ok = end == haystack.len()
+                || !haystack[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric());
+            if before_ok && after_ok {
+                return true;
+            }
+            from = start + phrase.len();
+        }
+        false
+    })
+}
 
 #[cfg(test)]
 #[path = "api_bridge_tests.rs"]
