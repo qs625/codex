@@ -2944,3 +2944,23 @@ Also noted for later: `turn_start_phases` / `resume_apply_waits` sampling is
 gated on `diagnostics/provider-phase-trace.flag`, so warm samples only appear on
 turns where the marker is on — this is why I still lack a warm `build_hooks_ms`
 sample rather than a cache bug.
+
+### Same defect class in skill loading
+
+`skill-service/src/manager.rs:66 skills_for_config` has the identical shape:
+
+```rust
+if let Some(outcome) = self.cached_outcome_for_config(&cache_key) { return outcome; }
+let outcome = self.build_skill_outcome(...).await;   // no in-flight dedup
+self.cache_by_config.write().insert(cache_key, outcome.clone());
+```
+
+So N concurrent cold threads also run N parallel skill scans. On this machine
+that scan touches `~/.morpheus/skills` plus project roots, and the 13:45:34–36
+burst had four threads starting inside 2 seconds.
+
+Not dispatched as a separate tranche yet — dev1 is fixing the plugin case first
+(`perf/plugin-load-single-flight`) and the same single-flight mechanism should
+be reused here rather than invented twice. Deliberately keeping them sequential
+so the second implementation reuses a proven pattern instead of growing two
+divergent caches.
