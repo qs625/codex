@@ -37,6 +37,7 @@ use crate::marketplace_upgrade::ConfiguredMarketplaceUpgradeOutcome;
 use crate::marketplace_upgrade::configured_git_marketplace_names;
 use crate::marketplace_upgrade::upgrade_configured_git_marketplaces;
 use crate::remote_state::RemoteInstalledPlugin;
+use crate::single_flight::SingleFlight;
 use crate::startup_sync::curated_plugins_repo_path;
 use crate::startup_sync::read_curated_plugins_sha;
 use crate::store::PluginInstallResult as StorePluginInstallResult;
@@ -203,9 +204,22 @@ pub struct PluginsManager {
     configured_marketplace_upgrade_state: RwLock<ConfiguredMarketplaceUpgradeState>,
     non_curated_cache_refresh_state: RwLock<NonCuratedCacheRefreshState>,
     cached_enabled_outcome: RwLock<Option<CachedPluginLoadOutcome>>,
+    // Coalesces concurrent cold loads for the same (config_version,
+    // plugin_hooks_enabled) so parallel first-time readers share one load
+    // instead of each running the full layer stack.
+    in_flight_enabled_loads: SingleFlight<EnabledLoadKey, PluginLoadOutcome, ()>,
     remote_installed_plugins_cache: RwLock<Option<Vec<RemoteInstalledPlugin>>>,
     restriction_product: Option<Product>,
     analytics_event_sink: RwLock<Option<Arc<dyn PluginAnalyticsEventSink>>>,
+    // Counts real cold loads so tests can prove concurrency coalescing. Only
+    // present under `cfg(test)`, so it adds no production cost.
+    #[cfg(test)]
+    load_enabled_outcome_count: Arc<std::sync::atomic::AtomicUsize>,
+    // When set, `load_enabled_outcome` blocks until the gate flips to `true`.
+    // Lets a test hold the leader while concurrent callers attach, proving the
+    // coalescing deterministically. Test-only; no production cost.
+    #[cfg(test)]
+    test_load_gate: RwLock<Option<tokio::sync::watch::Receiver<bool>>>,
 }
 
 /// Receives plugin lifecycle analytics events from `PluginsManager`.
@@ -219,6 +233,14 @@ struct CachedPluginLoadOutcome {
     config_version: String,
     plugin_hooks_enabled: bool,
     outcome: PluginLoadOutcome,
+}
+
+/// Identity of a cold load: everything that changes the loaded outcome. Kept
+/// in sync with [`CachedPluginLoadOutcome`]'s match keys.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct EnabledLoadKey {
+    config_version: String,
+    plugin_hooks_enabled: bool,
 }
 
 impl PluginsManager {
@@ -245,9 +267,14 @@ impl PluginsManager {
             ),
             non_curated_cache_refresh_state: RwLock::new(NonCuratedCacheRefreshState::default()),
             cached_enabled_outcome: RwLock::new(None),
+            in_flight_enabled_loads: SingleFlight::default(),
             remote_installed_plugins_cache: RwLock::new(None),
             restriction_product,
             analytics_event_sink: RwLock::new(None),
+            #[cfg(test)]
+            load_enabled_outcome_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            test_load_gate: RwLock::new(None),
         }
     }
 
@@ -307,6 +334,53 @@ impl PluginsManager {
             return outcome;
         }
 
+        // Coalesce concurrent cold loads for the same key so parallel first-time
+        // readers run the full layer stack once. `force_reload` must not join
+        // another caller's result, so it always runs the load on its own.
+        if force_reload {
+            return self.load_enabled_outcome(config, &config_version, plugin_hooks_enabled).await;
+        }
+
+        let key = EnabledLoadKey {
+            config_version: config_version.clone(),
+            plugin_hooks_enabled,
+        };
+        let loaded = self
+            .in_flight_enabled_loads
+            .run(key, || async {
+                Ok::<_, ()>(
+                    self.load_enabled_outcome(config, &config_version, plugin_hooks_enabled)
+                        .await,
+                )
+            })
+            .await;
+        // `load_enabled_outcome` embeds per-plugin errors in the outcome and
+        // never returns `Err`, so the `E = ()` result is always `Ok`.
+        (*loaded.expect("enabled-outcome load never returns Err")).clone()
+    }
+
+    /// Run one real cold load, log its errors, and publish it into the cache.
+    async fn load_enabled_outcome(
+        &self,
+        config: &PluginsConfigInput,
+        config_version: &str,
+        plugin_hooks_enabled: bool,
+    ) -> PluginLoadOutcome {
+        #[cfg(test)]
+        self.load_enabled_outcome_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        {
+            let mut gate = match self.test_load_gate.read() {
+                Ok(gate) => gate.clone(),
+                Err(err) => err.into_inner().clone(),
+            };
+            if let Some(gate_rx) = gate.as_mut() {
+                // Wait until the test opens the gate; a dropped sender also
+                // releases the load so a test cannot hang the suite.
+                let _ = gate_rx.wait_for(|open| *open).await;
+            }
+        }
         let outcome = load_plugins_from_layer_stack(
             &config.config_layer_stack,
             self.remote_installed_plugin_configs(),
@@ -321,15 +395,43 @@ impl PluginsManager {
             Err(err) => err.into_inner(),
         };
         *cache = Some(CachedPluginLoadOutcome {
-            config_version,
+            config_version: config_version.to_string(),
             plugin_hooks_enabled,
             outcome: outcome.clone(),
         });
         outcome
     }
 
+    /// Drop the cached enabled-outcome.
+    ///
+    /// This intentionally does not cancel in-flight loads: a load already
+    /// running for a key publishes its result to waiters and the cache when it
+    /// finishes. If `clear_cache` fires during such a load with an unchanged
+    /// `config_version`, a caller arriving after the clear can still join that
+    /// in-flight leader and receive the pre-clear result. That window is bounded
+    /// by the in-flight load, only reachable when the config version is
+    /// unchanged, and no worse than the previous last-writer-wins behavior.
     pub fn clear_cache(&self) {
         self.clear_enabled_outcome_cache();
+    }
+
+    /// Install a gate that blocks real cold loads until the returned sender is
+    /// flipped to `true` (or dropped). Test-only.
+    #[cfg(test)]
+    fn install_test_load_gate(&self) -> tokio::sync::watch::Sender<bool> {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let mut gate = match self.test_load_gate.write() {
+            Ok(gate) => gate,
+            Err(err) => err.into_inner(),
+        };
+        *gate = Some(rx);
+        tx
+    }
+
+    #[cfg(test)]
+    fn enabled_load_count(&self) -> usize {
+        self.load_enabled_outcome_count
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn clear_enabled_outcome_cache(&self) {
