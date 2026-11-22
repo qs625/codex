@@ -3107,3 +3107,34 @@ close real requests get. Any compaction work without this number would be
 guessing. Now the next step is to turn the marker on, capture a few real
 requests, and decide whether the fix belongs in prompt assembly, compaction
 thresholds, or the proxy limit.
+
+### Merged: non-blocking LocalFileSystem reads (`3d117504b`)
+
+dev1's `6191db7eb`. `read_file`, `get_metadata`, `read_directory`,
+`canonicalize_identity` now run their `std::fs` work through
+`run_blocking_read`, which uses `Handle::try_current().spawn_blocking` on tokio's
+shared blocking pool and falls back to inline execution when no runtime exists
+(so non-tokio pollers cannot panic). Write/remove/copy paths untouched; errors,
+paths, `MAX_READ_FILE_BYTES`, and `reject_sandbox_context` are preserved
+verbatim.
+
+Verified by me in canonical: `codex-file-system` **6 passed**,
+`skill-service` **62 passed**, `plugin-service` **227 passed** (including both
+`parallel_load` order/dedup tests).
+
+This is the root cause of two things I had recorded separately:
+
+- dev1's own observation that `buffered(8)` gave no warm-path gain — the scan was
+  synchronous `std::fs` all the way down, so it never yielded.
+- the installed 5.4× blow-up of `resume_thread` under three concurrent cold
+  starts (253ms → 1366ms): three threads' synchronous IO serialized on worker
+  threads.
+
+dev1 measured 3 concurrent 18-plugin loads: **~80ms → ~55ms (−31%)**, stable
+across runs. Single-load warm is ~27ms either way, which is the honest ceiling
+until the remaining per-plugin work stops being IO-bound.
+
+Two documented P3s: per-read `spawn_blocking` scheduling overhead on micro-file
+paths (no regression measured, and there is no reliable size predicate that
+wouldn't itself block), and cancellation not interrupting an already-started read
+(read-only, no side effects).
