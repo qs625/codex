@@ -1372,6 +1372,11 @@ impl RolloutRecorder {
         let mut summary = HeadSummaryAccumulator::default();
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
+        // Shrink repeated `init_context_snapshot` payloads as we parse, so the
+        // peak allocation is one full snapshot per distinct content run instead
+        // of one per turn. See `TurnContextDedupState` for the equivalence
+        // argument.
+        let mut turn_context_dedup = TurnContextDedupState::default();
         Self::for_each_rollout_line(path, |trimmed| {
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
@@ -1419,7 +1424,8 @@ impl RolloutRecorder {
                     RolloutItem::Compacted(item) => {
                         items.push(RolloutItem::Compacted(item));
                     }
-                    RolloutItem::TurnContext(item) => {
+                    RolloutItem::TurnContext(mut item) => {
+                        turn_context_dedup.shrink_if_repeated(&mut item);
                         items.push(RolloutItem::TurnContext(item));
                     }
                     RolloutItem::EventMsg(_ev) => {
@@ -1873,6 +1879,86 @@ impl ParsedRolloutLine {
             }
             None => Some(self.line),
         }
+    }
+}
+
+/// Shrinks `TurnContext` snapshot payloads that repeat the previous turn's
+/// content for the same prepared display id.
+///
+/// Long resumed sessions persist one full `init_context_snapshot` per turn even
+/// though consecutive turns reuse the same initialization payload: the measured
+/// 167MB session carries 79 copies (77 identical + 2 of an earlier variant) of
+/// a 2.09MB snapshot. Parsing every copy materializes ~168MB of `String`s that
+/// survive as `RolloutSnapshot::items`, which is the dominant resume peak.
+///
+/// The shrink keeps the identity fields (`id`/`kind`/`title`/`preview`/...)
+/// and only clears the `sections` payload of both `prepared_display_item` and
+/// `assembly`, matching `slim_turn_context_payload`'s existing display shape.
+/// The reader restores the payload via `resolve_prepared_sections_backward`,
+/// which is the read-side mirror of the identity-only write rule.
+///
+/// Equivalence rests on shrinking only when the *immediately preceding*
+/// `TurnContext` with the same prepared id carries byte-identical content. Two
+/// tempting alternatives are both wrong:
+///
+/// * deduplicating by `prepared id` alone collapses an older variant into the
+///   newer one (the measured file's first records are an 8-section variant, so
+///   the reference would lose a section);
+/// * keeping only the *first* occurrence of each content hash breaks when
+///   content alternates (`A, B, A`), because backward resolution looks for the
+///   nearest earlier full record and would find the stale `A` instead of `B`.
+///
+/// Shrinking on "same content as the previous turn for this id" always leaves
+/// the nearest earlier full record in place, so backward resolution is exact
+/// for any content sequence. The worst case degrades to no shrink at all,
+/// which is the safe direction.
+#[derive(Default)]
+struct TurnContextDedupState {
+    /// Last seen (prepared display item, assembly) per prepared display id.
+    ///
+    /// The whole snapshot pair is compared, not just `sections`, so a change in
+    /// any identity field also forces a full record to be retained.
+    last_by_id: std::collections::HashMap<String, SnapshotPair>,
+}
+
+type SnapshotPair = (
+    protocol::items::InjectedContextItem,
+    Option<protocol::protocol::InjectedContextEnvelope>,
+);
+
+impl TurnContextDedupState {
+    fn shrink_if_repeated(&mut self, item: &mut protocol::protocol::TurnContextItem) {
+        let Some(snapshot) = item.init_context_snapshot.as_mut() else {
+            return;
+        };
+        let Some(prepared) = snapshot.prepared_display_item.as_ref() else {
+            // Legacy text-only snapshots (`prepared_display_item: None` with
+            // non-empty `developer_sections`) must stay verbatim: the display
+            // upgrade path keys off those text sections, and they are small.
+            return;
+        };
+        let id = prepared.id.clone();
+        // Compare against the last full record without cloning: repeated turns
+        // are the common case, and a 2MB clone per turn would add churn on the
+        // very path this change targets.
+        let repeated = self
+            .last_by_id
+            .get(&id)
+            .is_some_and(|previous| previous.0 == *prepared && previous.1 == snapshot.assembly);
+        if repeated {
+            // Same content as the previous turn for this id: keep identity,
+            // drop the payload. `assembly` is a separate copy in durable
+            // rollouts, so it has to be cleared too.
+            if let Some(prepared) = snapshot.prepared_display_item.as_mut() {
+                prepared.sections.clear();
+            }
+            if let Some(assembly) = snapshot.assembly.as_mut() {
+                assembly.sections.clear();
+            }
+            return;
+        }
+        let current: SnapshotPair = (prepared.clone(), snapshot.assembly.clone());
+        self.last_by_id.insert(id, current);
     }
 }
 

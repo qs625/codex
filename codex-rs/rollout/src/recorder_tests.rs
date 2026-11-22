@@ -3693,6 +3693,281 @@ async fn resume_candidate_matches_cwd_reads_latest_turn_context() -> std::io::Re
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// TurnContext init-context dedup on resume
+// ---------------------------------------------------------------------------
+
+fn dedup_section(kind: &str, text: &str) -> protocol::items::InjectedContextSection {
+    protocol::items::InjectedContextSection {
+        id: None,
+        kind: kind.to_string(),
+        channel: None,
+        placement: None,
+        order: None,
+        label: kind.to_string(),
+        text: text.to_string(),
+        structured: None,
+    }
+}
+
+fn dedup_prepared(id: &str, tag: &str, section_count: usize) -> protocol::items::InjectedContextItem {
+    protocol::items::InjectedContextItem {
+        id: id.to_string(),
+        kind: Some(protocol::items::InjectedContextKind::Initialization),
+        injection_reason: None,
+        title: format!("title-{tag}"),
+        preview: format!("preview-{tag}"),
+        sections: (0..section_count)
+            .map(|index| dedup_section("skills", &format!("{tag}-{index}")))
+            .collect(),
+    }
+}
+
+fn dedup_context(
+    turn_id: &str,
+    prepared: Option<protocol::items::InjectedContextItem>,
+    assembly: Option<protocol::protocol::InjectedContextEnvelope>,
+    legacy_developer_sections: Vec<String>,
+) -> TurnContextItem {
+    let mut context = compact_turn_context_item(turn_id);
+    context.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: legacy_developer_sections,
+        contextual_user_sections: Vec::new(),
+        prepared_display_item: prepared,
+        assembly,
+    });
+    context
+}
+
+fn dedup_assembly(id: &str, section_count: usize, tag: &str) -> protocol::protocol::InjectedContextEnvelope {
+    protocol::protocol::InjectedContextEnvelope {
+        id: id.to_string(),
+        injection_reason: None,
+        sections: (0..section_count)
+            .map(|index| dedup_section("skills", &format!("{tag}-{index}")))
+            .collect(),
+    }
+}
+
+/// Write a rollout containing the given turn contexts and return the parsed snapshot.
+async fn snapshot_for_contexts(
+    contexts: &[TurnContextItem],
+) -> std::io::Result<(RolloutSnapshot, Vec<TurnContextItem>)> {
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-00-00", Uuid::from_u128(7777))?;
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+    for context in contexts {
+        let line = RolloutLine {
+            timestamp: "2025-01-03T13:00:01Z".to_string(),
+            item: RolloutItem::TurnContext(context.clone()),
+        };
+        writeln!(file, "{}", serde_json::to_string(&line)?)?;
+    }
+    drop(file);
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    Ok((snapshot, contexts.to_vec()))
+}
+
+/// Apply the same backward resolution the reader uses for the reference turn.
+fn resolved_reference(
+    items: &[RolloutItem],
+    reference: &TurnContextItem,
+) -> TurnContextItem {
+    let mut resolved = reference.clone();
+    let Some(snapshot) = resolved.init_context_snapshot.as_ref() else {
+        return resolved;
+    };
+    let Some(prepared) = snapshot.prepared_display_item.as_ref() else {
+        return resolved;
+    };
+    if !prepared.sections.is_empty() {
+        return resolved;
+    }
+    let prepared_id = prepared.id.clone();
+    let Some(reference_index) = reference.turn_id.as_deref().and_then(|turn_id| {
+        items.iter().rposition(|item| {
+            matches!(item, RolloutItem::TurnContext(context)
+                if context.turn_id.as_deref() == Some(turn_id))
+        })
+    }) else {
+        return resolved;
+    };
+    let found = items[..reference_index].iter().rev().find_map(|item| match item {
+        RolloutItem::TurnContext(context) => {
+            let snapshot = context.init_context_snapshot.as_ref()?;
+            let display = snapshot.prepared_display_item.as_ref()?;
+            (display.id == prepared_id && !display.sections.is_empty())
+                .then(|| (display.clone(), snapshot.assembly.clone()))
+        }
+        _ => None,
+    });
+    if let Some((display, assembly)) = found
+        && let Some(snapshot) = resolved.init_context_snapshot.as_mut()
+    {
+        snapshot.prepared_display_item = Some(display);
+        snapshot.assembly = assembly;
+    }
+    resolved
+}
+
+fn assert_dedup_equivalent(snapshot: &RolloutSnapshot, original: &[TurnContextItem]) {
+    let contexts = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(contexts.len(), original.len(), "turn context count preserved");
+    for (parsed, expected) in contexts.iter().zip(original) {
+        // Identity fields must survive verbatim even when sections are dropped.
+        assert_eq!(
+            parsed.init_context_snapshot.as_ref().and_then(|snapshot| {
+                snapshot.prepared_display_item.as_ref().map(|prepared| {
+                    (
+                        prepared.id.clone(),
+                        prepared.kind.clone(),
+                        prepared.title.clone(),
+                        prepared.preview.clone(),
+                    )
+                })
+            }),
+            expected.init_context_snapshot.as_ref().and_then(|snapshot| {
+                snapshot.prepared_display_item.as_ref().map(|prepared| {
+                    (
+                        prepared.id.clone(),
+                        prepared.kind.clone(),
+                        prepared.title.clone(),
+                        prepared.preview.clone(),
+                    )
+                })
+            }),
+            "identity fields preserved"
+        );
+        assert_eq!(
+            serde_json::to_value(resolved_reference(&snapshot.items, parsed)).unwrap(),
+            serde_json::to_value(expected).unwrap(),
+            "backward resolution restores the exact snapshot"
+        );
+    }
+}
+
+#[tokio::test]
+async fn turn_context_dedup_shrinks_long_runs_and_stays_equivalent() -> std::io::Result<()> {
+    // Mirrors the measured 167MB session: a long run of one variant, then a
+    // short run of an older variant, then the long run again.
+    let mut contexts = Vec::new();
+    for turn in 0..4 {
+        contexts.push(dedup_context(
+            &format!("turn-{turn}"),
+            Some(dedup_prepared("prepared-1", "v9", 9)),
+            Some(dedup_assembly("prepared-1", 9, "v9")),
+            Vec::new(),
+        ));
+    }
+    for turn in 4..5 {
+        contexts.push(dedup_context(
+            &format!("turn-{turn}"),
+            Some(dedup_prepared("prepared-1", "v8", 8)),
+            Some(dedup_assembly("prepared-1", 8, "v8")),
+            Vec::new(),
+        ));
+    }
+    for turn in 5..9 {
+        contexts.push(dedup_context(
+            &format!("turn-{turn}"),
+            Some(dedup_prepared("prepared-1", "v9", 9)),
+            Some(dedup_assembly("prepared-1", 9, "v9")),
+            Vec::new(),
+        ));
+    }
+    let (snapshot, original) = snapshot_for_contexts(&contexts).await?;
+    assert_dedup_equivalent(&snapshot, &original);
+    let full = snapshot
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(item, RolloutItem::TurnContext(context)
+                if context
+                    .init_context_snapshot
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+                    .is_some_and(|prepared| !prepared.sections.is_empty()))
+        })
+        .count();
+    // One full record per content run (v9, v8, v9) rather than one per turn.
+    assert_eq!(full, 3, "long runs collapse to one full record each");
+    Ok(())
+}
+
+#[tokio::test]
+async fn turn_context_dedup_handles_alternating_content() -> std::io::Result<()> {
+    // `A, B, A` is the case that breaks both wrong strategies: dedup by id
+    // alone collapses A into B, and keeping only the first occurrence of each
+    // content hash leaves the stale A as the nearest earlier full record.
+    for pattern in [
+        vec![("v9", 9), ("v8", 8), ("v9", 9)],
+        vec![("v9", 9), ("v8", 8), ("v9", 9), ("v8", 8), ("v9", 9)],
+        vec![("v8", 8), ("v8", 8), ("v9", 9), ("v9", 9), ("v9", 9)],
+    ] {
+        let contexts = pattern
+            .iter()
+            .enumerate()
+            .map(|(index, (tag, count))| {
+                dedup_context(
+                    &format!("turn-{index}"),
+                    Some(dedup_prepared("prepared-1", tag, *count)),
+                    Some(dedup_assembly("prepared-1", *count, tag)),
+                    Vec::new(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let (snapshot, original) = snapshot_for_contexts(&contexts).await?;
+        assert_dedup_equivalent(&snapshot, &original);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn turn_context_dedup_leaves_legacy_snapshots_untouched() -> std::io::Result<()> {
+    let contexts = vec![
+        dedup_context(
+            "turn-0",
+            None,
+            None,
+            vec!["legacy developer text".to_string()],
+        ),
+        dedup_context(
+            "turn-1",
+            None,
+            None,
+            vec!["legacy developer text".to_string()],
+        ),
+    ];
+    let (snapshot, original) = snapshot_for_contexts(&contexts).await?;
+    let parsed = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context.clone()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        parsed
+            .iter()
+            .map(|context| serde_json::to_value(context).unwrap())
+            .collect::<Vec<_>>(),
+        original
+            .iter()
+            .map(|context| serde_json::to_value(context).unwrap())
+            .collect::<Vec<_>>(),
+        "legacy snapshots are never shrunk"
+    );
+    Ok(())
+}
+
 fn restart_history_projection(items: &[RolloutItem]) -> Vec<String> {
     items
         .iter()
