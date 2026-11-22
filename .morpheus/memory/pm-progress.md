@@ -821,6 +821,28 @@ Both touch persisted-format and display-projection semantics, so they need a
 careful brief: legacy snapshots must still load, `ensure_legacy_init_context_snapshot`
 must keep working, and the display must render identically.
 
+#### Where the 1MB copy is actually written
+
+Traced the write path, because the first guess (that the display projection
+writes it) is wrong:
+
+- `display_history.rs:76 project_owned` / `clear_snapshot_payload` only clears
+  sections **in memory on the display copy**, and only when `can_project`
+  matches a canonical `ItemCompleted`. It never changes what is persisted.
+- `events_history.rs:1719 reference_context_item_for_turn` builds a snapshot
+  with `prepared_display_item: None` — this is not the source either.
+- The source is `events_history.rs:4664-4691`
+  (`record_context_updates_and_set_reference_context_item`). Every ordinary
+  turn copies the **previous turn's** `prepared_display_item` — with its full
+  `sections` — into the new `TurnContextItem`, then persists it at `:4702`.
+  The `assembly` copy is deliberately emptied to `sections: Vec::new()`, so
+  `prepared_display_item` is now the only remaining full copy — and it is
+  cloned forward every single turn.
+
+So the shape is "one full snapshot, re-persisted N times", not "N different
+snapshots". The fix surface is small: that clone-forward block plus whatever
+needs the payload at read time.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
