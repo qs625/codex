@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 
 use crate::SkillLoadOutcome;
@@ -22,15 +21,17 @@ pub fn build_implicit_skill_path_indexes(
 
         if let Some(skill_dir) = skill.path_to_skills_md.parent() {
             let skill_root_dir = canonicalize_if_exists(&skill_dir);
+            // Any file under the skill directory -- including everything in
+            // `references/` -- is covered by `detect_skill_doc_read`'s ancestor
+            // walk over this map, so reference files are deliberately not
+            // pre-filled into `by_skill_doc_path`. Enumerating them cost one
+            // `readdir` per reference directory on every cold load (one real
+            // skill ships ~650 of them) and could never change the lookup
+            // result. A `references/` symlink pointing outside the skill
+            // directory is a misconfiguration and is not covered.
             by_root_dir.insert(skill_root_dir, skill.clone());
             let scripts_dir = canonicalize_if_exists(&skill_dir.join("scripts"));
             by_scripts_dir.insert(scripts_dir, skill.clone());
-            let references_dir = skill_dir.join("references");
-            if references_dir.exists() {
-                for reference_path in collect_reference_files(references_dir.as_path()) {
-                    by_skill_doc_path.insert(reference_path, skill.clone());
-                }
-            }
         }
     }
 
@@ -176,63 +177,6 @@ fn command_basename(command: &str) -> String {
 
 fn canonicalize_if_exists(path: &AbsolutePathBuf) -> AbsolutePathBuf {
     path.canonicalize().unwrap_or_else(|_| path.clone())
-}
-
-fn collect_reference_files(path: &Path) -> Vec<AbsolutePathBuf> {
-    let mut files = Vec::new();
-    let Ok(entries) = fs::read_dir(path) else {
-        return files;
-    };
-    let canonical_dir = AbsolutePathBuf::try_from(path)
-        .ok()
-        .and_then(|path| path.canonicalize().ok());
-
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let path = entry.path();
-        let file_type = entry.file_type().ok();
-        let is_dir = file_type
-            .as_ref()
-            .map_or_else(|| path.is_dir(), std::fs::FileType::is_dir);
-        let is_file = file_type
-            .as_ref()
-            .map_or_else(|| path.is_file(), std::fs::FileType::is_file);
-        let is_symlink = file_type
-            .as_ref()
-            .map_or_else(|| path.is_symlink(), std::fs::FileType::is_symlink);
-
-        if is_symlink {
-            let target = AbsolutePathBuf::try_from(path.clone())
-                .ok()
-                .map(|path| canonicalize_if_exists(&path));
-            let target_path = target
-                .as_ref()
-                .map_or_else(|| path.as_path(), AbsolutePathBuf::as_path);
-            match fs::metadata(target_path) {
-                Ok(metadata) if metadata.is_dir() => {
-                    files.extend(collect_reference_files(target_path));
-                }
-                Ok(metadata) if metadata.is_file() => {
-                    if let Some(target) = target {
-                        files.push(target);
-                    }
-                }
-                _ => {}
-            }
-            continue;
-        }
-
-        if is_dir {
-            files.extend(collect_reference_files(path.as_path()));
-        } else if is_file && let Ok(path) = AbsolutePathBuf::try_from(path) {
-            let resolved = canonical_dir
-                .as_ref()
-                .and_then(|dir| AbsolutePathBuf::try_from(dir.as_path().join(&file_name)).ok());
-            files.push(resolved.unwrap_or_else(|| canonicalize_if_exists(&path)));
-        }
-    }
-
-    files
 }
 
 #[cfg(test)]

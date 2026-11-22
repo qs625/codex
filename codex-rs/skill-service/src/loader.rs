@@ -3,6 +3,7 @@ use codex_config_types::ConfigLayerSource;
 use codex_config_types::PROJECT_CONFIG_DIR_NAME;
 use codex_file_system::ExecutorFileSystem;
 use codex_file_system::FileMetadata;
+use codex_file_system::ReadDirectoryEntry;
 use codex_file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
@@ -130,6 +131,7 @@ const MAX_SKILLS_DIRS_PER_ROOT: usize = 2000;
 // to the serial implementation.
 const SKILL_ENTRY_METADATA_CONCURRENCY: usize = 16;
 const SKILL_PARSE_CONCURRENCY: usize = 32;
+const SKILL_DIR_READ_CONCURRENCY: usize = 16;
 
 #[derive(Debug)]
 enum SkillParseError {
@@ -564,114 +566,125 @@ async fn discover_skills_under_root(
     // then folded back in this order (see below).
     let mut skill_paths = Vec::new();
 
-    while let Some((dir, depth)) = queue.pop_front() {
-        let entries = match fs.read_directory(&dir, /*sandbox*/ None).await {
-            Ok(entries) => entries,
-            Err(e) => {
-                error!("failed to read skills dir {}: {e:#}", dir.display());
-                continue;
-            }
-        };
+    // Breadth-first walk. Directories at the same depth are independent, so
+    // their `read_directory` + entry probes run with bounded concurrency, while
+    // every *decision* (dedupe, depth cap, directory cap, `references/`
+    // pruning, error reporting) is still made in the exact original queue
+    // order. That keeps `visited_dirs`, the truncation boundary, and the
+    // discovery order identical to the serial implementation.
+    while !queue.is_empty() {
+        let level: Vec<(AbsolutePathBuf, usize)> = queue.drain(..).collect();
+        let scanned = scan_directories(fs, &level).await;
 
-        // Probe every non-hidden entry with bounded concurrency. `buffered`
-        // yields in input order, so the walk below sees exactly the serial
-        // ordering (and therefore the same `visited_dirs` truncation boundary).
-        // The SKILL.md probe is part of this same pass, so the
-        // `has_skill_file` check no longer needs a second stat.
-        let probes: Vec<(String, bool, AbsolutePathBuf, io::Result<FileMetadata>)> =
-            futures::stream::iter(
-                entries
-                    .into_iter()
-                    .filter(|entry| !entry.file_name.starts_with('.'))
-                    .map(|entry| {
-                        let path = dir.join(&entry.file_name);
-                        (entry.file_name, entry.is_file, path)
-                    }),
-            )
-            .map(|(file_name, is_file, path)| async move {
-                let metadata = fs.get_metadata(&path, /*sandbox*/ None).await;
-                (file_name, is_file, path, metadata)
-            })
-            .buffered(SKILL_ENTRY_METADATA_CONCURRENCY)
-            .collect()
-            .await;
-
-        // A skill's `references/` tree is documentation, not a nested skill
-        // root. Skipping it avoids walking thousands of files per skill while
-        // preserving the conservative rule: only a directory that itself
-        // contains SKILL.md prunes its direct `references/` child.
-        // `read_directory` entries do not carry symlink identity, so this uses
-        // the metadata above. A symlinked SKILL.md is not a skill (the loader
-        // ignores it), and must not prune references.
-        let has_skill_file = probes.iter().any(|(file_name, is_file, _, metadata)| {
-            file_name == SKILLS_FILENAME
-                && *is_file
-                && metadata
-                    .as_ref()
-                    .is_ok_and(|metadata| metadata.is_file && !metadata.is_symlink)
-        });
-
-        for (file_name, _, path, metadata) in probes {
-            let metadata = match metadata {
-                Ok(metadata) => metadata,
+        for (dir, depth, entries) in scanned {
+            let entries = match entries {
+                Ok(entries) => entries,
                 Err(e) => {
-                    error!("failed to stat skills path {}: {e:#}", path.display());
+                    error!("failed to read skills dir {}: {e:#}", dir.display());
                     continue;
                 }
             };
 
-            if has_skill_file
-                && file_name == REFERENCES_DIR_NAME
-                && metadata.is_directory
-                && !metadata.is_symlink
-            {
-                continue;
-            }
+            // Probe every non-hidden entry with bounded concurrency. `buffered`
+            // yields in input order, so the walk below sees exactly the serial
+            // ordering (and therefore the same `visited_dirs` truncation
+            // boundary). The SKILL.md probe is part of this same pass, so the
+            // `has_skill_file` check no longer needs a second stat.
+            let probes: Vec<(String, bool, AbsolutePathBuf, io::Result<FileMetadata>)> =
+                futures::stream::iter(
+                    entries
+                        .into_iter()
+                        .filter(|entry| !entry.file_name.starts_with('.'))
+                        .map(|entry| {
+                            let path = dir.join(&entry.file_name);
+                            (entry.file_name, entry.is_file, path)
+                        }),
+                )
+                .map(|(file_name, is_file, path)| async move {
+                    let metadata = fs.get_metadata(&path, /*sandbox*/ None).await;
+                    (file_name, is_file, path, metadata)
+                })
+                .buffered(SKILL_ENTRY_METADATA_CONCURRENCY)
+                .collect()
+                .await;
 
-            if metadata.is_symlink {
-                if !follow_symlinks {
+            // A skill's `references/` tree is documentation, not a nested skill
+            // root. Skipping it avoids walking thousands of files per skill
+            // while preserving the conservative rule: only a directory that
+            // itself contains SKILL.md prunes its direct `references/` child.
+            // `read_directory` entries do not carry symlink identity, so this
+            // uses the metadata above. A symlinked SKILL.md is not a skill (the
+            // loader ignores it), and must not prune references.
+            let has_skill_file = probes.iter().any(|(file_name, is_file, _, metadata)| {
+                file_name == SKILLS_FILENAME
+                    && *is_file
+                    && metadata
+                        .as_ref()
+                        .is_ok_and(|metadata| metadata.is_file && !metadata.is_symlink)
+            });
+
+            for (file_name, _, path, metadata) in probes {
+                let metadata = match metadata {
+                    Ok(metadata) => metadata,
+                    Err(e) => {
+                        error!("failed to stat skills path {}: {e:#}", path.display());
+                        continue;
+                    }
+                };
+
+                if has_skill_file
+                    && file_name == REFERENCES_DIR_NAME
+                    && metadata.is_directory
+                    && !metadata.is_symlink
+                {
                     continue;
                 }
-                match fs.read_directory(&path, /*sandbox*/ None).await {
-                    Ok(_) => {
-                        let resolved_dir = canonicalize_for_skill_identity(&path);
-                        enqueue_dir(
-                            &mut queue,
-                            &mut visited_dirs,
-                            &mut truncated_by_dir_limit,
-                            resolved_dir,
-                            depth + 1,
-                        );
+
+                if metadata.is_symlink {
+                    if !follow_symlinks {
+                        continue;
                     }
-                    Err(err)
-                        if matches!(
-                            err.kind(),
-                            io::ErrorKind::NotADirectory | io::ErrorKind::NotFound
-                        ) => {}
-                    Err(err) => {
-                        error!(
-                            "failed to read skills symlink dir {}: {err:#}",
-                            path.display()
-                        );
+                    match fs.read_directory(&path, /*sandbox*/ None).await {
+                        Ok(_) => {
+                            let resolved_dir = canonicalize_for_skill_identity(&path);
+                            enqueue_dir(
+                                &mut queue,
+                                &mut visited_dirs,
+                                &mut truncated_by_dir_limit,
+                                resolved_dir,
+                                depth + 1,
+                            );
+                        }
+                        Err(err)
+                            if matches!(
+                                err.kind(),
+                                io::ErrorKind::NotADirectory | io::ErrorKind::NotFound
+                            ) => {}
+                        Err(err) => {
+                            error!(
+                                "failed to read skills symlink dir {}: {err:#}",
+                                path.display()
+                            );
+                        }
                     }
+                    continue;
                 }
-                continue;
-            }
 
-            if metadata.is_directory {
-                let resolved_dir = canonicalize_for_skill_identity(&path);
-                enqueue_dir(
-                    &mut queue,
-                    &mut visited_dirs,
-                    &mut truncated_by_dir_limit,
-                    resolved_dir,
-                    depth + 1,
-                );
-                continue;
-            }
+                if metadata.is_directory {
+                    let resolved_dir = canonicalize_for_skill_identity(&path);
+                    enqueue_dir(
+                        &mut queue,
+                        &mut visited_dirs,
+                        &mut truncated_by_dir_limit,
+                        resolved_dir,
+                        depth + 1,
+                    );
+                    continue;
+                }
 
-            if metadata.is_file && file_name == SKILLS_FILENAME {
-                skill_paths.push(path);
+                if metadata.is_file && file_name == SKILLS_FILENAME {
+                    skill_paths.push(path);
+                }
             }
         }
     }
@@ -709,6 +722,23 @@ async fn discover_skills_under_root(
             root.display()
         );
     }
+}
+
+/// Reads one BFS level concurrently. Results are returned in input order, and
+/// each entry carries its directory and depth so the caller can keep applying
+/// every decision in the original serial order.
+async fn scan_directories(
+    fs: &dyn ExecutorFileSystem,
+    level: &[(AbsolutePathBuf, usize)],
+) -> Vec<(AbsolutePathBuf, usize, io::Result<Vec<ReadDirectoryEntry>>)> {
+    futures::stream::iter(level.iter().cloned())
+        .map(|(dir, depth)| async move {
+            let entries = fs.read_directory(&dir, /*sandbox*/ None).await;
+            (dir, depth, entries)
+        })
+        .buffered(SKILL_DIR_READ_CONCURRENCY)
+        .collect()
+        .await
 }
 
 async fn parse_skill_file(

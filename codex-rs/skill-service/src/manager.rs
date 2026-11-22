@@ -24,6 +24,92 @@ use skill_service_api::SkillsLoadInput;
 use skill_service_api::build_implicit_skill_path_indexes;
 use skill_service_api::bundled_skills_enabled_from_stack;
 use skill_service_api::config_rules::SkillConfigRules;
+use skill_service_api::phase_trace_enabled;
+
+enum SkillsForConfigPhase {
+    SkillRootsForConfig,
+    SkillConfigRules,
+    CacheKey,
+    CacheMissLookup,
+}
+
+/// Zero-overhead unless opt-in phase diagnostics are enabled: the gate is one
+/// relaxed atomic load and no clock is read when it returns false.
+struct SkillsForConfigPhases {
+    enabled: bool,
+    started: Option<std::time::Instant>,
+    lap: Option<std::time::Instant>,
+    skill_roots_for_config: Option<std::time::Duration>,
+    skill_config_rules: Option<std::time::Duration>,
+    cache_key: Option<std::time::Duration>,
+    cache_lookup: Option<std::time::Duration>,
+}
+
+impl SkillsForConfigPhases {
+    fn start() -> Self {
+        let enabled = phase_trace_enabled();
+        let started = enabled.then(std::time::Instant::now);
+        Self {
+            enabled,
+            started,
+            lap: started,
+            skill_roots_for_config: None,
+            skill_config_rules: None,
+            cache_key: None,
+            cache_lookup: None,
+        }
+    }
+
+    fn mark(&mut self, phase: SkillsForConfigPhase) {
+        let Some(started) = self.lap else {
+            return;
+        };
+        let elapsed = started.elapsed();
+        self.lap = Some(std::time::Instant::now());
+        match phase {
+            SkillsForConfigPhase::SkillRootsForConfig => {
+                self.skill_roots_for_config = Some(elapsed)
+            }
+            SkillsForConfigPhase::SkillConfigRules => self.skill_config_rules = Some(elapsed),
+            SkillsForConfigPhase::CacheKey => self.cache_key = Some(elapsed),
+            SkillsForConfigPhase::CacheMissLookup => self.cache_lookup = Some(elapsed),
+        }
+    }
+
+    fn finish(&self, cache_hit: bool) {
+        if !self.enabled {
+            return;
+        }
+        let ms = |value: Option<std::time::Duration>| {
+            value.map(|duration| duration.as_secs_f64() * 1000.0)
+        };
+        let total = self.started.map(|started| started.elapsed());
+        let load = self.started.and_then(|_| {
+            let named = [
+                self.skill_roots_for_config,
+                self.skill_config_rules,
+                self.cache_key,
+                self.cache_lookup,
+            ]
+            .into_iter()
+            .flatten()
+            .sum::<std::time::Duration>();
+            total.map(|total| total.saturating_sub(named))
+        });
+        tracing::warn!(
+            target: "app_server.performance",
+            event = "skills_for_config_phases",
+            cache_hit,
+            total_ms = ms(total),
+            skill_roots_for_config_ms = ms(self.skill_roots_for_config),
+            skill_config_rules_ms = ms(self.skill_config_rules),
+            cache_key_ms = ms(self.cache_key),
+            cache_lookup_ms = ms(self.cache_lookup),
+            load_config_outcome_ms = ms(load),
+            "skills_for_config phase timing"
+        );
+    }
+}
 
 pub struct SkillService {
     codex_home: AbsolutePathBuf,
@@ -85,13 +171,20 @@ impl SkillService {
         input: &SkillsLoadInput,
         fs: Option<Arc<dyn ExecutorFileSystem>>,
     ) -> SkillLoadOutcome {
+        let mut phases = SkillsForConfigPhases::start();
+
         let roots = self.skill_roots_for_config(input, fs).await;
+        phases.mark(SkillsForConfigPhase::SkillRootsForConfig);
         let skill_config_rules = skill_config_rules_from_stack(&input.discovery_layer_stack());
+        phases.mark(SkillsForConfigPhase::SkillConfigRules);
         let cache_key =
             config_skills_cache_key(&roots, &skill_config_rules, &input.allowlist_patterns);
+        phases.mark(SkillsForConfigPhase::CacheKey);
         if let Some(outcome) = self.cached_outcome_for_config(&cache_key) {
+            phases.finish(/*cache_hit*/ true);
             return outcome;
         }
+        phases.mark(SkillsForConfigPhase::CacheMissLookup);
 
         // Coalesce concurrent cold loads for the same key so parallel first-time
         // readers run the full scan once. The cache write happens inside the
@@ -111,6 +204,7 @@ impl SkillService {
                 )
             })
             .await;
+        phases.finish(/*cache_hit*/ false);
         // `load_config_outcome` embeds per-skill errors in the outcome and never
         // returns `Err`, so the `E = ()` result is always `Ok`.
         (*loaded.expect("config skill load never returns Err")).clone()
