@@ -348,12 +348,12 @@ fn select_turn_ack_budget<'a>(
     test_budget.or(Some(connection_budget))
 }
 
-/// Rate limit for routine `thread/read` INFO timings.
+/// Rate limit for routine per-request INFO timings.
 ///
 /// Log rows are pruned per thread partition (10 MiB / 1000 rows, oldest first),
-/// so an unbounded INFO stream from repeated reads would evict older WARN/ERROR
-/// rows for the same thread. This budget keeps routine INFO samples rare while
-/// slow or failed reads are always reported at WARN and never budgeted.
+/// so an unbounded INFO stream from repeated requests would evict older
+/// WARN/ERROR rows for the same thread. This budget keeps routine INFO samples
+/// rare; slow or failed requests are always reported at WARN and never budgeted.
 #[derive(Debug)]
 pub(crate) struct ThreadReadInfoBudget {
     /// Same windowed shape as [`TurnAckBudget`], sized for a lower-rate signal.
@@ -403,15 +403,16 @@ impl ThreadReadInfoBudget {
 
 /// Log level for one completed `thread/read` summary.
 ///
-/// Slow reads are always WARN and bypass the INFO budget, so they can never be
-/// dropped. Routine reads are INFO only while the connection budget allows;
-/// once it is spent the summary is skipped entirely, so repeated reads cannot
-/// churn a thread's log partition.
+/// Slow or failed reads are always WARN and bypass the INFO budget, so they can
+/// never be dropped. Routine reads are INFO only while the connection budget
+/// allows; once it is spent the summary is skipped entirely, so repeated reads
+/// cannot churn a thread's log partition.
 pub(crate) fn thread_read_log_level(
     total_ms: f64,
+    failed: bool,
     budget_allows_info: bool,
 ) -> Option<tracing::Level> {
-    if total_ms >= 200.0 {
+    if failed || total_ms >= 200.0 {
         Some(tracing::Level::WARN)
     } else if budget_allows_info {
         Some(tracing::Level::INFO)
@@ -426,6 +427,7 @@ pub(crate) struct ConnectionSessionState {
     initialized: OnceLock<InitializedConnectionSessionState>,
     turn_ack_budget: TurnAckBudget,
     thread_read_info_budget: Arc<ThreadReadInfoBudget>,
+    thread_request_info_budget: Arc<ThreadReadInfoBudget>,
 }
 
 #[derive(Debug)]
@@ -450,6 +452,7 @@ impl ConnectionSessionState {
             initialized: OnceLock::new(),
             turn_ack_budget: TurnAckBudget::default_windowed(),
             thread_read_info_budget: Arc::new(ThreadReadInfoBudget::default_windowed()),
+            thread_request_info_budget: Arc::new(ThreadReadInfoBudget::default_windowed()),
         }
     }
 
@@ -1283,6 +1286,7 @@ impl MessageProcessor {
         let error_request_id = connection_request_id.clone();
         let rpc_gate = Arc::clone(&session.rpc_gate);
         let thread_read_info_budget = Arc::clone(&session.thread_read_info_budget);
+        let thread_request_info_budget = Arc::clone(&session.thread_request_info_budget);
         let processor = Arc::clone(self);
         let span = request_context.span();
         let request = QueuedInitializedRequest::new(
@@ -1329,7 +1333,7 @@ impl MessageProcessor {
                             total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
                             "turn start handler and response enqueue attempt"
                         );
-                    } else if handler_ms + queue_wait_ms >= 200.0 {
+                    } else if failed || handler_ms + queue_wait_ms >= 200.0 {
                         tracing::warn!(
                             target: "app_server.performance",
                             event = "thread_request_completed", rpc_method = method,
@@ -1338,7 +1342,9 @@ impl MessageProcessor {
                             total_to_response_enqueue_ms = handler_ms + queue_wait_ms,
                             "slow thread request handler and response enqueue"
                         );
-                    } else {
+                    } else if thread_request_info_budget.try_acquire() {
+                        // Routine INFO is budgeted so repeated list/archive/delete
+                        // calls cannot churn a thread's log partition.
                         tracing::info!(
                             target: "app_server.performance",
                             event = "thread_request_completed", rpc_method = method,
@@ -2222,23 +2228,27 @@ mod turn_ack_budget_tests {
     }
 
     #[test]
-    fn thread_read_info_budget_truncates_routine_reads_but_never_slow_ones() {
+    fn thread_read_info_budget_truncates_routine_reads_but_never_slow_or_failed_ones() {
         // A tiny allowance stands in for one connection's window.
         let budget = ThreadReadInfoBudget::new(/*per_window*/ 2, Duration::from_secs(3600));
 
         let mut routine_info = 0;
-        let mut slow_warn = 0;
-        for i in 0..10 {
-            let total_ms = if i % 3 == 0 { 250.0 } else { 10.0 };
-            let budget_allows_info = total_ms < 200.0 && budget.try_acquire();
-            match thread_read_log_level(total_ms, budget_allows_info) {
+        let mut must_warn = 0;
+        for i in 0..12 {
+            let (total_ms, failed) = match i % 3 {
+                0 => (250.0, false),
+                1 => (10.0, true),
+                _ => (10.0, false),
+            };
+            let budget_allows_info = !failed && total_ms < 200.0 && budget.try_acquire();
+            match thread_read_log_level(total_ms, failed, budget_allows_info) {
                 Some(tracing::Level::INFO) => routine_info += 1,
-                Some(tracing::Level::WARN) => slow_warn += 1,
+                Some(tracing::Level::WARN) => must_warn += 1,
                 other => assert_eq!(other, None, "only INFO may be dropped"),
             }
         }
 
         assert_eq!(routine_info, 2, "routine INFO must stop at the window budget");
-        assert_eq!(slow_warn, 4, "slow reads must always reach the log");
+        assert_eq!(must_warn, 8, "slow and failed reads must always reach the log");
     }
 }

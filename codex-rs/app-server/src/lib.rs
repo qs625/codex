@@ -1319,4 +1319,62 @@ mod tests {
             "non-performance INFO must stay out of the log DB"
         );
     }
+
+    /// The resume lock-wait event is emitted from thread-service, not
+    /// app-server, so assert it persists through the same filter rather than
+    /// only testing app-server-local events.
+    #[tokio::test]
+    async fn resume_apply_waits_info_reaches_the_log_database() {
+        use tracing_subscriber::Layer;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let codex_home = tempfile::TempDir::new().expect("temp codex home");
+        let runtime = state::StateRuntime::init(
+            codex_home.path().to_path_buf(),
+            "resume-waits-log-db-test".to_string(),
+        )
+        .await
+        .expect("initialize state runtime");
+        let layer = state::log_db::start(runtime.clone());
+        let subscriber = tracing_subscriber::registry()
+            .with(layer.clone().with_filter(super::log_db_targets()));
+        let guard = subscriber.set_default();
+
+        tracing::info!(
+            target: "app_server.performance",
+            parent: None,
+            event = "resume_apply_waits",
+            thread_id = %"01a1ed40-e734-7b32-93f3-cbabe98cef87",
+            settings_lock_ms = 1.5_f64,
+            state_lock_ms = 2.5_f64,
+            final_state_lock_ms = 3.5_f64,
+            mcp_state_lock_ms = 4.5_f64,
+            mcp_read_wait_ms = 5.5_f64,
+            "resume metadata apply lock waits"
+        );
+        layer.flush().await;
+        drop(guard);
+
+        let rows = runtime
+            .query_logs(&state::LogQuery::default())
+            .await
+            .expect("query logs");
+        let persisted: Vec<_> = rows
+            .iter()
+            .filter(|row| row.target == "app_server.performance")
+            .collect();
+        assert_eq!(persisted.len(), 1, "resume waits must persist: {rows:#?}");
+        let body = persisted[0].message.as_deref().expect("log body");
+        for field in [
+            "resume_apply_waits",
+            "settings_lock_ms",
+            "state_lock_ms",
+            "final_state_lock_ms",
+            "mcp_state_lock_ms",
+            "mcp_read_wait_ms",
+        ] {
+            assert!(body.contains(field), "body missing {field}: {body}");
+        }
+    }
 }

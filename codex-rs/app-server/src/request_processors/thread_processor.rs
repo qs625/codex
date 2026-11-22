@@ -1399,8 +1399,10 @@ impl ThreadRequestProcessor {
         // are INFO only while the connection budget allows. Only the routine
         // branch may consume a slot.
         let total_ms = handler_ms + queue_wait_ms;
-        let budget_allows_info = total_ms < 200.0 && info_budget.try_acquire();
-        match crate::message_processor::thread_read_log_level(total_ms, budget_allows_info) {
+        let failed = result.is_err();
+        let budget_allows_info = !failed && total_ms < 200.0 && info_budget.try_acquire();
+        match crate::message_processor::thread_read_log_level(total_ms, failed, budget_allows_info)
+        {
             Some(tracing::Level::WARN) => {
                 summary!(tracing::Level::WARN);
             }
