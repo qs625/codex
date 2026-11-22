@@ -3201,3 +3201,33 @@ This also means: **compression cannot be the 413 fix for this provider.** The
 real mitigations are (a) keep request bodies under the limit by trimming
 accumulated history, or (b) raise/remove the proxy's 8MB limit in that repo (out
 of this repo's scope). Recorded so nobody re-derives the wrong conclusion later.
+
+### The real 413 root cause: token-based compaction, byte-based limit
+
+Hard numbers now in hand:
+
+- Local proxy limit: `MAX_REQUEST_BYTES = 8MB` (bytes).
+- Auto-compact trigger: `auto_compact_token_limit = 475,000` (tokens).
+- Measured ratio from a real `auto_compact_trigger` event: **484,598 tokens
+  ≈ 3.7MB ⇒ ~7.6 bytes/token**.
+- Therefore 8MB ≈ **~1.05M tokens**.
+
+For a 500k-context model, token compaction fires first (475k), so the byte wall is
+never reached. But for models configured with `max_context_window = 1,048,576`
+(`deepseek-flash`, `deepseek-v4-pro` in this config), the byte limit is reachable
+**before** the token limit — and there is **no byte-level guard anywhere** in the
+codebase (`rg` for body_bytes/max_request finds nothing outside Bedrock auth).
+
+413s are not a one-off: 817 / 338 / 22 / 98 / 137 occurrences across five days,
+including a single 624-retry chain. So this is a live availability defect.
+
+**Compression is not the fix for this provider** — I verified by sending a real
+`Content-Encoding: deflate` body and getting
+`400 Failed to parse the request body as JSON` (no decompression layer).
+
+Dispatched to dev2 (`fix/request-body-byte-guard`) with explicit questions rather
+than a prescribed design: where to measure bytes (probe is post-serialization,
+possibly too late), how to reuse the existing compact path instead of
+reimplementing it, and how to avoid a second full serialization per request. Also
+required that the threshold be configurable and default-off, and that the guard
+never hardcode the external proxy's 8MB.
