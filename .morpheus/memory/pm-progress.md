@@ -976,11 +976,37 @@ Supporting facts:
   within the first ~3s, which looks like per-thread or per-page work happening
   in batches.
 
-This is the largest remaining resource item and it is unrelated to history
-size, which is why optimizing history could never move it. The honest open
-question is *which* boot path touches all threads: listing hydration, spawn-edge
-graph building, or SQLx pool/page-cache warmup. dev3 is assigned a read-only
-attribution for that.
+**Superseded 2026-11-23: this 600MB figure and the "971 thread rows = +255MB"
+attribution were both wrong, and must not be used as a premise again.**
+
+dev3's clean re-attribution (report:
+`~/.morpheus/analysis-artifacts/rss-baseline-attribution/REPORT.md`) shows the
+probe HOME was invalid: it copied `state_5.sqlite` but not `sessions/`, so every
+`rollout_path` pointed outside the probe HOME, the filesystem scan came back
+empty, and every DB row fell through to the full `reconcile_rollout` slow path.
+That artificial mismatch, not the row count, produced the ~640MB.
+
+What actually holds (measured on the installed capsule `339ba46…`):
+
+- Cold boot on a structurally faithful HOME (`backfill_state=complete`) is
+  **~203MB** RSS (202.9 / 202.9 / 204.8), footprint ~104MB.
+- The GB-scale memory comes from **resuming a large rollout**: 167MB file →
+  2361MB RSS (+2169MB, ~13x); 58MB → +301MB; 25MB → +287MB. `footprint` shows
+  2303MB reclaimable, so much of it is retained-then-abandoned allocation.
+- There is a real one-time boot cost only when `backfill_state != complete`:
+  `pending` → 392MB vs `complete` → 73MB on the same HOME.
+- `thread/list` itself costs ~+0.9MB; it is not a boot hotspot. The
+  `list_thread_ids_with_active_subscriptions` → `reconcile_rollout` chain does
+  appear in `sample`, but its fast path returns early when metadata matches.
+
+Mechanism for the 13x: `parse_rollout_line_before_legacy_filter`
+(`codex-rs/rollout/src/recorder.rs:1849`) parses each line as `RolloutLine`
+first, then on parse failure or a legacy-filter hit rebuilds the whole line as
+`serde_json::Value` (`BTreeMap`) and parses a `clone()` of it a second time.
+`ResponseItem` has `#[serde(other)] Other`, so **every unknown response_item
+type hits that path** — measured 3,408 of 145,362 real response items (2.3%),
+mostly `inter_agent_communication`. dev3 is assigned the fix, and must prove
+the A/B delta before claiming the full 13x.
 
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
