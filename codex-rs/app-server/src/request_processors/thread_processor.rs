@@ -42,8 +42,13 @@ pub(crate) use self::thread_read_activity_projection::build_display_turns_from_r
 pub(crate) use self::thread_read_activity_projection::build_display_turns_from_rollout_items_for_thread;
 pub(crate) use self::thread_read_activity_projection::place_compaction_initialization_after_summary;
 pub(crate) use self::thread_read_activity_projection::populate_projected_display_turns_from_rollout_items;
+// Only the projection's own tests still use the bundled helper; the cold
+// turn/start path times its three steps separately.
+#[cfg(test)]
 pub(crate) use self::thread_read_activity_projection::restore_persisted_display_turns_from_rollout_items;
 pub(crate) use self::thread_read_activity_projection::compact_native_turn_resume_display_input;
+pub(crate) use self::thread_read_activity_projection::prepare_persisted_display_projection;
+pub(crate) use self::thread_read_activity_projection::thread_id_for_display_projection;
 use self::thread_read_activity_projection::*;
 use self::thread_turns_projection::*;
 
