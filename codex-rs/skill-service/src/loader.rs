@@ -2,10 +2,12 @@ use crate::system::system_cache_root_dir;
 use codex_config_types::ConfigLayerSource;
 use codex_config_types::PROJECT_CONFIG_DIR_NAME;
 use codex_file_system::ExecutorFileSystem;
+use codex_file_system::FileMetadata;
 use codex_file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
 use codex_utils_home_dir::home_dir;
+use futures::StreamExt;
 use plugin_service_api::PluginSkillRoot;
 use plugin_service_api::plugin_namespace_for_skill_path;
 use protocol::protocol::Product;
@@ -121,6 +123,13 @@ const MAX_DEPENDENCY_URL_LEN: usize = MAX_DESCRIPTION_LEN;
 // Traversal depth from the skills root.
 const MAX_SCAN_DEPTH: usize = 6;
 const MAX_SKILLS_DIRS_PER_ROOT: usize = 2000;
+// Cold skill scans are dominated by per-entry `stat` calls and per-skill file
+// reads. Both are offloaded to blocking workers, so running a bounded number
+// of them concurrently hides that per-call handoff latency. `buffered` keeps
+// the results in input order, so discovery order and truncation stay identical
+// to the serial implementation.
+const SKILL_ENTRY_METADATA_CONCURRENCY: usize = 16;
+const SKILL_PARSE_CONCURRENCY: usize = 32;
 
 #[derive(Debug)]
 enum SkillParseError {
@@ -550,6 +559,10 @@ async fn discover_skills_under_root(
 
     let mut queue: VecDeque<(AbsolutePathBuf, usize)> = VecDeque::from([(root.clone(), 0)]);
     let mut truncated_by_dir_limit = false;
+    // Skill paths in exact serial discovery order. Parsing is deferred until
+    // the walk finishes so the reads can run concurrently across directories,
+    // then folded back in this order (see below).
+    let mut skill_paths = Vec::new();
 
     while let Some((dir, depth)) = queue.pop_front() {
         let entries = match fs.read_directory(&dir, /*sandbox*/ None).await {
@@ -560,32 +573,46 @@ async fn discover_skills_under_root(
             }
         };
 
+        // Probe every non-hidden entry with bounded concurrency. `buffered`
+        // yields in input order, so the walk below sees exactly the serial
+        // ordering (and therefore the same `visited_dirs` truncation boundary).
+        // The SKILL.md probe is part of this same pass, so the
+        // `has_skill_file` check no longer needs a second stat.
+        let probes: Vec<(String, bool, AbsolutePathBuf, io::Result<FileMetadata>)> =
+            futures::stream::iter(
+                entries
+                    .into_iter()
+                    .filter(|entry| !entry.file_name.starts_with('.'))
+                    .map(|entry| {
+                        let path = dir.join(&entry.file_name);
+                        (entry.file_name, entry.is_file, path)
+                    }),
+            )
+            .map(|(file_name, is_file, path)| async move {
+                let metadata = fs.get_metadata(&path, /*sandbox*/ None).await;
+                (file_name, is_file, path, metadata)
+            })
+            .buffered(SKILL_ENTRY_METADATA_CONCURRENCY)
+            .collect()
+            .await;
+
         // A skill's `references/` tree is documentation, not a nested skill
         // root. Skipping it avoids walking thousands of files per skill while
         // preserving the conservative rule: only a directory that itself
         // contains SKILL.md prunes its direct `references/` child.
-        // `read_directory` entries do not carry symlink identity, so confirm
-        // the candidate with one metadata call. A symlinked SKILL.md is not a
-        // skill (the loader ignores it), and must not prune references.
-        let has_skill_file = match entries
-            .iter()
-            .find(|entry| entry.file_name == SKILLS_FILENAME && entry.is_file)
-        {
-            Some(_) => fs
-                .get_metadata(&dir.join(SKILLS_FILENAME), /*sandbox*/ None)
-                .await
-                .is_ok_and(|metadata| metadata.is_file && !metadata.is_symlink),
-            None => false,
-        };
+        // `read_directory` entries do not carry symlink identity, so this uses
+        // the metadata above. A symlinked SKILL.md is not a skill (the loader
+        // ignores it), and must not prune references.
+        let has_skill_file = probes.iter().any(|(file_name, is_file, _, metadata)| {
+            file_name == SKILLS_FILENAME
+                && *is_file
+                && metadata
+                    .as_ref()
+                    .is_ok_and(|metadata| metadata.is_file && !metadata.is_symlink)
+        });
 
-        for entry in entries {
-            let file_name = entry.file_name;
-            if file_name.starts_with('.') {
-                continue;
-            }
-
-            let path = dir.join(&file_name);
-            let metadata = match fs.get_metadata(&path, /*sandbox*/ None).await {
+        for (file_name, _, path, metadata) in probes {
+            let metadata = match metadata {
                 Ok(metadata) => metadata,
                 Err(e) => {
                     error!("failed to stat skills path {}: {e:#}", path.display());
@@ -644,18 +671,32 @@ async fn discover_skills_under_root(
             }
 
             if metadata.is_file && file_name == SKILLS_FILENAME {
-                match parse_skill_file(fs, &path, scope, plugin_id).await {
-                    Ok(skill) => {
-                        outcome.skills.push(skill);
-                    }
-                    Err(err) => {
-                        if scope != SkillScope::System {
-                            outcome.errors.push(SkillError {
-                                path: path.clone(),
-                                message: err.to_string(),
-                            });
-                        }
-                    }
+                skill_paths.push(path);
+            }
+        }
+    }
+
+    // Parse discovered skills with bounded concurrency, then fold results back
+    // in discovery order. `buffered` preserves input order, so both
+    // `outcome.skills` and `outcome.errors` match the serial walk exactly.
+    let parsed: Vec<(AbsolutePathBuf, Result<SkillMetadata, SkillParseError>)> =
+        futures::stream::iter(skill_paths)
+            .map(|path| async move {
+                let parsed = parse_skill_file(fs, &path, scope, plugin_id).await;
+                (path, parsed)
+            })
+            .buffered(SKILL_PARSE_CONCURRENCY)
+            .collect()
+            .await;
+    for (path, parsed) in parsed {
+        match parsed {
+            Ok(skill) => outcome.skills.push(skill),
+            Err(err) => {
+                if scope != SkillScope::System {
+                    outcome.errors.push(SkillError {
+                        path,
+                        message: err.to_string(),
+                    });
                 }
             }
         }

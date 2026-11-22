@@ -12458,6 +12458,7 @@ dependencies = [
  "codex-utils-home-dir",
  "config-service",
  "dunce",
+ "futures",
  "http 1.4.0",
  "model-service-api",
  "plugin-service-api",
