@@ -3412,6 +3412,207 @@ async fn record_context_updates_and_set_reference_context_item_persists_baseline
     );
 }
 
+/// Legacy rollout shape: the envelope still carries its own section copy.
+fn legacy_assembly_prepared() -> protocol::items::InjectedContextItem {
+    protocol::items::InjectedContextItem {
+        id: "legacy-init".into(),
+        kind: Some(protocol::items::InjectedContextKind::Initialization),
+        injection_reason: Some("initialization".into()),
+        title: "Initialization Context".into(),
+        preview: "Tools".into(),
+        sections: vec![protocol::items::InjectedContextSection {
+            id: Some("legacy-init:0".into()),
+            kind: "tools".into(),
+            channel: Some("developer".into()),
+            placement: Some("initialContext".into()),
+            order: Some(0),
+            label: "Tools".into(),
+            text: "legacy tools payload".into(),
+            structured: None,
+        }],
+    }
+}
+
+fn legacy_assembly_snapshot(
+    prepared: &protocol::items::InjectedContextItem,
+) -> protocol::protocol::InitContextSnapshot {
+    protocol::protocol::InitContextSnapshot {
+        developer_sections: vec!["legacy developer".into()],
+        contextual_user_sections: vec!["legacy user".into()],
+        prepared_display_item: Some(prepared.clone()),
+        assembly: Some(protocol::protocol::InjectedContextEnvelope {
+            id: prepared.id.clone(),
+            injection_reason: prepared.injection_reason.clone(),
+            sections: prepared.sections.clone(),
+        }),
+    }
+}
+
+#[tokio::test]
+async fn resumed_legacy_rollout_writes_new_turn_context_without_assembly_sections() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+
+    let legacy_prepared = legacy_assembly_prepared();
+    let mut legacy_turn_context = turn_context.to_turn_context_item();
+    legacy_turn_context.turn_id = Some("legacy-turn".into());
+    legacy_turn_context.init_context_snapshot = Some(legacy_assembly_snapshot(&legacy_prepared));
+
+    // Resume from an archive whose durable row still carries the legacy copy.
+    session
+        .record_initial_history(InitialHistory::Resumed(ResumedHistory {
+            conversation_id: session.conversation_id,
+            history: vec![RolloutItem::TurnContext(legacy_turn_context)],
+            rollout_path: Some(rollout_path.clone()),
+        }))
+        .await;
+
+    session
+        .record_context_updates_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("rollout should flush");
+
+    // Inspect the raw durable JSONL, not a reconstructed view.
+    let raw = std::fs::read_to_string(&rollout_path).expect("read raw rollout");
+    let newest_turn_context = raw
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|row| row["type"] == serde_json::json!("turn_context"))
+        .next_back()
+        .expect("a durable turn_context row");
+    let snapshot = &newest_turn_context["payload"]["init_context_snapshot"];
+    assert_eq!(
+        snapshot["assembly"]["sections"],
+        serde_json::json!([]),
+        "resuming a legacy archive must not write an envelope section copy"
+    );
+    assert_eq!(
+        snapshot["prepared_display_item"]["sections"],
+        serde_json::to_value(&legacy_prepared.sections).expect("serialize prepared sections"),
+        "the prepared display item keeps the exact payload"
+    );
+    assert_eq!(snapshot["assembly"]["id"], serde_json::json!(legacy_prepared.id));
+    assert_eq!(
+        snapshot["assembly"]["injectionReason"],
+        serde_json::json!(legacy_prepared.injection_reason)
+    );
+}
+
+#[tokio::test]
+async fn record_context_updates_strips_legacy_assembly_sections_from_new_turn_context() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+
+    // A thread resumed from a legacy rollout: the reference snapshot still
+    // carries the old envelope section copy.
+    let legacy_prepared = legacy_assembly_prepared();
+    let mut legacy_reference = session.reference_context_item_for_turn(&turn_context).await;
+    legacy_reference.init_context_snapshot = Some(legacy_assembly_snapshot(&legacy_prepared));
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(legacy_reference));
+    }
+
+    session
+        .record_context_updates_and_set_reference_context_item(&turn_context)
+        .await;
+    session.ensure_rollout_materialized().await;
+    session.flush_rollout().await.expect("rollout should flush");
+
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await
+        .expect("read rollout history")
+    else {
+        panic!("expected resumed rollout history");
+    };
+    let persisted = resumed
+        .history
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context.clone()),
+            _ => None,
+        })
+        .expect("persisted turn context");
+    let snapshot = persisted.init_context_snapshot.expect("persisted snapshot");
+    let prepared = snapshot
+        .prepared_display_item
+        .expect("persisted prepared display");
+    assert_eq!(
+        prepared.sections, legacy_prepared.sections,
+        "the prepared display item stays the single byte-identical payload owner"
+    );
+    let assembly = snapshot.assembly.expect("persisted envelope identity");
+    assert!(
+        assembly.sections.is_empty(),
+        "a resumed legacy envelope must not propagate its section copy"
+    );
+    assert_eq!(assembly.id, prepared.id);
+    assert_eq!(assembly.injection_reason, prepared.injection_reason);
+}
+
+#[tokio::test]
+async fn record_context_updates_does_not_propagate_legacy_assembly_across_turns() {
+    let (mut session, mut turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+
+    let legacy_prepared = legacy_assembly_prepared();
+    let mut legacy_reference = session.reference_context_item_for_turn(&turn_context).await;
+    legacy_reference.init_context_snapshot = Some(legacy_assembly_snapshot(&legacy_prepared));
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(legacy_reference));
+    }
+
+    for index in 0..2 {
+        turn_context.sub_id = format!("resumed-turn-{index}");
+        session
+            .record_context_updates_and_set_reference_context_item(&turn_context)
+            .await;
+        let reference_assembly = session
+            .reference_context_item()
+            .await
+            .and_then(|item| item.init_context_snapshot)
+            .and_then(|snapshot| snapshot.assembly)
+            .expect("reference envelope identity");
+        assert!(
+            reference_assembly.sections.is_empty(),
+            "turn {index} reference envelope must stay section-free"
+        );
+    }
+    session.ensure_rollout_materialized().await;
+    session.flush_rollout().await.expect("rollout should flush");
+
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await
+        .expect("read rollout history")
+    else {
+        panic!("expected resumed rollout history");
+    };
+    let persisted: Vec<_> = resumed
+        .history
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(persisted.len(), 2, "one turn context per resumed turn");
+    for context in persisted {
+        let snapshot = context.init_context_snapshot.expect("persisted snapshot");
+        assert_eq!(
+            snapshot
+                .prepared_display_item
+                .expect("prepared display")
+                .sections,
+            legacy_prepared.sections
+        );
+        assert!(
+            snapshot.assembly.expect("envelope").sections.is_empty(),
+            "the legacy copy must not reappear on a later turn"
+        );
+    }
+}
+
 #[tokio::test]
 async fn record_context_updates_and_set_reference_context_item_persists_split_file_system_policy_to_rollout()
  {

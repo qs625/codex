@@ -540,6 +540,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn legacy_archive_with_assembly_section_copy_still_projects() {
+        let (context, canonical) = projection_fixture().await;
+        let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &canonical else {
+            panic!("expected item completed fact");
+        };
+        let TurnItem::InjectedContext(canonical_item) = &event.item else {
+            panic!("expected injected context fact");
+        };
+        let RolloutItem::TurnContext(legacy) = &context else {
+            panic!("expected turn context");
+        };
+        let legacy_snapshot = legacy.init_context_snapshot.as_ref().unwrap();
+        assert!(
+            !legacy_snapshot.assembly.as_ref().unwrap().sections.is_empty(),
+            "the fixture must model a legacy archive that still carries a copy"
+        );
+        assert!(
+            can_project(legacy_snapshot, canonical_item),
+            "legacy non-empty assembly must remain projectable"
+        );
+
+        // Projecting the legacy archive clears both payload copies once the
+        // canonical event in the same batch proves the assembly identity.
+        let display = DisplayRolloutItems::from(vec![context, canonical]);
+        assert_projected(display.stored_at(0).unwrap());
+    }
+
+    #[tokio::test]
     async fn projection_cold_owned_and_borrowed_preserve_source_and_metadata() {
         let (context, event) = projection_fixture().await;
         let input = vec![context, event];
