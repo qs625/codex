@@ -4104,9 +4104,8 @@ async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
         "the new version is recorded, so a repeat of it keeps the cache"
     );
 
-    // `plugin_hooks` is a config-layer feature today, so toggling it must also
-    // change the version. This keeps the version-only comparison honest if the
-    // flag ever moves out of the config layer.
+    // Toggling `plugin_hooks` today changes the raw config layer, so it both
+    // flips the parsed boolean and changes the version the helper compares.
     std::fs::write(
         &config_path,
         "[features]\nplugin_hooks = false\n\n[plugins.\"sample@test\"]\nenabled = false\n",
@@ -4115,8 +4114,44 @@ async fn plugin_config_version_skips_cache_clear_only_when_unchanged() {
     let hooks_disabled_config = build_test_config(codex_home.path()).await;
     let hooks_disabled_input = hooks_disabled_config.plugins_config_input();
     assert!(
+        !hooks_disabled_input.plugin_hooks_enabled,
+        "sanity: `plugin_hooks = false` must reach the parsed flag"
+    );
+    assert!(
         crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled_input),
         "toggling plugin_hooks must change the plugin config version"
+    );
+}
+
+/// The helper compares the config version only, matching what it can observe.
+///
+/// `plugins_for_config` keys its cache on `(config_version, plugin_hooks_enabled)`
+/// and `plugin_hook_sources_for_config` returns empty when hooks are disabled,
+/// so a differing flag alone can never serve stale hooks. This test pins that
+/// the helper intentionally ignores the flag instead of pretending to cover it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plugin_cache_clear_is_keyed_on_the_config_version_only() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    std::fs::write(
+        codex_home.path().join(crate::config::CONFIG_TOML_FILE),
+        "[plugins.\"sample@test\"]\nenabled = true\n",
+    )
+    .expect("write config");
+    let config = build_test_config(codex_home.path()).await;
+    let mut hooks_enabled = config.plugins_config_input();
+    hooks_enabled.plugin_hooks_enabled = true;
+    let mut hooks_disabled = hooks_enabled.clone();
+    hooks_disabled.plugin_hooks_enabled = false;
+
+    let last_version = std::sync::Mutex::new(None);
+    assert!(
+        crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_enabled),
+        "first load invalidates"
+    );
+    assert!(
+        !crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled),
+        "an identical config layer is not invalidated by the flag alone; \
+         plugins_for_config still filters on the flag itself"
     );
 }
 
