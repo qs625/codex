@@ -18,6 +18,9 @@ pub enum ApiError {
     },
     Stream(String),
     ContextWindowExceeded,
+    /// The serialized request body exceeded the configured byte limit. Carries
+    /// only the sizes, never request content, so it is safe to log.
+    RequestBodyTooLarge { bytes: usize, limit: usize },
     QuotaExceeded,
     UsageNotIncluded,
     Retryable {
@@ -109,6 +112,9 @@ impl fmt::Display for ApiError {
             Self::Api { status, message } => write!(f, "api error {status}: {message}"),
             Self::Stream(message) => write!(f, "stream error: {message}"),
             Self::ContextWindowExceeded => write!(f, "context window exceeded"),
+            Self::RequestBodyTooLarge { bytes, limit } => {
+                write!(f, "request body is {bytes} bytes, over the {limit} byte limit")
+            }
             Self::QuotaExceeded => write!(f, "quota exceeded"),
             Self::UsageNotIncluded => write!(f, "usage not included"),
             Self::Retryable { message, .. } => write!(f, "retryable error: {message}"),
@@ -128,6 +134,7 @@ impl std::error::Error for ApiError {
             Self::Api { .. }
             | Self::Stream(_)
             | Self::ContextWindowExceeded
+            | Self::RequestBodyTooLarge { .. }
             | Self::QuotaExceeded
             | Self::UsageNotIncluded
             | Self::Retryable { .. }
@@ -159,6 +166,9 @@ pub fn telemetry_api_error_message(error: &ApiError) -> String {
         ApiError::Api { status, .. } => format!("api error {}", status.as_u16()),
         ApiError::Stream(err) => err.to_string(),
         ApiError::ContextWindowExceeded => "context window exceeded".to_string(),
+        ApiError::RequestBodyTooLarge { bytes, limit } => {
+            format!("request body over byte limit: {bytes}/{limit}")
+        }
         ApiError::QuotaExceeded => "quota exceeded".to_string(),
         ApiError::UsageNotIncluded => "usage not included".to_string(),
         ApiError::Retryable { .. } => "retryable error".to_string(),

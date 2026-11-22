@@ -373,7 +373,7 @@ async fn chat_completions_client_appends_chat_completions_path() -> Result<()> {
     );
 
     let _stream = client
-        .create(chat_request(), HeaderMap::new())
+        .create(chat_request(), HeaderMap::new(), /*max_request_bytes*/ None)
         .await
         .expect("chat completions request should succeed");
 
@@ -419,7 +419,7 @@ async fn azure_chat_completions_client_uses_full_endpoint() -> Result<()> {
     );
 
     let _stream = client
-        .create(chat_request(), HeaderMap::new())
+        .create(chat_request(), HeaderMap::new(), /*max_request_bytes*/ None)
         .await
         .expect("azure chat completions request should succeed");
 
@@ -428,6 +428,37 @@ async fn azure_chat_completions_client_uses_full_endpoint() -> Result<()> {
     assert_eq!(
         requests[0].url,
         "https://example.com/openai/deployments/gpt/chat/completions?api-version=2024-03-01-preview"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn chat_completions_client_refuses_body_over_byte_limit() -> Result<()> {
+    let state = ExecuteRecordingState::default();
+    let transport = ExecuteRecordingTransport {
+        state: state.clone(),
+    };
+    let client = ChatCompletionsClient::new(
+        transport,
+        provider("openai-compatible"),
+        Arc::new(NoAuth),
+        ChatCompletionsPath::AppendChatCompletions,
+    );
+
+    let error = match client
+        .create(chat_request(), HeaderMap::new(), /*max_request_bytes*/ Some(8))
+        .await
+    {
+        Ok(_) => panic!("an oversized chat completions body must not be sent"),
+        Err(error) => error,
+    };
+    assert!(
+        matches!(error, ApiError::RequestBodyTooLarge { .. }),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        state.take_requests().is_empty(),
+        "the transport must not be invoked for an oversized body"
     );
     Ok(())
 }
@@ -617,6 +648,7 @@ async fn azure_default_store_attaches_ids_and_headers() -> Result<()> {
                 extra_headers,
                 compression: Compression::None,
                 turn_state: None,
+                max_request_bytes: None,
             },
         )
         .await?;

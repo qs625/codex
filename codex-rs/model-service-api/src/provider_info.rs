@@ -227,6 +227,16 @@ pub struct ModelOptionToml {
     pub auto_compact_token_limit: Option<i64>,
     /// Model-visible byte threshold triggering auto-compaction for this model.
     pub auto_compact_byte_limit: Option<i64>,
+    /// Optional exact serialized request-body byte limit for this model.
+    ///
+    /// This is a hard, whole-body limit: when set, the model service refuses to
+    /// send a request whose fully serialized JSON body is larger than this,
+    /// surfacing it as a recoverable size error so the turn can compact instead
+    /// of hitting the provider's hard limit. It is independent of
+    /// `auto_compact_byte_limit` (a soft, history-only estimate); neither
+    /// derives the other. Applies to the Responses HTTP, Responses WebSocket,
+    /// and Chat Completions transports. Unset keeps the existing behaviour.
+    pub max_request_bytes: Option<i64>,
     /// Chat Completions `max_tokens` value for this model option.
     pub max_tokens: Option<u64>,
     /// Additional Chat Completions request body fields for this model option.

@@ -50,6 +50,9 @@ pub fn attach_model_input_source(
 pub fn map_api_error(err: ApiError) -> CodexErr {
     match err {
         ApiError::ContextWindowExceeded => CodexErr::ContextWindowExceeded,
+        ApiError::RequestBodyTooLarge { bytes, limit } => {
+            CodexErr::RequestBodyTooLarge { bytes, limit }
+        }
         ApiError::QuotaExceeded => CodexErr::QuotaExceeded,
         ApiError::UsageNotIncluded => CodexErr::UsageNotIncluded,
         ApiError::Retryable { message, delay } => CodexErr::Stream(message, delay),

@@ -67,6 +67,9 @@ pub fn with_config_overrides(mut model: ModelInfo, config: &ModelsManagerConfig)
         if let Some(auto_compact_byte_limit) = model_override.auto_compact_byte_limit {
             model.auto_compact_byte_limit = Some(auto_compact_byte_limit);
         }
+        if let Some(max_request_bytes) = model_override.max_request_bytes {
+            model.max_request_bytes = Some(max_request_bytes);
+        }
     }
     if let Some(token_limit) = config.tool_output_token_limit {
         model.truncation_policy = match model.truncation_policy.mode {
@@ -150,6 +153,7 @@ pub(crate) fn model_info_stub(slug: &str) -> ModelInfo {
         max_context_window: Some(272_000),
         auto_compact_token_limit: None,
         auto_compact_byte_limit: None,
+        max_request_bytes: None,
         effective_context_window_percent: 95,
         experimental_supported_tools: Vec::new(),
         input_modalities: default_input_modalities(),
