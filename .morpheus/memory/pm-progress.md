@@ -501,3 +501,33 @@ Also worth noting: the 32–36ms `history.history.clone()` clones 1774 rollout
 items. That is a real copy, not a pointer bump; a lazy/`Arc` representation would
 remove it, but that touches the core session history type and needs its own
 tranche.
+
+### Found: every model request rebuilds the HTTP client (2026-11-22)
+
+Measuring the "send → first visible text" boundary from installed logs
+(`provider_phase` rows, 2h window, 386 samples):
+
+| phase | p50 | max |
+| --- | --- | --- |
+| `http_transport_open` | **49.0ms** | 2952ms |
+| `http_apply_auth` | 0.0ms | 0ms |
+| `auth_prepare` | 0.0ms | 0ms |
+
+The local traex provider is plain HTTP (`scheme="http" host="local"`), so 49ms
+cannot be TLS. The cause is structural: `model-service/src/api_runtime_factory.rs`
+constructs `ReqwestTransport::new(build_reqwest_client())` **inside each request
+handler** — compact, memories, chat-completions, realtime. Every new
+`reqwest::Client` owns a fresh connection pool, so the pool can never be reused
+across requests and each send pays a new TCP handshake.
+
+This is a clean, high-leverage fix: build the client once per factory (or per
+provider runtime) and reuse it. Expected effect is most of the 49ms p50, and it
+also removes the 2.95s tail cases where a fresh connection stalls.
+
+Caveat before implementing: `build_reqwest_client()` also installs default
+headers and the ChatGPT Cloudflare cookie store. Reusing one client means those
+are shared across requests — that is the intended reqwest usage, but the cookie
+store and per-provider header differences need checking so we do not leak
+cookies across providers.
+
+Not yet dispatched.
