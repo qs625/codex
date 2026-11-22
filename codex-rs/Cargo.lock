@@ -2881,6 +2881,8 @@ dependencies = [
  "codex-utils-absolute-path",
  "protocol",
  "serde",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
