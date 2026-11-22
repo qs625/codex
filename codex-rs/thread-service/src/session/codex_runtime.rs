@@ -477,16 +477,36 @@ impl Codex {
             .await;
         spawn_phases.mark(SpawnPhase::EffectiveSkillRoots);
         let skills_input = build_skill_service_input_from_config(&config, effective_skill_roots);
-        let loaded_skills = skill_service.skills_for_config(&skills_input, fs).await;
-        spawn_phases.mark(SpawnPhase::SkillsForConfig);
-
-        for err in &loaded_skills.errors {
-            error!(
-                "failed to load skill {}: {}",
-                err.path.display(),
-                err.message
-            );
+        // Prewarm the skill cache off the spawn critical path. The first turn
+        // loads the same config-keyed entry in `new_turn_from_configuration`,
+        // so blocking here only delayed the resume ack by a full cold scan
+        // (~22–27 ms). `SkillService` coalesces concurrent cold loads for the
+        // same key via single-flight, so this background task and the first
+        // turn share one scan instead of racing two; if the prewarm loses that
+        // race it simply waits. Parse errors are still logged exactly once per
+        // spawn here, so observability is unchanged even though the work no
+        // longer blocks the ack.
+        let prewarm_skill_service = Arc::clone(&skill_service);
+        let prewarm_skills = async move {
+            let loaded = prewarm_skill_service
+                .skills_for_config(&skills_input, fs)
+                .await;
+            for err in &loaded.errors {
+                error!(
+                    "failed to load skill {}: {}",
+                    err.path.display(),
+                    err.message
+                );
+            }
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(prewarm_skills);
+        } else {
+            // Polled off a tokio executor (some tests): warm inline so skill
+            // errors are still observed.
+            futures::executor::block_on(prewarm_skills);
         }
+        spawn_phases.mark(SpawnPhase::SkillsForConfig);
 
         let user_instructions = AgentsMdManager::new(&config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
