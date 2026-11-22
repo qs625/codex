@@ -1,6 +1,7 @@
 use super::*;
 use crate::responses_websocket_client::is_websocket_request_send_closed_error;
 use crate::responses_websocket_client::is_websocket_stream_disconnect_error;
+use model_service_api::ProviderRequestCompression;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
@@ -470,10 +471,19 @@ impl ModelClientSession {
         &self,
         auth: Option<&codex_auth_types::RequestAuthSnapshot>,
     ) -> Compression {
-        if self.client.state.enable_request_compression
-            && auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
-            && self.client.state.provider.info().is_openai()
-        {
+        if !self.client.state.enable_request_compression {
+            return Compression::None;
+        }
+        let provider = self.client.state.provider.info();
+        // OpenAI / codex backend: always compress (unchanged behavior).
+        let openai_or_codex_backend = provider.is_openai()
+            && auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend);
+        // Any other provider: compress only when its endpoint explicitly
+        // declares it can decode `Content-Encoding: zstd`. Default is off, so a
+        // server that does not decompress never receives a body it can't parse.
+        let provider_declares_zstd =
+            provider.request_compression == ProviderRequestCompression::Zstd;
+        if openai_or_codex_backend || provider_declares_zstd {
             Compression::Zstd
         } else {
             Compression::None
@@ -1637,6 +1647,112 @@ mod probe_lease_tests {
         assert_eq!(
             state.admit_request(),
             ResponsesTransportAdmission::WebSocket
+        );
+    }
+}
+
+#[cfg(test)]
+mod request_compression_gate_tests {
+    use super::*;
+    use codex_auth_types::AuthMode;
+
+    fn client(provider: ModelProviderInfo, enable_request_compression: bool) -> ModelClient {
+        ModelClient::new(
+            /*provider_auth_manager*/ None,
+            SessionId::new(),
+            ThreadId::new(),
+            "test-installation".to_string(),
+            Arc::new(model_service_api::DisabledApiRuntimeFactory),
+            Arc::new(crate::DefaultModelProviderFactory),
+            provider,
+            SessionSource::Exec,
+            None,
+            HashMap::new(),
+            enable_request_compression,
+            false,
+            None,
+            None,
+        )
+    }
+
+    fn bearer(mode: AuthMode) -> codex_auth_types::RequestAuthSnapshot {
+        codex_auth_types::RequestAuthSnapshot::Bearer(
+            codex_auth_types::BearerRequestAuthSnapshot {
+                auth_mode: mode,
+                token: Some("token".to_string()),
+                account_id: Some("account".to_string()),
+                chatgpt_user_id: Some("user".to_string()),
+                is_workspace_account: false,
+                is_fedramp_account: false,
+            },
+        )
+    }
+
+    fn oss_provider(compression: ProviderRequestCompression) -> ModelProviderInfo {
+        let mut provider = model_service_api::create_oss_provider_with_base_url(
+            "https://example.test/v1",
+            WireApi::Responses,
+        );
+        provider.request_compression = compression;
+        provider
+    }
+
+    fn compression(
+        provider: ModelProviderInfo,
+        enable_request_compression: bool,
+        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+    ) -> Compression {
+        client(provider, enable_request_compression)
+            .new_session()
+            .responses_request_compression(auth)
+    }
+
+    #[test]
+    fn non_openai_provider_defaults_to_no_compression() {
+        assert_eq!(
+            compression(oss_provider(ProviderRequestCompression::None), true, None),
+            Compression::None
+        );
+    }
+
+    #[test]
+    fn non_openai_provider_compresses_only_when_capability_declared() {
+        assert_eq!(
+            compression(oss_provider(ProviderRequestCompression::Zstd), true, None),
+            Compression::Zstd
+        );
+    }
+
+    #[test]
+    fn feature_off_disables_declared_capability() {
+        assert_eq!(
+            compression(oss_provider(ProviderRequestCompression::Zstd), false, None),
+            Compression::None
+        );
+    }
+
+    #[test]
+    fn openai_codex_backend_still_compresses_without_capability() {
+        let provider = ModelProviderInfo::create_openai_provider(Some(
+            "https://example.test/v1".to_string(),
+        ));
+        assert_eq!(provider.request_compression, ProviderRequestCompression::None);
+        let chatgpt = bearer(AuthMode::Chatgpt);
+        assert_eq!(
+            compression(provider, true, Some(&chatgpt)),
+            Compression::Zstd
+        );
+    }
+
+    #[test]
+    fn openai_api_key_auth_does_not_compress() {
+        let provider = ModelProviderInfo::create_openai_provider(Some(
+            "https://example.test/v1".to_string(),
+        ));
+        let api_key = bearer(AuthMode::ApiKey);
+        assert_eq!(
+            compression(provider, true, Some(&api_key)),
+            Compression::None
         );
     }
 }

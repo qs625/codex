@@ -1597,6 +1597,14 @@
           "description": "Optional query parameters to append to the base URL.",
           "type": "object"
         },
+        "request_compression": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProviderRequestCompression"
+            }
+          ],
+          "description": "Whether this provider's endpoint accepts a zstd-compressed request body. Opt-in only; defaults to [`ProviderRequestCompression::None`]."
+        },
         "request_max_retries": {
           "description": "Maximum number of times to retry a failed HTTP request to this provider.",
           "format": "uint64",
@@ -2234,6 +2242,25 @@
         }
       },
       "type": "object"
+    },
+    "ProviderRequestCompression": {
+      "description": "Whether a provider's endpoint can decode a zstd-compressed request body.\n\nThis is an explicit capability opt-in: only providers whose server sets `Content-Encoding: zstd` support should enable it. Defaults to [`ProviderRequestCompression::None`] so a provider that does not decompress never receives a body it cannot parse.",
+      "oneOf": [
+        {
+          "description": "Send request bodies uncompressed (default).",
+          "enum": [
+            "none"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Send request bodies zstd-compressed with `Content-Encoding: zstd`.",
+          "enum": [
+            "zstd"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "RawMcpServerConfig": {
       "additionalProperties": false,

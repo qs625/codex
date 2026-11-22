@@ -2020,6 +2020,7 @@ fn provider_info_for_tests() -> model_service_api::ModelProviderInfo {
         websocket_connect_timeout_ms: None,
         requires_openai_auth: false,
         supports_websockets: false,
+        request_compression: Default::default(),
     }
 }
 

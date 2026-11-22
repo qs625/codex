@@ -75,6 +75,7 @@ pub use provider_info::LMSTUDIO_OSS_PROVIDER_ID;
 pub use provider_info::ModelOptionToml;
 pub use provider_info::ModelProviderAwsAuthInfo;
 pub use provider_info::ModelProviderInfo;
+pub use provider_info::ProviderRequestCompression;
 pub use provider_info::OLLAMA_CHAT_PROVIDER_REMOVED_ERROR;
 pub use provider_info::OLLAMA_OSS_PROVIDER_ID;
 pub use provider_info::OPENAI_PROVIDER_ID;

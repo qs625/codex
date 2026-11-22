@@ -92,6 +92,28 @@ impl<'de> Deserialize<'de> for WireApi {
     }
 }
 
+/// Whether a provider's endpoint can decode a zstd-compressed request body.
+///
+/// This is an explicit capability opt-in: only providers whose server sets
+/// `Content-Encoding: zstd` support should enable it. Defaults to
+/// [`ProviderRequestCompression::None`] so a provider that does not decompress
+/// never receives a body it cannot parse.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderRequestCompression {
+    /// Send request bodies uncompressed (default).
+    #[default]
+    None,
+    /// Send request bodies zstd-compressed with `Content-Encoding: zstd`.
+    Zstd,
+}
+
+impl ProviderRequestCompression {
+    fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+}
+
 /// Serializable representation of a provider definition.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -147,6 +169,10 @@ pub struct ModelProviderInfo {
     /// Whether this provider supports the Responses API WebSocket transport.
     #[serde(default)]
     pub supports_websockets: bool,
+    /// Whether this provider's endpoint accepts a zstd-compressed request body.
+    /// Opt-in only; defaults to [`ProviderRequestCompression::None`].
+    #[serde(default, skip_serializing_if = "ProviderRequestCompression::is_none")]
+    pub request_compression: ProviderRequestCompression,
 }
 
 /// AWS SigV4 auth configuration for a model provider.
@@ -384,6 +410,7 @@ impl ModelProviderInfo {
             websocket_connect_timeout_ms: None,
             requires_openai_auth: true,
             supports_websockets: true,
+            request_compression: ProviderRequestCompression::None,
         }
     }
 
@@ -414,6 +441,7 @@ impl ModelProviderInfo {
             websocket_connect_timeout_ms: None,
             requires_openai_auth: false,
             supports_websockets: false,
+            request_compression: ProviderRequestCompression::None,
         }
     }
 
@@ -633,6 +661,7 @@ pub fn create_oss_provider_with_base_url(base_url: &str, wire_api: WireApi) -> M
         websocket_connect_timeout_ms: None,
         requires_openai_auth: false,
         supports_websockets: false,
+        request_compression: ProviderRequestCompression::None,
     }
 }
 

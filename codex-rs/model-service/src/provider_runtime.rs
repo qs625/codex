@@ -604,6 +604,7 @@ mod tests {
             websocket_connect_timeout_ms: None,
             requires_openai_auth: false,
             supports_websockets: false,
+            request_compression: Default::default(),
         }
     }
 

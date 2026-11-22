@@ -645,6 +645,7 @@ model_verbosity = "high"
         websocket_connect_timeout_ms: Some(15_000),
         requires_openai_auth: false,
         supports_websockets: false,
+        request_compression: Default::default(),
     };
     let model_provider_map = {
         let mut model_provider_map =
