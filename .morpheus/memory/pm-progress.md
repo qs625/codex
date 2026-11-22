@@ -943,6 +943,45 @@ analysis artifacts (11-17/11-19 probe binaries and dSYM bundles) plus
 regenerable `debug/incremental` when no rustc was running: 24GiB → 34GiB. Nothing
 an owner was actively using was removed.
 
+### Root cause of the ~600MB fixed RSS baseline: 971 threads loaded at boot (2026-11-23)
+
+I bisected this myself with a boot-only probe (`initialize` + `initialized`, no
+`turn/start`) in an isolated HOME, adding back one file at a time. Result:
+
+| isolated HOME contents | boot RSS |
+| --- | --- |
+| everything (skills, plugins, state db, WAL, logs) | **638–643MB** |
+| skills + plugins removed | 638MB |
+| also state db / WAL / logs removed | **43MB** |
+| only `state_5.sqlite` (3.4MB, 0 threads visible without WAL) | 42MB |
+| `state_5.sqlite` + its 4MB WAL (971 threads) | **640MB** |
+| same, WAL checkpointed to 0 bytes | 639MB |
+| same, but `delete from threads; delete from thread_spawn_edges` | **42MB** |
+
+So it is not the WAL file, not skills, not plugins, and not the binary. It is
+**971 thread rows**: with 971 threads present the app-server reaches ~640MB RSS
+before doing any work; with the same database emptied it stays at ~42MB.
+
+Supporting facts:
+
+- `footprint -p` shows **305–377MB phys_footprint**, of which
+  `MALLOC_SMALL` dirty is 271–332MB with ~307MB reclaimable. So a large part is
+  allocator-retained small-object churn, not live data.
+- Only 21 threads and 36 open fds in the process, so this is not thread stacks
+  or MCP child processes.
+- The rows themselves are small: summed `rollout_path` 118KB, `preview` 50KB,
+  `title` 41KB, `first_user_message` 49KB, `thread_spawn_edges` 878 rows. So
+  ~640MB is **not** the data size; it is per-thread work/allocations during boot.
+- Growth is stepped, not gradual: 128 → 193 → 201 → 316 → 625 → 631 → 643MB
+  within the first ~3s, which looks like per-thread or per-page work happening
+  in batches.
+
+This is the largest remaining resource item and it is unrelated to history
+size, which is why optimizing history could never move it. The honest open
+question is *which* boot path touches all threads: listing hydration, spawn-edge
+graph building, or SQLx pool/page-cache warmup. dev3 is assigned a read-only
+attribution for that.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
