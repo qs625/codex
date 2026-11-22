@@ -3061,3 +3061,28 @@ just landed.
 The 1366ms sample is three-way contended, so a 4× inflation over the 253ms sample
 is plausible from lock/CPU contention rather than one slow step. Instrumenting
 first avoids optimizing the wrong await.
+
+### Merged: bounded-concurrency plugin load (`fcf08634f`)
+
+dev1's `7723541cd`. The serial `for ... load_plugin().await` loop in
+`load_plugins_from_layer_stack` is now
+`stream::iter(...).map(...).buffered(8).collect()`. `buffered` (FuturesOrdered)
+keeps the original configured order and bounds concurrency at 8, with no
+detached tasks — dropping the caller cancels every in-flight load.
+
+Two invariants that could silently break were test-locked:
+`parallel_load_preserves_plugin_config_name_order` and
+`parallel_load_detects_duplicate_mcp_names_in_order` (the chained
+`previous_plugin` attribution must stay byte-identical).
+
+Verified by me in canonical: `plugin-service` **227 passed**.
+
+Measured on the real 18-plugin cache: cold load **~92ms → ~34ms (−63%)**;
+warm ~26ms both, because most of the skill scan uses synchronous `std::fs` that
+never yields, so `buffered` can only overlap the `tokio::fs` MCP/apps reads. That
+is honest: the win is on the cold path, which is exactly the 101.8ms
+`plugin_sources_ms` case measured in the installed capsule.
+
+Follow-up worth remembering: converting the skill scan to `tokio::fs` (or
+otherwise yielding) would unlock the same parallelism on the warm path. Not
+dispatched — it touches a much broader IO surface and needs its own measurement.
