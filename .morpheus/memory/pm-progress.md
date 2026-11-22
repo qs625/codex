@@ -772,6 +772,55 @@ verifies `session_meta_line.meta.id == thread_id` and requires
 `snapshot.thread_item` to be present, falling back to the ordinary reader when
 it is not. Any change must keep that verification.
 
+### Root cause found: per-turn `init_context_snapshot` dwarfs the actual history (2026-11-23)
+
+I broke the 132MB session down by line type, and the result reframes both the
+memory and the latency work:
+
+| line type | count | bytes | avg |
+| --- | --- | --- | --- |
+| `turn_context` | 135 | **139.4MB** | **1008KB** |
+| `event_msg` | 2079 | 2.64MB | 1.2KB |
+| `response_item` | 500 | **0.60MB** | 1.2KB |
+| `session_meta` | 1 | 22KB | — |
+| `compacted` | 1 | 34KB | — |
+
+So ~99% of the file is `turn_context` rows, and the *resident* model history is
+only **0.6MB** of `response_item`. The 1153MB peak RSS is therefore not
+"history is big"; it is "one 1MB snapshot is stored 135 times".
+
+Each `turn_context` carries an `init_context_snapshot` whose
+`prepared_display_item` alone is ~1052KB, broken down as `skills` 74KB,
+`agentRole` 17KB, `plugins` 5.9KB, `agents` 4.7KB, `permissions` 0.7KB,
+`apps` 0.8KB, `workflows` 1.7KB, `instructions` 2.0KB. The `assembly` copy is
+already empty on new snapshots (a previous cleanup), so `prepared_display_item`
+is now the dominant duplicate.
+
+Consequences that change the plan:
+
+- The warm-path 73.7ms `resume_projected_read` is not scanning "history"; it is
+  streaming and JSON-parsing 139MB of near-identical snapshots to extract a
+  handful of head fields plus the last run-config record.
+- `resume_full_read` (392ms on this session) and the cold-resume RSS peak are
+  both dominated by the same rows.
+- `compact_token_usage_estimate` is *not* the big cost here — the model-visible
+  history is only 0.6MB. My earlier assumption that history length drove these
+  numbers was wrong.
+
+Two candidate directions, in priority order:
+
+1. **Stop persisting a full `prepared_display_item` on every `TurnContext`.**
+   It is only needed when the snapshot changes; adjacent-snapshot diffing
+   already exists (`build_init_context_snapshot_update_items`). If unchanged
+   snapshots could omit it, the file and the per-turn parse both shrink by ~99%
+   for this session shape.
+2. **Make the warm read stop after head + last run-config** instead of streaming
+   every line (see the previous entry).
+
+Both touch persisted-format and display-projection semantics, so they need a
+careful brief: legacy snapshots must still load, `ensure_legacy_init_context_snapshot`
+must keep working, and the display must render identically.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
