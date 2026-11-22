@@ -1484,7 +1484,9 @@ async fn regular_continuation_respects_existing_quarantine_cap() {
 #[test]
 fn property_name_error_sse_envelope_quarantines_actual_source_and_retries() {
     run_with_runtime_stack(|| async {
-        if let Err(err) = property_name_error_sse_envelope_quarantines_actual_source_and_retries_inner().await {
+        if let Err(err) =
+            property_name_error_sse_envelope_quarantines_actual_source_and_retries_inner().await
+        {
             panic!("{err:?}");
         }
     });
@@ -1641,7 +1643,9 @@ async fn property_name_error_sse_envelope_quarantines_actual_source_and_retries_
 #[test]
 fn property_name_preflight_quarantines_257_character_key_before_transport() {
     run_with_runtime_stack(|| async {
-        if let Err(err) = property_name_preflight_quarantines_257_character_key_before_transport_inner().await {
+        if let Err(err) =
+            property_name_preflight_quarantines_257_character_key_before_transport_inner().await
+        {
             panic!("{err:?}");
         }
     });
@@ -4479,13 +4483,16 @@ async fn startup_prewarm_rejects_explicit_unsupported_hosted_web_search_before_t
 #[test]
 fn final_wire_tools_follow_hosted_web_search_provider_capability() {
     run_with_runtime_stack(|| async {
-        if let Err(err) = final_wire_tools_follow_hosted_web_search_provider_capability_inner().await {
+        if let Err(err) =
+            final_wire_tools_follow_hosted_web_search_provider_capability_inner().await
+        {
             panic!("{err:?}");
         }
     });
 }
 
-async fn final_wire_tools_follow_hosted_web_search_provider_capability_inner() -> anyhow::Result<()> {
+async fn final_wire_tools_follow_hosted_web_search_provider_capability_inner() -> anyhow::Result<()>
+{
     let rustponses_server = start_mock_server().await;
     let rustponses_response = mount_sse_once(
         &rustponses_server,
