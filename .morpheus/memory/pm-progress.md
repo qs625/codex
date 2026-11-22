@@ -2750,3 +2750,37 @@ Remaining 18.2ms is not free: the segment has 4 `turn_context` lines totalling
 `turn_context` is still fully deserialized. Asked dev1 to attribute that cost
 rather than guess, and to clean up its leftover `examples/resume_timing.rs` +
 `Cargo.toml` edit (temporary bench, should not land in canonical).
+
+### Verified independently: dev3 assembly dedup (−48.9% per turn_context)
+
+Ran `thread-service --lib display_history::` myself in dev3: **20 passed**, including
+the new `new_snapshot_serializes_without_assembly_sections_and_still_projects`,
+`can_project_accepts_new_empty_assembly_and_legacy_matching_copy`,
+`can_project_rejects_empty_assembly_with_mismatched_identity`, and
+`can_project_rejects_legacy_assembly_copy_that_disagrees`.
+
+Byte measurement on a real 2.17MB `turn_context` snapshot: **2.279MB → 1.164MB,
+−48.9%** per snapshot. `payload_capacity_probe` was hardened with
+`sampled_section_text_bytes` (`take(ROOTS)` sum) so an empty envelope cannot
+index `sections[0]`.
+
+Framing kept honest in the commit message: persistence/cold-parse/disk win, **not**
+a 413 fix.
+
+### Dispatched two fixed reviewers
+
+- `owner_dev/reviewer` → dev1 head-scan (`faeaf1bf5` + `553b62078`), focused on:
+  whether any skipped known-event line could still affect retained items or
+  `HeadSummaryAccumulator::lines_scanned`, nested-`type` ambiguity in the
+  first-top-level-key scan, `strum::VariantNames` vs `serde(rename)` direction
+  (must only ever fall back, never silently drop), `parse_errors` documentation,
+  and whether the new tests can catch a regression.
+- `owner_dev_3/reviewer` → dev3 assembly dedup (`07125df92`), focused on the
+  `can_project` relaxation, any remaining read path depending on non-empty
+  `assembly.sections`, probe gating semantics, legacy-archive behaviour, and
+  whether any write point was missed.
+
+dev1's follow-up `553b62078` added exactly the invariant I was worried about:
+`known_discriminators_are_serde_accepting` asserts every `strum` variant name is
+serde-accepting, so `is_known_discriminator == true` can never mean "serde
+rejects this". I ran it: 1 passed.
