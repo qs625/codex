@@ -79,6 +79,128 @@ impl CatalogTiming {
 
 pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
 
+/// Opt-in timing for the serial awaits a cold spawn performs before a session
+/// exists. `resume_thread` spends most of its cold budget inside `Codex::spawn`,
+/// so these laps explain where that time goes.
+///
+/// The named laps do not cover every await between spawn start and `Session::new`
+/// returning: the catalog lookups emit their own `session_catalog_lookup` event,
+/// and `get_model_info` / `get_dynamic_tools` are measured only through
+/// `unaccounted_ms`. `total_ms` is the whole span, so `total_ms` minus the named
+/// laps stays visible instead of silently going missing.
+///
+/// Gated by the same provider-phase marker as [`CatalogTiming`]: when tracing is
+/// off, every field stays `None` and the clock is never read.
+#[derive(Clone, Copy)]
+enum SpawnPhase {
+    MergePluginAgentRoles,
+    EffectiveSkillRoots,
+    SkillsForConfig,
+    UserInstructions,
+    ExecPolicy,
+    SessionNew,
+}
+
+struct SpawnPhases {
+    enabled: bool,
+    started: Option<std::time::Instant>,
+    lap: Option<std::time::Instant>,
+    total: Option<std::time::Duration>,
+    merge_plugin_agent_roles: Option<std::time::Duration>,
+    effective_skill_roots: Option<std::time::Duration>,
+    skills_for_config: Option<std::time::Duration>,
+    user_instructions: Option<std::time::Duration>,
+    exec_policy: Option<std::time::Duration>,
+    session_new: Option<std::time::Duration>,
+}
+
+impl SpawnPhases {
+    fn start() -> Self {
+        let enabled = model_service::ProviderPhase::enabled();
+        let started = enabled.then(std::time::Instant::now);
+        Self {
+            enabled,
+            started,
+            lap: started,
+            total: None,
+            merge_plugin_agent_roles: None,
+            effective_skill_roots: None,
+            skills_for_config: None,
+            user_instructions: None,
+            exec_policy: None,
+            session_new: None,
+        }
+    }
+
+    fn mark(&mut self, phase: SpawnPhase) {
+        let Some(started) = self.lap else {
+            return;
+        };
+        let elapsed = started.elapsed();
+        self.lap = Some(std::time::Instant::now());
+        match phase {
+            SpawnPhase::MergePluginAgentRoles => self.merge_plugin_agent_roles = Some(elapsed),
+            SpawnPhase::EffectiveSkillRoots => self.effective_skill_roots = Some(elapsed),
+            SpawnPhase::SkillsForConfig => self.skills_for_config = Some(elapsed),
+            SpawnPhase::UserInstructions => self.user_instructions = Some(elapsed),
+            SpawnPhase::ExecPolicy => self.exec_policy = Some(elapsed),
+            SpawnPhase::SessionNew => {
+                self.session_new = Some(elapsed);
+                self.total = self.started.map(|started| started.elapsed());
+            }
+        }
+    }
+
+    /// Restart the lap without recording it, for work that is already measured
+    /// elsewhere (the catalog lookups emit their own event) or that is not part
+    /// of the spawn phases.
+    fn restart_lap(&mut self) {
+        if self.enabled {
+            self.lap = Some(std::time::Instant::now());
+        }
+    }
+
+    fn emit(&self, provider_id: &str, thread_id: Option<ThreadId>, ok: bool) {
+        if !self.enabled {
+            return;
+        }
+        // Record the bare uuid (`Display`), not `Debug`: log_db keys rows by
+        // `thread_id` for filtering and retention partitions. `None` records no
+        // field at all, so a missing id never becomes an empty-string partition.
+        let thread_id = thread_id.map(tracing::field::display);
+        let ms = |value: Option<std::time::Duration>| {
+            value.map(|duration| duration.as_secs_f64() * 1000.0)
+        };
+        let unaccounted = self.total.map(|total| {
+            let named = [
+                self.merge_plugin_agent_roles,
+                self.effective_skill_roots,
+                self.skills_for_config,
+                self.user_instructions,
+                self.exec_policy,
+                self.session_new,
+            ]
+            .into_iter()
+            .flatten()
+            .sum::<std::time::Duration>();
+            total.saturating_sub(named)
+        });
+        tracing::warn!(
+            target: "app_server.performance",
+            event = "session_spawn_phases", provider_id, thread_id = thread_id.as_ref(), ok,
+            total_ms = ms(self.total),
+            unaccounted_ms = ms(unaccounted),
+            merge_plugin_agent_roles_ms = ms(self.merge_plugin_agent_roles),
+            effective_skill_roots_ms = ms(self.effective_skill_roots),
+            skills_for_config_ms = ms(self.skills_for_config),
+            user_instructions_ms = ms(self.user_instructions),
+            exec_policy_ms = ms(self.exec_policy),
+            session_new_ms = ms(self.session_new),
+            "session spawn phase timing"
+        );
+    }
+}
+
 impl Drop for SubmissionReceiver {
     fn drop(&mut self) {
         self.0.close();
@@ -341,6 +463,7 @@ impl Codex {
         let (tx_event, rx_event) = async_channel::unbounded();
         let fs = environment_selections.primary_filesystem();
         let plugins_input = config.plugins_config_input();
+        let mut spawn_phases = SpawnPhases::start();
         merge_plugin_agent_roles_for_config(
             plugins_manager.as_ref(),
             &plugins_input,
@@ -348,11 +471,14 @@ impl Codex {
             &mut config.startup_warnings,
         )
         .await;
+        spawn_phases.mark(SpawnPhase::MergePluginAgentRoles);
         let effective_skill_roots = plugins_manager
             .effective_skill_roots_for_config(&plugins_input)
             .await;
+        spawn_phases.mark(SpawnPhase::EffectiveSkillRoots);
         let skills_input = build_skill_service_input_from_config(&config, effective_skill_roots);
         let loaded_skills = skill_service.skills_for_config(&skills_input, fs).await;
+        spawn_phases.mark(SpawnPhase::SkillsForConfig);
 
         for err in &loaded_skills.errors {
             error!(
@@ -365,6 +491,7 @@ impl Codex {
         let user_instructions = AgentsMdManager::new(&config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
             .await;
+        spawn_phases.mark(SpawnPhase::UserInstructions);
 
         let exec_policy = if is_guardian_reviewer_source(&session_source) {
             // Guardian review should rely on the built-in shell safety checks,
@@ -380,6 +507,7 @@ impl Codex {
                     .map_err(|err| CodexErr::Fatal(format!("failed to load rules: {err}")))?,
             )
         };
+        spawn_phases.mark(SpawnPhase::ExecPolicy);
 
         let config = Arc::new(config);
         let model_service = Arc::new(ModelService::from_runtime_deps_with_transport_state(
@@ -541,8 +669,17 @@ impl Codex {
         let session_source_clone = session_configuration.session_source.clone();
         let initial_agent_status = initial_agent_status_from_history(&conversation_history);
         let (agent_status_tx, agent_status_rx) = watch::channel(initial_agent_status);
+        // Read the resumed thread id before `conversation_history` moves into
+        // `Session::new`, so the phase event can be tied to the resumed thread.
+        let spawn_thread_id = match &conversation_history {
+            InitialHistory::Resumed(resumed) => Some(resumed.conversation_id),
+            _ => None,
+        };
 
-        let session = Session::new(
+        // The catalog lookups above emit their own `session_catalog_lookup`
+        // event, so only measure `Session::new` itself here.
+        spawn_phases.restart_lap();
+        let session_result = Session::new(
             session_configuration,
             config.clone(),
             installation_id,
@@ -586,8 +723,21 @@ impl Codex {
             goal_service,
             tool_service,
         )
-        .await
-        .map_err(|e| {
+        .await;
+        spawn_phases.mark(SpawnPhase::SessionNew);
+        // New/forked threads only learn their id from the created session, so
+        // prefer that and fall back to the resumed id when creation failed.
+        let spawn_thread_id = session_result
+            .as_ref()
+            .ok()
+            .map(|session| session.conversation_id)
+            .or(spawn_thread_id);
+        spawn_phases.emit(
+            &config.model_provider_id,
+            spawn_thread_id,
+            session_result.is_ok(),
+        );
+        let session = session_result.map_err(|e| {
             error!("Failed to create session: {e:#}");
             map_session_init_error(&e, &config.codex_home)
         })?;
@@ -798,5 +948,96 @@ impl thread_service_api::SessionStatusHandle for Codex {
         &self,
     ) -> impl std::future::Future<Output = protocol::protocol::AgentStatus> + Send + '_ {
         Codex::agent_status(self)
+    }
+}
+
+#[cfg(test)]
+mod spawn_phase_tests {
+    use super::*;
+    use std::sync::Mutex as StdMutex;
+
+    struct ResetGate(std::path::PathBuf);
+
+    impl Drop for ResetGate {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
+            model_service::initialize_provider_phase_trace(&self.0);
+        }
+    }
+
+    fn capture() -> (Arc<StdMutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
+        #[derive(Clone)]
+        struct Capture(Arc<StdMutex<Vec<u8>>>);
+        impl std::io::Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let captured = Arc::new(StdMutex::new(Vec::new()));
+        let writer = Capture(Arc::clone(&captured));
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (captured, tracing::subscriber::set_default(subscriber))
+    }
+
+    fn emit_one(thread_id: Option<ThreadId>) {
+        let mut phases = SpawnPhases::start();
+        phases.mark(SpawnPhase::SessionNew);
+        phases.emit("test-provider", thread_id, true);
+    }
+
+    fn run_gated(thread_id: Option<ThreadId>, enabled: bool) -> String {
+        let home = tempfile::tempdir().unwrap();
+        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+        let _reset = ResetGate(home.path().to_path_buf());
+        if enabled {
+            std::fs::write(&flag, b"1").unwrap();
+        }
+        model_service::initialize_provider_phase_trace(home.path());
+        let (captured, _guard) = capture();
+        emit_one(thread_id);
+        let bytes = captured.lock().unwrap().clone();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn spawn_phases_record_bare_thread_uuid() {
+        let thread_id = ThreadId::new();
+        let logged = run_gated(Some(thread_id), true);
+        assert!(
+            logged.contains("event=\"session_spawn_phases\""),
+            "phase event missing: {logged}"
+        );
+        assert!(
+            logged.contains(&format!("thread_id={thread_id}")),
+            "thread_id must be the bare uuid, not Debug: {logged}"
+        );
+        assert!(
+            !logged.contains("ThreadId {"),
+            "thread_id must not be Debug-formatted: {logged}"
+        );
+        assert!(
+            logged.contains("total_ms=") && logged.contains("unaccounted_ms="),
+            "total/unaccounted must be present: {logged}"
+        );
+    }
+
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn spawn_phases_are_silent_when_gate_is_off() {
+        let logged = run_gated(Some(ThreadId::new()), false);
+        assert!(
+            !logged.contains("session_spawn_phases"),
+            "gate off must not log: {logged}"
+        );
     }
 }
