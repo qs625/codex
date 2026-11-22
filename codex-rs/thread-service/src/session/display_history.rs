@@ -690,16 +690,48 @@ mod tests {
 
     #[tokio::test]
     async fn durable_full_index_survives_runtime_slim_and_ignores_identity_only() {
-        // The regression: a full record is appended, then slimmed in the same
-        // call. The durable-full index must still remember that this id owns the
-        // payload, so the next ordinary turn persists identity only.
+        // The regression: a full `TurnContext` is appended to a store that
+        // already has groups, so `append_owned_items` slims its payload in the
+        // same call. The durable-full index must still remember that this id
+        // owns the payload, so the next ordinary turn persists identity only.
         let (context, event) = projection_fixture().await;
         let mut display = DisplayRolloutItems::from_resumed(vec![event.clone()]);
+
+        // Append a full TurnContext under a fresh id onto the already-populated
+        // store: its stored copy is slimmed, but the id must remain registered.
+        let RolloutItem::TurnContext(mut full_turn) = context.clone() else { panic!("context") };
+        full_turn.turn_id = Some("full-turn".into());
+        full_turn.init_context_snapshot.as_mut().unwrap()
+            .prepared_display_item.as_mut().unwrap().id = "append-full".into();
+        display.extend(vec![RolloutItem::TurnContext(full_turn)]);
+        let stored = display
+            .stored_items()
+            .find_map(|item| match item {
+                RolloutItem::TurnContext(turn) if turn.turn_id.as_deref() == Some("full-turn") => Some(turn),
+                _ => None,
+            })
+            .expect("appended turn stored");
         assert!(
-            display.has_durable_full_prepared("canonical"),
-            "the canonical ItemCompleted event owns the payload"
+            stored.init_context_snapshot.as_ref().unwrap()
+                .prepared_display_item.as_ref().unwrap().sections.is_empty(),
+            "the stored copy is slimmed"
         );
-        assert!(display.stored_items().any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_)))));
+        assert!(
+            display.has_durable_full_prepared("append-full"),
+            "the durable-full index still remembers the appended full payload"
+        );
+
+        // An identity-only TurnContext under a fresh id never registers.
+        let RolloutItem::TurnContext(mut identity_only) = context.clone() else { panic!("context") };
+        identity_only.turn_id = Some("identity-only-turn".into());
+        let snapshot = identity_only.init_context_snapshot.as_mut().unwrap();
+        snapshot.prepared_display_item.as_mut().unwrap().id = "identity-only".into();
+        snapshot.prepared_display_item.as_mut().unwrap().sections.clear();
+        display.extend(vec![RolloutItem::TurnContext(identity_only)]);
+        assert!(
+            !display.has_durable_full_prepared("identity-only"),
+            "identity-only records must not claim the full payload"
+        );
 
         // A resumed prefix built from an already-slimmed clone loses the payload
         // from the stored copy; the seed is what restores the fact.
@@ -713,18 +745,6 @@ mod tests {
         assert!(
             unseeded.has_durable_full_prepared("canonical"),
             "seeding from the full history restores the durable fact"
-        );
-
-        // An identity-only TurnContext never registers as the owner.
-        let RolloutItem::TurnContext(turn) = context else { panic!("context") };
-        let mut identity_only = turn;
-        identity_only.init_context_snapshot.as_mut().unwrap()
-            .prepared_display_item.as_mut().unwrap().sections.clear();
-        identity_only.turn_id = Some("identity-only-turn".into());
-        display.extend(vec![RolloutItem::TurnContext(identity_only)]);
-        assert!(
-            display.has_durable_full_prepared("canonical"),
-            "identity-only appends must not clear the durable fact"
         );
     }
 
