@@ -76,8 +76,14 @@ fn resolve_prepared_sections_backward(
     }
     let prepared_id = prepared.id.clone();
     let reference_turn_id = reference.turn_id.clone();
+    // A single turn can persist more than one `TurnContext`: a compaction
+    // checkpoint writes one and the turn's ordinary path writes another. The
+    // reference may be any of them, so anchor the backward search at the last
+    // occurrence of this turn id. Anchoring at the first occurrence would cut
+    // the search off before the earlier full record when the reference is the
+    // later duplicate.
     let reference_index = reference_turn_id.as_deref().and_then(|turn_id| {
-        rollout_items.iter().position(|item| {
+        rollout_items.iter().rposition(|item| {
             matches!(item, RolloutItem::TurnContext(context)
                 if context.turn_id.as_deref() == Some(turn_id))
         })

@@ -457,6 +457,87 @@ async fn reconstruction_resolution_is_stable_after_rollback() {
 }
 
 #[tokio::test]
+async fn reconstruction_resolves_duplicate_turn_id_to_earlier_full_record() {
+    // A single turn can persist two `TurnContext`s: a compaction checkpoint
+    // writes one, and the turn's ordinary path writes another. The reference is
+    // the later duplicate, which is identity-only; resolution must anchor at the
+    // last occurrence of the turn id so the earlier full record stays in range.
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-dup", 4);
+    let mut identity_only = full.clone();
+    identity_only.sections = Vec::new();
+
+    let rollout_items = vec![
+        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_context_with_display(&turn_context, "turn-1", identity_only),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("reference context item");
+    assert_eq!(reference.turn_id.as_deref(), Some("turn-1"));
+    let resolved = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("prepared display item");
+    assert_eq!(
+        resolved.sections, full.sections,
+        "the earlier full record must be recovered despite the duplicate turn id"
+    );
+}
+
+#[tokio::test]
+async fn reconstruction_resolves_compaction_full_then_ordinary_identity_after_rollback() {
+    // End-to-end shape of the real defect: compaction writes the full baseline
+    // for turn-2, the ordinary path then writes an identity-only record for the
+    // same turn-2, and a rollback drops the newest turn. Resolution must still
+    // anchor at the last turn-2 occurrence and recover the compaction payload.
+    let (session, turn_context) = make_session_and_context().await;
+    let full = prepared_display_item("ctx-compact", 5);
+    let mut identity_only = full.clone();
+    identity_only.sections = Vec::new();
+
+    let rollout_items = vec![
+        turn_started("turn-1"),
+        user_event("first"),
+        turn_context_with_display(&turn_context, "turn-1", full.clone()),
+        turn_complete("turn-1"),
+        turn_started("turn-2"),
+        user_event("second"),
+        // Compaction checkpoint for turn-2: full payload.
+        turn_context_with_display(&turn_context, "turn-2", full.clone()),
+        // Ordinary path for the same turn-2: identity-only.
+        turn_context_with_display(&turn_context, "turn-2", identity_only),
+        turn_complete("turn-2"),
+        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+            protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+        )),
+    ];
+
+    let reconstructed = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let reference = reconstructed
+        .reference_context_item
+        .expect("reference after rollback");
+    assert_eq!(
+        reference.turn_id.as_deref(),
+        Some("turn-1"),
+        "rollback drops the newest turn"
+    );
+    let resolved = reference
+        .init_context_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+        .expect("prepared display item");
+    assert_eq!(resolved.sections, full.sections);
+}
+
+#[tokio::test]
 async fn ordinary_turns_do_not_rewrite_the_full_prepared_payload() {
     use crate::session::tests::{attach_thread_persistence, make_session_and_context};
 
