@@ -39,7 +39,12 @@ fn can_project(snapshot: &InitContextSnapshot, canonical: &InjectedContextItem) 
         && assembly.id == prepared.id
         && assembly.injection_reason == prepared.injection_reason
         && prepared == canonical
-        && assembly.sections == prepared.sections
+        // New snapshots persist no assembly section copy; the prepared display
+        // item is the single durable source of truth. Legacy snapshots still
+        // carry a copy and must match exactly, so an empty assembly is accepted
+        // only when the id and reason above already proved they describe the
+        // same assembly.
+        && (assembly.sections.is_empty() || assembly.sections == prepared.sections)
 }
 
 fn valid_batch_context(context: &InjectedContextItem) -> bool {
@@ -399,6 +404,139 @@ mod tests {
         assert_eq!(snapshot.assembly.as_ref().unwrap().sections.capacity(), 0);
         assert_eq!(snapshot.prepared_display_item.as_ref().unwrap().id, "canonical");
         assert_eq!(snapshot.assembly.as_ref().unwrap().id, "canonical");
+    }
+
+    fn canonical_initialization_item() -> InjectedContextItem {
+        InjectedContextItem {
+            id: "canonical".into(),
+            kind: Some(InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".into()),
+            title: "Initialization".into(),
+            preview: "Tools".into(),
+            sections: vec![serde_json::from_value(serde_json::json!({
+                "id": "canonical:0", "kind": "tools", "channel": "developer",
+                "placement": "initialContext", "order": 0, "label": "Tools",
+                "text": "[]"
+            })).unwrap()],
+        }
+    }
+
+    fn snapshot_with_assembly(
+        prepared: &InjectedContextItem,
+        assembly: InjectedContextEnvelope,
+    ) -> InitContextSnapshot {
+        InitContextSnapshot {
+            prepared_display_item: Some(prepared.clone()),
+            assembly: Some(assembly),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn can_project_accepts_new_empty_assembly_and_legacy_matching_copy() {
+        let canonical = canonical_initialization_item();
+        // New write shape: the envelope keeps identity only.
+        let empty = snapshot_with_assembly(
+            &canonical,
+            InjectedContextEnvelope {
+                id: canonical.id.clone(),
+                injection_reason: canonical.injection_reason.clone(),
+                sections: Vec::new(),
+            },
+        );
+        assert!(can_project(&empty, &canonical), "empty assembly derives from prepared");
+
+        // Legacy write shape: an exact copy still matches.
+        let legacy = snapshot_with_assembly(
+            &canonical,
+            InjectedContextEnvelope {
+                id: canonical.id.clone(),
+                injection_reason: canonical.injection_reason.clone(),
+                sections: canonical.sections.clone(),
+            },
+        );
+        assert!(can_project(&legacy, &canonical), "legacy exact copy still matches");
+    }
+
+    #[test]
+    fn can_project_rejects_legacy_assembly_copy_that_disagrees() {
+        let canonical = canonical_initialization_item();
+        let mut diverging_sections = canonical.sections.clone();
+        diverging_sections[0].text = "different".into();
+        let snapshot = snapshot_with_assembly(
+            &canonical,
+            InjectedContextEnvelope {
+                id: canonical.id.clone(),
+                injection_reason: canonical.injection_reason.clone(),
+                sections: diverging_sections,
+            },
+        );
+        assert!(
+            !can_project(&snapshot, &canonical),
+            "a non-empty legacy copy must still match exactly"
+        );
+    }
+
+    #[test]
+    fn can_project_rejects_empty_assembly_with_mismatched_identity() {
+        let canonical = canonical_initialization_item();
+        for (id, reason) in [
+            ("other-id".to_string(), canonical.injection_reason.clone()),
+            (canonical.id.clone(), Some("compaction".to_string())),
+        ] {
+            let snapshot = snapshot_with_assembly(
+                &canonical,
+                InjectedContextEnvelope {
+                    id,
+                    injection_reason: reason,
+                    sections: Vec::new(),
+                },
+            );
+            assert!(
+                !can_project(&snapshot, &canonical),
+                "empty sections must not make identity checks permissive"
+            );
+        }
+    }
+
+    /// End-to-end shape check: the new write path stores no envelope section
+    /// copy, and the round-tripped snapshot still projects.
+    #[tokio::test]
+    async fn new_snapshot_serializes_without_assembly_sections_and_still_projects() {
+        let (_, turn) = crate::session::tests::make_session_and_context().await;
+        let canonical = canonical_initialization_item();
+        let mut context = turn.to_turn_context_item();
+        context.turn_id = Some("dedup-turn".into());
+        context.init_context_snapshot = Some(snapshot_with_assembly(
+            &canonical,
+            InjectedContextEnvelope {
+                id: canonical.id.clone(),
+                injection_reason: canonical.injection_reason.clone(),
+                // This is what every write path now produces.
+                sections: Vec::new(),
+            },
+        ));
+        let item = RolloutItem::TurnContext(context);
+
+        let wire = serde_json::to_value(&item).expect("serialize turn context");
+        assert_eq!(wire["type"], serde_json::json!("turn_context"));
+        let assembly = &wire["payload"]["init_context_snapshot"]["assembly"];
+        assert_eq!(
+            assembly["sections"],
+            serde_json::json!([]),
+            "the persisted envelope must not carry a section copy"
+        );
+        assert_eq!(assembly["id"], serde_json::json!(canonical.id));
+
+        let restored: RolloutItem = serde_json::from_value(wire).expect("deserialize turn context");
+        let RolloutItem::TurnContext(restored) = &restored else {
+            panic!("expected turn context");
+        };
+        let snapshot = restored.init_context_snapshot.as_ref().unwrap();
+        assert!(
+            can_project(snapshot, &canonical),
+            "a round-tripped empty-assembly snapshot must still project"
+        );
     }
 
     #[tokio::test]

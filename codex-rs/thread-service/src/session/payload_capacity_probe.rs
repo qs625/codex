@@ -405,6 +405,10 @@ mod tests {
 
     fn snapshot() -> InitContextSnapshot {
         let item = injected(vec![section(reserved("same", 256))]);
+        // Legacy shape: the envelope still carries its own section copy. New
+        // snapshots persist an empty envelope, which
+        // `capacity_probe_context_optional_projection_and_prepared_starvation`
+        // and `capacity_probe_empty_assembly_matches_prepared_only` cover.
         // Equal IDs/text from clone are still independent owned allocations.
         let assembly = protocol::protocol::InjectedContextEnvelope {
             id: item.id.clone(), injection_reason: item.injection_reason.clone(),
@@ -424,6 +428,19 @@ mod tests {
                 * size_of::<InjectedContextSection>()
             + snapshot.assembly.as_ref().unwrap().sections.capacity()
                 * size_of::<InjectedContextSection>()
+    }
+
+    /// Text capacity of every sampled section in a prepared/envelope pair.
+    ///
+    /// The walker samples at most `ROOTS` elements and never indexes an empty
+    /// Vec, so tests must derive expected text bytes the same way instead of
+    /// assuming `sections[0]` exists.
+    fn sampled_section_text_bytes(sections: &[InjectedContextSection]) -> usize {
+        sections
+            .iter()
+            .take(ROOTS)
+            .map(|section| section.text.capacity())
+            .sum()
     }
 
     fn group_sample(items: &Vec<RolloutItem>) -> Sample {
@@ -457,8 +474,8 @@ mod tests {
             + context.user_instructions.as_ref().unwrap().capacity()
             + context.developer_instructions.as_ref().unwrap().capacity()
             + snapshot_backings(snapshot) + prepared.title.capacity() + prepared.preview.capacity()
-            + prepared.sections[0].text.capacity()
-            + snapshot.assembly.as_ref().unwrap().sections[0].text.capacity();
+            + sampled_section_text_bytes(&prepared.sections)
+            + sampled_section_text_bytes(&snapshot.assembly.as_ref().unwrap().sections);
         let items = vec![RolloutItem::TurnContext(context)];
         let sample = group_sample_with_roots(&items, ROOTS);
         assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
@@ -476,8 +493,8 @@ mod tests {
         assert!(!direct.truncated);
         assert_eq!(direct.sampled_subtree_capacity_bytes,
             snapshot_backings(snapshot) + prepared.title.capacity() + prepared.preview.capacity()
-                + prepared.sections[0].text.capacity()
-                + snapshot.assembly.as_ref().unwrap().sections[0].text.capacity()
+                + sampled_section_text_bytes(&prepared.sections)
+                + sampled_section_text_bytes(&snapshot.assembly.as_ref().unwrap().sections)
                 + snapshot.developer_sections[0].capacity()
                 + snapshot.contextual_user_sections[0].capacity());
         let adaptive = group_sample(&items);
@@ -604,6 +621,32 @@ mod tests {
         assert_eq!(sample.visited_steps, 3);
         assert_eq!(sample.sampled_subtree_capacity_bytes, size_of::<RolloutItem>());
         assert!(!sample.truncated);
+        assert!(sample.unsupported_seen > 0);
+    }
+
+    /// New snapshots persist an envelope with no section copy, so the probe must
+    /// count only the prepared payload and must not index an empty Vec.
+    #[test]
+    fn capacity_probe_empty_assembly_matches_prepared_only() {
+        let mut snapshot = InitContextSnapshot::default();
+        snapshot.prepared_display_item = Some(injected(vec![section(reserved("x", 4096))]));
+        let prepared = snapshot.prepared_display_item.as_ref().unwrap();
+        snapshot.assembly = Some(protocol::protocol::InjectedContextEnvelope {
+            id: prepared.id.clone(),
+            injection_reason: prepared.injection_reason.clone(),
+            sections: Vec::new(),
+        });
+
+        let expected = size_of::<RolloutItem>()
+            + prepared.title.capacity()
+            + prepared.preview.capacity()
+            + prepared.sections.capacity() * size_of::<InjectedContextSection>()
+            + sampled_section_text_bytes(&prepared.sections);
+        let sample = group_sample(&vec![RolloutItem::TurnContext(test_context(Some(snapshot)))]);
+        assert_eq!(sample.sampled_subtree_capacity_bytes, expected);
+        assert!(!sample.truncated);
+        // The empty envelope still contributes its Vec backing slot (capacity 0)
+        // and metadata is reported as unsupported, exactly as before.
         assert!(sample.unsupported_seen > 0);
     }
 

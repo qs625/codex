@@ -654,7 +654,9 @@ async fn run_compact_task_inner_impl(
             snapshot.prepared_display_item = Some(initialization_item.clone());
             if let Some(assembly) = snapshot.assembly.as_mut() {
                 assembly.injection_reason = initialization_item.injection_reason.clone();
-                assembly.sections = initialization_item.sections.clone();
+                // The prepared display item already carries the sections; keep
+                // the envelope identity only so the payload is not stored twice.
+                assembly.sections = Vec::new();
             }
         }
     }
