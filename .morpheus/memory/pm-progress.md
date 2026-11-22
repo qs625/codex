@@ -2882,3 +2882,38 @@ legacy→new propagation over two consecutive turns.
 **Process note**: this is why installed-state verification matters. The unit
 tests and the reviewer both passed, and the byte measurement was real — but the
 production write path that matters for existing users was uncovered.
+
+### Installed proof: capsule f2fe1db2 closes the resume-propagation gap
+
+Capsule `sha256:f2fe1db2…` selected and running: revision 549316,
+`directChild` pid 9655, `externalPrevious` = f4ebae29 (rollback available).
+
+**Assembly dedup now actually holds on real writes.** All four `turn_context`
+records written after the restart (from 2026-11-22T05:45:36Z) have
+`assembly.sections=0` while `prepared.sections` stays 11–12. The two records at
+05:23 and 05:32 still had 11 — they were written by the previous capsule, which
+is exactly the boundary this fix moved.
+
+Real snapshot size on the same threads:
+
+| shape | snapshot bytes |
+|---|---|
+| legacy (assembly sections copied) | **2.047 MB** |
+| new (assembly identity only) | **1.097 / 1.125 / 1.164 MB** |
+
+≈ −45% per `turn_context` on genuine archives, matching the synthetic 41.4% and
+the earlier real-sample 48.9%.
+
+**Client timing fix** (`79536c2db`, merged `0ee48efa4`): `loadThread` now creates
+the perf operation before `await readThread`, records `readRpcMs` for the
+round-trip, then re-anchors `started` so `elapsedMs`/`mergeNormalizeMs`/
+`projectionMs` keep their exact prior meaning. `endClientReadRpc` is idempotent
+and called on both success and catch paths; the `skipped` branch is after the
+await so it still records the RPC window. I ran `clientPerformance.test.ts`
+myself: 9 passed, including "read RPC phase is isolated from projection phases
+and never overwritten".
+
+**Still unproven**: warm-cache `build_hooks_ms` on this capsule. The only apply
+sample so far (13:45:36) is a cold start on four parallel threads and shows
+`build_hooks_ms=201ms` with `plugin_sources=200.9ms` — a genuinely cold plugin
+load, not a cache miss bug. Need a second `turn/start` on the same thread.
