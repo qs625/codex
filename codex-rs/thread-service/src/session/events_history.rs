@@ -550,12 +550,36 @@ mod init_context_tool_fact_tests {
         }
         session.flush_rollout().await.unwrap();
         let durable = rollout::RolloutRecorder::load_rollout_items(&path).await.unwrap().0;
+        // Ordinary turns persist the prepared display identity only. Exactly one
+        // earlier durable record for this id still owns the full sections, so the
+        // payload is preserved once rather than repeated per turn.
+        let mut ordinary_turns = 0usize;
+        let mut full_records = 0usize;
+        let mut prepared_id = None;
         for item in durable.iter().filter(|item| matches!(item, RolloutItem::TurnContext(_))) {
             let RolloutItem::TurnContext(context) = item else { unreachable!() };
             let snapshot = context.init_context_snapshot.as_ref().unwrap();
-            assert!(!snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
+            let display = snapshot.prepared_display_item.as_ref().unwrap();
             assert!(snapshot.assembly.as_ref().unwrap().sections.is_empty());
+            *prepared_id.get_or_insert_with(|| display.id.clone()) == display.id
+                || panic!("ordinary turns must keep one stable prepared id");
+            if display.sections.is_empty() {
+                ordinary_turns += 1;
+            } else {
+                full_records += 1;
+            }
         }
+        assert_eq!(
+            ordinary_turns, 3,
+            "each ordinary turn persists identity-only sections"
+        );
+        // Two explicit full writes are expected and correct: the initialization
+        // bootstrap, and the prepared-tools audit that adds the Tools section
+        // (a real content change). Everything else is identity-only.
+        assert_eq!(
+            full_records, 2,
+            "only the initialization and tools-audit bootstraps persist the payload"
+        );
         let cold = crate::session::display_history::DisplayRolloutItems::from(durable);
         assert!(cold.stored_items().any(|item| matches!(item, RolloutItem::TurnContext(context)
             if context.turn_id.as_deref() == Some("ordinary-2"))));
@@ -1352,6 +1376,26 @@ fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
         )
         .then(|| item.clone())
     })
+}
+
+/// Persistable form of an ordinary turn's `TurnContextItem`.
+///
+/// Ordinary turns inherit the previous reference's `prepared_display_item`
+/// verbatim, so their sections are a duplicate of an earlier durable record with
+/// the same id. Persisting the identity only keeps the durable baseline
+/// reachable while removing the repeated ~1MB payload. Readers that need
+/// sections resolve backwards to the nearest earlier full record; the in-memory
+/// reference keeps the full copy so no per-turn rescan is needed.
+pub(crate) fn durable_turn_context_item(
+    item: &protocol::protocol::TurnContextItem,
+) -> protocol::protocol::TurnContextItem {
+    let mut durable = item.clone();
+    if let Some(snapshot) = durable.init_context_snapshot.as_mut()
+        && let Some(prepared) = snapshot.prepared_display_item.as_mut()
+    {
+        prepared.sections = Vec::new();
+    }
+    durable
 }
 
 fn developer_instructions_contains_section(
@@ -4701,7 +4745,24 @@ impl Session {
         }
         // Persist one `TurnContextItem` per real user turn so resume/lazy replay can recover the
         // latest durable baseline even when this turn emitted no model-visible context diffs.
-        self.persist_rollout_items(&[RolloutItem::TurnContext(turn_context_item.clone())])
+        //
+        // The prepared display payload is inherited verbatim from the previous reference, so this
+        // ordinary turn never changes it. When an earlier durable record for this id already owns
+        // the full sections, persist the identity only and keep the full copy in memory; readers
+        // resolve an identity-only record backwards to that earlier record.
+        //
+        // If no such record exists yet (for example a legacy snapshot whose display identity was
+        // synthesized in memory on resume), this turn must bootstrap it by persisting the full
+        // sections, otherwise a later resume reading only this segment would find no payload.
+        let has_durable_full_record = self
+            .has_durable_full_prepared_display(&turn_context_item)
+            .await;
+        let durable_item = if has_durable_full_record {
+            durable_turn_context_item(&turn_context_item)
+        } else {
+            turn_context_item.clone()
+        };
+        self.persist_rollout_items(&[RolloutItem::TurnContext(durable_item)])
             .await;
 
         // Advance the in-memory diff baseline even when this turn emitted no model-visible
@@ -4755,6 +4816,52 @@ impl Session {
 
         let mut state = self.state.lock().await;
         state.set_reference_context_item(Some(turn_context_item));
+    }
+
+    /// Whether an earlier record already owns the full sections for this
+    /// prepared display identity.
+    ///
+    /// Checked against the in-memory display lineage, which is populated from
+    /// the resumed history on cold resume, so this stays an in-memory scan and
+    /// never re-reads the rollout per turn. The bootstrap turn (initialization,
+    /// compaction, tools audit, or a legacy identity synthesized on resume) is
+    /// the one that persists the full payload; every later turn sees it here.
+    ///
+    /// Both carriers count: the `TurnContext` baseline and the canonical
+    /// `ItemCompleted(InjectedContext)` event. The display projection is allowed
+    /// to clear a `TurnContext` copy it can re-derive from the canonical event, so
+    /// relying on the baseline alone could otherwise re-write the payload every
+    /// turn.
+    async fn has_durable_full_prepared_display(
+        &self,
+        item: &protocol::protocol::TurnContextItem,
+    ) -> bool {
+        let Some(prepared_id) = item
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .map(|display| display.id.as_str())
+        else {
+            return false;
+        };
+        let items = self.display_rollout_items.lock().await;
+        items.stored_items().any(|existing| match existing {
+            RolloutItem::TurnContext(context) => context
+                .init_context_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+                .is_some_and(|display| {
+                    display.id == prepared_id && !display.sections.is_empty()
+                }),
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
+                matches!(
+                    &event.item,
+                    TurnItem::InjectedContext(context)
+                        if context.id == prepared_id && !context.sections.is_empty()
+                )
+            }
+            _ => false,
+        })
     }
 
     /// Persist the exact provider-facing tools before the first ordinary
