@@ -2996,3 +2996,36 @@ changing `clear_cache` was explicitly out of scope.
 **Next**: the identical defect exists in `skill-service/src/manager.rs:66`. Rather
 than write a second implementation, dev1 is hoisting `SingleFlight` into
 `codex-async-utils` and reusing it for skills.
+
+### Capsule 5ce27ac5: cold-path attribution + single-flight installed effect
+
+Capsule `sha256:5ce27ac5…` running: revision 549320, `directChild` pid 93540,
+previous f2fe1db2.
+
+**Cold path is now attributed** (three threads started 15:11:35–37):
+
+| phase | sample A | sample B |
+|---|---|---|
+| `resume_full_repair_ms` | 292.5 | **1395.9** |
+| `resume_cold_resume_thread_ms` | **253.4** | **1365.8** |
+| `resume_cold_prepare_display_ms` | 16.4 | 11.8 |
+| `resume_cold_apply_display_ms` | 16.7 | 11.6 |
+| `resume_cold_cache_usage_ms` | 1.1 | 0.9 |
+| `resume_cold_display_input_ms` | 2.3 | 2.8 |
+| `resume_cold_upsert_thread_ms` | 0.6 | 0.4 |
+| `resume_cold_config_snapshot_ms` / `build_thread_ms` / `agent_metadata_ms` | <0.04 | <0.04 |
+
+So `resume_thread_with_history_and_source` owns **87% / 98%** of cold repair;
+everything else in that function is ≤17ms. The 1395.9ms sample is clearly
+contended (three threads spawning simultaneously), which makes
+`resume_thread` the single next target.
+
+**Single-flight shows up in the installed data.** With three threads starting
+inside 2 seconds, only **one** `resume_apply_waits` event was emitted
+(`hooks=102.1ms`, `plugin_src=101.8ms`). The previous capsule produced **four**
+such events at ~201ms each for the same burst shape. That is the coalescing
+working in production, not just in the unit test.
+
+**Warm path on this capsule**: `load=145.7`, `proj_read=27.8`,
+`apply_meta=104.2`, `cfg=13.4`. Still one cold-ish `apply_meta` because the
+process had just started.
