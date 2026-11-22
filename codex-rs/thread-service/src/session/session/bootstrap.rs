@@ -204,7 +204,7 @@ impl Session {
                 error!("failed to initialize thread persistence: {e:#}");
                 e
             })?);
-        let session_result: anyhow::Result<Arc<Self>> = async {
+        let session_result: anyhow::Result<Arc<Self>> = Box::pin(async {
             let rollout_path = if let Some(live_thread) = live_thread_init.as_ref() {
                 live_thread.local_rollout_path().await?
             } else {
@@ -770,7 +770,7 @@ impl Session {
             }
 
             Ok(sess)
-        }
+        })
         .await;
         match session_result {
             Ok(sess) => {

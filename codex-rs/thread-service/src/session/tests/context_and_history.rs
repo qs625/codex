@@ -4957,8 +4957,16 @@ async fn interrupt_accounts_active_goal_before_pausing() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn active_goal_continuation_runs_again_after_no_tool_turn() -> anyhow::Result<()> {
+#[test]
+fn active_goal_continuation_runs_again_after_no_tool_turn() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = active_goal_continuation_runs_again_after_no_tool_turn_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn active_goal_continuation_runs_again_after_no_tool_turn_inner() -> anyhow::Result<()> {
     let server = start_mock_server().await;
     let mut builder = test_codex().with_config(|config| {
         config
@@ -5051,8 +5059,16 @@ async fn active_goal_continuation_runs_again_after_no_tool_turn() -> anyhow::Res
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn pending_request_user_input_does_not_spawn_extra_goal_continuation() -> anyhow::Result<()> {
+#[test]
+fn pending_request_user_input_does_not_spawn_extra_goal_continuation() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = pending_request_user_input_does_not_spawn_extra_goal_continuation_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn pending_request_user_input_does_not_spawn_extra_goal_continuation_inner() -> anyhow::Result<()> {
     let server = start_mock_server().await;
     let mut builder = test_codex().with_config(|config| {
         config
@@ -5508,8 +5524,16 @@ async fn external_active_goal_set_marks_current_turn_for_accounting() -> anyhow:
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn completed_goal_accounts_current_turn_tokens_before_tool_response() -> anyhow::Result<()> {
+#[test]
+fn completed_goal_accounts_current_turn_tokens_before_tool_response() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = completed_goal_accounts_current_turn_tokens_before_tool_response_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn completed_goal_accounts_current_turn_tokens_before_tool_response_inner() -> anyhow::Result<()> {
     let server = start_mock_server().await;
     let mut builder = test_codex().with_config(|config| {
         config
@@ -7024,8 +7048,16 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
     drop(manager);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn leftover_command_exit_display_does_not_enter_provider_request_history()
+#[test]
+fn leftover_command_exit_display_does_not_enter_provider_request_history() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = leftover_command_exit_display_does_not_enter_provider_request_history_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn leftover_command_exit_display_does_not_enter_provider_request_history_inner()
 -> anyhow::Result<()> {
     let server = start_mock_server().await;
     let responses = mount_sse_sequence(
