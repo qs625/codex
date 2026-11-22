@@ -3022,18 +3022,10 @@ async fn startup_assembly_runs_async_context_contributors_once() {
         .expect("prepared display");
     let assembly = snapshot.assembly.as_ref().expect("assembly sidecar");
     assert_eq!(assembly.id, display.id);
-    assert_eq!(
-        assembly
-            .sections
-            .iter()
-            .map(|section| (&section.label, &section.text))
-            .collect::<Vec<_>>(),
-        display
-            .sections
-            .iter()
-            .map(|section| (&section.label, &section.text))
-            .collect::<Vec<_>>()
-    );
+    // The prepared display item owns the sections; the envelope keeps identity
+    // only so the same payload is not persisted twice.
+    assert_eq!(assembly.injection_reason, display.injection_reason);
+    assert!(assembly.sections.is_empty());
     let history = session.clone_history().await;
     let response_sections = history
         .raw_items()
@@ -3054,7 +3046,7 @@ async fn startup_assembly_runs_async_context_contributors_once() {
         .flatten()
         .collect::<Vec<_>>();
     assert_eq!(
-        assembly
+        display
             .sections
             .iter()
             .map(|section| {
@@ -3068,7 +3060,7 @@ async fn startup_assembly_runs_async_context_contributors_once() {
             })
             .collect::<Vec<_>>(),
         response_sections,
-        "sidecar order and bytes must mechanically follow response-item grouping"
+        "prepared display order and bytes must mechanically follow response-item grouping"
     );
 }
 

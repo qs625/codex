@@ -534,7 +534,9 @@ mod init_context_tool_fact_tests {
             assert_eq!(serde_json::to_value(&before).unwrap(), serde_json::to_value(&after).unwrap());
             let snapshot = after.init_context_snapshot.as_ref().unwrap();
             assert!(!snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
-            assert!(!snapshot.assembly.as_ref().unwrap().sections.is_empty());
+            // The envelope keeps identity only; the prepared display item is the
+            // single durable copy of the payload.
+            assert!(snapshot.assembly.as_ref().unwrap().sections.is_empty());
             let display = session.live_display_snapshot().await;
             let projected = display.items.iter().find_map(|item| match item.as_ref() {
                 RolloutItem::TurnContext(context) if context.turn_id.as_deref() == Some(&turn.sub_id) => Some(context),
@@ -552,7 +554,7 @@ mod init_context_tool_fact_tests {
             let RolloutItem::TurnContext(context) = item else { unreachable!() };
             let snapshot = context.init_context_snapshot.as_ref().unwrap();
             assert!(!snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
-            assert!(!snapshot.assembly.as_ref().unwrap().sections.is_empty());
+            assert!(snapshot.assembly.as_ref().unwrap().sections.is_empty());
         }
         let cold = crate::session::display_history::DisplayRolloutItems::from(durable);
         assert!(cold.stored_items().any(|item| matches!(item, RolloutItem::TurnContext(context)
@@ -4246,10 +4248,13 @@ impl Session {
             developer_sections: snapshot_developer_sections,
             contextual_user_sections: snapshot_contextual_user_sections,
             prepared_display_item: Some(display_item.clone()),
+            // `prepared_display_item` is the durable source of truth for the
+            // sections; the envelope only keeps identity so the same payload is
+            // not persisted twice.
             assembly: Some(InjectedContextEnvelope {
                 id: display_item.id.clone(),
                 injection_reason: display_item.injection_reason.clone(),
-                sections: display_item.sections.clone(),
+                sections: Vec::new(),
             }),
         };
         AssembledInitContext {
@@ -4307,7 +4312,8 @@ impl Session {
         snapshot.prepared_display_item = Some(initialization_display_item.clone());
         if let Some(assembly) = snapshot.assembly.as_mut() {
             assembly.injection_reason = initialization_display_item.injection_reason.clone();
-            assembly.sections = initialization_display_item.sections.clone();
+            // The prepared display item already carries the sections.
+            assembly.sections = Vec::new();
         }
         if !snapshot.is_empty() {
             reference_context_item.init_context_snapshot = Some(snapshot);
@@ -4927,7 +4933,9 @@ impl Session {
             snapshot.prepared_display_item = Some(context.clone());
             if let Some(assembly) = snapshot.assembly.as_mut() {
                 assembly.injection_reason = context.injection_reason.clone();
-                assembly.sections = context.sections.clone();
+                // The prepared display item owns the sections; the envelope keeps
+                // identity only so the payload is not persisted twice.
+                assembly.sections = Vec::new();
             }
             TurnItem::InjectedContext(context)
         } else {
@@ -5042,7 +5050,9 @@ impl Session {
                     snapshot.prepared_display_item = Some(persisted_context.clone());
                     if let Some(assembly) = snapshot.assembly.as_mut() {
                         assembly.injection_reason = persisted_context.injection_reason.clone();
-                        assembly.sections = persisted_context.sections.clone();
+                        // The prepared display item owns the sections; the envelope
+                        // keeps identity only so the payload is not persisted twice.
+                        assembly.sections = Vec::new();
                     }
                 }
                 let Some(live_thread) = self.live_thread() else {

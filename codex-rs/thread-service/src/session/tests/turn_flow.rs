@@ -6583,10 +6583,15 @@ async fn recovered_matching_initialization_fact_installs_tools_updated_reference
         tools.structured,
         Some(protocol::protocol::InitContextStructured::Tools { .. })
     ));
+    // The prepared display item owns the sections; the envelope keeps identity
+    // only so the same payload is not persisted twice.
+    let recovered_assembly = recovered.assembly.expect("recovered envelope");
+    assert_eq!(recovered_assembly.id, prepared.id);
     assert_eq!(
-        recovered.assembly.expect("recovered envelope").sections,
-        prepared.sections
+        recovered_assembly.injection_reason,
+        prepared.injection_reason
     );
+    assert!(recovered_assembly.sections.is_empty());
     let upgraded_display_items = session.live_display_snapshot().await.items;
     let upgraded_events = upgraded_display_items
         .iter()
@@ -7502,25 +7507,12 @@ async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() 
     let assembly = snapshot
         .assembly
         .expect("canonical injected context envelope");
-    let envelope_skills = assembly
-        .sections
-        .iter()
-        .filter(|section| section.kind == "skills")
-        .collect::<Vec<_>>();
-    let [envelope_skill] = envelope_skills.as_slice() else {
-        panic!("injected context envelope must contain exactly one Skills section");
-    };
-    assert_eq!(*envelope_skill, expected_skill);
-    let envelope_tools = assembly
-        .sections
-        .iter()
-        .filter(|section| section.kind == "tools")
-        .collect::<Vec<_>>();
-    let [envelope_tool] = envelope_tools.as_slice() else {
-        panic!("injected context envelope must contain exactly one Tools section");
-    };
+    // The envelope only carries identity; the canonical prepared/display
+    // contexts above own the single section copy.
+    assert_eq!(assembly.id, prepared.id);
+    assert_eq!(assembly.injection_reason, prepared.injection_reason);
+    assert!(assembly.sections.is_empty());
     assert_eq!(*prepared_tool, *completed_tool);
-    assert_eq!(*envelope_tool, *completed_tool);
 }
 
 #[tokio::test]

@@ -1194,17 +1194,14 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
         .expect("typed assembly sidecar");
     assert_eq!(assembly.id, injected_context.id);
     assert_eq!(
-        assembly
-            .sections
-            .iter()
-            .map(|section| (&section.label, &section.text))
-            .collect::<Vec<_>>(),
-        injected_context
-            .sections
-            .iter()
-            .map(|section| (&section.label, &section.text))
-            .collect::<Vec<_>>(),
-        "typed sidecar must preserve display section order and exact bytes"
+        assembly.injection_reason,
+        injected_context.injection_reason
+    );
+    // The prepared display item owns the sections; the envelope keeps identity
+    // only so the same payload is not persisted twice.
+    assert!(
+        assembly.sections.is_empty(),
+        "typed sidecar must not duplicate the display section payload"
     );
     assert!(
         snapshot
