@@ -454,3 +454,50 @@ entries, so a naive merge would have deleted them. The diff showed it was a stal
 snapshot rather than an intentional revert, and the merge kept main's version. In
 future, when an owner branch touches `.morpheus/memory`, check whether it is
 adding or reverting.
+
+### Attribution: cold spawn is now dominated by a head scan that cannot succeed (2026-11-22)
+
+With `skills_for_config` at 24ms, `session_new_ms` (~130–170ms) is the largest
+remaining cold-spawn component. Temporary gated probes inside `Session::new`
+(written, measured, reverted; nothing committed) split it as:
+
+| phase | ms |
+| --- | --- |
+| `tokio::join!(thread_persistence, state_db, auth_and_mcp)` | 1.6–1.7 |
+| `build_hooks_for_config` | 4.3 |
+| `model_service.create_client` | 0.05 |
+| `read_stored_thread_head_for_session_init` | **86** |
+| `history.history.clone()` (1774 items) | 32–36 |
+| `Arc::new(Session { .. })` | 0.7 |
+
+So the single biggest item is a 86ms head read that is **guaranteed to fail**.
+
+Why it fails: `read_head_summary` stops early only when it has both a preview and
+a first user message. In this thread's head segment (`compact-000006.jsonl`), the
+first 210 lines contain 154 `event_msg`s but **zero `user_message` events** — the
+first `user_message` is at line 658 of 1782. So the accumulator scans the full
+`HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT` window (~2.4MB) and returns
+`preview=false, first_user=false`, every cold start.
+
+Micro-benchmark of `read_head_summary` on that exact file: 33.9–38.5ms warm,
+86ms in the cold spawn (page cache cold). SQLite metadata for the thread has an
+empty title and a 5-byte preview, which is why the head scan is attempted at all.
+
+Implication: any fix must not change the scan window semantics (a thread whose
+first user message really is inside the window must still find it). Candidate
+directions, in order of preference:
+
+1. Stop the scan once the head segment's `compacted`/`session_meta` structure
+   proves no `user_message` can appear in the remaining window (needs proof).
+2. Make the summary persist at write time so cold start does not re-derive it.
+3. Accept the scan but read it off the async runtime and overlap it with the
+   other `Session::new` work that is currently serialized after the join.
+
+Not yet dispatched; needs a brief with the invariant "same summary for every
+thread, same scan window" and a regression test over both a window-hitting and a
+window-missing head.
+
+Also worth noting: the 32–36ms `history.history.clone()` clones 1774 rollout
+items. That is a real copy, not a pointer bump; a lazy/`Arc` representation would
+remove it, but that touches the core session history type and needs its own
+tranche.
