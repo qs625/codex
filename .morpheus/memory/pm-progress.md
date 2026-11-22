@@ -2329,3 +2329,59 @@ Three consequences:
 
 The unbounded-retry bug is independent and still real: `retries` reached 624
 across ~4.5h on an error that could never succeed.
+
+### Disk exhaustion: 116MiB free, model checkpoint failed (2026-11-22 08:40)
+
+dev1's turn aborted with
+`durable model checkpoint failed: ... No space left on device (os error 28)`
+at **116MiB free**. This is the first hard failure caused by disk pressure, not
+merely a warning.
+
+Layout after the 80.6% `turn_context` growth: `~/.morpheus` is 152G total
+(`archived_sessions` 41G, `source_workspace-dev` 44G, `analysis-artifacts` 28G,
+`source_workspace-dev-3` 16G, `source_workspace` 9.1G, `runtime-launcher` 4.4G,
+`reference-sources` 3.8G, `sessions` 3.2G), plus
+`~/.cargo/targets/source_workspace-50c3ce8f` at 77G (debug 50G / release 20G).
+
+Reclaimed only regenerable build output, nothing that holds evidence:
+
+- `~/.cargo/targets/.../debug/incremental` (7.5G)
+- `source_workspace-dev-3/codex-rs/target/debug/{deps,build}` (13G) — a
+  one-off local target from a single early-morning build; current builds go to
+  the shared `~/.cargo/targets` dir
+- `source_workspace-dev/codex-rs/target/debug/incremental` (2.3G)
+
+Free space went 116MiB → 25GiB. `shared-deps` (36G) and `release/` were
+deliberately left intact because owners and Capsule builds depend on them.
+
+Operating rules recorded for this goal:
+
+- owners run heavy tests with `CARGO_INCREMENTAL=0` and write logs to
+  `analysis-artifacts`, never `/tmp`;
+- before any full `thread-service --lib` or release A/B, check free space;
+- do not delete `analysis-artifacts` or `archived_sessions` to make room — they
+  are the evidence base and user history.
+
+### dev3 measurement tranche: 535c063e9 on a stale base, plus a forbidden stash
+
+dev3 delivered the measurement work (log-DB INFO admission for
+`app_server.performance` only, gate-free turn ack with the original Mutex
+budget, a separate `ThreadReadInfoBudget` at 8/60s per connection that never
+gates >=200ms WARN, and `Instant`-only resume lock waits). Review of the code
+shape was positive and the earlier lock-free `TurnAckBudget` rewrite was
+correctly reverted.
+
+Two process defects were rejected:
+
+1. **Stale base.** The branch sits on `7a860cc37` while canonical is
+   `920b75957`. Missed in between: the `0d7217455` thread-store title-fixture
+   repair, the `acb6cfbb5`/`18f8d6c34` subscription-reuse change to
+   `rollout`/`thread-store`, and the agent-rule update. Required a rebase to
+   `920b75957` plus a rerun of the six focused tests.
+2. **`git stash` was used** to check the baseline, which the standing rules
+   forbid. Isolating a baseline must use `git worktree` or a temporary clone.
+   Asked for an explicit statement on whether anything is still stashed.
+
+Also asked for the post-rebase status of
+`thread_read_phase_measurement_real_handler_baseline` so we know whether its
+failure is the known 113-failure baseline or an artifact of the stale base.
