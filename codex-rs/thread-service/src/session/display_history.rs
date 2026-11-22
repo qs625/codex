@@ -160,6 +160,61 @@ fn clone_projected_context(context: &TurnContextItem) -> TurnContextItem {
     }
 }
 
+/// Drop the display-irrelevant `init_context_snapshot` payload from a
+/// `TurnContext` owned by the display store.
+///
+/// For modern snapshots the display only reads `turn_id`, `prepared_display_
+/// item.{id, kind}` and `assembly.id`; the ~1MB `prepared_display_item.sections`
+/// payload is never read from the live display copy. Resumed rollouts carry one
+/// such snapshot per turn (99% of the file on long sessions), so retaining them
+/// verbatim multiplies peak RSS by the turn count for no observable display
+/// benefit.
+///
+/// This only trims the in-memory display copy; the durable rollout and the
+/// runtime reconstruction keep the full snapshot. It reuses the same
+/// `clear_snapshot_payload` projection that `clone_projected_context` applies.
+/// `can_project` already rejects snapshots whose `prepared_display_item.sections`
+/// are empty, so clearing them here matches the projected display shape and
+/// leaves rendering unchanged.
+///
+/// Legacy text-only snapshots (`prepared_display_item: None` with non-empty
+/// `developer_sections`/`contextual_user_sections`) are left untouched: the
+/// live display upgrades them via `legacy_init_context_needs_upgrade`, which
+/// keys off those text sections. They carry only small text, not the ~1MB
+/// `prepared_display_item.sections` payload this targets.
+fn slim_turn_context_payload(item: &mut RolloutItem) {
+    let RolloutItem::TurnContext(context) = item else {
+        return;
+    };
+    let Some(snapshot) = context.init_context_snapshot.as_mut() else {
+        return;
+    };
+    if snapshot.prepared_display_item.is_none() {
+        return;
+    }
+    clear_snapshot_payload(snapshot);
+}
+
+/// Clone a resumed rollout for the display store, dropping the per-turn
+/// `init_context_snapshot` payload that the display never reads.
+///
+/// Long resumed sessions carry one ~1MB snapshot per `TurnContext` (99% of the
+/// file in the measured 132MB session), so a verbatim clone multiplies peak RSS
+/// by the turn count. The display projection only consumes `turn_id`,
+/// `prepared_display_item.{id, kind}` and `assembly.id`, all of which
+/// `clear_snapshot_payload` preserves. The durable rollout and the runtime
+/// reconstruction keep the full snapshot because they read `history` directly.
+pub(crate) fn clone_resumed_display_items(items: &[RolloutItem]) -> Vec<RolloutItem> {
+    items
+        .iter()
+        .map(|item| {
+            let mut cloned = item.clone();
+            slim_turn_context_payload(&mut cloned);
+            cloned
+        })
+        .collect()
+}
+
 fn clone_for_display(item: &RolloutItem) -> RolloutItem {
     let RolloutItem::EventMsg(EventMsg::SessionConfigured(event)) = item else {
         return item.clone();
@@ -404,6 +459,103 @@ mod tests {
         assert_eq!(snapshot.assembly.as_ref().unwrap().sections.capacity(), 0);
         assert_eq!(snapshot.prepared_display_item.as_ref().unwrap().id, "canonical");
         assert_eq!(snapshot.assembly.as_ref().unwrap().id, "canonical");
+    }
+
+    #[tokio::test]
+    async fn resumed_display_clone_drops_snapshot_payload_but_projects_identically() {
+        // A resumed session carries one full `init_context_snapshot` per turn.
+        // The display store only reads identity fields, so the resumed clone
+        // drops the section payload while rendering must stay identical.
+        let (context, event) = projection_fixture().await;
+        let full = vec![context.clone(), event.clone()];
+
+        let slim = clone_resumed_display_items(&full);
+        let RolloutItem::TurnContext(slim_context) = &slim[0] else { panic!("context") };
+        let slim_snapshot = slim_context.init_context_snapshot.as_ref().unwrap();
+        assert!(slim_snapshot.developer_sections.is_empty());
+        assert!(slim_snapshot.contextual_user_sections.is_empty());
+        assert!(slim_snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
+        assert!(slim_snapshot.assembly.as_ref().unwrap().sections.is_empty());
+        // Identity that projection depends on is preserved.
+        assert_eq!(slim_snapshot.prepared_display_item.as_ref().unwrap().id, "canonical");
+        assert_eq!(slim_snapshot.prepared_display_item.as_ref().unwrap().kind, full_turn_kind(&full));
+        assert_eq!(slim_snapshot.assembly.as_ref().unwrap().id, "canonical");
+        assert_eq!(
+            serde_json::to_value(&slim[1]).unwrap(),
+            serde_json::to_value(&event).unwrap(),
+            "non-context items clone verbatim"
+        );
+
+        // The observable display projection is unchanged versus the full items.
+        assert_eq!(
+            serde_json::to_value(thread_history::build_turns_from_rollout_items(&full)).unwrap(),
+            serde_json::to_value(thread_history::build_turns_from_rollout_items(&slim)).unwrap(),
+        );
+        // The display store's own end state is identical: for a canonical
+        // context the full path clears the same payload via
+        // `clone_projected_context`, so pre-slimming reaches the same bytes.
+        assert_eq!(
+            serde_json::to_value(DisplayRolloutItems::from_resumed(full).to_vec()).unwrap(),
+            serde_json::to_value(DisplayRolloutItems::from_resumed(slim).to_vec()).unwrap(),
+        );
+    }
+
+    fn full_turn_kind(items: &[RolloutItem]) -> Option<InjectedContextKind> {
+        let RolloutItem::TurnContext(context) = &items[0] else { panic!("context") };
+        context
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .and_then(|item| item.kind.clone())
+    }
+
+    #[test]
+    fn resumed_display_clone_preserves_legacy_text_only_snapshot() {
+        // Legacy snapshots carry only text sections and are upgraded by the live
+        // display via `legacy_init_context_needs_upgrade`. Slimming must not
+        // clear them or the display would silently drop their InjectedContext
+        // rows and effective init context.
+        let mut context = TurnContextItem {
+            turn_id: Some("legacy-turn".into()),
+            trace_id: None,
+            cwd: Default::default(),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "m".into(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: None,
+            final_output_json_schema: None,
+            truncation_policy: None,
+        };
+        context.init_context_snapshot = Some(InitContextSnapshot {
+            developer_sections: vec!["legacy developer text".into()],
+            contextual_user_sections: vec!["legacy contextual text".into()],
+            prepared_display_item: None,
+            assembly: None,
+        });
+        let legacy = RolloutItem::TurnContext(context);
+
+        let slim = clone_resumed_display_items(std::slice::from_ref(&legacy));
+        assert_eq!(
+            serde_json::to_value(&slim[0]).unwrap(),
+            serde_json::to_value(&legacy).unwrap(),
+            "legacy text-only snapshots must be cloned verbatim"
+        );
+        assert!(
+            crate::legacy_init_context::legacy_init_context_needs_upgrade(&[&slim[0]]),
+            "the live display must still see the legacy upgrade signal"
+        );
     }
 
     fn canonical_initialization_item() -> InjectedContextItem {
