@@ -1671,6 +1671,11 @@ fn trace_auto_compact_trigger(
         explicit_auto_compact_token_limit = model.auto_compact_token_limit(),
         threshold = trigger.map(AutoCompactTrigger::token_count),
         threshold_reached = trigger.map(|trigger| trigger.is_reached_by(usage.total_tokens)),
+        auto_compact_byte_limit = model.auto_compact_byte_limit(),
+        byte_limit_reached = model
+            .auto_compact_byte_limit()
+            .is_some_and(|limit| limit > 0 && usage.total_bytes >= limit),
+        model_visible_bytes = usage.total_bytes,
         total_usage_tokens = usage.total_tokens,
         last_usage_total_tokens = last.map(|usage| usage.total_tokens),
         last_usage_input_tokens = last.map(|usage| usage.input_tokens),
@@ -1832,7 +1837,8 @@ mod compact_trigger_trace_tests {
         for fact in ["threshold=450000", "last_usage_total_tokens=250000",
                      "added_history_estimated_tokens=190000", "added_reasoning_tokens=10000",
                      "previous_effective_context_window=800000",
-                     "ui_picker_denominator=\"unknown\"", "recovery_trim_items=2"] {
+                     "ui_picker_denominator=\"unknown\"", "recovery_trim_items=2",
+                     "model_visible_bytes=3400000", "byte_limit_reached=false"] {
             assert!(text.contains(fact), "missing {fact}: {text}");
         }
     }
