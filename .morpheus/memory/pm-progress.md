@@ -2668,3 +2668,25 @@ fast-path rejection, and no schema/format/cache changes.
   (gitignored) rather than deleted, so the checkout is clean and no work is lost.
 - dev1's retry work is fully in main: `turn_flow.rs` is byte-identical between
   main and `a20ada622`; only the later docs/merge commits were missing.
+
+### Correction: `assembly.sections` duplication is NOT the 413 cause
+
+Earlier notes implied the duplicated `assembly.sections` (mirroring
+`prepared_display_item.sections`) drives the 413 oversized-body error. Verified
+otherwise in canonical:
+
+- The provider request body is `prompt.get_formatted_responses_input()`
+  (`model-service/src/client/prompt.rs:102`), built from the `ResponseItem`
+  list. `TurnContextItem`/`InitContextSnapshot` never reach it.
+- `assembly` only exists on `TurnContextItem` (rollout persistence). Model-visible
+  context comes from `developer_sections` / `contextual_user_sections` via
+  `context-manager/src/updates.rs`, which never reads `assembly`.
+- The 413 body comes from the local TRAE proxy at `127.0.0.1:8766`
+  (`Failed to buffer the request body: length limit exceeded`), i.e. real input
+  size, not a duplicated rollout field.
+
+Measured duplication is still real but **persistence-only**: on
+`compact-000007.jsonl` (18.68MB) the 4 `turn_context` lines carry
+`prepared_display_item` 4.46MB **and** `assembly` 4.46MB — assembly is 23.9% of
+the segment. So dedup is a rollout-size/disk/cold-parse win, not a 413 fix. Any
+future tranche must state it that way.
