@@ -153,3 +153,27 @@ checkouts. Builds here go to `~/.cargo/targets/source_workspace-50c3ce8f`
 directory that actually grows. Free space fell to 10GB twice in one session and
 was recovered manually (10GB → 93GB). Fixing the script is a small, separate
 follow-up and has not been done.
+
+### Fixed: disk-cleanup.sh now covers the shared cargo target
+
+`~/.morpheus/bin/disk-cleanup.sh` gained a `1b` section that prunes the tree the
+installed cargo wrapper actually writes to. The wrapper ignores
+`build.target-dir`/`CARGO_TARGET_DIR` and always builds into
+`~/.cargo/targets/<workspace>-<hash>`, which is why the old per-checkout paths
+never matched.
+
+New behavior, only while below `THRESHOLD_GB` and with no `cargo`/`rustc`
+running:
+
+- removes `<workspace>/debug/incremental`
+- keeps the newest 5 fingerprint dirs per crate under `debug/build`
+- keeps the newest 3 per crate under `release/build`
+
+Verified by running it for real at 70GB free: it reclaimed to 110GB and stopped
+as soon as `TARGET_GB` was reached. `bash -n` passes.
+
+Caveat to watch: the cleanup is not owner-aware. It skips only when a compiler
+is running at that instant, so a build that starts seconds later simply
+recompiles. That is a time cost, not data loss, but a concurrent owner can be
+slowed. If that becomes a real problem, the script should also check the
+per-checkout `.git/index.lock` / recent mtimes rather than only live processes.
