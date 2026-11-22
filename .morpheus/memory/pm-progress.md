@@ -2844,3 +2844,41 @@ semantics), **~2.5ms of three past-head `turn_context`** that legitimately fall
 back because their `init_context_snapshot` contains braces inside strings (the
 brief requires that fallback), and the rest is skipped events + IO. Further gains
 need a protocol/write-format change, so it is correctly out of scope.
+
+### Installed evidence for capsule f4ebae29 (and one real gap found)
+
+Capsule `sha256:f4ebae29…` is selected and running: revision 549312,
+`directChild` pid 85423, `externalPrevious` = 843ab8d5 (rollback available).
+
+**Confirmed wins** (first `turn_start_phases` after restart, same thread):
+
+| phase | before | after |
+|---|---|---|
+| `resume_projected_read_ms` | 63.7 | **21.6** |
+| `resume_apply_metadata_ms` | 41.7 | **3.0** |
+| `resume_load_ms` | 111.2 | **31.1** |
+| `build_hooks_ms` (cold) | 38.9 | **0.64** |
+| `total_ms` (apply phase) | 41.5 | **2.84** |
+
+That is the three tranches compounding: plugin cache kept, head scan skipping
+event payloads, and hooks warm.
+
+**Gap: assembly dedup does not reach the resume-from-legacy write path.**
+Two `turn_context` records written *after* the restart still have
+`assembly.sections=12` (prepared also 12). Root cause:
+`events_history.rs:4645 record_context_updates_and_set_reference_context_item`
+copies `(prepared_display_item.clone(), assembly.clone())` from
+`state.reference_context_item()` — i.e. the previous turn's item — straight into
+the new `turn_context_item`, then persists it. For a session resumed from a
+legacy rollout, the non-empty legacy assembly is therefore re-propagated every
+turn forever. dev3's unit tests never covered "resume from legacy, then write",
+which is exactly the installed case.
+
+Sent back to dev3 with a new branch `fix/assembly-dedup-resume-propagation`:
+inherit only `id` + `injection_reason`, always write empty sections, leave
+`can_project` and `prepared_display_item` untouched, plus tests for
+legacy→new propagation over two consecutive turns.
+
+**Process note**: this is why installed-state verification matters. The unit
+tests and the reviewer both passed, and the byte measurement was real — but the
+production write path that matters for existing users was uncovered.
