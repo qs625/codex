@@ -999,14 +999,69 @@ What actually holds (measured on the installed capsule `339ba46…`):
   `list_thread_ids_with_active_subscriptions` → `reconcile_rollout` chain does
   appear in `sample`, but its fast path returns early when metadata matches.
 
-Mechanism for the 13x: `parse_rollout_line_before_legacy_filter`
-(`codex-rs/rollout/src/recorder.rs:1849`) parses each line as `RolloutLine`
-first, then on parse failure or a legacy-filter hit rebuilds the whole line as
-`serde_json::Value` (`BTreeMap`) and parses a `clone()` of it a second time.
-`ResponseItem` has `#[serde(other)] Other`, so **every unknown response_item
-type hits that path** — measured 3,408 of 145,362 real response items (2.3%),
-mostly `inter_agent_communication`. dev3 is assigned the fix, and must prove
-the A/B delta before claiming the full 13x.
+Mechanism for the 13x — **corrected twice, both earlier guesses were wrong**:
+
+1. I first guessed the `Value` double-parse in
+   `parse_rollout_line_before_legacy_filter` (`recorder.rs:1849`). It is real and
+   high-frequency in item *count* (3,408 of 145,362 response items = 2.3%,
+   mostly `inter_agent_communication`, because `ResponseItem` has
+   `#[serde(other)] Other`), but it is only **0.1% of bytes** in the 167MB
+   session and does not move the peak. Do not re-open it as a memory fix.
+2. dev3's A/B isolated the real cause: **160.9MB of the 167MB file is 79
+   `turn_context` rows**, each carrying a ~2.09MB `init_context_snapshot`. All
+   79 share one prepared id and only two distinct contents (77 + 2), so the same
+   payload is materialized 79 times into `RolloutSnapshot::items`.
+
+Fixed in `b08c18f99` (merged, installed): `load_rollout_snapshot_inner` shrinks
+a `TurnContext`'s `prepared_display_item.sections` **and**
+`assembly.sections` while parsing, but only when the immediately preceding
+`TurnContext` with the same prepared id is byte-identical. Both simpler rules
+are wrong on real data — by-id dedup loses a section (the first records are an
+older 8-section variant), and "keep first occurrence of each content hash"
+breaks on `A,B,A` because backward resolution needs the nearest earlier full
+record. Shrinking only on "same as previous" always keeps each content run's
+first full record, and degrades to no shrink in the worst case.
+
+`resolve_prepared_sections_backward` now restores the whole `assembly` envelope
+alongside the prepared item; restoring only the prepared item fails
+`can_project`'s equality check because durable rollouts store them as two
+independent copies.
+
+Installed-state verification on capsule `6c60339c…` (release binary, 167MB
+session): resume peak RSS **410MB**, vs 2361MB before (**−83%**); `thread/read`
+output is byte-identical to the previous capsule (1,620,007 bytes, same SHA-256
+`b6884362dadc7255…`). dev3's own debug A/B was 2081MB → 316MB.
+
+### Installed 2026-11-23: resume memory, skills prewarm, durable identity
+
+Capsule `6c60339c…` (sourceCommit `9af14d263`, control revision 549360) is
+installed and active; `externalCurrent == selected`, app-server running from the
+new artifact. It carries four merged slices on top of `87022ff5c`:
+
+- `96500f98f` + `6359a546b`: ordinary turns persist the prepared display
+  identity only; replay resolves sections backwards to the nearest earlier full
+  record. The backward anchor must be `rposition` (last occurrence of the turn
+  id), not `position` — one turn can persist two `TurnContext`s (compaction
+  checkpoint, then the ordinary path), and 35 of 192 real segments hit that
+  shape, so the first-occurrence anchor silently degraded 18% of resumes.
+- `f266370cd` + `1c98da229`: `DisplayRolloutItems` keeps a
+  `durable_full_prepared_ids` index recorded at append time, before the display
+  slim clears sections. Without it the legacy path re-wrote the full payload on
+  every turn (`full=2` instead of `1`), because the display store it scanned had
+  already been slimmed by `155f881ed`.
+- `4ce8a616a` + `73aaf595f`: the cold-resume `skills_for_config` scan moved off
+  the spawn critical path into a single-flight prewarm. Installed
+  `skills_prewarm_dispatch_ms` is 0.067–0.095ms (was 20.65–27ms). The phase and
+  trace field were renamed to `skills_prewarm_dispatch_ms` deliberately: the old
+  name measured a full cold scan, the new one measures dispatching a background
+  task, and reading the new value against the old budget would always pass. The
+  real scan cost now lives in skill-service's `skills_for_config_phases` event.
+- `b08c18f99`: resume-time snapshot shrinking (see above).
+
+Regression evidence: `rollout --lib` 140 passed; `thread-service --lib
+session::tests::` 325 passed / 80 failed, and the 80 are byte-for-byte the same
+set measured on baseline `654024469` (this host has ~80 pre-existing flaky
+failures in that suite, so only set-difference is meaningful).
 
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
