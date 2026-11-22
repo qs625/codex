@@ -299,6 +299,8 @@ pub struct ModelMetadataOverride {
     pub context_window: Option<i64>,
     pub max_context_window: Option<i64>,
     pub auto_compact_token_limit: Option<i64>,
+    /// Optional serialized request-body byte limit for this model.
+    pub max_request_bytes: Option<i64>,
 }
 
 /// Strategy for refreshing available models inside the model domain.
@@ -686,6 +688,7 @@ pub struct ModelRequestError {
 #[serde(rename_all = "snake_case")]
 pub enum ModelRequestErrorKind {
     ContextWindowExceeded,
+    RequestBodyTooLarge { bytes: usize, limit: usize },
     InvalidModelInput(protocol::error::InvalidModelInputError),
     RefreshTokenFailed(protocol::auth::RefreshTokenFailedError),
 }
@@ -707,9 +710,20 @@ impl ModelRequestError {
         }
     }
 
+    pub fn request_body_too_large(bytes: usize, limit: usize) -> Self {
+        Self {
+            message: format!("request body is {bytes} bytes, over the configured {limit} byte limit"),
+            kind: Some(ModelRequestErrorKind::RequestBodyTooLarge { bytes, limit }),
+            original: None,
+        }
+    }
+
     pub fn from_codex_err(err: CodexErr) -> Self {
         match err {
             CodexErr::ContextWindowExceeded => Self::context_window_exceeded(),
+            CodexErr::RequestBodyTooLarge { bytes, limit } => {
+                Self::request_body_too_large(bytes, limit)
+            }
             CodexErr::InvalidModelInput(error) => Self {
                 message: error.message.clone(),
                 kind: Some(ModelRequestErrorKind::InvalidModelInput(error)),
@@ -734,6 +748,9 @@ impl ModelRequestError {
         }
         match self.kind {
             Some(ModelRequestErrorKind::ContextWindowExceeded) => CodexErr::ContextWindowExceeded,
+            Some(ModelRequestErrorKind::RequestBodyTooLarge { bytes, limit }) => {
+                CodexErr::RequestBodyTooLarge { bytes, limit }
+            }
             Some(ModelRequestErrorKind::InvalidModelInput(error)) => {
                 CodexErr::InvalidModelInput(error)
             }

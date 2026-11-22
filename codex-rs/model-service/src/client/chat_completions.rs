@@ -81,6 +81,7 @@ impl ModelClientSession {
                     extra_headers,
                     path,
                     request_telemetry: Some(request_telemetry),
+                    max_request_bytes: model_info.max_request_bytes(),
                 })
                 .await;
 

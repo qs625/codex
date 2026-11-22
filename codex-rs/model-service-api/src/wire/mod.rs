@@ -94,6 +94,9 @@ pub struct ResponsesOptions {
     pub extra_headers: HeaderMap,
     pub compression: Compression,
     pub turn_state: Option<Arc<OnceLock<String>>>,
+    /// Optional serialized request-body byte limit. `None` disables the guard,
+    /// which is the default and keeps existing behaviour.
+    pub max_request_bytes: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -689,6 +692,8 @@ pub struct ChatCompletionsRuntimeRequest {
     pub extra_headers: HeaderMap,
     pub path: ChatCompletionsPath,
     pub request_telemetry: Option<Arc<dyn RequestTelemetry>>,
+    /// Optional serialized request-body byte limit for this model.
+    pub max_request_bytes: Option<usize>,
 }
 
 /// Request for creating a realtime WebRTC call through a configured runtime client.

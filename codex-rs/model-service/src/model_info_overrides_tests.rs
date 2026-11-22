@@ -65,6 +65,7 @@ async fn model_metadata_override_updates_context_and_compaction_limits() {
             context_window: Some(128_000),
             max_context_window: Some(256_000),
             auto_compact_token_limit: Some(90_000),
+            max_request_bytes: None,
         }],
         ..Default::default()
     };

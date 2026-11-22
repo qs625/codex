@@ -151,6 +151,12 @@ pub enum CodexErr {
         "Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying."
     )]
     ContextWindowExceeded,
+    /// The serialized request body exceeded the model's configured byte limit.
+    ///
+    /// This is recoverable: the turn loop compacts and retries, mirroring the
+    /// context-window recovery path. Only sizes are carried, never content.
+    #[error("request body is {bytes} bytes, over the configured {limit} byte limit")]
+    RequestBodyTooLarge { bytes: usize, limit: usize },
     #[error("no thread with id: {0}")]
     ThreadNotFound(ThreadId),
     #[error("agent thread limit reached")]
@@ -259,6 +265,7 @@ impl CodexErr {
             | CodexErr::LandlockSandboxExecutableNotProvided
             | CodexErr::RetryLimit(_)
             | CodexErr::ContextWindowExceeded
+            | CodexErr::RequestBodyTooLarge { .. }
             | CodexErr::ThreadNotFound(_)
             | CodexErr::AgentLimitReached { .. }
             | CodexErr::AgentPathAmbiguous { .. }
@@ -304,6 +311,7 @@ impl CodexErr {
     pub fn to_codex_protocol_error(&self) -> CodexErrorInfo {
         match self {
             CodexErr::ContextWindowExceeded => CodexErrorInfo::ContextWindowExceeded,
+            CodexErr::RequestBodyTooLarge { .. } => CodexErrorInfo::BadRequest,
             CodexErr::UsageLimitReached(_)
             | CodexErr::QuotaExceeded
             | CodexErr::UsageNotIncluded => CodexErrorInfo::UsageLimitExceeded,

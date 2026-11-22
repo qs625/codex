@@ -168,7 +168,11 @@ impl ChatCompletionsClientRuntime for DefaultChatCompletionsClientRuntime {
                 request.path,
             )
             .with_telemetry(request.request_telemetry)
-            .create(request.request, request.extra_headers)
+            .create(
+                request.request,
+                request.extra_headers,
+                request.max_request_bytes,
+            )
             .await
         })
     }

@@ -74,6 +74,15 @@ pub(super) fn validate_model_options(model_options: &[ModelOptionToml]) -> Resul
                 model_option.provider, model_option.model
             ));
         }
+        if model_option
+            .max_request_bytes
+            .is_some_and(|value| value <= 0)
+        {
+            return Err(format!(
+                "model_options.{}/{}: max_request_bytes must be positive",
+                model_option.provider, model_option.model
+            ));
+        }
     }
     Ok(())
 }

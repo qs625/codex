@@ -6,12 +6,14 @@ use super::SessionTask;
 use super::SessionTaskContext;
 use crate::session::session::Session;
 use crate::session::turn::run_turn_with_model_context_quarantine_state;
+use crate::session::turn::send_request_body_too_large_error;
 use crate::session::turn::{built_tools, model_visible_tool_specs};
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
 use codex_extension_api::ExtensionData;
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
+use protocol::error::CodexErr;
 use protocol::user_input::UserInput;
 use tokio_util::sync::CancellationToken;
 
@@ -140,7 +142,7 @@ impl SessionTask for CompactTask {
                 None
             }
         };
-        if crate::compact::run_compact_task(
+        let compact_result = crate::compact::run_compact_task(
             Arc::clone(&sess),
             Arc::clone(&ctx),
             &mut *client_session,
@@ -149,9 +151,12 @@ impl SessionTask for CompactTask {
             cancellation_token.child_token(),
             Arc::clone(&model_context_quarantines),
         )
-        .await
-        .is_err()
-        {
+        .await;
+        if let Err(CodexErr::RequestBodyTooLarge { bytes, limit }) = compact_result {
+            send_request_body_too_large_error(sess.as_ref(), ctx.as_ref(), bytes, limit).await;
+            return None;
+        }
+        if compact_result.is_err() {
             return None;
         }
 
