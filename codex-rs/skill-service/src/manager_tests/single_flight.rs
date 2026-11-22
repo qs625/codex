@@ -1,0 +1,165 @@
+use super::*;
+use pretty_assertions::assert_eq;
+
+fn open_gate(tx: tokio::sync::watch::Sender<bool>) {
+    let _ = tx.send(true);
+}
+
+/// Give spawned callers time to reach the cache miss and block on the closed
+/// gate. The gate makes progress deterministic: a real load cannot finish until
+/// [`open_gate`], so this only waits for the callers to arrive.
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+}
+
+/// Build a shared service plus a config input over the given skill roots.
+fn service_and_input(
+    codex_home: &TempDir,
+    cwd: &TempDir,
+    allowlist: Option<Vec<String>>,
+) -> (Arc<SkillService>, SkillsLoadInput) {
+    let config_layer_stack = config_stack(codex_home, "");
+    let skill_service = Arc::new(SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    ));
+    let input = SkillsLoadInput::new(
+        cwd.path().abs(),
+        Vec::new(),
+        skill_stack(&config_layer_stack),
+        bundled_skills_enabled_from_config_stack(&config_layer_stack),
+    )
+    .with_allowlist_patterns(allowlist);
+    (skill_service, input)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn concurrent_same_key_cold_load_runs_once() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "a", "skill-a", "from a");
+    let (service, input) = service_and_input(&codex_home, &cwd, None);
+    let gate = service.install_test_load_gate();
+
+    // All eight callers start before any load can finish because the gate is
+    // closed, so exactly one becomes the leader and the rest wait.
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let service = Arc::clone(&service);
+            let input = input.clone();
+            tokio::spawn(async move {
+                service
+                    .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                    .await
+            })
+        })
+        .collect();
+
+    settle().await;
+    assert_eq!(
+        service.config_load_count(),
+        1,
+        "exactly one leader must enter the load while others wait"
+    );
+
+    open_gate(gate);
+    let mut outcomes = Vec::new();
+    for handle in handles {
+        outcomes.push(handle.await.expect("caller joins"));
+    }
+    assert_eq!(
+        service.config_load_count(),
+        1,
+        "the shared load must not run again"
+    );
+    let first = outcomes.first().expect("at least one outcome");
+    assert!(
+        outcomes.iter().all(|outcome| outcome.skills == first.skills),
+        "every caller must observe the same result"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn different_keys_load_independently() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "a", "skill-a", "from a");
+    // Distinct allowlist patterns yield distinct cache keys over the same roots.
+    let (service, input_a) = service_and_input(&codex_home, &cwd, Some(vec!["skill-a".to_string()]));
+    let input_b = {
+        let config_layer_stack = config_stack(&codex_home, "");
+        SkillsLoadInput::new(
+            cwd.path().abs(),
+            Vec::new(),
+            skill_stack(&config_layer_stack),
+            bundled_skills_enabled_from_config_stack(&config_layer_stack),
+        )
+        .with_allowlist_patterns(Some(vec!["skill-b".to_string()]))
+    };
+    let gate = service.install_test_load_gate();
+
+    let a = {
+        let service = Arc::clone(&service);
+        let input = input_a.clone();
+        tokio::spawn(async move {
+            service
+                .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                .await
+        })
+    };
+    let b = {
+        let service = Arc::clone(&service);
+        let input = input_b.clone();
+        tokio::spawn(async move {
+            service
+                .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                .await
+        })
+    };
+    settle().await;
+    assert_eq!(
+        service.config_load_count(),
+        2,
+        "two distinct keys must each run their own load"
+    );
+
+    open_gate(gate);
+    a.await.expect("a joins");
+    b.await.expect("b joins");
+    assert_eq!(service.config_load_count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn cache_hit_after_load_is_fast_and_does_not_reload() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "a", "skill-a", "from a");
+    let (service, input) = service_and_input(&codex_home, &cwd, None);
+
+    // First call is a real load.
+    service
+        .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    assert_eq!(service.config_load_count(), 1);
+
+    // Subsequent concurrent calls hit the cache and must not load again.
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let service = Arc::clone(&service);
+            let input = input.clone();
+            tokio::spawn(async move {
+                service
+                    .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                    .await
+            })
+        })
+        .collect();
+    for handle in handles {
+        handle.await.expect("caller joins");
+    }
+    assert_eq!(
+        service.config_load_count(),
+        1,
+        "cache hits must not trigger another load"
+    );
+}

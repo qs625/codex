@@ -10139,6 +10139,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "codex-async-utils",
  "codex-auth-types",
  "codex-config-types",
  "codex-connectors-api",
@@ -12445,6 +12446,7 @@ name = "skill-service"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "codex-async-utils",
  "codex-auth-types",
  "codex-config-types",
  "codex-file-system",

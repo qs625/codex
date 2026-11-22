@@ -16,7 +16,7 @@ use tokio::sync::watch;
 /// Broadcast slot for one in-flight key: `None` until the leader publishes.
 type Slot<T, E> = watch::Receiver<Option<Result<Arc<T>, E>>>;
 
-pub(crate) struct SingleFlight<K, T, E> {
+pub struct SingleFlight<K, T, E> {
     in_flight: Mutex<HashMap<K, Slot<T, E>>>,
 }
 
@@ -42,7 +42,7 @@ where
     /// before publishing (panic or cancellation), its slot is removed and a
     /// waiter retries as the new leader, so no caller hangs and no key stays
     /// poisoned by a failed attempt.
-    pub(crate) async fn run<F, Fut>(&self, key: K, load: F) -> Result<Arc<T>, E>
+    pub async fn run<F, Fut>(&self, key: K, load: F) -> Result<Arc<T>, E>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<T, E>>,

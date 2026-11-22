@@ -24,6 +24,7 @@ remote-http = [
 
 [dependencies]
 anyhow = { workspace = true }
+codex-async-utils = { workspace = true }
 codex-auth-types = { workspace = true, optional = true }
 transport-client-types = { workspace = true, optional = true }
 skill-service-api = { workspace = true }
@@ -38,7 +39,7 @@ codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["fs", "macros", "rt"] }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "sync"] }
 toml = { workspace = true }
 tracing = { workspace = true }
 zip = { workspace = true, optional = true }

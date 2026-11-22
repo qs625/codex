@@ -11,7 +11,6 @@ pub mod marketplace_upgrade;
 mod mentions;
 pub mod remote;
 pub mod remote_state;
-mod single_flight;
 pub mod startup_sync;
 pub mod store;
 #[cfg(test)]
