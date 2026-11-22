@@ -682,12 +682,32 @@ against the installed release binary on session `01a1f90e`, sampled every 100ms.
 - Rollout head segment: **132,330,793 bytes / 2,605 lines** (1,990 `event_msg`,
   488 `response_item`, 125 `turn_context`, 1 `session_meta`, 1 `compacted`).
 - Peak RSS of the app-server process during that single cold resume:
-  **1153MB** — roughly **8.7× the on-disk head segment**.
+  **1153MB** — roughly **8.7× the on-disk head segment** (but see the
+  two-point fit below; most of that ratio is a fixed baseline, not scaling).
 - Same run: `resume_full_read` 391.7ms, `resume_full_repair` 417.0ms,
   `resume_load` 829.1ms, ack 843.8ms.
 
 The resident live app-server is at **1961MB RSS**, consistent with the
 amplification rather than a one-off probe artifact.
+
+**Correction — the ratio is not a scaling factor.** I ran the same probe on a
+16.5MB session (`01a17cde`) to separate fixed cost from per-byte cost:
+
+| session head | peak RSS | `resume_full_read` | `resume_full_repair` | `session_new` |
+| --- | --- | --- | --- | --- |
+| 16.5MB | 674MB | 37.5ms | 272.3ms | 162.6ms |
+| 132.3MB | 1153MB | 391.7ms | 417.0ms | 350.9ms |
+
+Two-point fit: fixed ≈ **600MB**, plus ≈ **4.15MB RSS per MB of head segment**.
+So "8.7×" describes the 132MB session only; the honest statement is a large
+constant baseline plus ~4× amplification of history content. Both numbers are
+worth keeping: the constant is why the idle app-server sits near 2GB, and the
+~4× is what the copy-elimination work can actually reduce.
+
+Also note `resume_full_repair` (272ms) is 7× `resume_full_read` (37.5ms) on the
+small session, and `session_new` is 162ms of it — session construction, not
+rollout I/O, dominates repair on mid-size sessions. On the 132MB session read
+grows to ~392ms while session construction grows to ~351ms, so both matter.
 
 Where the copies come from (code reading, not yet measured individually):
 
