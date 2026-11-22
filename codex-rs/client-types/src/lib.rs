@@ -291,7 +291,8 @@ impl Request {
                         wire_bytes: raw_body.len(),
                         ..BodySizeFacts::default()
                     });
-                    facts.body_bytes = raw_body.len();
+                    // Raw bodies are never compressed, so the wire bytes are
+                    // exactly the raw length even when the breakdown parsed.
                     facts.wire_bytes = raw_body.len();
                     observer(&facts);
                 }

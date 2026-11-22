@@ -234,7 +234,7 @@ pub(super) fn api_error_http_status(error: &ApiError) -> Option<u16> {
     }
 }
 
-pub(crate) struct ApiTelemetry {
+pub(super) struct ApiTelemetry {
     session_telemetry: SharedSessionTelemetry,
     auth_context: AuthRequestTelemetryContext,
     request_route_telemetry: RequestRouteTelemetry,
@@ -255,10 +255,6 @@ pub(crate) struct ApiTelemetry {
 }
 
 impl ApiTelemetry {
-    fn body_size_probe_enabled(&self) -> bool {
-        crate::ProviderPhase::enabled()
-    }
-
     #[cfg(test)]
     pub(crate) fn has_recorded_attempt_for_test(&self, attempt: u64) -> bool {
         self.http_attempts
@@ -378,7 +374,7 @@ impl RequestTelemetry for ApiTelemetry {
     }
 
     fn attach_body_size_probe(&self, attempt: u64, request: &mut transport_client_types::Request) {
-        if !self.body_size_probe_enabled() {
+        if !crate::ProviderPhase::enabled() {
             return;
         }
         let Some(context) = self.http_attempts.lock().ok()
@@ -667,5 +663,4 @@ mod body_size_tests {
             );
         }
     }
-
 }
