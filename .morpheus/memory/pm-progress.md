@@ -350,3 +350,35 @@ file list.
 Also: `~/.morpheus/bin/disk-cleanup.sh` now covers the shared cargo target
 (`debug/incremental` plus newest-N fingerprint dirs per crate), which took free
 space from 13GiB back to 91GiB during this session.
+
+### Correction: references prefill is redundant, not just expensive (2026-11-22)
+
+dev1's diagnosis was right about the cost (`build_implicit_skill_path_indexes`
+recursively enumerating `references/`), but the fix it proposed — "path prefix +
+`exists()`" — was more complex than necessary.
+
+Reading `detect_skill_doc_read`: after `by_doc_path.get(candidate_path)` misses,
+it walks `candidate_path.ancestors()` against `by_root_dir`, and
+`build_implicit_skill_path_indexes` already inserts `by_root_dir[skill_dir]` for
+every skill. So any file under a skill directory — including every references
+file — is already resolvable without a per-file entry.
+
+Verified with a temporary test (written, run, then deleted; nothing committed):
+build the indexes for a skill with `references/a/b/guide.md`, strip `by_doc_path`
+down to nothing, and `detect_skill_doc_read` on `cat <guide.md>` still returns
+that skill.
+
+Therefore the correct change is a pure deletion: drop the
+`collect_reference_files` loop, keep the `SKILL.md` entry, and leave
+`detect_skill_doc_read` untouched. Expected: 112ms → ~58–62ms.
+
+The only non-equivalent case is a references symlink pointing outside the skill
+directory, because the old code inserted the resolved target path. Scanned all
+real data (`~/.agents/skills`, `~/.morpheus/skills`, `~/.morpheus/plugins/cache`):
+0 symlinks inside references trees, 0 pointing outside. Decision: do not pay for
+that case; treat an outward references symlink as a misconfiguration and document
+the tradeoff in the code.
+
+Lesson for myself: before accepting an owner's proposed design, read the
+consumer's fallback path. Here the fallback already did the work, so the whole
+optimization was deletion rather than new machinery.
