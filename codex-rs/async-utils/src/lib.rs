@@ -1,6 +1,8 @@
 use std::future::Future;
 use tokio_util::sync::CancellationToken;
 
+pub mod single_flight;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum CancelErr {
     Cancelled,

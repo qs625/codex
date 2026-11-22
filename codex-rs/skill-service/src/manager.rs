@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::RwLock;
 
+use codex_async_utils::single_flight::SingleFlight;
 use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::Product;
@@ -29,6 +30,17 @@ pub struct SkillService {
     restriction_product: Option<Product>,
     cache_by_cwd: RwLock<HashMap<AbsolutePathBuf, SkillLoadOutcome>>,
     cache_by_config: RwLock<HashMap<ConfigSkillsCacheKey, SkillLoadOutcome>>,
+    // Coalesces concurrent cold config-keyed loads so parallel first-time
+    // readers run the full skill scan once instead of each scanning the roots.
+    in_flight_config_loads: SingleFlight<ConfigSkillsCacheKey, SkillLoadOutcome, ()>,
+    // Counts real cold config-keyed loads so tests can prove concurrency
+    // coalescing. Only present under `cfg(test)`, so it adds no production cost.
+    #[cfg(test)]
+    load_config_outcome_count: std::sync::atomic::AtomicUsize,
+    // When set, `load_config_outcome` blocks until the gate flips to `true`.
+    // Test-only; no production cost.
+    #[cfg(test)]
+    test_load_gate: RwLock<Option<tokio::sync::watch::Receiver<bool>>>,
 }
 
 impl SkillService {
@@ -46,6 +58,11 @@ impl SkillService {
             restriction_product,
             cache_by_cwd: RwLock::new(HashMap::new()),
             cache_by_config: RwLock::new(HashMap::new()),
+            in_flight_config_loads: SingleFlight::default(),
+            #[cfg(test)]
+            load_config_outcome_count: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            test_load_gate: RwLock::new(None),
         };
         if !bundled_skills_enabled {
             // The loader caches bundled skills under `skills/.system`. Clearing that directory is
@@ -76,12 +93,54 @@ impl SkillService {
             return outcome;
         }
 
+        // Coalesce concurrent cold loads for the same key so parallel first-time
+        // readers run the full scan once. The cache write happens inside the
+        // leader before it publishes, so a waiter always observes the same
+        // result the cache will hold.
+        let loaded = self
+            .in_flight_config_loads
+            .run(cache_key.clone(), || async {
+                Ok::<_, ()>(
+                    self.load_config_outcome(
+                        cache_key,
+                        roots,
+                        &skill_config_rules,
+                        input.allowlist_patterns.as_deref(),
+                    )
+                    .await,
+                )
+            })
+            .await;
+        // `load_config_outcome` embeds per-skill errors in the outcome and never
+        // returns `Err`, so the `E = ()` result is always `Ok`.
+        (*loaded.expect("config skill load never returns Err")).clone()
+    }
+
+    /// Run one real cold config-keyed load and publish it into the cache.
+    async fn load_config_outcome(
+        &self,
+        cache_key: ConfigSkillsCacheKey,
+        roots: Vec<SkillRoot>,
+        skill_config_rules: &SkillConfigRules,
+        allowlist_patterns: Option<&[String]>,
+    ) -> SkillLoadOutcome {
+        #[cfg(test)]
+        self.load_config_outcome_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        #[cfg(test)]
+        {
+            let mut gate = match self.test_load_gate.read() {
+                Ok(gate) => gate.clone(),
+                Err(err) => err.into_inner().clone(),
+            };
+            if let Some(gate_rx) = gate.as_mut() {
+                // Wait until the test opens the gate; a dropped sender also
+                // releases the load so a test cannot hang the suite.
+                let _ = gate_rx.wait_for(|open| *open).await;
+            }
+        }
         let outcome = self
-            .build_skill_outcome(
-                roots,
-                &skill_config_rules,
-                input.allowlist_patterns.as_deref(),
-            )
+            .build_skill_outcome(roots, skill_config_rules, allowlist_patterns)
             .await;
         let mut cache = self
             .cache_by_config
@@ -225,6 +284,25 @@ impl SkillService {
             Ok(cache) => cache.get(cache_key).cloned(),
             Err(err) => err.into_inner().get(cache_key).cloned(),
         }
+    }
+
+    /// Install a gate that blocks real cold config loads until the returned
+    /// sender is flipped to `true` (or dropped). Test-only.
+    #[cfg(test)]
+    fn install_test_load_gate(&self) -> tokio::sync::watch::Sender<bool> {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let mut gate = match self.test_load_gate.write() {
+            Ok(gate) => gate,
+            Err(err) => err.into_inner(),
+        };
+        *gate = Some(rx);
+        tx
+    }
+
+    #[cfg(test)]
+    fn config_load_count(&self) -> usize {
+        self.load_config_outcome_count
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 }
 

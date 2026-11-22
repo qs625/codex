@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+codex-async-utils = { workspace = true }
 transport-client-types = { workspace = true }
 codex-auth-types = { workspace = true }
 codex-connectors-api = { workspace = true }
