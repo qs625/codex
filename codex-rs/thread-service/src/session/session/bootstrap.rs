@@ -354,23 +354,34 @@ impl Session {
             };
             // One head read serves both the thread title and the stored
             // presentation below; both consume the same `include_history =
-            // false` snapshot.
-            let stored_thread_head = read_stored_thread_head_for_session_init(
-                live_thread_init
-                    .as_ref()
-                    .map(std::convert::AsRef::as_ref),
-                &thread_store,
-                init.thread_id,
-            )
-            .instrument(info_span!(
-                "session_init.thread_name_lookup",
-                otel.name = "session_init.thread_name_lookup",
-            ))
-            .await;
-            let thread_name = stored_thread_head
-                .as_ref()
-                .and_then(thread_title_from_stored_thread);
-            session_configuration.thread_name = thread_name.clone();
+            // false` snapshot. The read is spawned here but awaited only right
+            // before the presentation is built, so its head scan overlaps the
+            // hook build, model-client setup, and resumed-history clone instead
+            // of blocking them. The scan semantics are unchanged. If
+            // initialization returns early before that await, the handle is
+            // dropped and the read is simply cancelled: no caller needs the
+            // title on a failed init.
+            let parent_span = tracing::Span::current();
+            let stored_thread_head_task = {
+                let live_thread = live_thread_init.as_ref().cloned();
+                let thread_store = Arc::clone(&thread_store);
+                let thread_id = init.thread_id;
+                tokio::spawn(
+                    async move {
+                        read_stored_thread_head_for_session_init(
+                            live_thread.as_deref(),
+                            &thread_store,
+                            thread_id,
+                        )
+                        .await
+                    }
+                    .instrument(info_span!(
+                        parent: &parent_span,
+                        "session_init.thread_name_lookup",
+                        otel.name = "session_init.thread_name_lookup",
+                    )),
+                )
+            };
             validate_config_lock_if_configured(&session_configuration).await?;
             export_config_lock_if_configured(&session_configuration, init.thread_id).await?;
             let mut state = SessionState::new(session_configuration.clone());
@@ -601,6 +612,15 @@ impl Session {
                 }
             };
             let now = Utc::now().timestamp();
+            let stored_thread_head = stored_thread_head_task.await.ok().flatten();
+            let thread_name = stored_thread_head
+                .as_ref()
+                .and_then(thread_title_from_stored_thread);
+            session_configuration.thread_name = thread_name.clone();
+            // `SessionState` was built from an earlier clone of
+            // `session_configuration`; mirror the title into it exactly as the
+            // previous serial ordering did.
+            state.session_configuration.thread_name = thread_name.clone();
             // A stored presentation only exists when a live thread is being
             // initialized. Without a live thread the shared head read still
             // supplies the title, but presentation facts must keep coming from
