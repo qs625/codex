@@ -78,6 +78,17 @@ pub(crate) fn config_builder() -> ConfigBuilder {
     ConfigBuilder::default().config_layer_loader(Arc::new(LocalConfigLayerLoader::default()))
 }
 
+/// Targets persisted into the log database.
+///
+/// `app_server.performance` carries the opt-in turn/start and `thread/read`
+/// timings at INFO. Everything else stays WARN so the log DB does not grow from
+/// ordinary request chatter.
+pub(crate) fn log_db_targets() -> Targets {
+    Targets::new()
+        .with_default(Level::WARN)
+        .with_target("app_server.performance", Level::INFO)
+}
+
 mod analytics_utils;
 mod app_server_tracing;
 mod attestation;
@@ -646,9 +657,13 @@ pub async fn run_main_with_transport_options(
     let provider_phase_trace_enabled =
         model_service::initialize_provider_phase_trace(&config.codex_home);
     let log_db = state_db.clone().map(log_db::start);
+    // The persisted log keeps WARN by default so routine chatter stays out of
+    // the database. Performance diagnostics are the exception: `thread/read`
+    // and turn ack timings are emitted at INFO under a single dedicated target,
+    // so admit exactly that target at INFO and nothing else.
     let log_db_layer = log_db
         .clone()
-        .map(|layer| layer.with_filter(Targets::new().with_default(Level::WARN)));
+        .map(|layer| layer.with_filter(log_db_targets()));
     let otel_logger_layer = otel.as_ref().and_then(|o| o.logger_layer());
     let otel_tracing_layer = otel.as_ref().and_then(|o| o.tracing_layer());
     let _ = tracing_subscriber::registry()
@@ -1211,5 +1226,97 @@ mod tests {
         assert_eq!(LogFormat::from_env_value(Some("")), LogFormat::Default);
         assert_eq!(LogFormat::from_env_value(Some("text")), LogFormat::Default);
         assert_eq!(LogFormat::from_env_value(Some("jsonl")), LogFormat::Default);
+    }
+
+    #[test]
+    fn log_db_admits_performance_info_and_keeps_other_targets_at_warn() {
+        use std::sync::Mutex;
+        use tracing_subscriber::Layer;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        #[derive(Clone, Default)]
+        struct Capture(std::sync::Arc<Mutex<Vec<(&'static str, tracing::Level)>>>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((event.metadata().target(), *event.metadata().level()));
+            }
+        }
+
+        let capture = Capture::default();
+        let subscriber = tracing_subscriber::registry()
+            .with(capture.clone().with_filter(super::log_db_targets()));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "app_server.performance", event = "kept", "info");
+            tracing::debug!(target: "app_server.performance", event = "dropped", "debug");
+            tracing::info!(target: "codex_core", event = "dropped", "info");
+            tracing::warn!(target: "codex_core", event = "kept", "warn");
+        });
+
+        let captured = capture.0.lock().unwrap();
+        assert_eq!(
+            captured.as_slice(),
+            &[
+                ("app_server.performance", tracing::Level::INFO),
+                ("codex_core", tracing::Level::WARN),
+            ],
+            "only performance INFO and other-target WARN may reach the log DB"
+        );
+    }
+
+    #[tokio::test]
+    async fn performance_info_reaches_the_log_database() {
+        use tracing_subscriber::Layer;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let codex_home = tempfile::TempDir::new().expect("temp codex home");
+        let runtime = state::StateRuntime::init(
+            codex_home.path().to_path_buf(),
+            "log-db-filter-test".to_string(),
+        )
+        .await
+        .expect("initialize state runtime");
+        let layer = state::log_db::start(runtime.clone());
+        let subscriber = tracing_subscriber::registry()
+            .with(layer.clone().with_filter(super::log_db_targets()));
+        let guard = subscriber.set_default();
+
+        tracing::info!(
+            target: "app_server.performance",
+            event = "turn_start_completed",
+            handler_ms = 12.5_f64,
+            "persisted performance event"
+        );
+        tracing::info!(target: "codex_core", event = "noise", "must not persist");
+        layer.flush().await;
+        drop(guard);
+
+        let rows = runtime
+            .query_logs(&state::LogQuery::default())
+            .await
+            .expect("query logs");
+        let persisted: Vec<_> = rows
+            .iter()
+            .filter(|row| row.target == "app_server.performance")
+            .collect();
+        assert_eq!(
+            persisted.len(),
+            1,
+            "exactly the performance INFO event should be stored, got {persisted:#?}"
+        );
+        let body = persisted[0].message.as_deref().expect("log body");
+        assert!(body.contains("turn_start_completed"), "body: {body}");
+        assert!(body.contains("handler_ms"), "body: {body}");
+        assert!(
+            rows.iter().all(|row| row.target != "codex_core"),
+            "non-performance INFO must stay out of the log DB"
+        );
     }
 }

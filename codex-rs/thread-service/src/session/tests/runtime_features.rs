@@ -4063,6 +4063,55 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
     }
 }
 
+#[test]
+fn resume_apply_wait_fields_report_every_measured_wait() {
+    let waits = crate::session::ResumeApplyWaits {
+        settings_lock_wait: std::time::Duration::from_micros(1_500),
+        state_lock_wait: std::time::Duration::from_micros(2_500),
+        final_state_lock_wait: std::time::Duration::from_micros(3_500),
+        mcp_state_lock_wait: std::time::Duration::from_micros(4_500),
+        mcp_read_wait: std::time::Duration::from_millis(5),
+    };
+    assert_eq!(
+        crate::session::resume_apply_wait_fields(waits),
+        [
+            ("settings_lock_ms", 1.5),
+            ("state_lock_ms", 2.5),
+            ("final_state_lock_ms", 3.5),
+            ("mcp_state_lock_ms", 4.5),
+            ("mcp_read_wait_ms", 5.0),
+        ],
+        "every measured wait must be reported, in milliseconds"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mcp_policy_sync_measures_time_spent_waiting_for_the_manager_lock() {
+    let (session, _turn_context) = make_session_and_context().await;
+
+    // Simulate an MCP startup/refresh holding the write lock across awaits.
+    let manager = Arc::clone(&session.services.mcp_connection_manager);
+    let held = manager.write().await;
+    let syncing = tokio::spawn({
+        let session = Arc::new(session);
+        async move {
+            session.sync_mcp_policy_for_committed_settings().await
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    drop(held);
+
+    let waits = tokio::time::timeout(std::time::Duration::from_secs(5), syncing)
+        .await
+        .expect("sync must finish once the write lock is released")
+        .expect("sync task joins");
+    assert!(
+        waits.mcp_read_wait >= std::time::Duration::from_millis(40),
+        "a blocked manager read must be measured, got {:?}",
+        waits.mcp_read_wait
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
     let (session, turn_context) = make_session_and_context().await;

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
+use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -404,6 +405,66 @@ fn session_permission_profile_state_from_config(
     config: &Config,
 ) -> CodexResult<PermissionProfileState> {
     Ok(config.permissions.permission_profile_state().clone())
+}
+
+/// Lock waits measured while resuming a live thread's persisted metadata.
+///
+/// `resume_apply_metadata_ms` in the turn/start phase log covers the whole
+/// manager → thread → session chain, so a CPU-only profile cannot tell a slow
+/// rebuild from a lock wait. These fields name the waits directly. They are
+/// always measured (two `Instant` pairs per lock) and emitted as their own
+/// `app_server.performance` event, which the log DB admits at INFO.
+#[derive(Clone, Copy, Debug, Default)]
+struct ResumeApplyWaits {
+    /// Time spent waiting for `settings_update_lock` (concurrent turn start).
+    settings_lock_wait: Duration,
+    /// Time spent waiting for `state.lock()` while assigning the settings.
+    state_lock_wait: Duration,
+    /// Time spent waiting for `state.lock()` again before publishing hooks.
+    final_state_lock_wait: Duration,
+    /// Time spent waiting for `state.lock()` inside the MCP policy sync.
+    mcp_state_lock_wait: Duration,
+    /// Time spent waiting for the MCP connection manager read lock. MCP
+    /// startup/refresh holds the write lock across awaits.
+    mcp_read_wait: Duration,
+}
+
+/// Lock waits inside one MCP policy sync.
+#[derive(Clone, Copy, Debug, Default)]
+struct McpPolicySyncWaits {
+    state_lock_wait: Duration,
+    mcp_read_wait: Duration,
+}
+
+/// Field values emitted for `resume_apply_waits`, in emit order.
+///
+/// Kept separate from the `tracing` call so the mapping from measured waits to
+/// reported fields can be asserted without a global subscriber.
+fn resume_apply_wait_fields(waits: ResumeApplyWaits) -> [(&'static str, f64); 5] {
+    let ms = |value: Duration| value.as_secs_f64() * 1000.0;
+    [
+        ("settings_lock_ms", ms(waits.settings_lock_wait)),
+        ("state_lock_ms", ms(waits.state_lock_wait)),
+        ("final_state_lock_ms", ms(waits.final_state_lock_wait)),
+        ("mcp_state_lock_ms", ms(waits.mcp_state_lock_wait)),
+        ("mcp_read_wait_ms", ms(waits.mcp_read_wait)),
+    ]
+}
+
+fn emit_resume_apply_waits(thread_id: ThreadId, waits: ResumeApplyWaits) {
+    let fields = resume_apply_wait_fields(waits);
+    tracing::info!(
+        target: "app_server.performance",
+        parent: None,
+        event = "resume_apply_waits",
+        thread_id = %thread_id,
+        settings_lock_ms = fields[0].1,
+        state_lock_ms = fields[1].1,
+        final_state_lock_ms = fields[2].1,
+        mcp_state_lock_ms = fields[3].1,
+        mcp_read_wait_ms = fields[4].1,
+        "resume metadata apply lock waits"
+    );
 }
 
 fn steerable_task_kind(kind: TaskKind) -> SteerableTaskKind {
@@ -1811,7 +1872,7 @@ impl Session {
             self.refresh_managed_network_proxy_for_current_permission_profile()
                 .await;
         }
-        self.sync_mcp_policy_for_committed_settings().await;
+        let _ = self.sync_mcp_policy_for_committed_settings().await;
         self.bump_settings_revision_after_commit().await;
 
         Ok(())
@@ -1840,7 +1901,13 @@ impl Session {
     /// Mirrors the committed session approval policy and permission profile onto
     /// the session-scoped MCP runtime so elicitations follow the new settings
     /// even before the next turn is built.
-    async fn sync_mcp_policy_for_committed_settings(&self) {
+    ///
+    /// Returns how long the state lock and the MCP manager read lock were
+    /// actually waited on. Both locks are held by other request paths (MCP
+    /// startup/refresh takes the manager write lock), so this wait is the part
+    /// of resume that a CPU-only profile cannot see.
+    async fn sync_mcp_policy_for_committed_settings(&self) -> McpPolicySyncWaits {
+        let state_lock_started = Instant::now();
         let (approval_policy, permission_profile) = {
             let state = self.state.lock().await;
             let configuration = &state.session_configuration;
@@ -1849,9 +1916,16 @@ impl Session {
                 configuration.permission_profile(),
             )
         };
+        let state_lock_wait = state_lock_started.elapsed();
+        let mcp_read_started = Instant::now();
         let mcp_connection_manager = self.services.mcp_connection_manager.read().await;
+        let mcp_read_wait = mcp_read_started.elapsed();
         mcp_connection_manager.set_approval_policy(&approval_policy);
         mcp_connection_manager.set_permission_profile(permission_profile);
+        McpPolicySyncWaits {
+            state_lock_wait,
+            mcp_read_wait,
+        }
     }
 
     pub(crate) async fn apply_persisted_resume_metadata(
@@ -1862,7 +1936,9 @@ impl Session {
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
+        let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
+        let settings_lock_wait = settings_lock_started.elapsed();
         let root_agent_path = root_agent_path
             .map(|path| {
                 AgentPath::try_from(path.clone()).map_err(|err| {
@@ -1889,8 +1965,11 @@ impl Session {
             codex_home,
             session_source,
             permission_profile_changed,
+            state_lock_wait,
         ) = {
+            let state_lock_started = Instant::now();
             let mut state = self.state.lock().await;
+            let state_lock_wait = state_lock_started.elapsed();
             let mut next_configuration =
                 state.session_configuration.apply(&SessionSettingsUpdate {
                     cwd: Some(cwd.to_path_buf()),
@@ -1992,6 +2071,7 @@ impl Session {
                 codex_home,
                 session_source,
                 permission_profile_changed,
+                state_lock_wait,
             )
         };
         self.emit_config_changed_contributors(Some(&previous_config), Some(&new_config));
@@ -2032,7 +2112,9 @@ impl Session {
             }
         };
 
+        let final_state_lock_started = Instant::now();
         let state = self.state.lock().await;
+        let final_state_lock_wait = final_state_lock_started.elapsed();
         if Arc::ptr_eq(
             &state.session_configuration.original_config_do_not_use,
             &config,
@@ -2045,14 +2127,28 @@ impl Session {
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
             }
             drop(state);
-            self.sync_mcp_policy_for_committed_settings().await;
+            let mcp_waits = self.sync_mcp_policy_for_committed_settings().await;
             self.bump_settings_revision_after_commit().await;
+            emit_resume_apply_waits(self.conversation_id, ResumeApplyWaits {
+                settings_lock_wait,
+                state_lock_wait,
+                final_state_lock_wait,
+                mcp_state_lock_wait: mcp_waits.state_lock_wait,
+                mcp_read_wait: mcp_waits.mcp_read_wait,
+            });
         } else {
             // A newer mutation superseded this one while hooks were building;
             // it owns the published hooks. Still publish this mutation's commit
             // so the session never stays permanently "assigned but uncommitted".
             drop(state);
             self.bump_settings_revision_after_commit().await;
+            emit_resume_apply_waits(self.conversation_id, ResumeApplyWaits {
+                settings_lock_wait,
+                state_lock_wait,
+                final_state_lock_wait,
+                mcp_state_lock_wait: Duration::ZERO,
+                mcp_read_wait: Duration::ZERO,
+            });
         }
         Ok(())
     }
@@ -2182,7 +2278,7 @@ impl Session {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
             drop(state);
-            self.sync_mcp_policy_for_committed_settings().await;
+            let _ = self.sync_mcp_policy_for_committed_settings().await;
             self.bump_settings_revision_after_commit().await;
         } else {
             // A newer mutation superseded this one while hooks were building;
@@ -2259,7 +2355,7 @@ impl Session {
             (previous_config, new_config)
         };
         self.emit_config_changed_contributors(previous_config.as_ref(), new_config.as_ref());
-        self.sync_mcp_policy_for_committed_settings().await;
+        let _ = self.sync_mcp_policy_for_committed_settings().await;
         self.bump_settings_revision_after_commit().await;
         Ok(())
     }
@@ -2388,7 +2484,7 @@ impl Session {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = hooks;
             drop(state);
-            self.sync_mcp_policy_for_committed_settings().await;
+            let _ = self.sync_mcp_policy_for_committed_settings().await;
             self.bump_settings_revision_after_commit().await;
         } else {
             // A newer mutation superseded this one while hooks were building;

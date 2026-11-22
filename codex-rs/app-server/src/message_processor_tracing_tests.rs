@@ -68,6 +68,8 @@ struct TurnAckCapture;
 
 static TURN_ACK_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
     std::sync::Mutex::new(Vec::new());
+static THREAD_READ_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
+    std::sync::Mutex::new(Vec::new());
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
     fn on_event(
@@ -75,7 +77,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
         event: &tracing::Event<'_>,
         _ctx: tracing_subscriber::layer::Context<'_, S>,
     ) {
-        if event.metadata().target() != "app_server.performance" || !event.is_root() {
+        if event.metadata().target() != "app_server.performance" {
             return;
         }
         #[derive(Default)]
@@ -90,8 +92,18 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
         }
         let mut fields = Fields::default();
         event.record(&mut fields);
-        if fields.0.get("event").is_some_and(|value| value == "turn_start_completed") {
-            TURN_ACK_EVENTS.lock().unwrap().push(fields.0);
+        let event_name = fields.0.get("event").cloned();
+        if event_name.as_deref() == Some("turn_start_completed") {
+            if event.is_root() {
+                TURN_ACK_EVENTS.lock().unwrap().push(fields.0);
+            }
+        } else if event_name.as_deref() == Some("thread_read_completed") {
+            let mut fields = fields.0;
+            fields.insert(
+                "level".to_string(),
+                event.metadata().level().to_string(),
+            );
+            THREAD_READ_EVENTS.lock().unwrap().push(fields);
         }
     }
 }
@@ -1680,6 +1692,99 @@ fn turn_start_jsonrpc_span_parents_core_turn_spans() -> Result<()> {
             );
             harness.shutdown().await;
 
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn repeated_thread_reads_stop_emitting_routine_info_but_keep_warnings() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "repeated_thread_reads_stop_emitting_routine_info_but_keep_warnings",
+        async move {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness.start_thread(/*request_id*/ 61_000, /*trace*/ None).await;
+            let thread_id = started.thread.id.clone();
+
+            // One connection-wide allowance of two routine INFO summaries.
+            std::sync::Arc::get_mut(&mut harness.session)
+                .expect("test harness owns the connection session")
+                .thread_read_info_budget = std::sync::Arc::new(
+                crate::message_processor::ThreadReadInfoBudget::for_test(/*per_window*/ 2),
+            );
+            THREAD_READ_EVENTS.lock().unwrap().clear();
+
+            for request_id in 0..6 {
+                let _: ThreadReadResponse = harness
+                    .request(
+                        ClientRequest::ThreadRead {
+                            request_id: RequestId::Integer(62_000 + request_id),
+                            params: ThreadReadParams {
+                                thread_id: thread_id.clone(),
+                                include_turns: false,
+                            },
+                        },
+                        /*trace*/ None,
+                    )
+                    .await;
+            }
+
+            let info_events: Vec<_> = THREAD_READ_EVENTS
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|event| event.get("level").is_some_and(|level| level == "INFO"))
+                .cloned()
+                .collect();
+            assert_eq!(
+                info_events.len(),
+                2,
+                "routine thread/read INFO must stop at the connection budget: {info_events:#?}"
+            );
+            assert!(
+                info_events
+                    .iter()
+                    .all(|event| event.get("thread_id").is_some_and(|id| id == &thread_id)),
+                "budgeted INFO must still identify the thread"
+            );
+
+            // A slow read must still reach the log even though the routine INFO
+            // budget is spent. `queue_wait` participates in the same total the
+            // summary uses, so a large value forces the WARN path.
+            harness
+                .processor
+                .thread_processor
+                .thread_read(
+                    ThreadReadParams {
+                        thread_id: thread_id.clone(),
+                        include_turns: false,
+                    },
+                    TEST_CONNECTION_ID,
+                    std::time::Duration::from_millis(250),
+                    &harness.session.thread_read_info_budget,
+                )
+                .await
+                .expect("slow thread/read completes");
+
+            let warn_events: Vec<_> = THREAD_READ_EVENTS
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|event| event.get("level").is_some_and(|level| level == "WARN"))
+                .cloned()
+                .collect();
+            assert_eq!(
+                warn_events.len(),
+                1,
+                "a slow thread/read must emit WARN regardless of the INFO budget: {warn_events:#?}"
+            );
+            assert_eq!(
+                warn_events[0].get("thread_id").map(String::as_str),
+                Some(thread_id.as_str())
+            );
+
+            harness.shutdown().await;
             Ok(())
         },
     )
