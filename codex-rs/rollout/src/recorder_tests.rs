@@ -808,6 +808,313 @@ async fn loaded_resume_snapshot_preserves_first_cwd_and_last_run_config() -> std
     Ok(())
 }
 
+/// The tail scan reads backwards in multi-megabyte blocks and stitches lines
+/// that straddle a block boundary. These cases pin that a stitched line is
+/// parsed whole and that a segment whose run config is not near EOF is still
+/// equivalent to the full parse.
+#[tokio::test]
+async fn loaded_resume_tail_scan_handles_block_boundaries_and_missing_config() -> std::io::Result<()>
+{
+    let home = TempDir::new()?;
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let config = |model: &str| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"{model}\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}}}}}}"
+        )
+    };
+    // ~0.9 MiB canonical `token_count` events push the file past one 8 MiB
+    // block so the scan has to stitch across a block boundary. They parse
+    // cleanly in the full scan and are skippable in the projection.
+    let big_event = |pad: usize| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":null,\"pad\":\"{}\"}}}}",
+            "x".repeat(pad)
+        )
+    };
+
+    for (case, tail_model) in [("with-config", Some("latest")), ("no-config", None)] {
+        let path = home.path().join(format!("{case}.jsonl"));
+        let mut lines = vec![meta.clone(), user.clone()];
+        for i in 0..12 {
+            lines.push(big_event(900_000));
+            if i == 2 {
+                lines.push(config("old"));
+            }
+        }
+        if let Some(model) = tail_model {
+            lines.push(config(model));
+        }
+        lines.push(big_event(900_000));
+        fs::write(&path, lines.join("\n"))?;
+
+        let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        assert_eq!(projected.parse_errors, full.parse_errors, "case {case}");
+        let expected_last = tail_model.unwrap_or("old");
+        assert_eq!(projected.items.len(), 2, "case {case}");
+        assert!(
+            matches!(&projected.items[0], RolloutItem::SessionMeta(meta) if meta.meta.cwd == Path::new("/first")),
+            "case {case}: first session meta survives"
+        );
+        assert!(
+            matches!(
+                &projected.items[1],
+                RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event))
+                    if event.run_config.model == expected_last
+            ),
+            "case {case}: last run config wins"
+        );
+        // The full parse retains every config; the projection keeps only the last.
+        let mut expected = vec![full.items[0].clone()];
+        expected.push(
+            full.items
+                .iter()
+                .rev()
+                .find(|item| {
+                    matches!(
+                        item,
+                        RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_))
+                    )
+                })
+                .unwrap()
+                .clone(),
+        );
+        assert_eq!(
+            serde_json::to_value(&projected.items)?,
+            serde_json::to_value(&expected)?,
+            "case {case}: retained items must match the full parse"
+        );
+    }
+    Ok(())
+}
+
+/// A retained run config line that itself straddles the block boundary must
+/// still be found and decoded whole: the tail scan stitches the two fragments
+/// before classifying, so the "keep this line" path is exercised on a split
+/// line, not only the "skip this line" path.
+#[tokio::test]
+async fn loaded_resume_tail_scan_finds_retained_config_split_across_blocks() -> std::io::Result<()>
+{
+    let home = TempDir::new()?;
+    let path = home.path().join("split-config.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let big_event = |pad: usize| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":null,\"pad\":\"{}\"}}}}",
+            "x".repeat(pad)
+        )
+    };
+    // The config line must be longer than a block: `len - BLOCK` falls inside
+    // it only when its own length exceeds `BLOCK` (the boundary is
+    // `prefix + config + tail - BLOCK`, which is past the config start exactly
+    // when `config + tail > BLOCK`). Pad it to ~9 MiB.
+    let split_config = |pad: usize| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"split\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}},\"pad\":\"{}\"}}}}",
+            "y".repeat(pad)
+        )
+    };
+    // A short prefix, then a ~9 MiB config line, then a tiny tail. With an
+    // 8 MiB block the boundary between the last block and the one before it
+    // lands inside the config line, so its two halves must be stitched.
+    let mut lines = vec![meta, user, big_event(900_000)];
+    lines.push(split_config(9_000_000));
+    lines.push(big_event(16));
+    fs::write(&path, lines.join("\n"))?;
+
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    assert_eq!(projected.parse_errors, full.parse_errors);
+    assert!(
+        matches!(
+            projected.items.last(),
+            Some(RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)))
+                if event.run_config.model == "split"
+        ),
+        "the split config line must be decoded whole"
+    );
+    // The whole projected shape must match the full parse: only the first
+    // SessionMeta and the single retained config.
+    let mut expected = vec![full.items[0].clone()];
+    expected.push(
+        full.items
+            .iter()
+            .rev()
+            .find(|item| {
+                matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_))
+                )
+            })
+            .cloned()
+            .unwrap(),
+    );
+    assert_eq!(
+        serde_json::to_value(&projected.items)?,
+        serde_json::to_value(&expected)?,
+        "retained items must match the full parse"
+    );
+    Ok(())
+}
+
+/// A single line longer than a block must still be classified as one line: the
+/// no-newline branch carries the whole block forward and only parses once the
+/// line is complete.
+#[tokio::test]
+async fn loaded_resume_tail_scan_handles_single_line_longer_than_a_block() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("long-line.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let config = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"latest\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}}}}}}"
+    );
+    // A ~9 MiB skippable line, i.e. longer than the 8 MiB block, so reading it
+    // from EOF finds no newline in the first block and must carry it forward.
+    let huge_event = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":null,\"pad\":\"{}\"}}}}",
+        "x".repeat(9 * 1024 * 1024)
+    );
+    fs::write(&path, [meta, user, config, huge_event].join("\n"))?;
+
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    assert_eq!(projected.parse_errors, full.parse_errors);
+    assert!(
+        matches!(
+            projected.items.last(),
+            Some(RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)))
+                if event.run_config.model == "latest"
+        ),
+        "the config before the oversized line must still be found"
+    );
+    Ok(())
+}
+
+/// Invalid UTF-8 is handled by the region actually scanned, not the whole file.
+///
+/// The full scan decodes every line and fails on any bad byte. The projection
+/// only decodes the tail blocks it walks, so a bad line deep in the unread middle
+/// is tolerated, while a bad line in the scanned tail (here, after the last
+/// config, so the reverse walk reaches it) still fails exactly like before.
+#[tokio::test]
+async fn loaded_resume_projection_scopes_invalid_utf8_to_the_scanned_region() -> std::io::Result<()>
+{
+    let home = TempDir::new()?;
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let config = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"thread_run_config_updated\",\"runConfig\":{{\"model\":\"latest\",\"modelProvider\":\"mock_provider\",\"reasoningEffort\":null,\"serviceTier\":null}}}}}}"
+    );
+    // ~1 MiB skippable lines push the bad bytes well beyond one 8 MiB block, so
+    // they sit in a middle the projection never reads.
+    let filler = |pad: usize| {
+        format!(
+            "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":null,\"pad\":\"{}\"}}}}",
+            "x".repeat(pad)
+        )
+    };
+    let build = |trailer: &[u8]| {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(format!("{meta}\n{user}\n").as_bytes());
+        for _ in 0..20 {
+            bytes.extend_from_slice(filler(900_000).as_bytes());
+            bytes.push(b'\n');
+        }
+        bytes.extend_from_slice(&[0xff, 0xfe, b'\n']);
+        for _ in 0..20 {
+            bytes.extend_from_slice(filler(900_000).as_bytes());
+            bytes.push(b'\n');
+        }
+        bytes.extend_from_slice(config.as_bytes());
+        bytes.push(b'\n');
+        bytes.extend_from_slice(trailer);
+        bytes
+    };
+
+    // Bad bytes deep in the unread middle: the full scan fails, the projection
+    // succeeds because it never decodes that region.
+    let middle = home.path().join("bad-middle.jsonl");
+    fs::write(&middle, build(b""))?;
+    assert!(
+        RolloutRecorder::load_rollout_snapshot(&middle)
+            .await
+            .is_err(),
+        "the full scan decodes every line and must reject invalid UTF-8"
+    );
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&middle).await?;
+    assert!(
+        matches!(
+            projected.items.last(),
+            Some(RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)))
+                if event.run_config.model == "latest"
+        ),
+        "the projection never reads the bad middle, so it still finds the config"
+    );
+
+    // Bad bytes in the scanned tail, after the last config: the reverse walk
+    // decodes them before reaching the config, so the projection fails too.
+    let tail = home.path().join("bad-tail.jsonl");
+    fs::write(&tail, build(b"\xff\xfe\n"))?;
+    assert!(
+        RolloutRecorder::load_rollout_snapshot(&tail).await.is_err(),
+        "the full scan fails on the same tail bytes"
+    );
+    assert!(
+        RolloutRecorder::load_loaded_resume_snapshot(&tail)
+            .await
+            .is_err(),
+        "invalid UTF-8 in the scanned tail must still fail, matching the full scan"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn rollout_fold_preserves_read_failure_atomicity_and_line_semantics() -> std::io::Result<()> {
     let home = TempDir::new()?;
