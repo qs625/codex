@@ -2299,3 +2299,33 @@ Consequence: "full `thread-service --lib` green" is **not** a valid acceptance
 criterion until that baseline is repaired. Focused suites (`rollout`,
 `thread-store`, `app-server thread_read`) are the usable gate. Repairing the
 113 is out of scope for the perf goal and needs its own tranche.
+
+### Corrected 413 attribution: local provider proxy body limit
+
+All 16 `Payload Too Large` rows in `logs_2.sqlite` read:
+
+```
+unexpected status 413 Payload Too Large: Failed to buffer the request body:
+length limit exceeded, url: http://127.0.0.1:8766/v1/responses
+```
+
+`~/.morpheus/config.toml:30` maps `127.0.0.1:8766` to the `traex` provider
+(`TRAE CLI`, `wire_api = "responses"`). So this 413 is a **local proxy request
+body buffer limit**, not a provider context-length rejection, and not
+`context_length_exceeded`.
+
+Three consequences:
+
+1. The `context_length_exceeded` → `ContextWindowExceeded` mapping stays, but it
+   only covers real provider context rejections. The real proxy body
+   (`Failed to buffer the request body`) must be the **negative** test case so
+   it can never be mistaken for a compressible context error.
+2. The root cause is request-body size, and 41% of persisted bytes are the
+   duplicated `assembly.sections` copies. So the real fix is shrinking the
+   request body (the dev2 assembly dedup tranche), not retrying and not
+   compaction. The retry tranche must not claim to fix the 413 root cause.
+3. User-facing text for a proxy 413 should say the request body exceeded the
+   local proxy limit, not "context window exceeded".
+
+The unbounded-retry bug is independent and still real: `retries` reached 624
+across ~4.5h on an error that could never succeed.
