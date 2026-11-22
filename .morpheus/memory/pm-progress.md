@@ -2818,3 +2818,29 @@ Verified in canonical by me: `display_history::` 20 passed, `session::events_his
 **Reviewer hash convention**: fixed reviewers report *git blob* hashes, not
 sha256. `c0dc84aa…` for `display_history.rs` and `d805203681…` are the same file
 in different hash spaces — do not treat a mismatch as unreviewed content.
+
+### Caution: single-shot A/B on this machine is contaminated by concurrent builds
+
+My first post-merge measurement read 29.4ms (vs dev1's 18.2ms), which looked like
+an 11ms regression from the reviewer's whole-line guard. It was not.
+
+Interleaved A/B with two prebuilt binaries, same file, 20 iters, 3 alternating
+rounds, with concurrent `cargo test` still running (load avg 6.2):
+
+| round | with guard | without guard |
+|---|---|---|
+| 1 | 20.28ms | 18.80ms |
+| 2 | 20.22ms | 18.91ms |
+| 3 | 19.50ms | 19.36ms |
+
+The guard really costs ~1.2ms on an 18.7MB segment — not 10ms. Lesson: when an
+A/B result contradicts the owner's number by >5ms on this machine, re-measure
+with prebuilt binaries interleaved rather than rebuilding inside the loop; a
+concurrent `cargo test` from any checkout is enough to add ~10ms.
+
+Also worth recording: dev1's final attribution of the remaining ~18ms is
+**~6ms mandatory head `turn_context`** (must be typed-parsed to keep summary
+semantics), **~2.5ms of three past-head `turn_context`** that legitimately fall
+back because their `init_context_snapshot` contains braces inside strings (the
+brief requires that fallback), and the rest is skipped events + IO. Further gains
+need a protocol/write-format change, so it is correctly out of scope.
