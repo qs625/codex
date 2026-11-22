@@ -291,3 +291,62 @@ Note: `total_usage_tokens` on the compacted thread was 157k while bytes were
 645KB — ~4.1 bytes/token, well below the 7.6 bytes/token ratio I measured
 earlier. So a single global bytes-per-token constant would be unsafe in either
 direction; the byte trigger has to stay independent.
+
+### Merged: hard request-body byte guard (`6cd57552a`, dev2)
+
+`ef8014586` merged as `6cd57552a`. This is the send-side counterpart to the soft
+byte trigger and is **not** a duplicate:
+
+- `auto_compact_byte_limit` (mine): soft, history-only estimate, fires before
+  the turn to compact early. Costs one extra estimate pass per turn.
+- `max_request_bytes` (dev2): hard, exact serialized-body limit measured with a
+  non-allocating `ByteCounter` over `serde_json::to_writer`, checked at the
+  moment of send. Unset costs nothing; set costs one extra serialization.
+
+Coverage: Responses HTTP, Responses WebSocket, Chat Completions. On overrun it
+returns `CodexErr::RequestBodyTooLarge` (not retryable, surfaces as
+`BadRequest`) which reuses the existing context-window compact recovery branch,
+so the turn compacts and retries. Terminal failure emits one actionable error
+that says a single oversized item cannot be fixed by compacting history.
+
+Merge had 11 conflicted files, all of the "both sides add a field" shape. The
+mechanical both-sides merge produced three broken blocks that I had to repair by
+hand: two `if let` without a closing brace (`model_info.rs`,
+`provider_runtime.rs`), a broken `format!` argument list
+(`model_settings.rs`), and an unclosed `auto_compact_byte_limit()` accessor
+(`openai_models.rs`). Lesson: after a both-sides merge on struct field lists,
+always compile — a textual merge can be syntactically invalid even when both
+sides look additive.
+
+Also added the missing `auto_compact_byte_limit: None` to
+`app-server/tests/common/models_cache.rs`, which dev2 flagged and which main
+itself was missing.
+
+Verified after merge: `cargo check` on protocol/model-service-api/config-service/
+model-service/thread-service/app-server, `cargo test -p model-service --lib
+responses_client::` (4 passed), `-p thread-service --lib request_body_byte_limit`
+(2 passed) and `compact_trigger_trace` (2 passed), `config_schema_matches_fixture`
+(1 passed), `app-server` build.
+
+### Decision: allow changing references indexing, with hard limits (2026-11-22)
+
+dev1's sub-segment timing refuted my earlier hypothesis: `skill_roots_for_config`
+costs 0.4ms. The whole cost is in `load_config_outcome`, and the single biggest
+item is `build_implicit_skill_path_indexes` recursively enumerating each skill's
+`references/` tree — `~/.agents/skills/bytedcli/references` alone (650 dirs /
+1314 files) is ~92ms of the total.
+
+Installed effect of dev1's work so far: ~205ms → **112ms p50 (−45%)**, measured
+on the same isolated HOME/thread with 5 rounds. Not yet ≤80ms.
+
+To get below 80ms the references index has to stop being eagerly enumerated. I
+approved that change with explicit limits: no change to `SkillLoadOutcome`
+shape/semantics, no persisted cache or on-disk index, results must stay
+deterministically equivalent to the serial full walk for every consumer, and any
+lazy path must report its measured worst-case latency. Before writing code dev1
+must answer who consumes the index and which consumers actually need the full
+file list.
+
+Also: `~/.morpheus/bin/disk-cleanup.sh` now covers the shared cargo target
+(`debug/incremental` plus newest-N fingerprint dirs per crate), which took free
+space from 13GiB back to 91GiB during this session.
