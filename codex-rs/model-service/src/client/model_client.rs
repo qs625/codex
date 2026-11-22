@@ -476,12 +476,15 @@ impl ModelClient {
         request_route_telemetry: RequestRouteTelemetry,
         auth_env_telemetry: AuthEnvTelemetry,
     ) -> Arc<dyn RequestTelemetry> {
+        // Compact and memory-summary endpoints have no turn-scoped sampling
+        // lifecycle, but per-send diagnostics still need attempt correlation.
+        // Give the request its own logical id and ordinal sequence.
         let telemetry = Arc::new(ApiTelemetry::new(
             session_telemetry.clone(),
             auth_context,
             request_route_telemetry,
             auth_env_telemetry,
-            None,
+            Some(Arc::new(StdMutex::new(LogicalRequestState::default()))),
             None,
         ));
         let request_telemetry: Arc<dyn RequestTelemetry> = telemetry;
@@ -1022,5 +1025,73 @@ mod tests {
 
             assert_eq!(reasoning.effort, Some(ReasoningEffort::Low));
         }
+    }
+}
+
+#[cfg(test)]
+mod body_size_telemetry_tests {
+    use super::*;
+
+    struct NoAuth;
+    impl model_service_api::AuthProvider for NoAuth {
+        fn add_auth_headers(&self, _: &mut http::HeaderMap) {}
+    }
+
+    fn session_telemetry() -> SharedSessionTelemetry {
+        use session_telemetry_api::SessionTelemetryFactory;
+        session_telemetry_api::DisabledSessionTelemetryFactory.create(
+            session_telemetry_api::SessionTelemetryCreateParams {
+                conversation_id: protocol::ThreadId::new(),
+                model: "fixture".into(),
+                slug: "fixture".into(),
+                account_id: None,
+                account_email: None,
+                auth_mode: None,
+                auth_env: Default::default(),
+                originator: "body-size-fixture".into(),
+                log_user_prompts: false,
+                terminal_type: "test".into(),
+                session_source: protocol::protocol::SessionSource::Exec,
+                metrics_service_name: None,
+            },
+        )
+    }
+
+    #[test]
+    fn compact_telemetry_correlates_attempts_without_a_turn_lifecycle() {
+        // `/responses/compact` has no turn-scoped sampling lifecycle. The
+        // per-request logical request is what lets attempt lookup succeed, and
+        // attempt lookup is the precondition for attaching the body-size probe.
+        let auth = NoAuth;
+        let telemetry = ApiTelemetry::new(
+            session_telemetry(),
+            AuthRequestTelemetryContext::new(None, &auth, PendingUnauthorizedRetry::default()),
+            RequestRouteTelemetry::for_endpoint("compact"),
+            AuthEnvTelemetry::default(),
+            Some(Arc::new(StdMutex::new(LogicalRequestState::default()))),
+            None,
+        );
+        telemetry.on_request_send_started(1);
+        assert!(
+            telemetry.has_recorded_attempt_for_test(1),
+            "a compact attempt must have a correlated ProviderAttemptContext"
+        );
+    }
+
+    #[test]
+    fn telemetry_without_a_logical_request_records_no_attempt() {
+        // Guard the regression: this is the pre-fix behavior that made the
+        // body-size probe silently no-op on compact/memories endpoints.
+        let auth = NoAuth;
+        let telemetry = ApiTelemetry::new(
+            session_telemetry(),
+            AuthRequestTelemetryContext::new(None, &auth, PendingUnauthorizedRetry::default()),
+            RequestRouteTelemetry::for_endpoint("compact"),
+            AuthEnvTelemetry::default(),
+            None,
+            None,
+        );
+        telemetry.on_request_send_started(1);
+        assert!(!telemetry.has_recorded_attempt_for_test(1));
     }
 }
