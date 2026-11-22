@@ -21,7 +21,7 @@ body-compression = ["dep:tracing", "dep:zstd"]
 bytes = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 tracing = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true }
 
