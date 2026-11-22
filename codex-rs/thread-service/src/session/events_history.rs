@@ -4518,6 +4518,16 @@ impl Session {
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
+        // Rollback replays the full persisted history, which still carries the
+        // per-turn `init_context_snapshot` payload the display never reads.
+        // Trim the owned copies so a rollback cannot reload ~1MB per turn.
+        let items = items
+            .into_iter()
+            .map(|mut item| {
+                crate::session::display_history::slim_turn_context_payload(&mut item);
+                item
+            })
+            .collect::<Vec<_>>();
         *display_items = items.into();
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
