@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   beginClientOperation, clientPhaseStart, endClientPhase, finishClientOperation,
+  endClientReadRpc,
   readClientPerformanceEnabled,
   isCurrentClientRead, isClientOperationCommit,
 } from "./clientPerformance";
@@ -10,6 +11,7 @@ test("disabled diagnostics do not read the clock or emit", (t) => {
   t.mock.method(performance, "now", () => { throw new Error("clock read while off"); });
   t.mock.method(console, "info", () => { throw new Error("log while off"); });
   assert.equal(beginClientOperation("snapshot", "thread", 1, false), null);
+  endClientReadRpc(null, 0);
   assert.equal(clientPhaseStart(null), 0);
   endClientPhase(null, "projectionMs", 0);
   finishClientOperation(null, "react_layout_commit");
@@ -85,10 +87,53 @@ test("each operation emits one fixed projection and diagnostic failures are harm
   assert.equal(JSON.stringify(lines).includes("private-sentinel"), false);
   assert.deepEqual(Object.keys(lines[0][1] as object).sort(), [
     "operation", "boundary", "threadId", "requestId", "elapsedMs", "mergeNormalizeMs",
-    "projectionMs", "turnCount", "turnItemCount", "cellCount",
+    "projectionMs", "readRpcMs", "turnCount", "turnItemCount", "cellCount",
   ].sort());
   t.mock.method(console, "info", () => { throw new Error("sink unavailable"); });
   assert.doesNotThrow(() => finishClientOperation(beginClientOperation("switch", "t", null, true), "unmounted"));
+});
+
+test("read RPC phase is isolated from projection phases and never overwritten", (t) => {
+  let clock = 100;
+  t.mock.method(performance, "now", () => clock);
+  const lines: unknown[][] = [];
+  t.mock.method(console, "info", (...args: unknown[]) => lines.push(args));
+
+  // The operation is created before the RPC (the RPC start is a separate mark),
+  // so its own start is the earliest possible point.
+  const operation = beginClientOperation("snapshot", "thread-id", 7, true)!;
+  const rpcStarted = performance.now();
+  clock += 42; // RPC round-trip, including backend work.
+  endClientReadRpc(operation, rpcStarted);
+  assert.equal(operation.readRpcMs, 42);
+  // `started` is re-anchored to the RPC completion, so local phases and
+  // `elapsedMs` exclude the round-trip.
+  assert.equal(operation.started, clock);
+
+  // Local phases measured after the RPC must not touch readRpcMs.
+  let phaseStart = clientPhaseStart(operation);
+  clock += 3;
+  endClientPhase(operation, "mergeNormalizeMs", phaseStart);
+  phaseStart = clientPhaseStart(operation);
+  clock += 5;
+  endClientPhase(operation, "projectionMs", phaseStart);
+  assert.equal(operation.readRpcMs, 42);
+  assert.equal(operation.mergeNormalizeMs, 3);
+  assert.equal(operation.projectionMs, 5);
+
+  // A late second call (e.g. the error path) must not overwrite or double count.
+  clock += 1000;
+  endClientReadRpc(operation, rpcStarted);
+  assert.equal(operation.readRpcMs, 42);
+  assert.equal(operation.started, 142);
+
+  finishClientOperation(operation, "react_layout_commit");
+  const summary = lines[0][1] as { elapsedMs: number; readRpcMs: number };
+  // elapsedMs measures only local processing after the RPC (started re-anchored
+  // to clock 142, finished at 1150), while readRpcMs reports the round-trip
+  // separately. Including the RPC would have made this 1050.
+  assert.equal(summary.readRpcMs, 42);
+  assert.equal(summary.elapsedMs, 1150 - 142);
 });
 
 import { createOutputSummary } from "./clientPerformance";

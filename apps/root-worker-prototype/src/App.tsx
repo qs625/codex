@@ -15,6 +15,7 @@ import {
 } from "react";
 import {
   beginClientOperation, clientPhaseStart, endClientPhase, finishClientOperation,
+  endClientReadRpc,
   isCurrentClientRead, isClientOperationCommit,
   CLIENT_OUTPUT_TRACE_ENABLED, traceClientOutput,
   outputSummary, outputWitness, type OutputWitness,
@@ -1876,13 +1877,19 @@ function App() {
     syncSelectedThreadLoading();
     setError(null);
     let scheduledEpochRetryState: ThreadReadEpochRetryState | null = null;
-    let measurement: ClientPerformanceOperation | null = null;
+    // Start the operation before the RPC so `readRpcMs` can capture the
+    // round-trip (including backend work). The RPC phase is closed below on
+    // every exit path, re-anchoring `started` so the remaining fields still
+    // express only local snapshot processing.
+    const measurement = beginClientOperation("snapshot", threadId, requestId);
+    let rpcStarted: number | null = measurement ? performance.now() : null;
     try {
       const payload = (await window.codexDesktop.readThread(threadId)) as {
         thread: Thread;
         effectiveInitContext?: Thread["effectiveInitContext"];
       };
-      measurement = beginClientOperation("snapshot", threadId, requestId);
+      endClientReadRpc(measurement, rpcStarted);
+      rpcStarted = null;
       payload.thread.effectiveInitContext =
         payload.effectiveInitContext ?? null;
       markThreadSubscribed(threadId);
@@ -1938,6 +1945,8 @@ function App() {
         replaceThreadWithPending(current, payload.thread, measurement),
       );
     } catch (loadError) {
+      endClientReadRpc(measurement, rpcStarted);
+      rpcStarted = null;
       finishClientOperation(measurement, "error");
       const latestRequestId =
         loadThreadRequestIdsByThreadIdRef.current.get(threadId) ?? null;
