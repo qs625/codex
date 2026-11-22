@@ -4064,24 +4064,50 @@ async fn resume_metadata_skip_hooks_policy_publishes_settings_without_rebuilding
 }
 
 #[test]
-fn resume_apply_wait_fields_report_every_measured_wait() {
-    let waits = crate::session::ResumeApplyWaits {
-        settings_lock_wait: std::time::Duration::from_micros(1_500),
-        state_lock_wait: std::time::Duration::from_micros(2_500),
-        final_state_lock_wait: std::time::Duration::from_micros(3_500),
-        mcp_state_lock_wait: std::time::Duration::from_micros(4_500),
-        mcp_read_wait: std::time::Duration::from_millis(5),
+fn resume_apply_phase_fields_report_every_measured_phase() {
+    use std::time::Duration;
+
+    let timings = crate::session::ResumeApplyTimings {
+        total: Duration::from_millis(100),
+        instr: Duration::from_micros(1_500),
+        settings_lock_wait: Duration::from_micros(2_500),
+        state_block: Duration::from_millis(3),
+        state_lock_wait: Duration::from_micros(3_500),
+        emit: Duration::from_micros(4_500),
+        shell: Duration::from_micros(5_500),
+        skill_clear: Duration::from_micros(6_500),
+        plugin_clear: Duration::from_micros(7_500),
+        build_hooks: Duration::from_millis(8),
+        final_state_lock_wait: Duration::from_micros(8_500),
+        sync_mcp: Duration::from_millis(9),
+        mcp_state_lock_wait: Duration::from_micros(9_500),
+        mcp_read_wait: Duration::from_micros(10_500),
+        bump: Duration::from_micros(11_500),
     };
     assert_eq!(
-        crate::session::resume_apply_wait_fields(waits),
+        crate::session::resume_apply_phase_fields(timings),
         [
-            ("settings_lock_ms", 1.5),
-            ("state_lock_ms", 2.5),
-            ("final_state_lock_ms", 3.5),
-            ("mcp_state_lock_ms", 4.5),
-            ("mcp_read_wait_ms", 5.0),
+            ("instr_ms", 1.5),
+            ("settings_lock_ms", 2.5),
+            ("state_block_ms", 3.0),
+            ("state_lock_ms", 3.5),
+            ("emit_ms", 4.5),
+            ("shell_ms", 5.5),
+            ("skill_clear_ms", 6.5),
+            ("plugin_clear_ms", 7.5),
+            ("build_hooks_ms", 8.0),
+            ("final_state_lock_ms", 8.5),
+            ("sync_mcp_ms", 9.0),
+            ("bump_ms", 11.5),
         ],
-        "every measured wait must be reported, in milliseconds"
+        "every named phase must be reported, in milliseconds"
+    );
+    // `state_block` contains `state_lock_wait` and `sync_mcp` contains the MCP
+    // waits, so the derived remainder must not double-count the nested waits.
+    assert_eq!(
+        crate::session::resume_apply_other(timings),
+        Duration::from_micros(32_000),
+        "other must be total minus the sequential sibling phases only"
     );
 }
 
