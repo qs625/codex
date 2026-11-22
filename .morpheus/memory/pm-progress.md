@@ -537,3 +537,45 @@ store and per-provider header differences need checking so we do not leak
 cookies across providers.
 
 Not yet dispatched.
+
+### P1 regression found by independent review (2026-11-22)
+
+I dispatched an independent code review of the already-merged references
+deletion. It returned **需修复** with two P1s, and I reproduced the first one
+myself.
+
+**P1-1 (confirmed by my own test, then removed):** when `references/` itself is a
+symlink pointing outside the skill directory, `detect_skill_doc_read` no longer
+resolves files under the link target to that skill. My temporary test built
+`skill-a/SKILL.md` plus `skill-a/references -> /tmp/shared`, and `cat
+/tmp/shared/guide.md` returned `None` under the new implementation, while the old
+pre-filled index returned `skill-a`.
+
+Why my earlier reasoning was wrong: I validated the change against real data
+(0 symlinks) and concluded "misconfiguration, ignore". But
+`skill-service/src/loader.rs` **explicitly follows** symlinked directories for
+Repo/User/Admin scopes, and `loader_tests.rs::symlinked_references_dir_is_still_traversed`
+locks that behaviour in. So the layout is a supported contract, not a
+misconfiguration — the deletion silently broke it. "Not present in my data" is
+not the same as "not supported".
+
+**P1-2 (logically follows, same root cause):** a symlink inside `references/`
+whose target is another skill's file flips attribution. Old code keyed
+`by_doc_path` on the resolved target, so `cat skill-b/guide.md` matched `skill-a`
+(the linking skill). New code misses the doc-path entry and resolves via
+ancestors to `skill-b`. Different skill, not just a miss.
+
+**P3:** `read_directory` error logs are now emitted per level rather than in
+original queue order. `outcome.errors` order is unchanged. Diagnostic-only.
+
+So the 88% win is real, but it was bought by changing behaviour for a layout the
+loader supports. Fix direction: restore a **minimal** doc-path index only for
+references entries that resolve outside their own skill directory (symlinked
+references root, or a symlink escaping the skill root). That keeps the fast path
+for the normal case (no enumeration of 1314 files) while preserving the old
+attribution for symlinks. Must add tests for both P1 cases, and for the case
+where the symlink target is inside the same skill (must not regress, must not
+double-index).
+
+Not yet dispatched; will hand to dev1 since it owns this area and already has the
+branch context.
