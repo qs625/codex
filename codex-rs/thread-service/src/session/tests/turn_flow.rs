@@ -8399,3 +8399,157 @@ async fn session_permission_profile_rebinds_runtime_workspace_roots() -> anyhow:
     assert!(!updated_policy.can_write_path_with_cwd(old_root.as_path(), updated.cwd.as_path()));
     Ok(())
 }
+
+/// Always fails with the same retryable stream error and counts attempts.
+struct AlwaysFailingTurnClient {
+    request_count: Arc<AtomicUsize>,
+    fallback_activations: Arc<AtomicUsize>,
+    switch_on_attempt: Option<usize>,
+    switched: bool,
+}
+
+impl model_service_api::ModelTurnClientApi for AlwaysFailingTurnClient {
+    fn provider(&self) -> Option<&str> {
+        None
+    }
+    fn replace_prepared_request(
+        &mut self,
+        _prepared_request: model_service_api::PreparedModelProviderRequest,
+    ) -> bool {
+        true
+    }
+    fn begin_request_transport(&mut self) {}
+    fn fallback_transport_active(&self) -> bool {
+        self.switched
+    }
+    fn reset_websocket_session(&mut self) {}
+    fn send_response_processed<'a>(
+        &'a self,
+        _response_id: &'a str,
+    ) -> model_service_api::ModelFuture<'a, ()> {
+        Box::pin(async {})
+    }
+    fn prewarm_websocket(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<'_, Result<(), model_service_api::ModelRequestError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn stream_responses(
+        &mut self,
+        _request: model_service_api::TurnModelRequest,
+    ) -> model_service_api::ModelFuture<
+        '_,
+        Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
+    > {
+        self.request_count.fetch_add(1, AtomicOrdering::SeqCst);
+        Box::pin(async {
+            Err(model_service_api::ModelRequestError::new(
+                "stream disconnected",
+            ))
+        })
+    }
+    fn try_switch_fallback_transport(
+        &mut self,
+        _session_telemetry: session_telemetry_api::SharedSessionTelemetry,
+        _model_info: ModelInfo,
+    ) -> bool {
+        let attempts = self.request_count.load(AtomicOrdering::SeqCst);
+        if self.switch_on_attempt == Some(attempts) && !self.switched {
+            self.switched = true;
+            self.fallback_activations.fetch_add(1, AtomicOrdering::SeqCst);
+            return true;
+        }
+        false
+    }
+}
+
+async fn run_retry_budget_sampling(
+    stream_max_retries: u64,
+    switch_on_attempt: Option<usize>,
+) -> (
+    CodexResult<crate::session::turn::SamplingRequestResult>,
+    usize,
+    usize,
+) {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    // The fixture needs a reference context item before dispatch can persist
+    // its prepared-context tool audit.
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
+    let mut turn_context = Arc::into_inner(turn_context).expect("single owner");
+    let mut provider_info = turn_context.provider.info().clone();
+    provider_info.stream_max_retries = Some(stream_max_retries);
+    turn_context.provider =
+        crate::test_support::create_model_provider_for_tests(provider_info, None);
+    let turn_context = Arc::new(turn_context);
+
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let fallback_activations = Arc::new(AtomicUsize::new(0));
+    let mut client = AlwaysFailingTurnClient {
+        request_count: Arc::clone(&request_count),
+        fallback_activations: Arc::clone(&fallback_activations),
+        switch_on_attempt,
+        switched: false,
+    };
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(120),
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        }),
+    )
+    .await
+    .expect("retry budget must terminate the sampling loop");
+    (
+        result,
+        request_count.load(AtomicOrdering::SeqCst),
+        fallback_activations.load(AtomicOrdering::SeqCst),
+    )
+}
+
+#[tokio::test]
+async fn sampling_request_stops_at_stream_max_retries() {
+    let (result, attempts, fallback_activations) =
+        run_retry_budget_sampling(/*stream_max_retries*/ 2, None).await;
+    assert!(
+        matches!(result, Err(CodexErr::RetryLimit(_))),
+        "expected RetryLimit, got {result:?}"
+    );
+    // One initial attempt plus exactly two retries.
+    assert_eq!(attempts, 3);
+    assert_eq!(fallback_activations, 0);
+}
+
+#[tokio::test]
+async fn sampling_request_retry_budget_survives_transport_switch_reset() {
+    // A successful transport switch resets the short-term `retries` counter.
+    // The hard budget must still cap the loop: 1 initial + 2 retries.
+    // The switch gate requires `retries > 1`, and `retries` is incremented
+    // before the switch, so the first eligible request is the second one.
+    let (result, attempts, fallback_activations) =
+        run_retry_budget_sampling(/*stream_max_retries*/ 2, Some(2)).await;
+    assert!(
+        matches!(result, Err(CodexErr::RetryLimit(_))),
+        "expected RetryLimit, got {result:?}"
+    );
+    assert_eq!(attempts, 3);
+    assert_eq!(
+        fallback_activations, 1,
+        "the transport switch must actually happen, otherwise this test is \
+         equivalent to the no-switch case"
+    );
+}
