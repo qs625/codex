@@ -3138,3 +3138,40 @@ Two documented P3s: per-read `spawn_blocking` scheduling overhead on micro-file
 paths (no regression measured, and there is no reliable size predicate that
 wouldn't itself block), and cancellation not interrupting an already-started read
 (read-only, no side effects).
+
+### First real request-body measurements (capsule 8a3ff081)
+
+21 real requests captured via the new probe:
+
+| metric | value |
+|---|---|
+| max `json_bytes` | **3,611,208 (3.61MB)** |
+| proxy hard limit | 8MB → **45% used** |
+| `instructions_bytes` | 32,249 |
+| `tools_bytes` | 260,407 |
+| `input_bytes` | **3,318,180 (92% of body)** |
+| `input_items` | 1,750 and **still growing** (1709 → 1750 across consecutive turns) |
+
+Input composition on the real rollout (1891 response items, 2.17MB):
+`function_call_output` 673 items / 0.95MB, `reasoning` 226 / 0.40MB,
+`function_call` 678 / 0.38MB, `message` 296 / 0.26MB,
+`inter_agent_communication` 18 / 0.18MB.
+
+So the body is dominated by accumulated tool history, and it grows every turn.
+At the observed growth the 8MB wall is reachable, which matches the 624-retry
+413 incident.
+
+### Root cause of the 413 risk: compression never engages
+
+`wire_bytes == json_bytes` in **every** sample. In
+`model-service/src/client/turn_session.rs:470`, `responses_request_compression`
+only returns `Zstd` when
+`enable_request_compression && auth.uses_codex_backend() && provider.is_openai()`.
+The active provider is the local TRAE proxy (`provider=traex`,
+`base_url=http://127.0.0.1:8766/v1`), so it is always `Compression::None`.
+
+I also verified the local proxy has **no** request decompression (axum only has
+the `json` feature; no `content-encoding` handling in its source). Therefore
+"just delete the `is_openai()` condition" would break every request. Dispatched
+to dev1 as capability negotiation with default-off, explicitly requiring him to
+first prove the proxy rejects zstd before choosing a design.
