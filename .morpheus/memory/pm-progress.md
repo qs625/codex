@@ -2725,3 +2725,28 @@ Failure set otherwise unchanged: the 112 failures that ran all fall inside the
 canonical 113-failure baseline; zero new failures. Sent back to dev2 with the
 constraint set unchanged (no assertion edits, no production logic, no
 `RUST_MIN_STACK`, no changing `TEST_RUNTIME_STACK_BYTES`).
+
+### Verified independently: dev1 head-scan fix, 34.6ms → 18.2ms
+
+Ran an A/B myself instead of trusting the owner's number. Same real segment
+(`compact-000007.jsonl`, 18.7MB / 8909 lines), release build, 10 warm iterations:
+
+| tree | median | mean | min | max |
+|---|---|---|---|---|
+| canonical main | **34.65ms** | 34.62 | 34.13 | 34.80 |
+| dev1 `faeaf1bf5` | **18.23ms** | 19.17 | 17.92 | 27.22 |
+
+−47%. `rollout --lib` `loaded_resume_fast_path*` = 9 passed (I ran it myself).
+
+How it works: `is_skippable_loaded_resume_item` now also accepts `event_msg`
+lines, reads the payload's **first** top-level key (`"type":"..."`) structurally
+(no regex, no nested-key ambiguity), and skips the payload when the discriminator
+is a known non-`thread_run_config_updated` variant. `EventMsg::is_known_discriminator`
+is derived via `strum::VariantNames` so it cannot drift from the enum; unknown
+discriminators still fall back to the typed parser to preserve `parse_errors`.
+
+Remaining 18.2ms is not free: the segment has 4 `turn_context` lines totalling
+8.69MB (each 2.17MB; `prepared_display_item` ≈1.1MB + `assembly` ≈1.1MB), and
+`turn_context` is still fully deserialized. Asked dev1 to attribute that cost
+rather than guess, and to clean up its leftover `examples/resume_timing.rs` +
+`Cargo.toml` edit (temporary bench, should not land in canonical).
