@@ -10152,6 +10152,7 @@ dependencies = [
  "config-service",
  "dirs",
  "flate2",
+ "futures",
  "hooks-api",
  "http 1.4.0",
  "libc",
