@@ -2409,3 +2409,33 @@ Second cleanup pass reclaimed the accumulated temp dirs:
 23GiB to **44GiB**. Remaining large consumers were left alone on purpose:
 `~/.cargo/targets/...` 70G+ (needed for builds), `analysis-artifacts` 28G and
 `archived_sessions` 41G (evidence and user history).
+
+### Merged: measurement gap closed (`7a46bb13a`, dev3)
+
+Three linear commits on top of canonical `920b75957`, merged as `7a46bb13a`:
+
+- `512c1bc44` — log DB admits `app_server.performance` INFO only (all other
+  targets stay WARN); turn/start ack no longer gated by
+  `ProviderPhase::enabled()` while `TurnAckBudget` keeps its original Mutex
+  implementation; new `ThreadReadInfoBudget` (8/60s per connection); resume
+  adds `Instant`-only waits for `settings_update_lock`, both `state.lock`
+  acquisitions, and the MCP state/read locks.
+- `16d050b5e` — failed `thread/read` is always WARN (a fast failure must not
+  ride the INFO budget); routine `thread_request_completed` INFO
+  (list/archive/delete) shares a per-connection budget.
+- `225a9764b` — test-only: dispatch-level budget truncation and
+  "budget exhausted but failure still WARN".
+
+Process corrections enforced this round: the stale `7a860cc37` base was
+rebased to `920b75957`; the earlier lock-free `TurnAckBudget` rewrite was
+reverted to the original Mutex; the forbidden `git stash` was called out.
+
+Verified in canonical after merge: `app-server --lib message_processor::` →
+21 passed; `resume_apply_wait_fields_report_every_measured_wait` and
+`mcp_policy_sync_measures_time_spent_waiting_for_the_manager_lock` → 1 passed
+each.
+
+What this buys: `turn_start_phases`, `thread_read_completed` and the new
+`resume_apply_waits` event now actually persist for normal installs. The 242ms
+is still unexplained — that is the point: the next installed samples will show
+whether `mcp_read_wait_ms` or `settings_lock_ms` is non-zero instead of guessing.
