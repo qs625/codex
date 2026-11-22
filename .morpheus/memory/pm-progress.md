@@ -2624,3 +2624,47 @@ That is already better than the old cold samples (61–268ms), but the decisive
 claim — that later admissions in the same session hit the cache — needs a
 second `turn/start` on the same session. Pending that sample; do not claim the
 warm path is proven yet.
+
+### Proven: warm plugin-cache path (installed capsule 843ab8d5)
+
+The decisive second sample arrived on the same thread
+(`01a1f87f-…`) after the first admission:
+
+| admission | total_ms | build_hooks_ms | plugin_sources_ms |
+|---|---|---|---|
+| cold (fresh process) | 41.51 | **38.88** | 38.53 |
+| warm #1 | 0.83 | **0.0** | 0.0 |
+| warm #2 | 4.30 | **0.0** | 0.0 |
+
+So the fix is proven end-to-end: `apply_persisted_resume_metadata` no longer
+pays a full plugin reload per turn; warm admissions skip hook rebuild entirely.
+
+### New top hotspot: projected resume head scan (`63.7ms`)
+
+Same warm sample, `turn_path=loaded_projected`:
+`resume_load_ms=111.2` = `projected_read` 63.7 (57%) + `apply_metadata` 41.7 +
+`load_config` 5.5; every other phase <0.01ms.
+
+Root cause pinned on the real segment
+(`sessions/2026/11/20/rollout-…01a1f87f…/compact-000007.jsonl`, 18.7MB, 8909
+lines): `load_loaded_resume_snapshot` scans the whole segment because the first
+`user_message` sits at line 5911, far past the 210-line head window, so
+`summary.wants_more()` never turns false. There are **0**
+`thread_run_config_updated` lines in that segment, yet `event_msg` lines (7019
+lines / 7.8MB) fall through to `is_skippable_by_envelope`, which does a full
+`serde_json::from_str::<RolloutEnvelope>` per line. Sequential read of the whole
+file is only 2.5ms; parsing the first 5911 lines alone is 43.6ms. The constant-time
+prefix classifier covers only `response_item`/`turn_context`/`compacted`.
+
+Dispatched to dev1 (`perf/projected-resume-tail-scan`) with the invariant list:
+preserve retained-item semantics, `lines_scanned` parity, every existing
+fast-path rejection, and no schema/format/cache changes.
+
+### Checkout hygiene
+
+- `source_workspace-dev` merged main and is byte-identical to canonical (clean).
+- An orphan untracked design dir `.morpheus/design/annotation-input-inspect/`
+  (never in any ref, Nov 3) was moved to `.morpheus/design-archive/`
+  (gitignored) rather than deleted, so the checkout is clean and no work is lost.
+- dev1's retry work is fully in main: `turn_flow.rs` is byte-identical between
+  main and `a20ada622`; only the later docs/merge commits were missing.
