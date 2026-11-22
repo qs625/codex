@@ -382,3 +382,31 @@ the tradeoff in the code.
 Lesson for myself: before accepting an owner's proposed design, read the
 consumer's fallback path. Here the fallback already did the work, so the whole
 optimization was deletion rather than new machinery.
+
+### Installed and verified: hard byte guard actually blocks (2026-11-22)
+
+Capsule `a919f1ab…` (sourceCommit `6db9521a6`, revision 549344) installs the
+merged `max_request_bytes` guard. Runtime is healthy: app-server up, no config
+parse errors, and the only ERROR rows are pre-existing model-catalog/MCP refresh
+failures (`404 page not found`, `timeout waiting for child process`, `GET
+returned HTTP 400`), unrelated to this change.
+
+Proof the guard blocks, using the isolated probe home with
+`max_request_bytes` lowered to 500KB (config restored afterwards): the cold turn
+produced a real `auto-compact-0` provider request and a
+`reason="context_window_error"` compact trigger — i.e. the oversize body was
+refused before send and routed into the existing compaction recovery branch,
+exactly as designed. No silent failure, no repeated error event.
+
+User config now sets `max_request_bytes = 7200000` on both traex models
+(backup: `~/.morpheus/config.toml.bak-maxreq`). Observed max body in the last
+hour is 5.36MB, so there is ~1.8MB of headroom and the guard is armed but not
+firing in normal use. Combined with `auto_compact_byte_limit = 6000000`, the
+soft trigger should compact before the hard guard is ever reached — the hard
+guard is the backstop for the case where compaction cannot shrink a single
+oversized item.
+
+Also noteworthy for the merge: dev1's branch (`perf/skill-roots-cold`) carried a
+stale copy of `pm-progress.md`, so merging it would have deleted the newest
+memory entries. Checked the diff — it is a stale snapshot, not an intentional
+revert; keep main's version when merging.
