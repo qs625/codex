@@ -2917,3 +2917,30 @@ and never overwritten".
 sample so far (13:45:36) is a cold start on four parallel threads and shows
 `build_hooks_ms=201ms` with `plugin_sources=200.9ms` — a genuinely cold plugin
 load, not a cache miss bug. Need a second `turn/start` on the same thread.
+
+### New hotspot found: plugin load has no single-flight
+
+Cold-start `resume_full_repair_ms` is now the largest single phase (572–730ms).
+Within it, `build_hooks_ms=201` with `plugin_sources=200.9` — on a capsule that
+had already loaded plugins in the same process.
+
+Root cause is a genuine concurrency defect, not a cache-key bug:
+`plugin-service/src/manager.rs:296 plugins_for_config_with_force_reload` reads
+`cached_enabled_outcome`, and on a miss it *directly awaits*
+`load_plugins_from_layer_stack(...)` before writing the result back. There is no
+in-flight registry, so N concurrent first-time callers all miss, all run the
+full ~200ms load in parallel, and then race to overwrite one cache slot.
+
+Confirmed in the installed capsule: at 13:45:34–36 four threads started cold
+within 2 seconds and each emitted its own ~201ms `build_hooks_ms`.
+
+Dispatched to dev1 (`perf/plugin-load-single-flight`) with the constraints that
+matter: no global serialization (different keys must not block each other), no
+`await` while holding the write lock, no new persistence, and explicit tests for
+N=8 same-key → exactly 1 load, different-version isolation, and failure
+propagation that does not poison the in-flight entry.
+
+Also noted for later: `turn_start_phases` / `resume_apply_waits` sampling is
+gated on `diagnostics/provider-phase-trace.flag`, so warm samples only appear on
+turns where the marker is on — this is why I still lack a warm `build_hooks_ms`
+sample rather than a cache bug.
