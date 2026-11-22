@@ -1063,6 +1063,66 @@ session::tests::` 325 passed / 80 failed, and the 80 are byte-for-byte the same
 set measured on baseline `654024469` (this host has ~80 pre-existing flaky
 failures in that suite, so only set-difference is meaningful).
 
+### Where the cold-resume time actually goes (measured 2026-11-23)
+
+Installed `6c60339c…`, release binary, `turn/start` against a cold process with
+`diagnostics/provider-phase-trace.flag` enabled:
+
+| thread size | cold `turn/start` ack | resume_load | full_read | full_repair | cold_resume_thread |
+| --- | --- | --- | --- | --- | --- |
+| 167MB | 760ms | 746ms | 550ms | 193ms | 182ms |
+| 12MB | 146ms | 137ms | 42ms | 94ms | 92ms |
+| 167MB, warm resume | 46ms | — | — | — | — |
+
+Three facts worth keeping:
+
+1. `resume_projected_read_ms` is ~0 on a cold process by construction:
+   `ensure_persisted_native_thread_loaded` only takes the projected path when
+   `live_before.is_some()`, and a cold process has no live listener yet. So every
+   first resume parses the whole rollout. Widening that condition is **not**
+   possible with the current helper: `read_loaded_resume_thread` returns only a
+   summary snapshot (no full history), and `live_writer::rollout_path` requires
+   an in-memory recorder. Do not re-propose this without a new history-capable
+   projected reader.
+2. On medium sessions the dominant term is `Session::new`, not parsing
+   (12MB: 92ms cold_resume_thread vs 42ms full_read). On large sessions parsing
+   dominates (167MB: 550ms of 746ms).
+3. `thread/read` re-parses every time: 167MB gives `auto_resume_ms` 631 on first
+   call and `persisted_history_ms` 69 on the second. `includeTurns` needs the
+   full item list, so there is no shortcut there — only faster parsing helps.
+
+### Rollout byte composition (why parsing is slow)
+
+Measured on the real 167MB session:
+
+- `turn_context` rows are 96.3% of the file.
+- Inside them, `prepared_display_item.sections` is **82.2MB** and
+  `assembly.sections` is **82.2MB** — two independent full copies, together
+  **98.4% of the file**. Every other turn_context field totals 0.2MB.
+- `developer_sections` is 3.5MB; `contextual_user_sections` 0.2MB.
+
+So JSON parsing of this file is almost entirely parsing the same ~2MB sections
+payload 158 times. Python `json.loads` over the same bytes takes 0.48–0.55s,
+matching the Rust 550ms, which proves the cost is deserialization of those
+strings rather than any Rust-side overhead.
+
+Real file-size distribution across 197 rollouts: p50 14.4MB, p90 47.7MB,
+p99 137MB, 18 files >50MB, 67 files >20MB.
+
+### Fork writes identity-only rows — risk ruled out (2026-11-23)
+
+dev3's reviewer flagged that fork persists the already-shrunk items, so a forked
+rollout differs byte-wise from baseline. Verified against a real 310MB session
+with four truncation points (Interrupted / mid / n=1 / n=last): every fork
+re-parse still had one full record per content run (`fulls=2`,
+`all_first_full=true`), `reference_context_item` equal field-for-field
+including `assembly`, and display output byte-identical (56,082,388 bytes).
+Reason it is generally safe: all live fork truncations keep a **prefix**, and
+the first row of each content run is never shrunk, so a prefix cut cannot
+separate a shrunk row from its full record. `truncate_rollout_to_last_n_fork_turns`
+would break this, but it has no non-test call sites. Evidence:
+`~/.morpheus/analysis-artifacts/fork-durable-full/evidence.md`.
+
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
 Sampled while the runtime was idle-ish:
