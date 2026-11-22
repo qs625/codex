@@ -20,6 +20,9 @@ pub(super) fn restore_persisted_display_turns(thread: &mut Thread, persisted_tur
     reconcile_command_execution_exit_notifications(thread);
 }
 
+/// Bundled three-step restore kept for its own tests; the cold turn/start path
+/// times the steps separately, so this has no non-test caller.
+#[cfg(test)]
 pub(crate) fn restore_persisted_display_turns_from_rollout_items(
     thread: &mut Thread,
     rollout_items: &[RolloutItem],

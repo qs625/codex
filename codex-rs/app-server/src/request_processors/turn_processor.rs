@@ -2460,6 +2460,8 @@ mod tests {
         // leave them unset and read no clock.
         let mut cold_lap = phases.enabled.then(std::time::Instant::now);
         super::mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
+        super::mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
+        super::mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
 
         let (_, events) =
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
@@ -2473,6 +2475,15 @@ mod tests {
             .parse::<f64>()
             .expect("cold sub-lap must be emitted under its own resume_cold_* key");
         assert!(cold_ms >= 0.0);
+        // Display-apply has its own slot; it must not be folded into the
+        // stored-agent-metadata lap that follows it.
+        let apply_ms = events[0].fields["resume_cold_apply_display_ms"]
+            .parse::<f64>()
+            .expect("display apply must be timed separately");
+        let metadata_ms = events[0].fields["resume_cold_stored_agent_metadata_ms"]
+            .parse::<f64>()
+            .expect("stored agent metadata must have its own lap");
+        assert!(apply_ms >= 0.0 && metadata_ms >= 0.0);
     }
 
     #[test]
