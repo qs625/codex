@@ -62,6 +62,10 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 
 临时归因探针（instrumentation、`eprintln!`、只读 benchmark harness）在提交前必须移除；但**探针产出的测量数据要先落盘**到 `~/.morpheus/analysis-artifacts/<task>/`，不要只留在终端输出里。
 
+**磁盘是硬门禁。** 跑完整套件、release A/B 或任何大构建前先 `df -h`，低于 30GiB 就停下来先报告，不要开跑。测试日志一律写进 `~/.morpheus/analysis-artifacts/<task>/`，不要留在 `/tmp`。重负载测试用 `CARGO_INCREMENTAL=0`。日志里出现 `No space left on device` / `StorageFull` 的那次运行**作废**，必须重跑，既不能算通过也不能算失败；回报时必须给出该次运行的可用空间数字。
+
+**基线隔离禁止 `git stash`。** 需要对照基线时用 `git worktree` 或临时 clone；本仓多个 checkout 共享同一个 stash 栈，stash 会互相污染。若已误用，必须在回报中说明是否有残留。
+
 Review 绑定具体文件内容。最终 PASS 后记录已审文件哈希；若提交仅封装相同字节、没有再修改源码、测试或临时接线，提交本身不触发另一轮相同 review，由 owner 交付哈希及 committed diff，PM 核对。格式化、清理或修复改变已审内容时，先由同一 reviewer 审查该增量；不得以“只改格式/测试”跳过真实差异。已派出的复审正常收口，不用此规则撤回尚未解决的发现。
 
 ## 六、交付格式
