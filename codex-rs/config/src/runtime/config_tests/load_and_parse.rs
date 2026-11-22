@@ -176,6 +176,39 @@ auto_compact_token_limit = {limit}
 }
 
 #[tokio::test]
+async fn load_config_rejects_non_positive_per_model_auto_compact_byte_limit() -> std::io::Result<()>
+{
+    for limit in [0, -1] {
+        let codex_home = tempdir()?;
+        let cfg: ConfigToml = toml::from_str(&format!(
+            r#"
+[[model_options]]
+model = "custom-model"
+provider = "custom-provider"
+auto_compact_byte_limit = {limit}
+"#
+        ))
+        .expect("TOML deserialization should succeed");
+
+        let err = Config::load_from_base_config_with_overrides(
+            cfg,
+            ConfigOverrides::default(),
+            codex_home.abs(),
+        )
+        .await
+        .expect_err("non-positive per-model auto compact byte limit should fail config load");
+
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            err.to_string()
+                .contains("auto_compact_byte_limit must be positive"),
+            "unexpected error: {err}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn load_config_rejects_invalid_auto_compact_ratios() -> std::io::Result<()> {
     let cases = [0.0, -0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.1];
 

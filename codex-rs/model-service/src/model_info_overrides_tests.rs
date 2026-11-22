@@ -65,6 +65,7 @@ async fn model_metadata_override_updates_context_and_compaction_limits() {
             context_window: Some(128_000),
             max_context_window: Some(256_000),
             auto_compact_token_limit: Some(90_000),
+            auto_compact_byte_limit: Some(6_000_000),
         }],
         ..Default::default()
     };
@@ -82,6 +83,7 @@ async fn model_metadata_override_updates_context_and_compaction_limits() {
     assert_eq!(model_info.context_window, Some(128_000));
     assert_eq!(model_info.max_context_window, Some(256_000));
     assert_eq!(model_info.auto_compact_token_limit(), Some(90_000));
+    assert_eq!(model_info.auto_compact_byte_limit(), Some(6_000_000));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

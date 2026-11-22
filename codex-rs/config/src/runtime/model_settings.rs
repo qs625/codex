@@ -74,6 +74,15 @@ pub(super) fn validate_model_options(model_options: &[ModelOptionToml]) -> Resul
                 model_option.provider, model_option.model
             ));
         }
+        if model_option
+            .auto_compact_byte_limit
+            .is_some_and(|value| value <= 0)
+        {
+            return Err(format!(
+                "model_options.{}/{}: auto_compact_byte_limit must be positive",
+                model_option.provider, model_option.model
+            ));
+        }
     }
     Ok(())
 }

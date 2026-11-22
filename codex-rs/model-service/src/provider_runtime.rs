@@ -413,6 +413,9 @@ pub(crate) fn configured_fallback_models(
         if let Some(auto_compact_token_limit) = model_override.auto_compact_token_limit {
             model.auto_compact_token_limit = Some(auto_compact_token_limit);
         }
+        if let Some(auto_compact_byte_limit) = model_override.auto_compact_byte_limit {
+            model.auto_compact_byte_limit = Some(auto_compact_byte_limit);
+        }
         models.push(model);
     }
     models
@@ -1186,6 +1189,7 @@ mod tests {
                 context_window: Some(500_000),
                 max_context_window: Some(500_000),
                 auto_compact_token_limit: Some(475_000),
+                auto_compact_byte_limit: None,
             },
             model_service_api::ModelMetadataOverride {
                 model: "Other-Provider-Model".to_string(),
@@ -1193,6 +1197,7 @@ mod tests {
                 context_window: None,
                 max_context_window: None,
                 auto_compact_token_limit: None,
+                auto_compact_byte_limit: None,
             },
         ];
 
@@ -1226,6 +1231,7 @@ mod tests {
             context_window: None,
             max_context_window: None,
             auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
         }];
 
         let models = configured_fallback_models(DEEPSEEK_PROVIDER_ID, Some(&defaults), &overrides);
@@ -1251,6 +1257,7 @@ mod tests {
                 context_window: None,
                 max_context_window: None,
                 auto_compact_token_limit: None,
+                auto_compact_byte_limit: None,
             }];
 
             let models = configured_fallback_models(provider_id, Some(&defaults), &overrides);
@@ -1303,6 +1310,7 @@ mod tests {
             context_window: Some(500_000),
             max_context_window: Some(500_000),
             auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
         }];
         let codex_home = tempfile::tempdir().expect("temp dir");
         let manager = provider.models_manager(
@@ -1353,6 +1361,7 @@ mod tests {
             context_window: Some(128_000),
             max_context_window: Some(256_000),
             auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
         }];
         let manager = provider.models_manager(
             "custom-command-auth",
@@ -1467,6 +1476,7 @@ mod tests {
             context_window: Some(128_000),
             max_context_window: Some(128_000),
             auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
         }];
         let manager = provider.models_manager(
             "custom-ambient-auth",

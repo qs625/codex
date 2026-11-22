@@ -1366,6 +1366,11 @@
           "description": "Optional ModelHub-style query parameter key appended as `ak`.",
           "type": "string"
         },
+        "auto_compact_byte_limit": {
+          "description": "Model-visible byte threshold triggering auto-compaction for this model.",
+          "format": "int64",
+          "type": "integer"
+        },
         "auto_compact_token_limit": {
           "description": "Token usage threshold triggering auto-compaction for this model.",
           "format": "int64",

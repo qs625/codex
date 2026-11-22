@@ -300,6 +300,7 @@ pub struct ModelMetadataOverride {
     pub context_window: Option<i64>,
     pub max_context_window: Option<i64>,
     pub auto_compact_token_limit: Option<i64>,
+    pub auto_compact_byte_limit: Option<i64>,
 }
 
 /// Strategy for refreshing available models inside the model domain.

@@ -246,6 +246,7 @@ impl Config {
                     context_window: model_option.context_window,
                     max_context_window: model_option.max_context_window,
                     auto_compact_token_limit: model_option.auto_compact_token_limit,
+                    auto_compact_byte_limit: model_option.auto_compact_byte_limit,
                 })
                 .collect(),
         }

@@ -225,6 +225,8 @@ pub struct ModelOptionToml {
     pub max_context_window: Option<i64>,
     /// Token usage threshold triggering auto-compaction for this model.
     pub auto_compact_token_limit: Option<i64>,
+    /// Model-visible byte threshold triggering auto-compaction for this model.
+    pub auto_compact_byte_limit: Option<i64>,
     /// Chat Completions `max_tokens` value for this model option.
     pub max_tokens: Option<u64>,
     /// Additional Chat Completions request body fields for this model option.
