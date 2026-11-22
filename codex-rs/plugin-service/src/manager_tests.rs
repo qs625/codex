@@ -105,6 +105,33 @@ fn plugin_config_toml_with_plugin_hooks(
     plugins_feature_enabled: bool,
     plugin_hooks_feature_enabled: bool,
 ) -> String {
+    plugin_config_toml_with_plugin_key_and_hooks(
+        enabled,
+        plugins_feature_enabled,
+        plugin_hooks_feature_enabled,
+        "sample",
+    )
+}
+
+fn plugin_config_toml_with_plugin_key(
+    enabled: bool,
+    plugins_feature_enabled: bool,
+    plugin_key: &str,
+) -> String {
+    plugin_config_toml_with_plugin_key_and_hooks(
+        enabled,
+        plugins_feature_enabled,
+        /*plugin_hooks_feature_enabled*/ false,
+        plugin_key,
+    )
+}
+
+fn plugin_config_toml_with_plugin_key_and_hooks(
+    enabled: bool,
+    plugins_feature_enabled: bool,
+    plugin_hooks_feature_enabled: bool,
+    plugin_key: &str,
+) -> String {
     let mut root = toml::map::Map::new();
 
     let mut features = toml::map::Map::new();
@@ -122,7 +149,7 @@ fn plugin_config_toml_with_plugin_hooks(
     plugin.insert("enabled".to_string(), Value::Boolean(enabled));
 
     let mut plugins = toml::map::Map::new();
-    plugins.insert("sample@test".to_string(), Value::Table(plugin));
+    plugins.insert(format!("{plugin_key}@test"), Value::Table(plugin));
     root.insert("plugins".to_string(), Value::Table(plugins));
 
     toml::to_string(&Value::Table(root)).expect("plugin test config should serialize")
@@ -151,3 +178,5 @@ mod load_and_summary;
 mod marketplaces;
 #[path = "manager_tests/project_scope.rs"]
 mod project_scope;
+#[path = "manager_tests/single_flight.rs"]
+mod single_flight;
