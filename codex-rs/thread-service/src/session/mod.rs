@@ -450,9 +450,6 @@ struct ResumeApplyTimings {
     mcp_read_wait: Duration,
     /// `bump_settings_revision_after_commit`.
     bump: Duration,
-    /// `total` minus the named phases above. Nonzero means work outside the
-    /// instrumented segments (for example the network proxy refresh).
-    other: Duration,
 }
 
 /// Lock waits inside one MCP policy sync.
@@ -2234,7 +2231,6 @@ impl Session {
                 mcp_state_lock_wait: mcp_waits.state_lock_wait,
                 mcp_read_wait: mcp_waits.mcp_read_wait,
                 bump,
-                other: Duration::ZERO,
             });
         } else {
             // A newer mutation superseded this one while hooks were building;
@@ -2260,7 +2256,6 @@ impl Session {
                 mcp_state_lock_wait: Duration::ZERO,
                 mcp_read_wait: Duration::ZERO,
                 bump,
-                other: Duration::ZERO,
             });
         }
         Ok(())

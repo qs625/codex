@@ -4083,7 +4083,6 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
         mcp_state_lock_wait: Duration::from_micros(9_500),
         mcp_read_wait: Duration::from_micros(10_500),
         bump: Duration::from_micros(11_500),
-        other: Duration::ZERO,
     };
     assert_eq!(
         crate::session::resume_apply_phase_fields(timings),
