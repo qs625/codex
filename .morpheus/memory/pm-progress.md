@@ -2700,3 +2700,28 @@ client-side "snapshot" number therefore measures only local projection, never
 the RPC/back-end latency it is compared against. Fix: begin the operation
 before the await (or start a separate `read_rpc` phase) and keep the existing
 projection phase as a nested lap. Not dispatched yet; no dev checkout free.
+
+### Merged `4182681f8` and found the stack fix was incomplete
+
+dev2's stack tranche (`c9ac0431f`, content hash `cb5b2498` — byte-identical to
+the reviewed diff) merged cleanly. Canonical `thread-service --lib` run with
+`env -u RUST_MIN_STACK` still aborts:
+
+```
+thread 'session::turn::recovery_snapshot_tests::recovery_snapshot_controlled_bounded_retry'
+has overflowed its stack
+fatal runtime error: stack overflow, aborting
+```
+
+Root cause: `codex-rs/thread-service/src/session/turn.rs` (~line 1795) declares
+its own `#[cfg(all(test, target_os = "macos"))] mod recovery_snapshot_tests` with
+seven bare `#[tokio::test]` bodies. That module is outside the
+`include!("tests/*.rs")` set in `session/tests.rs`, so the new
+`run_with_runtime_stack` wrappers never covered it. It was already overflowing
+in the pre-existing evidence (`analysis-artifacts/thread-service-stack-overflow`
+contains the same test name), so this is a coverage gap, not a regression.
+
+Failure set otherwise unchanged: the 112 failures that ran all fall inside the
+canonical 113-failure baseline; zero new failures. Sent back to dev2 with the
+constraint set unchanged (no assertion edits, no production logic, no
+`RUST_MIN_STACK`, no changing `TEST_RUNTIME_STACK_BYTES`).
