@@ -177,3 +177,55 @@ is running at that instant, so a build that starts seconds later simply
 recompiles. That is a time cost, not data loss, but a concurrent owner can be
 slowed. If that becomes a real problem, the script should also check the
 per-checkout `.git/index.lock` / recent mtimes rather than only live processes.
+
+### Acceptance correction: skill scan gain is 23%, not 9–10× (2026-11-22)
+
+I re-verified dev1's parallel skill scan with two independent methods and the
+owner's headline number does not hold for the installed product.
+
+Method: one isolated HOME (`analysis-artifacts/cold-probe-20261122`) holding a
+copy of the real 135MB session (`01a1f90e`), the real config/skills/plugins, and
+`diagnostics/provider-phase-trace.flag`. One `turn/start` per process, 5 rounds
+per arm, old and new capsule binaries, same input.
+
+| arm | `skills_for_config_ms` p50 | min | max |
+| --- | --- | --- | --- |
+| capsule 93aca991 (before) | 266.8 | 260.9 | 303.1 |
+| capsule a84c6e12 (after) | 205.3 | 201.0 | 217.2 |
+
+So the installed gain is about **−23%**, while the owner's bench reported
+757–829ms → 83–93ms. Both are real measurements; they measure different things:
+
+- the bench calls `load_skills_from_roots` directly with
+  `codex_file_system::LOCAL_FS`;
+- production `skills_for_config` also pays `skill_roots_for_config` (config-layer
+  resolution, plugin root enumeration, `repo_dot_codex_skill_roots` /
+  `repo_agents_skill_roots` metadata probes, root dedupe) and runs on
+  `exec-server::LocalFileSystem`, which adds a `file_system_for` dispatch and an
+  `UnsandboxedFileSystem` wrapper per call.
+
+`resume_cold_resume_thread_ms` is still ~330ms on the same probe, and
+`skills_for_config` is still its largest single component, so the ≤80ms target
+is not met. Dispatched to dev1 as `perf/skill-roots-cold`: add gated
+sub-segment timing inside `skills_for_config`, then optimize whichever of
+`skill_roots_for_config` / root probing / FS dispatch actually dominates. The
+timing hook must come from `skill-service-api` (`OnceLock<fn() -> bool>`
+injected by app-server) to avoid a `skill-service` → `model-service` cycle.
+
+### Fixed: main did not compile `skill-service` standalone
+
+`514bb6062` used `StreamExt::buffered` but declared only
+`futures = { workspace = true }`; the workspace sets
+`futures = { version = "0.3", default-features = false }` and `buffered` needs
+`alloc`. `cargo build -p skill-service` failed with E0599 on a clean feature
+resolution. `cargo test -p skill-service --lib` and `cargo build -p app-server`
+both passed only because feature unification from other workspace members
+enabled `alloc` — so the owner's verification could not have caught it.
+
+Fixed in `6fe962d1e` by declaring `features = ["alloc"]` explicitly. Re-verified
+`cargo build -p skill-service`, `cargo test -p skill-service --lib` (64 passed),
+`cargo build -p app-server --bin app-server`, and standalone builds of
+`plugin-service`, `thread-service`, `model-service`, `config-service`.
+
+Lesson for the gate: a new dependency use in a leaf crate must be validated with
+that crate built alone, not only through the app-server umbrella.
