@@ -4656,14 +4656,22 @@ impl Session {
             );
         }
         let mut turn_context_item = self.reference_context_item_for_turn(turn_context).await;
+        // Only the prepared display item owns the section payload. Legacy
+        // rollouts still carry a copy in the envelope, so inherit the envelope
+        // identity without that copy instead of propagating it into every
+        // subsequent turn of a resumed thread.
         let prior_snapshot_identity = reference_context_item
             .as_ref()
             .and_then(|item| item.init_context_snapshot.as_ref())
             .map(|snapshot| {
-                (
-                    snapshot.prepared_display_item.clone(),
-                    snapshot.assembly.clone(),
-                )
+                let assembly = snapshot.assembly.as_ref().map(|assembly| {
+                    InjectedContextEnvelope {
+                        id: assembly.id.clone(),
+                        injection_reason: assembly.injection_reason.clone(),
+                        sections: Vec::new(),
+                    }
+                });
+                (snapshot.prepared_display_item.clone(), assembly)
             });
         if let Some((prepared_display_item, assembly)) = prior_snapshot_identity {
             match turn_context_item.init_context_snapshot.as_mut() {
