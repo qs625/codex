@@ -597,3 +597,29 @@ double-index).
 
 Not yet dispatched; will hand to dev1 since it owns this area and already has the
 branch context.
+
+### Measurement environment: this machine is heavily loaded (2026-11-22)
+
+Sampled while the runtime was idle-ish:
+
+- `PerfPowerServices` **190.9% CPU**
+- `sysmond` 18.0%
+- app-server process 2084: 2.44GB RSS; 2096: 309MB RSS and 20.1% CPU of its own
+
+This matters for every installed-state number in this file. dev2's measurements
+explain the `http_transport_open` p50 = 49ms without any code being slow: connect
+0.3–1.1ms, body serialize+zstd 0.3–3.3ms, local proxy TTFB 1–6ms, client build
+0.15–0.65ms — all far below 49ms. `http_transport_open` is the only phase in that
+chain that actually awaits I/O, so when the process loses the CPU, the lost time
+lands there; the short CPU-only phases (`auth_prepare`, `http_apply_auth`) show
+0ms for the same reason.
+
+Consequence for how I read results: a single "before/after" latency number from
+this machine is not trustworthy unless the load was comparable. Where possible,
+prefer (a) same-session A/B with alternating arms, (b) counts/structural
+evidence (e.g. "client built once instead of per request"), or (c) minimums over
+p50. Several earlier numbers in this file (including some of mine) should be
+treated as upper bounds rather than stable measurements.
+
+This also means the 49ms is likely **not ours to fix**; dev2 is producing an
+external-control report to confirm or refute that.
