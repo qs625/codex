@@ -4564,15 +4564,9 @@ impl Session {
         let mut display_items = self.display_rollout_items.lock().await;
         // Rollback replays the full persisted history, which still carries the
         // per-turn `init_context_snapshot` payload the display never reads.
-        // Trim the owned copies so a rollback cannot reload ~1MB per turn.
-        let items = items
-            .into_iter()
-            .map(|mut item| {
-                crate::session::display_history::slim_turn_context_payload(&mut item);
-                item
-            })
-            .collect::<Vec<_>>();
-        *display_items = items.into();
+        // Seed the durable-full index from those full copies, then trim the
+        // owned copies so a rollback cannot reload ~1MB per turn.
+        *display_items = super::display_history::DisplayRolloutItems::from_full_replay(items);
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
             &mut presentation,
@@ -4831,17 +4825,13 @@ impl Session {
     /// Whether an earlier record already owns the full sections for this
     /// prepared display identity.
     ///
-    /// Checked against the in-memory display lineage, which is populated from
-    /// the resumed history on cold resume, so this stays an in-memory scan and
-    /// never re-reads the rollout per turn. The bootstrap turn (initialization,
-    /// compaction, tools audit, or a legacy identity synthesized on resume) is
-    /// the one that persists the full payload; every later turn sees it here.
-    ///
-    /// Both carriers count: the `TurnContext` baseline and the canonical
-    /// `ItemCompleted(InjectedContext)` event. The display projection is allowed
-    /// to clear a `TurnContext` copy it can re-derive from the canonical event, so
-    /// relying on the baseline alone could otherwise re-write the payload every
-    /// turn.
+    /// The display store intentionally slims every stored `TurnContext` payload
+    /// (see `DisplayRolloutItems`), so it cannot answer this by scanning. Instead
+    /// the store records the fact at append time, before slimming, and rebuilds
+    /// it from the full replay on cold resume and rollback. The bootstrap turn
+    /// (initialization, compaction, tools audit, or a legacy identity synthesized
+    /// on resume) is the one that persists the full payload; every later turn
+    /// sees it here and persists the identity only.
     async fn has_durable_full_prepared_display(
         &self,
         item: &protocol::protocol::TurnContextItem,
@@ -4854,24 +4844,10 @@ impl Session {
         else {
             return false;
         };
-        let items = self.display_rollout_items.lock().await;
-        items.stored_items().any(|existing| match existing {
-            RolloutItem::TurnContext(context) => context
-                .init_context_snapshot
-                .as_ref()
-                .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
-                .is_some_and(|display| {
-                    display.id == prepared_id && !display.sections.is_empty()
-                }),
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => {
-                matches!(
-                    &event.item,
-                    TurnItem::InjectedContext(context)
-                        if context.id == prepared_id && !context.sections.is_empty()
-                )
-            }
-            _ => false,
-        })
+        self.display_rollout_items
+            .lock()
+            .await
+            .has_durable_full_prepared(prepared_id)
     }
 
     /// Persist the exact provider-facing tools before the first ordinary

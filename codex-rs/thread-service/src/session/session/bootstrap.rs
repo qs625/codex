@@ -594,8 +594,16 @@ impl Session {
                 watch::channel(false);
 
             let (mailbox, mailbox_rx) = Mailbox::new();
+            // The display clone drops each `TurnContext` payload, so capture the
+            // prepared ids that already own a full durable record before the
+            // clone discards them. Rollback and live appends keep this index in
+            // sync afterwards.
+            let mut durable_full_prepared_ids = std::collections::HashSet::new();
             let display_rollout_items = match &initial_history {
                 InitialHistory::Resumed(history) => {
+                    durable_full_prepared_ids = crate::session::display_history::durable_full_prepared_ids(
+                        &history.history,
+                    );
                     crate::session::display_history::clone_resumed_display_items(&history.history)
                 }
                 history => {
@@ -700,7 +708,9 @@ impl Session {
                 code_mode_output_wake_cancellation: tokio_util::sync::CancellationToken::new(),
                 code_mode_output_commit: Mutex::new(Default::default()),
                 display_rollout_items: Mutex::new(if matches!(&initial_history, InitialHistory::Resumed(_)) {
-                    crate::session::display_history::DisplayRolloutItems::from_resumed(display_rollout_items)
+                    let mut display = crate::session::display_history::DisplayRolloutItems::from_resumed(display_rollout_items);
+                    display.seed_durable_full_prepared(durable_full_prepared_ids);
+                    display
                 } else {
                     display_rollout_items.into()
                 }),

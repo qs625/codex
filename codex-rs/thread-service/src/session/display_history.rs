@@ -6,7 +6,40 @@ use protocol::items::{InjectedContextItem, InjectedContextKind, TurnItem};
 use protocol::protocol::{EventMsg, InitContextSnapshot, InjectedContextEnvelope, TurnContextItem};
 use protocol::protocol::SessionConfiguredEvent;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::Arc;
+
+/// Prepared-display id of an item that durably owns the full section payload.
+///
+/// Only a non-empty `sections` counts: an identity-only record delegates its
+/// payload to an earlier full record and must not be treated as the owner.
+fn durable_full_prepared_id(item: &RolloutItem) -> Option<&str> {
+    match item {
+        RolloutItem::TurnContext(context) => context
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .filter(|prepared| !prepared.sections.is_empty())
+            .map(|prepared| prepared.id.as_str()),
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            TurnItem::InjectedContext(context) if !context.sections.is_empty() => {
+                Some(context.id.as_str())
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Collect the prepared ids that durably own a full section payload across
+/// `items`. Used to seed a display mirror built from already-slimmed clones.
+pub(crate) fn durable_full_prepared_ids(items: &[RolloutItem]) -> HashSet<String> {
+    items
+        .iter()
+        .filter_map(durable_full_prepared_id)
+        .map(str::to_string)
+        .collect()
+}
 
 fn injected_context(item: &RolloutItem) -> Option<&InjectedContextItem> {
     match item {
@@ -258,11 +291,43 @@ fn clone_batch_item(
 #[derive(Default)]
 pub(crate) struct DisplayRolloutItems {
     groups: Vec<Group>,
+    /// Prepared ids for which a full section payload was appended into this
+    /// mirror during the current replay window.
+    ///
+    /// The stored `TurnContext` payloads are intentionally slimmed, so the
+    /// mirror cannot answer "is a full record already durable?" by scanning.
+    /// This set captures the durable fact at append time, before slimming, and
+    /// is rebuilt from the full replay items when the mirror is replaced (cold
+    /// resume and rollback).
+    durable_full_prepared_ids: HashSet<String>,
     capacity_sample_attempted: bool,
     #[cfg(test)]
     full_materializations: std::cell::Cell<usize>,
     #[cfg(test)]
     local_materializations: usize,
+}
+
+impl DisplayRolloutItems {
+    /// Whether an earlier durable record in this replay window already owns the
+    /// full section payload for `prepared_id`.
+    pub(crate) fn has_durable_full_prepared(&self, prepared_id: &str) -> bool {
+        self.durable_full_prepared_ids.contains(prepared_id)
+    }
+
+    fn record_durable_full_prepared_ids(&mut self, items: &[RolloutItem]) {
+        for item in items {
+            if let Some(prepared_id) = durable_full_prepared_id(item) {
+                self.durable_full_prepared_ids.insert(prepared_id.to_string());
+            }
+        }
+    }
+
+    /// Seed the full-record index from items that were slimmed before being
+    /// handed to this mirror (cold resume keeps the durable full copies in
+    /// `history` while the display clone drops them).
+    pub(super) fn seed_durable_full_prepared(&mut self, prepared_ids: HashSet<String>) {
+        self.durable_full_prepared_ids.extend(prepared_ids);
+    }
 }
 
 #[cfg(test)]
@@ -621,6 +686,46 @@ mod tests {
             "legacy text-only snapshots append verbatim"
         );
         assert!(crate::legacy_init_context::legacy_init_context_needs_upgrade(&[stored]));
+    }
+
+    #[tokio::test]
+    async fn durable_full_index_survives_runtime_slim_and_ignores_identity_only() {
+        // The regression: a full record is appended, then slimmed in the same
+        // call. The durable-full index must still remember that this id owns the
+        // payload, so the next ordinary turn persists identity only.
+        let (context, event) = projection_fixture().await;
+        let mut display = DisplayRolloutItems::from_resumed(vec![event.clone()]);
+        assert!(
+            display.has_durable_full_prepared("canonical"),
+            "the canonical ItemCompleted event owns the payload"
+        );
+        assert!(display.stored_items().any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_)))));
+
+        // A resumed prefix built from an already-slimmed clone loses the payload
+        // from the stored copy; the seed is what restores the fact.
+        let slim = clone_resumed_display_items(std::slice::from_ref(&context));
+        let mut unseeded = DisplayRolloutItems::from_resumed(slim.clone());
+        assert!(
+            !unseeded.has_durable_full_prepared("canonical"),
+            "the slimmed clone alone cannot prove a durable full record"
+        );
+        unseeded.seed_durable_full_prepared(durable_full_prepared_ids(&[context.clone()]));
+        assert!(
+            unseeded.has_durable_full_prepared("canonical"),
+            "seeding from the full history restores the durable fact"
+        );
+
+        // An identity-only TurnContext never registers as the owner.
+        let RolloutItem::TurnContext(turn) = context else { panic!("context") };
+        let mut identity_only = turn;
+        identity_only.init_context_snapshot.as_mut().unwrap()
+            .prepared_display_item.as_mut().unwrap().sections.clear();
+        identity_only.turn_id = Some("identity-only-turn".into());
+        display.extend(vec![RolloutItem::TurnContext(identity_only)]);
+        assert!(
+            display.has_durable_full_prepared("canonical"),
+            "identity-only appends must not clear the durable fact"
+        );
     }
 
     #[tokio::test]
@@ -1250,6 +1355,7 @@ impl Group {
 impl From<Vec<RolloutItem>> for DisplayRolloutItems {
     fn from(items: Vec<RolloutItem>) -> Self {
         let mut result = Self::default();
+        result.record_durable_full_prepared_ids(&items);
         result.extend(items);
         result
     }
@@ -1262,6 +1368,23 @@ impl DisplayRolloutItems {
             let Group::Items(items) = group else { unreachable!() };
             *group = Group::ResumedPrefix(std::mem::take(items));
         }
+        display
+    }
+
+    /// Replace the mirror from full durable replay items (rollback). The full
+    /// payloads seed the durable-full index, then the owned copies are slimmed
+    /// exactly as the live display requires.
+    pub(super) fn from_full_replay(items: Vec<RolloutItem>) -> Self {
+        let mut display = Self::default();
+        display.record_durable_full_prepared_ids(&items);
+        let items = items
+            .into_iter()
+            .map(|mut item| {
+                slim_turn_context_payload(&mut item);
+                item
+            })
+            .collect::<Vec<_>>();
+        display.extend(items);
         display
     }
 
@@ -1349,6 +1472,7 @@ impl DisplayRolloutItems {
         if items.is_empty() {
             return;
         }
+        self.record_durable_full_prepared_ids(&items);
         if self.groups.is_empty() {
             let facts = batch_facts(&items);
             let project = items.iter().map(|item| batch_canonical(item, &facts).is_some())
@@ -1364,6 +1488,7 @@ impl DisplayRolloutItems {
 
     fn append_owned_items(&mut self, mut items: Vec<RolloutItem>) {
         if items.is_empty() { return; }
+        self.record_durable_full_prepared_ids(&items);
         if !self.groups.is_empty() {
             // Runtime append onto an already-populated display. `groups` is
             // non-empty for every append after the cold first batch: a resumed
@@ -1385,6 +1510,7 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn extend_from_slice(&mut self, items: &[RolloutItem]) {
+        self.record_durable_full_prepared_ids(items);
         if !self.groups.is_empty() {
             self.extend(items.iter().map(clone_for_display).collect());
             return;
@@ -1398,6 +1524,9 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn append_checkpoint(&mut self, items: &[RolloutItem]) {
+        // A checkpoint batch durably writes its full reference `TurnContext`
+        // into the new segment, so its prepared id owns the payload from here on.
+        self.record_durable_full_prepared_ids(items);
         let Some(RolloutItem::Compacted(compacted)) = items.first() else {
             self.extend_from_slice(items);
             return;
@@ -1487,6 +1616,7 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn insert(&mut self, mut index: usize, item: RolloutItem) {
+        self.record_durable_full_prepared_ids(std::slice::from_ref(&item));
         for group_index in 0..self.groups.len() {
             let len = self.groups[group_index].len();
             if index > len
@@ -1563,4 +1693,3 @@ impl DisplayRolloutItems {
                 .sum::<usize>()
     }
 }
-
