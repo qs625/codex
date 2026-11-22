@@ -595,8 +595,83 @@ attribution for symlinks. Must add tests for both P1 cases, and for the case
 where the symlink target is inside the same skill (must not regress, must not
 double-index).
 
-Not yet dispatched; will hand to dev1 since it owns this area and already has the
-branch context.
+Dispatched to dev1, which owns this area. Delivered as `030a2273c` and merged by
+PM as `13516067d`; installed with the capsule below. See the entry at the end of
+this file for the accepted shape and its documented boundary.
+
+### Merged and installed: symlink attribution fix + overlapped head read (2026-11-23)
+
+Two owner deliveries merged and delivered together as capsule
+`sha256:4cb7e234…` (sourceCommit `1a5850e58`, control revision 549351,
+`externalCurrent == selected`, processes running from the new artifact root):
+
+1. **`030a2273c` (dev1) — references symlink attribution.** Regular reference
+   trees keep the zero-enumeration path: one `lstat` plus one shallow `readdir`
+   to detect a top-level symlink, then return and rely on the `by_root_dir`
+   ancestor walk. Only two layouts get explicit doc-path entries: `references/`
+   itself is a symlink, or its top level contains a symlink. Old "later skill
+   wins" ordering is replayed via an `escaped_targets` list, and recursion is
+   guarded by a canonicalized `visited` set so `references -> ..` no longer
+   overflows the stack.
+   - Accepted boundary, documented in the function doc comment and pinned by a
+     test: a symlink nested *below* the top level of a regular `references/`
+     tree is not detected. Detecting it would require recursing every reference
+     tree on every cold load, which is exactly the cost this change removes.
+   - Tests 74 → 81 (7 new: root symlink escaping, inner symlink cross-skill
+     attribution, zero-enumeration counter, nested-symlink boundary, cycle
+     termination, later-skill overwrite order, symlink-to-file not capturing).
+   - Reviewer required two rounds; first round found a nested-symlink
+     regression, a non-fmt test import, and a symlink-cycle stack overflow.
+2. **`cbff509be` (dev3) — overlap session-init head read.** The
+   `include_history = false` head read is spawned right after the init join and
+   awaited only before the presentation is built, overlapping hook build,
+   model-client setup, and the resumed-history clone. `read_head_summary` is
+   untouched. `thread_name` is mirrored into the already-constructed
+   `SessionState` so the values match the old serial ordering.
+   - Direction A (stop at `compacted`) was falsified with real data: of 189
+     rollouts, 78 contain a top-level `compacted` line and 11 have a real
+     `user_message` within the next 210 lines.
+   - Direction B (trust SQLite preview) was falsified: 88 of 185 non-empty
+     previews disagree with the rollout-derived value.
+   - Equivalence: `HeadTailSummary` byte-identical before/after on 6 real
+     rollouts including 3 window-hit files.
+   - Honest measurement result: latency gain is **not measurable** under the
+     current load (baseline itself drifted 306 → 437ms across sessions; the
+     interleaved A/B reversed direction as n grew). Structural micro-measurement
+     with a controlled 40ms busy window: critical path 76–97ms → 40–49ms. The
+     real win therefore depends on whether hooks/client/history-clone actually
+     fill that window.
+
+PM verification on canonical before commit: `skill-service-api` 81 passed,
+`thread-store` 138 passed, `session_new_reads_stored_thread_head_once` passed
+(proving the spawn did not reintroduce a second read), `app-server` builds.
+Installed-state probe (5 iterations, isolated HOME, real 35MB session):
+`skills_for_config_ms` p50 ≈ 32ms — matching dev1's 31.7ms and confirming the
+symlink fix did not fall back toward the 199ms baseline.
+
+Process note: dev3 briefly left a temporary `mod overlap_tmp` measurement test in
+`rollout/src/list.rs` with a hardcoded absolute session path. I flagged it as
+non-mergeable before it was committed; the final commit contains only
+`bootstrap.rs`. Worth repeating: probes must be reverted before delivery, and I
+should keep diffing owner branches against the claimed file scope.
+
+### New hotspot: `resume_full_read` now dominates cold resume (2026-11-23)
+
+The same installed-state probe that validated the skill fix exposed a larger
+target than `session_new`. Medians over 5 iterations on the same real session:
+
+- `resume_load_ms` ≈ 684–870 (dominates the whole turn-start ack ≈ 707–888ms)
+- `resume_full_read_ms` ≈ 340–371
+- `resume_full_repair_ms` ≈ 337–498
+- `resume_cold_resume_thread_ms` ≈ 316–367
+- `session_new_ms` ≈ 283–405 (`spawn.total_ms` ≈ 314–475)
+
+So the cold-resume path is roughly 2–3× the session-construction path that the
+last two tranches optimized. `resume_full_repair_ms` is also large and varies
+with iteration, which suggests state-db repair work is being paid on resume.
+
+Next: attribute `resume_full_read` and `resume_full_repair` before writing code —
+the same discipline that caught two wrong hypotheses on `http_transport_open`.
 
 ### Measurement environment: this machine is heavily loaded (2026-11-22)
 
