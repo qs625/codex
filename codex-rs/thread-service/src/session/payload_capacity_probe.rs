@@ -432,14 +432,14 @@ mod tests {
 
     /// Text capacity of every sampled section in a prepared/envelope pair.
     ///
-    /// The walker samples at most `ROOTS` elements and never indexes an empty
-    /// Vec, so tests must derive expected text bytes the same way instead of
-    /// assuming `sections[0]` exists.
+    /// The walker samples at most `ROOTS` elements, spaced by
+    /// [`super::index`], and never indexes an empty Vec, so tests must derive
+    /// expected text bytes the same way instead of assuming `sections[0]`
+    /// exists.
     fn sampled_section_text_bytes(sections: &[InjectedContextSection]) -> usize {
-        sections
-            .iter()
-            .take(ROOTS)
-            .map(|section| section.text.capacity())
+        let count = sections.len().min(ROOTS);
+        (0..count)
+            .map(|slot| sections[super::index(sections.len(), count, slot)].text.capacity())
             .sum()
     }
 
