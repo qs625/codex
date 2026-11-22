@@ -272,11 +272,16 @@ impl Codex {
         if let Some(trace) = parent_trace.as_ref() {
             let _ = set_parent_from_w3c_trace_context(&thread_spawn_span, trace);
         }
-        Self::spawn_internal(CodexSpawnArgs {
-            parent_trace,
-            ..args
-        })
-        .instrument(thread_spawn_span)
+        // The spawn future carries large locals (Config, Session, CodexSpawnArgs),
+        // so keep it off the caller's stack instead of inlining it into every
+        // caller's state machine.
+        Box::pin(
+            Self::spawn_internal(CodexSpawnArgs {
+                parent_trace,
+                ..args
+            })
+            .instrument(thread_spawn_span),
+        )
         .await
     }
 

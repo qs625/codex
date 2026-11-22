@@ -1481,8 +1481,16 @@ async fn regular_continuation_respects_existing_quarantine_cap() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn property_name_error_sse_envelope_quarantines_actual_source_and_retries()
+#[test]
+fn property_name_error_sse_envelope_quarantines_actual_source_and_retries() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = property_name_error_sse_envelope_quarantines_actual_source_and_retries_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn property_name_error_sse_envelope_quarantines_actual_source_and_retries_inner()
 -> anyhow::Result<()> {
     struct PropertyNameResponder {
         call_count: AtomicUsize,
@@ -1630,8 +1638,16 @@ async fn property_name_error_sse_envelope_quarantines_actual_source_and_retries(
     Ok(())
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn property_name_preflight_quarantines_257_character_key_before_transport()
+#[test]
+fn property_name_preflight_quarantines_257_character_key_before_transport() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = property_name_preflight_quarantines_257_character_key_before_transport_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn property_name_preflight_quarantines_257_character_key_before_transport_inner()
 -> anyhow::Result<()> {
     let server = start_mock_server().await;
     let response = mount_sse_once(
@@ -2535,9 +2551,15 @@ async fn oversized_current_input_emits_controlled_error_without_compacting() {
     assert_not_old_context_window_fatal(&error.message);
 }
 
-#[tokio::test]
+#[test]
 #[serial_test::serial(compact_trigger_trace, auto_compact_test_hook)]
-async fn compact_trigger_trace_real_context_window_recovery_with_persistence() {
+fn compact_trigger_trace_real_context_window_recovery_with_persistence() {
+    run_with_current_thread_runtime_stack(|| async {
+        compact_trigger_trace_real_context_window_recovery_with_persistence_inner().await;
+    });
+}
+
+async fn compact_trigger_trace_real_context_window_recovery_with_persistence_inner() {
     #[derive(Clone)]
     struct Capture(Arc<StdMutex<Vec<u8>>>);
     impl std::io::Write for Capture {
@@ -4454,8 +4476,16 @@ async fn startup_prewarm_rejects_explicit_unsupported_hosted_web_search_before_t
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn final_wire_tools_follow_hosted_web_search_provider_capability() -> anyhow::Result<()> {
+#[test]
+fn final_wire_tools_follow_hosted_web_search_provider_capability() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = final_wire_tools_follow_hosted_web_search_provider_capability_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn final_wire_tools_follow_hosted_web_search_provider_capability_inner() -> anyhow::Result<()> {
     let rustponses_server = start_mock_server().await;
     let rustponses_response = mount_sse_once(
         &rustponses_server,

@@ -286,3 +286,66 @@ include!("tests/permissions_and_tools.rs");
 include!("tests/context_and_history.rs");
 #[path = "tests/code_mode_cells.rs"]
 mod code_mode_cells;
+
+/// Matches `TOKIO_WORKER_STACK_SIZE_BYTES` in `arg0`, which is the stack the
+/// installed runtime gives its worker threads.
+const TEST_RUNTIME_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn on_test_thread<F>(f: F)
+where
+    F: FnOnce() + Send + 'static,
+{
+    let handle = std::thread::Builder::new()
+        .name("thread-service-test-runtime".to_string())
+        .stack_size(TEST_RUNTIME_STACK_BYTES)
+        .spawn(f)
+        .expect("test runtime thread should spawn");
+    if let Err(payload) = handle.join() {
+        std::panic::resume_unwind(payload);
+    }
+}
+
+/// Runs a test body on a multi-thread runtime whose worker threads get the
+/// same 16 MiB stack the installed runtime uses (see `arg0`).
+///
+/// `#[tokio::test(flavor = "multi_thread")]` workers are created from tokio's
+/// blocking pool, which sizes them from `RUST_MIN_STACK` and otherwise falls
+/// back to std's 2 MiB default. Sizing the runtime here keeps the requirement
+/// local to the tests that need it instead of depending on a process-wide
+/// environment variable.
+pub(crate) fn run_with_runtime_stack<F, Fut>(f: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()>,
+{
+    on_test_thread(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_stack_size(TEST_RUNTIME_STACK_BYTES)
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        runtime.block_on(Box::pin(f()));
+    });
+}
+
+/// Runs a test body on a current-thread runtime sized like the installed one.
+///
+/// For tests written as plain `#[tokio::test]`: the flavor stays current-thread
+/// (same as `tokio::test`'s default), only the stack the body runs on is raised.
+/// A handful of tests drive the full sampling and durable-append path, whose
+/// debug-build state machines exceed std's 2 MiB default stack, which aborted
+/// the whole test process (no `test result` line, easy to misread as a hang).
+pub(crate) fn run_with_current_thread_runtime_stack<F, Fut>(f: F)
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()>,
+{
+    on_test_thread(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        runtime.block_on(Box::pin(f()));
+    });
+}

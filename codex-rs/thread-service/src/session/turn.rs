@@ -249,7 +249,7 @@ pub(crate) async fn run_turn(
     prewarmed_client_session: Option<OwnedModelTurnClientApi>,
     cancellation_token: CancellationToken,
 ) -> Option<String> {
-    run_turn_with_model_context_quarantine_state(
+    Box::pin(run_turn_with_model_context_quarantine_state(
         sess,
         turn_context,
         turn_extension_data,
@@ -258,7 +258,7 @@ pub(crate) async fn run_turn(
         prewarmed_client_session,
         cancellation_token,
         Arc::new(tokio::sync::Mutex::new(HashSet::new())),
-    )
+    ))
     .await
 }
 
