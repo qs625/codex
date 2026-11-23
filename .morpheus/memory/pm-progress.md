@@ -1992,3 +1992,68 @@ an explicit three-state contract.
 
 Status is `design_complete_awaiting_user_approval`. No implementation owner has
 been dispatched and none will be until the user explicitly approves this design.
+
+### Merged: ModelHub removal + persisted-provider fallback (`45fcd53b74` → `ee694edac2`) (2026-11-23)
+
+All three commits landed: `588a450dd9` (delete ModelHub-specific transport/UI),
+`95a853f98c` and `45fcd53b74` (keep the fallback warning across live-layer,
+agent-role and retry rebuilds). Fixed reviewer went 588a450dd9 PASS → 95a853f98c
+needs-fix (the first `apply_role` rebuild dropped the warning) → 45fcd53b74 PASS.
+
+I re-verified rather than trusting the report: file hashes matched the delivery,
+`cargo test -p model-service-api --lib` = 82 passed, `cargo test -p app-server
+--lib vanished_` = 6 passed, and the 11-file diff merged cleanly.
+
+`~/.morpheus/config.toml` was edited by me after the merge: removed
+`[model_providers.modelhub]` and the three modelhub `model_options`
+(`glm-5.3`, `glm-5.2`, `gpt-5.5-2026-04-24`). Verified 0 remaining occurrences
+and providers = traex/ark/deepseek. Live threads now hold only
+openai/traex/deepseek, so no thread depends on the deleted provider.
+
+### Purged archived sessions at the user's request (2026-11-23)
+
+User asked to delete archived sessions outright with no DB backup kept. Done:
+860 archived rows + 604 tombstones removed, `VACUUM` + WAL checkpoint,
+`integrity_check` ok, `archived_sessions` (42G) deleted, `session_index.jsonl`
+pruned 124 → 7. All 66 remaining threads still have their rollout files.
+
+Attribution worth keeping: of the 42G only **4.2G** was referenced by the DB.
+The other ~38G was orphan `compact-NNN` segments. Side effect: 7 still-active
+threads lost their parent edge because their parent was archived.
+
+### Correction: the display-clone tranche was based on a wrong premise (2026-11-23)
+
+I told `owner_dev_3` that `clone_resumed_display_items` deep-copies 164MB per
+resume because it clones then clears. That was wrong twice over:
+
+1. The snapshot payloads are already shrunk **at write time** for repeated
+   turns, so on this 287MB session only 5.7MB of snapshots still carry sections.
+2. The function clones one item at a time and clears it immediately, so the
+   transient peak is one snapshot (~1MB), never 164MB.
+
+Measured in-process on the real session, 7 iterations, median:
+clone-then-clear **3.67ms** vs field-by-field **1.80ms** — a **1.87ms** saving,
+0.09% of a ~2s cold resume. The owner's implementation and equivalence tests
+were correct; the tranche was simply not worth landing alone. Told the owner to
+revert and keep the tests for the next tranche.
+
+### Real finding: the rollout **writer** has no dedup, so files grow unbounded (2026-11-23)
+
+`compact-000006.jsonl` is 145MB with 172 `turn_context` rows. **130 of them
+carry byte-identical `prepared_display_item.sections`** (one sha256, ~140MB
+total), all written in full.
+
+Root cause: `JsonlWriter::write_rollout_item` serialises whatever it is handed.
+`TurnContextDedupState` exists but only runs on the **read** path
+(`load_rollout_snapshot`), shrinking duplicates in memory after the file is
+already fat. So the cost is paid twice: once writing ~140MB of duplicates, and
+again parsing them on every cold resume.
+
+Measured on that session: 171 heavy `turn_context` lines are **75.5%** of
+287MB and **66%** of parse time (587ms of 894ms in Python `json.loads`, same
+order as the Rust 1050ms `resume_full_read_ms`).
+
+Next tranche: shrink at write time so duplicate sections never reach disk, while
+staying bit-compatible with the read-side backward resolution. Owner asked for a
+design proposal first (baseline lifetime across restarts, segment-boundary
+full-record rule, concurrency).
