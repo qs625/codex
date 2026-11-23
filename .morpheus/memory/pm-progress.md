@@ -2827,3 +2827,49 @@ evidence, not a rendered-UI check.
 
 Next attempt should either fix the observer (screen-recording + AX grant for
 the capsule app) or accept source/artifact evidence and say so explicitly.
+
+### Resolved by the LRU, not by new code: per-turn plugin reload (2026-11-23)
+
+`owner_dev_2` attributed `build_hooks_plugin_sources_ms` = 42–105 ms to
+**(a) cache miss + full load**, measured on a real config with the real
+500-file / 25-plugin cache: hit ≈ 0.5 ms (clone 0.02 ms), miss 46–51 ms.
+The earlier note that "hit is cheap, the cost is scheduling" came from a probe
+HOME with zero plugins and is void.
+
+The decisive correction: every 42–105 ms sample in the log DB belongs to
+capsule `f1277ea6…` (`sourceCommit ff4dcefd52`). `d4878aacba` ("cache enabled
+outcomes per key with small LRU") is **not** an ancestor of `ff4dcefd52`, so
+those samples ran on the single-slot cache, where two threads with different
+`config_version`s evict each other on every admission.
+
+The installed LRU capsule `058594f1…` had **zero** Rebuild-path samples in
+production (only 3 Skip samples from probe agents), so I verified it directly
+with the capsule's own app-server binary against an isolated copy of the real
+HOME (31 MB, 20 plugins):
+
+| turn | `build_hooks_plugin_sources_ms` | `build_hooks_ms` |
+| --- | --- | --- |
+| 0 | 26.29 (cold) | 26.66 |
+| 1 | 0.216 | 0.928 |
+| 2 | 0.179 | 0.748 |
+| 3 | 0.156 | 0.657 |
+| 4 | 0.342 | 1.386 |
+
+`plugin_clear_ms` is non-zero every turn, proving the version check runs; the
+cache still serves. Cold 26 ms once, then ~0.2 ms. **No further code change
+needed for this regression.** Evidence:
+`analysis-artifacts/plugin-cache-rebuild-verified/VERIFICATION.md`.
+
+Gate lesson worth keeping: phase events only exist when
+`$HOME/diagnostics/provider-phase-trace.flag` contains `1`
+(`model_service::initialize_provider_phase_trace`). A probe HOME without that
+file silently produces empty logs — that is what made two earlier probe runs
+look like "no data" rather than "gate off".
+
+Accepted residual, deliberately **not** fixed: `replace_remote_installed_plugins_cache`
+clears the whole outcome cache when the remote installed-plugin set changes,
+while the key `(config_version, plugin_hooks_enabled)` excludes that set. A set
+change genuinely changes the plugin set, so reloading is required; only the
+granularity is coarse. One ~46 ms reload per thread per set change, and set
+changes are rare. Adding a set digest to the key would buy a rare 46 ms at the
+cost of a new invalidation surface — not worth it.
