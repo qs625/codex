@@ -1,5 +1,6 @@
 use super::*;
 use crate::manifest::load_plugin_manifest;
+use crate::test_support::plugin_config_layer_stack_from_config;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerSource;
 use config_service::ConfigLayerStack;
@@ -8,7 +9,6 @@ use config_service::ConfigRequirementsToml;
 use plugin_service_api::PluginId;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
-use crate::test_support::plugin_config_layer_stack_from_config;
 
 fn user_config_path(temp_dir: &TempDir, file_name: &str) -> AbsolutePathBuf {
     AbsolutePathBuf::from_absolute_path(temp_dir.path().join(file_name))
@@ -206,12 +206,16 @@ fn load_sources(plugin_root: &AbsolutePathBuf) -> (Vec<PluginHookSource>, Vec<St
             .join("plugin-data"),
     )
     .expect("plugin data root");
-    load_plugin_hooks(
-        plugin_root,
-        &plugin_id(),
-        &plugin_data_root,
-        &manifest.paths,
-    )
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("test runtime")
+        .block_on(load_plugin_hooks(
+            plugin_root,
+            &plugin_id(),
+            &plugin_data_root,
+            &manifest.paths,
+        ))
 }
 
 fn assert_sources(sources: &[PluginHookSource], expected_relative_paths: &[&str]) {
@@ -431,4 +435,114 @@ fn materialize_git_subdir_uses_sparse_checkout() {
         .expect("materialized path should be nested under checkout root");
     assert!(!checkout_root.join("root.txt").exists());
     assert!(!checkout_root.join("plugins/other/marker.txt").exists());
+}
+
+/// The async load path must not read manifests with blocking `std::fs`.
+///
+/// A blocking `read_to_string` inside `async fn load_plugin` parks a runtime
+/// worker for the whole read; on a cold page cache that is the wall-time cost
+/// we measured. This pins the real load path to the awaited variant. Reverting
+/// `load_plugin` to `load_plugin_manifest` makes it fail.
+#[test]
+fn async_plugin_load_uses_awaited_manifest_reads() {
+    let temp_dir = TempDir::new().expect("tempdir");
+    let codex_home = temp_dir.path().join("codex-home");
+    let cwd = temp_dir.path().join("cwd");
+    let plugins_root = codex_home.join("plugins");
+    fs::create_dir_all(cwd.as_path()).expect("cwd");
+    fs::create_dir_all(plugins_root.as_path()).expect("plugins root");
+    for index in 0..4 {
+        crate::test_support::write_plugin(
+            plugins_root.as_path(),
+            &format!("plugin-{index}"),
+            &format!("plugin-{index}"),
+        );
+    }
+    let plugins = (0..4)
+        .map(|index| format!("plugin-{index}@test-marketplace"))
+        .collect::<Vec<_>>();
+    fs::write(
+        codex_home.join("config.toml"),
+        format!(
+            "[plugins]\n{}",
+            plugins
+                .iter()
+                .map(|plugin| format!("\"{plugin}\" = {{ enabled = true }}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+    )
+    .expect("write config");
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let loaded = runtime.block_on(async {
+        let store = PluginStore::new(codex_home.clone());
+        for index in 0..4 {
+            let plugin_id =
+                PluginId::parse(&format!("plugin-{index}@test-marketplace")).expect("plugin id");
+            store
+                .install(
+                    AbsolutePathBuf::try_from(plugins_root.join(format!("plugin-{index}")))
+                        .expect("absolute source path"),
+                    plugin_id,
+                )
+                .expect("install plugin");
+        }
+        let config =
+            crate::test_support::load_plugins_config(codex_home.as_path(), cwd.as_path()).await;
+        let outcome = load_plugins_from_layer_stack(
+            &config.config_layer_stack,
+            HashMap::new(),
+            &store,
+            /*restriction_product*/ None,
+            /*plugin_hooks_enabled*/ true,
+        )
+        .await;
+        assert_eq!(
+            outcome.plugins().len(),
+            4,
+            "all installed plugins must be loaded"
+        );
+        assert!(
+            outcome
+                .plugins()
+                .iter()
+                .all(|plugin| plugin.error.is_none()),
+            "fixture plugins must load cleanly: {:?}",
+            outcome
+                .plugins()
+                .iter()
+                .map(|plugin| plugin.error.clone())
+                .collect::<Vec<_>>()
+        );
+        outcome
+    });
+    let _ = loaded;
+
+    // The loader reads manifests from the installed cache roots (the store's
+    // active root), not from the source tree, so assert on those.
+    let store = PluginStore::new(codex_home.clone());
+    let mut counts = crate::manifest::tests_support::ReadCounts::default();
+    for index in 0..4 {
+        let plugin_id =
+            PluginId::parse(&format!("plugin-{index}@test-marketplace")).expect("plugin id");
+        let root = store
+            .active_plugin_root(&plugin_id)
+            .expect("installed root");
+        let c = crate::manifest::tests_support::take_read_counts(root.as_path());
+        counts.sync += c.sync;
+        counts.awaited += c.awaited;
+    }
+    assert!(
+        counts.awaited >= 4,
+        "the load path must read every manifest through the awaited variant, got {}",
+        counts.awaited
+    );
+    assert_eq!(
+        counts.sync, 0,
+        "the load path must not fall back to blocking manifest reads"
+    );
 }

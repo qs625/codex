@@ -21,6 +21,7 @@ use crate::loader::remote_installed_plugins_to_config;
 use crate::loader::skill_config_layer_stack_from_config_layer_stack;
 use crate::manifest::PluginManifestInterface;
 use crate::manifest::load_plugin_manifest;
+use crate::manifest::load_plugin_manifest_async;
 use crate::marketplace::MarketplaceError;
 use crate::marketplace::MarketplaceInterface;
 use crate::marketplace::MarketplaceListError;
@@ -42,12 +43,12 @@ use crate::startup_sync::read_curated_plugins_sha;
 use crate::store::PluginInstallResult as StorePluginInstallResult;
 use crate::store::PluginStore;
 use crate::store::PluginStoreError;
-use config_service::clear_user_plugin;
-use config_service::set_user_plugin_enabled;
-use config_service::version_for_toml;
 use codex_async_utils::single_flight::SingleFlight;
 use codex_config_types::PluginConfig;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use config_service::clear_user_plugin;
+use config_service::set_user_plugin_enabled;
+use config_service::version_for_toml;
 use hooks_api::plugin_hook_declarations;
 use plugin_service_api::AppConnectorId;
 use plugin_service_api::PluginCapabilitySummary;
@@ -338,7 +339,9 @@ impl PluginsManager {
         // readers run the full layer stack once. `force_reload` must not join
         // another caller's result, so it always runs the load on its own.
         if force_reload {
-            return self.load_enabled_outcome(config, &config_version, plugin_hooks_enabled).await;
+            return self
+                .load_enabled_outcome(config, &config_version, plugin_hooks_enabled)
+                .await;
         }
 
         let key = EnabledLoadKey {
@@ -858,9 +861,11 @@ impl PluginsManager {
                 "path does not exist or is not a directory".to_string(),
             ));
         }
-        let manifest = load_plugin_manifest(source_path.as_path()).ok_or_else(|| {
-            MarketplaceError::InvalidPlugin("missing or invalid plugin.json".to_string())
-        })?;
+        let manifest = load_plugin_manifest_async(source_path.as_path())
+            .await
+            .ok_or_else(|| {
+                MarketplaceError::InvalidPlugin("missing or invalid plugin.json".to_string())
+            })?;
         let description = manifest.description.clone();
         let marketplace_category = plugin
             .interface
@@ -885,7 +890,8 @@ impl PluginsManager {
         let hooks = if config.plugin_hooks_enabled {
             let plugin_data_root = self.store.plugin_data_root(&plugin_id);
             let (hook_sources, _hook_load_warnings) =
-                load_plugin_hooks(&source_path, &plugin_id, &plugin_data_root, &manifest.paths);
+                load_plugin_hooks(&source_path, &plugin_id, &plugin_data_root, &manifest.paths)
+                    .await;
             plugin_hook_declarations(&hook_sources)
                 .into_iter()
                 .map(|hook| PluginHookSummary {

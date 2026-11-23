@@ -138,9 +138,99 @@ enum RawPluginManifestHooks {
 }
 
 pub fn load_plugin_manifest(plugin_root: &Path) -> Option<PluginManifest> {
+    #[cfg(test)]
+    crate::manifest::tests_support::record_sync_manifest_read(plugin_root);
     let manifest_path = find_plugin_manifest_path(plugin_root)?;
     let contents = fs::read_to_string(&manifest_path).ok()?;
-    match serde_json::from_str::<RawPluginManifest>(&contents) {
+    parse_plugin_manifest(plugin_root, &manifest_path, &contents)
+}
+
+/// Async variant of [`load_plugin_manifest`] for callers on a tokio runtime.
+///
+/// The sync version blocks the calling thread on `is_file` probes plus a
+/// `read_to_string`. On the plugin load path that runs once per plugin inside a
+/// `buffered` stream, so a cold page cache parks a worker thread for the whole
+/// read. This variant keeps the exact same probe order, parsing and fallbacks;
+/// only the I/O is awaited.
+pub async fn load_plugin_manifest_async(plugin_root: &Path) -> Option<PluginManifest> {
+    #[cfg(test)]
+    crate::manifest::tests_support::record_async_manifest_read(plugin_root);
+    let manifest_path = find_plugin_manifest_path_async(plugin_root).await?;
+    let contents = tokio::fs::read_to_string(&manifest_path).await.ok()?;
+    parse_plugin_manifest(plugin_root, &manifest_path, &contents)
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    // Counts are keyed by plugin root, so a test that asserts on its own temp
+    // directory cannot see reads from any concurrently running test. A plain
+    // process-wide counter would make that assertion flaky under `cargo test`'s
+    // default parallelism.
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::sync::Mutex;
+    use std::sync::PoisonError;
+
+    #[derive(Debug, Default, Clone, Copy)]
+    pub(crate) struct ReadCounts {
+        pub(crate) sync: usize,
+        pub(crate) awaited: usize,
+    }
+
+    static READS_BY_ROOT: Mutex<Option<HashMap<String, ReadCounts>>> = Mutex::new(None);
+
+    fn record(plugin_root: &Path, awaited: bool) {
+        let mut guard = READS_BY_ROOT.lock().unwrap_or_else(PoisonError::into_inner);
+        let map = guard.get_or_insert_with(HashMap::new);
+        let entry = map
+            .entry(plugin_root.to_string_lossy().into_owned())
+            .or_default();
+        if awaited {
+            entry.awaited += 1;
+        } else {
+            entry.sync += 1;
+        }
+    }
+
+    pub(crate) fn record_sync_manifest_read(plugin_root: &Path) {
+        record(plugin_root, false);
+    }
+
+    pub(crate) fn record_async_manifest_read(plugin_root: &Path) {
+        record(plugin_root, true);
+    }
+
+    /// Read and reset the counts recorded for one plugin root.
+    pub(crate) fn take_read_counts(plugin_root: &Path) -> ReadCounts {
+        let mut guard = READS_BY_ROOT.lock().unwrap_or_else(PoisonError::into_inner);
+        guard
+            .get_or_insert_with(HashMap::new)
+            .remove(&plugin_root.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
+/// Awaited twin of `find_plugin_manifest_path` with identical candidate order.
+pub(crate) async fn find_plugin_manifest_path_async(
+    plugin_root: &Path,
+) -> Option<std::path::PathBuf> {
+    for candidate in plugin_service_api::plugin_manifest_candidate_paths(plugin_root) {
+        if tokio::fs::metadata(&candidate)
+            .await
+            .is_ok_and(|metadata| metadata.is_file())
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn parse_plugin_manifest(
+    plugin_root: &Path,
+    manifest_path: &Path,
+    contents: &str,
+) -> Option<PluginManifest> {
+    match serde_json::from_str::<RawPluginManifest>(contents) {
         Ok(manifest) => {
             let RawPluginManifest {
                 name: raw_name,

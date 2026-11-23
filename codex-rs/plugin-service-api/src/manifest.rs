@@ -15,6 +15,16 @@ pub fn find_plugin_manifest_path(plugin_root: &Path) -> Option<PathBuf> {
         .find(|manifest_path| manifest_path.is_file())
 }
 
+/// Manifest paths to probe, in priority order.
+///
+/// Shared by the sync probe above and async callers that must not block a
+/// runtime worker thread on `is_file`.
+pub fn plugin_manifest_candidate_paths(plugin_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    DISCOVERABLE_PLUGIN_MANIFEST_PATHS
+        .iter()
+        .map(move |relative_path| plugin_root.join(relative_path))
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawPluginManifestName {
