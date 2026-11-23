@@ -2057,3 +2057,38 @@ Next tranche: shrink at write time so duplicate sections never reach disk, while
 staying bit-compatible with the read-side backward resolution. Owner asked for a
 design proposal first (baseline lifetime across restarts, segment-boundary
 full-record rule, concurrency).
+
+### User bug: switching threads types terminal escape garbage into the input (2026-11-23)
+
+User report: "terminal 打开时, 切换 thread 会输入一堆乱码", with a screenshot of
+the input box containing:
+
+```
+11;rgb:fbfb/fafa/f8f83R3;3R1;2cR1;2cR1;2cR1;2cR1;2cR1;2cR1\
+;2c11;rgb:fbfb/fafa/f8f81R1;2c11;rgb:fbfb/fafa/f8f8[?1;2cafa/f8\
+```
+
+Diagnosis (confirmed against the installed `@xterm/xterm` bundle, not guessed):
+the fragments are **terminal query replies** — `11;rgb:…` is the OSC 11
+background-color reply, `3;3R` is a CPR cursor-position reply, `?1;2c` is a DA1
+device-attributes reply.
+
+In `node_modules/@xterm/xterm/lib/xterm.js`, every one of those replies is
+emitted with `coreService.triggerDataEvent(...)` **without** the second
+argument, i.e. `t = false`, which means it is delivered on **`onData`**, not
+`onBinary`:
+
+- OSC 10/11: ``triggerDataEvent(`${ESC}]${i};${toRgbString(s)}${ST}`)``
+- CPR: `deviceStatus` case 6 → ``triggerDataEvent(`${ESC}[${y};${x}R`)``
+- DA1: ``triggerDataEvent(ESC + "[?1;2c")``
+
+`TerminalPanel.tsx:503` subscribes `terminal.onData(...)` **before** `:554`
+writes `mountedTab.replayBase64`. So when the replay buffer contains any of
+those query sequences, xterm answers them, and the answer is immediately
+forwarded to the pty as if the user had typed it. Switching threads re-mounts
+and re-replays, so it repeats — and each reply lands in the command's stdout,
+which then enters the next replay, which is why it multiplies.
+
+Dispatched to `owner_dev_2` with an explicit ban on string/regex filtering and
+on debounce timers: the fix must gate forwarding on a real "replaying" state
+and release it from `terminal.write`'s completion callback.
