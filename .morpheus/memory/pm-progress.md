@@ -1565,3 +1565,29 @@ is dominated by upstream generation latency plus the number of round trips
 transport. Local work we still control on that path is what the three active
 tranches target: skill rescan per turn, plugin load per spawn, and the warm-turn
 rollout tail rescan.
+
+### Diagnostic flag cost on the warm turn: real but small (2026-11-23)
+
+`diagnostics/provider-phase-trace.flag` has been `1` since 11-17, so every
+installed request has been paying `attach_body_size_probe`
+(`model-service/src/client/telemetry.rs:376`), which re-walks the serialized body
+to measure `instructions`/`tools`/`input` spans.
+
+Measured directly with `analysis-artifacts/warm-probe/ack_only.py` (same thread,
+same binary, two turns per process, flag toggled between runs):
+
+| condition | cold ack | warm ack |
+| --- | --- | --- |
+| flag on | 413.0 / 355.0 / 421.5 ms | 96.6 / 82.5 / 88.4 ms |
+| flag off | 447.9 / 250.1 ms | 81.8 / 80.8 ms |
+
+So the diagnostic probe costs roughly **5–15ms on the warm turn**, not the
+60ms+ the request size would suggest — `measure_json_body` walks with
+`RawValue` and `IgnoredAny`, so it never allocates the payload. Cold ack is too
+noisy to compare (250–448ms).
+
+Conclusion: leave the flag on for now (it is the only source of the phase data
+this whole effort runs on), but note that it is diagnostic-mode-only overhead
+and must not be attributed to the user path. If the flag is ever turned off,
+expect warm turns to get a few ms faster and all `turn_start_phases` /
+`skills_for_config_phases` / `session_spawn_phases` data to disappear.
