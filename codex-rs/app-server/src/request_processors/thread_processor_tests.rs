@@ -297,6 +297,170 @@ mod thread_processor_behavior_tests {
     }
 
     #[tokio::test]
+    async fn resume_config_matches_direct_load_for_existing_persisted_provider() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\n\
+             [model_providers.custom]\nname = \"custom\"\nbase_url = \"https://custom.test/v1\"\n\
+             [agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n",
+        )
+        .await?;
+        tokio::fs::write(
+            home.path().join("live-role.toml"),
+            "developer_instructions = \"role instructions\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let mut metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "custom-model".into(),
+                model_provider: "custom".into(),
+                reasoning_effort: Some(ReasoningEffort::High),
+                service_tier: None,
+            },
+        );
+        metadata.cwd = home.path().to_path_buf();
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let cwd = Some(home.path().to_path_buf());
+        let actual = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides.clone(),
+            typesafe_overrides.clone(),
+            &InitialHistory::New,
+            Some(&metadata),
+            cwd.clone(),
+            Some("live_role"),
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+
+        // Reference: the pre-optimization shape minus the redundant probe —
+        // one load, live-layer retention, then the role rebuild — using the
+        // cwd the resume actually resolved so both see the same project layer.
+        let mut reference_overrides = typesafe_overrides;
+        reference_overrides.cwd = Some(actual.cwd.to_path_buf());
+        let mut expected = manager
+            .load_for_cwd(
+                request_overrides,
+                reference_overrides,
+                Some(actual.cwd.to_path_buf()),
+            )
+            .await?;
+        codex_agent_runtime::apply_role_to_config(&mut expected, Some("live_role"))
+            .await
+            .map_err(anyhow::Error::msg)?;
+
+        assert_eq!(
+            actual, expected,
+            "resume config must stay field-for-field identical to a direct load + role apply"
+        );
+        assert!(
+            actual.startup_warnings.is_empty(),
+            "an existing persisted provider must not add a fallback warning: {:?}",
+            actual.startup_warnings
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn vanished_provider_fallback_still_retains_live_layers() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let config_path = home.path().join("config.toml");
+        tokio::fs::write(
+            &config_path,
+            "model_provider = \"openai\"\ninclude_environment_context = true\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let initial = manager
+            .load_for_cwd(
+                Some(HashMap::from([(
+                    "features.plugins".to_string(),
+                    serde_json::json!(false),
+                )])),
+                ConfigOverrides::default(),
+                Some(home.path().to_path_buf()),
+            )
+            .await?;
+        let live_layers = initial
+            .config_layer_stack
+            .get_layers(
+                config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+                true,
+            )
+            .into_iter()
+            .filter(|layer| {
+                matches!(
+                    layer.name,
+                    codex_config_types::ConfigLayerSource::SessionFlags
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: Some(ReasoningEffort::High),
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+
+        let config = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            Some(live_layers.as_slice()),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+
+        assert_eq!(config.model_provider_id, "openai");
+        assert!(
+            !config.features.enabled(codex_features::Feature::Plugins),
+            "the fallback reload must still retain caller live layers"
+        );
+        assert!(
+            config
+                .startup_warnings
+                .iter()
+                .any(|warning| warning.contains("modelhub")),
+            "expected a fallback warning after the reload, got {:?}",
+            config.startup_warnings
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn vanished_persisted_provider_falls_back_to_default_with_warning() -> Result<()> {
         let home = tempfile::TempDir::new()?;
         // `modelhub` is intentionally absent: the thread's persisted provider
@@ -539,6 +703,67 @@ mod thread_processor_behavior_tests {
             result.is_err(),
             "the profile default is missing, so falling back must not succeed"
         );
+        Ok(())
+    }
+
+    /// Both the main resume load and the role-cwd retry load go through this
+    /// helper, so its fallback contract is what keeps the two paths identical.
+    #[tokio::test]
+    async fn vanished_provider_fallback_helper_falls_back_only_for_persisted_provider() -> Result<()>
+    {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("modelhub-gpt-5".into()),
+            model_provider: Some("modelhub".into()),
+            ..ConfigOverrides::default()
+        };
+        let (config, warning) = load_resume_config_with_vanished_provider_fallback(
+            &manager,
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            /*persisted_model_provider_override*/ true,
+            Some(home.path().to_path_buf()),
+            /*timings*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(config.model_provider_id, "openai");
+        assert!(
+            warning
+                .as_deref()
+                .is_some_and(|text| text.contains("modelhub")),
+            "a vanished persisted provider must yield the fallback warning"
+        );
+
+        // The same missing provider must stay a hard error when it came from an
+        // explicit caller selection rather than persisted metadata.
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides {
+            model: Some("modelhub-gpt-5".into()),
+            model_provider: Some("modelhub".into()),
+            ..ConfigOverrides::default()
+        };
+        let err = load_resume_config_with_vanished_provider_fallback(
+            &manager,
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            /*persisted_model_provider_override*/ false,
+            Some(home.path().to_path_buf()),
+            /*timings*/ None,
+        )
+        .await
+        .expect_err("explicit caller provider must not silently fall back");
+        assert!(err.message.contains("modelhub"), "got {err:?}");
         Ok(())
     }
 

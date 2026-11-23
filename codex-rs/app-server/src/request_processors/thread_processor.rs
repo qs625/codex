@@ -276,10 +276,18 @@ pub(super) async fn load_resume_config_for_agent_role(
     persisted_model_provider_override: bool,
 ) -> Result<Config, JSONRPCErrorError> {
     load_resume_config_for_agent_role_with_live_layers(
-        config_manager, request_overrides, typesafe_overrides, thread_history,
-        persisted_metadata, stored_thread_cwd, resume_agent_role, prefer_persisted_cwd,
-        persisted_model_provider_override, None,
-    ).await
+        config_manager,
+        request_overrides,
+        typesafe_overrides,
+        thread_history,
+        persisted_metadata,
+        stored_thread_cwd,
+        resume_agent_role,
+        prefer_persisted_cwd,
+        persisted_model_provider_override,
+        None,
+    )
+    .await
 }
 
 /// Whether a missing provider should fall back to the default provider instead
@@ -294,6 +302,48 @@ pub(super) async fn load_resume_config_for_agent_role(
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
     config_manager: &ConfigManager,
+    request_overrides: Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: ConfigOverrides,
+    thread_history: &InitialHistory,
+    persisted_metadata: Option<&ThreadMetadata>,
+    stored_thread_cwd: Option<PathBuf>,
+    resume_agent_role: Option<&str>,
+    prefer_persisted_cwd: bool,
+    persisted_model_provider_override: bool,
+    live_layers: Option<&[config_service::ConfigLayerEntry]>,
+) -> Result<Config, JSONRPCErrorError> {
+    load_resume_config_for_agent_role_with_live_layers_timed(
+        config_manager,
+        request_overrides,
+        typesafe_overrides,
+        thread_history,
+        persisted_metadata,
+        stored_thread_cwd,
+        resume_agent_role,
+        prefer_persisted_cwd,
+        persisted_model_provider_override,
+        live_layers,
+        None,
+    )
+    .await
+}
+
+/// Opt-in sub-laps for `resume_load_config_ms`, recorded only when the caller
+/// passes a sink (i.e. under the existing phase-timing gate).
+#[derive(Default)]
+pub(super) struct ResumeConfigTimings {
+    pub(super) provider_fallback_check: Option<std::time::Duration>,
+    pub(super) fallback_reload: Option<std::time::Duration>,
+    pub(super) load_for_cwd: Option<std::time::Duration>,
+    pub(super) retain_live_flags: Option<std::time::Duration>,
+    pub(super) apply_role: Option<std::time::Duration>,
+    pub(super) role: Option<codex_agent_runtime::RoleConfigTimings>,
+    pub(super) total: Option<std::time::Duration>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
+    config_manager: &ConfigManager,
     mut request_overrides: Option<HashMap<String, serde_json::Value>>,
     mut typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
@@ -303,7 +353,9 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
     prefer_persisted_cwd: bool,
     persisted_model_provider_override: bool,
     live_layers: Option<&[config_service::ConfigLayerEntry]>,
+    mut timings: Option<&mut ResumeConfigTimings>,
 ) -> Result<Config, JSONRPCErrorError> {
+    let total_started = timings.as_ref().map(|_| std::time::Instant::now());
     let clear_reasoning_effort = request_overrides
         .as_mut()
         .and_then(|overrides| overrides.get("model_reasoning_effort"))
@@ -332,44 +384,24 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
     };
     let resume_cwd = cwd_candidates.first().cloned();
 
-    // A persisted provider that no longer exists in the current config would
-    // make `load_for_cwd` fail with a NotFound error. Decide up front from the
-    // loaded config layers (the same source `Config::load` resolves providers
-    // from) instead of matching on the error text, then drop only the
-    // persisted provider/model so the thread resumes on the default provider.
-    let mut fallback_warning = None;
-    if persisted_model_provider_override
-        && let Some(persisted_provider) = typesafe_overrides.model_provider.clone()
-        && !persisted_provider.is_empty()
-        && let Some(warning) = persisted_provider_fallback_warning(
-            config_manager,
-            resume_cwd.clone(),
-            &persisted_provider,
-            typesafe_overrides.config_profile.as_deref(),
-        )
-        .await
-    {
-        typesafe_overrides.model_provider = None;
-        typesafe_overrides.model = None;
-        // Reasoning effort is part of the same persisted model trio; leaving it
-        // would apply a stale model's effort to the default provider's model.
-        if let Some(overrides) = request_overrides.as_mut() {
-            overrides.remove("model_reasoning_effort");
-        }
-        fallback_warning = Some(warning);
-    }
-
-    let mut config = config_manager
-        .load_for_cwd(
-            request_overrides.clone(),
-            typesafe_overrides.clone(),
-            resume_cwd,
-        )
-        .await
-        .map_err(|err| config_load_error(&err))?;
+    let (mut config, fallback_warning) = load_resume_config_with_vanished_provider_fallback(
+        config_manager,
+        &mut request_overrides,
+        &mut typesafe_overrides,
+        persisted_model_provider_override,
+        resume_cwd,
+        timings.as_deref_mut(),
+    )
+    .await?;
+    let retain_started = timings.as_ref().map(|_| std::time::Instant::now());
     if let Some(layers) = live_layers {
-        config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
-            .await.map_err(|err| config_load_error(&err))?;
+        config = config_manager
+            .retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
+            .await
+            .map_err(|err| config_load_error(&err))?;
+    }
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), retain_started) {
+        timings.retain_live_flags = Some(started.elapsed());
     }
     // Apply after the optional live-layer rebuild: that path constructs a fresh
     // `Config` and would otherwise drop the fallback warning. The agent-role
@@ -386,29 +418,57 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
     }
 
     let Some(agent_role) = resume_agent_role else {
+        if let (Some(timings), Some(started)) = (timings, total_started) {
+            timings.total = Some(started.elapsed());
+        }
         return Ok(config);
     };
-    match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await {
+    let role_started = timings.as_ref().map(|_| std::time::Instant::now());
+    let mut role_timings = timings
+        .as_ref()
+        .map(|_| codex_agent_runtime::RoleConfigTimings::default());
+    let role_result = codex_agent_runtime::apply_role_to_config_with_timings(
+        &mut config,
+        Some(agent_role),
+        role_timings.as_mut(),
+    )
+    .await;
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_started) {
+        timings.apply_role = Some(started.elapsed());
+        timings.role = role_timings.take();
+    }
+    match role_result {
         Ok(()) => {
             // `apply_role_to_config` rebuilds `Config` from a fresh layer stack,
             // dropping startup warnings, so re-apply the fallback warning.
             push_fallback_warning(&mut config);
+            if let (Some(timings), Some(started)) = (timings, total_started) {
+                timings.total = Some(started.elapsed());
+            }
             Ok(config)
         }
         Err(err) if is_unknown_agent_type_error(&err) => {
             let mut last_err = err;
             for cwd in cwd_candidates.into_iter().skip(1) {
-                let mut config = config_manager
-                    .load_for_cwd(
-                        request_overrides.clone(),
-                        typesafe_overrides.clone(),
+                let (mut config, retry_fallback_warning) =
+                    load_resume_config_with_vanished_provider_fallback(
+                        config_manager,
+                        &mut request_overrides,
+                        &mut typesafe_overrides,
+                        persisted_model_provider_override,
                         Some(cwd),
+                        /*timings*/ None,
                     )
-                    .await
-                    .map_err(|err| config_load_error(&err))?;
+                    .await?;
                 if let Some(layers) = live_layers {
-                    config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
-                        .await.map_err(|err| config_load_error(&err))?;
+                    config = config_manager
+                        .retain_live_caller_capability_flags(
+                            config,
+                            layers,
+                            typesafe_overrides.clone(),
+                        )
+                        .await
+                        .map_err(|err| config_load_error(&err))?;
                 }
                 if clear_reasoning_effort {
                     config.model_reasoning_effort = None;
@@ -416,7 +476,12 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
                 match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
                 {
                     Ok(()) => {
-                        push_fallback_warning(&mut config);
+                        if let Some(warning) = retry_fallback_warning {
+                            config.startup_warnings.push(warning);
+                        }
+                        if let (Some(timings), Some(started)) = (timings, total_started) {
+                            timings.total = Some(started.elapsed());
+                        }
                         return Ok(config);
                     }
                     Err(err) if is_unknown_agent_type_error(&err) => {
@@ -429,6 +494,81 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         }
         Err(err) => Err(invalid_request(err)),
     }
+}
+
+/// Loads the resume config, falling back only when a *persisted* provider has
+/// vanished from the current config.
+///
+/// A persisted provider that no longer exists makes `load_for_cwd` fail with
+/// `NotFound`. Resolve that question only after such a failure instead of
+/// probing the layer stack first: the probe re-reads every config layer on each
+/// resume, doubling the common-case cost even though the fallback almost never
+/// applies. Any other error, or a NotFound that is not explained by a vanished
+/// persisted provider, is returned unchanged.
+async fn load_resume_config_with_vanished_provider_fallback(
+    config_manager: &ConfigManager,
+    request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
+    typesafe_overrides: &mut ConfigOverrides,
+    persisted_model_provider_override: bool,
+    cwd: Option<PathBuf>,
+    timings: Option<&mut ResumeConfigTimings>,
+) -> Result<(Config, Option<String>), JSONRPCErrorError> {
+    let mut timings = timings;
+    let load_started = timings.as_ref().map(|_| std::time::Instant::now());
+    let loaded = config_manager
+        .load_for_cwd(
+            request_overrides.clone(),
+            typesafe_overrides.clone(),
+            cwd.clone(),
+        )
+        .await;
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), load_started) {
+        timings.load_for_cwd = Some(started.elapsed());
+    }
+    let err = match loaded {
+        Ok(config) => return Ok((config, None)),
+        Err(err) => err,
+    };
+    if !persisted_model_provider_override || err.kind() != std::io::ErrorKind::NotFound {
+        return Err(config_load_error(&err));
+    }
+
+    let fallback_check_started = timings.as_ref().map(|_| std::time::Instant::now());
+    let warning = match typesafe_overrides.model_provider.as_deref() {
+        Some(provider) if !provider.is_empty() => {
+            persisted_provider_fallback_warning(
+                config_manager,
+                cwd.clone(),
+                provider,
+                typesafe_overrides.config_profile.as_deref(),
+            )
+            .await
+        }
+        _ => None,
+    };
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), fallback_check_started) {
+        timings.provider_fallback_check = Some(started.elapsed());
+    }
+    let Some(warning) = warning else {
+        return Err(config_load_error(&err));
+    };
+
+    typesafe_overrides.model_provider = None;
+    typesafe_overrides.model = None;
+    // Reasoning effort is part of the same persisted model trio; leaving it
+    // would apply a stale model's effort to the default provider's model.
+    if let Some(overrides) = request_overrides.as_mut() {
+        overrides.remove("model_reasoning_effort");
+    }
+    let reload_started = timings.as_ref().map(|_| std::time::Instant::now());
+    let reloaded = config_manager
+        .load_for_cwd(request_overrides.clone(), typesafe_overrides.clone(), cwd)
+        .await
+        .map_err(|err| config_load_error(&err))?;
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), reload_started) {
+        timings.fallback_reload = Some(started.elapsed());
+    }
+    Ok((reloaded, Some(warning)))
 }
 
 /// The effective config plus the provider IDs `Config::load` can resolve for it.

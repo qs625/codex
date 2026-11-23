@@ -24,9 +24,29 @@ use config_service::ConfigLayerStack;
 use config_service::ConfigLayerStackOrdering;
 use config_service::ConfigOverrides;
 use serde::Serialize;
+use std::time::Duration;
+use std::time::Instant;
 use toml::Value as TomlValue;
 
 pub const AGENT_TYPE_UNAVAILABLE_ERROR: &str = "agent type is currently not available";
+
+/// Opt-in sub-laps for the agent-role config rebuild.
+///
+/// Callers pass `None` on the normal path so an install that does not opt into
+/// phase tracing pays nothing beyond a boolean branch. Every lap is a plain
+/// `Instant` delta; no state is cached across calls, so config reload semantics
+/// are unchanged.
+#[derive(Default, Debug, Clone)]
+pub struct RoleConfigTimings {
+    pub load_role_layer: Option<Duration>,
+    pub clone_config: Option<Duration>,
+    pub build_layer_stack: Option<Duration>,
+    pub resolved_profile_layer: Option<Duration>,
+    pub resolved_profile_deserialize: Option<Duration>,
+    pub deserialize_effective: Option<Duration>,
+    pub load_with_layer_stack: Option<Duration>,
+    pub total: Option<Duration>,
+}
 
 #[derive(Debug, Clone)]
 pub struct AgentRoleLayer {
@@ -100,13 +120,22 @@ pub async fn apply_role_to_config(
     config: &mut Config,
     role_name: Option<&str>,
 ) -> Result<(), String> {
+    apply_role_to_config_with_timings(config, role_name, None).await
+}
+
+/// Same as [`apply_role_to_config`], recording opt-in sub-lap timings.
+pub async fn apply_role_to_config_with_timings(
+    config: &mut Config,
+    role_name: Option<&str>,
+    timings: Option<&mut RoleConfigTimings>,
+) -> Result<(), String> {
     let role_name = role_name.unwrap_or(DEFAULT_ROLE_NAME);
 
     let role = resolve_role_config(&config.agent_roles, role_name)
         .cloned()
         .ok_or_else(|| format!("unknown agent_type '{role_name}'"))?;
 
-    apply_role_to_config_inner(config, role_name, &role)
+    apply_role_to_config_inner(config, role_name, &role, timings)
         .await
         .map_err(|err| {
             tracing::warn!("failed to apply role to config: {err}");
@@ -118,8 +147,15 @@ async fn apply_role_to_config_inner(
     config: &mut Config,
     role_name: &str,
     role: &AgentRoleConfig,
+    mut timings: Option<&mut RoleConfigTimings>,
 ) -> anyhow::Result<()> {
-    let Some(role_layer) = load_agent_role_layer(config, role_name).await? else {
+    let total_started = timings.as_ref().map(|_| Instant::now());
+    let role_layer_started = timings.as_ref().map(|_| Instant::now());
+    let role_layer = load_agent_role_layer(config, role_name).await?;
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_layer_started) {
+        timings.load_role_layer = Some(started.elapsed());
+    }
+    let Some(role_layer) = role_layer else {
         return Ok(());
     };
     let role_layer_toml = role_layer.into_config();
@@ -134,12 +170,17 @@ async fn apply_role_to_config_inner(
     let (preserve_current_profile, preserve_current_provider) =
         preservation_policy(config, &role_layer_toml);
 
+    let clone_started = timings.as_ref().map(|_| Instant::now());
     let current_config = config.clone();
+    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), clone_started) {
+        timings.clone_config = Some(started.elapsed());
+    }
     let mut next_config = reload::build_next_config(
         config,
         role_layer_toml.clone(),
         preserve_current_profile,
         preserve_current_provider,
+        timings.as_deref_mut(),
     )
     .await?;
     preserve_runtime_session_fields(&current_config, &mut next_config, &role_layer_toml);
@@ -148,6 +189,9 @@ async fn apply_role_to_config_inner(
         resolve_allowlist_patterns(&role.tool_allowlist, inherited_tool_patterns);
     config.agent_skill_patterns =
         resolve_allowlist_patterns(&role.skill_allowlist, inherited_skill_patterns);
+    if let (Some(timings), Some(started)) = (timings, total_started) {
+        timings.total = Some(started.elapsed());
+    }
     Ok(())
 }
 
@@ -280,17 +324,31 @@ mod reload {
         role_layer_toml: TomlValue,
         preserve_current_profile: bool,
         preserve_current_provider: bool,
+        mut timings: Option<&mut RoleConfigTimings>,
     ) -> anyhow::Result<Config> {
         let active_profile_name = preserve_current_profile
             .then_some(config.active_profile.as_deref())
             .flatten();
-        let config_layer_stack =
-            build_config_layer_stack(config, &role_layer_toml, active_profile_name)?;
+        let stack_started = timings.as_ref().map(|_| Instant::now());
+        let config_layer_stack = build_config_layer_stack(
+            config,
+            &role_layer_toml,
+            active_profile_name,
+            timings.as_deref_mut(),
+        )?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), stack_started) {
+            timings.build_layer_stack = Some(started.elapsed());
+        }
+        let deserialize_started = timings.as_ref().map(|_| Instant::now());
         let mut merged_config = deserialize_effective_config(config, &config_layer_stack)?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), deserialize_started) {
+            timings.deserialize_effective = Some(started.elapsed());
+        }
         if preserve_current_profile {
             merged_config.profile = None;
         }
 
+        let load_started = timings.as_ref().map(|_| Instant::now());
         let mut next_config = Config::load_config_with_layer_stack(
             LOCAL_FS.as_ref(),
             merged_config,
@@ -299,6 +357,9 @@ mod reload {
             config_layer_stack,
         )
         .await?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), load_started) {
+            timings.load_with_layer_stack = Some(started.elapsed());
+        }
         if preserve_current_profile {
             next_config.active_profile = config.active_profile.clone();
         }
@@ -309,14 +370,24 @@ mod reload {
         config: &Config,
         role_layer_toml: &TomlValue,
         active_profile_name: Option<&str>,
+        mut timings: Option<&mut RoleConfigTimings>,
     ) -> anyhow::Result<ConfigLayerStack> {
         let mut layers = existing_layers(config);
         if let Some(session_runtime_layer) = session_runtime_layer(config, role_layer_toml)? {
             insert_layer(&mut layers, session_runtime_layer);
         }
-        if let Some(resolved_profile_layer) =
-            resolved_profile_layer(config, &layers, role_layer_toml, active_profile_name)?
-        {
+        let profile_started = timings.as_ref().map(|_| Instant::now());
+        let resolved = resolved_profile_layer(
+            config,
+            &layers,
+            role_layer_toml,
+            active_profile_name,
+            timings.as_deref_mut(),
+        )?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), profile_started) {
+            timings.resolved_profile_layer = Some(started.elapsed());
+        }
+        if let Some(resolved_profile_layer) = resolved {
             insert_layer(&mut layers, resolved_profile_layer);
         }
         insert_layer(&mut layers, role_layer(role_layer_toml.clone()));
@@ -332,6 +403,7 @@ mod reload {
         existing_layers: &[ConfigLayerEntry],
         role_layer_toml: &TomlValue,
         active_profile_name: Option<&str>,
+        mut timings: Option<&mut RoleConfigTimings>,
     ) -> anyhow::Result<Option<ConfigLayerEntry>> {
         let Some(active_profile_name) = active_profile_name else {
             return Ok(None);
@@ -339,6 +411,7 @@ mod reload {
 
         let mut layers = existing_layers.to_vec();
         insert_layer(&mut layers, role_layer(role_layer_toml.clone()));
+        let deserialize_started = timings.as_ref().map(|_| Instant::now());
         let merged_config = deserialize_effective_config(
             config,
             &ConfigLayerStack::new(
@@ -347,12 +420,18 @@ mod reload {
                 config.config_layer_stack.requirements_toml().clone(),
             )?,
         )?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), deserialize_started) {
+            timings.resolved_profile_deserialize = Some(started.elapsed());
+        }
         let resolved_profile =
             merged_config.get_config_profile(Some(active_profile_name.to_string()))?;
-        Ok(Some(ConfigLayerEntry::new(
-            ConfigLayerSource::SessionFlags,
-            TomlValue::try_from(resolved_profile)?,
-        ).with_role_derived_origin()))
+        Ok(Some(
+            ConfigLayerEntry::new(
+                ConfigLayerSource::SessionFlags,
+                TomlValue::try_from(resolved_profile)?,
+            )
+            .with_role_derived_origin(),
+        ))
     }
 
     fn session_runtime_layer(
