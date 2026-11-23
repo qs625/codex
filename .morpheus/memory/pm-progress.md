@@ -2873,3 +2873,49 @@ change genuinely changes the plugin set, so reloading is required; only the
 granularity is coarse. One ~46 ms reload per thread per set change, and set
 changes are rare. Adding a set digest to the key would buy a rare 46 ms at the
 cost of a new invalidation surface — not worth it.
+
+### Merged: loaded-resume projected read is ~2x faster (2026-11-23)
+
+`c7da14e5d1` merges `perf/resume-projected-read` (`e4932719d1` +
+`93e3741359`). Targets `resume_projected_read_ms`, which every warm
+`turn/start` pays (p50 ~11 ms, p90 ~31 ms on the installed capsule).
+
+Attribution (owner_dev_3, real 1.70 MB rollout, head 18 lines / 424 KB):
+`load_snapshot` was 94% of the cost; SQLite was ~4% but ran **twice**.
+Inside the snapshot load, `canonical_head_envelope`'s payload brace scan
+walked every byte of a 177 KB `turn_context` line (~2.9 ms), while the actual
+JSON parse was 0.5 ms.
+
+Fix:
+
+- Head decode skips lines that provably cannot change the projection
+  (`turn_context`, `compacted`, known `event_msg` discriminators other than
+  `user_message` / `thread_goal_updated` / `thread_run_config_updated`).
+  Unknown discriminators and non-canonical envelopes still take the typed
+  parser, and any line containing a head-observable discriminator later in it
+  also falls back. `observe_opaque_line` keeps `lines_scanned` identical.
+- The brace scan jumps between `"`/`{`/`}` with `memchr3`, skipping strings
+  whole with backslash-parity escape handling, so braces inside strings still
+  cannot close the object early.
+- The two SQLite reads collapse into one row reused by both overlays (the old
+  second read rebuilt the thread from metadata and overwrote the first
+  result, so this is exactly equivalent).
+
+Result on the same rollout: total 6.6–9.2 ms → 3.0–3.1 ms, snapshot load
+6.2–8.4 ms → 2.8–2.9 ms, SQLite calls 2 → 1. Remaining ~2.8 ms is
+`session_meta` + `response_item`, which the projection genuinely needs.
+
+**Review note worth keeping.** My first acceptance pass found that the
+entire speedup was unguarded: forcing `resume_head_line_is_inert` to return
+`false` left all 19 `loaded_resume_*` projection tests green, because a
+skipped inert line produces the same facts by definition. I required a
+projection-level test that asserts `opaque_lines() > 0` alongside field
+equality, and verified it goes red (`both inert turn_context lines must be
+skipped without decoding, got 0`) when the fast path is disabled. Lesson:
+for a "skip work that has no observable effect" optimization, an
+equivalence-only test proves nothing — you need an assertion that the skip
+actually happened.
+
+Verified on canonical: `cargo test -p rollout --lib` 155 passed,
+`cargo test -p thread-store --lib` 143 passed / 1 ignored, `cargo build -p
+app-server --bin app-server` OK.
