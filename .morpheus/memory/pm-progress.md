@@ -2147,3 +2147,39 @@ left over from the `notify` hook in `config.toml`, whose target binary under
 `~/.codex-home` no longer exists. The `notify` block itself is still in
 `config.toml` and now fails to spawn every turn; removal is pending a user
 decision because it is user config.
+
+### Merged: agent-delete P2 — bound only the deletion shutdown wait (2026-11-23)
+
+The fixed reviewer's P2 finding on the earlier delete tranche was real: the
+10s `SHUTDOWN_TERMINATION_TIMEOUT` had been applied to the **shared**
+`shutdown_live_thread`, which app-server already wraps in its own 10s timeout.
+Two equal timeouts race, and when the inner one wins a wedged session loop is
+reported as `Complete`/`ThreadClosed` while it is still running — a later
+resume can then open a second writer on the same rollout.
+
+Fix (`da046b5e58`, `ae1031b72e`, `1781d207d7`):
+
+- `shutdown_live_thread` keeps its original **unbounded** wait, now routed
+  through `wait_for_shared_shutdown_termination` so there is a single place a
+  guard test can watch.
+- New `shutdown_live_thread_for_agent_delete` applies the 10s bound only on the
+  deletion path, which has no outer timeout and previously stalled for minutes.
+- `control.rs`'s delete entry point switched to the new method.
+- `archive_thread_for_agent_delete_treats_missing_rollout_as_nothing_to_archive`
+  covers the `no rollout found -> Ok(false)` branch that had no test.
+
+I verified the guard myself rather than trusting the report: injecting the 10s
+timeout back into `wait_for_shared_shutdown_termination` makes
+`shared_shutdown_termination_wait_stays_unbounded_for_wedged_session_loop` fail
+with the intended message; restoring it gives 3/3 green. The owner additionally
+verified a 30-minute variant after widening the advance to 1h.
+
+Canonical: `cargo test -p thread-service --lib termination_wait` 3 passed,
+`archive_thread_for_agent_delete` 3 passed.
+
+`delete_agent_subtree_removes_live_and_persisted_directory_facts` still fails,
+but it fails identically on the pre-existing baseline (same assertion at
+`control_tests.rs:12753`), so it is a real pre-existing bug worth its own
+tranche, not a regression from this work.
+
+Installed: capsule `6bac7f29…`, sourceCommit `1781d207d7`, pid 49349.
