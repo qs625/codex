@@ -28,7 +28,8 @@ test("TerminalPanel attaches xterm input forwarding before replay writes", () =>
   );
   const replayWriteIndex = sourceIndex(
     source,
-    "terminal.write(decodeBase64(mountedTab.replayBase64))",
+    "decodeBase64(mountedTab.replayBase64)",
+    onDataIndex,
   );
   const postReplayFitIndex = sourceIndex(
     source,
@@ -38,11 +39,11 @@ test("TerminalPanel attaches xterm input forwarding before replay writes", () =>
 
   assert.ok(
     onDataIndex < replayWriteIndex,
-    "xterm responses generated while parsing replay output must be forwarded to the PTY",
+    "input forwarding must be subscribed before replay so the replay gate can veto xterm answers",
   );
   assert.ok(
     onBinaryIndex < replayWriteIndex,
-    "binary xterm responses generated while parsing replay output must be forwarded to the PTY",
+    "binary input forwarding must be subscribed before replay so the replay gate can veto xterm answers",
   );
   assert.ok(
     recordedSizeIndex < replayWriteIndex,
@@ -52,6 +53,64 @@ test("TerminalPanel attaches xterm input forwarding before replay writes", () =>
     replayWriteIndex < postReplayFitIndex,
     "terminal should fit to the current viewport after replaying recorded output",
   );
+});
+
+test("TerminalPanel gates xterm input forwarding behind the replay state", () => {
+  const source = terminalPanelSource();
+  const dataGateIndex = sourceIndex(
+    source,
+    "if (gate.isReplaying()) {\n            return;\n          }\n          const currentTab = activeTabRuntimeRef.current;",
+  );
+  const binaryGateIndex = sourceIndex(
+    source,
+    "if (gate.isReplaying()) {\n            return;\n          }\n          const currentTab = activeTabRuntimeRef.current;",
+    dataGateIndex + 1,
+  );
+  const dataWriteIndex = sourceIndex(
+    source,
+    "deltaBase64: encodeUtf8(data),",
+  );
+  const binaryWriteIndex = sourceIndex(
+    source,
+    "deltaBase64: encodeBinary(data),",
+  );
+
+  assert.ok(
+    dataGateIndex < dataWriteIndex,
+    "onData must check the replay gate before forwarding to the PTY",
+  );
+  assert.ok(
+    binaryGateIndex < binaryWriteIndex,
+    "onBinary must check the replay gate before forwarding to the PTY",
+  );
+});
+
+test("TerminalPanel releases the replay gate only from xterm write callbacks", () => {
+  const source = terminalPanelSource();
+  sourceIndex(source, "function writeTerminalReplay");
+  sourceIndex(source, "const release = replayInputGate.beginReplay();");
+  sourceIndex(source, "terminal.write(data, release);");
+
+  // Every replay write must go through the gate, never a bare terminal.write.
+  assert.doesNotMatch(
+    source,
+    /terminal\.write\(decodeBase64\(mountedTab\.replayBase64\)\)/,
+  );
+  assert.doesNotMatch(source, /terminal\.write\(pending\.bytes\)/);
+  sourceIndex(
+    source,
+    "writeTerminalReplay(\n            terminal,\n            gate,\n            decodeBase64(mountedTab.replayBase64),\n          );",
+  );
+  sourceIndex(
+    source,
+    "writeTerminalReplay(terminal, gate, pending.bytes);",
+  );
+  sourceIndex(
+    source,
+    "replayTerminalSnapshot(terminal!, currentTab, gate);",
+  );
+  // A disposed terminal must reset the gate so a cancelled replay cannot stick.
+  sourceIndex(source, "replayInputGate?.reset();");
 });
 
 test("TerminalPanel keeps xterm runtime modules behind one dynamic import boundary", () => {
@@ -164,7 +223,7 @@ test("TerminalPanel reconciles snapshot replay without rebuilding xterm", () => 
   assert.doesNotMatch(dependencies, /activeTab\?\.replayTruncated/);
   assert.doesNotMatch(dependencies, /activeTab\?\.hasSequenceGap/);
   sourceIndex(source, "shouldReconcileTerminalSnapshot(");
-  sourceIndex(source, "replayTerminalSnapshot(terminal, activeTab);");
+  sourceIndex(source, "replayTerminalSnapshot(terminal, activeTab, replayInputGate);");
   sourceIndex(source, "terminal.reset();");
 });
 
@@ -194,7 +253,7 @@ test("TerminalPanel replays the latest tab snapshot after delayed xterm loading"
   );
   const replayWriteIndex = sourceIndex(
     source,
-    "terminal.write(decodeBase64(mountedTab.replayBase64));",
+    "decodeBase64(mountedTab.replayBase64),",
     latestReplayIndex,
   );
   const subscriptionIndex = sourceIndex(

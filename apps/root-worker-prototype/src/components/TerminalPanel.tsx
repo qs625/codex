@@ -34,6 +34,10 @@ import {
   terminalReplayForMount,
   type RenderedTerminalReplay,
 } from "../lib/terminalReplayReconciliation";
+import {
+  createTerminalReplayInputGate,
+  type TerminalReplayInputGate,
+} from "../lib/terminalReplayInputGate";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -127,6 +131,7 @@ export function TerminalPanel({
   const pendingReplayRef = useRef(
     createPendingTerminalReplay<Omit<TerminalPanelTabState, "replayBase64">>(),
   );
+  const replayInputGateRef = useRef<TerminalReplayInputGate | null>(null);
   const terminalFocusRequestTokenRef = useRef(0);
   const pendingTerminalFocusRequestRef =
     useRef<PendingTerminalViewportFocusRequest | null>(null);
@@ -430,6 +435,7 @@ export function TerminalPanel({
     let resizeObserver: ResizeObserver | null = null;
     let dataSubscription: { dispose: () => void } | null = null;
     let binarySubscription: { dispose: () => void } | null = null;
+    let replayInputGate: TerminalReplayInputGate | null = null;
     const mountedTabId = activeTab.id;
 
     void Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")])
@@ -458,6 +464,11 @@ export function TerminalPanel({
         terminal.open(viewport);
         terminalRef.current = terminal;
         fitAddonRef.current = fitAddon;
+        // A fresh gate per terminal instance: an interrupted replay on a
+        // previous tab can never leave this terminal stuck in "replaying".
+        const gate = createTerminalReplayInputGate();
+        replayInputGate = gate;
+        replayInputGateRef.current = gate;
         const fitTerminal = () => {
           if (!terminal) {
             return null;
@@ -501,6 +512,12 @@ export function TerminalPanel({
         };
         syncTerminalSizeRef.current = sendSize;
         dataSubscription = terminal.onData((data) => {
+          // xterm answers terminal queries (OSC color reports, CPR, DA1, …)
+          // through onData while parsing. Answers produced by replaying
+          // history are not user input and must never reach the PTY.
+          if (gate.isReplaying()) {
+            return;
+          }
           const currentTab = activeTabRuntimeRef.current;
           if (
             currentTab?.id !== mountedTabId ||
@@ -517,6 +534,9 @@ export function TerminalPanel({
             .catch((error) => setLocalError(toTerminalError(error)));
         });
         binarySubscription = terminal.onBinary((data) => {
+          if (gate.isReplaying()) {
+            return;
+          }
           const currentTab = activeTabRuntimeRef.current;
           if (
             currentTab?.id !== mountedTabId ||
@@ -551,11 +571,15 @@ export function TerminalPanel({
           );
         }
         if (!pendingReplay?.truncated && mountedTab.replayBase64) {
-          terminal.write(decodeBase64(mountedTab.replayBase64));
+          writeTerminalReplay(
+            terminal,
+            gate,
+            decodeBase64(mountedTab.replayBase64),
+          );
         }
         let renderedReplay = renderedTerminalReplay(mountedTab);
         for (const pending of pendingReplay?.chunks ?? []) {
-          terminal.write(pending.bytes);
+          writeTerminalReplay(terminal, gate, pending.bytes);
           renderedReplay = renderedTerminalReplay(pending.tab);
         }
         renderedReplayRef.current = renderedReplay;
@@ -588,7 +612,7 @@ export function TerminalPanel({
               currentTab,
             )
           ) {
-            replayTerminalSnapshot(terminal!, currentTab);
+            replayTerminalSnapshot(terminal!, currentTab, gate);
             renderedReplayRef.current = renderedTerminalReplay(currentTab);
             terminalStatusMarkerRef.current = null;
             writeTerminalStatusMarker(
@@ -614,6 +638,12 @@ export function TerminalPanel({
 
     return () => {
       disposed = true;
+      // Drop any in-flight replay marks so a cancelled/interrupted replay can
+      // never leave the next terminal permanently gated.
+      replayInputGate?.reset();
+      if (replayInputGateRef.current === replayInputGate) {
+        replayInputGateRef.current = null;
+      }
       dataSubscription?.dispose();
       binarySubscription?.dispose();
       resizeObserver?.disconnect();
@@ -642,14 +672,16 @@ export function TerminalPanel({
 
   useEffect(() => {
     const terminal = terminalRef.current;
+    const replayInputGate = replayInputGateRef.current;
     if (
       !terminal ||
+      !replayInputGate ||
       !activeTab ||
       !shouldReconcileTerminalSnapshot(renderedReplayRef.current, activeTab)
     ) {
       return;
     }
-    replayTerminalSnapshot(terminal, activeTab);
+    replayTerminalSnapshot(terminal, activeTab, replayInputGate);
     renderedReplayRef.current = renderedTerminalReplay(activeTab);
     terminalStatusMarkerRef.current = null;
     writeTerminalStatusMarker(terminal, activeTab, terminalStatusMarkerRef);
@@ -1053,6 +1085,7 @@ function shouldConvertTerminalEol(tab: TerminalPanelTabState) {
 function replayTerminalSnapshot(
   terminal: XTermTerminal,
   tab: TerminalPanelTabState,
+  replayInputGate: TerminalReplayInputGate,
 ) {
   terminal.reset();
   if (tab.replayTruncated || tab.hasSequenceGap) {
@@ -1061,8 +1094,25 @@ function replayTerminalSnapshot(
     );
   }
   if (tab.replayBase64) {
-    terminal.write(decodeBase64(tab.replayBase64));
+    writeTerminalReplay(terminal, replayInputGate, decodeBase64(tab.replayBase64));
   }
+}
+
+/**
+ * Writes replayed history while holding the replay input gate closed.
+ *
+ * xterm parses asynchronously, so the gate is released only from the `write`
+ * completion callback — never on a timer. Queries answered during parsing
+ * (OSC/CPR/DA1) are therefore swallowed instead of forwarded to the PTY, and
+ * real input is re-enabled exactly when the last byte has been parsed.
+ */
+function writeTerminalReplay(
+  terminal: Pick<XTermTerminal, "write">,
+  replayInputGate: TerminalReplayInputGate,
+  data: string | Uint8Array,
+) {
+  const release = replayInputGate.beginReplay();
+  terminal.write(data, release);
 }
 
 function writeTerminalStatusMarker(
