@@ -1669,3 +1669,30 @@ was checked file-by-file rather than assumed:
 
 Also verified during recovery: dev1's tree has no probe leftovers, dev2's has
 only the two intentional probes, dev3's is clean.
+
+### Closed: client-side thread-open rendering is not a bottleneck (2026-11-23)
+
+The objective also covers "streaming render" and the send→first-text path, so
+before assigning more backend work I checked whether the renderer's own work is
+material. The client already emits `react_layout_commit` records for
+`operation: "switch"` in `diagnostics/renderer-output-*.jsonl`.
+
+Aggregated over all such records on this machine (41 samples, real usage):
+
+| metric | median | p90 | max |
+| --- | --- | --- | --- |
+| `elapsedMs` (local snapshot → layout commit) | 14.3ms | 35.8ms | 47.3ms |
+| `projectionMs` | 2.5ms | 18.4ms | 28.6ms |
+| `turnItemCount` | 158 | 564 | 1373 |
+| `cellCount` | 46 | 300 | 699 |
+
+The single worst case (1373 turn items, 699 cells) still completes local
+processing in 47.3ms, of which 18.4ms is projection. Note `readRpcMs` is
+deliberately excluded from `elapsedMs`, so these numbers are pure client work.
+
+Conclusion: no client-side optimization is warranted on this evidence. The
+open-thread cost is dominated by the backend `thread/read` RPC (measured
+separately at ~970ms cold / ~345ms warm for the 167MB session), and the
+send→first-text cost is dominated by upstream model latency plus round-trip
+count. Do not spend a tranche on renderer work without a new measurement showing
+a regression.
