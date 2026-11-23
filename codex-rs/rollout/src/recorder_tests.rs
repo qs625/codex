@@ -4144,6 +4144,76 @@ async fn turn_context_dedup_shrinks_typed_equal_but_raw_different() -> std::io::
     Ok(())
 }
 
+/// The fast path must actually be taken, not merely produce the right items.
+///
+/// Without this assertion, moving the fast path after the full parse — or
+/// making it always return `None` — would leave every other test green while
+/// silently deleting the whole speedup this change exists to deliver.
+#[tokio::test]
+async fn resume_fast_path_actually_short_circuits_repeated_snapshots() -> std::io::Result<()> {
+    let context = full_context_fixture("turn-fast-path-hits");
+    let canonical = rollout_line_json(&context);
+    let raw_variant = canonical.replacen("[\"dev-a\"", "[ \"dev-a\"", 1);
+    let typed_a: RolloutLine = serde_json::from_str(&canonical).unwrap();
+    let typed_b: RolloutLine = serde_json::from_str(&raw_variant).unwrap();
+    assert_eq!(
+        serde_json::to_value(&typed_a).unwrap(),
+        serde_json::to_value(&typed_b).unwrap(),
+        "fixture must be typed-equal so the byte-identical rows below take the fast path"
+    );
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-04T13-00-00", Uuid::from_u128(9999))?;
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+    // Three byte-identical rows: the first keeps the full payload and seeds the
+    // baseline, the other two must be served by the pre-parse fast path.
+    for _ in 0..3 {
+        writeln!(file, "{canonical}")?;
+    }
+    drop(file);
+
+    take_fast_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    let hits = take_fast_shrink_hits();
+
+    let contexts = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(contexts.len(), 3);
+    assert_eq!(
+        hits, 2,
+        "two repeated rows must be shrunk before the full parse"
+    );
+    assert!(
+        !contexts[0]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .unwrap()
+            .sections
+            .is_empty(),
+        "the first record owns the full payload"
+    );
+    for context in &contexts[1..] {
+        assert!(
+            context
+                .init_context_snapshot
+                .as_ref()
+                .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+                .unwrap()
+                .sections
+                .is_empty(),
+            "repeated rows must be shrunk"
+        );
+    }
+    Ok(())
+}
+
 fn restart_history_projection(items: &[RolloutItem]) -> Vec<String> {
     items
         .iter()
@@ -4544,5 +4614,43 @@ async fn narrow_metadata_scan_still_classifies_skipped_and_typed_lines() -> std:
         _ => None,
     });
     assert_eq!(last_meta, Some(thread_id));
+    Ok(())
+}
+
+/// The resume fast path must actually be taken, not merely produce equal items.
+///
+/// Every other dedup test asserts the parsed output, which a regression that
+/// moved the shortcut after the full parse (or made it always return `None`)
+/// would still satisfy while losing the entire speedup. This pins the hit count.
+#[tokio::test]
+async fn resume_fast_path_is_taken_for_repeated_snapshots() -> std::io::Result<()> {
+    let prepared = dedup_prepared("prepared-hit", "v1", 2);
+    let assembly = dedup_assembly("prepared-hit", 2, "v1");
+    let contexts = [
+        dedup_context(
+            "turn-1",
+            Some(prepared.clone()),
+            Some(assembly.clone()),
+            Vec::new(),
+        ),
+        dedup_context(
+            "turn-2",
+            Some(prepared.clone()),
+            Some(assembly.clone()),
+            Vec::new(),
+        ),
+        dedup_context("turn-3", Some(prepared), Some(assembly), Vec::new()),
+    ];
+
+    // Reset before the load so hits counted by earlier tests cannot leak in.
+    let _ = crate::recorder::take_fast_shrink_hits();
+    let _ = snapshot_for_contexts(&contexts).await?;
+    let hits = crate::recorder::take_fast_shrink_hits();
+
+    assert_eq!(
+        hits, 2,
+        "the two repeated snapshots must be shrunk by the pre-parse fast path; \
+         a hit count of 0 means the shortcut silently stopped running"
+    );
     Ok(())
 }
