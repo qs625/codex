@@ -3609,7 +3609,7 @@ impl AgentControl {
         }
 
         let state = self.upgrade()?;
-        let result = ThreadLifecycleRuntime::shutdown_live_thread(state.as_ref(), agent_id).await;
+        let result = state.shutdown_live_thread_for_agent_delete(agent_id).await;
         let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
         result
     }

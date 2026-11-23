@@ -66,20 +66,38 @@ const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
 struct RuntimeRestartBlockingTask;
 
 #[tokio::test]
-async fn shutdown_termination_wait_returns_on_completion() {
+async fn agent_delete_termination_wait_returns_on_completion() {
     let thread_id = ThreadId::new();
     let started = std::time::Instant::now();
-    wait_for_session_loop_termination(thread_id, std::future::ready(())).await;
-    assert!(started.elapsed() < SHUTDOWN_TERMINATION_TIMEOUT);
+    wait_for_agent_delete_termination(thread_id, std::future::ready(())).await;
+    assert!(started.elapsed() < AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT);
 }
 
 #[tokio::test(start_paused = true)]
-async fn shutdown_termination_wait_is_bounded_for_wedged_session_loop() {
+async fn agent_delete_termination_wait_is_bounded_for_wedged_session_loop() {
     let thread_id = ThreadId::new();
     let started = tokio::time::Instant::now();
-    wait_for_session_loop_termination(thread_id, std::future::pending::<()>()).await;
+    wait_for_agent_delete_termination(thread_id, std::future::pending::<()>()).await;
     // Returns instead of hanging, and only after the configured deadline.
-    assert_eq!(started.elapsed(), SHUTDOWN_TERMINATION_TIMEOUT);
+    assert_eq!(started.elapsed(), AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT);
+}
+
+// Guards the shared shutdown path against someone re-introducing a timeout
+// there: a wedged session loop must keep this future pending so app-server can
+// still classify it as `TimedOut` instead of `Complete`. If a 10s timeout is
+// put back into the shared path, this assertion goes red.
+#[tokio::test(start_paused = true)]
+async fn shared_shutdown_termination_wait_stays_unbounded_for_wedged_session_loop() {
+    let mut wait = std::pin::pin!(wait_for_shared_shutdown_termination(
+        std::future::pending::<()>(),
+    ));
+    assert!(futures::poll!(&mut wait).is_pending());
+    tokio::time::advance(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT * 2).await;
+    assert!(
+        futures::poll!(&mut wait).is_pending(),
+        "shared shutdown wait must not resolve after the deletion deadline; \
+         a timeout here would misreport a wedged loop as complete"
+    );
 }
 
 #[tokio::test]
@@ -153,6 +171,57 @@ async fn archive_thread_for_agent_delete_reports_unknown_thread_as_not_archived(
             .archive_thread_for_agent_delete(ThreadId::new())
             .await?,
         "a thread with no durable record has nothing to archive"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn archive_thread_for_agent_delete_treats_missing_rollout_as_nothing_to_archive()
+-> anyhow::Result<()> {
+    let config = test_config().await;
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, state_db.clone()),
+        state_db.clone(),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let started = manager.start_thread(config.clone()).await?;
+    let thread_id = started.thread_id;
+    started.thread.flush_rollout().await?;
+    let rollout_path = started
+        .thread
+        .rollout_path()
+        .expect("persisted thread should have a rollout path");
+    manager
+        .shutdown_all_threads_bounded(Duration::from_secs(10))
+        .await;
+
+    // Remove the whole rollout container (directory layout) or file (flat).
+    // The metadata row must outlive it: the delete-path archive then has
+    // nothing to archive and must report that rather than erroring.
+    let rollout_container = rollout::rollout_container_path(&rollout_path);
+    if rollout_container.is_dir() {
+        std::fs::remove_dir_all(&rollout_container).expect("remove rollout container");
+    } else {
+        std::fs::remove_file(&rollout_container).expect("remove rollout file");
+    }
+    assert!(
+        state_db
+            .as_ref()
+            .unwrap()
+            .get_thread(thread_id)
+            .await?
+            .is_some(),
+        "metadata row should still exist"
+    );
+    assert!(
+        !manager
+            .state
+            .archive_thread_for_agent_delete(thread_id)
+            .await?,
+        "a metadata row whose rollout is gone has nothing to archive"
     );
     Ok(())
 }

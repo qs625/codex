@@ -155,14 +155,15 @@ use tracing::warn;
 const THREAD_CREATED_CHANNEL_CAPACITY: usize = 1024;
 const DEFAULT_TERMINAL_TYPE: &str = "unknown";
 
-/// Upper bound on waiting for a single live session loop to terminate after a
-/// shutdown request has been submitted.
+/// Upper bound on waiting for a child session loop to terminate during agent
+/// deletion.
 ///
-/// Shutdown itself already asked the loop to stop; this only caps how long the
-/// caller blocks on confirmation. It is deliberately generous enough to absorb
-/// slow flushes on large rollouts, while keeping a wedged loop from stalling
-/// agent deletion (observed multi-minute waits) or a request forever.
-const SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
+/// Only the deletion path uses this: the shared shutdown path keeps its
+/// original unbounded wait so app-server's own timeout still reports a wedged
+/// loop as `TimedOut`. Deletion has no outer timeout and observed multi-minute
+/// stalls, so a missing termination confirmation must not block teardown
+/// forever.
+const AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Test-only override for enabling thread service behaviors used by integration
 /// tests.
@@ -3053,7 +3054,7 @@ impl ThreadServiceState {
                 }
                 LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
             };
-            wait_for_session_loop_termination(thread_id, thread.wait_until_terminated()).await;
+            wait_for_shared_shutdown_termination(thread.wait_until_terminated()).await;
             return match result {
                 Err(CodexErr::InternalAgentDied) => Ok(String::new()),
                 result => result,
@@ -3066,6 +3067,40 @@ impl ThreadServiceState {
             }
             LiveAgentShutdownAction::SubmitAndWait
             | LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
+        }
+    }
+
+    /// Shuts down a live thread for agent deletion, bounding the termination
+    /// wait.
+    ///
+    /// The shared [`Self::shutdown_live_thread`] keeps its original unbounded
+    /// wait so app-server's own timeout can still surface a wedged loop as
+    /// `TimedOut`. Agent deletion has no such outer timeout and observed
+    /// multi-minute stalls, so only here is the wait capped: the shutdown op is
+    /// already submitted, and a missing confirmation must not block the rest of
+    /// the subtree teardown forever. A timed-out wait is reported as a warning,
+    /// not an error, matching the fact that shutdown was already requested.
+    pub(crate) async fn shutdown_live_thread_for_agent_delete(
+        &self,
+        thread_id: ThreadId,
+    ) -> CodexResult<String> {
+        let Ok(thread) = self.get_thread(thread_id).await else {
+            return self.shutdown_live_thread(thread_id).await;
+        };
+        thread.codex.session.ensure_rollout_materialized().await;
+        thread.codex.session.flush_rollout().await?;
+        let status = thread.agent_status().await;
+        let result = match live_agent_shutdown_action(/*thread_found*/ true, Some(&status)) {
+            LiveAgentShutdownAction::SubmitWithoutWait
+            | LiveAgentShutdownAction::SubmitAndWait => {
+                self.send_op(thread_id, Op::Shutdown {}).await
+            }
+            LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
+        };
+        wait_for_agent_delete_termination(thread_id, thread.wait_until_terminated()).await;
+        match result {
+            Err(CodexErr::InternalAgentDied) => Ok(String::new()),
+            result => result,
         }
     }
 
@@ -4458,26 +4493,39 @@ fn stored_thread_to_initial_history(
     }))
 }
 
-/// Waits for a shutdown session loop to terminate, but never forever.
+/// Waits for a shutdown session loop to terminate, unbounded.
 ///
-/// The shutdown op has already been submitted, and `Op::Shutdown` is
-/// idempotent, so a wedged loop is reported as a warning instead of failing the
-/// caller: the thread is shut down from the caller's perspective, only the
-/// termination confirmation is missing.
-async fn wait_for_session_loop_termination(
+/// The shared shutdown path must never time out on its own: app-server wraps it
+/// in its own timeout and classifies a wedged loop as `TimedOut` (leaving the
+/// thread loaded). Returning early here would instead look like `Complete`, let
+/// the caller drop the thread while its session loop still runs, and let a
+/// later resume open a second writer on the same rollout. Keep this unbounded
+/// so that distinction stays intact; only the deletion path bounds its wait.
+async fn wait_for_shared_shutdown_termination(terminated: impl std::future::Future<Output = ()>) {
+    terminated.await;
+}
+
+/// Waits for a deleted thread's session loop to terminate, bounded by
+/// [`AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT`].
+///
+/// A timeout only drops the confirmation wait; the shutdown op was already
+/// submitted, so deletion proceeds. This never applies to the shared shutdown
+/// path, which must keep its unbounded wait for app-server to classify
+/// `TimedOut` correctly.
+async fn wait_for_agent_delete_termination(
     thread_id: ThreadId,
     terminated: impl std::future::Future<Output = ()>,
 ) {
-    if tokio::time::timeout(SHUTDOWN_TERMINATION_TIMEOUT, terminated)
+    if tokio::time::timeout(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT, terminated)
         .await
         .is_err()
     {
-        let timeout_ms =
-            u64::try_from(SHUTDOWN_TERMINATION_TIMEOUT.as_millis()).unwrap_or(u64::MAX);
+        let timeout_ms = u64::try_from(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT.as_millis())
+            .unwrap_or(u64::MAX);
         warn!(
             %thread_id,
             timeout_ms,
-            "thread session loop did not terminate before shutdown deadline"
+            "agent deletion shutdown did not confirm session loop termination before deadline"
         );
     }
 }

@@ -46,8 +46,8 @@ use protocol::user_input::UserInput;
 use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::ThreadGoalStatus as StateThreadGoalStatus;
 use std::future::Future;
-use std::path::PathBuf;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::AtomicUsize;
@@ -13045,9 +13045,7 @@ async fn delete_agent_subtree_rolls_back_archived_children_when_one_archive_fail
         )
         .await;
 
-        let worker_rollout = worker_thread
-            .rollout_path()
-            .expect("worker rollout path");
+        let worker_rollout = worker_thread.rollout_path().expect("worker rollout path");
         let reviewer_rollout = reviewer_thread
             .rollout_path()
             .expect("reviewer rollout path");
@@ -13061,7 +13059,9 @@ async fn delete_agent_subtree_rolls_back_archived_children_when_one_archive_fail
             .await
             .expect_err("one failed child archive must fail the whole deletion");
         assert!(
-            error.to_string().contains("failed to move rollout collection"),
+            error
+                .to_string()
+                .contains("failed to move rollout collection"),
             "unexpected delete error: {error}",
         );
 
@@ -13178,7 +13178,9 @@ async fn delete_agent_subtree_rolls_back_every_archived_child_at_full_concurrenc
             .await
             .expect_err("one failed child archive must fail the whole deletion");
         assert!(
-            error.to_string().contains("failed to move rollout collection"),
+            error
+                .to_string()
+                .contains("failed to move rollout collection"),
             "unexpected delete error: {error}",
         );
 
