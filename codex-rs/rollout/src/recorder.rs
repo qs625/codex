@@ -36,7 +36,6 @@ use super::SESSIONS_SUBDIR;
 use super::layout;
 use super::list::Cursor;
 use super::list::HeadSummaryAccumulator;
-use super::list::resume_head_line_is_inert;
 use super::list::SortDirection;
 use super::list::ThreadItem;
 use super::list::ThreadListConfig;
@@ -45,6 +44,7 @@ use super::list::ThreadSortKey;
 use super::list::ThreadsPage;
 use super::list::get_threads;
 use super::list::get_threads_in_root;
+use super::list::resume_head_line_is_inert;
 use super::metadata;
 use super::session_index::find_thread_names_by_ids;
 use crate::config::RolloutConfigView;
@@ -1144,6 +1144,8 @@ impl RolloutRecorder {
             // and unknown events still fall through to the typed parser.
             if resume_head_line_is_inert(trimmed) {
                 summary.observe_opaque_line();
+                #[cfg(test)]
+                record_inert_head_skip();
                 // Mirror the post-parse break exactly: the typed path would
                 // reach the same check after an inert line, so stopping here
                 // keeps `head_end` (and therefore the tail scan start and
@@ -2005,6 +2007,27 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn take_fast_shrink_hits() -> usize {
     FAST_SHRINK_HITS.with(|hits| hits.replace(0))
+}
+
+// Counts loaded-resume head lines skipped without decoding. A projection-level
+// test needs this: if the shortcut is disabled the projection still returns
+// correct facts, so only the skip count proves the fast path ran at all.
+//
+// Thread-local for the same reason as `FAST_SHRINK_HITS`: parallel tests must
+// not steal each other's counts.
+#[cfg(test)]
+thread_local! {
+    static INERT_HEAD_SKIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn record_inert_head_skip() {
+    INERT_HEAD_SKIPS.with(|skips| skips.set(skips.get() + 1));
+}
+
+#[cfg(test)]
+pub(crate) fn take_inert_head_skips() -> usize {
+    INERT_HEAD_SKIPS.with(|skips| skips.replace(0))
 }
 
 type SnapshotPair = (
