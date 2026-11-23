@@ -2742,3 +2742,63 @@ Approved a gated probe to confirm the version actually alternates per role
 cold open), data before code. If confirmed, the fix is to stop deriving the
 plugin cache key from a version that includes role-only layers — not to widen
 the cache blindly, and not to touch plugin loading.
+
+### Decision revised: keep the key, widen the cache to a small LRU (2026-11-23)
+
+The probe confirmed the alternation (4 real roles → 4 distinct versions;
+switching roles took the load count 1→2→3 and switching back paid another full
+load). It also killed the key-narrowing plan: a role's frontmatter `skills`
+enters `SessionFlags` and is read by `skill_config_rules_from_stack`, so a
+User-layer-only key would silently merge the `code-review` / `ui-design` skill
+differences (4 roles collapsed to 1 version under that key, 2 with skills
+included).
+
+Chosen fix instead: keep `EnabledLoadKey` (`config_version` +
+`plugin_hooks_enabled`) byte-for-byte, replace the single slot with a bounded
+LRU of 8 entries. `clear_cache` still clears everything, `SingleFlight` is
+untouched, and the load path is untouched.
+
+Scope correction worth keeping: plugin loading itself is 4 ms; the cost is
+APFS per-file `open` (0.28–0.42 ms each). So this tranche may only claim
+"no repeated load when roles alternate", never "a single cold load got faster".
+
+### Merged and installed: per-key LRU plugin outcome cache (2026-11-23)
+
+Installed `058594f1…` (sourceCommit `86be15097a`, control revision 549389):
+`externalCurrent == selected`, direct child pid 44863, app-server pid 44875
+executing from that artifact, `codesign --verify --strict` exit 0, previous
+`f1277ea6…`.
+
+Owner `owner_dev_2` delivered 6 commits (`7088a3cff8` … `48dc20ac04`), 5
+reviewer rounds, all PASS. Two real bugs were caught and fixed in review:
+the miss path deep-cloned the outcome while still holding the write lock
+(tail-expression guard lifetime), and the test merge helper dropped the
+overlay in its non-table branch.
+
+I merged by cherry-pick rather than merge: dev-2's branch was 48 commits behind
+main and carried a diagnostic commit plus an older `TerminalPanel.tsx`, so a
+branch merge produced two conflicts and would have reverted work. Only the six
+plugin commits were taken; the one conflict (dev-3's async
+`remote_installed_plugin_configs()` vs. dev-2's `Arc::new(...)`) resolved by
+keeping the await inside the `Arc::new`.
+
+Verification on canonical: `cargo test -p plugin-service --lib` **242 passed**,
+`cargo build -p app-server --bin app-server` OK, full Capsule built (release
+`app-server` 4m05s).
+
+Installed-state A/B (three short probe threads, real roles):
+
+| thread | role | `merge_plugin_agent_roles_ms` |
+|---|---|---|
+| Halley | `feature-owner` (first) | 49.38 |
+| Leibniz | `code-review` (second, different key) | 52.80 |
+| Lorentz | `feature-owner` (third, same key as first) | **0.675** |
+
+The third thread is the evidence: same role as the first, and it no longer
+pays a reload. Each distinct role still pays its own first load (49/53 ms here,
+down from the earlier 180–330 ms band because the second and third runs reused
+the warm process state, not because the load itself got cheaper).
+
+Residual risk: with N distinct roles a cold start still pays N loads. If
+install/uninstall ever needs to invalidate a stale snapshot, the store epoch
+must join the key; that is documented in `clear_cache` but not implemented.
