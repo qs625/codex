@@ -1,7 +1,6 @@
 export type TerminalTabLabelSource = {
   origin: "user" | "model";
   title?: string | null;
-  commandItemId?: string | null;
 };
 
 export type TerminalTabLabelContext = {
@@ -23,7 +22,7 @@ export function terminalTabTitle(
 ): string {
   if (tab.origin === "model") {
     const title = (tab.title ?? "").trim();
-    return title || (tab.commandItemId ?? "").trim() || context.terminal;
+    return title || context.terminal;
   }
   return context.userCount > 1
     ? context.indexed(context.userIndex)

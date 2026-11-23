@@ -33,11 +33,8 @@ test("model command tabs keep their command text", () => {
     "pnpm test",
   );
   assert.equal(
-    terminalTabTitle(
-      { origin: "model", title: "", commandItemId: "call-7" },
-      context(),
-    ),
-    "call-7",
+    terminalTabTitle({ origin: "model", title: "" }, context()),
+    "Terminal",
   );
   assert.equal(
     terminalTabTitle({ origin: "model", title: null }, context()),
