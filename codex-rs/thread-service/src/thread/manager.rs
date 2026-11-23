@@ -154,6 +154,16 @@ use tracing::warn;
 
 const THREAD_CREATED_CHANNEL_CAPACITY: usize = 1024;
 const DEFAULT_TERMINAL_TYPE: &str = "unknown";
+
+/// Upper bound on waiting for a single live session loop to terminate after a
+/// shutdown request has been submitted.
+///
+/// Shutdown itself already asked the loop to stop; this only caps how long the
+/// caller blocks on confirmation. It is deliberately generous enough to absorb
+/// slow flushes on large rollouts, while keeping a wedged loop from stalling
+/// agent deletion (observed multi-minute waits) or a request forever.
+const SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Test-only override for enabling thread service behaviors used by integration
 /// tests.
 ///
@@ -3043,7 +3053,7 @@ impl ThreadServiceState {
                 }
                 LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
             };
-            thread.wait_until_terminated().await;
+            wait_for_session_loop_termination(thread_id, thread.wait_until_terminated()).await;
             return match result {
                 Err(CodexErr::InternalAgentDied) => Ok(String::new()),
                 result => result,
@@ -3063,6 +3073,16 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
     ) -> CodexResult<bool> {
+        // Deletion only needs the durable archived fact. Reading it from the
+        // metadata index avoids parsing a rollout head (or name index) just to
+        // learn whether the file still needs to move.
+        match self.thread_store.read_thread_archive_status(thread_id).await {
+            Ok(Some(status)) if status.archived => return Ok(false),
+            Ok(Some(_)) => return self.archive_existing_thread_for_agent_delete(thread_id).await,
+            Ok(None) => {}
+            Err(err) => return Err(thread_store_rollout_read_error(err)),
+        }
+
         match self
             .thread_store
             .read_thread(ReadThreadParams {
@@ -3073,13 +3093,30 @@ impl ThreadServiceState {
             .await
         {
             Ok(thread) if thread.archived_at.is_some() => Ok(false),
-            Ok(_) => self
-                .thread_store
-                .archive_thread(ArchiveThreadParams { thread_id })
-                .await
-                .map(|()| true)
-                .map_err(thread_store_rollout_read_error),
+            Ok(_) => self.archive_existing_thread_for_agent_delete(thread_id).await,
             Err(ThreadStoreError::ThreadNotFound { .. }) => Ok(false),
+            Err(ThreadStoreError::InvalidRequest { message })
+                if message.contains("no rollout found for thread id") =>
+            {
+                Ok(false)
+            }
+            Err(err) => Err(thread_store_rollout_read_error(err)),
+        }
+    }
+
+    async fn archive_existing_thread_for_agent_delete(
+        &self,
+        thread_id: ThreadId,
+    ) -> CodexResult<bool> {
+        match self
+            .thread_store
+            .archive_thread(ArchiveThreadParams { thread_id })
+            .await
+        {
+            Ok(()) => Ok(true),
+            // A metadata row can outlive its rollout. The previous read-then-
+            // archive path reported that case as "nothing to archive", so keep
+            // the same outcome for the metadata fast path.
             Err(ThreadStoreError::InvalidRequest { message })
                 if message.contains("no rollout found for thread id") =>
             {
@@ -4419,6 +4456,30 @@ fn stored_thread_to_initial_history(
         history: history.items,
         rollout_path: rollout_path.or(stored_thread.rollout_path),
     }))
+}
+
+/// Waits for a shutdown session loop to terminate, but never forever.
+///
+/// The shutdown op has already been submitted, and `Op::Shutdown` is
+/// idempotent, so a wedged loop is reported as a warning instead of failing the
+/// caller: the thread is shut down from the caller's perspective, only the
+/// termination confirmation is missing.
+async fn wait_for_session_loop_termination(
+    thread_id: ThreadId,
+    terminated: impl std::future::Future<Output = ()>,
+) {
+    if tokio::time::timeout(SHUTDOWN_TERMINATION_TIMEOUT, terminated)
+        .await
+        .is_err()
+    {
+        let timeout_ms =
+            u64::try_from(SHUTDOWN_TERMINATION_TIMEOUT.as_millis()).unwrap_or(u64::MAX);
+        warn!(
+            %thread_id,
+            timeout_ms,
+            "thread session loop did not terminate before shutdown deadline"
+        );
+    }
 }
 
 #[allow(clippy::manual_async_fn)]

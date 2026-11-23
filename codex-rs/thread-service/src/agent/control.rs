@@ -160,6 +160,13 @@ use tokio::sync::watch;
 use tool_service_api::FunctionCallError;
 use tracing::warn;
 
+/// Bounded fan-out for archiving the children of a deleted agent subtree.
+///
+/// Archiving a child is dominated by a single rollout file move, so a small
+/// degree of parallelism hides per-file latency without turning a large
+/// subtree deletion into an unbounded burst of concurrent filesystem work.
+const AGENT_DELETE_ARCHIVE_CONCURRENCY: usize = 4;
+
 /// Control-plane handle for multi-agent operations.
 /// `AgentControl` is held by each session (via `SessionServices`). It provides capability to
 /// spawn new agents and the inter-agent communication layer.
@@ -3392,11 +3399,32 @@ impl AgentControl {
                     .active_event_subscriptions()
                     .set_active_count(thread_id, 0);
             }
-            for thread_id in thread_ids.iter().rev().copied() {
-                let phase_started = std::time::Instant::now();
-                let archive = state.archive_thread_for_agent_delete(thread_id).await;
-                let elapsed_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
-                archive_ms += elapsed_ms;
+            // Each child rollout is archived independently, so archive a bounded
+            // number of children concurrently. Every result is still collected:
+            // the whole subtree only succeeds when all children archive, and any
+            // failure must roll back every child that did archive.
+            let archive_phase_started = std::time::Instant::now();
+            let mut archive_results = futures::stream::iter(
+                thread_ids.iter().rev().copied().enumerate(),
+            )
+                .map(|(index, thread_id)| {
+                    let state = Arc::clone(&state);
+                    async move {
+                        let phase_started = std::time::Instant::now();
+                        let archive = state.archive_thread_for_agent_delete(thread_id).await;
+                        let elapsed_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
+                        (index, thread_id, archive, elapsed_ms)
+                    }
+                })
+                .buffer_unordered(AGENT_DELETE_ARCHIVE_CONCURRENCY)
+                .collect::<Vec<_>>()
+                .await;
+            archive_ms = archive_phase_started.elapsed().as_secs_f64() * 1000.0;
+            // Keep rollback order deterministic: replay the per-child outcomes
+            // in the same reverse-subtree order the serial loop used.
+            archive_results.sort_by_key(|(index, _, _, _)| *index);
+            let mut archive_error = None;
+            for (_, thread_id, archive, elapsed_ms) in archive_results {
                 if elapsed_ms >= 200.0 {
                     warn!(%agent_id, %thread_id, phase = "archive", elapsed_ms, "slow agent deletion child phase");
                 }
@@ -3405,9 +3433,12 @@ impl AgentControl {
                     Ok(false) => {}
                     Err(err) => {
                         archive_step_failed = true;
-                        return Err(err);
+                        archive_error.get_or_insert(err);
                     }
                 }
+            }
+            if let Some(err) = archive_error {
+                return Err(err);
             }
             let phase_started = std::time::Instant::now();
             let finalized = state_db_ctx

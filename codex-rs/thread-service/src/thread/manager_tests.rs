@@ -66,6 +66,98 @@ const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
 struct RuntimeRestartBlockingTask;
 
 #[tokio::test]
+async fn shutdown_termination_wait_returns_on_completion() {
+    let thread_id = ThreadId::new();
+    let started = std::time::Instant::now();
+    wait_for_session_loop_termination(thread_id, std::future::ready(())).await;
+    assert!(started.elapsed() < SHUTDOWN_TERMINATION_TIMEOUT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn shutdown_termination_wait_is_bounded_for_wedged_session_loop() {
+    let thread_id = ThreadId::new();
+    let started = tokio::time::Instant::now();
+    wait_for_session_loop_termination(thread_id, std::future::pending::<()>()).await;
+    // Returns instead of hanging, and only after the configured deadline.
+    assert_eq!(started.elapsed(), SHUTDOWN_TERMINATION_TIMEOUT);
+}
+
+#[tokio::test]
+async fn archive_thread_for_agent_delete_uses_metadata_and_moves_rollout() -> anyhow::Result<()> {
+    let config = test_config().await;
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, state_db.clone()),
+        state_db.clone(),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let started = manager.start_thread(config.clone()).await?;
+    let thread_id = started.thread_id;
+    started.thread.flush_rollout().await?;
+    let rollout_path = started
+        .thread
+        .rollout_path()
+        .expect("persisted thread should have a rollout path");
+
+    assert!(
+        manager.state.archive_thread_for_agent_delete(thread_id).await?,
+        "first archive must report a new archive"
+    );
+    assert!(!rollout_path.exists(), "rollout must be moved out of sessions");
+    let archived = state_db
+        .as_ref()
+        .unwrap()
+        .get_thread(thread_id)
+        .await?
+        .expect("metadata row should remain");
+    assert!(archived.archived_at.is_some());
+    assert_ne!(archived.rollout_path, rollout_path);
+
+    // Already-archived threads must not be archived again.
+    assert!(
+        !manager.state.archive_thread_for_agent_delete(thread_id).await?,
+        "second archive must report an already-archived thread"
+    );
+    assert_eq!(
+        state_db
+            .as_ref()
+            .unwrap()
+            .get_thread(thread_id)
+            .await?
+            .expect("metadata row should remain")
+            .rollout_path,
+        archived.rollout_path,
+        "a no-op archive must not move the rollout again"
+    );
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn archive_thread_for_agent_delete_reports_unknown_thread_as_not_archived() -> anyhow::Result<()>
+{
+    let config = test_config().await;
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    assert!(
+        !manager
+            .state
+            .archive_thread_for_agent_delete(ThreadId::new())
+            .await?,
+        "a thread with no durable record has nothing to archive"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn runtime_restart_cancelled_prepare_tracks_accepted_and_retries_rejected_snapshot() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
