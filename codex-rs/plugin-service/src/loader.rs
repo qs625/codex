@@ -3,7 +3,8 @@ use crate::config_layers::PluginConfigLayerStack;
 use crate::config_layers::PluginConfigLayerStackOrdering;
 use crate::manifest::PluginManifestHooks;
 use crate::manifest::PluginManifestPaths;
-use crate::manifest::load_plugin_manifest;
+use crate::manifest::find_plugin_manifest_path_async;
+use crate::manifest::load_plugin_manifest_async;
 use crate::marketplace::MarketplacePluginSource;
 use crate::marketplace::list_marketplaces;
 use crate::marketplace::load_marketplace;
@@ -25,7 +26,6 @@ use plugin_service_api::PluginId;
 use plugin_service_api::PluginIdError;
 use plugin_service_api::PluginLoadOutcome;
 use plugin_service_api::PluginTelemetryMetadata;
-use plugin_service_api::find_plugin_manifest_path;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use serde::Deserialize;
@@ -587,12 +587,15 @@ async fn load_plugin(
     };
     let plugin_root = &loaded_plugin.root;
 
-    if !plugin_root.as_path().is_dir() {
+    if !tokio::fs::metadata(plugin_root.as_path())
+        .await
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
         loaded_plugin.error = Some("path does not exist or is not a directory".to_string());
         return loaded_plugin;
     }
 
-    let Some(manifest) = load_plugin_manifest(plugin_root.as_path()) else {
+    let Some(manifest) = load_plugin_manifest_async(plugin_root.as_path()).await else {
         loaded_plugin.error = Some("missing or invalid plugin.json".to_string());
         return loaded_plugin;
     };
@@ -607,7 +610,7 @@ async fn load_plugin(
         .map(str::to_string)
         .or_else(|| Some(manifest.name));
     loaded_plugin.manifest_description = manifest.description;
-    loaded_plugin.skill_roots = plugin_skill_roots(plugin_root, manifest_paths);
+    loaded_plugin.skill_roots = plugin_skill_roots(plugin_root, manifest_paths).await;
     let resolved_skills = load_plugin_skills(
         plugin_root,
         &loaded_plugin_id,
@@ -620,7 +623,7 @@ async fn load_plugin(
     loaded_plugin.disabled_skill_paths = resolved_skills.disabled_skill_paths;
     loaded_plugin.has_enabled_skills = has_enabled_skills;
     let mut mcp_servers = HashMap::new();
-    for mcp_config_path in plugin_mcp_config_paths(plugin_root.as_path(), manifest_paths) {
+    for mcp_config_path in plugin_mcp_config_paths(plugin_root.as_path(), manifest_paths).await {
         let plugin_mcp = load_mcp_servers_from_file(plugin_root.as_path(), &mcp_config_path).await;
         for (name, mut config) in plugin_mcp.mcp_servers {
             if let Some(policy) = plugin.mcp_servers.get(&name) {
@@ -644,7 +647,8 @@ async fn load_plugin(
             &loaded_plugin_id,
             &store.plugin_data_root(&loaded_plugin_id),
             manifest_paths,
-        );
+        )
+        .await;
         loaded_plugin.hook_sources = hook_sources;
         loaded_plugin.hook_load_warnings = hook_load_warnings;
     }
@@ -695,6 +699,7 @@ pub async fn load_plugin_skills(
     skill_config_rules: &SkillConfigRules,
 ) -> ResolvedPluginSkills {
     let roots = plugin_skill_roots(plugin_root, manifest_paths)
+        .await
         .into_iter()
         .map(|path| SkillRoot {
             path,
@@ -719,11 +724,11 @@ pub async fn load_plugin_skills(
     }
 }
 
-fn plugin_skill_roots(
+async fn plugin_skill_roots(
     plugin_root: &AbsolutePathBuf,
     manifest_paths: &PluginManifestPaths,
 ) -> Vec<AbsolutePathBuf> {
-    let mut paths = default_skill_roots(plugin_root);
+    let mut paths = default_skill_roots(plugin_root).await;
     if let Some(path) = &manifest_paths.skills {
         paths.push(path.clone());
     }
@@ -732,29 +737,34 @@ fn plugin_skill_roots(
     paths
 }
 
-fn default_skill_roots(plugin_root: &AbsolutePathBuf) -> Vec<AbsolutePathBuf> {
+async fn default_skill_roots(plugin_root: &AbsolutePathBuf) -> Vec<AbsolutePathBuf> {
     let skills_dir = plugin_root.join(DEFAULT_SKILLS_DIR_NAME);
-    if skills_dir.is_dir() {
+    if tokio::fs::metadata(skills_dir.as_path())
+        .await
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
         vec![skills_dir]
     } else {
         Vec::new()
     }
 }
 
-fn plugin_mcp_config_paths(
+async fn plugin_mcp_config_paths(
     plugin_root: &Path,
     manifest_paths: &PluginManifestPaths,
 ) -> Vec<AbsolutePathBuf> {
     if let Some(path) = &manifest_paths.mcp_servers {
         return vec![path.clone()];
     }
-    default_mcp_config_paths(plugin_root)
+    default_mcp_config_paths(plugin_root).await
 }
 
-fn default_mcp_config_paths(plugin_root: &Path) -> Vec<AbsolutePathBuf> {
+async fn default_mcp_config_paths(plugin_root: &Path) -> Vec<AbsolutePathBuf> {
     let mut paths = Vec::new();
     let default_path = plugin_root.join(DEFAULT_MCP_CONFIG_FILE);
-    if default_path.is_file()
+    if tokio::fs::metadata(&default_path)
+        .await
+        .is_ok_and(|metadata| metadata.is_file())
         && let Ok(default_path) = AbsolutePathBuf::try_from(default_path)
     {
         paths.push(default_path);
@@ -765,30 +775,32 @@ fn default_mcp_config_paths(plugin_root: &Path) -> Vec<AbsolutePathBuf> {
 }
 
 pub async fn load_plugin_apps(plugin_root: &Path) -> Vec<AppConnectorId> {
-    if let Some(manifest) = load_plugin_manifest(plugin_root) {
+    if let Some(manifest) = load_plugin_manifest_async(plugin_root).await {
         return load_apps_from_paths(
             plugin_root,
-            plugin_app_config_paths(plugin_root, &manifest.paths),
+            plugin_app_config_paths(plugin_root, &manifest.paths).await,
         )
         .await;
     }
-    load_apps_from_paths(plugin_root, default_app_config_paths(plugin_root)).await
+    load_apps_from_paths(plugin_root, default_app_config_paths(plugin_root).await).await
 }
 
-fn plugin_app_config_paths(
+async fn plugin_app_config_paths(
     plugin_root: &Path,
     manifest_paths: &PluginManifestPaths,
 ) -> Vec<AbsolutePathBuf> {
     if let Some(path) = &manifest_paths.apps {
         return vec![path.clone()];
     }
-    default_app_config_paths(plugin_root)
+    default_app_config_paths(plugin_root).await
 }
 
-fn default_app_config_paths(plugin_root: &Path) -> Vec<AbsolutePathBuf> {
+async fn default_app_config_paths(plugin_root: &Path) -> Vec<AbsolutePathBuf> {
     let mut paths = Vec::new();
     let default_path = plugin_root.join(DEFAULT_APP_CONFIG_FILE);
-    if default_path.is_file()
+    if tokio::fs::metadata(&default_path)
+        .await
+        .is_ok_and(|metadata| metadata.is_file())
         && let Ok(default_path) = AbsolutePathBuf::try_from(default_path)
     {
         paths.push(default_path);
@@ -801,7 +813,7 @@ fn default_app_config_paths(plugin_root: &Path) -> Vec<AbsolutePathBuf> {
 // Discover plugin-bundled hooks from manifest `hooks` entries when present
 // (path, paths, inline object, or inline objects), otherwise from the default
 // `hooks/hooks.json` file.
-pub fn load_plugin_hooks(
+pub async fn load_plugin_hooks(
     plugin_root: &AbsolutePathBuf,
     plugin_id: &PluginId,
     plugin_data_root: &AbsolutePathBuf,
@@ -819,11 +831,13 @@ pub fn load_plugin_hooks(
                     path,
                     &mut sources,
                     &mut warnings,
-                );
+                )
+                .await;
             }
         }
         Some(PluginManifestHooks::Inline(hooks_files)) => {
-            let manifest_path = find_plugin_manifest_path(plugin_root.as_path())
+            let manifest_path = find_plugin_manifest_path_async(plugin_root.as_path())
+                .await
                 .and_then(|path| AbsolutePathBuf::try_from(path).ok())
                 .unwrap_or_else(|| plugin_root.join(".codex-plugin/plugin.json"));
             for (index, hooks_file) in hooks_files.iter().enumerate() {
@@ -842,7 +856,10 @@ pub fn load_plugin_hooks(
         }
         None => {
             let default_path = plugin_root.join(DEFAULT_HOOKS_CONFIG_FILE);
-            if default_path.as_path().is_file() {
+            if tokio::fs::metadata(default_path.as_path())
+                .await
+                .is_ok_and(|metadata| metadata.is_file())
+            {
                 append_plugin_hook_file(
                     plugin_root,
                     plugin_id,
@@ -850,7 +867,8 @@ pub fn load_plugin_hooks(
                     &default_path,
                     &mut sources,
                     &mut warnings,
-                );
+                )
+                .await;
             }
         }
     }
@@ -859,7 +877,7 @@ pub fn load_plugin_hooks(
 
 // Append one resolved plugin hook file, keeping source metadata for runtime
 // reporting and collecting load warnings for startup surfacing.
-fn append_plugin_hook_file(
+async fn append_plugin_hook_file(
     plugin_root: &AbsolutePathBuf,
     plugin_id: &PluginId,
     plugin_data_root: &AbsolutePathBuf,
@@ -867,7 +885,7 @@ fn append_plugin_hook_file(
     sources: &mut Vec<PluginHookSource>,
     warnings: &mut Vec<String>,
 ) {
-    let contents = match fs::read_to_string(path.as_path()) {
+    let contents = match tokio::fs::read_to_string(path.as_path()).await {
         Ok(contents) => contents,
         Err(err) => {
             warnings.push(format!(
@@ -951,14 +969,16 @@ pub async fn plugin_telemetry_metadata_from_root(
     plugin_id: &PluginId,
     plugin_root: &AbsolutePathBuf,
 ) -> PluginTelemetryMetadata {
-    let Some(manifest) = load_plugin_manifest(plugin_root.as_path()) else {
+    let Some(manifest) = load_plugin_manifest_async(plugin_root.as_path()).await else {
         return PluginTelemetryMetadata::from_plugin_id(plugin_id);
     };
 
     let manifest_paths = &manifest.paths;
-    let has_skills = !plugin_skill_roots(plugin_root, manifest_paths).is_empty();
+    let has_skills = !plugin_skill_roots(plugin_root, manifest_paths)
+        .await
+        .is_empty();
     let mut mcp_server_names = Vec::new();
-    for path in plugin_mcp_config_paths(plugin_root.as_path(), manifest_paths) {
+    for path in plugin_mcp_config_paths(plugin_root.as_path(), manifest_paths).await {
         mcp_server_names.extend(
             load_mcp_servers_from_file(plugin_root.as_path(), &path)
                 .await
@@ -980,7 +1000,7 @@ pub async fn plugin_telemetry_metadata_from_root(
             mcp_server_names,
             app_connector_ids: load_apps_from_paths(
                 plugin_root.as_path(),
-                plugin_app_config_paths(plugin_root.as_path(), manifest_paths),
+                plugin_app_config_paths(plugin_root.as_path(), manifest_paths).await,
             )
             .await,
         }),
@@ -988,12 +1008,12 @@ pub async fn plugin_telemetry_metadata_from_root(
 }
 
 pub async fn load_plugin_mcp_servers(plugin_root: &Path) -> HashMap<String, McpServerConfig> {
-    let Some(manifest) = load_plugin_manifest(plugin_root) else {
+    let Some(manifest) = load_plugin_manifest_async(plugin_root).await else {
         return HashMap::new();
     };
 
     let mut mcp_servers = HashMap::new();
-    for mcp_config_path in plugin_mcp_config_paths(plugin_root, &manifest.paths) {
+    for mcp_config_path in plugin_mcp_config_paths(plugin_root, &manifest.paths).await {
         let plugin_mcp = load_mcp_servers_from_file(plugin_root, &mcp_config_path).await;
         for (name, config) in plugin_mcp.mcp_servers {
             mcp_servers.entry(name).or_insert(config);

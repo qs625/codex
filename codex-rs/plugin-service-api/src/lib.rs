@@ -33,6 +33,7 @@ pub use load_outcome::LoadedPlugin;
 pub use load_outcome::PluginAgentDir;
 pub use load_outcome::prompt_safe_plugin_description;
 pub use manifest::find_plugin_manifest_path;
+pub use manifest::plugin_manifest_candidate_paths;
 pub use manifest::plugin_namespace_for_skill_path;
 pub use runtime::DisabledPluginRuntime;
 pub use runtime::PluginLoadOutcome;
