@@ -229,9 +229,10 @@ async fn skills_for_config_reuses_cache_for_same_effective_config() {
 /// The config-aware skills cache is keyed on config content only, so edited
 /// `SKILL.md` bodies are only observable after the caller clears the cache.
 ///
-/// Turn admission always clears the cache before rebuilding hooks; this test
-/// pins that contract so a future read-path change cannot silently leave skill
-/// content stale for the next turn.
+/// Turn admission keeps the cache while the skill config version is unchanged
+/// on local app-server threads and relies on `SkillsWatcher` (or an explicit
+/// clear; remote environments clear per turn) to pick up disk edits; this test
+/// pins that an explicit clear still surfaces the edited body.
 #[tokio::test]
 async fn skills_for_config_reflects_edited_skill_body_after_cache_clear() {
     let codex_home = tempfile::tempdir().expect("tempdir");

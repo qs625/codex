@@ -110,6 +110,20 @@ impl TurnEnvironment {
     }
 }
 
+/// Whether a turn must fall back to the previous per-turn skills cache clear.
+///
+/// Local app-server threads register `SkillsWatcher` paths for their skill
+/// roots, so disk edits invalidate the cache on their own. Remote environments
+/// register no watch paths (`thread_skill_watch_paths` returns empty), so a
+/// remote `SKILL.md` edit would otherwise stay invisible until the skill config
+/// changed; keep the per-turn clear for that case.
+pub(crate) fn skill_cache_needs_per_turn_clear(
+    primary_turn_environment: Option<&TurnEnvironment>,
+) -> bool {
+    primary_turn_environment
+        .is_some_and(|turn_environment| turn_environment.environment.is_remote())
+}
+
 /// The context needed for a single turn of the thread.
 #[derive(Debug)]
 pub struct TurnContext {
@@ -1529,6 +1543,15 @@ impl Session {
             crate::build_skill_service_input_from_config(&per_turn_config, effective_skill_roots);
         let fs = primary_turn_environment
             .map(|turn_environment| turn_environment.environment.get_filesystem());
+        // Remote environments register no `SkillsWatcher` paths
+        // (`thread_skill_watch_paths` returns empty for them), so a remote
+        // `SKILL.md` edit would otherwise stay invisible until the skill config
+        // changes. Keep the previous per-turn clear for that case; local
+        // app-server threads rely on the watcher and the admission-time version
+        // gate instead.
+        if skill_cache_needs_per_turn_clear(primary_turn_environment) {
+            self.services.skill_service.clear_cache();
+        }
         let skills_outcome = Arc::new(
             self.services
                 .skill_service
@@ -1653,6 +1676,45 @@ fn effective_reasoning_effort(
         reasoning_effort.or(model_info.default_reasoning_level)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod skill_cache_freshness_tests {
+    use super::TurnEnvironment;
+    use super::skill_cache_needs_per_turn_clear;
+    use codex_utils_absolute_path::AbsolutePathBuf;
+    use std::sync::Arc;
+
+    fn turn_environment(remote_url: Option<String>) -> TurnEnvironment {
+        let environment = codex_exec_server::Environment::create_for_tests(remote_url)
+            .expect("test environment");
+        TurnEnvironment {
+            environment_id: "test".to_string(),
+            environment: Arc::new(environment),
+            cwd: AbsolutePathBuf::from_absolute_path_checked(std::env::temp_dir())
+                .expect("absolute cwd"),
+            shell: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn local_environment_relies_on_watcher_and_version_gate() {
+        let environment = turn_environment(/*remote_url*/ None);
+        assert!(
+            !skill_cache_needs_per_turn_clear(Some(&environment)),
+            "a local app-server thread must keep the cache instead of clearing per turn"
+        );
+        assert!(!skill_cache_needs_per_turn_clear(None));
+    }
+
+    #[tokio::test]
+    async fn remote_environment_keeps_per_turn_clear() {
+        let environment = turn_environment(Some("ws://127.0.0.1:8765".to_string()));
+        assert!(
+            skill_cache_needs_per_turn_clear(Some(&environment)),
+            "remote environments register no watcher paths and must keep the per-turn clear"
+        );
     }
 }
 

@@ -3343,6 +3343,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         next_internal_sub_id: AtomicU64::new(0),
         thread_wait: crate::session::thread_wait::ThreadWaitState::default(),
         plugin_cache_config_version: std::sync::Mutex::new(None),
+        skill_cache_config_version: std::sync::Mutex::new(None),
     };
 
     (session, turn_context)
@@ -4152,6 +4153,188 @@ async fn plugin_cache_clear_is_keyed_on_the_config_version_only() {
         !crate::session::plugin_config_changed_since_last_load(&last_version, &hooks_disabled),
         "an identical config layer is not invalidated by the flag alone; \
          plugins_for_config still filters on the flag itself"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn skill_config_version_skips_cache_clear_only_when_unchanged() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    let config_path = codex_home.path().join(crate::config::CONFIG_TOML_FILE);
+
+    std::fs::write(&config_path, "[[skills.config]]\nname = \"sample\"\nenabled = false\n")
+        .expect("write config");
+    let first_config = build_test_config(codex_home.path()).await;
+    let first_stack = config_service::skill_config_layer_stack_from_config_layer_stack(
+        &first_config.config_layer_stack,
+    );
+    let last_version = std::sync::Mutex::new(None);
+
+    assert!(
+        crate::session::skill_config_changed_since_last_load(&last_version, &first_stack),
+        "the first load must invalidate so the cache starts from real content"
+    );
+    assert!(
+        !crate::session::skill_config_changed_since_last_load(&last_version, &first_stack),
+        "an unchanged skill config version must keep the cache"
+    );
+
+    std::fs::write(&config_path, "[[skills.config]]\nname = \"sample\"\nenabled = true\n")
+        .expect("rewrite config");
+    let changed_config = build_test_config(codex_home.path()).await;
+    let changed_stack = config_service::skill_config_layer_stack_from_config_layer_stack(
+        &changed_config.config_layer_stack,
+    );
+    assert!(
+        crate::session::skill_config_changed_since_last_load(&last_version, &changed_stack),
+        "a changed skill config version must invalidate the cache"
+    );
+    assert!(
+        !crate::session::skill_config_changed_since_last_load(&last_version, &changed_stack),
+        "the new version is recorded, so a repeat of it keeps the cache"
+    );
+
+    // `[skills]` bundled enablement lives in the same effective config, so
+    // toggling it must also yield a new version.
+    std::fs::write(
+        &config_path,
+        "[skills.bundled]\nenabled = false\n\n\
+         [[skills.config]]\nname = \"sample\"\nenabled = true\n",
+    )
+    .expect("rewrite config with bundled skills disabled");
+    let bundled_config = build_test_config(codex_home.path()).await;
+    let bundled_stack = config_service::skill_config_layer_stack_from_config_layer_stack(
+        &bundled_config.config_layer_stack,
+    );
+    assert!(
+        crate::session::skill_config_changed_since_last_load(&last_version, &bundled_stack),
+        "toggling bundled skills must change the skill config version"
+    );
+}
+
+/// Turn admission must keep a still-valid skills cache instead of rescanning
+/// every skill root on each turn.
+///
+/// The regression: an unconditional `clear_cache()` in the resume rebuild made
+/// the second admission drop the cached outcome, so an edited `SKILL.md` was
+/// immediately visible even without any config change. With the version gate,
+/// later admissions keep the cache and the stale body stays until an explicit
+/// invalidation (or a config change) clears it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
+    let codex_home = tempfile::tempdir().expect("codex home");
+    // Write the skill before the session is built so the session's skill
+    // prewarm observes it; otherwise the first lookup is a legitimate cache hit
+    // on an empty scan.
+    let skill_dir = codex_home.path().join("skills").join("cached");
+    std::fs::create_dir_all(&skill_dir).expect("create skill dir");
+    let skill_path = skill_dir.join("SKILL.md");
+    let write_skill = |description: &str| {
+        std::fs::write(
+            &skill_path,
+            format!("---\nname: cached-skill\ndescription: {description}\n---\n\n# Body\n"),
+        )
+        .expect("write skill");
+    };
+    write_skill("first");
+
+    let (session, _rx_event) = make_session_with_config_home_and_agent_control_and_rx(
+        codex_home.path(),
+        AgentControl::default(),
+        |_config| {},
+    )
+    .await
+    .expect("build session");
+    let config = (*session.get_config().await).clone();
+    // The loader canonicalizes skill paths (on macOS `/var/...` resolves to
+    // `/private/var/...`), so compare against the canonical path.
+    let canonical_skill_path = codex_utils_absolute_path::AbsolutePathBuf::try_from(
+        skill_path
+            .canonicalize()
+            .expect("canonical skill path"),
+    )
+    .expect("absolute skill path");
+
+    async fn load_description(session: &Session, config: &Config, skill_path: &codex_utils_absolute_path::AbsolutePathBuf) -> String {
+        let skills_input = crate::build_skill_service_input_from_config(config, Vec::new());
+        let outcome = session
+            .services
+            .skill_service
+            .skills_for_config(
+                &skills_input,
+                Some(std::sync::Arc::clone(&codex_file_system::LOCAL_FS)),
+            )
+            .await;
+        outcome
+            .skills
+            .iter()
+            .find(|skill| &skill.path_to_skills_md == skill_path)
+            .map(|skill| skill.description.clone())
+            .unwrap_or_else(|| {
+                panic!(
+                    "cached skill must be discovered; want={skill_path:?} errors={:?}",
+                    outcome.errors
+                )
+            })
+    }
+
+    // First admission records the version and clears the cache (matching the
+    // previous first-turn behavior); the following load repopulates it.
+    session
+        .apply_persisted_resume_metadata(
+            config.clone(),
+            config.cwd.clone(),
+            None,
+            None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("first admission applies");
+    assert_eq!(
+        load_description(&session, &config, &canonical_skill_path).await,
+        "first"
+    );
+
+    // Second admission with an unchanged skill config must keep the cache.
+    session
+        .apply_persisted_resume_metadata(
+            config.clone(),
+            config.cwd.clone(),
+            None,
+            None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("second admission applies");
+
+    // Edit after admission, then admit again: the unchanged config must not
+    // clear the cache, so the edit stays invisible until an explicit clear.
+    write_skill("second");
+    assert_eq!(
+        load_description(&session, &config, &canonical_skill_path).await,
+        "first",
+        "an unchanged config must keep the cached skill outcome"
+    );
+    session
+        .apply_persisted_resume_metadata(
+            config.clone(),
+            config.cwd.clone(),
+            None,
+            None,
+            thread_service_api::LiveThreadHooksPolicy::Rebuild,
+        )
+        .await
+        .expect("third admission applies");
+    assert_eq!(
+        load_description(&session, &config, &canonical_skill_path).await,
+        "first",
+        "a later admission with an unchanged config must not observe the edit"
+    );
+
+    // Explicit invalidation still makes the edit visible.
+    session.services.skill_service.clear_cache();
+    assert_eq!(
+        load_description(&session, &config, &canonical_skill_path).await,
+        "second"
     );
 }
 
