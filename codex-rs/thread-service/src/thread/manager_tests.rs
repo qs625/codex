@@ -84,8 +84,8 @@ async fn agent_delete_termination_wait_is_bounded_for_wedged_session_loop() {
 
 // Guards the shared shutdown path against someone re-introducing a timeout
 // there: a wedged session loop must keep this future pending so app-server can
-// still classify it as `TimedOut` instead of `Complete`. If a 10s timeout is
-// put back into the shared path, this assertion goes red.
+// still classify it as `TimedOut` instead of `Complete`. If any timeout is put
+// back into the shared path, this assertion goes red.
 #[tokio::test(start_paused = true)]
 async fn shared_shutdown_termination_wait_stays_unbounded_for_wedged_session_loop() {
     let mut wait = std::pin::pin!(wait_for_shared_shutdown_termination(
