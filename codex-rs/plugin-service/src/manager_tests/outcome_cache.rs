@@ -85,30 +85,41 @@ fn with_distinct_plugin(
         .iter()
         .position(|layer| matches!(layer.name, ConfigLayerSource::User { .. }))
         .expect("base config must have a user layer");
-    let merged = merge_toml(layers[user_index].config.clone(), plugins_toml);
+    let merged = merge_toml_for_test(layers[user_index].config.clone(), plugins_toml);
     layers[user_index] = plugin_service_api::PluginConfigLayerEntry::new_with_config_folder(
         layers[user_index].name.clone(),
         merged,
         layers[user_index].config_folder(),
-        false,
+        // Preserve the original layer's disabled state instead of silently
+        // enabling it (a disabled layer is filtered out of the effective config).
+        layers[user_index].is_disabled(),
     );
     config.config_layer_stack = plugin_service_api::PluginConfigLayerStack::new(layers);
     config
 }
 
-/// Minimal deep merge: overlay tables onto base, replacing non-table values.
-fn merge_toml(mut base: toml::Value, overlay: toml::Value) -> toml::Value {
-    if let (Some(base_table), Some(overlay_table)) = (base.as_table_mut(), overlay.as_table()) {
-        for (key, value) in overlay_table {
-            match base_table.get_mut(key) {
-                Some(existing) => *existing = merge_toml(existing.clone(), value.clone()),
-                None => {
-                    base_table.insert(key.clone(), value.clone());
+/// Deep merge for tests, mirroring the production `merge_toml_values`
+/// (`plugin-service-api/src/config_layers.rs`): tables merge recursively and
+/// every non-table leaf is replaced by the overlay value. Named `_for_test` to
+/// keep it distinct from that production helper.
+fn merge_toml_for_test(mut base: toml::Value, overlay: toml::Value) -> toml::Value {
+    match (base.as_table_mut(), overlay.as_table()) {
+        (Some(base_table), Some(overlay_table)) => {
+            for (key, value) in overlay_table {
+                match base_table.get_mut(key) {
+                    Some(existing) => {
+                        *existing = merge_toml_for_test(existing.clone(), value.clone());
+                    }
+                    None => {
+                        base_table.insert(key.clone(), value.clone());
+                    }
                 }
             }
+            base
         }
+        // Either side is not a table: the overlay wins, matching production.
+        _ => overlay,
     }
-    base
 }
 
 fn config_plugin_root(codex_home: &Path, plugin_name: &str) -> std::path::PathBuf {
