@@ -1227,7 +1227,12 @@ impl TurnRequestProcessor {
         let live_before = self.live_thread_listener.live_thread_listener_handle(thread_id).await.ok().flatten();
         mark(&mut phases.resume.lap, &mut phases.resume.live_handle);
         let projected = if live_before.is_some() {
-            self.thread_store.read_loaded_resume_thread(thread_id).await
+            self.thread_store
+                .read_loaded_resume_thread(
+                    thread_id,
+                    /*include_latest_run_config*/ false,
+                )
+                .await
         } else {
             None
         };

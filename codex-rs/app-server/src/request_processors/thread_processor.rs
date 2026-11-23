@@ -547,11 +547,14 @@ pub(super) fn merge_persisted_resume_metadata_from_history(
 
 /// Reconcile persisted metadata against a loaded thread's live run config.
 ///
-/// The projected read only has the head-only rollout snapshot, which keeps the
-/// last run config but drops `turn_context`. That snapshot cannot tell whether
-/// a later `turn_context` superseded the run config, so deriving model facts
-/// from it would guess. A loaded thread's own config snapshot is the newest
-/// state of this rollout, so it is the only trustworthy source on this path.
+/// The projected read only has the head-only rollout snapshot. On the warm
+/// `turn/start` path the tail scan is skipped, so the snapshot usually carries
+/// no run config at all — only one the head happened to collect before the
+/// summary was satisfied. It also drops `turn_context`, so it cannot tell
+/// whether a later `turn_context` superseded any run config it does carry.
+/// Deriving model facts from it would guess. A loaded thread's own config
+/// snapshot is the newest state of this rollout, so it is the only trustworthy
+/// source on this path.
 ///
 /// Returns whether persisted metadata needed a durable correction. Unless the
 /// caller passed an explicit model selection, the model trio of the resume

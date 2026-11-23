@@ -1468,7 +1468,13 @@ impl ThreadRequestProcessor {
         let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
         let finished = if !pending_unload
             && let Ok(Some(owner)) = self.live_thread_listener.live_thread_listener_handle(thread_id).await
-            && let Some(stored) = self.thread_store.read_loaded_resume_thread(thread_id).await
+            && let Some(stored) = self
+                .thread_store
+                .read_loaded_resume_thread(
+                    thread_id,
+                    /*include_latest_run_config*/ true,
+                )
+                .await
             && let Ok(NativeResumeOutcome::Finished(result)) = self
                 .repair_or_restore_persisted_native_thread(thread_id, None, stored, Some(owner))
                 .await
@@ -1660,8 +1666,10 @@ impl ThreadRequestProcessor {
                     .await?;
             }
         }
-        // The head-only snapshot keeps the rollout's last `ThreadRunConfigUpdated`,
-        // which can be older than a run config repaired against the live session.
+        // The projected snapshot carries at most the `ThreadRunConfigUpdated`
+        // the head happened to collect, which can be older than a run config
+        // repaired against the live session. (This path passes `true`, so it
+        // does scan the tail, but the snapshot is still not authoritative.)
         // The persisted column is the reconciled value, so it wins whenever it
         // exists; the rollout only supplies a run config when the DB has none.
         if let Some(persisted_run_config) = persisted_metadata

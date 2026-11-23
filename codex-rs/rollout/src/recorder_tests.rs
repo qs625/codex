@@ -167,7 +167,7 @@ async fn rollout_parser_matches_original_dom_corpus() -> std::io::Result<()> {
         assert_eq!(serde_json::to_value(&actual.session_meta_line)?,
             serde_json::to_value(&expected.session_meta_line)?, "leading meta case {index}");
         assert_eq!(actual.thread_item, expected.thread_item, "summary case {index}");
-        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
         assert_eq!(projected.thread_id, expected.thread_id, "projected identity {index}");
         assert_eq!(projected.thread_item, expected.thread_item, "projected summary {index}");
         assert_eq!(
@@ -426,7 +426,7 @@ async fn loaded_resume_fast_path_keeps_last_run_config_among_skipped_events()
     lines.push(big_event("token_count", 4096));
     fs::write(&path, lines.join("\n"))?;
 
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     assert_eq!(projected.parse_errors, 0);
     assert_eq!(projected.items.len(), 2);
     assert!(matches!(&projected.items[0], RolloutItem::SessionMeta(meta) if meta.meta.cwd == Path::new("/first")));
@@ -472,7 +472,7 @@ async fn loaded_resume_fast_path_event_fallbacks_keep_parse_errors() -> std::io:
         fs::write(&path, [meta.clone(), user.clone(), line].join("\n"))?;
 
         let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
         assert_eq!(
             projected.parse_errors, full.parse_errors,
             "case {index}: event fallbacks must keep parse-error accounting"
@@ -513,7 +513,7 @@ async fn loaded_resume_fast_path_preserves_run_config_from_duplicate_payload_typ
     fs::write(&path, [meta, user, duplicate_type].join("\n"))?;
 
     let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     // The typed parser's DOM fallback retains the collapsed run config.
     assert!(matches!(
         full.items.last(),
@@ -596,7 +596,7 @@ async fn loaded_resume_fast_path_matches_full_parse_on_malformed_tails() -> std:
         // The full parse is the oracle: the projection must agree with it on
         // the retained items and on how many lines it rejected.
         let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
         assert_eq!(
             projected.parse_errors, full.parse_errors,
             "case {index}: malformed tails must keep their parse-error accounting"
@@ -650,7 +650,7 @@ async fn loaded_resume_fast_path_matches_full_parse_on_duplicate_keys() -> std::
         fs::write(&path, [meta.clone(), user.clone(), line].join("\n"))?;
 
         let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
         assert_eq!(
             projected.parse_errors, full.parse_errors,
             "case {index}: duplicate keys must keep parse-error accounting"
@@ -712,7 +712,7 @@ async fn loaded_resume_fast_path_documents_its_only_parse_error_difference()
     fs::write(&path, [meta, user, trailing_comma].join("\n"))?;
 
     let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     assert_eq!(full.parse_errors, 1, "the typed parser rejects the line");
     assert_eq!(
         projected.parse_errors, 0,
@@ -769,7 +769,7 @@ async fn loaded_resume_projection_is_unchanged_by_the_fast_path() -> std::io::Re
     ];
     fs::write(&path, lines.join("\n"))?;
 
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     // Only the head metadata and the latest run config survive, and the
     // truncated tail is still reported as a parse error.
     assert_eq!(projected.items.len(), 2);
@@ -801,10 +801,176 @@ async fn loaded_resume_snapshot_preserves_first_cwd_and_last_run_config() -> std
     lines.push(meta("/wrong"));
     lines.push(config("latest").replacen("\"type\":\"event_msg\"", "\"type\":\"response_item\",\"type\":\"event_msg\"", 1));
     fs::write(&path, lines.join("\n"))?;
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     assert_eq!(projected.items.len(), 2);
     assert!(matches!(&projected.items[0], RolloutItem::SessionMeta(meta) if meta.meta.cwd == Path::new("/first")));
     assert!(matches!(&projected.items[1], RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRunConfigUpdated(event)) if event.run_config.model == "latest"));
+    Ok(())
+}
+
+/// Skipping the tail scan must drop only the run config, never head facts.
+///
+/// `thread/read` passes `true` and needs the last `thread_run_config_updated`
+/// even when it sits past the head. The warm `turn/start` path passes `false`
+/// because it only consumes identity/summary facts, and paying a full
+/// backward pass over a large rollout for a value nobody reads is the whole
+/// cost this parameter removes. This test fails if the flag is ignored
+/// (both modes equal) or if skipping the tail also perturbs the head.
+#[tokio::test]
+async fn loaded_resume_head_only_projection_drops_run_config_but_keeps_head_facts()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("head-only.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let config = |model: &str| serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "thread_run_config_updated",
+            "runConfig": {"model": model, "modelProvider": "mock_provider",
+                "reasoningEffort": null, "serviceTier": null}}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hello", "images": []}
+    })
+    .to_string();
+
+    // The head ends at the first user message, so both run configs here sit
+    // past the head: the flag alone decides whether one is returned.
+    let mut lines = vec![meta, user, config("tail-config-one")];
+    lines.extend(std::iter::repeat_n(
+        format!(
+            r#"{{"timestamp":"{timestamp}","type":"turn_context","payload":{{"cwd":"/first","padding":"{}"}}}}"#,
+            "x".repeat(4096)
+        ),
+        600,
+    ));
+    lines.push(config("tail-config-latest"));
+    fs::write(&path, lines.join("\n"))?;
+
+    let with_config = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
+    let head_only = RolloutRecorder::load_loaded_resume_snapshot(&path, false).await?;
+
+    let last_run_config = |snapshot: &RolloutSnapshot| {
+        snapshot.items.iter().rev().find_map(|item| match item {
+            RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+                Some(event.run_config.model.clone())
+            }
+            _ => None,
+        })
+    };
+    assert_eq!(
+        last_run_config(&with_config).as_deref(),
+        Some("tail-config-latest"),
+        "include_latest_run_config=true must return the last run config in the file"
+    );
+    assert_eq!(
+        last_run_config(&head_only),
+        None,
+        "include_latest_run_config=false must not scan the tail for a run config"
+    );
+    assert!(
+        !head_only
+            .items
+            .iter()
+            .any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_)))),
+        "the head-only projection drops run configs that live past the head"
+    );
+
+    // Head facts are untouched by skipping the tail.
+    assert_eq!(head_only.thread_id, with_config.thread_id);
+    assert_eq!(
+        serde_json::to_value(&head_only.session_meta_line)?,
+        serde_json::to_value(&with_config.session_meta_line)?,
+    );
+    assert_eq!(head_only.thread_item, with_config.thread_item);
+    assert_eq!(
+        head_only.session_meta_line.as_ref().map(|meta| meta.meta.cwd.clone()),
+        Some(PathBuf::from("/first")),
+        "the first session cwd still comes from the head"
+    );
+    Ok(())
+}
+
+/// A run config inside the head is head output, not tail output.
+///
+/// `include_latest_run_config=false` skips the backward tail scan only, so the
+/// head's own run config must survive while the newer tail one is dropped.
+/// This pins that the head loop's collection is not accidentally removed when
+/// someone later simplifies the projection.
+#[tokio::test]
+async fn loaded_resume_head_only_keeps_a_run_config_that_falls_inside_the_head()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("head-config.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000124",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let config = |model: &str| serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "thread_run_config_updated",
+            "runConfig": {"model": model, "modelProvider": "mock_provider",
+                "reasoningEffort": null, "serviceTier": null}}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hello", "images": []}
+    })
+    .to_string();
+
+    // The run config precedes the first user message, so it lands inside the
+    // head region. What actually stops the head here is `wants_more()` needing
+    // `first_user_message` (see `HeadSummaryAccumulator`); the ordering only
+    // guarantees the config is read before that point.
+    let mut lines = vec![meta, config("head-config"), user];
+    lines.extend(std::iter::repeat_n(
+        format!(
+            r#"{{"timestamp":"{timestamp}","type":"turn_context","payload":{{"cwd":"/first","padding":"{}"}}}}"#,
+            "x".repeat(4096)
+        ),
+        600,
+    ));
+    lines.push(config("tail-config-latest"));
+    fs::write(&path, lines.join("\n"))?;
+
+    let with_tail = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
+    let head_only = RolloutRecorder::load_loaded_resume_snapshot(&path, false).await?;
+
+    let run_configs = |snapshot: &RolloutSnapshot| {
+        snapshot
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+                    Some(event.run_config.model.clone())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        run_configs(&head_only),
+        vec!["head-config".to_string()],
+        "skipping the tail must keep the run config the head already collected"
+    );
+    assert_eq!(
+        run_configs(&with_tail),
+        vec!["tail-config-latest".to_string()],
+        "the tail run config supersedes the head one when the tail is scanned"
+    );
     Ok(())
 }
 
@@ -860,7 +1026,7 @@ async fn loaded_resume_tail_scan_handles_block_boundaries_and_missing_config() -
         fs::write(&path, lines.join("\n"))?;
 
         let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
         assert_eq!(projected.parse_errors, full.parse_errors, "case {case}");
         let expected_last = tail_model.unwrap_or("old");
         assert_eq!(projected.items.len(), 2, "case {case}");
@@ -947,7 +1113,7 @@ async fn loaded_resume_tail_scan_finds_retained_config_split_across_blocks() -> 
     fs::write(&path, lines.join("\n"))?;
 
     let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     assert_eq!(projected.parse_errors, full.parse_errors);
     assert!(
         matches!(
@@ -1013,7 +1179,7 @@ async fn loaded_resume_tail_scan_handles_single_line_longer_than_a_block() -> st
     fs::write(&path, [meta, user, config, huge_event].join("\n"))?;
 
     let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
     assert_eq!(projected.parse_errors, full.parse_errors);
     assert!(
         matches!(
@@ -1088,7 +1254,7 @@ async fn loaded_resume_projection_scopes_invalid_utf8_to_the_scanned_region() ->
             .is_err(),
         "the full scan decodes every line and must reject invalid UTF-8"
     );
-    let projected = RolloutRecorder::load_loaded_resume_snapshot(&middle).await?;
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&middle, true).await?;
     assert!(
         matches!(
             projected.items.last(),
@@ -1107,7 +1273,7 @@ async fn loaded_resume_projection_scopes_invalid_utf8_to_the_scanned_region() ->
         "the full scan fails on the same tail bytes"
     );
     assert!(
-        RolloutRecorder::load_loaded_resume_snapshot(&tail)
+        RolloutRecorder::load_loaded_resume_snapshot(&tail, true)
             .await
             .is_err(),
         "invalid UTF-8 in the scanned tail must still fail, matching the full scan"
@@ -4616,4 +4782,3 @@ async fn narrow_metadata_scan_still_classifies_skipped_and_typed_lines() -> std:
     assert_eq!(last_meta, Some(thread_id));
     Ok(())
 }
-
