@@ -2540,3 +2540,42 @@ Data-quality note for future analysis: this table has duplicate rows per logical
 request (some with `text_deltas=0` and negative or zero latency). Deduplicate by
 `logical_request_id` and drop `latency<=0`, otherwise p50 is meaningless. The
 numbers above are already deduplicated that way.
+
+### The plugin-source spike is per-thread, not global (2026-11-23)
+
+`owner_dev_3` fixed the real defect (sync `std::fs` on the async path) and
+honestly reported that it is **not** the cause of the remaining spikes. My
+independent re-measurement on the installed capsule agrees: after the fix
+baseline, `resume_apply_waits` still shows 8 of 10 samples above 10 ms, max
+104.9 ms.
+
+What the same log does show, and it is the useful new fact:
+
+| thread | `build_hooks_plugin_sources_ms` |
+| --- | --- |
+| `01a1e3d3` (root agent, `/psm_analysis`) | 104.9 / 69.9 / 66.2 / 60.8 / 50.1 |
+| `01a1e3d3` same thread, other turns | 0.0 / 0.0 |
+| `01a206ae` (child agent, same cwd tree) | 0.0 |
+
+So the spike is **per-thread**, not per-cwd and not global: two threads in the
+same project directory behave completely differently. The distinguishing
+property found so far is that `01a1e3d3` is a root agent (`agent_path =
+/psm_analysis`) while the 0 ms thread is a child agent with an `agent_role`.
+
+Also ruled out by reading code:
+
+- `SingleFlight` (`async-utils/src/single_flight.rs`) takes a `std::sync::Mutex`
+  but **releases it before any `.await`** and documents that invariant; the
+  wait path is a `watch` receiver. So it is not a lock-across-await stall.
+- `plugin_clear_ms` on the spiking samples is only 0.09–0.24 ms, so the cache
+  clear itself is not the cost; the cost is after it.
+- `build_hooks_runtime_create_ms` is 0.28–0.6 ms on the same samples, so it is
+  not hook runtime construction.
+
+Not yet proved: why a root-agent thread rebuilds plugin hook sources while a
+child-agent thread in the same tree does not. Candidate mechanisms to test, in
+order: (a) the root path runs `merge_plugin_agent_roles_for_config` /
+`plugin_agent_dirs_for_config` where the child path short-circuits; (b) the root
+thread's plugin config version differs, so it misses the single slot cache on
+alternate turns; (c) a remote plugin cache refresh coinciding. This needs a
+controlled A/B on those two threads, not more log reading.
