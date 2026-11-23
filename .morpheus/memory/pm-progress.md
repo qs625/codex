@@ -1645,3 +1645,27 @@ Conclusion: local streaming and rendering are **not** where the user-visible
 "slow" comes from on this provider. The gap is upstream TTFB plus generation
 pacing plus the number of round trips per turn. Do not spend effort on the
 render path without evidence that changes.
+
+### Restart interruption and recovery (2026-11-23 ~11:05)
+
+A Runtime Capsule restart interrupted all three owner threads mid-task. State
+was checked file-by-file rather than assumed:
+
+- `owner_dev` (skill cache): implementation is essentially complete in the
+  working tree — `skill_config_changed_since_last_load` plus the version field,
+  the Rebuild branch gated on it, the other two unconditional `clear_cache`
+  sites preserved, two new tests, and one stale comment updated in
+  `skill-service/src/manager_tests.rs`. No probe code left behind. Sent back to
+  finish the "brand-new skill root directory mid-session" analysis, prove the
+  new test actually fails if the gate is reverted, then review + validate.
+- `owner_dev_2` (plugin 42ms): still in the read-only diagnosis phase, with two
+  `PLUGIN_CACHE_PROBE`-gated probes in `plugin-service/src/manager.rs` and
+  `thread-service/src/session/mod.rs`. Those are expected for this phase and
+  must be removed before delivery. Told to continue and to keep its checkout at
+  `7c8801eda` until it is ready to commit (only docs changed since).
+- `owner_dev_3` (warm-turn tail rescan): tree clean, work not yet started.
+  Re-sent the brief plus the new evidence that `serde_json::to_vec` on 1.5MB is
+  1.14ms, so serialization is not a plausible cause.
+
+Also verified during recovery: dev1's tree has no probe leftovers, dev2's has
+only the two intentional probes, dev3's is clean.
