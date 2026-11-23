@@ -2802,3 +2802,28 @@ the warm process state, not because the load itself got cheaper).
 Residual risk: with N distinct roles a cold start still pays N loads. If
 install/uninstall ever needs to invalidate a stale snapshot, the store epoch
 must join the key; that is documented in `clear_cache` but not implemented.
+
+### Operational limit: installed-client UI acceptance needs a working observer (2026-11-23)
+
+Tried to verify the terminal title change on the installed capsule and could
+not. `computer_inventory` returns only 飞书 / Firefox / Code — the Runtime
+Capsule process (`com.openai.root-worker-prototype.runtime.dev`, pid 44863)
+never appears, with or without `app`/`bundle` filters. Its window is real
+(`System Events` reports `Morpheus`, 1520x980 at 104,32, `frontmost: true`)
+but its AX tree is empty: enumerating `entire contents of window 1` for
+`AXButton`/`AXStaticText`/`AXTabGroup` yields zero nodes, so there is no
+componentRef to click.
+
+Consequence: synthetic `CGEvent` clicks were the only remaining lever, and
+they hit whatever window is under the point. Several landed in 飞书 and
+activated it (single clicks only — no keystrokes, no sends). Retried and
+aborted; do not use blind coordinate clicks against the installed client.
+
+What is still true without a UI observer: the installed `058594f1…` asar
+contains `src/lib/terminalTabLabel.ts` (user shells → localized terminal,
+numbered only when >1 user tab; model tabs keep command text) and contains
+zero occurrences of `terminal-live-commands`. That is artifact-level
+evidence, not a rendered-UI check.
+
+Next attempt should either fix the observer (screen-recording + AX grant for
+the capsule app) or accept source/artifact evidence and say so explicitly.
