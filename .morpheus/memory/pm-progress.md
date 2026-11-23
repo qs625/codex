@@ -2183,3 +2183,61 @@ but it fails identically on the pre-existing baseline (same assertion at
 tranche, not a regression from this work.
 
 Installed: capsule `6bac7f29…`, sourceCommit `1781d207d7`, pid 49349.
+
+### Installed-state resume breakdown: where the 924ms actually goes (2026-11-23)
+
+The app-server already emits a full phase breakdown for `turn/start`
+(`turn_start_phases`), so this did not need instrumentation work. Reading it
+overturned my working assumption that cold-open cost is dominated by rollout
+parsing.
+
+Worst observed cold resume (6.6 MB head segment):
+
+| Lap | ms |
+|---|---|
+| `resume_load_ms` (total) | 924.4 |
+| `resume_full_read_ms` (actual parse) | **38.1** |
+| `resume_full_repair_ms` | 869.4 |
+| ↳ `resume_cold_resume_thread_ms` (`Codex::spawn` → `Session::new`) | **831.2** |
+| ↳ `resume_cold_display_input_ms` | 2.8 |
+| ↳ `resume_cold_prepare_display_ms` | 10.8 |
+| ↳ `resume_cold_apply_display_ms` | 18.3 |
+| `listener_ms` | 142.3 |
+
+So parsing the whole file is **4%** of the wait. The rest is building the
+session object.
+
+**The cost is not proportional to history size.** Comparing three threads in
+the same process:
+
+| Head size | `session_new_ms` |
+|---|---|
+| 3.8 MB | 2135 |
+| 4.2 MB | 53 |
+| 5.0 MB | 75 |
+| 6.6 MB | 401 |
+
+A 3.8 MB thread took 40× longer than a 5.0 MB one, so this is fixed or
+contended work, not payload work. Write-side dedup therefore helps the file
+size and the 38 ms parse, but will **not** by itself fix the 400–2100 ms
+`Session::new` cost. That is the next real target, and it needs a profile
+captured during an actual resume (a passive `sample` only shows idle waits).
+
+**Two candidate components inside `Session::new`, already measured:**
+
+- `merge_plugin_agent_roles_ms` — 0–328 ms, and it is **0 ms on most resumes**,
+  so it is a cold-only cost (plugin cache miss), not per-open.
+- `build_hooks_plugin_sources_ms` — 64/75/146 ms on first use, **0 ms on the
+  following 23 samples**. Already cached; not a sustained cost.
+- Model catalog refresh is a non-issue: `session_catalog_lookup` is
+  `list_models_ms ≈ 0.5 ms` because it hits the on-disk cache.
+
+**Real defect found and dispatched**: `tool_info_to_spec`
+(`tool-service/src/domains/mcp.rs:175`) re-converts and re-warns for every
+unsupported `rea` MCP tool on every tool-list build. 65,966 log rows — **24.4%
+of the entire 224 MB log DB** — are that one warning, bursting 442 rows in a
+single second. The schemas are static, so both the failed conversion and the
+warning are pure repetition. Sent to `owner_dev_3` with a requirement that the
+unsupported result be cached or the warning deduplicated per
+(server, tool, error-kind) — explicitly not a downgrade to debug and not a
+silent swallow.
