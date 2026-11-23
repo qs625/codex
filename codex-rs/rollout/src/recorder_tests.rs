@@ -5184,3 +5184,39 @@ async fn write_dedup_evicts_old_baselines_instead_of_growing_forever() -> std::i
     Ok(())
 }
 
+#[test]
+fn write_dedup_baseline_does_not_grow_when_one_id_keeps_changing() {
+    // A single prepared id whose content changes on every turn produces a full
+    // record each time. Only the first insert may enqueue the id: enqueuing it
+    // again would let one hot id fill the eviction queue and evict itself or a
+    // neighbour that is still in use.
+    let mut dedup = TurnContextWriteDedup::default();
+    for version in 0..6 {
+        dedup.record_full_write(&dedup_context(
+            &format!("turn-{version}"),
+            Some(dedup_prepared("prepared-hot", &format!("v{version}"), 3)),
+            Some(dedup_assembly("prepared-hot", 3, &format!("v{version}"))),
+            Vec::new(),
+        ));
+    }
+    assert_eq!(
+        dedup.order.len(),
+        1,
+        "one id must enqueue exactly once no matter how often it is rewritten"
+    );
+    assert_eq!(dedup.last_by_id.len(), 1);
+
+    // Adding a second id must not evict anything at this size.
+    dedup.record_full_write(&dedup_context(
+        "turn-other",
+        Some(dedup_prepared("prepared-other", "v9", 3)),
+        Some(dedup_assembly("prepared-other", 3, "v9")),
+        Vec::new(),
+    ));
+    assert_eq!(dedup.order.len(), 2);
+    assert_eq!(
+        dedup.last_by_id.len(),
+        2,
+        "a hot id must not evict its neighbour"
+    );
+}
