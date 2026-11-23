@@ -1730,3 +1730,30 @@ Status: `design_in_progress`. Assigned to the fixed `ui_design` lead, producing
 `.morpheus/design/provider-model-catalog-params/review.html`. Per the standing
 rule, no product code is dispatched until the user explicitly approves the
 design.
+
+### Disk gate hit 12GiB; cleared the canonical release cache (2026-11-23)
+
+All three dev owners stopped before running tests because `df` reported 12GiB
+free (98% used), below the 30GiB gate. Breakdown:
+
+| path | size |
+| --- | --- |
+| `~/.cargo/targets` | **85G** |
+| `~/.cargo/targets/source_workspace-50c3ce8f` | **58G** (49G release + 9.9G debug) |
+| `source_workspace-dev/codex-rs/target` | 33G |
+| `source_workspace-dev-2/codex-rs/target` | 33G |
+| `source_workspace-dev-3/codex-rs/target` | 9.5G |
+| `source_workspace/codex-rs/target` | 7.5G |
+| `~/.morpheus/archived_sessions` | 42G |
+
+Removed only `~/.cargo/targets/source_workspace-50c3ce8f/release` (49G). That is
+canonical's release build cache; the capsule it produced is already packaged,
+verified and installed, so nothing delivered depends on it. Free space went
+12GiB -> 59GiB.
+
+Deliberately **not** touched: any dev checkout's `target/`, `archived_sessions`
+(real user data), and `analysis-artifacts` (holds frozen measurement copies).
+
+Note for next time: the gate is a real one and it fired for three owners at
+once. The cheapest first move is the canonical release dir, not a dev target,
+because dev targets are the thing the owners are actively using.
