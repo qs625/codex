@@ -19,7 +19,6 @@ import {
   type PendingTerminalViewportFocusRequest,
   type TerminalCommandFocusRequest,
 } from "../lib/terminalCommandFocus";
-import { selectRunningActiveCommandItems } from "../lib/activeCommands";
 import {
   writeWorkspaceObjectDragData,
   type WorkspaceObjectDragPayload,
@@ -38,6 +37,10 @@ import {
   createTerminalReplayInputGate,
   type TerminalReplayInputGate,
 } from "../lib/terminalReplayInputGate";
+import {
+  terminalTabTitle,
+  terminalUserTabIndexes,
+} from "../lib/terminalTabLabel";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -179,6 +182,17 @@ export function TerminalPanel({
       (isManagerVariant ? (visibleTabs[0] ?? null) : null),
     [isManagerVariant, selectedTerminalTabId, visibleTabs],
   );
+  const userTabLabels = useMemo(
+    () => terminalUserTabIndexes(visibleTabs),
+    [visibleTabs],
+  );
+  const tabTitle = (tab: TerminalPanelTabState) =>
+    terminalTabTitle(tab, {
+      terminal: t("terminal"),
+      indexed: (index) => t("terminalIndexed", { index }),
+      userIndex: userTabLabels.indexes.get(tab.id) ?? 1,
+      userCount: userTabLabels.count,
+    });
   activeTabIdRef.current = activeTab?.id ?? null;
   activeTabRuntimeRef.current = activeTab
     ? {
@@ -830,29 +844,6 @@ export function TerminalPanel({
     terminalStateLoaded,
   ]);
 
-  const liveCommands = selectRunningActiveCommandItems(thread);
-
-  const focusLiveCommand = (command: (typeof liveCommands)[number]) => {
-    if (!thread) {
-      return;
-    }
-    void window.codexDesktop
-      .focusTerminalCommand({
-        threadId: thread.id,
-        commandItemId: command.id,
-        processId: command.processId,
-        command: command.command,
-        cwd: command.cwd,
-        status: command.status,
-      })
-      .then(({ state: nextState }) => {
-        setState(nextState);
-        requestTerminalViewportFocus(nextState.activeTabId);
-        setLocalError(null);
-      })
-      .catch((error) => setLocalError(toTerminalError(error)));
-  };
-
   const terminalTabDragPayload = (
     tab: TerminalPanelState["tabs"][number],
   ): Extract<WorkspaceObjectDragPayload, { kind: "terminal" }> => ({
@@ -860,10 +851,10 @@ export function TerminalPanel({
     terminalTabId: tab.id,
     sessionId: tab.sessionId,
     threadId: tab.threadId,
-    title: tab.title,
+    title: tabTitle(tab),
     cwd: tab.cwd,
     commandItemId: tab.commandItemId,
-    command: tab.title,
+    command: tabTitle(tab),
     status: tab.status,
   });
 
@@ -877,31 +868,11 @@ export function TerminalPanel({
         <>
           <header className="panel-content-header terminal-header">
             <div className="panel-content-copy">
-              <h2 title={activeTab?.title}>{activeTab?.title ?? t("terminal")}</h2>
+              <h2 title={activeTab ? tabTitle(activeTab) : undefined}>
+                {activeTab ? tabTitle(activeTab) : t("terminal")}
+              </h2>
             </div>
           </header>
-
-          {liveCommands.length > 0 ? (
-            <div className="terminal-live-commands" aria-label={t("liveCommands")}>
-              <span className="terminal-live-commands-label">
-                {t("liveCommands")}
-              </span>
-              <div className="terminal-live-command-list">
-                {liveCommands.map((command) => (
-                  <button
-                    key={command.id}
-                    type="button"
-                    className="terminal-live-command"
-                    title={command.command}
-                    onClick={() => focusLiveCommand(command)}
-                  >
-                    <span className="terminal-status-dot running" />
-                    <span>{command.command}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
 
           <div
             className="browser-tab-strip terminal-tab-strip"
@@ -922,7 +893,7 @@ export function TerminalPanel({
                       draggable={onOpenTerminalTabInWorkspace != null}
                       role="tab"
                       aria-selected={isActive}
-                      title={tab.title}
+                      title={tabTitle(tab)}
                       onClick={() => {
                         void window.codexDesktop
                           .selectTerminalTab(tab.id)
@@ -950,12 +921,12 @@ export function TerminalPanel({
                       <span
                         className={`browser-tab-dot terminal-tab-dot ${tab.status} ${tab.backgroundActivity ? "activity" : ""}`}
                       />
-                      <span className="browser-tab-title">{tab.title}</span>
+                      <span className="browser-tab-title">{tabTitle(tab)}</span>
                     </button>
                     <button
                       type="button"
                       className="browser-tab-close"
-                      aria-label={t("detach", { title: tab.title })}
+                      aria-label={t("detach", { title: tabTitle(tab) })}
                       title={t("closeTab")}
                       onClick={(event) => {
                         event.stopPropagation();

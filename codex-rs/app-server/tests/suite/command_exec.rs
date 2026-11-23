@@ -19,6 +19,8 @@ use app_server_protocol::PermissionProfileFileSystemPermissions;
 use app_server_protocol::PermissionProfileNetworkPermissions;
 use app_server_protocol::RequestId;
 use app_server_protocol::SandboxPolicy;
+use app_server_protocol::TerminalSessionListResponse;
+use app_server_protocol::TerminalSessionOrigin;
 use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_sequence_unchecked;
 use app_test_support::to_response;
@@ -756,6 +758,72 @@ async fn command_exec_tty_implies_streaming_and_reports_pty_output() -> Result<(
     assert_eq!(response.exit_code, 0);
     assert_eq!(response.stdout, "");
     assert_eq!(response.stderr, "");
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn terminal_session_list_keeps_user_titles_neutral() -> Result<()> {
+    let server = create_mock_responses_server_sequence_unchecked(Vec::new()).await;
+    let codex_home = TempDir::new()?;
+    create_config_toml(codex_home.path(), &server.uri(), "never")?;
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let process_id = "tty-title-neutral".to_string();
+    mcp.send_command_exec_request(CommandExecParams {
+        command: vec!["sh".to_string()],
+        process_id: Some(process_id.clone()),
+        tty: true,
+        stream_stdin: false,
+        stream_stdout_stderr: false,
+        output_bytes_cap: None,
+        disable_output_cap: false,
+        disable_timeout: false,
+        timeout_ms: None,
+        cwd: None,
+        env: None,
+        size: None,
+        sandbox_policy: None,
+        permission_profile: None,
+    })
+    .await?;
+
+    let started = mcp
+        .read_stream_until_notification_message("command/exec/started")
+        .await?;
+    assert_eq!(
+        started.params.as_ref().and_then(|params| params.get("processId")),
+        Some(&serde_json::json!(process_id)),
+    );
+
+    let list_request_id = mcp
+        .send_raw_request(
+            "terminal/session/list",
+            Some(serde_json::json!({ "threadId": null })),
+        )
+        .await?;
+    let list_response = mcp
+        .read_stream_until_response_message(RequestId::Integer(list_request_id))
+        .await?;
+    let list: TerminalSessionListResponse = to_response(list_response)?;
+    let user_session = list
+        .data
+        .iter()
+        .find(|session| session.process_id == process_id)
+        .expect("listed user terminal session");
+
+    assert_eq!(user_session.origin, TerminalSessionOrigin::User);
+    assert_eq!(
+        user_session.title, "",
+        "user terminal descriptors must not expose the shell executable as a title"
+    );
+
+    let terminate_request_id = mcp
+        .send_command_exec_terminate_request(CommandExecTerminateParams { process_id })
+        .await?;
+    mcp.read_stream_until_response_message(RequestId::Integer(terminate_request_id))
+        .await?;
 
     Ok(())
 }

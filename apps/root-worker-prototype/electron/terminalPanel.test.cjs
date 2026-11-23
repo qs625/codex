@@ -704,6 +704,74 @@ test("server generation replaces the optimistic user terminal identity", () => {
   assert.equal(tab.status, "running");
 });
 
+test("user terminal titles stay neutral while model command titles keep text", () => {
+  const state = createTerminalPanelState();
+  const userTab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:neutral",
+      generation: "neutral",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "neutral",
+      title: "",
+    }),
+  );
+  const legacyUserTab = addUserTerminal(
+    state,
+    descriptor({
+      sessionId: "user:legacy",
+      generation: "legacy",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "legacy",
+      title: "fish",
+    }),
+  );
+  const untitledState = createTerminalPanelState();
+  const untitledUserTab = addUserTerminal(
+    untitledState,
+    descriptor({
+      sessionId: "user:untitled",
+      generation: "untitled",
+      origin: "user",
+      threadId: null,
+      commandItemId: null,
+      processId: "untitled",
+      title: undefined,
+    }),
+  );
+  mergeTerminalSessions(state, [descriptor({ title: "pnpm test" })], "thread");
+
+  assert.equal(userTab.title, "");
+  assert.equal(untitledUserTab.title, "");
+  assert.equal(
+    legacyUserTab.title,
+    "fish",
+    "pre-existing shell-name titles must stay readable instead of throwing",
+  );
+  assert.equal(
+    state.tabs.find((tab) => tab.origin === "model").title,
+    "pnpm test",
+  );
+});
+
+test("new user shells are created without a shell-derived title", () => {
+  const source = readFileSync(join(__dirname, "main.cjs"), "utf8");
+  const createStart = source.indexOf('ipcMain.handle("codex:terminal:create"');
+  const createEnd = source.indexOf(
+    'ipcMain.handle("codex:terminal:select"',
+    createStart,
+  );
+  assert.ok(createStart > 0 && createEnd > createStart);
+  const createSource = source.slice(createStart, createEnd);
+
+  assert.doesNotMatch(createSource, /path\.basename\(command\[0\]\)/);
+  assert.match(createSource, /title: "",/);
+});
+
 test("focusing a non-PTY command creates a read-only output tab", () => {
   const state = createTerminalPanelState();
   const tab = focusCommandTerminal(

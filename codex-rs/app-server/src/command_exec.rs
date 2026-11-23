@@ -86,7 +86,6 @@ pub(crate) struct UserTerminalSessionInfo {
     pub(crate) process_id: String,
     pub(crate) generation: String,
     resume_token: String,
-    pub(crate) command: Vec<String>,
     pub(crate) cwd: std::path::PathBuf,
     pub(crate) tty: bool,
     owner_connection_id: ConnectionId,
@@ -107,7 +106,6 @@ struct UserTerminalRuntimeState {
 pub(crate) struct UserTerminalSessionSnapshot {
     pub(crate) process_id: String,
     pub(crate) generation: String,
-    pub(crate) command: Vec<String>,
     pub(crate) cwd: std::path::PathBuf,
     pub(crate) replay_base64: Option<String>,
     pub(crate) replay_truncated: bool,
@@ -308,7 +306,6 @@ impl CommandExecManager {
                 .as_ref()
                 .map(|_| new_terminal_resume_token())
                 .unwrap_or_default(),
-            command: command.clone(),
             cwd: cwd.as_path().to_path_buf(),
             tty,
             owner_connection_id: request_id.connection_id,
@@ -608,7 +605,6 @@ impl CommandExecManager {
             data.push(UserTerminalSessionSnapshot {
                 process_id: info.process_id,
                 generation: info.generation,
-                command: info.command,
                 cwd: info.cwd,
                 replay_base64: (!runtime.replay.is_empty()).then(|| STANDARD.encode(&runtime.replay)),
                 replay_truncated: runtime.replay_truncated,
@@ -1418,7 +1414,6 @@ mod tests {
                     process_id: "proc-13".to_string(),
                     generation: "proc-13".to_string(),
                     resume_token: "resume-13".to_string(),
-                    command: vec!["sh".to_string()],
                     cwd: std::path::PathBuf::from("/tmp"),
                     tty: true,
                     owner_connection_id: request_id.connection_id,
@@ -1481,7 +1476,6 @@ mod tests {
                     process_id: "proc-14".to_string(),
                     generation: "generation-14".to_string(),
                     resume_token: "resume-14".to_string(),
-                    command: vec!["sh".to_string()],
                     cwd: std::path::PathBuf::from("/tmp"),
                     tty: true,
                     owner_connection_id: original_connection,
@@ -1592,7 +1586,6 @@ mod tests {
                     process_id: "proc-17".to_string(),
                     generation: "generation-17".to_string(),
                     resume_token: "resume-17".to_string(),
-                    command: vec!["sh".to_string()],
                     cwd: std::path::PathBuf::from("/tmp"),
                     tty: true,
                     owner_connection_id: connection_id,
