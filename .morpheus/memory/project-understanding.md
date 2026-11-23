@@ -297,3 +297,17 @@
   provider-neutral nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。
 - 依赖删边不证明包不构建/统一 features 等价；readonly测试、格式旧债、临时 oracle 与线上端到端分开。
   已退休 CSV job tools、Terminal 批量 Reattach、无consumer便利 API/DTO/registry 不为旧测试复建平行 authority。
+- 模型容量三字段语义（`protocol/src/openai_models.rs`、`app-server/src/models.rs`、
+  `model-service/src/provider_runtime.rs`）：
+  `max_context_window` 是模型支持上限（硬天花板）；`context_window` 是实际生效窗口，
+  写入时会被 `min(context_window, max_context_window)` 夹住；运行时
+  `ModelInfo::resolved_context_window()` = `context_window.or(max_context_window)`，
+  即优先 `context_window`、缺失才回退 `max_context_window`；
+  `auto_compact_token_limit` 未设时由 `context_window` 与比例推导。
+  因此 UI 必须对“填了超过上限的 context_window 会被夹住”给出可见反馈，不能静默接受。
+- plugin-service 的插件加载在 async 路径上使用了同步 `std::fs`
+  （`loader.rs` 的 `load_plugin` → `manifest::load_plugin_manifest`、
+  `append_plugin_hook_file`、`configured_plugins_from_codex_home`），
+  而同文件其它位置已正确使用 `tokio::fs`。这会阻塞 tokio worker，
+  表现为 wall 时间远大于 CPU 时间（实测 47ms wall / 0ms CPU）。
+  判断此类问题要看 wall vs CPU，不能只看总耗时。

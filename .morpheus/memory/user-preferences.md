@@ -79,3 +79,5 @@
 - 用户要求删除build-morpheus skill，后续不再使用该skill；构建仍由各owner自主负责，PM负责安装和重启。
 - 最新分工覆盖此前构建owner说法：完整Capsule只由PM构建、安装和重启；普通worktree开发测试/Cargo/前端构建仍由owner自主，完成后通知PM，不增加日常审批。
 - 开发owner必须亲自实现，不使用subagent或外部agent分包开发；固定reviewer只独立审查、不代写，允许明确只读研究。PM仍按固定worktree分派独立owner任务。
+- Provider 模型容量参数（context window / max context window / auto compact limit）只保留**一份**配置，不要做 Provider 默认 / 目录值 / User override 的分层合成，也不要在 UI 出现 Inherited、Override、effective、also in User config 这类概念。用户要的是直接编辑、直接保存的单一事实。
+- 用户明确要求：以后让 PM 或 agent 打开设计稿/HTML 预览时，必须用内部 Morpheus Browser（`mcp__morpheus_browser__browser` 打开本地文件路径），不要用系统默认 `open`。
