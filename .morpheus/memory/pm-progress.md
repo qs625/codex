@@ -1696,3 +1696,37 @@ separately at ~970ms cold / ~345ms warm for the 167MB session), and the
 send→first-text cost is dominated by upstream model latency plus round-trip
 count. Do not spend a tranche on renderer work without a new measurement showing
 a regression.
+
+### New requirement: provider model catalog + per-model parameters (2026-11-23)
+
+User request: "config 中 provider 如果 model list 返回了列表就展示所有列表，然后支持配置模型的参数 比如 context 大小等".
+
+Current state I verified before designing anything:
+
+- `ConfigWorkspace.tsx` `renderProviderModels()` renders **only** `snapshot.modelOptions`
+  (hand-written entries in config.toml). The provider's `/models` catalog is never
+  shown there.
+- The catalog is already available client-side: `ConfigWorkspace` receives
+  `models: RunModel[]` from `model/list`, and `RunModel` already carries
+  `contextWindow` / `maxContextWindow` / `autoCompactTokenLimit` / `hidden`.
+  Today it is used only for the default-model dropdown.
+- The `settings-models` block in `SettingsPanel` is dead code: it is gated on
+  `accountOnly`, and `ConfigWorkspace.tsx:757` always passes `accountOnly`, so it
+  never renders. It must not be treated as the baseline.
+- Write capability is the real constraint. `ConfigWorkspaceModelEdit` carries only
+  `index/model/provider/remove`; `config_manager_workspace.rs:609` builds
+  `{model, provider}` only and explicitly rejects any `model_options` entry with
+  other keys ("Advanced model entries must be edited in their source file").
+  So per-model context settings need a deliberate, minimal contract extension —
+  it is not an existing capability.
+- Real provider data (`127.0.0.1:8766/v1/models`): 12 models, all
+  `visibility=list`, each with `context_window`, some with `max_context_window`
+  (e.g. DeepSeek-V4.1-Flash ctx=200000 max=1000000).
+- `model/list` is requested with a hardcoded `includeHidden: false`
+  (`electron/main.cjs:1245`), so hidden models never reach the renderer. "Show
+  all" therefore needs an explicit decision about hidden models.
+
+Status: `design_in_progress`. Assigned to the fixed `ui_design` lead, producing
+`.morpheus/design/provider-model-catalog-params/review.html`. Per the standing
+rule, no product code is dispatched until the user explicitly approves the
+design.
