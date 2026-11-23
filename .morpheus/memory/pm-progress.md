@@ -1798,3 +1798,67 @@ Rejected as a consequence: the earlier plan to make the plugin cache hit across
 threads. Also worth noting for future planning: my original brief to dev2 was
 built on a wrong premise, and it was the measurement — not my reasoning — that
 caught it. Report: `analysis-artifacts/plugin-cache-diag/REPORT.md`.
+
+### Merged to canonical: warm-turn tail skip + skill cache version gate (2026-11-23)
+
+Both verified tranches landed:
+
+- `df7ec563ba` — merge of `29e3e532b4` + `9d3716a282` (dev3,
+  `perf/rss-double-parse`). Warm `turn/start` now passes
+  `include_latest_run_config=false` to `read_loaded_resume_thread` and skips the
+  backward tail scan entirely; `thread/read` still passes `true` because it
+  returns the durable run config.
+- `53c1dfd9e7` — merge of `91527d5dee` (dev1, `perf/fork-durable-full`). Turn
+  admission now clears the skill cache only when the skill-relevant config
+  version moves, mirroring the plugin gate from `c0c27fd30`. Remote environments
+  keep the per-turn clear (they register no watch paths), and `SkillsWatcher`
+  now clears once on attach to cover edits made while a thread had no listener.
+
+Verified evidence for the warm-turn change (dev3, isolated copies, new debug
+binary):
+
+| scenario | `resume_projected_read` |
+| --- | --- |
+| 167MB, 0 run-config | 11.08 / 17.91 ms |
+| 554KB head-only | 8.53 / 13.13 ms |
+
+Installed baseline was 76.4ms. File size no longer affects the projected read,
+which is the proof the tail pass is gone. Dev3 also verified end-to-end that a
+mid-thread `runConfig/set(model=glm-5.3)` still takes effect on the next warm
+turn, confirming the live config snapshot — not the skipped tail — is the
+authority.
+
+Test counts: `rollout` 147 passed, `thread-store` 139 passed / 1 pre-existing
+ignored, `app-server` dev build OK.
+
+### Requirement change: delete ModelHub provider support entirely (2026-11-23)
+
+User asked to delete ModelHub provider code, then clarified: "3 完全删除掉" —
+i.e. delete the code **and** remove the provider plus its models from
+`~/.morpheus/config.toml`.
+
+Scope split I established before dispatching:
+
+**ModelHub-specific (delete):** `is_modelhub_endpoint` (transport + free fn),
+the `x-tt-logid` / `extra` fail-closed special case in `build_header_map`,
+`add_modelhub_headers` and its two call sites, `createModelHubOptionEntry`, the
+"Add ModelHub Model" button, `addModelhubModel` i18n keys, and their tests.
+
+**Not ModelHub-specific (keep):** `ModelOptionToml.ak` (a generic `ak` query
+param alias), `is_credential_key`'s `ak` (credential redaction), all Ark retry
+logic, `is_azure_responses_provider`.
+
+**Blocking side effect I found before touching config:** `state_5.sqlite` has
+**19 threads with `model_provider = 'modelhub'`** (last activity 11-16, none in
+the last 24h). On resume, `merge_persisted_resume_metadata`
+(`thread_processor.rs:421-447`) writes `run_config.model_provider` into
+`typesafe_overrides`, and `load_config.rs:696-706` hard-fails with
+`Model provider 'modelhub' not found` when the provider is absent. So removing
+the config block alone would make those 19 threads unopenable.
+
+Therefore the tranche now also requires a minimal fallback: if a persisted
+provider no longer exists, drop the provider and its bound model override, fall
+back to the configured default, and surface a user-visible startup warning. Not
+silent. Only for a genuinely missing provider. Owner was asked to first report
+whether any existing downgrade path already handles the NotFound before writing
+code.
