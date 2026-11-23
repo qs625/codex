@@ -98,10 +98,7 @@ impl PluginStore {
     /// Same discovery rule (valid version segments, `default` wins, otherwise
     /// the lexicographically largest) with awaited directory scanning, for
     /// callers on a tokio runtime. The sync version stays for non-async callers.
-    pub async fn active_plugin_root_async(
-        &self,
-        plugin_id: &PluginId,
-    ) -> Option<AbsolutePathBuf> {
+    pub async fn active_plugin_root_async(&self, plugin_id: &PluginId) -> Option<AbsolutePathBuf> {
         self.active_plugin_version_async(plugin_id)
             .await
             .map(|plugin_version| self.plugin_root(plugin_id, &plugin_version))

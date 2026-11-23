@@ -384,7 +384,7 @@ impl PluginsManager {
         }
         let outcome = load_plugins_from_layer_stack(
             &config.config_layer_stack,
-            self.remote_installed_plugin_configs(),
+            self.remote_installed_plugin_configs().await,
             &self.store,
             self.restriction_product,
             plugin_hooks_enabled,
@@ -455,7 +455,7 @@ impl PluginsManager {
         }
         load_plugins_from_layer_stack(
             config_layer_stack,
-            self.remote_installed_plugin_configs(),
+            self.remote_installed_plugin_configs().await,
             &self.store,
             self.restriction_product,
             plugin_hooks_feature_enabled,
@@ -498,16 +498,19 @@ impl PluginsManager {
         }
     }
 
-    fn remote_installed_plugin_configs(&self) -> HashMap<String, PluginConfig> {
-        let cache = match self.remote_installed_plugins_cache.read() {
-            Ok(cache) => cache,
-            Err(err) => err.into_inner(),
-        };
-        let Some(plugins) = cache.as_ref() else {
-            return HashMap::new();
+    async fn remote_installed_plugin_configs(&self) -> HashMap<String, PluginConfig> {
+        let plugins = {
+            let cache = match self.remote_installed_plugins_cache.read() {
+                Ok(cache) => cache,
+                Err(err) => err.into_inner(),
+            };
+            match cache.as_ref() {
+                Some(plugins) => plugins.clone(),
+                None => return HashMap::new(),
+            }
         };
 
-        remote_installed_plugins_to_config(plugins, &self.store)
+        remote_installed_plugins_to_config(&plugins, &self.store).await
     }
 
     pub fn replace_remote_installed_plugins_cache(
@@ -834,11 +837,14 @@ impl PluginsManager {
 
         let source_path =
             if matches!(plugin.source, MarketplacePluginSource::Git { .. }) && plugin.installed {
-                self.store.active_plugin_root(&plugin_id).ok_or_else(|| {
-                    MarketplaceError::InvalidPlugin(format!(
-                        "installed plugin cache entry is missing for {plugin_key}"
-                    ))
-                })?
+                self.store
+                    .active_plugin_root_async(&plugin_id)
+                    .await
+                    .ok_or_else(|| {
+                        MarketplaceError::InvalidPlugin(format!(
+                            "installed plugin cache entry is missing for {plugin_key}"
+                        ))
+                    })?
             } else {
                 let codex_home = self.codex_home.clone();
                 let source = plugin.source.clone();

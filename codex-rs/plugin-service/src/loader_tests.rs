@@ -524,7 +524,7 @@ fn async_plugin_load_uses_awaited_manifest_reads() {
 
     // The loader reads manifests from the installed cache roots (the store's
     // active root), not from the source tree, so assert on those.
-    let store = PluginStore::new(codex_home.clone());
+    let store = PluginStore::new(codex_home);
     let mut counts = crate::manifest::tests_support::ReadCounts::default();
     for index in 0..4 {
         let plugin_id =

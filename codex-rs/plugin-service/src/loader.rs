@@ -191,39 +191,39 @@ pub(crate) fn skill_config_layer_stack_from_config_layer_stack(
     SkillConfigLayerStack::new(layers)
 }
 
-pub fn remote_installed_plugins_to_config(
+pub async fn remote_installed_plugins_to_config(
     plugins: &[RemoteInstalledPlugin],
     store: &PluginStore,
 ) -> HashMap<String, PluginConfig> {
-    plugins
-        .iter()
-        .filter_map(|plugin| {
-            let plugin_id =
-                match PluginId::new(plugin.name.clone(), plugin.marketplace_name.clone()) {
-                    Ok(plugin_id) => plugin_id,
-                    Err(err) => {
-                        warn!(
-                            plugin = %plugin.name,
-                            remote_id = %plugin.id,
-                            error = %err,
-                            "ignoring invalid remote installed plugin name"
-                        );
-                        return None;
-                    }
-                };
-            // TODO(remote plugins): download or update missing local bundles during remote
-            // installed reconciliation. Until then, only publish remote installed state for
-            // bundles already present in the local plugin cache.
-            store.active_plugin_root(&plugin_id)?;
-            Some((
-                plugin_id.as_key(),
-                PluginConfig {
-                    enabled: plugin.enabled,
-                    mcp_servers: HashMap::new(),
-                },
-            ))
-        })
-        .collect()
+    let mut configs = HashMap::new();
+    for plugin in plugins {
+        let plugin_id = match PluginId::new(plugin.name.clone(), plugin.marketplace_name.clone()) {
+            Ok(plugin_id) => plugin_id,
+            Err(err) => {
+                warn!(
+                    plugin = %plugin.name,
+                    remote_id = %plugin.id,
+                    error = %err,
+                    "ignoring invalid remote installed plugin name"
+                );
+                continue;
+            }
+        };
+        // TODO(remote plugins): download or update missing local bundles during remote
+        // installed reconciliation. Until then, only publish remote installed state for
+        // bundles already present in the local plugin cache.
+        if store.active_plugin_root_async(&plugin_id).await.is_none() {
+            continue;
+        }
+        configs.insert(
+            plugin_id.as_key(),
+            PluginConfig {
+                enabled: plugin.enabled,
+                mcp_servers: HashMap::new(),
+            },
+        );
+    }
+    configs
 }
 
 pub fn refresh_curated_plugin_cache(
@@ -931,11 +931,13 @@ async fn append_plugin_hook_file(
 /// The counter lives here rather than at the call site so a revert to
 /// `std::fs::read_to_string` cannot keep counting as awaited.
 async fn read_plugin_hook_file(
-    #[cfg_attr(not(test), allow(unused_variables))] plugin_root: &AbsolutePathBuf,
+    plugin_root: &AbsolutePathBuf,
     path: &AbsolutePathBuf,
 ) -> std::io::Result<String> {
     #[cfg(test)]
     crate::manifest::tests_support::record_awaited_hook_read(plugin_root.as_path());
+    #[cfg(not(test))]
+    let _ = plugin_root;
     tokio::fs::read_to_string(path.as_path()).await
 }
 
