@@ -1387,7 +1387,11 @@ impl RolloutRecorder {
             // `observe_nonempty_line(None)` is equivalent to passing the parsed
             // line here: for `TurnContext` the accumulator only bumps
             // `lines_scanned`, which `None` does identically.
-            if let Some(shrunk) = turn_context_dedup.try_shrink_from_raw(trimmed) {
+            // Cheap byte pre-filter: without it every `event_msg` and
+            // `response_item` line would pay a failing shadow deserialize.
+            if trimmed.contains(TURN_CONTEXT_LINE_MARKER)
+                && let Some(shrunk) = turn_context_dedup.try_shrink_from_raw(trimmed)
+            {
                 summary.observe_nonempty_line(None);
                 items.push(RolloutItem::TurnContext(shrunk));
                 return;
@@ -1959,16 +1963,25 @@ struct DedupBaseline {
 /// `assembly` is `None` when the record had no assembly envelope, which is
 /// distinct from an empty array `[]`.
 struct RawSections {
-    prepared: Box<serde_json::value::RawValue>,
-    assembly: Option<Box<serde_json::value::RawValue>>,
+    prepared: String,
+    assembly: Option<String>,
 }
+
+/// Cheap pre-filter for the resume fast path.
+///
+/// Rollout lines are written by `serde_json::to_string`, so a turn-context line
+/// always contains this exact substring. A file with unusual whitespace simply
+/// never takes the fast path and falls back to the baseline parse, so this can
+/// never change behaviour.
+const TURN_CONTEXT_LINE_MARKER: &str = "\"type\":\"turn_context\"";
 
 /// Shadow of [`protocol::protocol::RolloutLine`], restricted to `turn_context`.
 ///
 /// Deserialising this never materialises a `sections` payload: both arrays stay
 /// borrowed as raw JSON. That is what makes the resume fast path cheap.
 #[derive(serde::Deserialize)]
-struct TurnContextLineShadow {
+#[serde(bound(deserialize = "'de: 'a"))]
+struct TurnContextLineShadow<'a> {
     /// Required by [`protocol::protocol::RolloutLine`], so a successful shadow
     /// parse implies the full parse would also succeed and the fast path can
     /// never admit a line the baseline would have rejected.
@@ -1976,7 +1989,7 @@ struct TurnContextLineShadow {
     _timestamp: String,
     #[serde(rename = "type")]
     kind: String,
-    payload: TurnContextShadow,
+    payload: TurnContextShadow<'a>,
 }
 
 /// Shadow of [`protocol::protocol::TurnContextItem`].
@@ -1986,8 +1999,8 @@ struct TurnContextLineShadow {
 /// Structure drift then costs a little performance instead of silently dropping
 /// data. Optionality mirrors the real type one for one.
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TurnContextShadow {
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct TurnContextShadow<'a> {
     #[serde(default)]
     turn_id: Option<String>,
     #[serde(default)]
@@ -2015,29 +2028,29 @@ struct TurnContextShadow {
     user_instructions: Option<String>,
     developer_instructions: Option<String>,
     #[serde(default)]
-    init_context_snapshot: Option<SnapshotShadow>,
+    init_context_snapshot: Option<SnapshotShadow<'a>>,
     final_output_json_schema: Option<Value>,
     truncation_policy: Option<protocol::protocol::TruncationPolicy>,
 }
 
 /// Shadow of [`protocol::protocol::InitContextSnapshot`].
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SnapshotShadow {
+#[serde(deny_unknown_fields, bound(deserialize = "'de: 'a"))]
+struct SnapshotShadow<'a> {
     #[serde(default)]
     developer_sections: Vec<String>,
     #[serde(default)]
     contextual_user_sections: Vec<String>,
     #[serde(default)]
-    prepared_display_item: Option<PreparedShadow>,
+    prepared_display_item: Option<PreparedShadow<'a>>,
     #[serde(default)]
-    assembly: Option<AssemblyShadow>,
+    assembly: Option<AssemblyShadow<'a>>,
 }
 
 /// Shadow of [`protocol::items::InjectedContextItem`] with borrowed sections.
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct PreparedShadow {
+#[serde(deny_unknown_fields, rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+struct PreparedShadow<'a> {
     id: String,
     #[serde(default)]
     kind: Option<protocol::items::InjectedContextKind>,
@@ -2045,21 +2058,23 @@ struct PreparedShadow {
     injection_reason: Option<String>,
     title: String,
     preview: String,
-    sections: Box<serde_json::value::RawValue>,
+    #[serde(borrow)]
+    sections: &'a serde_json::value::RawValue,
 }
 
 /// Shadow of [`protocol::protocol::InjectedContextEnvelope`] with borrowed
 /// sections.
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct AssemblyShadow {
+#[serde(deny_unknown_fields, rename_all = "camelCase", bound(deserialize = "'de: 'a"))]
+struct AssemblyShadow<'a> {
     id: String,
     #[serde(default)]
     injection_reason: Option<String>,
-    sections: Box<serde_json::value::RawValue>,
+    #[serde(borrow)]
+    sections: &'a serde_json::value::RawValue,
 }
 
-impl TurnContextShadow {
+impl TurnContextShadow<'_> {
     /// Rebuild the real item with both `sections` arrays emptied.
     ///
     /// This is exactly the shape [`TurnContextDedupState::shrink_if_repeated`]
@@ -2152,7 +2167,7 @@ impl TurnContextDedupState {
                 && previous.title == prepared.title
                 && previous.preview == prepared.preview
         };
-        let prepared_sections_match = raw.prepared.get() == prepared.sections.get();
+        let prepared_sections_match = raw.prepared == prepared.sections.get();
         let assembly_identity_matches =
             match (baseline.typed.1.as_ref(), snapshot.assembly.as_ref()) {
                 (None, None) => true,
@@ -2164,7 +2179,7 @@ impl TurnContextDedupState {
             };
         let assembly_sections_match = match (raw.assembly.as_deref(), snapshot.assembly.as_ref()) {
             (None, None) => true,
-            (Some(sections), Some(current)) => sections.get() == current.sections.get(),
+            (Some(sections), Some(current)) => sections == current.sections.get(),
             _ => false,
         };
         if !(prepared_identity_matches
@@ -2225,8 +2240,10 @@ impl TurnContextDedupState {
             .and_then(|snapshot| {
                 let prepared = snapshot.prepared_display_item?;
                 Some(RawSections {
-                    prepared: prepared.sections,
-                    assembly: snapshot.assembly.map(|assembly| assembly.sections),
+                    prepared: prepared.sections.get().to_owned(),
+                    assembly: snapshot
+                        .assembly
+                        .map(|assembly| assembly.sections.get().to_owned()),
                 })
             });
         self.last_by_id.insert(id, DedupBaseline { typed, raw });
