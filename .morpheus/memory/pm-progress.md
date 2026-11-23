@@ -1617,3 +1617,31 @@ Net position: the 32ms is not TCP setup (0.5ms), not TLS (plain http), not
 client construction (150-470µs, outside the span), and not local JSON
 serialization (1.14ms). It is upstream/proxy-side and **not ours to fix**. Do not
 reopen this as a client-side optimization without a proxy-side measurement.
+
+### Closed: local stream delivery is microseconds, not a rendering bottleneck (2026-11-23)
+
+The goal includes "streaming render". The installed logs already carry the
+boundary, so no new probe was needed. `response_delivery_summary` emits both an
+`sse_reader` layer (when bytes arrive) and a `model_consumer` layer (when the
+consumer sees them), plus a `channel_send_await_*` measurement for handing each
+delta to the outbound channel.
+
+Latest rows:
+
+```
+channel_send_count=33 channel_send_await_total_us=325 channel_send_await_max_us=23
+channel_send_count=33 channel_send_await_total_us=53  channel_send_await_max_us=4
+```
+
+So handing every delta to the client costs 4-23µs worst case, 53-325µs total per
+response. The sse_reader and model_consumer timestamps differ by ~5ms, which is
+scheduling, not a queue.
+
+Meanwhile `send_started -> first_text` in the same rows is 2.1s to 13.9s. That
+gap is upstream generation, and `max_intertext_gap` (16-151ms) is the model's
+own delta cadence.
+
+Conclusion: local streaming and rendering are **not** where the user-visible
+"slow" comes from on this provider. The gap is upstream TTFB plus generation
+pacing plus the number of round trips per turn. Do not spend effort on the
+render path without evidence that changes.
