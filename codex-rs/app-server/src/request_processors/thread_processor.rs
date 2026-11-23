@@ -476,6 +476,14 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
                 match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
                 {
                     Ok(()) => {
+                        // `apply_role_to_config` rebuilds `Config` and drops
+                        // startup warnings. The main path may already have
+                        // recorded a vanished-provider warning before this cwd
+                        // retry ran, and this retry may add its own; both must
+                        // survive the rebuild. They cannot both be set: once the
+                        // main path falls back it clears the persisted provider,
+                        // so the retry cannot observe it again.
+                        push_fallback_warning(&mut config);
                         if let Some(warning) = retry_fallback_warning {
                             config.startup_warnings.push(warning);
                         }

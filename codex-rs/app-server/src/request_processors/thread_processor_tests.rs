@@ -73,6 +73,29 @@ mod thread_list_cwd_filter_tests {
 }
 
 mod thread_processor_behavior_tests {
+    /// Resume-config loading builds a large `Config` future; on the default
+    /// libtest stack it overflows. Mirrors
+    /// `message_processor_tracing_tests::run_current_thread_test_with_stack`.
+    fn run_resume_config_test_with_stack<F>(name: &str, future: F) -> Result<()>
+    where
+        F: std::future::Future<Output = Result<()>> + Send + 'static,
+    {
+        const TEST_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+        let handle = std::thread::Builder::new()
+            .name(name.to_string())
+            .stack_size(TEST_STACK_SIZE_BYTES)
+            .spawn(move || -> Result<()> {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                runtime.block_on(Box::pin(future))
+            })?;
+        match handle.join() {
+            Ok(result) => result,
+            Err(_) => Err(anyhow::anyhow!("{name} thread panicked")),
+        }
+    }
+
     async fn forked_from_id_from_rollout(path: &Path) -> Option<String> {
         rollout::read_session_meta_line(path)
             .await
@@ -296,8 +319,18 @@ mod thread_processor_behavior_tests {
         );
     }
 
-    #[tokio::test]
-    async fn resume_config_matches_direct_load_for_existing_persisted_provider() -> Result<()> {
+    #[test]
+    fn resume_config_matches_direct_load_for_existing_persisted_provider() -> Result<()> {
+        run_resume_config_test_with_stack(
+            "resume_config_matches_direct_load_for_existing_persisted_provider",
+            async move {
+                resume_config_matches_direct_load_for_existing_persisted_provider_body().await
+            },
+        )
+    }
+
+    async fn resume_config_matches_direct_load_for_existing_persisted_provider_body() -> Result<()>
+    {
         let home = tempfile::TempDir::new()?;
         tokio::fs::write(
             home.path().join("config.toml"),
@@ -375,8 +408,15 @@ mod thread_processor_behavior_tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn vanished_provider_fallback_still_retains_live_layers() -> Result<()> {
+    #[test]
+    fn vanished_provider_fallback_still_retains_live_layers() -> Result<()> {
+        run_resume_config_test_with_stack(
+            "vanished_provider_fallback_still_retains_live_layers",
+            async move { vanished_provider_fallback_still_retains_live_layers_body().await },
+        )
+    }
+
+    async fn vanished_provider_fallback_still_retains_live_layers_body() -> Result<()> {
         let home = tempfile::TempDir::new()?;
         let config_path = home.path().join("config.toml");
         tokio::fs::write(
@@ -686,6 +726,22 @@ mod thread_processor_behavior_tests {
             &mut typesafe_overrides,
             &metadata,
         );
+        // Reference error: the same load without the resume wrapper, so any
+        // rewriting by the deferred provider probe would show up as a mismatch.
+        // Mirror `load_resume_config_for_agent_role_with_live_layers`: the same
+        // overrides, including the null-reasoning-effort cleanup it performs.
+        let mut reference_overrides = request_overrides.clone();
+        if let Some(overrides) = reference_overrides.as_mut() {
+            overrides.remove("model_reasoning_effort");
+        }
+        let direct_error = manager
+            .load_for_cwd(
+                reference_overrides,
+                typesafe_overrides.clone(),
+                Some(home.path().to_path_buf()),
+            )
+            .await
+            .expect_err("the direct load must fail the same way");
         let result = load_resume_config_for_agent_role_with_live_layers(
             &manager,
             request_overrides,
@@ -699,18 +755,128 @@ mod thread_processor_behavior_tests {
             /*live_layers*/ None,
         )
         .await;
+        let error =
+            result.expect_err("the default provider is missing, so falling back must not succeed");
+        assert_eq!(
+            error.message,
+            format!("failed to load configuration: {direct_error}"),
+            "the resume error must be the untouched load error, not a provider fallback message"
+        );
         assert!(
-            result.is_err(),
-            "the profile default is missing, so falling back must not succeed"
+            !error.message.contains("no longer exists"),
+            "a non-recoverable NotFound must not be rewritten as a provider fallback, got {:?}",
+            error.message
+        );
+        Ok(())
+    }
+
+    /// Regression guard: a persisted provider that vanished before the role
+    /// retry loop must still produce its startup warning after the role
+    /// rebuild, even when the role only resolves in a later cwd candidate.
+    #[test]
+    fn vanished_provider_warning_survives_role_cwd_retry() -> Result<()> {
+        run_resume_config_test_with_stack(
+            "vanished_provider_warning_survives_role_cwd_retry",
+            async move { vanished_provider_warning_survives_role_cwd_retry_body().await },
+        )
+    }
+
+    async fn vanished_provider_warning_survives_role_cwd_retry_body() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let first_cwd = tempfile::TempDir::new()?;
+        let role_cwd = tempfile::TempDir::new()?;
+        for cwd in [first_cwd.path(), role_cwd.path()] {
+            tokio::fs::create_dir_all(cwd.join(".git")).await?;
+            tokio::fs::create_dir_all(cwd.join(".morpheus")).await?;
+        }
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            format!(
+                "model_provider = \"openai\"\n\
+                 [projects.\"{}\"]\ntrust_level = \"trusted\"\n\
+                 [projects.\"{}\"]\ntrust_level = \"trusted\"\n",
+                first_cwd.path().display(),
+                role_cwd.path().display(),
+            ),
+        )
+        .await?;
+        // The role only exists in the second cwd candidate's project layer.
+        tokio::fs::write(
+            role_cwd.path().join(".morpheus/worker.toml"),
+            "developer_instructions = \"retry role\"\n",
+        )
+        .await?;
+        tokio::fs::write(
+            role_cwd.path().join(".morpheus/config.toml"),
+            "[agents.worker]\ndescription = \"worker\"\nconfig_file = \"worker.toml\"\n",
+        )
+        .await?;
+
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        // `modelhub` is absent everywhere: the persisted provider has vanished.
+        let mut metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        );
+        metadata.cwd = first_cwd.path().to_path_buf();
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+
+        let config = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(role_cwd.path().to_path_buf()),
+            /*resume_agent_role*/ Some("worker"),
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+
+        assert_eq!(config.model_provider_id, "openai");
+        assert_eq!(config.developer_instructions.as_deref(), Some("retry role"));
+        assert!(
+            config
+                .startup_warnings
+                .iter()
+                .any(|warning| warning.contains("modelhub")),
+            "the fallback warning must survive the role cwd retry, got {:?}",
+            config.startup_warnings
         );
         Ok(())
     }
 
     /// Both the main resume load and the role-cwd retry load go through this
     /// helper, so its fallback contract is what keeps the two paths identical.
-    #[tokio::test]
-    async fn vanished_provider_fallback_helper_falls_back_only_for_persisted_provider() -> Result<()>
-    {
+    #[test]
+    fn vanished_provider_fallback_helper_falls_back_only_for_persisted_provider() -> Result<()> {
+        run_resume_config_test_with_stack(
+            "vanished_provider_fallback_helper_falls_back_only_for_persisted_provider",
+            async move {
+                vanished_provider_fallback_helper_falls_back_only_for_persisted_provider_body()
+                    .await
+            },
+        )
+    }
+
+    async fn vanished_provider_fallback_helper_falls_back_only_for_persisted_provider_body()
+    -> Result<()> {
         let home = tempfile::TempDir::new()?;
         tokio::fs::write(
             home.path().join("config.toml"),
