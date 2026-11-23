@@ -462,6 +462,11 @@ impl PluginsManager {
             },
             Arc::clone(&outcome),
         );
+        // Release the write lock before materializing the caller's copy: the
+        // tail expression below would otherwise deep-clone while still holding
+        // it, blocking concurrent readers (mirrors the explicit `drop(cache)`
+        // used by the remote-installed-plugin cache writers).
+        drop(cache);
         (*outcome).clone()
     }
 

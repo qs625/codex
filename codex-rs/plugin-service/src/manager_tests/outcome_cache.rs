@@ -79,18 +79,36 @@ fn with_distinct_plugin(
         "[plugins.\"{plugin_name}@test\"]\nenabled = true"
     ))
     .unwrap();
-    // Append a user-precedence layer so it wins over the base plugins table.
-    layers.push(plugin_service_api::PluginConfigLayerEntry::new_with_config_folder(
-        ConfigLayerSource::User {
-            file: codex_home.join(CONFIG_TOML_FILE).abs(),
-            profile: None,
-        },
-        plugins_toml,
-        None,
+    // Merge into the existing user layer rather than appending a second
+    // `User` layer for the same file, which never occurs in production.
+    let user_index = layers
+        .iter()
+        .position(|layer| matches!(layer.name, ConfigLayerSource::User { .. }))
+        .expect("base config must have a user layer");
+    let merged = merge_toml(layers[user_index].config.clone(), plugins_toml);
+    layers[user_index] = plugin_service_api::PluginConfigLayerEntry::new_with_config_folder(
+        layers[user_index].name.clone(),
+        merged,
+        layers[user_index].config_folder(),
         false,
-    ));
+    );
     config.config_layer_stack = plugin_service_api::PluginConfigLayerStack::new(layers);
     config
+}
+
+/// Minimal deep merge: overlay tables onto base, replacing non-table values.
+fn merge_toml(mut base: toml::Value, overlay: toml::Value) -> toml::Value {
+    if let (Some(base_table), Some(overlay_table)) = (base.as_table_mut(), overlay.as_table()) {
+        for (key, value) in overlay_table {
+            match base_table.get_mut(key) {
+                Some(existing) => *existing = merge_toml(existing.clone(), value.clone()),
+                None => {
+                    base_table.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+    base
 }
 
 fn config_plugin_root(codex_home: &Path, plugin_name: &str) -> std::path::PathBuf {
@@ -143,6 +161,12 @@ fn capacity_is_eight() {
     assert_eq!(EnabledOutcomeCache::CAPACITY, 8);
 }
 
+/// A cached key must not suppress a forced reload.
+///
+/// This only covers the "bypass the cache" half. The other half — a forced
+/// reload must not *join* an in-flight load — lives in
+/// `single_flight::force_reload_does_not_join_an_in_flight_load`; the two
+/// together pin the whole `force_reload` contract.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn warm_cache_force_reload_still_runs_a_real_load() {
     let codex_home = TempDir::new().unwrap();
