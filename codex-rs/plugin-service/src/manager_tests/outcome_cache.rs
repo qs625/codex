@@ -200,6 +200,20 @@ fn merge_toml_for_test_overlay_wins_when_either_side_is_not_a_table() {
     );
 }
 
+/// The table/table branch must merge recursively: base-only keys survive and
+/// overlay values replace conflicting ones. This is the path the plugin-loading
+/// tests use, so pin it directly too.
+#[test]
+fn merge_toml_for_test_merges_tables_recursively() {
+    let base: toml::Value = toml::from_str("a = 1\nb = 2\n[t]\nkeep = true\nreplace = 1").unwrap();
+    let overlay: toml::Value = toml::from_str("b = 3\n[t]\nreplace = 2\nadded = 4").unwrap();
+    let merged = merge_toml_for_test(base, overlay);
+
+    let expected: toml::Value =
+        toml::from_str("a = 1\nb = 3\n[t]\nkeep = true\nreplace = 2\nadded = 4").unwrap();
+    assert_eq!(merged, expected);
+}
+
 /// A cached key must not suppress a forced reload.
 ///
 /// This only covers the "bypass the cache" half. The other half — a forced
