@@ -584,32 +584,6 @@ export function createProviderRegistryEntry(
   };
 }
 
-export function createModelHubOptionEntry(
-  existing: ModelOptionEntry[],
-): ModelOptionEntry {
-  const provider = nextUniqueId(
-    "modelhub-gpt",
-    new Set(existing.map((entry) => entry.provider)),
-  );
-  return {
-    id: `new-model:${provider}`,
-    index: null,
-    model: "",
-    provider,
-    baseUrl: "",
-    wireApi: "azure_chat_completions",
-    ak: "",
-    envKey: "",
-    contextWindow: "",
-    maxContextWindow: "",
-    autoCompactTokenLimit: "",
-    maxTokens: "",
-    isNew: true,
-    isDeleted: false,
-    raw: {},
-  };
-}
-
 export function resetProviderRegistryDrafts(
   entries: ProviderRegistryEntry[],
 ): ProviderRegistryEntry[] {

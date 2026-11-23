@@ -296,6 +296,310 @@ mod thread_processor_behavior_tests {
         );
     }
 
+    #[tokio::test]
+    async fn vanished_persisted_provider_falls_back_to_default_with_warning() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        // `modelhub` is intentionally absent: the thread's persisted provider
+        // no longer resolves, so the resume must fall back to `openai`.
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: Some(ReasoningEffort::High),
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let config = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(config.model_provider_id, "openai");
+        assert_ne!(config.model.as_deref(), Some("modelhub-gpt-5"));
+        assert!(
+            config
+                .startup_warnings
+                .iter()
+                .any(|warning| warning.contains("modelhub")),
+            "expected a startup warning naming the vanished provider, got {:?}",
+            config.startup_warnings
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn existing_persisted_provider_is_kept_without_warning() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\n\
+             [model_providers.custom]\nname = \"custom\"\nbase_url = \"https://custom.test/v1\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "custom-model".into(),
+                model_provider: "custom".into(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let config = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(config.model_provider_id, "custom");
+        assert_eq!(config.model.as_deref(), Some("custom-model"));
+        assert!(
+            !config
+                .startup_warnings
+                .iter()
+                .any(|warning| warning.contains("no longer exists")),
+            "an existing provider must not warn: {:?}",
+            config.startup_warnings
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn vanished_caller_provider_still_errors() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        // The caller explicitly asks for a provider that does not exist; this is
+        // not a persisted resume, so it must keep failing.
+        let result = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            None,
+            ConfigOverrides {
+                model_provider: Some("missing-provider".into()),
+                ..Default::default()
+            },
+            &InitialHistory::New,
+            None,
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ false,
+            /*live_layers*/ None,
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "a caller-selected missing provider must still fail"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn vanished_provider_keeps_error_when_default_also_missing() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        // The default provider is missing too, so falling back would not help;
+        // keep the original load error instead of silently switching.
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"also-missing\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let result = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "a missing default provider must keep the original error"
+        );
+        Ok(())
+    }
+
+    /// The default provider is resolved from the active profile first, so a
+    /// resolvable top-level `openai` must not mask a missing profile provider.
+    #[tokio::test]
+    async fn vanished_provider_keeps_error_when_profile_default_is_missing() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\nprofile = \"work\"\n\
+             [profiles.work]\nmodel_provider = \"profile-missing\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let result = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await;
+        assert!(
+            result.is_err(),
+            "the profile default is missing, so falling back must not succeed"
+        );
+        Ok(())
+    }
+
+    /// A missing top-level default is fine when the active profile supplies a
+    /// resolvable provider: the fallback targets the profile's provider.
+    #[tokio::test]
+    async fn vanished_provider_falls_back_to_profile_default() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"top-level-missing\"\nprofile = \"work\"\n\
+             [model_providers.work-provider]\nname = \"work\"\n\
+             base_url = \"https://work.test/v1\"\n\
+             [profiles.work]\nmodel_provider = \"work-provider\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let config = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ None,
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(config.model_provider_id, "work-provider");
+        assert!(
+            config
+                .startup_warnings
+                .iter()
+                .any(|warning| warning.contains("modelhub")),
+            "expected a startup warning naming the vanished provider, got {:?}",
+            config.startup_warnings
+        );
+        Ok(())
+    }
+
     #[test]
     fn merge_persisted_resume_metadata_restores_approval_and_sandbox() {
         let thread_id =
@@ -504,7 +808,7 @@ mod thread_processor_behavior_tests {
         );
         let refreshed = load_resume_config_for_agent_role_with_live_layers(
             &manager, request, typed, &InitialHistory::New, Some(&metadata),
-            Some(home.path().to_path_buf()), Some("live_role"), true, Some(&layers),
+            Some(home.path().to_path_buf()), Some("live_role"), true, /*persisted_model_provider_override*/ false, Some(&layers),
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(!refreshed.include_skill_instructions);
         assert!(!refreshed.features.enabled(codex_features::Feature::Plugins));
@@ -515,7 +819,7 @@ mod thread_processor_behavior_tests {
         assert_eq!(refreshed.service_tier.as_deref(), Some("priority"));
         let default = load_resume_config_for_agent_role_with_live_layers(
             &manager, None, ConfigOverrides::default(), &InitialHistory::New, None,
-            Some(home.path().to_path_buf()), None, true, None,
+            Some(home.path().to_path_buf()), None, true, /*persisted_model_provider_override*/ false, None,
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(default.include_skill_instructions);
         assert!(default.features.enabled(codex_features::Feature::Plugins));
@@ -523,7 +827,7 @@ mod thread_processor_behavior_tests {
             "[skills]\ninclude_instructions = true\n[features]\nplugins = true\n").await?;
         let role_enabled = load_resume_config_for_agent_role_with_live_layers(
             &manager, None, ConfigOverrides::default(), &InitialHistory::New, None,
-            Some(home.path().to_path_buf()), Some("live_role"), true, Some(&layers),
+            Some(home.path().to_path_buf()), Some("live_role"), true, /*persisted_model_provider_override*/ false, Some(&layers),
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(role_enabled.include_skill_instructions);
         assert!(role_enabled.features.enabled(codex_features::Feature::Plugins));
@@ -558,7 +862,7 @@ mod thread_processor_behavior_tests {
         let refreshed = load_resume_config_for_agent_role_with_live_layers(
             &manager, None, ConfigOverrides { model: Some("durable-model".into()), ..Default::default() },
             &InitialHistory::New, None, Some(home.path().to_path_buf()), Some("live_role"),
-            true, Some(&layers),
+            true, /*persisted_model_provider_override*/ false, Some(&layers),
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert_eq!(refreshed.model.as_deref(), Some("fresh-profile-model"),
             "retain existing durable-then-role order; not a durable-last policy change");
