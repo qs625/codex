@@ -372,10 +372,15 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
             .await.map_err(|err| config_load_error(&err))?;
     }
     // Apply after the optional live-layer rebuild: that path constructs a fresh
-    // `Config` and would otherwise drop the fallback warning.
-    if let Some(warning) = fallback_warning.as_ref() {
-        config.startup_warnings.push(warning.clone());
-    }
+    // `Config` and would otherwise drop the fallback warning. The agent-role
+    // rebuild below does the same, so the no-role path returns here and the
+    // role paths push again after their own rebuild.
+    let mut push_fallback_warning = |config: &mut Config| {
+        if let Some(warning) = fallback_warning.as_ref() {
+            config.startup_warnings.push(warning.clone());
+        }
+    };
+    push_fallback_warning(&mut config);
     if clear_reasoning_effort {
         config.model_reasoning_effort = None;
     }
@@ -384,7 +389,12 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         return Ok(config);
     };
     match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await {
-        Ok(()) => Ok(config),
+        Ok(()) => {
+            // `apply_role_to_config` rebuilds `Config` from a fresh layer stack,
+            // dropping startup warnings, so re-apply the fallback warning.
+            push_fallback_warning(&mut config);
+            Ok(config)
+        }
         Err(err) if is_unknown_agent_type_error(&err) => {
             let mut last_err = err;
             for cwd in cwd_candidates.into_iter().skip(1) {
@@ -400,15 +410,15 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
                     config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
                         .await.map_err(|err| config_load_error(&err))?;
                 }
-                if let Some(warning) = fallback_warning.as_ref() {
-                    config.startup_warnings.push(warning.clone());
-                }
                 if clear_reasoning_effort {
                     config.model_reasoning_effort = None;
                 }
                 match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
                 {
-                    Ok(()) => return Ok(config),
+                    Ok(()) => {
+                        push_fallback_warning(&mut config);
+                        return Ok(config);
+                    }
                     Err(err) if is_unknown_agent_type_error(&err) => {
                         last_err = err;
                     }

@@ -600,6 +600,65 @@ mod thread_processor_behavior_tests {
         Ok(())
     }
 
+    /// Applying a non-empty agent role rebuilds `Config` from a fresh layer
+    /// stack, which drops startup warnings; the fallback warning must survive.
+    #[tokio::test]
+    async fn vanished_provider_warning_survives_agent_role_rebuild() -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        tokio::fs::write(home.path().join("role.toml"), "developer_instructions = \"role\"\n")
+            .await?;
+        tokio::fs::write(
+            home.path().join("config.toml"),
+            "model_provider = \"openai\"\n\
+             [agents.worker]\ndescription = \"worker\"\nconfig_file = \"role.toml\"\n",
+        )
+        .await?;
+        let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
+            home.path().to_path_buf(),
+        );
+        let metadata = metadata_with_run_config(
+            ThreadId::new(),
+            ThreadRunConfig {
+                model: "modelhub-gpt-5".into(),
+                model_provider: "modelhub".into(),
+                reasoning_effort: None,
+                service_tier: None,
+            },
+        );
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        merge_persisted_resume_metadata(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &metadata,
+        );
+        let config = load_resume_config_for_agent_role_with_live_layers(
+            &manager,
+            request_overrides,
+            typesafe_overrides,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            /*resume_agent_role*/ Some("worker"),
+            /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ true,
+            /*live_layers*/ None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(config.model_provider_id, "openai");
+        assert_eq!(config.developer_instructions.as_deref(), Some("role"));
+        assert!(
+            config
+                .startup_warnings
+                .iter()
+                .any(|warning| warning.contains("modelhub")),
+            "warning must survive the agent-role rebuild, got {:?}",
+            config.startup_warnings
+        );
+        Ok(())
+    }
+
     #[test]
     fn merge_persisted_resume_metadata_restores_approval_and_sandbox() {
         let thread_id =
