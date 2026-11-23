@@ -81,3 +81,6 @@
 - 开发owner必须亲自实现，不使用subagent或外部agent分包开发；固定reviewer只独立审查、不代写，允许明确只读研究。PM仍按固定worktree分派独立owner任务。
 - Provider 模型容量参数（context window / max context window / auto compact limit）只保留**一份**配置，不要做 Provider 默认 / 目录值 / User override 的分层合成，也不要在 UI 出现 Inherited、Override、effective、also in User config 这类概念。用户要的是直接编辑、直接保存的单一事实。
 - 用户明确要求：以后让 PM 或 agent 打开设计稿/HTML 预览时，必须用内部 Morpheus Browser（`mcp__morpheus_browser__browser` 打开本地文件路径），不要用系统默认 `open`。
+- Terminal 面板 manager 视图**不要**显示标题与 tabs 之间那条“运行中命令 / Live Commands”条（`.terminal-live-commands`）。这是用户反复提出的冗余 UI，删除后不得以替代入口或状态解释补回。
+- Terminal 面板标题显示“终端 / Terminal”，**不要**显示 `fish` / `zsh` / `bash` 等 shell 可执行文件名；模型执行的命令 tab 仍显示命令文本。
+- 已通过 reviewer PASS 的设计稿不等于已实现。派发实现前必须核对代码现状（设计目录里的状态可能是 `design_complete_awaiting_user_approval` 而代码仍保留旧 UI）；用户重复提出的问题应先查是否卡在“设计已过、实现未派”。
