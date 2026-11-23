@@ -7,8 +7,6 @@ use crate::planning::ToolSpec;
 use crate::planning::create_list_mcp_resource_templates_tool;
 use crate::planning::create_list_mcp_resources_tool;
 use crate::planning::create_read_mcp_resource_tool;
-use crate::planning::mcp_tool_to_deferred_responses_api_tool;
-use crate::planning::mcp_tool_to_responses_api_tool;
 use codex_approval_service_api::ApprovalSessionCapability;
 use mcp_service_api::McpServiceApi;
 use mcp_types::ToolInfo;
@@ -33,7 +31,6 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 use tool_service_api::ToolOutput;
 use tool_service_api::ToolPayload;
-use tracing::warn;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
@@ -175,23 +172,11 @@ pub(crate) async fn dispatch(
 fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
     let tool_name = tool.canonical_tool_name();
     let namespace_name = tool_name.namespace.as_ref()?;
-    let conversion = if deferred {
-        mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool)
-    } else {
-        mcp_tool_to_responses_api_tool(&tool_name, &tool.tool)
-    };
-    let function = match conversion {
-        Ok(function) => function,
-        Err(error) => {
-            warn!(
-                server_name = %tool.server_name,
-                tool_name = %tool.tool.name,
-                error = %error,
-                "skipping MCP tool with an invalid input schema"
-            );
-            return None;
-        }
-    };
+    let function = crate::planning::convert_mcp_tool_for_spec(
+        tool,
+        deferred,
+        "skipping MCP tool with an invalid input schema",
+    )?;
     let description = tool
         .namespace_description
         .as_deref()
@@ -268,6 +253,144 @@ mod tests {
     use super::*;
     use mcp_types::McpTool;
     use serde_json::json;
+
+    fn rea_tool(name: &str, input_schema: Value) -> ToolInfo {
+        ToolInfo {
+            server_name: "rea".to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: name.to_string(),
+            callable_namespace: "mcp__rea__".to_string(),
+            namespace_description: None,
+            tool: McpTool::new(name, format!("rea tool: {name}"), input_schema),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        }
+    }
+
+    /// The ambiguous-`oneOf` shape `rea` publishes: every branch is required, so
+    /// there is no single-string discriminator and the converter rejects it.
+    fn unsupported_one_of_schema() -> Value {
+        json!({
+            "type": "object",
+            "properties": {},
+            "oneOf": [
+                {"required": ["action"]},
+                {"required": ["actions"]}
+            ]
+        })
+    }
+
+    #[test]
+    fn repeated_spec_builds_warn_once_and_convert_once_per_rejected_tool() {
+        // Distinct tool names keep this test independent of other tests that
+        // share the process-wide rejection registry.
+        let rejected = rea_tool("dedup_repeated_rejected", unsupported_one_of_schema());
+        let valid = rea_tool(
+            "dedup_repeated_valid",
+            json!({"type": "object", "properties": {}}),
+        );
+        let tools = [rejected, valid];
+
+        crate::planning::reset_registry_for_test();
+
+        let builds = (0..8)
+            .map(|_| {
+                tools
+                    .iter()
+                    .filter_map(|tool| tool_info_to_spec(tool, false))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+
+        let stats = crate::planning::take_schema_conversion_stats();
+        assert_eq!(
+            stats.warnings, 1,
+            "a statically rejected schema must warn exactly once across {builds:?}"
+        );
+        // Only rejections are remembered; a valid tool is converted on every
+        // build (8 of the 9 attempts). The rejected tool is converted once and
+        // skipped 7 times.
+        assert_eq!(
+            stats.attempted, 9,
+            "one rejected conversion plus one per build for the valid tool"
+        );
+        assert_eq!(
+            stats.skipped, 7,
+            "the rejected tool must be skipped without re-converting on builds 2..=8"
+        );
+
+        // Behaviour is unchanged: the invalid tool is still absent, the valid
+        // one still present, and every build is identical.
+        for specs in &builds {
+            assert_eq!(specs.len(), 1, "only the valid tool is exposed");
+            assert_eq!(
+                serde_json::to_value(&specs[0]).unwrap(),
+                serde_json::to_value(&builds[0][0]).unwrap(),
+                "every build must produce the same spec"
+            );
+        }
+    }
+
+    #[test]
+    fn changed_schema_for_same_tool_is_retried_then_warns_again() {
+        let tool_name = "dedup_changed_schema";
+        crate::planning::reset_registry_for_test();
+
+        let broken = rea_tool(tool_name, unsupported_one_of_schema());
+        assert!(tool_info_to_spec(&broken, false).is_none());
+        // Same identity and same schema: silent, no conversion.
+        assert!(tool_info_to_spec(&broken, false).is_none());
+        let after_repeat = crate::planning::take_schema_conversion_stats();
+        assert_eq!(after_repeat.warnings, 1);
+        assert_eq!(after_repeat.attempted, 1);
+        assert_eq!(after_repeat.skipped, 1);
+
+        // The server publishes a different (still invalid) schema: the guard
+        // mismatches, so the conversion runs and reports again.
+        let mut changed = broken.clone();
+        changed.tool.input_schema = json!({
+            "type": "object",
+            "properties": {},
+            "oneOf": [
+                {"required": ["first"]},
+                {"required": ["second"]}
+            ]
+        });
+        assert!(tool_info_to_spec(&changed, false).is_none());
+        let after_change = crate::planning::take_schema_conversion_stats();
+        assert_eq!(after_change.warnings, 1);
+        assert_eq!(after_change.attempted, 1);
+        assert_eq!(after_change.skipped, 0);
+
+        // A fixed schema converts, and the stale rejection is dropped.
+        let mut fixed = broken.clone();
+        fixed.tool.input_schema = json!({"type": "object", "properties": {}});
+        assert!(tool_info_to_spec(&fixed, false).is_some());
+        let after_fix = crate::planning::take_schema_conversion_stats();
+        assert_eq!(after_fix.warnings, 0);
+        assert_eq!(after_fix.attempted, 1);
+        assert_eq!(after_fix.skipped, 0);
+    }
+
+    #[test]
+    fn direct_and_deferred_modes_share_one_rejection_per_tool() {
+        crate::planning::reset_registry_for_test();
+
+        // Both modes run the same schema validation, so a tool rejected in one
+        // is rejected in the other; the memory must not report it twice.
+        let tool = rea_tool("dedup_shared_modes", unsupported_one_of_schema());
+        assert!(tool_info_to_spec(&tool, false).is_none());
+        assert!(tool_info_to_spec(&tool, true).is_none());
+        assert!(tool_info_to_spec(&tool, false).is_none());
+        assert!(tool_info_to_spec(&tool, true).is_none());
+
+        let stats = crate::planning::take_schema_conversion_stats();
+        assert_eq!(stats.warnings, 1, "one warning per rejected tool");
+        assert_eq!(stats.attempted, 1);
+        assert_eq!(stats.skipped, 3);
+    }
 
     fn computer_tool(name: &str, callable_name: &str, input_schema: Value) -> ToolInfo {
         ToolInfo {

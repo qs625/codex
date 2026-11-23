@@ -18,8 +18,6 @@ use crate::planning::create_request_plugin_install_tool;
 use crate::planning::create_tool_search_tool;
 use crate::planning::dynamic_tool_to_responses_api_tool;
 use crate::planning::filter_request_plugin_install_discoverable_tools_for_client;
-use crate::planning::mcp_tool_to_deferred_responses_api_tool;
-use crate::planning::mcp_tool_to_responses_api_tool;
 use codex_config_types::ToolSuggestDisabledTool;
 use config_service::ConfigEdit;
 use config_service::ConfigEditsBuilder;
@@ -516,23 +514,11 @@ fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearc
 fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
     let tool_name = tool.canonical_tool_name();
     tool_name.namespace.as_ref()?;
-    let conversion = if deferred {
-        mcp_tool_to_deferred_responses_api_tool(&tool_name, &tool.tool)
-    } else {
-        mcp_tool_to_responses_api_tool(&tool_name, &tool.tool)
-    };
-    let function = match conversion {
-        Ok(function) => function,
-        Err(error) => {
-            warn!(
-                server_name = %tool.server_name,
-                tool_name = %tool.tool.name,
-                error = %error,
-                "skipping discoverable MCP tool with an invalid input schema"
-            );
-            return None;
-        }
-    };
+    let function = crate::planning::convert_mcp_tool_for_spec(
+        tool,
+        deferred,
+        "skipping discoverable MCP tool with an invalid input schema",
+    )?;
     let description = tool
         .namespace_description
         .as_deref()
@@ -695,5 +681,45 @@ mod tests {
             .collect::<Vec<_>>();
 
         assert_eq!(infos.len(), 1);
+    }
+
+    #[test]
+    fn repeated_search_builds_warn_once_for_the_same_rejected_tool() {
+        // Discovery shares the process-wide rejection memory with the MCP
+        // domain, so a tool rejected during spec construction is not reported
+        // again when search info is rebuilt.
+        crate::planning::reset_registry_for_test();
+
+        let tool = ToolInfo {
+            server_name: "rea".to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: "dedup_discovery_rejected".to_string(),
+            callable_namespace: "mcp__rea__".to_string(),
+            namespace_description: None,
+            tool: McpTool::new(
+                "dedup_discovery_rejected",
+                "Ambiguous oneOf schema.",
+                json!({
+                    "type": "object",
+                    "properties": {},
+                    "oneOf": [
+                        {"required": ["action"]},
+                        {"required": ["actions"]}
+                    ]
+                }),
+            ),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        };
+
+        for _ in 0..5 {
+            assert!(tool_info_to_search_info(&tool, true).is_none());
+        }
+        let stats = crate::planning::take_schema_conversion_stats();
+        assert_eq!(stats.warnings, 1);
+        assert_eq!(stats.attempted, 1);
+        assert_eq!(stats.skipped, 4);
     }
 }
