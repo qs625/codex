@@ -2322,3 +2322,37 @@ plumbing problem. Client-side work cannot fix it. What Morpheus *can* own:
 - keep the non-reasoning floor at its current ~1.8 s and stop it regressing;
 - make the wait legible (the UI already has first-text timing hooks);
 - not add retries or extra round trips that stack on top of a 51 s think.
+
+### Warm re-open floor and its spike (2026-11-23)
+
+`loaded_projected` (thread already materialised, second turn) over 32 samples:
+
+| lap | p50 | p90 | max |
+|---|---|---|---|
+| `resume_load_ms` | 159 | 740 | 740 |
+| `resume_projected_read_ms` | 62 | 166 | 166 |
+| `resume_apply_metadata_ms` | 97 | 553 | 553 |
+| `listener_ms` | 3 | 6 | 6 |
+
+`resume_apply_metadata` is the biggest recurring piece, and its spikes are
+entirely `build_hooks_plugin_sources`:
+
+| lap | p50 | max |
+|---|---|---|
+| `build_hooks_ms` | 0 | 548 |
+| `build_hooks_plugin_sources_ms` | 0 | 548 |
+| `sync_mcp_ms` | 0 | 0 |
+| `state_block_ms` | 0.6 | 118 |
+
+So plugin-source rebuild is 0 ms almost always and occasionally 64-548 ms.
+The 548 ms sample landed in a second where four threads were active at once
+(same contention pattern as the cold-open experiment), and it was **not**
+accompanied by an MCP warning burst, so it is not the schema-rejection path.
+
+That makes it a cache miss under concurrency rather than a per-turn cost.
+Worth verifying before acting: if the plugin cache is keyed by config version
+it should never miss mid-session, so a 548 ms rebuild implies either an
+invalidation event or a thundering-herd where N threads all miss the same key
+before the first fills it. The existing `in_flight_enabled_loads` coalescing
+covers `plugins_for_config`, so the open question is whether
+`plugin_hook_sources_for_config` reaches it on this path.
