@@ -2276,3 +2276,15 @@ admission should serialise or share that one-time work.
 
 Important: this is a different problem from write-side dedup. Dedup made files
 8x smaller and cut parse from 880 ms to 266 ms; it does not touch this.
+
+**Concurrency experiment (confirms the contention hypothesis).** Three cold
+opens fired back-to-back against one app-server process, same isolated HOME:
+`599 ms / 448 ms / 214 ms`. Opening one of those same threads alone takes
+`310 ms`. So concurrent materialisation is what produces the 831 ms outliers,
+not anything in the single-thread path.
+
+This points at a concrete, measurable next step: give the one-time
+plugin/hook/skill work a shared cold-start path so N concurrent opens pay it
+once, or bound how many materialise at the same time. Both are behaviour
+changes worth their own tranche and their own review; neither is a
+micro-optimisation of `Session::new`.
