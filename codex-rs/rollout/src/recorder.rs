@@ -44,6 +44,7 @@ use super::list::ThreadSortKey;
 use super::list::ThreadsPage;
 use super::list::get_threads;
 use super::list::get_threads_in_root;
+use super::list::resume_head_line_is_inert;
 use super::metadata;
 use super::session_index::find_thread_names_by_ids;
 use crate::config::RolloutConfigView;
@@ -1135,6 +1136,26 @@ impl RolloutRecorder {
                 continue;
             }
             nonempty_lines += 1;
+            // `turn_context` and `compacted` lines, and known events other than
+            // the two preview sources or the retained run config, cannot change
+            // this projection's head output. `observe_opaque_line` keeps
+            // `lines_scanned` identical, so skipping the decode only avoids
+            // lexing payloads that are discarded anyway. Non-canonical lines
+            // and unknown events still fall through to the typed parser.
+            if resume_head_line_is_inert(trimmed) {
+                summary.observe_opaque_line();
+                #[cfg(test)]
+                record_inert_head_skip();
+                // Mirror the post-parse break exactly: the typed path would
+                // reach the same check after an inert line, so stopping here
+                // keeps `head_end` (and therefore the tail scan start and
+                // `parse_errors` accounting) byte-for-byte identical.
+                if !summary.wants_more() && leading_significant_seen && thread_id.is_some() {
+                    head_end = Some(bytes_read);
+                    break;
+                }
+                continue;
+            }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
                 Err(e) => {
@@ -1986,6 +2007,27 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn take_fast_shrink_hits() -> usize {
     FAST_SHRINK_HITS.with(|hits| hits.replace(0))
+}
+
+// Counts loaded-resume head lines skipped without decoding. A projection-level
+// test needs this: if the shortcut is disabled the projection still returns
+// correct facts, so only the skip count proves the fast path ran at all.
+//
+// Thread-local for the same reason as `FAST_SHRINK_HITS`: parallel tests must
+// not steal each other's counts.
+#[cfg(test)]
+thread_local! {
+    static INERT_HEAD_SKIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn record_inert_head_skip() {
+    INERT_HEAD_SKIPS.with(|skips| skips.set(skips.get() + 1));
+}
+
+#[cfg(test)]
+pub(crate) fn take_inert_head_skips() -> usize {
+    INERT_HEAD_SKIPS.with(|skips| skips.replace(0))
 }
 
 type SnapshotPair = (

@@ -70,6 +70,12 @@ pub struct LocalThreadStore {
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-store count of SQLite metadata reads on the projected-resume path.
+    ///
+    /// A store-scoped counter, not a process global, so a test that asserts on
+    /// it cannot be perturbed by another test's projected read.
+    #[cfg(test)]
+    projected_resume_sqlite_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     pub(crate) subscription_rollout_scans: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
@@ -120,6 +126,8 @@ impl LocalThreadStore {
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            projected_resume_sqlite_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             subscription_rollout_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
@@ -2406,6 +2414,225 @@ mod tests {
         assert_eq!(
             head_only.cwd, with_config.cwd,
             "skipping the tail must not change the head-derived session cwd"
+        );
+    }
+
+    /// Two consecutive projected reads must agree field by field.
+    ///
+    /// The warm `turn/start` path reads this projection on every send, so a
+    /// change that only shows up on the second call (or that drops a field the
+    /// first call had) would silently corrupt repair input.
+    #[tokio::test]
+    async fn read_loaded_resume_thread_is_stable_across_calls() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(4242);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        );
+        builder.model_provider = Some("claude_cli".to_string());
+        builder.cwd = home.path().to_path_buf();
+        builder.agent_nickname = Some("steady-nickname".to_string());
+        builder.agent_role = Some("steady-role".to_string());
+        builder.agent_path = Some("steady/path".to_string());
+        let metadata = builder.build("claude_cli");
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(rollout_path),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+
+        let first = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
+            .await
+            .expect("first projected read");
+        let second = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
+            .await
+            .expect("second projected read");
+
+        assert_eq!(first.thread_id, second.thread_id);
+        assert_eq!(first.rollout_path, second.rollout_path);
+        assert_eq!(first.archived_at, second.archived_at);
+        assert_eq!(first.forked_from_id, second.forked_from_id);
+        assert_eq!(first.agent_nickname, second.agent_nickname);
+        assert_eq!(first.agent_role, second.agent_role);
+        assert_eq!(first.agent_path, second.agent_path);
+        assert_eq!(first.model_provider, second.model_provider);
+        assert_eq!(first.cwd, second.cwd);
+        assert_eq!(first.preview, second.preview);
+        assert_eq!(
+            serde_json::to_value(&first.git_info).expect("first git info"),
+            serde_json::to_value(&second.git_info).expect("second git info"),
+            "git info must match across repeated projected reads"
+        );
+        assert_eq!(first.thread_status, second.thread_status);
+        let first_history = first.history.expect("first history").items;
+        let second_history = second.history.expect("second history").items;
+        assert_eq!(
+            first_history.len(),
+            second_history.len(),
+            "repeated projected reads must not change history length"
+        );
+        assert_eq!(
+            serde_json::to_value(&first_history).expect("first history json"),
+            serde_json::to_value(&second_history).expect("second history json"),
+            "repeated projected reads must return identical history"
+        );
+    }
+
+    /// The projection must never serve a stale snapshot after the rollout changes.
+    ///
+    /// Appending past the head is intentionally invisible to this projection,
+    /// so the test rewrites the file's head instead: the second call must see
+    /// the new `forked_from_id` rather than the first call's snapshot.
+    #[tokio::test]
+    async fn read_loaded_resume_thread_sees_rollout_changes() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(5151);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let metadata = state::ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        )
+        .build("test-provider");
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(rollout_path),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+
+        let before = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
+            .await
+            .expect("projected read before rewrite");
+
+        let fork_source = uuid::Uuid::from_u128(5152);
+        crate::local::test_support::write_session_file_with_fork(
+            home.path(),
+            home.path().join("sessions/2025/01/03"),
+            "2025-01-03T12-00-00",
+            uuid,
+            "rewritten head message",
+            Some("test-provider"),
+            Some(fork_source),
+        )
+        .expect("rewrite session file");
+
+        let after = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
+            .await
+            .expect("projected read after rewrite");
+
+        assert_eq!(
+            before.forked_from_id, None,
+            "the first read must reflect the original head"
+        );
+        assert_eq!(
+            after.forked_from_id,
+            Some(ThreadId::from_string(&fork_source.to_string()).expect("fork id")),
+            "the projection must see the rewritten head, not a stale snapshot"
+        );
+    }
+
+    /// The projected read must not pay a second SQLite round trip for a row it
+    /// has already read in the same call.
+    #[tokio::test]
+    async fn read_loaded_resume_thread_reads_sqlite_metadata_once() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = uuid::Uuid::from_u128(6262);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let metadata = state::ThreadMetadataBuilder::new(
+            thread_id,
+            rollout_path.clone(),
+            chrono::Utc::now(),
+            SessionSource::VSCode,
+        )
+        .build("test-provider");
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        let store = LocalThreadStore::new(config, Some(runtime));
+        store
+            .resume_thread(ResumeThreadParams {
+                thread_id,
+                rollout_path: Some(rollout_path),
+                history: Some(Vec::new()),
+                include_archived: true,
+                metadata: thread_metadata(),
+                event_persistence_mode: ThreadEventPersistenceMode::Limited,
+            })
+            .await
+            .expect("resume live thread");
+
+        store
+            .projected_resume_sqlite_reads
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
+            .await
+            .expect("projected read");
+        assert_eq!(
+            store
+                .projected_resume_sqlite_reads
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "the same row must be read once and reused for both overlays"
         );
     }
 }

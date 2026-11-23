@@ -659,6 +659,9 @@ pub async fn run_main_with_transport_options(
     // `skill-service` cannot depend on `model-service` (cycle), so it reads the
     // same opt-in gate through this injected hook.
     skill_service_api::install_phase_trace_hook(model_service::ProviderPhase::enabled);
+    // `thread-store` reads the same opt-in gate so the loaded-resume projected
+    // read can report phase buckets without pulling in the provider stack.
+    thread_store::install_phase_trace_hook(model_service::ProviderPhase::enabled);
     let log_db = state_db.clone().map(log_db::start);
     // The persisted log keeps WARN by default so routine chatter stays out of
     // the database. Performance diagnostics are the exception: `thread/read`

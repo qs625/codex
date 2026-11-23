@@ -726,6 +726,183 @@ async fn loaded_resume_fast_path_documents_its_only_parse_error_difference()
     Ok(())
 }
 
+/// The inert-line shortcut must be taken *and* must not change the head facts.
+///
+/// This is the projection-level counterpart to the helper unit test. If the
+/// shortcut is disabled the projection still returns correct facts, so an
+/// items-only assertion cannot tell the difference; the skip counter proves the
+/// fast path ran, and the field-by-field comparison proves it did not corrupt
+/// the summary.
+///
+/// Falsification: make `resume_head_line_is_inert` always return `false` and
+/// this test fails on the `skips > 0` assertion.
+#[tokio::test]
+async fn loaded_resume_inert_lines_are_skipped_without_changing_head_facts() -> std::io::Result<()>
+{
+    let home = TempDir::new()?;
+    let path = home.path().join("inert-head.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let uuid = Uuid::from_u128(0x1a2b3c);
+
+    // Session meta deliberately carries no preview: only the later events can
+    // supply `preview` / `first_user_message`, so dropping those events would
+    // be visible.
+    // Hand-written envelope key order: `serde_json::json!` sorts keys, which
+    // would move `payload` off the canonical trailing position and defeat the
+    // fast path this test is about.
+    let meta_payload = serde_json::json!({
+        "id": uuid, "timestamp": timestamp, "cwd": "/head-cwd",
+        "originator": "fixture", "cli_version": "fixture", "source": "cli",
+        "model_provider": "fixture-provider",
+        "git": {
+            "commit_hash": "abc123", "branch": "head-branch",
+            "repository_url": "https://example.com/head.git"
+        }
+    });
+    let meta = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"session_meta\",\"payload\":{meta_payload}}}"
+    );
+    // Inert turn_context lines built from a real item, so the only unusual
+    // part is the payload size plus braces/quotes in `user_instructions`.
+    // A naive brace scan would close the object early and lose the skip.
+    let inert_turn_context = |turn: &str| {
+        let mut item = compact_turn_context_item(turn);
+        item.user_instructions = Some(format!("a }} b {{ c \" d \\ e {}", "p".repeat(20_000)));
+        serde_json::to_string(&RolloutLine {
+            timestamp: timestamp.to_string(),
+            item: RolloutItem::TurnContext(item),
+        })
+        .expect("turn context line")
+    };
+    let user = format!(
+        "{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"user_message\",\"message\":\"head user message\",\"images\":[]}}}}"
+    );
+    let goal_event = EventMsg::ThreadGoalUpdated(protocol::protocol::ThreadGoalUpdatedEvent {
+        thread_id: ThreadId::from_string(&uuid.to_string()).expect("thread id"),
+        turn_id: None,
+        goal: protocol::protocol::ThreadGoal {
+            thread_id: ThreadId::from_string(&uuid.to_string()).expect("thread id"),
+            objective: "head objective".to_string(),
+            status: protocol::protocol::ThreadGoalStatus::Active,
+            token_budget: None,
+            tokens_used: 0,
+            time_used_seconds: 0,
+            created_at: 1,
+            updated_at: 1,
+        },
+    });
+    let goal = serde_json::to_string(&RolloutLine {
+        timestamp: timestamp.to_string(),
+        item: RolloutItem::EventMsg(goal_event),
+    })
+    .expect("goal line");
+
+    let lines = [
+        meta,
+        inert_turn_context("t1"),
+        inert_turn_context("t2"),
+        user,
+        goal,
+    ];
+    fs::write(&path, lines.join("\n"))?;
+
+    take_inert_head_skips();
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, false).await?;
+    let skips = take_inert_head_skips();
+    let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
+
+    assert!(
+        skips >= 2,
+        "both inert turn_context lines must be skipped without decoding, got {skips}"
+    );
+
+    let projected_item = projected.thread_item.as_ref().expect("projected summary");
+    let full_item = full.thread_item.as_ref().expect("full summary");
+    assert_eq!(projected_item.preview, full_item.preview);
+    assert_eq!(projected_item.preview.as_deref(), Some("head user message"));
+    assert_eq!(
+        projected_item.first_user_message,
+        full_item.first_user_message
+    );
+    assert_eq!(
+        projected_item.first_user_message.as_deref(),
+        Some("head user message")
+    );
+    assert_eq!(projected_item.created_at, full_item.created_at);
+    assert_eq!(projected_item.git_branch, full_item.git_branch);
+    assert_eq!(projected_item.git_branch.as_deref(), Some("head-branch"));
+    assert_eq!(projected_item.git_sha, full_item.git_sha);
+    assert_eq!(projected_item.cwd, full_item.cwd);
+    assert_eq!(projected_item.thread_id, full_item.thread_id);
+    assert_eq!(projected.parse_errors, full.parse_errors);
+    Ok(())
+}
+
+/// Direct cases for the two head-line helpers, independent of the projection.
+///
+/// The projection tests only prove end-to-end equivalence; these pin the
+/// string-aware brace scan and the inert classification themselves, including
+/// the escape and embedded-brace shapes a scalar rewrite could get wrong.
+#[test]
+fn resume_head_helpers_handle_string_edges() {
+    use crate::list::payload_closes_envelope_in_string_aware_scan as closes;
+    use crate::list::resume_head_line_is_inert as inert;
+
+    let ts = "2026-11-17T00:00:00Z";
+    let envelope = |ty: &str, payload: &str| {
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"{ty}\",\"payload\":{{{payload}}}}}")
+    };
+
+    // Inert types.
+    assert!(inert(&envelope("turn_context", "\"turn_id\":\"t1\"")));
+    assert!(inert(&envelope("compacted", "\"message\":\"m\"")));
+    // Head-observable events must not be skipped.
+    assert!(!inert(&envelope(
+        "event_msg",
+        "\"type\":\"user_message\",\"message\":\"hi\""
+    )));
+    assert!(!inert(&envelope(
+        "event_msg",
+        "\"type\":\"thread_goal_updated\""
+    )));
+    assert!(!inert(&envelope(
+        "event_msg",
+        "\"type\":\"thread_run_config_updated\""
+    )));
+    // Known but non-head event is inert.
+    assert!(inert(&envelope(
+        "event_msg",
+        "\"type\":\"token_count\",\"info\":null"
+    )));
+    // Unknown event keeps the typed parser's error accounting.
+    assert!(!inert(&envelope("event_msg", "\"type\":\"future_event\"")));
+    // A head-observable discriminator later in the line forces a fallback.
+    assert!(!inert(&envelope(
+        "event_msg",
+        "\"type\":\"token_count\",\"note\":\"user_message\""
+    )));
+    // Non-canonical shapes fall back.
+    assert!(!inert("{broken"));
+    assert!(!inert(&format!(
+        "{{\"timestamp\":\"{ts}\",\"type\":\"turn_context\",\"payload\":{{\"a\":1}}, \"x\":1}}"
+    )));
+
+    // Brace scan: the payload slice starts after `"payload":{` and its last byte
+    // is the envelope's closing brace.
+    // `closes` receives everything after `"payload":{`, so the payload's own
+    // closing brace and the envelope's closing brace are both included.
+    let body = |inner: &str| [inner, "}}"].concat();
+    assert!(closes(body("\"a\":1").as_bytes()));
+    assert!(closes(body("\"text\":\"a } b { c\"").as_bytes()));
+    assert!(closes(body("\"text\":\"escaped \\\" quote\"").as_bytes()));
+    assert!(closes(body("\"text\":\"backslash \\\\\"").as_bytes()));
+    assert!(!closes(body("\"text\":\"unterminated").as_bytes()));
+    // A nested object is still a well-formed payload.
+    assert!(closes(body("\"a\":{\"b\":1}").as_bytes()));
+    // A payload that closes early leaves data after it: not canonical.
+    assert!(!closes(body("\"a\":1},\"x\":2").as_bytes()));
+}
+
 #[tokio::test]
 async fn loaded_resume_projection_is_unchanged_by_the_fast_path() -> std::io::Result<()> {
     let home = TempDir::new()?;
