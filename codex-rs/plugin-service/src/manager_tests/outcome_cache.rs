@@ -172,6 +172,34 @@ fn capacity_is_eight() {
     assert_eq!(EnabledOutcomeCache::CAPACITY, 8);
 }
 
+/// The non-table branch is the one the helper previously got wrong (it kept
+/// `base` and dropped the overlay). Pin it so a regression is caught: the
+/// plugin-loading tests only exercise the table/table path.
+#[test]
+fn merge_toml_for_test_overlay_wins_when_either_side_is_not_a_table() {
+    use toml::Value;
+
+    // Both non-table: overlay wins.
+    assert_eq!(
+        merge_toml_for_test(Value::Boolean(true), Value::Boolean(false)),
+        Value::Boolean(false)
+    );
+
+    // Base non-table, overlay table: overlay wins wholesale.
+    let overlay: Value = toml::from_str("[plugins.\"alpha@test\"]\nenabled = true").unwrap();
+    assert_eq!(
+        merge_toml_for_test(Value::Integer(1), overlay.clone()),
+        overlay
+    );
+
+    // Base table, overlay non-table: overlay wins wholesale.
+    let base: Value = toml::from_str("[plugins.\"sample@test\"]\nenabled = true").unwrap();
+    assert_eq!(
+        merge_toml_for_test(base, Value::Boolean(false)),
+        Value::Boolean(false)
+    );
+}
+
 /// A cached key must not suppress a forced reload.
 ///
 /// This only covers the "bypass the cache" half. The other half — a forced
