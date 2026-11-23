@@ -2092,3 +2092,58 @@ which then enters the next replay, which is why it multiplies.
 Dispatched to `owner_dev_2` with an explicit ban on string/regex filtering and
 on debounce timers: the fix must gate forwarding on a real "replaying" state
 and release it from `terminal.write`'s completion callback.
+
+### Merged: terminal replay input gate + rollout write-side dedup (2026-11-23)
+
+Both landed and are installed in capsule `4875f189…` (sourceCommit `fc7a888740`,
+then `ea68fe8dd2` for the test-only follow-up).
+
+**Terminal replay gate** (`2d22c2fb90`, cherry-picked to canonical as `2a38fecb60`)
+
+`TerminalPanel` now holds a per-terminal reference-counted `TerminalReplayInputGate`;
+`onData`/`onBinary` short-circuit while it is closed, and every replay write
+(`replayBase64`, `pendingReplay.chunks`, `replayTerminalSnapshot`) releases from
+the `terminal.write` completion callback — never a timer. Reset on dispose, so a
+cancelled replay cannot wedge the next terminal. 26/26 focused tests pass,
+including "query answers during replay are not forwarded" and multi-chunk
+release ordering.
+
+**Rollout write-side dedup** (`1d054b7c00` → `fc7a888740`)
+
+`JsonlWriter` now mirrors the read path's `TurnContextDedupState`: a
+`turn_context` whose whole `(prepared, assembly)` pair is byte-identical to the
+last full record of the same prepared id is serialized identity-only. Baselines
+are per file handle (reset at every segment rotation and reopen), bounded to 4
+ids with LRU eviction, and advanced only after the line reaches the file.
+The shrink is built field-by-field so the repeated payload is never cloned.
+
+Measured, not estimated:
+
+| Evidence | Before | After |
+|---|---|---|
+| `compact-000006.jsonl` size | 127.2 MB | 15.6 MB (−87.7%) |
+| `load_rollout_items` on it | 879.7 ms | 265.7 ms (3.3×) |
+| Whole `~/.morpheus/sessions` | 3.47 GB | 1.92 GB of it was redundant (55.4%) |
+
+Equivalence proof (the strongest one gathered so far): the original 121 MB file
+and the deduped 17 MB file, both read through the real
+`RolloutRecorder::load_rollout_items`, serialize to **byte-identical** output
+(7908 items, same FNV-1a fingerprint, `cmp` reports no difference).
+
+`02b3ac963a` → `ea68fe8dd2` is a test-only follow-up pinning the "one id
+enqueues exactly once no matter how often it is rewritten" guard; it is not in
+the release binary.
+
+**Installed-state confirmation**: the running capsule's newest rollout file
+contains `full=1 identity_only=1`, i.e. the write path really shrinks at
+runtime, not just in tests.
+
+**Deliberately not done**: existing 3.47 GB of sessions is not rewritten. The
+change stops further growth; shrinking history in place is a separate decision
+(it would rewrite user data and needs an explicit ask).
+
+**Also cleaned**: 3108 orphaned `SkyComputerUseClient` processes (7.4 GB RSS)
+left over from the `notify` hook in `config.toml`, whose target binary under
+`~/.codex-home` no longer exists. The `notify` block itself is still in
+`config.toml` and now fails to spawn every turn; removal is pending a user
+decision because it is user config.
