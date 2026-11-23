@@ -1148,3 +1148,183 @@ treated as upper bounds rather than stable measurements.
 
 This also means the 49ms is likely **not ours to fix**; dev2 is producing an
 external-control report to confirm or refute that.
+
+### Active tranches 2026-11-23 (in flight)
+
+- **dev3 — rollout fast path: MERGED as `8176ad399` (`9e9d76a52` + `305866a3c`).**
+  Final design: parse each turn_context line into a shadow struct whose
+  `sections` borrow `&'a RawValue`, so a repeated payload is never
+  materialized. Baseline is one `HashMap<String, DedupBaseline>` holding both
+  the typed pair and the raw text of the same record, written only on the
+  typed-differ branch, so dedup decisions stay identical to
+  `shrink_if_repeated`. `deny_unknown_fields` on every shadow level turns a
+  future `TurnContextItem` field into a fallback rather than silent data loss.
+  A `"type":"turn_context"` byte pre-filter keeps the ~4595 non-turn_context
+  lines off the shadow deserializer.
+  Measured on a static 167MB copy, same process, alternating arms:
+  **156ms fast vs 511ms baseline (-69%)**; items equal after normalizing
+  through `serde_json::Value` (raw `to_string` comparison misreports because
+  `HashMap` iteration order differs). 137MB file: 127ms vs 391ms.
+  `cargo test -p rollout --lib` 144 passed in both dev3 and canonical.
+  Earlier attempts and why they failed are recorded below.
+
+- **dev3 earlier attempt (superseded).** Diff in working tree
+  (`codex-rs/rollout/src/recorder.rs`, uncommitted, plus throwaway
+  `codex-rs/rollout/examples/zz_tmp_*` that must not be committed). Prototype
+  measured 440-464ms -> 200ms on the real 167MB rollout, vs a 120ms
+  theoretical floor and 38ms I/O floor. I rejected the first version: it located
+  `prepared_display_item`/`assembly` by the *first* occurrence of the key and
+  blanked *every* `"sections":` inside those spans, so a section whose text
+  quotes rollout JSON would be silently rewritten. Required fix: one
+  depth/string-aware scan of `init_context_snapshot`, blank only direct-child
+  `sections`, and an equivalence test (fast path vs struct-based
+  `shrink_if_repeated`, whole corpus, not sampled).
+- **dev2 — session-init reuse: both tranches REJECTED after measurement.**
+  (A) `load_agent_roles` is p50 0.73ms (max 36.8ms is thread-pool cold-start
+  contention, not the directory walk); `build_per_turn_config` itself is
+  0.03-0.14ms, so the earlier 50-90ms attribution was a probe mix-up. (B)
+  `mcp_runtime_ms` is 0.33-4.25ms because `McpConnectionManager::new` already
+  spawns the handshake; backgrounding would save <0.3ms and add a state machine.
+  Follow-up on `merge_plugin_agent_roles` (p50 70ms in 6 samples) also rejected:
+  plugin roots have **zero** `agents/` dirs here, so the merge step is ~0.06ms;
+  the cost is plugin loading itself, already cached by
+  `PluginLoadOutcome` keyed on config version.
+  `skills_for_config` stays blocking by decision: it feeds turn tools/prompt.
+  dev2's earlier attribution was corrected: `per_turn_config` cost is
+  `refresh_agent_roles_for_turn_config` re-scanning directories each turn, not
+  `Config::clone`.
+- **dev1 — double parse of the same rollout: NOT A BUG, closed.** `a2a6d64de`
+  (merged 11-20, ancestor of HEAD) already makes `thread/read` leave a resident
+  `Session`, so the next `turn/start` takes `loaded_projected` (measured 76ms
+  ack, 68.5ms projected read) instead of `cold_full`. Paired experiment against
+  the installed binary on a copy of the real 167MB session: no-prior-read
+  cold turn = 731ms `cold_full`; read-then-turn = 76ms `loaded_projected`;
+  read x3 = 780->86->82ms; read, wait 3s, turn = 77ms. So my earlier
+  631ms/550ms pair was a cold first turn with no prior read, not a double
+  parse. No rollout parse cache (plan A) is needed.
+
+Rules reaffirmed for these tranches: no `position()` in place of `rposition()`;
+no protocol/schema additions; no rewriting user rollout files; probes must be
+removed before commit.
+
+### Rollout parse fast path: rejected on cost, redirected (2026-11-23)
+
+dev3 implemented the byte-blanking fast path twice and both were rejected. First
+version used first-occurrence key search and would have silently rewritten
+section text that quotes rollout JSON (a real pattern in this project); I
+blocked it. Second version was depth/string-aware and correct, but measured
+**551ms vs a 440ms baseline** on the real 167MB rollout — 20% slower, with 77/79
+rows matching. Reason: deciding "identical to previous" requires reading 2MB
+(prepared + assembly) per row, then copying again to blank, which costs more
+than serde_json's single optimized scan. Report:
+`~/.morpheus/analysis-artifacts/skip-duplicate-sections/REPORT.md`. Checkout is
+clean at `0d6bc45a4`, probes deleted. The 440/120/38ms (baseline / blanked-input
+ceiling / read-only floor) numbers stand.
+
+Two things dev3's conclusion got wrong, both verified by me:
+
+- The write-side fix **is** working. A real Nov-22 file (14.4MB, written after
+  `96500f98f`) has `assembly.sections` empty on every row and
+  `prepared_display_item` present in full only on the first row of each turn.
+  So new sessions are already near-minimal; the remaining cost is the 18 legacy
+  files >50MB.
+- "Cannot be avoided" only applies to *compare-then-skip*. A different route
+  needs no comparison at all: skip deserializing `sections` entirely and
+  re-parse only the one row that becomes the reference. dev3 is prototyping
+  this with `IgnoredAny`/hand-written skip in `/tmp` (no repo change), together
+  with an enumeration of every consumer of the parsed sections.
+
+Also corrected: dev3's earlier 49.1% byte share was a script bug (only counted
+one `"sections":` per line); the 98.4% figure in this file is right.
+
+### Rollout fast path v2: raw-sections dedup key (approved 2026-11-23)
+
+dev3's second attempt (blank the sections bytes before parsing) was correct but
+slower than baseline (551ms vs 440ms) and was dropped. Its third design is
+approved and is the one being implemented:
+
+- Parse each line into a **shadow** struct whose `sections` fields are
+  `Box<RawValue>` (borrowed bytes, no `Vec<InjectedContextSection>` built).
+- If the raw `sections` text for both `prepared_display_item` and `assembly`
+  matches the previous full record for the same id → build the shrunk typed
+  item directly and skip the full parse.
+- If raw differs → full typed parse, then compare exactly as baseline
+  `shrink_if_repeated` does.
+
+Measured on a real 160MB file (69 turn_context rows, release, 3 rounds):
+baseline 266-282ms → **94ms**. Same shape on 63MB (98→45ms) and 28MB (55→30ms).
+Dedup decisions matched typed-vs-raw on 1640 turn_context rows across 12 real
+files with zero divergence.
+
+I rejected dev3's proposal to accept "raw differs → shrink less" as a residual
+risk. Because a raw-differing row must be fully parsed anyway, the typed
+comparison in that branch is free and makes the dedup result **identical** to
+baseline by construction. Two extra guards I required:
+
+- `#[serde(deny_unknown_fields)]` on the shadow structs, so a future field
+  addition degrades to "slower" (fallback to full parse) instead of silently
+  dropping the new field.
+- The fast-path equality must be four explicit conditions (prepared fields
+  except sections, prepared raw sections, assembly fields except sections,
+  assembly raw sections); baseline compares the whole prepared and whole
+  assembly, so skipping any one condition over-shrinks.
+
+Also required: a Rust test asserting the shadow path reconstructs exactly the
+same `TurnContextItem` as `serde_json::from_str::<RolloutLine>` for every real
+corpus row (not a Python script), plus a synthetic typed-equal/raw-different
+case. dev3's three `probe_*.rs` files under `codex-rs/rollout/examples/` are its
+own scratch probes and must be deleted before commit.
+
+### Double parse of the same rollout: root cause is a missing resident session
+
+dev1 (read-only) traced the cold-open double parse. `thread/read`'s
+auto_resume does `read_stored_thread_for_resume(include_history=true)` and then
+hands `Vec<RolloutItem>` to `Session::bootstrap`, which drops it after deriving
+`ContextManager` history + a slimmed display copy. So the parsed items are gone
+by the time `turn/start` runs, unless turn/start hits the same resident Session
+(`loaded_projected`, 6-23ms).
+
+Suspected cause of our observation (read auto_resume 631ms then turn/start
+full_read 550ms): `start.rs` early-returns `Finished` for
+`persisted_external_provider_id` (`codex_cli|claude_cli|opencode`) without
+calling `resume_thread_with_history_and_source`, i.e. it parses the full history
+but never creates a resident session. dev1 is now doing Tranche-0: pull the real
+phase trace for that thread and determine native vs external-provider, which
+decides between:
+
+- **B (preferred if native)**: make read's auto_resume leave the resident
+  Session alive so turn/start takes `loaded_projected`. No new cache, no new
+  invalidation rules, reuses the existing authority.
+- **A (only if external)**: a `(head segment path, inode, len, mtime_ns)` keyed
+  parse cache in the rollout layer, with strict invalidation and an RSS cost
+  that must be reconciled with the display-slimming work.
+
+Explicitly forbidden either way: a TTL-based or always-hit cache, protocol or
+on-disk format changes, and weakening `thread/read`'s byte-identical display
+projection.
+
+### Double parse: already fixed by a2a6d64de (closed 2026-11-23)
+
+dev1 verified `a2a6d64de` ("Use projected resume metadata for loaded thread
+reads", merged 11-20 03:44) **is an ancestor of canonical HEAD**, so
+`thread/read`'s auto_resume already leaves a resident `Session` and the next
+`turn/start` takes `loaded_projected`.
+
+Paired experiment against the installed binary (`9af14d263`, isolated HOME, copy
+of the real 167MB / 79-turn_context session `01a1e3d3…`):
+
+| scenario | ack | turn_path | resume_full_read_ms | projected |
+| --- | --- | --- | --- | --- |
+| cold turn/start, no prior read | 731.5 | cold_full | 587.6 | — |
+| thread/read then turn/start | 76.3 | loaded_projected | — | 68.5 |
+| read x3 | 780→86→82 | resident | — | — |
+| read(includeTurns) then turn | 76 | loaded_projected | — | — |
+| read, wait 3s, then turn | 77 | loaded_projected | — | — |
+
+So the 631ms/550ms pair I recorded came from a **cold first turn with no prior
+read**, not from a double parse. The remaining cold-open cost is genuinely the
+single parse, which is what dev3's raw-sections dedup targets.
+
+Thread is native (`model_provider=ark`), so `persisted_external_provider_id` is
+`None` and the external-provider early return does not apply. No rollout parse
+cache (plan A) is needed. Worktree stayed clean; nothing committed.
