@@ -367,12 +367,14 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         )
         .await
         .map_err(|err| config_load_error(&err))?;
-    if let Some(warning) = fallback_warning {
-        config.startup_warnings.push(warning);
-    }
     if let Some(layers) = live_layers {
         config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
             .await.map_err(|err| config_load_error(&err))?;
+    }
+    // Apply after the optional live-layer rebuild: that path constructs a fresh
+    // `Config` and would otherwise drop the fallback warning.
+    if let Some(warning) = fallback_warning.as_ref() {
+        config.startup_warnings.push(warning.clone());
     }
     if clear_reasoning_effort {
         config.model_reasoning_effort = None;
@@ -397,6 +399,9 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
                 if let Some(layers) = live_layers {
                     config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
                         .await.map_err(|err| config_load_error(&err))?;
+                }
+                if let Some(warning) = fallback_warning.as_ref() {
+                    config.startup_warnings.push(warning.clone());
                 }
                 if clear_reasoning_effort {
                     config.model_reasoning_effort = None;
