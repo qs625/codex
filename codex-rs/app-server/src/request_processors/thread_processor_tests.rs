@@ -1111,6 +1111,148 @@ mod thread_processor_behavior_tests {
         Ok(())
     }
 
+    /// Pins the rollout projection and the live-config merge in isolation.
+    ///
+    /// Two facts are checked directly: `include_latest_run_config=false` drops
+    /// the tail run config from the projected history, and
+    /// `merge_persisted_resume_metadata_from_live_config` resolves the model
+    /// from the live snapshot even though the metadata it starts from is
+    /// stale. This does **not** cover the processor's branch selection —
+    /// swapping the projected branch for `_from_history` or flipping the call
+    /// site's `false` would leave this test green. The end-to-end wiring is
+    /// covered by `message_processor_tracing_tests::warm_turn_model_comes_from_live_config_not_the_tail`.
+    #[tokio::test]
+    async fn warm_projection_resolves_model_from_live_config_not_a_tail_run_config()
+    -> Result<()> {
+        let home = tempfile::TempDir::new()?;
+        let path = home.path().join("tail-config.jsonl");
+        let thread_id = ThreadId::from_string("019e62fa-2c20-77c3-b942-858ef2a52138")?;
+        let timestamp = "2026-11-20T10:00:00Z";
+        let tail_run_config = ThreadRunConfig {
+            model: "tail-run-config-model".to_string(),
+            model_provider: "tail-provider".to_string(),
+            reasoning_effort: Some(ReasoningEffort::High),
+            service_tier: None,
+        };
+
+        let mut lines = vec![
+            serde_json::json!({
+                "timestamp": timestamp, "type": "session_meta",
+                "payload": {"id": thread_id, "timestamp": timestamp, "cwd": home.path(),
+                    "originator": "fixture", "cli_version": "fixture", "source": "cli",
+                    "model_provider": "traex"}
+            })
+            .to_string(),
+            // Satisfies the head summary, so the head stops here.
+            serde_json::json!({
+                "timestamp": timestamp, "type": "event_msg",
+                "payload": {"type": "user_message", "message": "hello", "images": []}
+            })
+            .to_string(),
+        ];
+        lines.extend(std::iter::repeat_n(
+            format!(
+                r#"{{"timestamp":"{timestamp}","type":"turn_context","payload":{{"cwd":"/first","padding":"{}"}}}}"#,
+                "x".repeat(4096)
+            ),
+            600,
+        ));
+        // The only run config sits past the head.
+        lines.push(
+            serde_json::json!({
+                "timestamp": timestamp, "type": "event_msg",
+                "payload": {"type": "thread_run_config_updated",
+                    "runConfig": tail_run_config}
+            })
+            .to_string(),
+        );
+        std::fs::write(&path, lines.join("\n"))?;
+
+        // Control: the fixture really has a tail run config the tail scan sees.
+        let with_tail = rollout::RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
+        assert_eq!(
+            last_model_fact(&with_tail.items).map(|fact| fact.model),
+            Some("tail-run-config-model".to_string()),
+            "fixture must place a run config past the head for this test to mean anything"
+        );
+
+        // Warm path: no tail scan, so the history cannot supply any model.
+        let warm = rollout::RolloutRecorder::load_loaded_resume_snapshot(&path, false).await?;
+        assert!(
+            !warm
+                .items
+                .iter()
+                .any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_)))),
+            "the warm projection must not carry the tail run config"
+        );
+        assert_eq!(
+            last_model_fact(&warm.items).map(|fact| fact.model),
+            None,
+            "with no run config and no turn_context, the warm history carries no model fact"
+        );
+
+        // Model resolution must therefore come from the live session.
+        let mut metadata = ThreadMetadataBuilder::new(
+            thread_id,
+            test_path_buf("/tmp/rollout.jsonl"),
+            Utc::now(),
+            SessionSource::Cli,
+        )
+        .build("traex");
+        metadata.model = Some("stale-model".to_string());
+        metadata.model_provider = "traex".to_string();
+        metadata.reasoning_effort = Some(ReasoningEffort::Low);
+        metadata.run_config = Some(ThreadRunConfig {
+            model: "stale-model".to_string(),
+            model_provider: "traex".to_string(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: None,
+        });
+        let live_config = ThreadConfigSnapshot {
+            model: "live-session-model".to_string(),
+            model_provider_id: "traex".to_string(),
+            service_tier: None,
+            reasoning_effort: Some(ReasoningEffort::Low),
+            ..live_config_snapshot_fixture()
+        };
+        let mut request_overrides = None;
+        let mut typesafe_overrides = ConfigOverrides::default();
+        let reconciled = merge_persisted_resume_metadata_from_live_config(
+            &mut request_overrides,
+            &mut typesafe_overrides,
+            &mut metadata,
+            &live_config,
+        );
+        assert!(
+            reconciled,
+            "stale metadata must be repaired against the live session"
+        );
+        assert_eq!(
+            metadata
+                .run_config
+                .as_ref()
+                .map(|run_config| run_config.model.as_str()),
+            Some("live-session-model"),
+            "a stale stored run config must be rewritten to the reconciled projection"
+        );
+        assert_eq!(
+            metadata.model.as_deref(),
+            Some("live-session-model"),
+            "the warm resume model must come from the live config"
+        );
+        assert_eq!(
+            typesafe_overrides.model.as_deref(),
+            Some("live-session-model"),
+            "the resume override must be seeded from the live config, not history"
+        );
+        assert_ne!(
+            typesafe_overrides.model.as_deref(),
+            Some("tail-run-config-model"),
+            "a run config only the tail scan would find must never reach the warm resume"
+        );
+        Ok(())
+    }
+
     fn live_config_snapshot_fixture() -> ThreadConfigSnapshot {
         ThreadConfigSnapshot {
             model: "fixture-model".to_string(),
