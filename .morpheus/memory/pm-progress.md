@@ -2707,3 +2707,38 @@ need the full set), or (b) doing the one-time read once per process and sharing
 it, which `plugins_for_config` already does via its cache plus `SingleFlight`.
 Micro-optimising the loader loop cannot help. Do not re-dispatch this as a
 "make the plugin loop faster" task.
+
+### Root cause: one-slot plugin cache is evicted by per-role config versions (2026-11-23)
+
+`owner_dev_2` produced a good report that correctly refuted my single-flight
+explanation (the three slow intervals do not overlap, so they are not waiters on
+one leader) and correctly confirmed the agents directories are empty. Its own
+proposed alternative — "separate cold paths per cwd" — is refuted by its own
+data, which I checked:
+
+| thread | cwd | role | `merge_plugin_agent_roles_ms` |
+| --- | --- | --- | --- |
+| `01a1fdcb` | `source_workspace` | `code-review` | **0.7** |
+| `01a1f87f` | `source_workspace` | `project-pm` | **180.2** |
+
+Same cwd, 250x difference. The variable is the agent role, and that connects to
+a concrete mechanism:
+
+- `apply_role_to_config` (`agent-runtime/src/role_config.rs:99`) loads the role
+  as its own config layer and merges it into the layer stack.
+- The plugin cache key is
+  `version_for_toml(plugins_config_input().config_layer_stack.effective_config())`.
+- `cached_enabled_outcome` is a **single slot**
+  (`RwLock<Option<CachedPluginLoadOutcome>>`, `manager.rs:207`) that stores one
+  `config_version` at a time.
+
+So threads with different roles alternate writing different versions into one
+slot; each miss evicts the previous entry, and every role transition pays a full
+cold load. That explains all three observations at once: non-overlapping
+intervals, different durations per thread, and a same-cwd fast/slow pair.
+
+Approved a gated probe to confirm the version actually alternates per role
+(log `config_version` prefix + role + hit/miss across a multi-role concurrent
+cold open), data before code. If confirmed, the fix is to stop deriving the
+plugin cache key from a version that includes role-only layers — not to widen
+the cache blindly, and not to touch plugin loading.
