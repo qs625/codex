@@ -87,6 +87,7 @@ use command_service_api::WriteStdinRequest;
 use config_service::ManagedFeatures;
 use config_service::hook_config_layer_stack_from_config_layer_stack;
 use config_service::resolve_tool_suggest_config_from_layer_stack;
+use config_service::skill_config_layer_stack_from_config_layer_stack;
 use exec_server_api::ExecEnvironmentProvider;
 use futures::future::BoxFuture;
 use futures::future::Shared;
@@ -435,7 +436,8 @@ struct ResumeApplyTimings {
     /// `maybe_refresh_shell_snapshot_for_cwd` (returns immediately when the cwd
     /// is unchanged).
     shell: Duration,
-    /// `skill_service.clear_cache()`.
+    /// `skill_service.clear_cache()` (only when the skill config version
+    /// changed).
     skill_clear: Duration,
     /// `plugins_manager.clear_cache()`.
     plugin_clear: Duration,
@@ -481,6 +483,37 @@ fn plugin_config_changed_since_last_load(
     let version = config_service::version_for_toml(
         &plugins_input.config_layer_stack.effective_config(),
     );
+    let mut last_version = last_version
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if last_version.as_deref() == Some(version.as_str()) {
+        false
+    } else {
+        *last_version = Some(version);
+        true
+    }
+}
+
+/// Record the skill-relevant config version and report whether it differs from
+/// the last recorded one.
+///
+/// The skills cache key is derived per turn from freshly recomputed roots plus
+/// the `[skills]` rules and allowlist, so an unchanged skill config means the
+/// cache is still valid and clearing it would only force a full skill scan on
+/// every turn. A `None` record (first load) counts as changed so the first
+/// admission keeps today's behavior.
+///
+/// The version is the effective config of the skill layer stack, so it also
+/// moves when unrelated config changes; that only over-clears (a safe, bounded
+/// cost paid when config actually changed) and never serves stale skills. Roots
+/// are recomputed by `skills_for_config` on every call and feed the cache key,
+/// so a cwd or plugin-root change already produces a different key without help
+/// from this version.
+fn skill_config_changed_since_last_load(
+    last_version: &std::sync::Mutex<Option<String>>,
+    skill_stack: &skill_service_api::SkillConfigLayerStack,
+) -> bool {
+    let version = config_service::version_for_toml(&skill_stack.effective_config());
     let mut last_version = last_version
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -2223,7 +2256,23 @@ impl Session {
         let rebuilt_hooks = match hooks_policy {
             thread_service_api::LiveThreadHooksPolicy::Rebuild => {
                 let started = Instant::now();
-                self.services.skill_service.clear_cache();
+                // The skill cache is keyed per turn by freshly recomputed roots
+                // plus the `[skills]` rules and allowlist. Clearing it when the
+                // skill config version is unchanged only throws away a valid
+                // cache and forces a full skill scan on every turn. Local
+                // app-server threads observe disk edits through `SkillsWatcher`
+                // (remote environments keep the per-turn clear in the turn
+                // build, since they register no watch paths), and plugin
+                // install/uninstall and config handlers clear the cache
+                // explicitly.
+                let skill_stack =
+                    skill_config_layer_stack_from_config_layer_stack(&config.config_layer_stack);
+                if skill_config_changed_since_last_load(
+                    &self.skill_cache_config_version,
+                    &skill_stack,
+                ) {
+                    self.services.skill_service.clear_cache();
+                }
                 skill_clear = started.elapsed();
                 let started = Instant::now();
                 // The plugin cache is keyed by the effective plugin config
