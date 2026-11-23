@@ -1970,14 +1970,14 @@ struct TurnContextDedupState {
     last_by_id: std::collections::HashMap<String, DedupBaseline>,
 }
 
-/// Counts resume fast-path hits so tests can prove the shortcut is actually
-/// taken. Without this, a regression that moved the fast path after the full
-/// parse (or made it always return `None`) would still produce correct items and
-/// leave every other test green while silently losing the whole speedup.
-///
-/// Thread-local so parallel tests cannot take each other's counts: the loader
-/// runs on the test's own runtime thread, and a process-wide counter would let
-/// one test's `take` steal another's hits.
+// Counts resume fast-path hits so tests can prove the shortcut is actually
+// taken. Without this, a regression that moved the fast path after the full
+// parse (or made it always return `None`) would still produce correct items and
+// leave every other test green while silently losing the whole speedup.
+//
+// Thread-local so parallel tests cannot take each other's counts: the loader
+// runs on the test's own runtime thread, and a process-wide counter would let
+// one test's `take` steal another's hits.
 #[cfg(test)]
 thread_local! {
     static FAST_SHRINK_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -2257,6 +2257,14 @@ impl TurnContextDedupState {
             // upgrade path keys off those text sections, and they are small.
             return false;
         };
+        if prepared.sections.is_empty() {
+            // An identity-only record (written by the shrink-on-write path or a
+            // previous resume) owns no payload, so it cannot serve as the
+            // backward-resolution source. Recording it would replace the last
+            // full baseline with an empty one and silently disable the raw fast
+            // path for the rest of the file.
+            return false;
+        }
         let id = prepared.id.clone();
         // Compare against the last full record without cloning: repeated turns
         // are the common case, and a 2MB clone per turn would add churn on the
@@ -3102,7 +3110,7 @@ impl RolloutWriterState {
         segment_chain: SegmentChain,
     ) -> Self {
         Self {
-            writer: file.map(|file| JsonlWriter { file }),
+            writer: file.map(JsonlWriter::new),
             deferred_log_file_info,
             pending_items: Vec::new(),
             meta,
@@ -3200,9 +3208,7 @@ impl RolloutWriterState {
             .map(|info| info.path.as_path())
             .unwrap_or(self.rollout_path.as_path());
         let file = open_log_file(path)?;
-        self.writer = Some(JsonlWriter {
-            file: tokio::fs::File::from_std(file),
-        });
+        self.writer = Some(JsonlWriter::new(tokio::fs::File::from_std(file)));
         self.deferred_log_file_info = None;
         Ok(())
     }
@@ -3248,9 +3254,7 @@ impl RolloutWriterState {
 
         let next_path = self.segment_chain.next_segment_path()?;
         let file = open_log_file(next_path.as_path())?;
-        self.writer = Some(JsonlWriter {
-            file: tokio::fs::File::from_std(file),
-        });
+        self.writer = Some(JsonlWriter::new(tokio::fs::File::from_std(file)));
         write_session_meta_line(self.writer.as_mut(), session_meta).await?;
         self.meta = None;
 
@@ -3499,12 +3503,158 @@ pub async fn append_rollout_item_to_path(
         .append(true)
         .open(rollout_path)
         .await?;
-    let mut writer = JsonlWriter { file };
+    let mut writer = JsonlWriter::new(file);
     writer.write_rollout_item(item).await
 }
 
 struct JsonlWriter {
     file: tokio::fs::File,
+    /// Write-side mirror of the read path's `TurnContextDedupState`.
+    ///
+    /// The reader shrinks a repeated `init_context_snapshot` after parsing it;
+    /// this shrinks it before serializing, so the payload never reaches the
+    /// file. The rule is the reader's rule exactly (see `TurnContextDedupState`):
+    /// shrink only when the whole `(prepared, assembly)` pair is byte-identical
+    /// to the last full record of the same prepared id, which keeps the nearest
+    /// earlier full record available for backward resolution.
+    ///
+    /// Scoped to one open file handle on purpose. A new segment, a reopened
+    /// file after an I/O failure, and `append_rollout_item_to_path` all start
+    /// with an empty baseline, so the first record of each file is always
+    /// written in full. That is what makes backward resolution safe: it never
+    /// has to look across a file boundary.
+    turn_context_dedup: TurnContextWriteDedup,
+}
+
+impl JsonlWriter {
+    /// A writer always starts with an empty dedup baseline: a fresh file (or a
+    /// fresh segment) must begin with a full record.
+    fn new(file: tokio::fs::File) -> Self {
+        Self {
+            file,
+            turn_context_dedup: TurnContextWriteDedup::default(),
+        }
+    }
+}
+
+/// How many distinct prepared display ids keep a write-side baseline.
+///
+/// A turn normally reuses one prepared id, and a compaction checkpoint writes a
+/// second one, so a handful of slots covers realistic interleaving. The cap
+/// matters because each slot holds a full `sections` copy for as long as the
+/// writer lives: without it, a long session with many compactions would keep one
+/// ~1-2MB payload per prepared id resident. Evicting is always safe; the only
+/// consequence is that the next record for an evicted id is written in full.
+const WRITE_DEDUP_BASELINE_IDS: usize = 4;
+
+/// Last full `(prepared, assembly)` pair written per prepared display id.
+///
+/// Only full records are recorded: a shrunk record owns no payload, so it must
+/// never replace the baseline.
+#[derive(Default)]
+struct TurnContextWriteDedup {
+    last_by_id: std::collections::HashMap<String, SnapshotPair>,
+    /// Insertion order of `last_by_id`, used to evict the oldest id.
+    order: std::collections::VecDeque<String>,
+}
+
+impl TurnContextWriteDedup {
+    /// The identity-only copy to persist when this turn repeats the baseline.
+    ///
+    /// Returns `None` for every record that must be written in full: legacy
+    /// text-only snapshots (no prepared item), the first record of an id, and
+    /// any content change. The returned value has the same shape the read path's
+    /// `shrink_if_repeated` produces for the same input: it skips that function's
+    /// `sections.is_empty()` early return because clearing an already-empty vec is
+    /// a no-op and `record_full_write` already excludes empty records.
+    ///
+    /// Built field by field so the repeated ~1-2MB payload is never cloned: a
+    /// `context.clone()` would allocate it only to clear it again.
+    fn shrink_for_write(
+        &self,
+        context: &protocol::protocol::TurnContextItem,
+    ) -> Option<protocol::protocol::TurnContextItem> {
+        let snapshot = context.init_context_snapshot.as_ref()?;
+        let prepared = snapshot.prepared_display_item.as_ref()?;
+        let repeated = self
+            .last_by_id
+            .get(&prepared.id)
+            .is_some_and(|previous| previous.0 == *prepared && previous.1 == snapshot.assembly);
+        if !repeated {
+            return None;
+        }
+        Some(protocol::protocol::TurnContextItem {
+            turn_id: context.turn_id.clone(),
+            trace_id: context.trace_id.clone(),
+            cwd: context.cwd.clone(),
+            current_date: context.current_date.clone(),
+            timezone: context.timezone.clone(),
+            approval_policy: context.approval_policy,
+            sandbox_policy: context.sandbox_policy.clone(),
+            permission_profile: context.permission_profile.clone(),
+            network: context.network.clone(),
+            file_system_sandbox_policy: context.file_system_sandbox_policy.clone(),
+            model: context.model.clone(),
+            personality: context.personality,
+            collaboration_mode: context.collaboration_mode.clone(),
+            realtime_active: context.realtime_active,
+            effort: context.effort,
+            summary: context.summary,
+            user_instructions: context.user_instructions.clone(),
+            developer_instructions: context.developer_instructions.clone(),
+            // `developer_sections`/`contextual_user_sections` always survive:
+            // the legacy upgrade path reads them.
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: snapshot.developer_sections.clone(),
+                contextual_user_sections: snapshot.contextual_user_sections.clone(),
+                prepared_display_item: Some(protocol::items::InjectedContextItem {
+                    id: prepared.id.clone(),
+                    kind: prepared.kind.clone(),
+                    injection_reason: prepared.injection_reason.clone(),
+                    title: prepared.title.clone(),
+                    preview: prepared.preview.clone(),
+                    sections: Vec::new(),
+                }),
+                assembly: snapshot.assembly.as_ref().map(|assembly| {
+                    protocol::protocol::InjectedContextEnvelope {
+                        id: assembly.id.clone(),
+                        injection_reason: assembly.injection_reason.clone(),
+                        sections: Vec::new(),
+                    }
+                }),
+            }),
+            final_output_json_schema: context.final_output_json_schema.clone(),
+            truncation_policy: context.truncation_policy,
+        })
+    }
+
+    /// Record the baseline a full write establishes.
+    ///
+    /// Called only after the line reached the file, so a failed write never
+    /// advances it. Legacy snapshots and already-identity-only records are
+    /// ignored; neither can serve as a payload source for backward resolution.
+    fn record_full_write(&mut self, context: &protocol::protocol::TurnContextItem) {
+        let Some(snapshot) = context.init_context_snapshot.as_ref() else {
+            return;
+        };
+        let Some(prepared) = snapshot.prepared_display_item.as_ref() else {
+            return;
+        };
+        if prepared.sections.is_empty() {
+            return;
+        }
+        let id = prepared.id.clone();
+        if !self.last_by_id.contains_key(&id) {
+            self.order.push_back(id.clone());
+            while self.order.len() > WRITE_DEDUP_BASELINE_IDS {
+                if let Some(evicted) = self.order.pop_front() {
+                    self.last_by_id.remove(&evicted);
+                }
+            }
+        }
+        self.last_by_id
+            .insert(id, (prepared.clone(), snapshot.assembly.clone()));
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -3516,6 +3666,25 @@ struct RolloutLineRef<'a> {
 
 impl JsonlWriter {
     async fn write_rollout_item(&mut self, rollout_item: &RolloutItem) -> std::io::Result<()> {
+        // Compute the projected copy before borrowing `self` mutably for the
+        // write. A repeated turn serializes identity-only; every other item is
+        // written verbatim, so the borrow avoids cloning those entirely.
+        let deduped = match rollout_item {
+            RolloutItem::TurnContext(context) => self.turn_context_dedup.shrink_for_write(context),
+            _ => None,
+        };
+        // Move the projected item in; it is already owned, so this costs no
+        // second deep clone.
+        let wrote_full_record = deduped.is_none();
+        let projected;
+        let item_to_write = match deduped {
+            Some(context) => {
+                projected = RolloutItem::TurnContext(context);
+                &projected
+            }
+            None => rollout_item,
+        };
+
         let timestamp_format: &[FormatItem] = format_description!(
             "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z"
         );
@@ -3525,9 +3694,14 @@ impl JsonlWriter {
 
         let line = RolloutLineRef {
             timestamp,
-            item: rollout_item,
+            item: item_to_write,
         };
-        self.write_line(&line).await
+        self.write_line(&line).await?;
+        // Only a line that reached the file may become the dedup baseline.
+        if wrote_full_record && let RolloutItem::TurnContext(context) = rollout_item {
+            self.turn_context_dedup.record_full_write(context);
+        }
+        Ok(())
     }
     async fn write_line(&mut self, item: &impl serde::Serialize) -> std::io::Result<()> {
         let mut json = serde_json::to_string(item)?;
