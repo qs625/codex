@@ -275,6 +275,63 @@ fn active_plugin_version_returns_last_sorted_version_when_default_is_missing() {
     );
 }
 
+#[tokio::test]
+async fn active_plugin_root_async_matches_sync_discovery() {
+    let tmp = tempdir().unwrap();
+    let plugin_base = tmp.path().join("plugins/cache/debug/sample-plugin");
+    write_plugin(&plugin_base, "0123456789abcdef", "sample-plugin");
+    write_plugin(&plugin_base, "fedcba9876543210", "sample-plugin");
+    write_plugin(&plugin_base, "local", "sample-plugin");
+    // `default` wins here regardless of stray entries, so this case only pins
+    // that async matches sync. Filtering is falsified by the no-default case.
+    fs::write(plugin_base.join("stray-file"), "").unwrap();
+    let store = PluginStore::new(tmp.path().to_path_buf());
+    let plugin_id = PluginId::new("sample-plugin".to_string(), "debug".to_string()).unwrap();
+
+    let sync_root = store.active_plugin_root(&plugin_id);
+    let async_root = store.active_plugin_root_async(&plugin_id).await;
+
+    assert_eq!(async_root, sync_root);
+    assert_eq!(
+        async_root.unwrap().as_path(),
+        plugin_base.join("local").as_path()
+    );
+}
+
+#[tokio::test]
+async fn active_plugin_root_async_picks_largest_version_without_default() {
+    let tmp = tempdir().unwrap();
+    let plugin_base = tmp.path().join("plugins/cache/debug/sample-plugin");
+    write_plugin(&plugin_base, "0123456789abcdef", "sample-plugin");
+    write_plugin(&plugin_base, "fedcba9876543210", "sample-plugin");
+    // All three sort after the real versions, so an unfiltered entry would be
+    // the one `pop()` returns and the assertion below would fail. `zzzz` has a
+    // valid version name but is a plain file, pinning the `is_dir` filter.
+    fs::create_dir_all(plugin_base.join("zz bad")).unwrap();
+    fs::create_dir_all(plugin_base.join("zzz!")).unwrap();
+    fs::write(plugin_base.join("zzzz"), "").unwrap();
+    let store = PluginStore::new(tmp.path().to_path_buf());
+    let plugin_id = PluginId::new("sample-plugin".to_string(), "debug".to_string()).unwrap();
+
+    let async_root = store.active_plugin_root_async(&plugin_id).await;
+
+    assert_eq!(async_root, store.active_plugin_root(&plugin_id));
+    assert_eq!(
+        async_root.unwrap().as_path(),
+        plugin_base.join("fedcba9876543210").as_path()
+    );
+}
+
+#[tokio::test]
+async fn active_plugin_root_async_returns_none_for_missing_plugin() {
+    let tmp = tempdir().unwrap();
+    let store = PluginStore::new(tmp.path().to_path_buf());
+    let plugin_id = PluginId::new("sample-plugin".to_string(), "debug".to_string()).unwrap();
+
+    assert_eq!(store.active_plugin_root_async(&plugin_id).await, None);
+    assert_eq!(store.active_plugin_root(&plugin_id), None);
+}
+
 #[test]
 fn plugin_root_rejects_path_separators_in_key_segments() {
     let err = PluginId::parse("../../etc@debug").unwrap_err();

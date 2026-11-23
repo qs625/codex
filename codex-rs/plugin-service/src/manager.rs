@@ -43,12 +43,12 @@ use crate::startup_sync::read_curated_plugins_sha;
 use crate::store::PluginInstallResult as StorePluginInstallResult;
 use crate::store::PluginStore;
 use crate::store::PluginStoreError;
-use codex_async_utils::single_flight::SingleFlight;
-use codex_config_types::PluginConfig;
-use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::clear_user_plugin;
 use config_service::set_user_plugin_enabled;
 use config_service::version_for_toml;
+use codex_async_utils::single_flight::SingleFlight;
+use codex_config_types::PluginConfig;
+use codex_utils_absolute_path::AbsolutePathBuf;
 use hooks_api::plugin_hook_declarations;
 use plugin_service_api::AppConnectorId;
 use plugin_service_api::PluginCapabilitySummary;
@@ -339,9 +339,7 @@ impl PluginsManager {
         // readers run the full layer stack once. `force_reload` must not join
         // another caller's result, so it always runs the load on its own.
         if force_reload {
-            return self
-                .load_enabled_outcome(config, &config_version, plugin_hooks_enabled)
-                .await;
+            return self.load_enabled_outcome(config, &config_version, plugin_hooks_enabled).await;
         }
 
         let key = EnabledLoadKey {
@@ -386,7 +384,7 @@ impl PluginsManager {
         }
         let outcome = load_plugins_from_layer_stack(
             &config.config_layer_stack,
-            self.remote_installed_plugin_configs(),
+            self.remote_installed_plugin_configs().await,
             &self.store,
             self.restriction_product,
             plugin_hooks_enabled,
@@ -457,7 +455,7 @@ impl PluginsManager {
         }
         load_plugins_from_layer_stack(
             config_layer_stack,
-            self.remote_installed_plugin_configs(),
+            self.remote_installed_plugin_configs().await,
             &self.store,
             self.restriction_product,
             plugin_hooks_feature_enabled,
@@ -500,16 +498,19 @@ impl PluginsManager {
         }
     }
 
-    fn remote_installed_plugin_configs(&self) -> HashMap<String, PluginConfig> {
-        let cache = match self.remote_installed_plugins_cache.read() {
-            Ok(cache) => cache,
-            Err(err) => err.into_inner(),
-        };
-        let Some(plugins) = cache.as_ref() else {
-            return HashMap::new();
+    async fn remote_installed_plugin_configs(&self) -> HashMap<String, PluginConfig> {
+        let plugins = {
+            let cache = match self.remote_installed_plugins_cache.read() {
+                Ok(cache) => cache,
+                Err(err) => err.into_inner(),
+            };
+            match cache.as_ref() {
+                Some(plugins) => plugins.clone(),
+                None => return HashMap::new(),
+            }
         };
 
-        remote_installed_plugins_to_config(plugins, &self.store)
+        remote_installed_plugins_to_config(&plugins, &self.store).await
     }
 
     pub fn replace_remote_installed_plugins_cache(
@@ -836,11 +837,14 @@ impl PluginsManager {
 
         let source_path =
             if matches!(plugin.source, MarketplacePluginSource::Git { .. }) && plugin.installed {
-                self.store.active_plugin_root(&plugin_id).ok_or_else(|| {
-                    MarketplaceError::InvalidPlugin(format!(
-                        "installed plugin cache entry is missing for {plugin_key}"
-                    ))
-                })?
+                self.store
+                    .active_plugin_root_async(&plugin_id)
+                    .await
+                    .ok_or_else(|| {
+                        MarketplaceError::InvalidPlugin(format!(
+                            "installed plugin cache entry is missing for {plugin_key}"
+                        ))
+                    })?
             } else {
                 let codex_home = self.codex_home.clone();
                 let source = plugin.source.clone();
@@ -856,7 +860,10 @@ impl PluginsManager {
                 .map_err(MarketplaceError::InvalidPlugin)?;
                 materialized.path.clone()
             };
-        if !source_path.as_path().is_dir() {
+        if !tokio::fs::metadata(source_path.as_path())
+            .await
+            .is_ok_and(|metadata| metadata.is_dir())
+        {
             return Err(MarketplaceError::InvalidPlugin(
                 "path does not exist or is not a directory".to_string(),
             ));
