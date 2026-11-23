@@ -622,7 +622,7 @@ function normalizeDescriptor(descriptor) {
     threadId: descriptor.threadId ?? null,
     commandItemId: descriptor.commandItemId ?? null,
     processId: descriptor.processId,
-    title: descriptor.title || "Terminal",
+    title: descriptor.title || (descriptor.origin === "user" ? "" : "Terminal"),
     cwd: descriptor.cwd || "",
     replayTruncated: Boolean(descriptor.replayTruncated),
     replayThroughSequence: normalizeSequence(descriptor.replayThroughSequence),

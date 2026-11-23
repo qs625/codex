@@ -88,7 +88,9 @@ impl CommandExecRequestProcessor {
                 thread_id: None,
                 command_item_id: None,
                 process_id: session.process_id,
-                title: session.command.join(" "),
+                // User shells are identified by origin, not by the shell
+                // executable name; the client renders a localized label.
+                title: String::new(),
                 cwd: session.cwd,
                 replay_base64: session.replay_base64,
                 replay_truncated: session.replay_truncated,

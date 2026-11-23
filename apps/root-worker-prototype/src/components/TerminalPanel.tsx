@@ -37,6 +37,10 @@ import {
   createTerminalReplayInputGate,
   type TerminalReplayInputGate,
 } from "../lib/terminalReplayInputGate";
+import {
+  terminalTabTitle,
+  terminalUserTabIndexes,
+} from "../lib/terminalTabLabel";
 import type { Thread } from "../types";
 
 type TerminalPanelState = Awaited<
@@ -178,6 +182,17 @@ export function TerminalPanel({
       (isManagerVariant ? (visibleTabs[0] ?? null) : null),
     [isManagerVariant, selectedTerminalTabId, visibleTabs],
   );
+  const userTabLabels = useMemo(
+    () => terminalUserTabIndexes(visibleTabs),
+    [visibleTabs],
+  );
+  const tabTitle = (tab: TerminalPanelTabState) =>
+    terminalTabTitle(tab, {
+      terminal: t("terminal"),
+      indexed: (index) => t("terminalIndexed", { index }),
+      userIndex: userTabLabels.indexes.get(tab.id) ?? 1,
+      userCount: userTabLabels.count,
+    });
   activeTabIdRef.current = activeTab?.id ?? null;
   activeTabRuntimeRef.current = activeTab
     ? {
@@ -836,10 +851,10 @@ export function TerminalPanel({
     terminalTabId: tab.id,
     sessionId: tab.sessionId,
     threadId: tab.threadId,
-    title: tab.title,
+    title: tabTitle(tab),
     cwd: tab.cwd,
     commandItemId: tab.commandItemId,
-    command: tab.title,
+    command: tabTitle(tab),
     status: tab.status,
   });
 
@@ -853,7 +868,9 @@ export function TerminalPanel({
         <>
           <header className="panel-content-header terminal-header">
             <div className="panel-content-copy">
-              <h2 title={activeTab?.title}>{activeTab?.title ?? t("terminal")}</h2>
+              <h2 title={activeTab ? tabTitle(activeTab) : undefined}>
+                {activeTab ? tabTitle(activeTab) : t("terminal")}
+              </h2>
             </div>
           </header>
 
@@ -876,7 +893,7 @@ export function TerminalPanel({
                       draggable={onOpenTerminalTabInWorkspace != null}
                       role="tab"
                       aria-selected={isActive}
-                      title={tab.title}
+                      title={tabTitle(tab)}
                       onClick={() => {
                         void window.codexDesktop
                           .selectTerminalTab(tab.id)
@@ -904,12 +921,12 @@ export function TerminalPanel({
                       <span
                         className={`browser-tab-dot terminal-tab-dot ${tab.status} ${tab.backgroundActivity ? "activity" : ""}`}
                       />
-                      <span className="browser-tab-title">{tab.title}</span>
+                      <span className="browser-tab-title">{tabTitle(tab)}</span>
                     </button>
                     <button
                       type="button"
                       className="browser-tab-close"
-                      aria-label={t("detach", { title: tab.title })}
+                      aria-label={t("detach", { title: tabTitle(tab) })}
                       title={t("closeTab")}
                       onClick={(event) => {
                         event.stopPropagation();

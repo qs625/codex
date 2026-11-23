@@ -439,7 +439,7 @@ test("TerminalPanel terminal tabs are concrete workspace drag sources", () => {
   assert.match(source, /threadId: tab\.threadId/);
   assert.match(source, /cwd: tab\.cwd/);
   assert.match(source, /commandItemId: tab\.commandItemId/);
-  assert.match(source, /command: tab\.title/);
+  assert.match(source, /command: tabTitle\(tab\)/);
   assert.match(source, /draggable=\{onOpenTerminalTabInWorkspace != null\}/);
   assert.match(
     source,
@@ -543,4 +543,22 @@ test("TerminalPanel does not render a duplicate visible running status row below
   );
   assert.doesNotMatch(betweenTabsAndViewport, /No terminal tabs/);
   assert.match(betweenTabsAndViewport, /localError \|\| state\.error/);
+});
+
+test("TerminalPanel localizes user shell labels and keeps model command titles", () => {
+  const source = terminalPanelSource();
+  const managerStart = sourceIndex(source, "{isManagerVariant ? (");
+  const viewportIndex = sourceIndex(
+    source,
+    'className="terminal-viewport-shell"',
+    managerStart,
+  );
+  const managerSource = source.slice(managerStart, viewportIndex);
+
+  assert.match(source, /terminalTabTitle\(tab, \{/);
+  assert.match(source, /terminalIndexed/);
+  assert.match(managerSource, /title=\{tabTitle\(tab\)\}/);
+  assert.match(managerSource, /\{tabTitle\(tab\)\}<\/span>/);
+  assert.doesNotMatch(managerSource, /\{tab\.title\}<\/span>/);
+  assert.match(source, /<h2 title=\{activeTab \? tabTitle\(activeTab\) : undefined\}>/);
 });

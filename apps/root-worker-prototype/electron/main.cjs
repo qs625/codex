@@ -1899,7 +1899,7 @@ ipcMain.handle("codex:terminal:create", async (event, payload = {}) => {
     threadId: null,
     commandItemId: null,
     processId,
-    title: path.basename(command[0]) || "Shell",
+    title: "",
     cwd: payload.cwd || defaultWorkspace,
     replayBase64: null,
     replayTruncated: false,
