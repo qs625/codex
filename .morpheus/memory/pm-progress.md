@@ -2621,3 +2621,48 @@ plugin cache misses; dev2: MCP startup), and in both cases the error was caught
 by measuring the exact boundary instead of reasoning from code. The second
 correction was the owner disproving its own prior claim — that is the behaviour
 to reinforce, not just the fix.
+
+### Correction: `merge_plugin_agent_roles` is mostly waiting on one cold plugin load (2026-11-23)
+
+The entry above named `merge_plugin_agent_roles_for_config` as the contention
+point. That is the right *measurement* but the wrong *mechanism*, and the code
+check refutes the obvious explanation.
+
+`merge_missing_agent_roles_from_plugin_dirs`
+(`agent-roles/src/lib.rs:214`) loops over `plugin_agent_dirs` and returns
+immediately when that list is empty. On this machine it **is** empty:
+
+| probe | result |
+| --- | --- |
+| `find ~/.morpheus/plugins/cache -type d -name agents` | 0 |
+| `find ~/.morpheus/plugins/cache -name '*.agent.md'` | 0 |
+
+So no directory scan and no `.agent.md` parsing happens there at all. The cost
+must sit in `plugin_agent_dirs_for_config`, which just calls
+`plugins_for_config(config)` and then projects the result.
+
+The log shape confirms that reading:
+
+| `merge_plugin_agent_roles_ms` | `effective_skill_roots_ms` |
+| --- | --- |
+| 328.3 | 0.3 |
+| 295.7 | 0.4 |
+| 83.1 | 0.2 |
+| 228.0 | 83.7 |
+| 180.2 | 143.7 |
+
+In 12 of 14 high samples the sibling `effective_skill_roots` call — which hits
+the *same* `plugins_for_config` — is 0.1–0.4 ms. That is the signature of one
+cold load plus `SingleFlight` waiters: the leader pays the full load, the other
+five threads block on the shared future, and each measures roughly the leader's
+duration. Only the two samples where both are large look like two cold loads.
+
+So the real question changed from "why is the agent-role merge slow" to "why is
+the first `plugins_for_config` in a process 180–330 ms", which is a smaller and
+more tractable problem. Note this does **not** contradict the earlier finding
+that steady-state hits cost 0.5 ms — both are true; the cost is the process's
+first load, paid once and then charged to every concurrent waiter.
+
+Sent back to `owner_dev_2` to verify (empty agent dirs, cold `plugins_for_config`
+duration, and which segment inside `load_plugins_from_layer_stack` dominates)
+before any code is written.
