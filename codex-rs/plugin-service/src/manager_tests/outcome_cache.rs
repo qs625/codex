@@ -49,6 +49,69 @@ fn with_extra_session_layer(mut config: PluginsConfigInput, tag: &str) -> Plugin
     config
 }
 
+/// Rebuild `config`'s `plugins` table to enable one plugin named `plugin_name`,
+/// installing a matching plugin into the store, so the two configs load
+/// observably different outcomes.
+fn with_distinct_plugin(
+    codex_home: &Path,
+    mut config: PluginsConfigInput,
+    plugin_name: &str,
+) -> PluginsConfigInput {
+    let plugin_root = config_plugin_root(codex_home, plugin_name);
+    write_file(
+        &plugin_root.join(".codex-plugin/plugin.json"),
+        &format!(r#"{{"name":"{plugin_name}"}}"#),
+    );
+    write_file(
+        &plugin_root.join("skills/sample-search/SKILL.md"),
+        "---\nname: sample-search\ndescription: search sample data\n---\n",
+    );
+    let mut layers = config
+        .config_layer_stack
+        .get_layers(
+            crate::config_layers::PluginConfigLayerStackOrdering::LowestPrecedenceFirst,
+            true,
+        )
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    let plugins_toml: toml::Value = toml::from_str(&format!(
+        "[plugins.\"{plugin_name}@test\"]\nenabled = true"
+    ))
+    .unwrap();
+    // Append a user-precedence layer so it wins over the base plugins table.
+    layers.push(plugin_service_api::PluginConfigLayerEntry::new_with_config_folder(
+        ConfigLayerSource::User {
+            file: codex_home.join(CONFIG_TOML_FILE).abs(),
+            profile: None,
+        },
+        plugins_toml,
+        None,
+        false,
+    ));
+    config.config_layer_stack = plugin_service_api::PluginConfigLayerStack::new(layers);
+    config
+}
+
+fn config_plugin_root(codex_home: &Path, plugin_name: &str) -> std::path::PathBuf {
+    codex_home
+        .join("plugins/cache/test")
+        .join(plugin_name)
+        .join("local")
+}
+
+/// Stable, comparable view of the plugins a load returned.
+fn plugin_names(outcome: &PluginLoadOutcome) -> Vec<String> {
+    let mut names = outcome
+        .plugins()
+        .iter()
+        .filter(|plugin| plugin.enabled && plugin.error.is_none())
+        .map(|plugin| plugin.config_name.clone())
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn alternating_distinct_keys_each_load_once() {
     let codex_home = TempDir::new().unwrap();
@@ -70,6 +133,88 @@ async fn alternating_distinct_keys_each_load_once() {
         manager.enabled_load_count(),
         2,
         "alternating keys must not reload once both are cached"
+    );
+}
+
+#[test]
+fn capacity_is_eight() {
+    // The brief pins the bound at 8; assert the constant rather than deriving
+    // the test from it, so shrinking/growing the cache cannot silently pass.
+    assert_eq!(EnabledOutcomeCache::CAPACITY, 8);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn warm_cache_force_reload_still_runs_a_real_load() {
+    let codex_home = TempDir::new().unwrap();
+    let (manager, config) = manager_and_config(codex_home.path()).await;
+
+    manager.plugins_for_config(&config).await;
+    assert_eq!(manager.enabled_load_count(), 1, "warm the cache");
+
+    // A cached key must not suppress a forced reload.
+    manager
+        .plugins_for_config_with_force_reload(&config, /*force_reload*/ true)
+        .await;
+    assert_eq!(
+        manager.enabled_load_count(),
+        2,
+        "force_reload must run a real load even on a warm cache"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cache_hit_returns_the_entry_for_that_key() {
+    let codex_home = TempDir::new().unwrap();
+    let (manager, base) = manager_and_config(codex_home.path()).await;
+    // Distinguishable outcomes: each config enables a differently named plugin,
+    // so a wrong-entry hit would return the other plugin's name.
+    let a = with_distinct_plugin(codex_home.path(), base.clone(), "alpha");
+    let b = with_distinct_plugin(codex_home.path(), base.clone(), "beta");
+
+    let a_first = manager.plugins_for_config(&a).await;
+    let b_first = manager.plugins_for_config(&b).await;
+    assert_ne!(
+        plugin_names(&a_first),
+        plugin_names(&b_first),
+        "the two keys must load different outcomes for this test to mean anything"
+    );
+
+    // Hits must return each key's own outcome, not whichever is most recent.
+    assert_eq!(plugin_names(&manager.plugins_for_config(&a).await), plugin_names(&a_first));
+    assert_eq!(plugin_names(&manager.plugins_for_config(&b).await), plugin_names(&b_first));
+    assert_eq!(manager.enabled_load_count(), 2, "hits must not reload");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn reinserting_a_cached_key_does_not_evict_others() {
+    let codex_home = TempDir::new().unwrap();
+    let (manager, base) = manager_and_config(codex_home.path()).await;
+    let capacity = EnabledOutcomeCache::CAPACITY;
+    let configs: Vec<PluginsConfigInput> = (0..capacity)
+        .map(|i| with_extra_session_layer(base.clone(), &format!("k{i}")))
+        .collect();
+    for config in &configs {
+        manager.plugins_for_config(config).await;
+    }
+    assert_eq!(manager.enabled_load_count(), capacity, "fill the cache");
+
+    // Force a reload of the most-recently-used key (the last one inserted).
+    // `insert` must replace it in place rather than append a duplicate: a
+    // duplicate would push the list past capacity and evict the oldest key
+    // (`k0`), even though nothing new was actually added.
+    manager
+        .plugins_for_config_with_force_reload(&configs[capacity - 1], /*force_reload*/ true)
+        .await;
+    assert_eq!(manager.enabled_load_count(), capacity + 1);
+
+    // Every original key — including the oldest, `k0` — must still be cached.
+    for config in &configs {
+        manager.plugins_for_config(config).await;
+    }
+    assert_eq!(
+        manager.enabled_load_count(),
+        capacity + 1,
+        "re-inserting an existing key must not evict another key"
     );
 }
 

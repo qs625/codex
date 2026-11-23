@@ -248,8 +248,13 @@ struct EnabledLoadKey {
 ///
 /// Ordering is "least recently used first": every hit moves its key to the
 /// back, and inserting past [`Self::CAPACITY`] evicts from the front.
+///
+/// Entries are shared as `Arc`s so a hit clones a pointer inside the lock and
+/// hands the (possibly deep) clone to the caller outside it. Cloning the whole
+/// outcome under the write lock would serialize concurrent cache hits on the
+/// turn-admission hot path.
 struct EnabledOutcomeCache {
-    entries: Vec<(EnabledLoadKey, PluginLoadOutcome)>,
+    entries: Vec<(EnabledLoadKey, Arc<PluginLoadOutcome>)>,
 }
 
 impl EnabledOutcomeCache {
@@ -262,16 +267,24 @@ impl EnabledOutcomeCache {
         }
     }
 
-    fn get(&mut self, key: &EnabledLoadKey) -> Option<PluginLoadOutcome> {
-        let index = self.entries.iter().position(|(cached, _)| cached == key)?;
+    /// Look up by borrowed key parts so a hit allocates nothing for the key.
+    fn get(
+        &mut self,
+        config_version: &str,
+        plugin_hooks_enabled: bool,
+    ) -> Option<Arc<PluginLoadOutcome>> {
+        let index = self.entries.iter().position(|(cached, _)| {
+            cached.config_version == config_version
+                && cached.plugin_hooks_enabled == plugin_hooks_enabled
+        })?;
         // Move to the back so the eviction order tracks recency.
         let entry = self.entries.remove(index);
-        let outcome = entry.1.clone();
+        let outcome = Arc::clone(&entry.1);
         self.entries.push(entry);
         Some(outcome)
     }
 
-    fn insert(&mut self, key: EnabledLoadKey, outcome: PluginLoadOutcome) {
+    fn insert(&mut self, key: EnabledLoadKey, outcome: Arc<PluginLoadOutcome>) {
         if let Some(index) = self.entries.iter().position(|(cached, _)| *cached == key) {
             self.entries.remove(index);
         }
@@ -370,12 +383,12 @@ impl PluginsManager {
 
         let plugin_hooks_enabled = config.plugin_hooks_enabled;
         let config_version = version_for_toml(&config.config_layer_stack.effective_config());
-        let key = EnabledLoadKey {
-            config_version: config_version.clone(),
-            plugin_hooks_enabled,
-        };
-        if !force_reload && let Some(outcome) = self.cached_enabled_outcome(&key) {
-            return outcome;
+        // Look up by borrowed key parts so a cache hit allocates no key string.
+        if !force_reload
+            && let Some(outcome) =
+                self.cached_enabled_outcome(&config_version, plugin_hooks_enabled)
+        {
+            return (*outcome).clone();
         }
 
         // Coalesce concurrent cold loads for the same key so parallel first-time
@@ -387,6 +400,10 @@ impl PluginsManager {
                 .await;
         }
 
+        let key = EnabledLoadKey {
+            config_version: config_version.clone(),
+            plugin_hooks_enabled,
+        };
         let loaded = self
             .in_flight_enabled_loads
             .run(key, || async {
@@ -423,14 +440,16 @@ impl PluginsManager {
                 let _ = gate_rx.wait_for(|open| *open).await;
             }
         }
-        let outcome = load_plugins_from_layer_stack(
-            &config.config_layer_stack,
-            self.remote_installed_plugin_configs().await,
-            &self.store,
-            self.restriction_product,
-            plugin_hooks_enabled,
-        )
-        .await;
+        let outcome = Arc::new(
+            load_plugins_from_layer_stack(
+                &config.config_layer_stack,
+                self.remote_installed_plugin_configs().await,
+                &self.store,
+                self.restriction_product,
+                plugin_hooks_enabled,
+            )
+            .await,
+        );
         log_plugin_load_errors(&outcome);
         let mut cache = match self.cached_enabled_outcomes.write() {
             Ok(cache) => cache,
@@ -441,12 +460,18 @@ impl PluginsManager {
                 config_version: config_version.to_string(),
                 plugin_hooks_enabled,
             },
-            outcome.clone(),
+            Arc::clone(&outcome),
         );
-        outcome
+        (*outcome).clone()
     }
 
     /// Drop the cached enabled-outcome.
+    ///
+    /// The cache holds several keys, so an entry can outlive a newer load for a
+    /// different key. Callers that mutate plugin content without changing the
+    /// effective config (plugin install/uninstall, remote bundle updates) must
+    /// call this to invalidate every retained key; a plain config-version change
+    /// only misses the entry for that version, it does not evict others.
     ///
     /// This intentionally does not cancel in-flight loads: a load already
     /// running for a key publishes its result to waiters and the cache when it
@@ -517,13 +542,22 @@ impl PluginsManager {
             .effective_plugin_skill_roots()
     }
 
-    fn cached_enabled_outcome(&self, key: &EnabledLoadKey) -> Option<PluginLoadOutcome> {
+    /// Returns the cached outcome for `(config_version, plugin_hooks_enabled)`.
+    ///
+    /// The `Arc` is cloned under the lock (pointer copy only); callers clone the
+    /// underlying outcome after releasing it, so concurrent hits do not
+    /// serialize on a deep clone.
+    fn cached_enabled_outcome(
+        &self,
+        config_version: &str,
+        plugin_hooks_enabled: bool,
+    ) -> Option<Arc<PluginLoadOutcome>> {
         // `get` mutates recency order, so this takes the write lock.
         let mut cache = match self.cached_enabled_outcomes.write() {
             Ok(cache) => cache,
             Err(err) => err.into_inner(),
         };
-        cache.get(key)
+        cache.get(config_version, plugin_hooks_enabled)
     }
 
     async fn remote_installed_plugin_configs(&self) -> HashMap<String, PluginConfig> {
