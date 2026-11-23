@@ -1498,3 +1498,35 @@ evidence whether `cached_enabled_outcome` misses and why, or whether the 42ms
 is elsewhere. Implementing is only allowed if the diagnosis shows the same
 config being paid for twice; "already a hit, cost is elsewhere" and "under
 10ms for real state complexity" are both acceptable outcomes to report.
+
+### Next hotspot: every warm turn re-scans the rollout tail (2026-11-23)
+
+The `resume_projected_read` cost noted earlier is not a resume cost — it is paid
+on **every** message send in an already-loaded thread.
+
+Reproduced with `analysis-artifacts/warm-probe/run.py`: one process, two turns,
+real 167MB session `01a1e3d3`, installed capsule `c88eeea2`.
+
+| turn | ack | `resume_projected_read` | `resume_full_read` | `resume_full_repair` |
+| --- | --- | --- | --- | --- |
+| 0 (cold) | 296.2ms | 0.0001ms | 156.7ms | 116.5ms |
+| 1 (warm) | 71.6ms | **63.7ms** | — | — |
+
+So 89% of a warm turn's ack is `resume_projected_read`. Path:
+`turn_processor.rs:1227` → `thread_store.read_loaded_resume_thread` →
+`RolloutRecorder::load_loaded_resume_snapshot` (`rollout/src/recorder.rs:1079`),
+which does a forward head read plus a **backward tail scan** looking for the last
+`thread_run_config_updated`.
+
+The decisive fact: this session contains **zero** `thread_run_config_updated`
+lines (`grep -c` = 0). The tail scan therefore has no early-exit condition and
+reads the entire remaining file every turn. That is not an edge case; it is the
+main path for this thread shape.
+
+Assigned to `owner_dev_3` (dev checkout, branch `perf/rss-double-parse`), as a
+diagnosis-first tranche. The question that decides whether any change is
+allowed: does the projected (live-owner) path actually consume the run config
+that the tail scan produces? If it does, the cost is load-bearing and the answer
+is "don't touch it". Explicitly rejected directions in the brief: caching the
+snapshot on the live handle (new coherence state), and hardcoding "no run config
+in this file" as an assumption instead of a general termination condition.
