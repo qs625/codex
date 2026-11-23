@@ -726,6 +726,61 @@ async fn loaded_resume_fast_path_documents_its_only_parse_error_difference()
     Ok(())
 }
 
+/// Direct cases for the two head-line helpers, independent of the projection.
+///
+/// The projection tests only prove end-to-end equivalence; these pin the
+/// string-aware brace scan and the inert classification themselves, including
+/// the escape and embedded-brace shapes a scalar rewrite could get wrong.
+#[test]
+fn resume_head_helpers_handle_string_edges() {
+    use crate::list::payload_closes_envelope_in_string_aware_scan as closes;
+    use crate::list::resume_head_line_is_inert as inert;
+
+    let ts = "2026-11-17T00:00:00Z";
+    let envelope = |ty: &str, payload: &str| {
+        format!("{{\"timestamp\":\"{ts}\",\"type\":\"{ty}\",\"payload\":{{{payload}}}}}")
+    };
+
+    // Inert types.
+    assert!(inert(&envelope("turn_context", "\"turn_id\":\"t1\"")));
+    assert!(inert(&envelope("compacted", "\"message\":\"m\"")));
+    // Head-observable events must not be skipped.
+    assert!(!inert(&envelope("event_msg", "\"type\":\"user_message\",\"message\":\"hi\"")));
+    assert!(!inert(&envelope("event_msg", "\"type\":\"thread_goal_updated\"")));
+    assert!(!inert(
+        &envelope("event_msg", "\"type\":\"thread_run_config_updated\"")
+    ));
+    // Known but non-head event is inert.
+    assert!(inert(&envelope("event_msg", "\"type\":\"token_count\",\"info\":null")));
+    // Unknown event keeps the typed parser's error accounting.
+    assert!(!inert(&envelope("event_msg", "\"type\":\"future_event\"")));
+    // A head-observable discriminator later in the line forces a fallback.
+    assert!(!inert(&envelope(
+        "event_msg",
+        "\"type\":\"token_count\",\"note\":\"user_message\""
+    )));
+    // Non-canonical shapes fall back.
+    assert!(!inert("{broken"));
+    assert!(!inert(&format!(
+        "{{\"timestamp\":\"{ts}\",\"type\":\"turn_context\",\"payload\":{{\"a\":1}}, \"x\":1}}"
+    )));
+
+    // Brace scan: the payload slice starts after `"payload":{` and its last byte
+    // is the envelope's closing brace.
+    // `closes` receives everything after `"payload":{`, so the payload's own
+    // closing brace and the envelope's closing brace are both included.
+    let body = |inner: &str| [inner, "}}"].concat();
+    assert!(closes(body("\"a\":1").as_bytes()));
+    assert!(closes(body("\"text\":\"a } b { c\"").as_bytes()));
+    assert!(closes(body("\"text\":\"escaped \\\" quote\"").as_bytes()));
+    assert!(closes(body("\"text\":\"backslash \\\\\"").as_bytes()));
+    assert!(!closes(body("\"text\":\"unterminated").as_bytes()));
+    // A nested object is still a well-formed payload.
+    assert!(closes(body("\"a\":{\"b\":1}").as_bytes()));
+    // A payload that closes early leaves data after it: not canonical.
+    assert!(!closes(body("\"a\":1},\"x\":2").as_bytes()));
+}
+
 #[tokio::test]
 async fn loaded_resume_projection_is_unchanged_by_the_fast_path() -> std::io::Result<()> {
     let home = TempDir::new()?;

@@ -36,6 +36,7 @@ use super::SESSIONS_SUBDIR;
 use super::layout;
 use super::list::Cursor;
 use super::list::HeadSummaryAccumulator;
+use super::list::resume_head_line_is_inert;
 use super::list::SortDirection;
 use super::list::ThreadItem;
 use super::list::ThreadListConfig;
@@ -1135,6 +1136,24 @@ impl RolloutRecorder {
                 continue;
             }
             nonempty_lines += 1;
+            // `turn_context` and `compacted` lines, and known events other than
+            // the two preview sources or the retained run config, cannot change
+            // this projection's head output. `observe_opaque_line` keeps
+            // `lines_scanned` identical, so skipping the decode only avoids
+            // lexing payloads that are discarded anyway. Non-canonical lines
+            // and unknown events still fall through to the typed parser.
+            if resume_head_line_is_inert(trimmed) {
+                summary.observe_opaque_line();
+                // Mirror the post-parse break exactly: the typed path would
+                // reach the same check after an inert line, so stopping here
+                // keeps `head_end` (and therefore the tail scan start and
+                // `parse_errors` accounting) byte-for-byte identical.
+                if !summary.wants_more() && leading_significant_seen && thread_id.is_some() {
+                    head_end = Some(bytes_read);
+                    break;
+                }
+                continue;
+            }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
                 Err(e) => {

@@ -1388,6 +1388,74 @@ fn classify_head_line(trimmed: &str, created_at_set: bool) -> HeadLineClass {
     }
 }
 
+/// The three `event_msg` discriminators the loaded-resume head can still
+/// observe: the two preview sources and the retained run config.
+const RESUME_HEAD_EVENT_DISCRIMINATORS: [&str; 3] = [
+    "user_message",
+    "thread_goal_updated",
+    "thread_run_config_updated",
+];
+
+/// Whether a canonical rollout line can never change the loaded-resume
+/// projection's head output.
+///
+/// The projection keeps only the first `session_meta`, the latest
+/// `thread_run_config_updated`, and the summary facts contributed by
+/// `user_message` / `thread_goal_updated` events. Every other known
+/// `event_msg` — and every `turn_context` / `compacted` line — is inert for
+/// [`HeadSummaryAccumulator`] apart from counting toward the scan window, which
+/// [`HeadSummaryAccumulator::observe_opaque_line`] preserves exactly. Skipping
+/// the decode matters because one `turn_context` or `item_completed` line can
+/// carry hundreds of kilobytes that would be thrown away.
+///
+/// Deliberately narrow: anything that is not the canonical
+/// `{"timestamp":..,"type":..,"payload":{..}}` envelope falls back to the typed
+/// parser, so legacy shapes keep their old semantics. An unknown
+/// `event_msg` discriminator also falls back, so genuine parse errors on
+/// unfamiliar events are still counted. A head-observable discriminator
+/// anywhere later in the line forces a fallback too, because the typed
+/// parser's DOM fallback is last-key-wins.
+///
+/// Like the tail fast path, the envelope check proves structure, not JSON
+/// validity, so a canonical-prefix inert line with a trailing comma is skipped
+/// instead of counted in `parse_errors`. That is the same documented
+/// difference [`classify_head_line`] already has, it affects no retained item,
+/// and no caller of this projection branches on `parse_errors`.
+///
+/// This overlaps with `recorder::is_skippable_loaded_resume_item`, which serves
+/// the tail scan. The two differ on purpose: the tail keeps nothing but the run
+/// config, while the head also needs the summary preview, so a
+/// `user_message`/`thread_goal_updated` line is skippable there and not here.
+pub(crate) fn resume_head_line_is_inert(trimmed: &str) -> bool {
+    let Some((item_type, payload)) = canonical_head_envelope(trimmed) else {
+        return false;
+    };
+    match item_type {
+        b"turn_context" | b"compacted" => true,
+        b"event_msg" => {
+            let Some(rest) = payload.strip_prefix(b"\"type\":\"") else {
+                return false;
+            };
+            let Some(end) = rest.iter().position(|byte| matches!(byte, b'"' | b'\\')) else {
+                return false;
+            };
+            let Ok(discriminator) = std::str::from_utf8(&rest[..end]) else {
+                return false;
+            };
+            if RESUME_HEAD_EVENT_DISCRIMINATORS.contains(&discriminator) {
+                return false;
+            }
+            if !protocol::protocol::EventMsg::is_known_discriminator(discriminator) {
+                return false;
+            }
+            !RESUME_HEAD_EVENT_DISCRIMINATORS
+                .iter()
+                .any(|known| memchr::memmem::find(trimmed.as_bytes(), known.as_bytes()).is_some())
+        }
+        _ => false,
+    }
+}
+
 /// Splits a canonical rollout envelope into its `type` value and the payload body.
 ///
 /// Returns `None` unless the line is exactly `{"timestamp":"<ts>","type":"<type>","payload":{...}}`
@@ -1423,7 +1491,7 @@ fn canonical_head_envelope(trimmed: &str) -> Option<(&[u8], &[u8])> {
     let Some(payload) = rest[type_end + 1..].strip_prefix(b",\"payload\":{") else {
         return None;
     };
-    if !payload_is_the_last_top_level_value(payload) {
+    if !payload_closes_envelope_in_string_aware_scan(payload) {
         return None;
     }
     Some((item_type, payload))
@@ -1431,45 +1499,64 @@ fn canonical_head_envelope(trimmed: &str) -> Option<(&[u8], &[u8])> {
 
 /// Whether a canonical envelope's `payload` object closes the line exactly at the end.
 ///
-/// Unlike a naive brace counter this skips over JSON strings, so a `}` inside a payload string (for
-/// example a serialized transcript) cannot end the object early. It still is not a JSON validator:
-/// it only proves that no top-level key follows the payload. A trailing comma inside the payload
-/// still counts as canonical here; that is fine because the typed parser would have rejected the
-/// line and the callers drop rejected lines either way.
-fn payload_is_the_last_top_level_value(payload: &[u8]) -> bool {
+/// Jumps between the only bytes that matter with SIMD search instead of walking
+/// every payload byte: a head line can carry a multi-hundred-kilobyte
+/// `turn_context` snapshot, and a scalar scan over it costs milliseconds.
+/// Strings are skipped whole, so a `}` inside a payload string cannot close the
+/// object early. This is not a JSON validator: it only proves that no top-level
+/// key follows the payload. A trailing comma inside the payload still counts as
+/// canonical here; that is fine because the typed parser would have rejected
+/// the line and the callers drop rejected lines either way.
+pub(crate) fn payload_closes_envelope_in_string_aware_scan(payload: &[u8]) -> bool {
+    // `payload` starts right after the envelope's `"payload":{`, so its last
+    // byte is the envelope's own closing `}` and the payload's closing `}`
+    // sits at `len - 2`.
     if payload.len() < 2 || payload[payload.len() - 1] != b'}' {
         return false;
     }
-    // The payload's opening `{` was consumed by the caller's prefix match.
     let mut depth = 1usize;
-    let mut in_string = false;
-    let mut escaped = false;
-    for (index, byte) in payload.iter().enumerate() {
-        if in_string {
-            if escaped {
-                escaped = false;
-            } else if *byte == b'\\' {
-                escaped = true;
-            } else if *byte == b'"' {
-                in_string = false;
+    let mut cursor = 0usize;
+    while cursor < payload.len() {
+        let Some(found) = memchr::memchr3(b'"', b'{', b'}', &payload[cursor..]) else {
+            return false;
+        };
+        let index = cursor + found;
+        match payload[index] {
+            b'"' => {
+                // Skip the whole string so braces inside it cannot move depth.
+                let mut next = index + 1;
+                loop {
+                    let Some(quote) = memchr::memchr(b'"', &payload[next..]) else {
+                        return false;
+                    };
+                    let quote_index = next + quote;
+                    let mut backslashes = 0usize;
+                    let mut probe = quote_index;
+                    while probe > 0 && payload[probe - 1] == b'\\' {
+                        backslashes += 1;
+                        probe -= 1;
+                    }
+                    next = quote_index + 1;
+                    if backslashes % 2 == 0 {
+                        break;
+                    }
+                }
+                cursor = next;
             }
-            continue;
-        }
-        match byte {
-            b'"' => in_string = true,
-            b'{' => depth += 1,
-            b'}' => {
+            b'{' => {
+                depth += 1;
+                cursor = index + 1;
+            }
+            _ => {
                 let Some(next) = depth.checked_sub(1) else {
                     return false;
                 };
                 depth = next;
                 if depth == 0 {
-                    // `payload` is everything after the envelope's `{"payload":`, so the outer
-                    // object's closing brace is the line's last byte.
                     return index + 2 == payload.len();
                 }
+                cursor = index + 1;
             }
-            _ => {}
         }
     }
     false

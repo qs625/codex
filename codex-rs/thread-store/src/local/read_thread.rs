@@ -14,6 +14,7 @@ use rollout::latest_subscriptions_from_rollout_items;
 use rollout::read_session_meta_line;
 use rollout::read_thread_item_from_rollout;
 use rollout::resolve_current_segment_path;
+use state::ThreadMetadata;
 
 use super::LocalThreadStore;
 use super::helpers::matching_rollout_file_name;
@@ -106,7 +107,8 @@ async fn read_live_writer_history(
         .live_writer_history_reads
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let thread = read_thread_by_rollout_path(store, path, include_archived, true).await?;
-    Ok(overlay_sqlite_metadata_on_live_history(store, thread).await)
+    let metadata = read_sqlite_metadata(store, thread.thread_id).await;
+    Ok(overlay_sqlite_metadata_on_live_history(store, thread, metadata).await)
 }
 
 async fn read_thread_after_writer_miss(
@@ -178,39 +180,198 @@ async fn read_thread_after_writer_miss(
     Ok(thread)
 }
 
+/// Opt-in bucket timing for [`read_loaded_resume_thread`].
+///
+/// Guarded by the injected provider-phase gate, so a normal install pays one
+/// relaxed atomic load and no clock reads. Buckets are sequential laps, so they
+/// sum to the total.
+struct ResumeReadProbe {
+    lap: Option<std::time::Instant>,
+    rollout_path: Option<std::time::Duration>,
+    resolve_segment: Option<std::time::Duration>,
+    load_snapshot: Option<std::time::Duration>,
+    stored_thread: Option<std::time::Duration>,
+    sqlite_metadata: Option<std::time::Duration>,
+    overlay: Option<std::time::Duration>,
+    sqlite_metadata_calls: usize,
+    snapshot_bytes: Option<u64>,
+    history_items: Option<usize>,
+    segment_path: Option<String>,
+}
+
+impl ResumeReadProbe {
+    fn start() -> Self {
+        Self {
+            lap: crate::phase_trace::phase_trace_enabled().then(std::time::Instant::now),
+            rollout_path: None,
+            resolve_segment: None,
+            load_snapshot: None,
+            stored_thread: None,
+            sqlite_metadata: None,
+            overlay: None,
+            sqlite_metadata_calls: 0,
+            snapshot_bytes: None,
+            history_items: None,
+            segment_path: None,
+        }
+    }
+
+    fn enabled(&self) -> bool {
+        self.lap.is_some()
+    }
+
+    /// Close the current lap and return its duration. Returns `None` when the
+    /// probe is disabled, so callers can assign the result unconditionally.
+    fn lap(&mut self) -> Option<std::time::Duration> {
+        let started = self.lap?;
+        let now = std::time::Instant::now();
+        self.lap = Some(now);
+        Some(now.duration_since(started))
+    }
+
+    fn add_sqlite_metadata(&mut self, elapsed: std::time::Duration) {
+        self.sqlite_metadata_calls += 1;
+        let slot = self
+            .sqlite_metadata
+            .get_or_insert(std::time::Duration::ZERO);
+        *slot += elapsed;
+    }
+
+    fn emit(mut self, thread_id: protocol::ThreadId, found: bool) {
+        if !self.enabled() {
+            return;
+        }
+        // `overlay` is already closed by the inner function. It covers the
+        // SQLite read plus both overlays, so it must not be summed together
+        // with `sqlite_metadata`; that bucket is reported separately as a
+        // breakdown of the same interval.
+        self.lap = None;
+        let total = [
+            self.rollout_path,
+            self.resolve_segment,
+            self.load_snapshot,
+            self.stored_thread,
+            self.overlay,
+        ]
+        .into_iter()
+        .flatten()
+        .sum::<std::time::Duration>();
+        let overlay_excluding_sqlite = match (self.overlay, self.sqlite_metadata) {
+            (Some(overlay), Some(sqlite)) => overlay.saturating_sub(sqlite),
+            (overlay, _) => overlay.unwrap_or_default(),
+        };
+        let ms = |value: Option<std::time::Duration>| {
+            value.map(|duration| duration.as_secs_f64() * 1000.0)
+        };
+        tracing::info!(
+            target: "app_server.performance",
+            event = "resume_projected_read_phases",
+            thread_id = %thread_id,
+            found,
+            rollout_path_ms = ms(self.rollout_path),
+            resolve_segment_ms = ms(self.resolve_segment),
+            load_snapshot_ms = ms(self.load_snapshot),
+            stored_thread_from_snapshot_ms = ms(self.stored_thread),
+            sqlite_metadata_ms = ms(self.sqlite_metadata),
+            sqlite_metadata_calls = self.sqlite_metadata_calls,
+            overlay_ms = ms(Some(overlay_excluding_sqlite)),
+            total_ms = ms(Some(total)),
+            snapshot_bytes = self.snapshot_bytes,
+            history_items = self.history_items,
+            segment_path = self.segment_path.as_deref(),
+            "loaded resume projected read phase timing"
+        );
+    }
+}
+
 pub(super) async fn read_loaded_resume_thread(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
     include_latest_run_config: bool,
 ) -> Option<StoredThread> {
+    let mut probe = ResumeReadProbe::start();
+    let thread =
+        read_loaded_resume_thread_inner(store, thread_id, include_latest_run_config, &mut probe)
+            .await;
+    probe.emit(thread_id, thread.is_some());
+    thread
+}
+
+async fn read_loaded_resume_thread_inner(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+    include_latest_run_config: bool,
+    probe: &mut ResumeReadProbe,
+) -> Option<StoredThread> {
     let path = live_writer::rollout_path(store, thread_id).await.ok()?;
+    probe.rollout_path = probe.lap();
     let path = resolve_requested_rollout_path(store, path).ok()?;
     let path = resolve_current_segment_path(&path).await.ok()?;
-    let snapshot =
-        RolloutRecorder::load_loaded_resume_snapshot(&path, include_latest_run_config)
+    probe.resolve_segment = probe.lap();
+    if probe.enabled() {
+        probe.segment_path = Some(path.display().to_string());
+        probe.snapshot_bytes = tokio::fs::metadata(path.as_path())
             .await
-            .ok()?;
+            .ok()
+            .map(|metadata| metadata.len());
+    }
+    let snapshot = RolloutRecorder::load_loaded_resume_snapshot(&path, include_latest_run_config)
+        .await
+        .ok()?;
+    probe.load_snapshot = probe.lap();
     if snapshot.session_meta_line.as_ref()?.meta.id != thread_id {
         return None;
     }
     // Summary fallback may need skills from full items. Leave it to the
     // ordinary reader when this snapshot cannot supply the normal summary.
     snapshot.thread_item.as_ref()?;
-    let mut thread = stored_thread_from_snapshot(store, path, snapshot).await.ok()?;
+    let mut thread = stored_thread_from_snapshot(store, path, snapshot)
+        .await
+        .ok()?;
+    probe.stored_thread = probe.lap();
     if thread.thread_id != thread_id {
         return None;
     }
-    if let Some(metadata) = read_sqlite_metadata(store, thread_id).await {
+    // One SQLite round trip serves both overlays below: the row is the same and
+    // the live-history overlay derives the result from it, so a second read
+    // could only observe a different row (and then contradict itself).
+    let metadata = timed_sqlite_metadata(store, thread_id, probe).await;
+    if let Some(metadata) = metadata.clone() {
         apply_sqlite_metadata_overlay_to_rollout_thread(&mut thread, metadata);
     }
-    Some(overlay_sqlite_metadata_on_live_history(store, thread).await)
+    let thread = overlay_sqlite_metadata_on_live_history(store, thread, metadata).await;
+    probe.overlay = probe.lap();
+    // Read after the overlay: the history this projection returns is carried
+    // over by the overlay, so sampling it earlier would always log `None`.
+    probe.history_items = thread.history.as_ref().map(|history| history.items.len());
+    Some(thread)
+}
+
+/// Counts one SQLite metadata round trip into the probe, if enabled.
+async fn timed_sqlite_metadata(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+    probe: &mut ResumeReadProbe,
+) -> Option<ThreadMetadata> {
+    #[cfg(test)]
+    store
+        .projected_resume_sqlite_reads
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if !probe.enabled() {
+        return read_sqlite_metadata(store, thread_id).await;
+    }
+    let started = std::time::Instant::now();
+    let metadata = read_sqlite_metadata(store, thread_id).await;
+    probe.add_sqlite_metadata(started.elapsed());
+    metadata
 }
 
 async fn overlay_sqlite_metadata_on_live_history(
     store: &LocalThreadStore,
     live_thread: StoredThread,
+    metadata: Option<ThreadMetadata>,
 ) -> StoredThread {
-    let Some(metadata) = read_sqlite_metadata(store, live_thread.thread_id).await else {
+    let Some(metadata) = metadata else {
         return live_thread;
     };
     let mut thread = stored_thread_from_sqlite_metadata_with_forked_from_id(
