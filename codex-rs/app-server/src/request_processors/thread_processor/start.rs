@@ -882,6 +882,10 @@ impl ThreadRequestProcessor {
             developer_instructions,
             personality,
         );
+        // A caller-explicit provider is a real selection and must never be
+        // dropped by the vanished-provider fallback; only a provider that the
+        // persisted resume metadata injected is eligible.
+        let caller_selected_provider = typesafe_overrides.model_provider.is_some();
         let persisted_metadata = self
             .load_and_apply_persisted_resume_metadata(
                 &thread_history,
@@ -958,6 +962,10 @@ impl ThreadRequestProcessor {
             .or_else(|| resume_is_chat.then_some(protocol::protocol::RootThreadMode::Chat));
 
         // Derive a Config using the same logic as new conversation, honoring overrides if provided.
+        // The persisted provider is eligible for the vanished-provider fallback
+        // only when the caller did not pick one itself.
+        let persisted_model_provider_override =
+            !caller_selected_provider && typesafe_overrides.model_provider.is_some();
         let config = match load_resume_config_for_agent_role(
             &self.config_manager,
             request_overrides,
@@ -969,6 +977,7 @@ impl ThreadRequestProcessor {
                 .map(|thread| thread.cwd.clone()),
             resume_agent_role,
             /*prefer_persisted_cwd*/ false,
+            persisted_model_provider_override,
         )
         .await
         {
@@ -1624,6 +1633,7 @@ impl ThreadRequestProcessor {
             /*developer_instructions*/ None, /*personality*/ None,
         );
         let thread_history = InitialHistory::Resumed(thread_history);
+        let mut persisted_model_provider_override = false;
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
             // A projected read only has the head-only snapshot, which drops
             // `turn_context` and therefore cannot tell whether a run config was
@@ -1665,6 +1675,9 @@ impl ThreadRequestProcessor {
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
             }
+            // This path builds overrides without a caller model selection, so a
+            // provider here came from persisted metadata (droppable when gone).
+            persisted_model_provider_override = typesafe_overrides.model_provider.is_some();
         }
         // Both the projected read (which scans the tail) and the full read
         // supply the file's last `ThreadRunConfigUpdated`, which can be older
@@ -1693,6 +1706,7 @@ impl ThreadRequestProcessor {
             Some(stored_thread.cwd.clone()),
             resume_agent_role,
             /*prefer_persisted_cwd*/ true,
+            persisted_model_provider_override,
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;

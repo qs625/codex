@@ -273,22 +273,35 @@ pub(super) async fn load_resume_config_for_agent_role(
     stored_thread_cwd: Option<PathBuf>,
     resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
+    persisted_model_provider_override: bool,
 ) -> Result<Config, JSONRPCErrorError> {
     load_resume_config_for_agent_role_with_live_layers(
         config_manager, request_overrides, typesafe_overrides, thread_history,
-        persisted_metadata, stored_thread_cwd, resume_agent_role, prefer_persisted_cwd, None,
+        persisted_metadata, stored_thread_cwd, resume_agent_role, prefer_persisted_cwd,
+        persisted_model_provider_override, None,
     ).await
 }
 
+/// Whether a missing provider should fall back to the default provider instead
+/// of failing the resume.
+///
+/// Only a provider that came from persisted thread metadata may be dropped: if
+/// the user removed that provider from `config.toml`, the old thread can no
+/// longer honor it, but a caller's explicit `model_provider` selection is still
+/// a real error the caller must see. The default provider itself must resolve
+/// (checked separately) so a misconfigured default still reports the original
+/// error rather than silently switching.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
     config_manager: &ConfigManager,
     mut request_overrides: Option<HashMap<String, serde_json::Value>>,
-    typesafe_overrides: ConfigOverrides,
+    mut typesafe_overrides: ConfigOverrides,
     thread_history: &InitialHistory,
     persisted_metadata: Option<&ThreadMetadata>,
     stored_thread_cwd: Option<PathBuf>,
     resume_agent_role: Option<&str>,
     prefer_persisted_cwd: bool,
+    persisted_model_provider_override: bool,
     live_layers: Option<&[config_service::ConfigLayerEntry]>,
 ) -> Result<Config, JSONRPCErrorError> {
     let clear_reasoning_effort = request_overrides
@@ -318,6 +331,34 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         )
     };
     let resume_cwd = cwd_candidates.first().cloned();
+
+    // A persisted provider that no longer exists in the current config would
+    // make `load_for_cwd` fail with a NotFound error. Decide up front from the
+    // loaded config layers (the same source `Config::load` resolves providers
+    // from) instead of matching on the error text, then drop only the
+    // persisted provider/model so the thread resumes on the default provider.
+    let mut fallback_warning = None;
+    if persisted_model_provider_override
+        && let Some(persisted_provider) = typesafe_overrides.model_provider.clone()
+        && !persisted_provider.is_empty()
+        && let Some(warning) = persisted_provider_fallback_warning(
+            config_manager,
+            resume_cwd.clone(),
+            &persisted_provider,
+            typesafe_overrides.config_profile.as_deref(),
+        )
+        .await
+    {
+        typesafe_overrides.model_provider = None;
+        typesafe_overrides.model = None;
+        // Reasoning effort is part of the same persisted model trio; leaving it
+        // would apply a stale model's effort to the default provider's model.
+        if let Some(overrides) = request_overrides.as_mut() {
+            overrides.remove("model_reasoning_effort");
+        }
+        fallback_warning = Some(warning);
+    }
+
     let mut config = config_manager
         .load_for_cwd(
             request_overrides.clone(),
@@ -330,6 +371,16 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         config = config_manager.retain_live_caller_capability_flags(config, layers, typesafe_overrides.clone())
             .await.map_err(|err| config_load_error(&err))?;
     }
+    // Apply after the optional live-layer rebuild: that path constructs a fresh
+    // `Config` and would otherwise drop the fallback warning. The agent-role
+    // rebuild below does the same, so the no-role path returns here and the
+    // role paths push again after their own rebuild.
+    let mut push_fallback_warning = |config: &mut Config| {
+        if let Some(warning) = fallback_warning.as_ref() {
+            config.startup_warnings.push(warning.clone());
+        }
+    };
+    push_fallback_warning(&mut config);
     if clear_reasoning_effort {
         config.model_reasoning_effort = None;
     }
@@ -338,7 +389,12 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         return Ok(config);
     };
     match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await {
-        Ok(()) => Ok(config),
+        Ok(()) => {
+            // `apply_role_to_config` rebuilds `Config` from a fresh layer stack,
+            // dropping startup warnings, so re-apply the fallback warning.
+            push_fallback_warning(&mut config);
+            Ok(config)
+        }
         Err(err) if is_unknown_agent_type_error(&err) => {
             let mut last_err = err;
             for cwd in cwd_candidates.into_iter().skip(1) {
@@ -359,7 +415,10 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
                 }
                 match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
                 {
-                    Ok(()) => return Ok(config),
+                    Ok(()) => {
+                        push_fallback_warning(&mut config);
+                        return Ok(config);
+                    }
                     Err(err) if is_unknown_agent_type_error(&err) => {
                         last_err = err;
                     }
@@ -370,6 +429,124 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers(
         }
         Err(err) => Err(invalid_request(err)),
     }
+}
+
+/// The effective config plus the provider IDs `Config::load` can resolve for it.
+struct ResolvedProviderIds {
+    effective: toml::Value,
+    ids: std::collections::HashSet<String>,
+}
+
+/// Provider IDs `Config::load` can resolve for the given cwd, mirroring
+/// `load_config.rs`: built-in providers, `model_providers`, and any
+/// `model_options` entry with an inline `base_url` (which synthesizes a
+/// provider entry). Used only to decide whether a persisted provider vanished.
+///
+/// Returns `None` when the layer stack itself cannot be read. The caller then
+/// leaves the decision to the real `load_for_cwd` path, so a transient
+/// layer-read failure never turns into a resume failure that the original load
+/// would not have produced.
+async fn configured_provider_ids(
+    config_manager: &ConfigManager,
+    cwd: Option<PathBuf>,
+) -> Option<ResolvedProviderIds> {
+    let cwd = match cwd.map(AbsolutePathBuf::relative_to_current_dir).transpose() {
+        Ok(cwd) => cwd,
+        Err(err) => {
+            tracing::warn!("resume provider existence check skipped: bad cwd: {err}");
+            return None;
+        }
+    };
+    let layers = match config_manager.load_config_layers(cwd).await {
+        Ok(layers) => layers,
+        Err(err) => {
+            tracing::warn!(
+                "resume provider existence check skipped; falling back to load: {err}"
+            );
+            return None;
+        }
+    };
+    let effective = layers.effective_config();
+    let mut ids = model_service_api::built_in_model_providers(/*openai_base_url*/ None)
+        .into_keys()
+        .collect::<std::collections::HashSet<_>>();
+    let table = effective.as_table();
+    if let Some(providers) = table
+        .and_then(|table| table.get("model_providers"))
+        .and_then(|value| value.as_table())
+    {
+        ids.extend(providers.keys().cloned());
+    }
+    if let Some(options) = table
+        .and_then(|table| table.get("model_options"))
+        .and_then(|value| value.as_array())
+    {
+        for option in options {
+            let Some(option) = option.as_table() else {
+                continue;
+            };
+            // Inline provider config requires a base_url, matching
+            // `ModelOptionToml::has_inline_provider_config`.
+            if option.get("base_url").is_some()
+                && let Some(provider) = option.get("provider").and_then(|value| value.as_str())
+            {
+                ids.insert(provider.to_string());
+            }
+        }
+    }
+    Some(ResolvedProviderIds {
+        effective,
+        ids,
+    })
+}
+
+/// Build the user-facing warning for dropping a vanished persisted provider,
+/// or `None` when the provider still exists, the default is also unresolvable,
+/// or the layer stack could not be read.
+///
+/// The default provider must resolve, otherwise falling back would just swap one
+/// "provider not found" error for another; in that case the caller keeps the
+/// original load failure instead of silently switching.
+async fn persisted_provider_fallback_warning(
+    config_manager: &ConfigManager,
+    cwd: Option<PathBuf>,
+    provider_id: &str,
+    harness_config_profile: Option<&str>,
+) -> Option<String> {
+    let resolved = configured_provider_ids(config_manager, cwd).await?;
+    if resolved.ids.contains(provider_id) {
+        return None;
+    }
+    // Mirror `load_config.rs:219-244` and `:692-695` exactly. The active profile
+    // is the harness override, else the top-level `profile`; then the provider
+    // id is that profile's `model_provider`, else the top-level
+    // `model_provider`, else `openai`. (`ConfigOverrides.model_provider` is
+    // already cleared by the caller, so it does not participate here.)
+    let table = resolved.effective.as_table();
+    let top_level = |key: &str| {
+        table
+            .and_then(|table| table.get(key))
+            .and_then(|value| value.as_str())
+    };
+    let active_profile = harness_config_profile.or_else(|| top_level("profile"));
+    let profile_provider = active_profile
+        .and_then(|profile| {
+            table
+                .and_then(|table| table.get("profiles"))
+                .and_then(|profiles| profiles.get(profile))
+        })
+        .and_then(|profile| profile.get("model_provider"))
+        .and_then(|value| value.as_str());
+    let default_id = profile_provider
+        .or_else(|| top_level("model_provider"))
+        .unwrap_or("openai");
+    if !resolved.ids.contains(default_id) {
+        return None;
+    }
+    Some(format!(
+        "The model provider `{provider_id}` from this thread's saved configuration \
+         no longer exists; resumed on the default provider."
+    ))
 }
 
 fn resume_config_cwd_candidates(

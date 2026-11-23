@@ -1339,6 +1339,7 @@ impl TurnRequestProcessor {
         let stored_agent_role = stored_thread.agent_role.clone();
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
+        let mut persisted_model_provider_override = false;
         if let Some(persisted_metadata) = persisted_metadata.as_mut() {
             // A projected resume only has the head-only snapshot, which drops
             // `turn_context` and therefore cannot tell whether the stored run
@@ -1372,6 +1373,9 @@ impl TurnRequestProcessor {
                 )
             };
             mark(&mut phases.resume.lap, &mut phases.resume.merge);
+            // Track whether the provider override came from persisted metadata
+            // (droppable when it vanished) rather than the caller.
+            persisted_model_provider_override = typesafe_overrides.model_provider.is_some();
             let persisted = if reconciled {
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata).await
             } else {
@@ -1400,6 +1404,7 @@ impl TurnRequestProcessor {
             Some(stored_thread.cwd.clone()),
             resume_agent_role,
             /*prefer_persisted_cwd*/ true,
+            persisted_model_provider_override,
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;
@@ -1588,6 +1593,7 @@ impl TurnRequestProcessor {
             Some(stored_thread.cwd.clone()),
             /*resume_agent_role*/ None,
             /*prefer_persisted_cwd*/ true,
+            /*persisted_model_provider_override*/ false,
         )
         .await?;
         let mut startup_config = external_thread_startup_config(config);

@@ -19,7 +19,6 @@ import {
   buildConfigSaveParams,
   buildGlobalSettingsSections,
   buildSettingsConfigState,
-  createModelHubOptionEntry,
   createProviderRegistryEntry,
   getUnsetDraftValue,
   isModelOptionsDirty,
@@ -570,16 +569,6 @@ export function SettingsPanel({
             {!accountOnly && <><div className="settings-section" id="settings-models">
               <div className="settings-section-heading settings-section-heading-row">
                 <h3>{configT("configuredModels")}</h3>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setModelOptions((current) => [
-                      ...current,
-                      createModelHubOptionEntry(current),
-                    ])
-                  }
-                >
-                  {configT("addModelhubModel")}</button>
               </div>
               <div className="settings-provider-list">
                 {modelOptions.filter((entry) => !entry.isDeleted).length ===

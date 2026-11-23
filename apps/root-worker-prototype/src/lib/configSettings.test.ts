@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import type { ModelOptionEntry } from "./configSettings";
 import {
   buildConfigInventory,
   buildGlobalSettingsSections,
   buildConfigSaveParams,
   buildResourceOverview,
   buildSettingsConfigState,
-  createModelHubOptionEntry,
   createProviderRegistryEntry,
   getUnsetDraftValue,
   isModelOptionsDirty,
@@ -55,6 +55,32 @@ function readResponse(
       },
       ...(overrides.layers ?? []),
     ],
+  };
+}
+
+
+// Test-only helper mirroring the azure-chat model-option shape the settings UI
+// writes; ModelHub no longer has a dedicated entry factory.
+function createAzureModelOptionEntry(
+  existing: ModelOptionEntry[],
+): ModelOptionEntry {
+  const provider = `azure-gpt${existing.length === 0 ? "" : `-${existing.length}`}`;
+  return {
+    id: `new-model:${provider}`,
+    index: null,
+    model: "",
+    provider,
+    baseUrl: "",
+    wireApi: "azure_chat_completions",
+    ak: "",
+    envKey: "",
+    contextWindow: "",
+    maxContextWindow: "",
+    autoCompactTokenLimit: "",
+    maxTokens: "",
+    isNew: true,
+    isDeleted: false,
+    raw: {},
   };
 }
 
@@ -156,8 +182,8 @@ test("configured model options are saved as catalog entries without changing glo
       model_options: [
         {
           model: "gpt-5.5-2026-04-24",
-          provider: "modelhub-gpt",
-          base_url: "https://example.invalid/api/modelhub/online/v2/crawl",
+          provider: "azure-gpt",
+          base_url: "https://example.invalid/api/azure/chat",
           wire_api: "azure_chat_completions",
           ak: "abc",
           query_params: { region: "cn" },
@@ -168,7 +194,7 @@ test("configured model options are saved as catalog entries without changing glo
   );
 
   const modelOption = state.modelOptions[0];
-  assert.equal(modelOption?.provider, "modelhub-gpt");
+  assert.equal(modelOption?.provider, "azure-gpt");
   assert.equal(modelOption?.model, "gpt-5.5-2026-04-24");
   assert.equal(modelOption?.contextWindow, "200000");
 
@@ -191,8 +217,8 @@ test("configured model options are saved as catalog entries without changing glo
       value: [
         {
           model: "gpt-5.5-2026-05-01",
-          provider: "modelhub-gpt",
-          base_url: "https://example.invalid/api/modelhub/online/v2/crawl",
+          provider: "azure-gpt",
+          base_url: "https://example.invalid/api/azure/chat",
           wire_api: "azure_chat_completions",
           ak: "abc",
           query_params: { region: "cn" },
@@ -210,43 +236,6 @@ test("configured model options are saved as catalog entries without changing glo
     params?.edits.some((edit) => edit.keyPath === "model_provider"),
     false,
   );
-  assert.equal(params?.reloadUserConfig, false);
-});
-
-test("creating a ModelHub option prepares a model_options write", () => {
-  const state = buildSettingsConfigState(readResponse({}));
-  const entry = {
-    ...createModelHubOptionEntry(state.modelOptions),
-    model: "modelhub-gpt-5",
-    baseUrl: "https://example.invalid/modelhub",
-    ak: "secret-ak",
-    contextWindow: "128000",
-  };
-
-  assert.equal(entry.provider, "modelhub-gpt");
-  assert.equal(isModelOptionsDirty([entry]), true);
-  const params = buildConfigSaveParams(
-    state.fields,
-    state.userVersion,
-    [],
-    [entry],
-  );
-  assert.deepEqual(params?.edits, [
-    {
-      keyPath: "model_options",
-      mergeStrategy: "replace",
-      value: [
-        {
-          model: "modelhub-gpt-5",
-          provider: "modelhub-gpt",
-          base_url: "https://example.invalid/modelhub",
-          wire_api: "azure_chat_completions",
-          ak: "secret-ak",
-          context_window: 128000,
-        },
-      ],
-    },
-  ]);
   assert.equal(params?.reloadUserConfig, false);
 });
 
@@ -357,7 +346,7 @@ test("config save params combine field and editable catalog edits in stable orde
   const state = buildSettingsConfigState(
     readResponse({
       approval_policy: "on-request",
-      model_options: [{ model: "gpt-5.5", provider: "modelhub-gpt" }],
+      model_options: [{ model: "gpt-5.5", provider: "azure-gpt" }],
       model_providers: {
         corp: {
           name: "Corp Gateway",
@@ -399,7 +388,7 @@ test("config save params combine field and editable catalog edits in stable orde
     {
       keyPath: "model_options",
       mergeStrategy: "replace",
-      value: [{ model: "gpt-5.5-latest", provider: "modelhub-gpt" }],
+      value: [{ model: "gpt-5.5-latest", provider: "azure-gpt" }],
     },
   ]);
   assert.equal(params?.reloadUserConfig, true);
@@ -411,14 +400,14 @@ test("inline model option providers are not duplicated as custom registry entrie
       model_options: [
         {
           model: "gpt-5.5-2026-04-24",
-          provider: "modelhub-gpt",
-          base_url: "https://example.invalid/modelhub",
+          provider: "azure-gpt",
+          base_url: "https://example.invalid/azure",
         },
       ],
       model_providers: {
-        "modelhub-gpt": {
-          name: "modelhub-gpt",
-          base_url: "https://example.invalid/modelhub",
+        "azure-gpt": {
+          name: "azure-gpt",
+          base_url: "https://example.invalid/azure",
           wire_api: "azure_chat_completions",
         },
         "corp": {
@@ -442,17 +431,17 @@ test("real custom provider with same id as inline model option remains visible",
       model_options: [
         {
           model: "gpt-5.5-2026-04-24",
-          provider: "modelhub-gpt",
-          base_url: "https://example.invalid/modelhub",
+          provider: "azure-gpt",
+          base_url: "https://example.invalid/azure",
           ak: "inline-ak",
         },
       ],
       model_providers: {
-        "modelhub-gpt": {
-          name: "modelhub-gpt",
+        "azure-gpt": {
+          name: "azure-gpt",
           base_url: "https://gateway.example.invalid/v1",
           wire_api: "azure_chat_completions",
-          env_key: "MODELHUB_API_KEY",
+          env_key: "AZURE_API_KEY",
         },
       },
     }),
@@ -460,7 +449,7 @@ test("real custom provider with same id as inline model option remains visible",
 
   assert.deepEqual(
     state.providerRegistry.map((entry) => entry.effectiveId),
-    ["modelhub-gpt"],
+    ["azure-gpt"],
   );
 });
 
@@ -523,7 +512,7 @@ test("resetFieldDrafts reverts dirty fields to effective values", () => {
 test("reset helpers restore provider and model catalog drafts", () => {
   const state = buildSettingsConfigState(
     readResponse({
-      model_options: [{ model: "a", provider: "modelhub-gpt" }],
+      model_options: [{ model: "a", provider: "azure-gpt" }],
       model_providers: {
         corp: {
           name: "Corp",
@@ -539,7 +528,7 @@ test("reset helpers restore provider and model catalog drafts", () => {
   ];
   const modelDrafts = [
     { ...state.modelOptions[0]!, model: "changed" },
-    createModelHubOptionEntry(state.modelOptions),
+    createAzureModelOptionEntry(state.modelOptions),
   ];
 
   assert.equal(resetProviderRegistryDrafts(providerDrafts).length, 1);
@@ -610,7 +599,7 @@ test("unsupported text field objects and arrays stay readonly and unsaved", () =
 test("global settings sections keep model defaults outside provider registry", () => {
   const state = buildSettingsConfigState(
     readResponse({
-      model_provider: "modelhub",
+      model_provider: "azure",
       sandbox_mode: "workspace-write",
       desktop: { appearanceTheme: "dark" },
     }),
@@ -631,9 +620,9 @@ test("global settings sections keep model defaults outside provider registry", (
 
 test("model option validation rejects empty models and non-positive windows", () => {
   const entry = {
-    ...createModelHubOptionEntry([]),
+    ...createAzureModelOptionEntry([]),
     model: "",
-    provider: "modelhub-gpt",
+    provider: "azure-gpt",
     contextWindow: "0",
   };
 
