@@ -489,8 +489,13 @@ impl ThreadStore for LocalThreadStore {
     fn read_loaded_resume_thread(
         &self,
         thread_id: ThreadId,
+        include_latest_run_config: bool,
     ) -> ThreadStoreFuture<'_, Option<StoredThread>> {
-        Box::pin(read_thread::read_loaded_resume_thread(self, thread_id))
+        Box::pin(read_thread::read_loaded_resume_thread(
+            self,
+            thread_id,
+            include_latest_run_config,
+        ))
     }
 
     fn read_thread_by_rollout_path(
@@ -2299,5 +2304,101 @@ mod tests {
                 RolloutItem::EventMsg(EventMsg::UserMessage(event)) if event.message == expected
             )
         }));
+    }
+
+    /// The flag must reach the rollout parser, not be swallowed by the store.
+    ///
+    /// `include_latest_run_config=true` is the `thread/read` contract: the
+    /// result carries the newest run config even when it sits past the head.
+    /// `false` is the warm `turn/start` contract: no tail scan, so that same
+    /// run config is absent while the head's own facts still arrive. A store
+    /// that ignored the argument and always scanned (or always skipped) would
+    /// make these two assertions equal.
+    #[tokio::test]
+    async fn read_loaded_resume_thread_forwards_the_run_config_flag_to_the_parser() {
+        use protocol::protocol::ThreadRunConfig;
+        use protocol::protocol::ThreadRunConfigUpdatedEvent;
+
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let thread_id = ThreadId::default();
+        store
+            .create_thread(create_thread_params(thread_id))
+            .await
+            .expect("create live thread");
+
+        // Head: session meta plus a first user message, so the summary is
+        // satisfied and the run config below falls past the head.
+        store
+            .append_items(AppendThreadItemsParams {
+                thread_id,
+                items: vec![user_message_item("head message")],
+            })
+            .await
+            .expect("append head message");
+        let run_config = ThreadRunConfig {
+            model: "tail-config-latest".to_string(),
+            model_provider: "test-provider".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        };
+        store
+            .append_items(AppendThreadItemsParams {
+                thread_id,
+                items: vec![RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
+                    ThreadRunConfigUpdatedEvent {
+                        run_config: run_config.clone(),
+                    },
+                ))],
+            })
+            .await
+            .expect("append run config");
+        store
+            .flush_thread(thread_id)
+            .await
+            .expect("flush rollout");
+
+        let latest = |thread: &StoredThread| {
+            thread
+                .history
+                .as_ref()?
+                .items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(event)) => {
+                        Some(event.run_config.clone())
+                    }
+                    _ => None,
+                })
+        };
+
+        let with_config = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ true)
+            .await
+            .expect("projected read with the tail scan");
+        assert_eq!(
+            latest(&with_config),
+            Some(run_config.clone()),
+            "thread/read needs the newest run config, so true must scan the tail"
+        );
+
+        let head_only = store
+            .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
+            .await
+            .expect("projected read without the tail scan");
+        assert_eq!(
+            latest(&head_only),
+            None,
+            "the warm path passes false, so the post-head run config must be absent"
+        );
+        assert_eq!(
+            head_only.thread_id, with_config.thread_id,
+            "skipping the tail must not change the head-derived identity"
+        );
+        assert_eq!(
+            head_only.cwd, with_config.cwd,
+            "skipping the tail must not change the head-derived session cwd"
+        );
     }
 }

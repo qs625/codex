@@ -1053,22 +1053,41 @@ impl RolloutRecorder {
         Self::load_rollout_snapshot_inner(path).await
     }
 
-    /// Keep the normal metadata summary, the first session cwd and the latest
-    /// run config event. These items are not sufficient for replay.
-    pub async fn load_loaded_resume_snapshot(path: &Path) -> std::io::Result<RolloutSnapshot> {
-        Self::load_loaded_resume_snapshot_inner(path).await
+    /// Keep the normal metadata summary and the first session cwd. When
+    /// `include_latest_run_config` is set, also keep the latest run config
+    /// event in the file. These items are not sufficient for replay.
+    ///
+    /// Callers that only need identity/summary facts (the warm `turn/start`
+    /// path) pass `false` and pay no backward tail scan at all. Callers that
+    /// return the durable run config (`thread/read`) pass `true`.
+    ///
+    /// `false` only drops run configs that live past the head. A run config the
+    /// head happened to collect before the summary was satisfied may still be
+    /// retained, depending on where the head loop stopped.
+    pub async fn load_loaded_resume_snapshot(
+        path: &Path,
+        include_latest_run_config: bool,
+    ) -> std::io::Result<RolloutSnapshot> {
+        Self::load_loaded_resume_snapshot_inner(path, include_latest_run_config).await
     }
 
-    /// Loaded-resume projection over a head prefix plus a backward tail scan.
+    /// Loaded-resume projection over a head prefix, plus an optional backward
+    /// tail scan.
     ///
     /// The projection retains only the leading identity/summary items and the
     /// last `thread_run_config_updated` event, so the middle of a large rollout
-    /// can never contribute. The head is read until the summary is satisfied;
-    /// the tail is then scanned backwards from EOF and stops at the first run
-    /// config. A large rollout is dominated by `turn_context` payloads that are
-    /// discarded anyway, so stopping before the middle is the win. A rollout
-    /// whose last run config is near EOF pays a few blocks; one with no run
-    /// config pays a single backward pass over the tail — never a re-read.
+    /// can never contribute. The head is read until the summary is satisfied.
+    /// When `include_latest_run_config` is set, the tail is then scanned
+    /// backwards from EOF and stops at the first run config. A large rollout is
+    /// dominated by `turn_context` payloads that are discarded anyway, so
+    /// stopping before the middle is the win. A rollout whose last run config
+    /// is near EOF pays a few blocks; one with no run config pays a single
+    /// backward pass over the tail — never a re-read.
+    ///
+    /// With `include_latest_run_config` unset the tail scan is skipped
+    /// entirely, so a run config that lives past the head is not returned. A
+    /// run config collected by the head loop is still kept, so the result may
+    /// carry a run config that is not the newest one in the file.
     ///
     /// `parse_errors` counts malformed lines in the head and in the tail region
     /// actually scanned. A malformed line in the unread middle is not counted,
@@ -1076,7 +1095,10 @@ impl RolloutRecorder {
     /// For the same reason, invalid UTF-8 in the unread middle no longer fails
     /// this projection, though it still fails the full scan. Both differences
     /// are intentional: reading the middle would undo the whole speedup.
-    async fn load_loaded_resume_snapshot_inner(path: &Path) -> std::io::Result<RolloutSnapshot> {
+    async fn load_loaded_resume_snapshot_inner(
+        path: &Path,
+        include_latest_run_config: bool,
+    ) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
         } else {
@@ -1177,7 +1199,11 @@ impl RolloutRecorder {
 
         // Tail: find the last run config after the head. A run config in the
         // tail supersedes any head one, matching the full scan's last-wins.
-        if let Some(head_end) = head_end {
+        // Callers that never read the run config skip this pass entirely; the
+        // head already collected any run config it happened to contain.
+        if include_latest_run_config
+            && let Some(head_end) = head_end
+        {
             let (tail_run_config, tail_parse_errors) =
                 Self::load_last_run_config_from_tail(path, head_end).await?;
             parse_errors = parse_errors.saturating_add(tail_parse_errors);

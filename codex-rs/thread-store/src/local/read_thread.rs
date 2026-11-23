@@ -156,11 +156,15 @@ async fn read_thread_after_writer_miss(
 pub(super) async fn read_loaded_resume_thread(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
+    include_latest_run_config: bool,
 ) -> Option<StoredThread> {
     let path = live_writer::rollout_path(store, thread_id).await.ok()?;
     let path = resolve_requested_rollout_path(store, path).ok()?;
     let path = resolve_current_segment_path(&path).await.ok()?;
-    let snapshot = RolloutRecorder::load_loaded_resume_snapshot(&path).await.ok()?;
+    let snapshot =
+        RolloutRecorder::load_loaded_resume_snapshot(&path, include_latest_run_config)
+            .await
+            .ok()?;
     if snapshot.session_meta_line.as_ref()?.meta.id != thread_id {
         return None;
     }

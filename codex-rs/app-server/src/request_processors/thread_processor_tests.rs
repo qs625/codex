@@ -1059,7 +1059,7 @@ mod thread_processor_behavior_tests {
 
         // The projected read only sees this snapshot. It must not treat the
         // older run config as the newest model fact.
-        let snapshot = rollout::RolloutRecorder::load_loaded_resume_snapshot(&path).await?;
+        let snapshot = rollout::RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
         assert!(
             snapshot
                 .items

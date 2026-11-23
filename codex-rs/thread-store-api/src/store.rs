@@ -127,11 +127,19 @@ pub trait ThreadStore: Any + Send + Sync {
     }
 
     /// Optional live-writer read for configuration repair only. History in
-    /// the result contains only the session cwd and latest run-config event,
-    /// and must never be used to materialize a session.
+    /// the result contains only the session cwd.
+    ///
+    /// `include_latest_run_config` controls the backward tail scan. With it
+    /// set, the result also carries the latest run-config event in the file.
+    /// Without it the tail scan is skipped, so a run config that appears after
+    /// the head is not returned. A run config the head happened to collect
+    /// before the summary was satisfied may still be retained, depending on
+    /// where the head loop stopped. Either way the history must never be used
+    /// to materialize a session.
     fn read_loaded_resume_thread(
         &self,
         _thread_id: ThreadId,
+        _include_latest_run_config: bool,
     ) -> ThreadStoreFuture<'_, Option<StoredThread>> {
         Box::pin(async { None })
     }
