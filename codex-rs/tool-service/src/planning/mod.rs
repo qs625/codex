@@ -2,6 +2,7 @@ mod code_mode;
 mod dynamic_tool;
 mod hosted_spec;
 mod mcp_tool;
+mod mcp_schema_rejection;
 mod responses_api;
 mod tool_definition;
 mod tool_plan;
@@ -44,6 +45,11 @@ pub(crate) use dynamic_tool::parse_dynamic_tool;
 pub(crate) use hosted_spec::WebSearchToolOptions;
 pub(crate) use hosted_spec::create_web_search_tool;
 pub(crate) use mcp_tool::parse_mcp_tool;
+pub(crate) use mcp_schema_rejection::convert_mcp_tool_for_spec;
+#[cfg(test)]
+pub(crate) use mcp_schema_rejection::reset_registry_for_test;
+#[cfg(test)]
+pub(crate) use mcp_schema_rejection::take_schema_conversion_stats;
 pub(crate) use responses_api::dynamic_tool_to_responses_api_tool;
 pub(crate) use responses_api::mcp_tool_to_deferred_responses_api_tool;
 pub(crate) use responses_api::mcp_tool_to_responses_api_tool;
