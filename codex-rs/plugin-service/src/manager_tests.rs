@@ -182,3 +182,6 @@ mod parallel_load;
 mod project_scope;
 #[path = "manager_tests/single_flight.rs"]
 mod single_flight;
+
+#[path = "manager_tests/outcome_cache.rs"]
+mod outcome_cache;

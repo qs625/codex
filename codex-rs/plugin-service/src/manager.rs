@@ -204,7 +204,7 @@ pub struct PluginsManager {
     store: PluginStore,
     configured_marketplace_upgrade_state: RwLock<ConfiguredMarketplaceUpgradeState>,
     non_curated_cache_refresh_state: RwLock<NonCuratedCacheRefreshState>,
-    cached_enabled_outcome: RwLock<Option<CachedPluginLoadOutcome>>,
+    cached_enabled_outcomes: RwLock<EnabledOutcomeCache>,
     // Coalesces concurrent cold loads for the same (config_version,
     // plugin_hooks_enabled) so parallel first-time readers share one load
     // instead of each running the full layer stack.
@@ -229,19 +229,61 @@ pub trait PluginAnalyticsEventSink: Send + Sync {
     fn track_plugin_uninstalled(&self, plugin: PluginTelemetryMetadata);
 }
 
-#[derive(Clone)]
-struct CachedPluginLoadOutcome {
-    config_version: String,
-    plugin_hooks_enabled: bool,
-    outcome: PluginLoadOutcome,
-}
-
 /// Identity of a cold load: everything that changes the loaded outcome. Kept
-/// in sync with [`CachedPluginLoadOutcome`]'s match keys.
+/// in sync with the enabled-outcome cache keys.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct EnabledLoadKey {
     config_version: String,
     plugin_hooks_enabled: bool,
+}
+
+/// Small LRU of enabled plugin outcomes keyed by [`EnabledLoadKey`].
+///
+/// A single-slot cache thrashed whenever callers alternated between keys that
+/// differ only in config that plugin loading never reads (most notably the
+/// role-derived `SessionFlags` layer carrying `developer_instructions`/`model`).
+/// Each such switch paid a full reload. Keeping a handful of entries preserves
+/// the existing key semantics exactly — no key computation changes, no new
+/// invalidation rules — while letting alternating callers reuse prior loads.
+///
+/// Ordering is "least recently used first": every hit moves its key to the
+/// back, and inserting past [`Self::CAPACITY`] evicts from the front.
+struct EnabledOutcomeCache {
+    entries: Vec<(EnabledLoadKey, PluginLoadOutcome)>,
+}
+
+impl EnabledOutcomeCache {
+    /// Bounded so alternating roles do not pin unbounded outcome clones.
+    const CAPACITY: usize = 8;
+
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    fn get(&mut self, key: &EnabledLoadKey) -> Option<PluginLoadOutcome> {
+        let index = self.entries.iter().position(|(cached, _)| cached == key)?;
+        // Move to the back so the eviction order tracks recency.
+        let entry = self.entries.remove(index);
+        let outcome = entry.1.clone();
+        self.entries.push(entry);
+        Some(outcome)
+    }
+
+    fn insert(&mut self, key: EnabledLoadKey, outcome: PluginLoadOutcome) {
+        if let Some(index) = self.entries.iter().position(|(cached, _)| *cached == key) {
+            self.entries.remove(index);
+        }
+        self.entries.push((key, outcome));
+        if self.entries.len() > Self::CAPACITY {
+            self.entries.remove(0);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
 }
 
 impl PluginsManager {
@@ -267,7 +309,7 @@ impl PluginsManager {
                 ConfiguredMarketplaceUpgradeState::default(),
             ),
             non_curated_cache_refresh_state: RwLock::new(NonCuratedCacheRefreshState::default()),
-            cached_enabled_outcome: RwLock::new(None),
+            cached_enabled_outcomes: RwLock::new(EnabledOutcomeCache::new()),
             in_flight_enabled_loads: SingleFlight::default(),
             remote_installed_plugins_cache: RwLock::new(None),
             restriction_product,
@@ -328,10 +370,11 @@ impl PluginsManager {
 
         let plugin_hooks_enabled = config.plugin_hooks_enabled;
         let config_version = version_for_toml(&config.config_layer_stack.effective_config());
-        if !force_reload
-            && let Some(outcome) =
-                self.cached_enabled_outcome(&config_version, plugin_hooks_enabled)
-        {
+        let key = EnabledLoadKey {
+            config_version: config_version.clone(),
+            plugin_hooks_enabled,
+        };
+        if !force_reload && let Some(outcome) = self.cached_enabled_outcome(&key) {
             return outcome;
         }
 
@@ -339,13 +382,11 @@ impl PluginsManager {
         // readers run the full layer stack once. `force_reload` must not join
         // another caller's result, so it always runs the load on its own.
         if force_reload {
-            return self.load_enabled_outcome(config, &config_version, plugin_hooks_enabled).await;
+            return self
+                .load_enabled_outcome(config, &config_version, plugin_hooks_enabled)
+                .await;
         }
 
-        let key = EnabledLoadKey {
-            config_version: config_version.clone(),
-            plugin_hooks_enabled,
-        };
         let loaded = self
             .in_flight_enabled_loads
             .run(key, || async {
@@ -391,15 +432,17 @@ impl PluginsManager {
         )
         .await;
         log_plugin_load_errors(&outcome);
-        let mut cache = match self.cached_enabled_outcome.write() {
+        let mut cache = match self.cached_enabled_outcomes.write() {
             Ok(cache) => cache,
             Err(err) => err.into_inner(),
         };
-        *cache = Some(CachedPluginLoadOutcome {
-            config_version: config_version.to_string(),
-            plugin_hooks_enabled,
-            outcome: outcome.clone(),
-        });
+        cache.insert(
+            EnabledLoadKey {
+                config_version: config_version.to_string(),
+                plugin_hooks_enabled,
+            },
+            outcome.clone(),
+        );
         outcome
     }
 
@@ -436,11 +479,11 @@ impl PluginsManager {
     }
 
     fn clear_enabled_outcome_cache(&self) {
-        let mut cached_enabled_outcome = match self.cached_enabled_outcome.write() {
+        let mut cache = match self.cached_enabled_outcomes.write() {
             Ok(cache) => cache,
             Err(err) => err.into_inner(),
         };
-        *cached_enabled_outcome = None;
+        cache.clear();
     }
 
     /// Load plugins for a config layer stack without touching the plugins cache.
@@ -474,28 +517,13 @@ impl PluginsManager {
             .effective_plugin_skill_roots()
     }
 
-    fn cached_enabled_outcome(
-        &self,
-        config_version: &str,
-        plugin_hooks_enabled: bool,
-    ) -> Option<PluginLoadOutcome> {
-        match self.cached_enabled_outcome.read() {
-            Ok(cache) => cache
-                .as_ref()
-                .filter(|cached| {
-                    cached.config_version == config_version
-                        && cached.plugin_hooks_enabled == plugin_hooks_enabled
-                })
-                .map(|cached| cached.outcome.clone()),
-            Err(err) => err
-                .into_inner()
-                .as_ref()
-                .filter(|cached| {
-                    cached.config_version == config_version
-                        && cached.plugin_hooks_enabled == plugin_hooks_enabled
-                })
-                .map(|cached| cached.outcome.clone()),
-        }
+    fn cached_enabled_outcome(&self, key: &EnabledLoadKey) -> Option<PluginLoadOutcome> {
+        // `get` mutates recency order, so this takes the write lock.
+        let mut cache = match self.cached_enabled_outcomes.write() {
+            Ok(cache) => cache,
+            Err(err) => err.into_inner(),
+        };
+        cache.get(key)
     }
 
     async fn remote_installed_plugin_configs(&self) -> HashMap<String, PluginConfig> {
