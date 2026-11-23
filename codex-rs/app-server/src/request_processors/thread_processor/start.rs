@@ -1666,12 +1666,11 @@ impl ThreadRequestProcessor {
                     .await?;
             }
         }
-        // The projected snapshot carries at most the `ThreadRunConfigUpdated`
-        // the head happened to collect, which can be older than a run config
-        // repaired against the live session. (This path passes `true`, so it
-        // does scan the tail, but the snapshot is still not authoritative.)
-        // The persisted column is the reconciled value, so it wins whenever it
-        // exists; the rollout only supplies a run config when the DB has none.
+        // Both the projected read (which scans the tail) and the full read
+        // supply the file's last `ThreadRunConfigUpdated`, which can be older
+        // than a run config repaired against the live session. The persisted
+        // column is the reconciled value, so it wins whenever it exists; the
+        // rollout only supplies a run config when the DB has none.
         if let Some(persisted_run_config) = persisted_metadata
             .as_ref()
             .and_then(|metadata| metadata.run_config.clone())
