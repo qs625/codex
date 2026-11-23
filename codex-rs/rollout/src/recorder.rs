@@ -1392,6 +1392,8 @@ impl RolloutRecorder {
             if trimmed.contains(TURN_CONTEXT_LINE_MARKER)
                 && let Some(shrunk) = turn_context_dedup.try_shrink_from_raw(trimmed)
             {
+                #[cfg(test)]
+                FAST_SHRINK_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 summary.observe_nonempty_line(None);
                 items.push(RolloutItem::TurnContext(shrunk));
                 return;
@@ -1940,6 +1942,19 @@ struct TurnContextDedupState {
     /// The whole snapshot pair is compared, not just `sections`, so a change in
     /// any identity field also forces a full record to be retained.
     last_by_id: std::collections::HashMap<String, DedupBaseline>,
+}
+
+/// Counts resume fast-path hits so tests can prove the shortcut is actually
+/// taken. Without this, a regression that moved the fast path after the full
+/// parse (or made it always return `None`) would still produce correct items and
+/// leave every other test green while silently losing the whole speedup.
+#[cfg(test)]
+static FAST_SHRINK_HITS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+pub(crate) fn take_fast_shrink_hits() -> usize {
+    FAST_SHRINK_HITS.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
 
 type SnapshotPair = (
