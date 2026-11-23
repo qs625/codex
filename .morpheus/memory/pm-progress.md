@@ -2288,3 +2288,37 @@ plugin/hook/skill work a shared cold-start path so N concurrent opens pay it
 once, or bound how many materialise at the same time. Both are behaviour
 changes worth their own tranche and their own review; neither is a
 micro-optimisation of `Session::new`.
+
+### Send -> first visible text: the tail is reasoning, not context (2026-11-23)
+
+Measured from 197 real `response_delivery_summary` samples in the installed
+log DB (sse_reader layer, `first_text_monotonic_us - send_started_monotonic_us`):
+
+| metric | value |
+|---|---|
+| first text p50 | 1.97 s |
+| first text p90 | 18.0 s |
+| first text max | 157 s |
+| terminal p50 | 3.56 s |
+
+Splitting by `reasoning_output_tokens` explains essentially all of the tail:
+
+| group | n | p50 | p90 | max |
+|---|---|---|---|---|
+| reasoning = 0 | 127 | **1.83 s** | 2.18 s | 3.61 s |
+| reasoning > 0 | 73 | **6.17 s** | 51.4 s | 157 s |
+
+Reasoning tokens map almost monotonically onto first-text latency:
+8 -> 4.8 s, 591 -> 5.9 s, 2294 -> 18.4 s, 6518 -> 51.4 s, 23696 -> 157 s.
+
+Context size is **anti-correlated**: 190 K input tokens took 1.43 s while
+109 K took 157 s. Cache hit rate is 99.8-99.9% on these calls, so prompt size
+is not the bottleneck and shrinking the prompt would not move p90.
+
+Implication for the goal: the "send to first visible text" ceiling is a model
+behaviour problem (how long it thinks before emitting text), not a Morpheus
+plumbing problem. Client-side work cannot fix it. What Morpheus *can* own:
+
+- keep the non-reasoning floor at its current ~1.8 s and stop it regressing;
+- make the wait legible (the UI already has first-text timing hooks);
+- not add retries or extra round trips that stack on top of a 51 s think.
