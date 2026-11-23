@@ -1340,3 +1340,130 @@ single parse, which is what dev3's raw-sections dedup targets.
 Thread is native (`model_provider=ark`), so `persisted_external_provider_id` is
 `None` and the external-provider early return does not apply. No rollout parse
 cache (plan A) is needed. Worktree stayed clean; nothing committed.
+
+### Rollout resume fast path: merged to canonical (2026-11-23)
+
+Merged into canonical as `8176ad399` (dev3 branch `perf/rss-double-parse`) plus a
+follow-up test commit merged as `a1894e082`.
+
+What landed:
+
+- `9e9d76a52` — pre-parse fast path. A `turn_context` line is deserialized into a
+  shadow type that borrows both `sections` arrays as `serde_json::RawValue`; when
+  the identity fields and both raw payloads match the recorded baseline for that
+  prepared id, the shrunk item is built directly and the full parse is skipped.
+- `305866a3c` — my fix for two real defects in the first version:
+  1. It stored sections as `Box<RawValue>`, which **copies** the payload out of
+     the line buffer (~2MB per row, ~158MB on the 167MB session), cancelling the
+     entire saving. Now borrowed via `&'a RawValue` + `serde(borrow)` +
+     `bound(deserialize = "'de: 'a")`.
+  2. It ran the shadow deserialize on every line, so all ~4595
+     `event_msg`/`response_item` lines paid a failing deserialize and built an
+     error. Now a cheap `contains` pre-filter on the compact turn_context marker
+     runs first; unusual whitespace just falls back to the slow path.
+- `c1e8b4190` — a test that pins the fast path actually being taken. All the
+  other dedup tests assert output equality, which a regression that moved the
+  shortcut after the full parse (or made it return `None`) would still satisfy.
+  Verified by deleting the fast-path block: the new test fails with 0 hits while
+  everything else stays green.
+
+Correctness argument (unchanged from baseline): the baseline map holds one entry
+per prepared id with both the typed pair and the raw text of the same record, and
+is written only on the keep-full branch. A raw mismatch falls back to the full
+parse and the unchanged typed comparison, so dedup decisions are identical to
+`shrink_if_repeated` by construction. Shadow types use `deny_unknown_fields` so a
+future field addition degrades to a slower path, never to silent data loss.
+
+Measured (release, static copy of the real 167MB session, same binary, alternating
+arms, A/B via a temporary env switch that was removed before commit):
+
+- fast path: min 155.1ms, median 156.3ms
+- baseline:  min 508.6ms, median 511.4ms
+- speedup: 69.4% (median), items identical after normalising through
+  `serde_json::Value` (comparing `to_string` directly misreports differences
+  because `HashMap` iteration order varies).
+
+`cargo test -p rollout --lib` on canonical: 145 passed (dev3 re-ran it three
+times after `ae1438707` made the hit counter `thread_local!`: 145/145/145).
+
+Installed-state A/B on the real 167MB session, first `thread/read` per fresh
+process, alternating old capsule `6c60339c` (pre-fast-path, `9af14d263`) vs new
+capsule `c88eeea2` (`7c8801eda`), 5 pairs:
+
+- baseline: 1531.6 / 1446.1 / 1339.9 / 1552.2 / 1507.3 ms (median 1507.3)
+- fast path: 1010.3 / 970.0 / 916.8 / 996.1 / 943.7 ms (median 970.0)
+- speedup: 35.6% on cold first read through the real app-server RPC path.
+
+`thread/read` phase trace for the same thread confirms the second read in a
+process is ~157ms (`projected_resume_applied=true`), so only the first read per
+process measures the parse path.
+
+Peak RSS during that same cold read, sampled every 20ms on the app-server pid:
+
+- baseline: 176.2 / 177.9 / 179.3 MB
+- fast path: 177.9 / 179.4 / 180.2 MB
+
+So the fast path trades no memory for the time saving; the borrowed
+`&'a RawValue` shadow never materialises the sections it skips.
+
+Note for future measurement: an *active* session's rollout keeps being appended,
+so A/B on the live file compares different inputs. Always copy the file first.
+
+### New hotspot: every turn admission clears the skill cache (2026-11-23)
+
+Found while reading the installed capsule's own logs after the fast-path
+delivery — the data was already there, nobody had looked at `cache_hit`.
+
+`logs_2.sqlite`, `skills_for_config_phases`, trailing 6 hours:
+
+| cache_hit | count |
+| --- | --- |
+| `false` | 38 |
+| `true` | 4 |
+
+Single-call `total_ms`: 56.3 / 56.5 / 87.7 / 174.5 / 174.5 / 204.4. Inside the
+event, `load_config_outcome_ms` accounts for >99%; roots, config rules, cache
+key and cache lookup together stay under 1ms. So this is a full rescan of the
+skill roots, not key-building overhead.
+
+Root cause is a one-line asymmetry in
+`codex-rs/thread-service/src/session/mod.rs`. The `LiveThreadHooksPolicy::Rebuild`
+branch does:
+
+- `self.services.skill_service.clear_cache()` — unconditional (`:2226`)
+- `plugin_config_changed_since_last_load(...)` then conditional
+  `plugins_manager.clear_cache()` (`:2240-2246`)
+
+`c0c27fd30` already fixed exactly this shape for plugins: record the effective
+config version on the session, clear only when it moves. Skills still clear on
+every turn, so the next `new_turn_from_configuration`
+(`turn_context.rs:1535`) always misses and rescans.
+
+This is on the turn-admission critical path, so it is user-visible on every
+message send, not just on resume.
+
+Assigned to `owner_dev` (dev checkout, branch `perf/fork-durable-full`).
+Non-negotiables in the brief: every explicit invalidation path stays
+(`config_processor`, `plugins`, `catalog_processor`,
+`external_agent_config_processor`, `skills_watcher`, and the two
+`reload_user_config_layer`/role sites), no protocol or schema change, no TTL
+style implicit refresh, and a written code-level answer for the "a brand-new
+skill root directory appears mid-session" case rather than an assumption.
+
+### Conflicting records on plugin load caching (2026-11-23)
+
+Two records disagree and neither is settled:
+
+- This file previously stated plugin loading is "already cached by
+  `PluginLoadOutcome` keyed on config version", implying no waste.
+- `owner_dev_2` measured, in one process with three different threads and the
+  same cwd: `merge_plugin_agent_roles_ms` = 0.361, 42.867, 42.648.
+
+The 0.4ms first spawn is explained (remote plugin manifest not yet synced, so
+`plugin_agent_dirs` is empty and `mod.rs:3111` returns early). What is not
+explained is paying 42ms again on the second and third spawn in the same
+process. Assigned to `owner_dev_2` as a read-only diagnosis first: decide with
+evidence whether `cached_enabled_outcome` misses and why, or whether the 42ms
+is elsewhere. Implementing is only allowed if the diagnosis shows the same
+config being paid for twice; "already a hit, cost is elsewhere" and "under
+10ms for real state complexity" are both acceptable outcomes to report.
