@@ -2426,3 +2426,37 @@ Then deleted the accumulated noise and reclaimed the file:
 Note for future log analysis: after the delete, all remaining noise rows belong
 to the old pid, so "rows exist" is not evidence the fix failed — group by
 `process_uuid` and check the newest pid.
+
+### Installed-state recheck: cold spawn improved, contention and plugin spikes remain (2026-11-23)
+
+First `session_spawn_phases` samples on capsule `534e937a` (new pid `86840`),
+compared with the older capsules on the same machine:
+
+| when | total_ms | session_new_ms |
+| --- | --- | --- |
+| 19:23:04 | 36.7 | 34.4 |
+| 19:22:40 | 186.3 | 184.1 |
+| 19:22:36 | 147.4 | — |
+| 19:20:44 | 371.5 | — |
+| 19:20:43 | 115.9 | — |
+| earlier capsule 39071 | 1261.4 / 203.5 | — |
+
+So the 831 ms / 1261 ms outliers have not reappeared since the restart, but
+**concurrent** cold opens still inflate each other: 19:20:43 and 19:20:44 are
+one second apart with 115.9 ms then 371.5 ms. The contention tranche is
+therefore still open, not solved by the MCP delivery.
+
+`resume_apply_waits` on the new capsule still shows the plugin-source spike
+(65.9 ms at 19:24:30, 60.8 ms at 19:09:53, 66.2 ms at 19:02:32) interleaved
+with 0 ms samples, which is consistent with the blocking-sync-fs root cause
+already dispatched to `owner_dev_3`.
+
+Two parallel tranches now in flight:
+
+- `owner_dev_3` on `perf/plugin-cache-turn-hit`: move the sync `std::fs` calls
+  in `plugin-service` off the async path.
+- `owner_dev_2` on `perf/cold-spawn-contention`: instrument cold spawn with
+  wall **and** CPU per phase, run 3 concurrent cold opens in an isolated HOME,
+  and only then decide between shared one-time loading, narrower critical
+  sections, or blocking-I/O removal. Explicitly told not to touch
+  `plugin-service` to avoid a file conflict with dev3.
