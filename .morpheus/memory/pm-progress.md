@@ -1530,3 +1530,38 @@ that the tail scan produces? If it does, the cost is load-bearing and the answer
 is "don't touch it". Explicitly rejected directions in the brief: caching the
 snapshot on the live handle (new coherence state), and hardcoding "no run config
 in this file" as an assumption instead of a general termination condition.
+
+### Closed: the 32-49ms `http_transport_open` is upstream TTFB, not local connection cost (2026-11-23)
+
+Earlier entries left this open ("49ms lives inside `transport.stream()`, possibly
+upstream — next step is dev2 splitting that call"). The split is not needed to
+settle the connection question; a direct measurement settles it.
+
+`provider_wire_facts` shows `scheme="http" host="local" path="/v1/responses"`.
+That host is the traex proxy listening on `127.0.0.1:8766` (pid 57411). Timing
+that listener directly, five fresh connections to `/v1/models`:
+
+```
+connect=0.000404 ttfb=0.001766
+connect=0.000572 ttfb=0.001906
+connect=0.000633 ttfb=0.002081
+connect=0.000613 ttfb=0.001944
+connect=0.000468 ttfb=0.001527
+```
+
+Loopback connect is ~0.5ms and even a full request/response is ~2ms. Over the
+trailing 30 minutes, `http_transport_open` `opened` rows (n=181) have p50=32ms,
+p90=68ms, max=2133ms.
+
+So the 32ms is not TCP setup, not TLS (plain http), and not proxy overhead on
+this machine. It is the upstream model's time-to-first-byte. **Not ours to fix**
+through connection pooling or client reuse, which is consistent with dev2's
+earlier finding that client construction is 150-470µs and sits outside the
+measured span anyway.
+
+Consequence for planning: the "send → first visible text" gap on this provider
+is dominated by upstream generation latency plus the number of round trips
+(observed ~18 provider requests within a single tool-using turn), not by local
+transport. Local work we still control on that path is what the three active
+tranches target: skill rescan per turn, plugin load per spawn, and the warm-turn
+rollout tail rescan.
