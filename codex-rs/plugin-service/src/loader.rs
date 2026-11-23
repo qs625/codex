@@ -543,10 +543,10 @@ async fn load_plugin(
     plugin_hooks_enabled: bool,
 ) -> LoadedPlugin<McpServerConfig> {
     let plugin_id = PluginId::parse(&config_name);
-    let active_plugin_root = plugin_id
-        .as_ref()
-        .ok()
-        .and_then(|plugin_id| store.active_plugin_root(plugin_id));
+    let active_plugin_root = match plugin_id.as_ref() {
+        Ok(plugin_id) => store.active_plugin_root_async(plugin_id).await,
+        Err(_) => None,
+    };
     let has_active_plugin_root = active_plugin_root.is_some();
     let root = active_plugin_root.unwrap_or_else(|| match &plugin_id {
         Ok(plugin_id) => store.plugin_base_root(plugin_id),
@@ -885,7 +885,7 @@ async fn append_plugin_hook_file(
     sources: &mut Vec<PluginHookSource>,
     warnings: &mut Vec<String>,
 ) {
-    let contents = match tokio::fs::read_to_string(path.as_path()).await {
+    let contents = match read_plugin_hook_file(plugin_root, path).await {
         Ok(contents) => contents,
         Err(err) => {
             warnings.push(format!(
@@ -924,6 +924,19 @@ async fn append_plugin_hook_file(
         source_relative_path,
         hooks: parsed.hooks,
     });
+}
+
+/// Read one plugin hook file, counting the read on the awaited path.
+///
+/// The counter lives here rather than at the call site so a revert to
+/// `std::fs::read_to_string` cannot keep counting as awaited.
+async fn read_plugin_hook_file(
+    #[cfg_attr(not(test), allow(unused_variables))] plugin_root: &AbsolutePathBuf,
+    path: &AbsolutePathBuf,
+) -> std::io::Result<String> {
+    #[cfg(test)]
+    crate::manifest::tests_support::record_awaited_hook_read(plugin_root.as_path());
+    tokio::fs::read_to_string(path.as_path()).await
 }
 
 async fn load_apps_from_paths(

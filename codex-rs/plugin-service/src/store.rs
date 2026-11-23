@@ -93,6 +93,51 @@ impl PluginStore {
             .map(|plugin_version| self.plugin_root(plugin_id, &plugin_version))
     }
 
+    /// Awaited twin of [`Self::active_plugin_root`].
+    ///
+    /// Same discovery rule (valid version segments, `default` wins, otherwise
+    /// the lexicographically largest) with awaited directory scanning, for
+    /// callers on a tokio runtime. The sync version stays for non-async callers.
+    pub async fn active_plugin_root_async(
+        &self,
+        plugin_id: &PluginId,
+    ) -> Option<AbsolutePathBuf> {
+        self.active_plugin_version_async(plugin_id)
+            .await
+            .map(|plugin_version| self.plugin_root(plugin_id, &plugin_version))
+    }
+
+    async fn active_plugin_version_async(&self, plugin_id: &PluginId) -> Option<String> {
+        let mut entries = tokio::fs::read_dir(self.plugin_base_root(plugin_id).as_path())
+            .await
+            .ok()?;
+        let mut discovered_versions = Vec::new();
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let Ok(file_type) = entry.file_type().await else {
+                continue;
+            };
+            if !file_type.is_dir() {
+                continue;
+            }
+            if let Ok(version) = entry.file_name().into_string()
+                && validate_plugin_version_segment(&version).is_ok()
+            {
+                discovered_versions.push(version);
+            }
+        }
+        discovered_versions.sort_unstable();
+        if discovered_versions.is_empty() {
+            None
+        } else if discovered_versions
+            .iter()
+            .any(|version| version == DEFAULT_PLUGIN_VERSION)
+        {
+            Some(DEFAULT_PLUGIN_VERSION.to_string())
+        } else {
+            discovered_versions.pop()
+        }
+    }
+
     pub fn is_installed(&self, plugin_id: &PluginId) -> bool {
         self.active_plugin_version(plugin_id).is_some()
     }

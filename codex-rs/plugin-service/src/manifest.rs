@@ -175,29 +175,31 @@ pub(crate) mod tests_support {
     pub(crate) struct ReadCounts {
         pub(crate) sync: usize,
         pub(crate) awaited: usize,
+        pub(crate) awaited_hook_reads: usize,
     }
 
     static READS_BY_ROOT: Mutex<Option<HashMap<String, ReadCounts>>> = Mutex::new(None);
 
-    fn record(plugin_root: &Path, awaited: bool) {
+    fn record(plugin_root: &Path, update: impl FnOnce(&mut ReadCounts)) {
         let mut guard = READS_BY_ROOT.lock().unwrap_or_else(PoisonError::into_inner);
         let map = guard.get_or_insert_with(HashMap::new);
         let entry = map
             .entry(plugin_root.to_string_lossy().into_owned())
             .or_default();
-        if awaited {
-            entry.awaited += 1;
-        } else {
-            entry.sync += 1;
-        }
+        update(entry);
     }
 
     pub(crate) fn record_sync_manifest_read(plugin_root: &Path) {
-        record(plugin_root, false);
+        record(plugin_root, |counts| counts.sync += 1);
     }
 
     pub(crate) fn record_async_manifest_read(plugin_root: &Path) {
-        record(plugin_root, true);
+        record(plugin_root, |counts| counts.awaited += 1);
+    }
+
+    /// Hook files are read from the plugin root that owns them.
+    pub(crate) fn record_awaited_hook_read(plugin_root: &Path) {
+        record(plugin_root, |counts| counts.awaited_hook_reads += 1);
     }
 
     /// Read and reset the counts recorded for one plugin root.

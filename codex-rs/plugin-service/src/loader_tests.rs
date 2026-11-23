@@ -1,6 +1,5 @@
 use super::*;
 use crate::manifest::load_plugin_manifest;
-use crate::test_support::plugin_config_layer_stack_from_config;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerSource;
 use config_service::ConfigLayerStack;
@@ -9,6 +8,7 @@ use config_service::ConfigRequirementsToml;
 use plugin_service_api::PluginId;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
+use crate::test_support::plugin_config_layer_stack_from_config;
 
 fn user_config_path(temp_dir: &TempDir, file_name: &str) -> AbsolutePathBuf {
     AbsolutePathBuf::from_absolute_path(temp_dir.path().join(file_name))
@@ -544,5 +544,54 @@ fn async_plugin_load_uses_awaited_manifest_reads() {
     assert_eq!(
         counts.sync, 0,
         "the load path must not fall back to blocking manifest reads"
+    );
+}
+
+/// Hook files must be read through the awaited path, not blocking `std::fs`.
+///
+/// The manifest regression test only counts manifest reads, so a revert of
+/// `append_plugin_hook_file` to `fs::read_to_string` would slip through. This
+/// pins the hook read itself: the awaited counter must move and no blocking
+/// manifest read may appear on the same root.
+#[test]
+fn hook_file_reads_use_the_awaited_path() {
+    let temp_dir = TempDir::new().expect("tempdir");
+    let plugin_root = temp_dir.path().join("plugin");
+    let hooks_dir = plugin_root.join(".codex-plugin");
+    fs::create_dir_all(hooks_dir.as_path()).expect("hooks dir");
+    let hooks_path = hooks_dir.join("hooks.json");
+    fs::write(&hooks_path, r#"{"hooks":{"sessionStart":[]}}"#).expect("write hooks");
+
+    let plugin_root = AbsolutePathBuf::try_from(plugin_root).expect("absolute plugin root");
+    let plugin_data_root =
+        AbsolutePathBuf::try_from(temp_dir.path().join("plugin-data")).expect("data root");
+    let hooks_path = AbsolutePathBuf::try_from(hooks_path).expect("absolute hooks path");
+    let manifest_paths = PluginManifestPaths {
+        skills: None,
+        mcp_servers: None,
+        apps: None,
+        hooks: Some(PluginManifestHooks::Paths(vec![hooks_path])),
+    };
+
+    let plugin_id = plugin_id();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime")
+        .block_on(load_plugin_hooks(
+            &plugin_root,
+            &plugin_id,
+            &plugin_data_root,
+            &manifest_paths,
+        ));
+
+    let counts = crate::manifest::tests_support::take_read_counts(plugin_root.as_path());
+    assert_eq!(
+        counts.awaited_hook_reads, 1,
+        "the hook file must be read through the awaited path"
+    );
+    assert_eq!(
+        counts.sync, 0,
+        "the hook read must not fall back to blocking std::fs"
     );
 }
