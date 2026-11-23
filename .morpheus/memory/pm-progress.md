@@ -1165,7 +1165,19 @@ external-control report to confirm or refute that.
   **156ms fast vs 511ms baseline (-69%)**; items equal after normalizing
   through `serde_json::Value` (raw `to_string` comparison misreports because
   `HashMap` iteration order differs). 137MB file: 127ms vs 391ms.
-  `cargo test -p rollout --lib` 144 passed in both dev3 and canonical.
+  `cargo test -p rollout --lib` 145 passed in both dev3 and canonical.
+  Two review rounds (independent reviewer) returned PASS on the core argument:
+  raw equality implies typed equality, so the fast-path decision set is a strict
+  subset of the baseline's and can never over-shrink; `try_shrink_from_raw`
+  takes `&self` so it structurally cannot write the baseline, whose only writer
+  is the keep-full branch.
+
+  Review also caught a real gap: nothing falsified "the fast path stopped
+  running". Added a `#[cfg(test)]` hit counter (`ae1438707`) plus a test pinning
+  it to the fixture's repeated rows, verified by forcing the shortcut off (test
+  fails, other 144 stay green). The counter is `thread_local!` — a process-wide
+  `AtomicUsize` let parallel tests steal each other's counts via `take(0)`,
+  which is exactly the flake two runs produced.
   Earlier attempts and why they failed are recorded below.
 
 - **dev3 earlier attempt (superseded).** Diff in working tree
