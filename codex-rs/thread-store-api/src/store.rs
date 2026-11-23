@@ -127,7 +127,8 @@ pub trait ThreadStore: Any + Send + Sync {
     }
 
     /// Optional live-writer read for configuration repair only. History in
-    /// the result contains only the session cwd.
+    /// the result contains only the session cwd, plus the latest run-config
+    /// event when `include_latest_run_config` is set.
     ///
     /// `include_latest_run_config` controls the backward tail scan. With it
     /// set, the result also carries the latest run-config event in the file.

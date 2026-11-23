@@ -629,6 +629,206 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
     )
 }
 
+/// A warm `turn/start` must send the model the live session is running, even
+/// when a stale run config (stored column *and* rollout tail) names another.
+///
+/// This is the end-to-end wiring guard for the branch that resolves the resume
+/// model. It goes through the real projected path and asserts `turn_path ==
+/// "loaded_projected"`, so it fails if the processor stops reconciling from the
+/// live config and starts deriving model facts from the projected history
+/// instead — the head-only history cannot see the seed turn's `turn_context`,
+/// so a history-based reconcile would fall back to the stale run config this
+/// fixture appends past the head.
+///
+/// It does **not** guard the `include_latest_run_config` flag itself: on this
+/// path the model always comes from the live snapshot, so `false` and `true`
+/// are behaviourally identical here and only differ in tail-scan cost. The
+/// flag's own contract is pinned by the rollout/store tests.
+#[test]
+#[serial(app_server_tracing)]
+fn warm_turn_model_comes_from_live_config_not_the_tail() -> Result<()> {
+    run_current_thread_test_with_stack("warm_turn_model_comes_from_live_config_not_the_tail", async move {
+        let (mut harness, db) = TracingHarness::new_with_state_db().await?;
+        let started = harness.start_thread(/*request_id*/ 55_000, /*trace*/ None).await;
+        let thread_id = started.thread.id.clone();
+        let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+        // One real turn so the thread is live and idle before the warm turn.
+        let _: TurnStartResponse = harness
+            .request(
+                ClientRequest::TurnStart {
+                    request_id: RequestId::Integer(55_001),
+                    params: TurnStartParams {
+                        thread_id: thread_id.clone(),
+                        model: Some("live-model".to_string()),
+                        input: vec![UserInput::Text {
+                            text: "seed turn".to_string(),
+                            text_elements: Vec::new(),
+                        }],
+                        ..Default::default()
+                    },
+                },
+                /*trace*/ None,
+            )
+            .await;
+        // Wait on monotonic facts instead of a status transition: the seed
+        // turn's model request reaching the provider proves it actually ran,
+        // and the durable model column proves the seed turn's own metadata
+        // sync landed. Both only ever become true, so no polling window can
+        // miss the state we are waiting for.
+        tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+            loop {
+                let seed_requested = harness
+                    ._server
+                    .received_requests()
+                    .await
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|request| {
+                        request.url.path().ends_with("/responses")
+                            && serde_json::from_slice::<serde_json::Value>(&request.body)
+                                .ok()
+                                .is_some_and(|body| {
+                                    body["input"].to_string().contains("seed turn")
+                                })
+                    });
+                let model = db
+                    .get_thread(thread_uuid)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|metadata| metadata.model);
+                if seed_requested && model.as_deref() == Some("live-model") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("seed turn should run and sync its model before the warm turn");
+        let mut metadata = db
+            .get_thread(thread_uuid)
+            .await?
+            .expect("thread metadata should exist");
+        metadata.model = Some("live-model".to_string());
+        metadata.model_provider = "mock_provider".to_string();
+        metadata.run_config = Some(protocol::protocol::ThreadRunConfig {
+            model: "tail-run-config-model".to_string(),
+            model_provider: "mock_provider".to_string(),
+            reasoning_effort: None,
+            service_tier: None,
+        });
+        // Put the same disagreement in the rollout itself, past the head, so a
+        // regression that trusts the rollout's run config is observable too —
+        // not just one that trusts the stored column.
+        {
+            use std::io::Write as _;
+            let mut rollout = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&metadata.rollout_path)?;
+            writeln!(
+                rollout,
+                "{}",
+                serde_json::json!({
+                    "timestamp": "2026-11-20T10:00:00Z",
+                    "type": "event_msg",
+                    "payload": {"type": "thread_run_config_updated",
+                        "runConfig": {
+                            "model": "tail-run-config-model",
+                            "modelProvider": "mock_provider",
+                            "reasoningEffort": null,
+                            "serviceTier": null
+                        }}
+                })
+            )?;
+        }
+        db.upsert_thread(&metadata).await?;
+
+        // Baseline: the seed turn's request(s) already arrived.
+        let baseline = harness
+            ._server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|request| request.url.path().ends_with("/responses"))
+            .count();
+
+        // Warm turn: the provider must be asked for the live model.
+        Arc::get_mut(&mut harness.processor)
+            .expect("test harness owns processor")
+            .turn_ack_test_budget = Some(crate::message_processor::TurnAckBudget::for_test(1));
+        TURN_ACK_EVENTS.lock().unwrap().clear();
+        let _: TurnStartResponse = harness
+            .request(
+                ClientRequest::TurnStart {
+                    request_id: RequestId::Integer(55_002),
+                    params: TurnStartParams {
+                        thread_id: thread_id.clone(),
+                        input: vec![UserInput::Text {
+                            text: "warm turn".to_string(),
+                            text_elements: Vec::new(),
+                        }],
+                        ..Default::default()
+                    },
+                },
+                /*trace*/ None,
+            )
+            .await;
+        let ack = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+            loop {
+                if let Some(ack) = TURN_ACK_EVENTS.lock().unwrap().pop() {
+                    break ack;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("warm turn/start ack should be emitted");
+        assert_eq!(
+            ack["turn_path"], "loaded_projected",
+            "the warm turn must take the projected path, otherwise this test proves nothing about it"
+        );
+
+        let sent = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
+            loop {
+                let requests = harness._server.received_requests().await.unwrap_or_default();
+                let responses = requests
+                    .into_iter()
+                    .filter(|request| request.url.path().ends_with("/responses"))
+                    .collect::<Vec<_>>();
+                // Only a request past the seed turn's baseline can be the warm
+                // turn's, and it must actually carry this turn's input: other
+                // background model requests (memory, titles) can append to the
+                // same list, so counting alone would let this test pass on
+                // someone else's request.
+                if let Some(warm) = responses.iter().skip(baseline).find(|request| {
+                    serde_json::from_slice::<serde_json::Value>(&request.body)
+                        .ok()
+                        .is_some_and(|body| body["input"].to_string().contains("warm turn"))
+                }) {
+                    break serde_json::from_slice::<serde_json::Value>(&warm.body)
+                        .expect("mock request JSON");
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("warm turn should reach the model provider");
+        assert_eq!(
+            sent["model"], "live-model",
+            "a warm turn must ask for the live model, not the rollout's run config"
+        );
+        assert_ne!(
+            sent["model"], "tail-run-config-model",
+            "a stale run config, stored or in the rollout tail, must never decide the model"
+        );
+
+        harness.shutdown().await;
+        Ok(())
+    })
+}
+
 #[test]
 #[serial(app_server_tracing)]
 fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
