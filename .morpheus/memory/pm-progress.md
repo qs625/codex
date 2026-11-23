@@ -1757,3 +1757,44 @@ Deliberately **not** touched: any dev checkout's `target/`, `archived_sessions`
 Note for next time: the gate is a real one and it fired for three owners at
 once. The cheapest first move is the canonical release dir, not a dev target,
 because dev targets are the thing the owners are actively using.
+
+### Closed: plugin cache "re-pays 42ms per thread" was my misreading (2026-11-23)
+
+I filed this as a real per-send cost based on `merge_plugin_agent_roles_ms` =
+0.361 / 42.867 / 42.648 across three spawns. `owner_dev_2`'s clean measurement
+overturns that premise:
+
+```
+MISS=3  WRITE=3  HIT=111
+merge_plugin_agent_roles_ms = 37.3 / 64.2 / 67.8
+```
+
+Three different `SessionFlags` combinations produced three cold loads; the next
+111 admissions were all cache hits at 0.4-1ms. So the cost is **once per distinct
+session-config combination**, not once per thread. In steady state (one user, one
+thread config) it is not paid at all.
+
+Root cause of the misses, for the record: `config_version` is
+`version_for_toml(effective_config())`, and `SessionFlags` carries
+`model / model_reasoning_effort / personality / service_tier / approval_policy /
+developer_instructions`. Those differ per session, so the key differs. Verified
+that **none** of those are read by plugin loading: `load_plugins_from_layer_stack`
+consumes only (a) `configured_plugins_from_stack` -> `effective_user_config()`
+(User layer only), (b) `skill_config_rules_from_stack` (User + SessionFlags
+`skills` key only), and (c) explicit params (`plugin_hooks_enabled`,
+`restriction_product`, store, remote manifest). The measured SessionFlags bodies
+contain zero occurrences of `skills`.
+
+Decision: **do not narrow the key.** Narrowing it means replacing "any config
+change invalidates" with "the subset I believe plugins read", and that subset
+cannot be expressed without a new cross-crate contract. The current
+over-invalidation is the safety net against future key drift; trading it for a
+one-off 40-65ms on config-combination switches is not proportionate. The
+alternative "minimal correct form" (hash the loader's inputs, compute the key in
+`loader.rs` next to the consumer) was considered and rejected for the same
+reason: it is still a new contract that redefines cache correctness.
+
+Rejected as a consequence: the earlier plan to make the plugin cache hit across
+threads. Also worth noting for future planning: my original brief to dev2 was
+built on a wrong premise, and it was the measurement — not my reasoning — that
+caught it. Report: `analysis-artifacts/plugin-cache-diag/REPORT.md`.
