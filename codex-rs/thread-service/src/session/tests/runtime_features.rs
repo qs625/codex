@@ -4219,12 +4219,14 @@ async fn skill_config_version_skips_cache_clear_only_when_unchanged() {
 /// immediately visible even without any config change. With the version gate,
 /// later admissions keep the cache and the stale body stays until an explicit
 /// invalidation (or a config change) clears it.
+///
+/// The load input uses an isolated skill stack plus one explicit plugin root so
+/// the cache key is deterministic and independent of other tests' shared skill
+/// roots (the config-derived roots can churn under parallel execution, which
+/// would legitimately change the key and mask a real clear).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     let codex_home = tempfile::tempdir().expect("codex home");
-    // Write the skill before the session is built so the session's skill
-    // prewarm observes it; otherwise the first lookup is a legitimate cache hit
-    // on an empty scan.
     let skill_dir = codex_home.path().join("skills").join("cached");
     std::fs::create_dir_all(&skill_dir).expect("create skill dir");
     let skill_path = skill_dir.join("SKILL.md");
@@ -4245,22 +4247,36 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     .await
     .expect("build session");
     let config = (*session.get_config().await).clone();
+
+    let skills_input = skill_service_api::SkillsLoadInput::new(
+        config.cwd.clone(),
+        vec![plugin_service_api::PluginSkillRoot {
+            path: codex_home
+                .path()
+                .join("skills")
+                .abs(),
+            plugin_id: "cached@test".to_string(),
+        }],
+        skill_service_api::SkillConfigLayerStack::new(Vec::new()),
+        /*bundled_skills_enabled*/ false,
+    );
     // The loader canonicalizes skill paths (on macOS `/var/...` resolves to
     // `/private/var/...`), so compare against the canonical path.
     let canonical_skill_path = codex_utils_absolute_path::AbsolutePathBuf::try_from(
-        skill_path
-            .canonicalize()
-            .expect("canonical skill path"),
+        skill_path.canonicalize().expect("canonical skill path"),
     )
     .expect("absolute skill path");
 
-    async fn load_description(session: &Session, config: &Config, skill_path: &codex_utils_absolute_path::AbsolutePathBuf) -> String {
-        let skills_input = crate::build_skill_service_input_from_config(config, Vec::new());
+    async fn load_description(
+        session: &Session,
+        input: &skill_service_api::SkillsLoadInput,
+        skill_path: &codex_utils_absolute_path::AbsolutePathBuf,
+    ) -> String {
         let outcome = session
             .services
             .skill_service
             .skills_for_config(
-                &skills_input,
+                input,
                 Some(std::sync::Arc::clone(&codex_file_system::LOCAL_FS)),
             )
             .await;
@@ -4290,7 +4306,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .await
         .expect("first admission applies");
     assert_eq!(
-        load_description(&session, &config, &canonical_skill_path).await,
+        load_description(&session, &skills_input, &canonical_skill_path).await,
         "first"
     );
 
@@ -4310,7 +4326,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     // clear the cache, so the edit stays invisible until an explicit clear.
     write_skill("second");
     assert_eq!(
-        load_description(&session, &config, &canonical_skill_path).await,
+        load_description(&session, &skills_input, &canonical_skill_path).await,
         "first",
         "an unchanged config must keep the cached skill outcome"
     );
@@ -4325,7 +4341,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .await
         .expect("third admission applies");
     assert_eq!(
-        load_description(&session, &config, &canonical_skill_path).await,
+        load_description(&session, &skills_input, &canonical_skill_path).await,
         "first",
         "a later admission with an unchanged config must not observe the edit"
     );
@@ -4333,7 +4349,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     // Explicit invalidation still makes the edit visible.
     session.services.skill_service.clear_cache();
     assert_eq!(
-        load_description(&session, &config, &canonical_skill_path).await,
+        load_description(&session, &skills_input, &canonical_skill_path).await,
         "second"
     );
 }
