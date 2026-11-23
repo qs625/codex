@@ -1591,3 +1591,29 @@ this whole effort runs on), but note that it is diagnostic-mode-only overhead
 and must not be attributed to the user path. If the flag is ever turned off,
 expect warm turns to get a few ms faster and all `turn_start_phases` /
 `skills_for_config_phases` / `session_spawn_phases` data to disappear.
+
+### Follow-up: local serialization is not the 32ms either (2026-11-23)
+
+The entry above closed the connection question with loopback TTFB, but the
+`http_transport_open` span also contains body preparation, so "not TCP" is not
+yet "not local". Measured it directly instead of reasoning about it.
+
+Standalone release benchmark (`/tmp/serbench`, serde_json only) reproducing the
+real request shape — 32KB instructions, 288 tool definitions with 800-byte
+descriptions, 300 input items with 4KB text each — serializes to **1,519,815
+bytes in 1.14ms** (best of 7).
+
+So `serde_json::to_vec` on a 1.5MB body is ~1ms, roughly 0.75ms/MB. The
+observed `http_transport_open` scales at ~16ms/MB (346KB → 13ms, 4.1MB → 69ms),
+about 20× that. Local serialization therefore does not explain the span either.
+
+What remains inside the span and scales with body size: writing the body to the
+socket, and the traex proxy (`127.0.0.1:8766`, pid 57411) reading it before
+replying. The proxy is a local dev component, not our product. I did not
+separate "socket write" from "proxy read" — that would need a proxy-side
+instrumentation point we do not own.
+
+Net position: the 32ms is not TCP setup (0.5ms), not TLS (plain http), not
+client construction (150-470µs, outside the span), and not local JSON
+serialization (1.14ms). It is upstream/proxy-side and **not ours to fix**. Do not
+reopen this as a client-side optimization without a proxy-side measurement.
