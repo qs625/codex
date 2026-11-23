@@ -1378,6 +1378,20 @@ impl RolloutRecorder {
         // argument.
         let mut turn_context_dedup = TurnContextDedupState::default();
         Self::for_each_rollout_line(path, |trimmed| {
+            // Fast path: a `turn_context` line whose identity fields and both
+            // raw `sections` payloads match the current baseline is shrunk
+            // straight from borrowed JSON, so the ~1MB payload is never
+            // materialised. This must run before the full parse below: that
+            // parse is the cost this change exists to remove.
+            //
+            // `observe_nonempty_line(None)` is equivalent to passing the parsed
+            // line here: for `TurnContext` the accumulator only bumps
+            // `lines_scanned`, which `None` does identically.
+            if let Some(shrunk) = turn_context_dedup.try_shrink_from_raw(trimmed) {
+                summary.observe_nonempty_line(None);
+                items.push(RolloutItem::TurnContext(shrunk));
+                return;
+            }
             let parsed = match parse_rollout_line_before_legacy_filter(trimmed) {
                 Ok(parsed) => parsed,
                 Err(e) => {
@@ -1425,7 +1439,10 @@ impl RolloutRecorder {
                         items.push(RolloutItem::Compacted(item));
                     }
                     RolloutItem::TurnContext(mut item) => {
-                        turn_context_dedup.shrink_if_repeated(&mut item);
+                        // Full parse already happened; apply the baseline typed
+                        // comparison. When the record is kept in full it becomes
+                        // the new baseline (typed + raw together).
+                        turn_context_dedup.shrink_if_repeated(&mut item, trimmed);
                         items.push(RolloutItem::TurnContext(item));
                     }
                     RolloutItem::EventMsg(_ev) => {
@@ -1918,7 +1935,7 @@ struct TurnContextDedupState {
     ///
     /// The whole snapshot pair is compared, not just `sections`, so a change in
     /// any identity field also forces a full record to be retained.
-    last_by_id: std::collections::HashMap<String, SnapshotPair>,
+    last_by_id: std::collections::HashMap<String, DedupBaseline>,
 }
 
 type SnapshotPair = (
@@ -1926,25 +1943,266 @@ type SnapshotPair = (
     Option<protocol::protocol::InjectedContextEnvelope>,
 );
 
+/// One durable record's baselines, keyed by prepared display id.
+///
+/// `typed` is exactly what the original comparison kept. `raw` holds the raw
+/// JSON text of the same record's two `sections` payloads so a repeated turn can
+/// be recognised without materialising them. Both halves are written together,
+/// and only from the keep-full branch, so they always describe one record.
+struct DedupBaseline {
+    typed: SnapshotPair,
+    raw: Option<RawSections>,
+}
+
+/// Raw JSON text of one record's `sections` payloads.
+///
+/// `assembly` is `None` when the record had no assembly envelope, which is
+/// distinct from an empty array `[]`.
+struct RawSections {
+    prepared: Box<serde_json::value::RawValue>,
+    assembly: Option<Box<serde_json::value::RawValue>>,
+}
+
+/// Shadow of [`protocol::protocol::RolloutLine`], restricted to `turn_context`.
+///
+/// Deserialising this never materialises a `sections` payload: both arrays stay
+/// borrowed as raw JSON. That is what makes the resume fast path cheap.
+#[derive(serde::Deserialize)]
+struct TurnContextLineShadow {
+    /// Required by [`protocol::protocol::RolloutLine`], so a successful shadow
+    /// parse implies the full parse would also succeed and the fast path can
+    /// never admit a line the baseline would have rejected.
+    #[serde(rename = "timestamp")]
+    _timestamp: String,
+    #[serde(rename = "type")]
+    kind: String,
+    payload: TurnContextShadow,
+}
+
+/// Shadow of [`protocol::protocol::TurnContextItem`].
+///
+/// `deny_unknown_fields` is deliberate: if `TurnContextItem` ever gains a field,
+/// this shadow stops deserialising and the caller falls back to the full parse.
+/// Structure drift then costs a little performance instead of silently dropping
+/// data. Optionality mirrors the real type one for one.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TurnContextShadow {
+    #[serde(default)]
+    turn_id: Option<String>,
+    #[serde(default)]
+    trace_id: Option<String>,
+    cwd: PathBuf,
+    #[serde(default)]
+    current_date: Option<String>,
+    #[serde(default)]
+    timezone: Option<String>,
+    approval_policy: protocol::protocol::AskForApproval,
+    sandbox_policy: protocol::protocol::SandboxPolicy,
+    #[serde(default)]
+    permission_profile: Option<protocol::models::PermissionProfile>,
+    network: Option<protocol::protocol::TurnContextNetworkItem>,
+    #[serde(default)]
+    file_system_sandbox_policy: Option<protocol::permissions::FileSystemSandboxPolicy>,
+    model: String,
+    personality: Option<protocol::config_types::Personality>,
+    #[serde(default)]
+    collaboration_mode: Option<protocol::config_types::CollaborationMode>,
+    #[serde(default)]
+    realtime_active: Option<bool>,
+    effort: Option<protocol::openai_models::ReasoningEffort>,
+    summary: protocol::config_types::ReasoningSummary,
+    user_instructions: Option<String>,
+    developer_instructions: Option<String>,
+    #[serde(default)]
+    init_context_snapshot: Option<SnapshotShadow>,
+    final_output_json_schema: Option<Value>,
+    truncation_policy: Option<protocol::protocol::TruncationPolicy>,
+}
+
+/// Shadow of [`protocol::protocol::InitContextSnapshot`].
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnapshotShadow {
+    #[serde(default)]
+    developer_sections: Vec<String>,
+    #[serde(default)]
+    contextual_user_sections: Vec<String>,
+    #[serde(default)]
+    prepared_display_item: Option<PreparedShadow>,
+    #[serde(default)]
+    assembly: Option<AssemblyShadow>,
+}
+
+/// Shadow of [`protocol::items::InjectedContextItem`] with borrowed sections.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct PreparedShadow {
+    id: String,
+    #[serde(default)]
+    kind: Option<protocol::items::InjectedContextKind>,
+    #[serde(default)]
+    injection_reason: Option<String>,
+    title: String,
+    preview: String,
+    sections: Box<serde_json::value::RawValue>,
+}
+
+/// Shadow of [`protocol::protocol::InjectedContextEnvelope`] with borrowed
+/// sections.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct AssemblyShadow {
+    id: String,
+    #[serde(default)]
+    injection_reason: Option<String>,
+    sections: Box<serde_json::value::RawValue>,
+}
+
+impl TurnContextShadow {
+    /// Rebuild the real item with both `sections` arrays emptied.
+    ///
+    /// This is exactly the shape [`TurnContextDedupState::shrink_if_repeated`]
+    /// produces for a repeated snapshot, so both paths are interchangeable
+    /// downstream.
+    fn into_shrunk(self) -> protocol::protocol::TurnContextItem {
+        let init_context_snapshot = self.init_context_snapshot.map(|snapshot| {
+            protocol::protocol::InitContextSnapshot {
+                developer_sections: snapshot.developer_sections,
+                contextual_user_sections: snapshot.contextual_user_sections,
+                prepared_display_item: snapshot.prepared_display_item.map(|prepared| {
+                    protocol::items::InjectedContextItem {
+                        id: prepared.id,
+                        kind: prepared.kind,
+                        injection_reason: prepared.injection_reason,
+                        title: prepared.title,
+                        preview: prepared.preview,
+                        sections: Vec::new(),
+                    }
+                }),
+                assembly: snapshot.assembly.map(|assembly| {
+                    protocol::protocol::InjectedContextEnvelope {
+                        id: assembly.id,
+                        injection_reason: assembly.injection_reason,
+                        sections: Vec::new(),
+                    }
+                }),
+            }
+        });
+        protocol::protocol::TurnContextItem {
+            turn_id: self.turn_id,
+            trace_id: self.trace_id,
+            cwd: self.cwd,
+            current_date: self.current_date,
+            timezone: self.timezone,
+            approval_policy: self.approval_policy,
+            sandbox_policy: self.sandbox_policy,
+            permission_profile: self.permission_profile,
+            network: self.network,
+            file_system_sandbox_policy: self.file_system_sandbox_policy,
+            model: self.model,
+            personality: self.personality,
+            collaboration_mode: self.collaboration_mode,
+            realtime_active: self.realtime_active,
+            effort: self.effort,
+            summary: self.summary,
+            user_instructions: self.user_instructions,
+            developer_instructions: self.developer_instructions,
+            init_context_snapshot,
+            final_output_json_schema: self.final_output_json_schema,
+            truncation_policy: self.truncation_policy,
+        }
+    }
+}
+
 impl TurnContextDedupState {
-    fn shrink_if_repeated(&mut self, item: &mut protocol::protocol::TurnContextItem) {
+    /// Try to shrink a `turn_context` line without materialising its sections.
+    ///
+    /// Must run *before* the full parse: it borrows both `sections` arrays as raw
+    /// JSON and only builds a typed item when the line is provably identical to
+    /// the recorded baseline.
+    ///
+    /// Returns `Some(item)` with both `sections` cleared, matching exactly what
+    /// [`Self::shrink_if_repeated`] would produce for the same input. Returns
+    /// `None` for every other line; the caller must then run the full parse and
+    /// call [`Self::shrink_if_repeated`], keeping dedup decisions identical to
+    /// the baseline.
+    fn try_shrink_from_raw(&self, trimmed: &str) -> Option<protocol::protocol::TurnContextItem> {
+        let shadow: TurnContextLineShadow = serde_json::from_str(trimmed).ok()?;
+        if shadow.kind != "turn_context" {
+            return None;
+        }
+        let snapshot = shadow.payload.init_context_snapshot.as_ref()?;
+        let prepared = snapshot.prepared_display_item.as_ref()?;
+        let baseline = self.last_by_id.get(&prepared.id)?;
+        let raw = baseline.raw.as_ref()?;
+
+        // These four conditions together are exactly the baseline's
+        // whole-`SnapshotPair` equality (`prepared == previous.0 &&
+        // assembly == previous.1`), with the large payloads compared as raw
+        // text: 1) `prepared` fields other than `sections`; 2) `prepared.sections`
+        // raw text; 3) `assembly` fields other than `sections`; 4)
+        // `assembly.sections` raw text. Dropping any one would shrink a line the
+        // baseline keeps full.
+        let prepared_identity_matches = {
+            let previous = &baseline.typed.0;
+            previous.id == prepared.id
+                && previous.kind == prepared.kind
+                && previous.injection_reason == prepared.injection_reason
+                && previous.title == prepared.title
+                && previous.preview == prepared.preview
+        };
+        let prepared_sections_match = raw.prepared.get() == prepared.sections.get();
+        let assembly_identity_matches =
+            match (baseline.typed.1.as_ref(), snapshot.assembly.as_ref()) {
+                (None, None) => true,
+                (Some(previous), Some(current)) => {
+                    previous.id == current.id
+                        && previous.injection_reason == current.injection_reason
+                }
+                _ => false,
+            };
+        let assembly_sections_match = match (raw.assembly.as_deref(), snapshot.assembly.as_ref()) {
+            (None, None) => true,
+            (Some(sections), Some(current)) => sections.get() == current.sections.get(),
+            _ => false,
+        };
+        if !(prepared_identity_matches
+            && prepared_sections_match
+            && assembly_identity_matches
+            && assembly_sections_match)
+        {
+            return None;
+        }
+        Some(shadow.payload.into_shrunk())
+    }
+
+    /// Apply the baseline dedup rule to a fully parsed item.
+    ///
+    /// Returns `true` when the item was shrunk. This is the only place the
+    /// baseline map is written, so the typed pair and the raw text always
+    /// describe the same record.
+    fn shrink_if_repeated(
+        &mut self,
+        item: &mut protocol::protocol::TurnContextItem,
+        trimmed: &str,
+    ) -> bool {
         let Some(snapshot) = item.init_context_snapshot.as_mut() else {
-            return;
+            return false;
         };
         let Some(prepared) = snapshot.prepared_display_item.as_ref() else {
             // Legacy text-only snapshots (`prepared_display_item: None` with
             // non-empty `developer_sections`) must stay verbatim: the display
             // upgrade path keys off those text sections, and they are small.
-            return;
+            return false;
         };
         let id = prepared.id.clone();
         // Compare against the last full record without cloning: repeated turns
         // are the common case, and a 2MB clone per turn would add churn on the
         // very path this change targets.
-        let repeated = self
-            .last_by_id
-            .get(&id)
-            .is_some_and(|previous| previous.0 == *prepared && previous.1 == snapshot.assembly);
+        let repeated = self.last_by_id.get(&id).is_some_and(|previous| {
+            previous.typed.0 == *prepared && previous.typed.1 == snapshot.assembly
+        });
         if repeated {
             // Same content as the previous turn for this id: keep identity,
             // drop the payload. `assembly` is a separate copy in durable
@@ -1955,10 +2213,24 @@ impl TurnContextDedupState {
             if let Some(assembly) = snapshot.assembly.as_mut() {
                 assembly.sections.clear();
             }
-            return;
+            return true;
         }
-        let current: SnapshotPair = (prepared.clone(), snapshot.assembly.clone());
-        self.last_by_id.insert(id, current);
+        let typed: SnapshotPair = (prepared.clone(), snapshot.assembly.clone());
+        // The raw baseline is read back from the same line that produced
+        // `typed`, so the two entries always describe one record. A shadow
+        // failure stores `None`, disabling the fast path for this id only.
+        let raw = serde_json::from_str::<TurnContextLineShadow>(trimmed)
+            .ok()
+            .and_then(|shadow| shadow.payload.init_context_snapshot)
+            .and_then(|snapshot| {
+                let prepared = snapshot.prepared_display_item?;
+                Some(RawSections {
+                    prepared: prepared.sections,
+                    assembly: snapshot.assembly.map(|assembly| assembly.sections),
+                })
+            });
+        self.last_by_id.insert(id, DedupBaseline { typed, raw });
+        false
     }
 }
 

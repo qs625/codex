@@ -28,7 +28,7 @@ state-api = { workspace = true }
 codex-utils-path = { workspace = true }
 codex-utils-string = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 time = { workspace = true, features = [
     "formatting",
     "local-offset",

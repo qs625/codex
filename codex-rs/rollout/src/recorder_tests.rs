@@ -3968,6 +3968,182 @@ async fn turn_context_dedup_leaves_legacy_snapshots_untouched() -> std::io::Resu
     Ok(())
 }
 
+fn full_context_fixture(turn_id: &str) -> TurnContextItem {
+    let mut context = compact_turn_context_item(turn_id);
+    context.trace_id = Some("trace-1".to_string());
+    context.current_date = Some("2026-11-23".to_string());
+    context.timezone = Some("Asia/Shanghai".to_string());
+    context.network = Some(protocol::protocol::TurnContextNetworkItem {
+        allowed_domains: vec!["example.com".to_string()],
+        denied_domains: Vec::new(),
+    });
+    context.personality = Some(protocol::config_types::Personality::Pragmatic);
+    context.realtime_active = Some(false);
+    context.user_instructions = Some("user instructions".to_string());
+    context.developer_instructions = Some("developer instructions".to_string());
+    context.truncation_policy = Some(protocol::protocol::TruncationPolicy::Tokens(1000));
+    context.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: vec!["dev-a".to_string(), "dev-b".to_string()],
+        contextual_user_sections: vec!["user-a".to_string()],
+        prepared_display_item: Some(dedup_prepared("prepared-1", "v1", 3)),
+        assembly: Some(dedup_assembly("prepared-1", 3, "v1")),
+    });
+    context
+}
+
+fn rollout_line_json(context: &TurnContextItem) -> String {
+    serde_json::to_string(&RolloutLine {
+        timestamp: "2026-11-23T08:00:00Z".to_string(),
+        item: RolloutItem::TurnContext(context.clone()),
+    })
+    .expect("serialize rollout line")
+}
+
+/// The shadow must reconstruct byte-identical output to the full parser for the
+/// realistic wire shape; otherwise the fast path could silently diverge.
+#[test]
+fn turn_context_shadow_reconstruction_matches_full_parse() {
+    for context in [
+        full_context_fixture("turn-full"),
+        // Legacy text-only snapshot: no prepared item, so the shadow still has to
+        // accept it (the dedup path then declines to shrink).
+        dedup_context(
+            "turn-legacy",
+            None,
+            None,
+            vec!["legacy developer".to_string()],
+        ),
+        // Minimal snapshot: no assembly envelope at all.
+        dedup_context(
+            "turn-no-assembly",
+            Some(dedup_prepared("prepared-2", "v2", 2)),
+            None,
+            Vec::new(),
+        ),
+    ] {
+        let line = rollout_line_json(&context);
+        let shadow: TurnContextLineShadow =
+            serde_json::from_str(&line).expect("shadow parses realistic line");
+        let from_shadow = shadow.payload.into_shrunk();
+
+        // The full parser followed by the shrink step is the reference shape.
+        let parsed: RolloutLine = serde_json::from_str(&line).expect("full parse");
+        let RolloutItem::TurnContext(mut expected) = parsed.item else {
+            panic!("expected turn context");
+        };
+        if let Some(snapshot) = expected.init_context_snapshot.as_mut() {
+            if let Some(prepared) = snapshot.prepared_display_item.as_mut() {
+                prepared.sections.clear();
+            }
+            if let Some(assembly) = snapshot.assembly.as_mut() {
+                assembly.sections.clear();
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(&from_shadow).unwrap(),
+            serde_json::to_value(&expected).unwrap(),
+            "shadow reconstruction must equal full parse + shrink"
+        );
+    }
+}
+
+/// Removing a required field must make the shadow fail so the caller falls back
+/// to the full parser, which keeps reporting the same parse error as before.
+#[test]
+fn turn_context_shadow_rejects_missing_required_field() {
+    let line = rollout_line_json(&full_context_fixture("turn-required"));
+    let mut value: serde_json::Value = serde_json::from_str(&line).unwrap();
+    value["payload"]
+        .as_object_mut()
+        .expect("payload object")
+        .remove("cwd");
+
+    let stripped = serde_json::to_string(&value).unwrap();
+    assert!(
+        serde_json::from_str::<TurnContextLineShadow>(&stripped).is_err(),
+        "shadow must reject a line missing a required field"
+    );
+    // The full parser rejects it too, so the fallback keeps the baseline error.
+    assert!(
+        serde_json::from_str::<RolloutLine>(&stripped).is_err(),
+        "full parse must also reject the same line"
+    );
+}
+
+/// Unknown fields must also fail the shadow: this is what turns a future
+/// `TurnContextItem` field addition into a fallback instead of silent data loss.
+#[test]
+fn turn_context_shadow_rejects_unknown_field() {
+    let line = rollout_line_json(&full_context_fixture("turn-unknown"));
+    let mut value: serde_json::Value = serde_json::from_str(&line).unwrap();
+    value["payload"]["future_field"] = serde_json::json!("unexpected");
+    let extended = serde_json::to_string(&value).unwrap();
+    assert!(
+        serde_json::from_str::<TurnContextLineShadow>(&extended).is_err(),
+        "deny_unknown_fields must reject a new field so the caller falls back"
+    );
+}
+
+/// Typed-equal but raw-different neighbours must still shrink exactly like the
+/// baseline: raw equality is only a fast path, never the decision.
+#[tokio::test]
+async fn turn_context_dedup_shrinks_typed_equal_but_raw_different() -> std::io::Result<()> {
+    let context = full_context_fixture("turn-raw");
+    let canonical = rollout_line_json(&context);
+    // Re-indent only the `sections` arrays. Same typed value, different raw text.
+    let raw_variant = canonical.replacen("[\"dev-a\"", "[ \"dev-a\"", 1);
+    assert_ne!(
+        canonical, raw_variant,
+        "variant must differ in raw bytes only"
+    );
+    let typed_a: RolloutLine = serde_json::from_str(&canonical).unwrap();
+    let typed_b: RolloutLine = serde_json::from_str(&raw_variant).unwrap();
+    assert_eq!(
+        serde_json::to_value(&typed_a).unwrap(),
+        serde_json::to_value(&typed_b).unwrap(),
+        "the two lines must be typed-equal"
+    );
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-00-00", Uuid::from_u128(8888))?;
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+    writeln!(file, "{canonical}")?;
+    writeln!(file, "{raw_variant}")?;
+    drop(file);
+
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    let contexts = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(contexts.len(), 2);
+    assert!(
+        !contexts[0]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .unwrap()
+            .sections
+            .is_empty(),
+        "first record owns the full payload"
+    );
+    assert!(
+        contexts[1]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .unwrap()
+            .sections
+            .is_empty(),
+        "typed-equal neighbour shrinks even though its raw sections text differs"
+    );
+    Ok(())
+}
+
 fn restart_history_projection(items: &[RolloutItem]) -> Vec<String> {
     items
         .iter()
