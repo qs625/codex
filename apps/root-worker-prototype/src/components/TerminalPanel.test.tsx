@@ -382,10 +382,6 @@ test("TerminalPanel focuses xterm only from explicit focus requests", () => {
     "requestTerminalViewportFocus(nextState.activeTabId);",
     sourceIndex(source, "const createTerminal = ("),
   );
-  const liveCommandFocusIndex = sourceIndex(
-    source,
-    "const focusLiveCommand = (command: (typeof liveCommands)[number]) => {",
-  );
   sourceIndex(
     source,
     "requestTerminalViewportFocus(tab.id);",
@@ -396,11 +392,6 @@ test("TerminalPanel focuses xterm only from explicit focus requests", () => {
     unconditionalMountFocusIndex,
     -1,
     "terminal mount/replay updates must not unconditionally steal focus",
-  );
-  sourceIndex(
-    source,
-    "requestTerminalViewportFocus(nextState.activeTabId);",
-    liveCommandFocusIndex,
   );
 });
 
@@ -483,7 +474,8 @@ test("TerminalPanel workspace variant renders only the detached session content 
     /isManagerVariant \? "terminal-panel-manager" : "terminal-panel-workspace"/,
   );
   assert.match(managerSource, /panel-content-header terminal-header/);
-  assert.match(managerSource, /aria-label=\{t\("liveCommands"\)\}/);
+  assert.doesNotMatch(managerSource, /terminal-live-commands/);
+  assert.doesNotMatch(managerSource, /t\("liveCommands"\)/);
   assert.match(managerSource, /aria-label=\{t\("tabs"\)\}/);
   assert.match(managerSource, /aria-label=\{t\("newShellTerminal"\)\}/);
   assert.doesNotMatch(managerSource, /aria-label=\{t\("settings"\)\}/);

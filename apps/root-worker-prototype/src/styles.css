@@ -7923,51 +7923,6 @@ button.input-fact-content {
   background: rgba(250, 250, 249, 0.76);
 }
 
-.terminal-live-commands {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid rgba(16, 24, 40, 0.08);
-  background: rgba(250, 250, 249, 0.76);
-}
-
-.terminal-live-commands-label {
-  flex: none;
-  color: #57534e;
-  font-size: 10px;
-  font-weight: 750;
-}
-
-.terminal-live-command-list {
-  display: flex;
-  min-width: 0;
-  gap: 5px;
-  overflow-x: auto;
-}
-
-.terminal-live-command {
-  display: flex;
-  min-width: 0;
-  max-width: 180px;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 7px;
-  border: 1px solid rgba(15, 118, 110, 0.2);
-  border-radius: 6px;
-  background: rgba(240, 253, 250, 0.7);
-  color: #115e59;
-  cursor: pointer;
-  font-size: 10px;
-}
-
-.terminal-live-command > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .terminal-reattach-button {
   width: auto;
   min-width: max-content;
@@ -8224,7 +8179,6 @@ button.input-fact-content {
 .right-panel .browser-tab-strip,
 .right-panel .browser-toolbar,
 .right-panel .browser-status-row,
-.right-panel .terminal-live-commands,
 .right-panel .terminal-status-row,
 .right-panel .preview-utility-strip,
 .right-panel .git-graph-section,

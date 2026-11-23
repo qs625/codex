@@ -19,7 +19,6 @@ import {
   type PendingTerminalViewportFocusRequest,
   type TerminalCommandFocusRequest,
 } from "../lib/terminalCommandFocus";
-import { selectRunningActiveCommandItems } from "../lib/activeCommands";
 import {
   writeWorkspaceObjectDragData,
   type WorkspaceObjectDragPayload,
@@ -830,29 +829,6 @@ export function TerminalPanel({
     terminalStateLoaded,
   ]);
 
-  const liveCommands = selectRunningActiveCommandItems(thread);
-
-  const focusLiveCommand = (command: (typeof liveCommands)[number]) => {
-    if (!thread) {
-      return;
-    }
-    void window.codexDesktop
-      .focusTerminalCommand({
-        threadId: thread.id,
-        commandItemId: command.id,
-        processId: command.processId,
-        command: command.command,
-        cwd: command.cwd,
-        status: command.status,
-      })
-      .then(({ state: nextState }) => {
-        setState(nextState);
-        requestTerminalViewportFocus(nextState.activeTabId);
-        setLocalError(null);
-      })
-      .catch((error) => setLocalError(toTerminalError(error)));
-  };
-
   const terminalTabDragPayload = (
     tab: TerminalPanelState["tabs"][number],
   ): Extract<WorkspaceObjectDragPayload, { kind: "terminal" }> => ({
@@ -880,28 +856,6 @@ export function TerminalPanel({
               <h2 title={activeTab?.title}>{activeTab?.title ?? t("terminal")}</h2>
             </div>
           </header>
-
-          {liveCommands.length > 0 ? (
-            <div className="terminal-live-commands" aria-label={t("liveCommands")}>
-              <span className="terminal-live-commands-label">
-                {t("liveCommands")}
-              </span>
-              <div className="terminal-live-command-list">
-                {liveCommands.map((command) => (
-                  <button
-                    key={command.id}
-                    type="button"
-                    className="terminal-live-command"
-                    title={command.command}
-                    onClick={() => focusLiveCommand(command)}
-                  >
-                    <span className="terminal-status-dot running" />
-                    <span>{command.command}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
 
           <div
             className="browser-tab-strip terminal-tab-strip"
