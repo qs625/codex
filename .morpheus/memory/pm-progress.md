@@ -1900,3 +1900,95 @@ plus 5 `app-server --lib` failures. Not fixed, out of scope.
 Process lesson: I asserted a merge contained a commit without checking ancestry.
 The owner's own verification caught it. When recording what canonical contains,
 check `merge-base --is-ancestor` rather than trusting a merge summary.
+
+### Merged: skill-cache test isolation (`7b06462a65` → `386e97e2f0`) (2026-11-23)
+
+The dev1 test-isolation commit that was left unmerged is now in canonical. Its
+parent `91527d5dee` (the skill cache version gate) was already an ancestor of
+`main`, and `git merge-tree` reported a clean merge, so the only content is the
+test change.
+
+Why it matters beyond green tests: the previous version derived its
+`SkillsLoadInput` from the live config, so other tests' shared skill roots could
+change the cache key between admissions and make a real regression look like a
+legitimate cache miss. It now uses an isolated skill stack plus one explicit
+plugin root, so the key is deterministic and the assertion "an unchanged config
+must keep the cached outcome" can actually fail when broken.
+
+`source_workspace-dev-2` and `-3` were fast-forwarded to `386e97e2f0` while idle
+and clean. dev1 stays on its own branch because it holds the ModelHub work.
+
+### Disk: cleanup script was stalled on a dry run; shared target is the real consumer (2026-11-23)
+
+Free space dropped to 29GiB (below the 30GiB gate). The daily `disk-cleanup`
+subscription had fired at 04:30 but skipped (`cargo/rustc is running`), and a
+dry run I started took minutes because it `du`s every fingerprint directory
+individually.
+
+Attribution this round: `~/.cargo/targets` is 38G, of which
+`shared-deps` is 27G and `source_workspace-50c3ce8f` is 11G. The per-checkout
+`codex-rs/target` dirs (dev 46G, dev-3 24G, canonical 24G, dev-2 8.6G) are a
+separate 100G+ pile. `~/.morpheus/archived_sessions` is 42G of real user data
+and stays untouched.
+
+Running the script for real with `THRESHOLD_GB=100 TARGET_GB=60` (incremental
+state, then fingerprint pruning) recovered 29GiB → 41GiB so far. Note the script
+never deletes a dev checkout's `target/debug/{build,deps}` unless the checkout is
+clean **and** untouched for a day, so dev1's active 46G cache is safe.
+
+### Duplicate dispatch: ModelHub deletion went to two owners (2026-11-23)
+
+`owner_dev` hit `429 Too Many Requests` mid-task and its thread showed `errored`.
+I read that as "dead" and dispatched the same ModelHub deletion to `owner_dev_2`.
+`owner_dev` was in fact still alive and had the more complete implementation.
+
+Cost: one wasted implementation plus a forced `git checkout -- .` on dev2. No
+wrong code was committed, because neither owner had committed yet.
+
+Lesson: a `429` retry-exhausted status is not proof the owner stopped working;
+before re-dispatching, check the checkout for uncommitted changes and confirm the
+original owner's state. Duplicate dispatch is worse than waiting, because it
+costs an owner's whole working set.
+
+Both versions were read before deciding. `owner_dev_2`'s discarded version had
+two details worth keeping in the brief: source discrimination must not use
+`request_overrides` (merge writes `model_reasoning_effort` there itself), and
+provider existence must include `model_options[*]` entries with inline
+`base_url`. The kept `owner_dev` version already does both.
+
+### ModelHub deletion: owner WIP reviewed, one real defect found (2026-11-23)
+
+`owner_dev`'s uncommitted work (11 files) deletes the ModelHub transport
+special-casing (`is_modelhub_endpoint`, the `x-tt-logid`/`extra` fail-closed
+header path, `add_modelhub_headers` and its two call sites), the "Add ModelHub
+Model" UI entry and its i18n keys, and adds the persisted-provider fallback with
+an explicit `persisted_model_provider_override` flag plus
+`configured_provider_ids` layer-stack check.
+
+The fallback design is right: it never matches on the error string, it keeps
+the error when the default provider is also missing, and it only fires for a
+provider that persisted metadata injected (the caller's own `model_provider`
+selection still fails).
+
+One defect sent back as B1: `persisted_provider_fallback_warning` resolves the
+default provider as `cfg.model_provider.or(profile).unwrap_or("openai")`, but
+`load_config.rs:692-695` is `harness override.or(config_profile.model_provider)
+.or(cfg.model_provider)` — the profile outranks the top-level key. With the
+wrong order, a config whose top-level provider is valid but whose active profile
+provider is missing would "fall back" and then still fail; the inverse case
+would refuse a fallback that would have worked.
+
+Also asked for confirmation on a smaller risk: `load_config_layers` failing
+inside the existence check must not turn a resume that would otherwise open into
+a different, earlier failure.
+
+### Requirement: provider model catalog + per-model parameters — design PASS, awaiting user (2026-11-23)
+
+`ui_design` delivered `.morpheus/design/provider-model-catalog-params/review.html`
+at `4f09f7aeff` (14 assets, 10 storyboards) and its fixed reviewer returned
+`PASS` on HTML hash `2c4dca6f…` plus all asset hashes. A/Override-only rendering
+is the agreed shape; `RunModel` gets no pure-catalog base fields, and writes use
+an explicit three-state contract.
+
+Status is `design_complete_awaiting_user_approval`. No implementation owner has
+been dispatched and none will be until the user explicitly approves this design.
