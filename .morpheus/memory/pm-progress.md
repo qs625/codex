@@ -2507,3 +2507,36 @@ removing a redundant layer read. Invariants: a real config edit, profile
 switch, cwd change, or explicit reload must still take effect on the next turn;
 the effective config version must stay identical for identical inputs; no
 cross-process persistence.
+
+### Unverified signal: small-context non-reasoning floor may have regressed (2026-11-23)
+
+Comparing `response_delivery_summary` before and after the `534e937a` restart,
+restricted to `reasoning_output_tokens=0` and `input_tokens<200K`:
+
+| arm | n | p10 | p50 | min |
+| --- | --- | --- | --- | --- |
+| before restart | 363 | 1.32 s | 2.13 s | **0.95 s** |
+| after restart | 18 | 2.41 s | 2.87 s | **1.84 s** |
+
+Same-day comparison makes this look less like a time-of-day artifact:
+11-23 14:00 and 15:00 buckets were p50 1.39 s / 1.47 s with min 1.00 s / 1.04 s,
+while the 19:00 bucket (post-restart) is p50 2.87 s with min 1.84 s.
+
+What the data does and does not prove:
+
+- The pre-send local queue (`send_started - started`) is only ~45 ms, so the
+  extra ~1 s is spent waiting for upstream first text, not in Morpheus CPU.
+- `http_transport_open` p50 moved from 0 ms to 8 ms (p90 unchanged at ~55 ms),
+  which is real but far too small to explain a 1 s shift.
+- Only 18 post-restart samples exist, all inside 19:23–19:44, and
+  `reasoning_output_tokens=0` does not mean the upstream did no thinking.
+
+Deliberately **not** concluded: that the delivered code caused a regression.
+The honest status is "unverified signal, needs a controlled A/B on the same
+day with alternating capsules and a fixed prompt set". Do not file this as a
+regression, and do not dismiss it either.
+
+Data-quality note for future analysis: this table has duplicate rows per logical
+request (some with `text_deltas=0` and negative or zero latency). Deduplicate by
+`logical_request_id` and drop `latency<=0`, otherwise p50 is meaningless. The
+numbers above are already deduplicated that way.
