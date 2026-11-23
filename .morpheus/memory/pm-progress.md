@@ -1862,3 +1862,41 @@ back to the configured default, and surface a user-visible startup warning. Not
 silent. Only for a genuinely missing provider. Owner was asked to first report
 whether any existing downgrade path already handles the NotFound before writing
 code.
+
+### Correction: `9d3716a282` never reached canonical; comment contract was contradictory (2026-11-23)
+
+I recorded that `df7ec563ba` contained both `29e3e532b4` and `9d3716a282`.
+It contained only the former. Verified two ways: `git merge-base --is-ancestor
+9d3716a282 HEAD` returns false, and canonical's `thread-store-api/src/store.rs`
+still said "History in the result contains only the session cwd" immediately
+followed by "the result also carries the latest run-config event".
+
+`owner_dev_3` caught this and rebased the doc commit as `8a8de9a70e`, then added
+two regression tests on top (`8293fb8f76`). Merged to canonical as
+`071b3483d9`. All four reported file hashes matched the committed bytes.
+
+The two tests are worth keeping for how they pin behavior, not just for passing:
+
+- `warm_projection_resolves_model_from_live_config_not_a_tail_run_config`
+  (unit) — a rollout whose only run config is in the tail produces a `false`
+  projection with no `ThreadRunConfigUpdated` and no model fact, yet the
+  live-config merge still yields the live model.
+- `warm_turn_model_comes_from_live_config_not_the_tail` (end-to-end, real
+  `turn/start`) — writes the stale run config into **both** the DB column and
+  the rollout tail, then asserts `turn_path == "loaded_projected"` and that the
+  mock provider received the live model. Writing both sources is what makes it
+  able to distinguish "live is authoritative" from "the tail was skipped".
+
+Falsification was measured, not assumed: swapping the projected branch to
+`_from_history` makes the end-to-end test fail at
+`message_processor_tracing_tests.rs:818`, and restoring it leaves
+`turn_processor.rs` with a zero diff.
+
+Pre-existing failures confirmed unrelated by reproducing them on a clean
+`d4a3afe34` worktree: `thread_read_phase_measurement_real_handler_baseline`,
+`live_resume_retains_caller_flags_without_pinning_home_or_role` (stack overflow),
+plus 5 `app-server --lib` failures. Not fixed, out of scope.
+
+Process lesson: I asserted a merge contained a commit without checking ancestry.
+The owner's own verification caught it. When recording what canonical contains,
+check `merge-base --is-ancestor` rather than trusting a merge summary.
