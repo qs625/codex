@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Provider 模型目录与参数 · UI Story</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f6f7f8;
+      --surface: #fff;
+      --soft: #fafbfc;
+      --line: #dfe3e8;
+      --text: #20242a;
+      --muted: #68717c;
+      --accent: #155eef;
+      --accent-soft: #eef4ff;
+      --warn: #8a4b00;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--text);
+      font: 13px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    body.lightbox-open { overflow: hidden; }
+    button { font: inherit; }
+    code {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: #eef1f4;
+      overflow-wrap: anywhere;
+    }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 6px; font-size: 18px; line-height: 1.3; }
+    h2 { margin-bottom: 6px; font-size: 17px; line-height: 1.3; }
+    h3 { margin-bottom: 4px; font-size: 13px; }
+    .layout {
+      display: grid;
+      grid-template-columns: 178px minmax(0, 1fr);
+      width: min(1580px, 100%);
+      margin: 0 auto;
+      padding: 14px;
+      gap: 16px;
+    }
+    .index {
+      position: sticky;
+      top: 14px;
+      align-self: start;
+      max-height: calc(100vh - 28px);
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 12px 8px;
+    }
+    .index p { padding: 0 7px 8px; margin: 0; color: var(--muted); font-size: 11px; }
+    .index nav { display: grid; gap: 1px; border-top: 1px solid var(--line); padding-top: 7px; }
+    .index a {
+      display: block;
+      padding: 5px 7px;
+      border-radius: 6px;
+      color: #4d5864;
+      text-decoration: none;
+      font-size: 12px;
+    }
+    .index a:hover, .index a:focus-visible {
+      color: var(--accent);
+      background: var(--accent-soft);
+      outline: none;
+    }
+    main { min-width: 0; }
+    section {
+      scroll-margin-top: 14px;
+      margin-bottom: 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--surface);
+      padding: 16px;
+    }
+    .eyebrow {
+      margin-bottom: 3px;
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .lede { margin-bottom: 10px; color: var(--muted); font-size: 12px; }
+    .pair {
+      display: grid;
+      grid-template-columns: minmax(0, 2.1fr) minmax(210px, .9fr);
+      gap: 10px;
+      align-items: start;
+    }
+    .pair.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .refs { display: grid; gap: 10px; min-width: 0; }
+    figure {
+      min-width: 0;
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--soft);
+      padding: 6px;
+    }
+    .shot {
+      display: block;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 5px;
+      background: #e9edf1;
+      cursor: zoom-in;
+    }
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .shot:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    figcaption {
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .ref-figure { background: #fff; }
+    .ref-figure .shot { cursor: zoom-in; }
+    .note {
+      margin: 10px 0 0;
+      padding: 8px 10px;
+      border-left: 3px solid #b9c6d8;
+      background: #f8fafc;
+      color: #4c5663;
+      font-size: 12px;
+    }
+    .note.warn {
+      border-left-color: #e0a44b;
+      background: #fffbf3;
+      color: var(--warn);
+    }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 10px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .flow span {
+      padding: 3px 7px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: var(--soft);
+    }
+    dl {
+      display: grid;
+      grid-template-columns: 118px minmax(0, 1fr);
+      gap: 8px 12px;
+      margin: 0;
+      font-size: 12px;
+    }
+    dt { font-weight: 650; }
+    dd { margin: 0; color: #414b57; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      padding: 7px 8px;
+      border-bottom: 1px solid #eceff2;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--soft); font-weight: 650; }
+    .status {
+      margin: 0;
+      padding: 9px 11px;
+      border: 1px solid #d9e2ef;
+      border-radius: 7px;
+      background: #f7faff;
+      color: #34465d;
+      font-size: 12px;
+    }
+    .review-lightbox {
+      width: min(96vw, 1500px);
+      max-width: 96vw;
+      max-height: 94vh;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: #fff;
+      color: inherit;
+      box-shadow: 0 18px 60px rgb(16 24 40 / 28%);
+    }
+    .review-lightbox::backdrop { background: rgb(0 0 0 / 62%); }
+    .review-lightbox__dialog {
+      display: flex;
+      flex-direction: column;
+      max-width: 96vw;
+      max-height: 94vh;
+      padding: 10px;
+      gap: 7px;
+    }
+    .review-lightbox__bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .review-lightbox__close {
+      padding: 4px 10px;
+      border: 1px solid #cfd5dc;
+      border-radius: 6px;
+      background: #fff;
+      cursor: pointer;
+    }
+    .review-lightbox__stage {
+      display: flex;
+      min-height: 0;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .review-lightbox__image {
+      display: block;
+      max-width: 100%;
+      max-height: calc(94vh - 92px);
+      object-fit: contain;
+    }
+    .review-lightbox__caption {
+      margin: 0;
+      max-height: 54px;
+      overflow: auto;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    @media (max-width: 760px) {
+      .layout { display: block; padding: 8px; }
+      .index {
+        position: static;
+        max-height: none;
+        margin-bottom: 8px;
+      }
+      .index nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px;
+      }
+      .index a { padding: 4px 6px; }
+      .pair, .pair.even { grid-template-columns: 1fr; }
+      section { padding: 12px; }
+      dl { grid-template-columns: 1fr; gap: 3px; }
+      dd { margin-bottom: 8px; }
+      .review-lightbox {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+      }
+      .review-lightbox__dialog {
+        max-width: 100vw;
+        max-height: 100dvh;
+        height: 100dvh;
+      }
+      .review-lightbox__image { max-height: calc(100dvh - 92px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="index">
+      <h1>Provider 模型</h1>
+      <p>目录展示 · 参数 override · 保存与恢复</p>
+      <nav aria-label="设计步骤">
+        <a href="#baseline">当前 baseline</a>
+        <a href="#catalog">目录与手工模型</a>
+        <a href="#params">参数面板</a>
+        <a href="#draft">草稿</a>
+        <a href="#save-error">保存失败</a>
+        <a href="#conflict">CAS 冲突</a>
+        <a href="#saved">保存成功</a>
+        <a href="#readonly">只读来源</a>
+        <a href="#load-error">目录读取失败</a>
+        <a href="#narrow">窄面板</a>
+        <a href="#narrow-params">窄面板参数</a>
+        <a href="#contract">交互 contract</a>
+        <a href="#brief">实现 brief</a>
+        <a href="#acceptance">验收矩阵</a>
+        <a href="#review-status">Review 状态</a>
+      </nav>
+    </aside>
+
+    <main>
+      <section id="baseline" data-review-id="baseline" data-review-kind="baseline">
+        <p class="eyebrow">真实 baseline</p>
+        <h2>Providers 目前只显示手工模型</h2>
+        <p class="lede">当前组件已收到 <code>models</code>，但 Models 区只渲染 <code>snapshot.modelOptions</code>，没有 Provider 目录。</p>
+        <div class="pair even">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/baseline-manual-models-pane.png" data-source="2026-11-23 真实 ConfigWorkspace Vite fixture · 850×957 pane" data-caption="当前 Providers 详情的真实 baseline">
+              <img src="assets/baseline-manual-models-pane.png" alt="真实 Morpheus Providers 详情：Custom Provider 表单下方只有手工模型输入行，没有模型目录">
+            </button>
+            <figcaption>850px 窄 pane 的真实组件 baseline；Models 下只有 <code>custom-model</code> 一行。</figcaption>
+          </figure>
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/baseline-manual-models-shell.png" data-source="2026-11-23 真实 ConfigWorkspace Vite fixture · 1584×993 shell" data-caption="当前完整 shell baseline">
+              <img src="assets/baseline-manual-models-shell.png" alt="真实 Morpheus 完整配置窗口：左侧 Providers 导航、中间 provider 列表、右侧手工模型表单">
+            </button>
+            <figcaption>保留 Config → Providers 三栏 shell、Provider 选择、底部 Discard / Save。</figcaption>
+          </figure>
+        </div>
+        <p class="note">图上左侧说明条属于 fixture 标注，不是产品 UI。图片来自组件 fixture，不是 installed shell，也不构成运行验证。</p>
+      </section>
+
+      <section id="catalog" data-review-id="catalog" data-review-kind="story">
+        <p class="eyebrow">01 · 浏览</p>
+        <h2>打开 Provider，看到全部可见目录模型</h2>
+        <div class="flow"><span>用户打开 Custom Provider</span><span>Models 显示 12 个目录模型</span><span>下一步：展开参数</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-catalog.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="目录模型、Override 与 Configured only">
+              <img src="assets/story-catalog.png" alt="完整 Providers 界面中 Models 区展示 12 个目录模型、每行上下文容量和齿轮操作，DeepSeek-V4.1-Flash 带 Override 标记并只显示 override max 1.2M，该行同时提供齿轮与垃圾桶，底部为 Configured only 的手工模型">
+            </button>
+            <figcaption>目录行按 provider + model 去重；有容量 override 的模型标 Override，仅有 basic entry 但未改容量的标 also in User config。行尾垃圾桶只暂存移除 User <code>model_options</code> 条目，可撤销，Save 才落盘。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="Chatbox 模型目录参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实设置页：Provider 下逐行列出模型名称、容量图标和齿轮操作">
+              </button>
+              <figcaption>采用：Provider 内逐行模型列表、每模型齿轮、容量标签、紧凑密度。拒绝：modal、品牌样式、自动保存假设。</figcaption>
+            </figure>
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-dsh-context-badge.png" data-source="DSH 实际模型选择截图" data-caption="上下文容量标签参考">
+                <img src="assets/reference-dsh-context-badge.png" alt="DSH 真实模型选择浮层：模型名旁显示上下文容量徽标">
+              </button>
+              <figcaption>采用：模型名旁的短容量标签。拒绝：composer 内选择器作为配置 authority。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">“全部展示”指当前 <code>includeHidden:false</code> 返回的 12 个可见模型。标题显示“12 visible models · internal models hidden”，让用户知道内部模型被排除；不新增 hidden 请求或展示开关。advanced 条目单独分组，只读。</p>
+      </section>
+
+      <section id="params" data-review-id="params" data-review-kind="story">
+        <p class="eyebrow">02 · 配置</p>
+        <h2>展开一个模型，编辑三个容量参数</h2>
+        <div class="flow"><span>点击齿轮</span><span>展开参数面板</span><span>下一步：修改产生草稿</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-params.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="参数面板：继承、覆盖与未设置">
+              <img src="assets/story-params.png" alt="Providers 界面展开 DeepSeek-V4.1-Flash 参数面板，Context window 显示继承生效值 200,000，Max context window 覆盖为 1,200,000，Auto compact 为 Not set">
+            </button>
+            <figcaption>Context window 无 override，显示当前生效值 200,000；Max context window 覆盖为 1,200,000；Auto compact 为 Not set。Provider 配置本身不持有这三个容量字段，重置按钮显式清除 override。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="模型行操作入口参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实设置页：模型行右侧齿轮打开单模型配置">
+              </button>
+              <figcaption>采用：行内齿轮作为唯一参数入口，避免每行铺满输入框。拒绝：整页跳转。</figcaption>
+            </figure>
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-dsh-context-badge.png" data-source="DSH 实际模型选择截图" data-caption="容量信息参考">
+                <img src="assets/reference-dsh-context-badge.png" alt="DSH 真实模型选择浮层中的上下文容量信息">
+              </button>
+              <figcaption>采用：把容量作为短标签放在模型名附近。拒绝：把选择器交互当作配置保存。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">无 override 时显示当前生效值并标 Inherited；有 override 时输入框显示 override 值并标 Override · effective，不展示未覆盖前的目录数字。未设置显示 Not set；显式清除用字段右侧重置按钮，不把空字符串当成 0。三个值都必须为正数。</p>
+      </section>
+
+      <section id="draft" data-review-id="draft" data-review-kind="story">
+        <p class="eyebrow">03 · 草稿</p>
+        <h2>修改参数后出现明确草稿状态</h2>
+        <div class="flow"><span>把 Max context window 改为 1,300,000</span><span>行出现 Unsaved</span><span>下一步：保存</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-dirty.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="参数草稿状态">
+              <img src="assets/story-dirty.png" alt="Providers 界面中 DeepSeek-V4.1-Flash 行显示 Unsaved 标记，Max context window 已从 1,200,000 改为 1,300,000，底部出现 Unsaved changes 与 Discard/Save">
+            </button>
+            <figcaption>草稿只属于当前 User config 编辑；切换 Provider 或 scope 前沿用现有未保存保护。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="模型行编辑参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实设置页的模型行与编辑入口">
+              </button>
+              <figcaption>采用：修改入口保持在同一行附近。拒绝：Chatbox 的即时保存暗示。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">本设计不新增自动保存；草稿由现有 workspace draft 承载，只有显式 Save 才写 User <code>config.toml</code>。</p>
+      </section>
+
+      <section id="save-error" data-review-id="save-error" data-review-kind="story">
+        <p class="eyebrow">04 · 保存失败</p>
+        <h2>写入失败时保留草稿</h2>
+        <div class="flow"><span>点击 Save</span><span>写文件失败</span><span>Retry save / Copy draft</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-save-error.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="保存失败保留 draft">
+              <img src="assets/story-save-error.png" alt="Providers 界面顶部红色提示 Could not save. Your draft is kept.，提供 Retry save 和 Copy draft，下方参数草稿仍在">
+            </button>
+            <figcaption>提示与参数同屏；失败不清空输入，不改变运行中 thread，也不伪造已保存。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="模型配置参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实设置页的模型配置列表">
+              </button>
+              <figcaption>采用：失败反馈贴近被编辑模型区。拒绝：用 toast 顶掉草稿或直接关闭设置。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">Copy draft 只复制当前模型参数草稿文本，不写入文件；Retry save 复用同一 draft 和 CAS 期望值。</p>
+      </section>
+
+      <section id="conflict" data-review-id="conflict" data-review-kind="story">
+        <p class="eyebrow">05 · CAS 冲突</p>
+        <h2>config.toml 已在磁盘变化时冻结写入</h2>
+        <div class="flow"><span>Save 遇到 CAS 冲突</span><span>写被阻止</span><span>保留或丢弃草稿</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-conflict.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="CAS 冲突冻结写">
+              <img src="assets/story-conflict.png" alt="Providers 界面顶部黄色提示 config.toml changed on disk. Save is blocked.，提供 Keep draft、Reload and discard draft、Copy draft，参数草稿保留，底部 Save 为灰色禁用">
+            </button>
+            <figcaption>冲突时禁用 Save，保留草稿与磁盘版本两份事实；用户明确选择后才 reload 或继续保留。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="外部修改冲突参考缺口">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实设置页，未提供外部文件冲突状态">
+              </button>
+              <figcaption>参考缺口：Chatbox 不展示 CAS 冲突。本步骤只沿用其模型区层级，冲突恢复形态来自 Morpheus 现有 workspace 语义。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">Keep draft 只解除冻结并保留草稿，不立即重试；Reload and discard draft 明确丢弃本地参数草稿；Copy draft 保留手工迁移路径。</p>
+      </section>
+
+      <section id="saved" data-review-id="saved" data-review-kind="story">
+        <p class="eyebrow">06 · 完成</p>
+        <h2>保存成功，明确只影响新解析的 thread</h2>
+        <div class="flow"><span>Retry / Save 成功</span><span>重新展开仍为 1,300,000</span><span>完成</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-saved.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="保存成功反馈">
+              <img src="assets/story-saved.png" alt="Providers 界面绿色提示 Saved to User config.toml，DeepSeek-V4.1-Flash 行显示 Override 与 override max 1.3M，展开参数显示 Max context window 1,300,000">
+            </button>
+            <figcaption>成功提示写明 User <code>config.toml</code>；同屏展开参数显示保存后的 1,300,000，证明值不是仅靠内存草稿保留；不声称运行中 thread 已变更。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="保存后的模型行参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实设置页中已配置模型列表">
+              </button>
+              <figcaption>采用：保存后仍停留在同一 Provider 与模型行。拒绝：自动跳页或隐藏成功状态。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">保存只写该模型已知的三个数值字段；不会因为展示目录而批量写 <code>model_options</code>。</p>
+      </section>
+
+      <section id="readonly" data-review-id="readonly" data-review-kind="story">
+        <p class="eyebrow">07 · 只读来源</p>
+        <h2>advanced 条目只显示来源，不在表单编辑</h2>
+        <div class="flow"><span>查看 Advanced Provider</span><span>来源条目只读</span><span>打开源文件</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-readonly.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="advanced 来源条目只读">
+              <img src="assets/story-readonly.png" alt="Providers 界面显示 Advanced source entry 分组，team-private-model 标记 Source only 与外部打开按钮，顶部说明 advanced 条目只能在源文件编辑">
+            </button>
+            <figcaption>含未知字段的 advanced <code>model_options</code> 不做参数编辑；显示 Source only 并提供打开源文件。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="只读来源视觉参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实模型列表中每行右侧的打开/配置图标">
+              </button>
+              <figcaption>采用：行尾图标表达“去源处处理”。拒绝：把 advanced 条目降级成可编辑 basic 行。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">现有后端明确拒绝含其他字段的 advanced <code>model_options</code> 写入；UI 必须提前阻止，而不是保存后才报错。</p>
+      </section>
+
+      <section id="load-error" data-review-id="load-error" data-review-kind="story">
+        <p class="eyebrow">08 · 目录不可用</p>
+        <h2>目录读取失败时手工模型仍可编辑</h2>
+        <div class="flow"><span>目录请求失败</span><span>显示 Retry</span><span>手工模型保持可用</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-load-error.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="目录读取失败降级">
+              <img src="assets/story-load-error.png" alt="Providers 界面目录计数显示不可用横线，红色提示 Model list unavailable，提供 Retry model list，说明手工模型仍可编辑，下方 Configured only 保留 example-chat">
+            </button>
+            <figcaption>目录失败不抹掉已保存手工模型，也不阻止继续编辑与保存；Retry 只重取目录。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="目录失败参考缺口">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实模型列表，未展示目录读取失败状态">
+              </button>
+              <figcaption>参考缺口：Chatbox 未提供目录失败状态。本步骤沿用 Morpheus 现有错误提示密度，不虚构外部参考。</figcaption>
+            </figure>
+          </div>
+        </div>
+        <p class="note">目录是只读参考，不是手工模型的唯一来源；失败态不能把 <code>Configured only</code> 一起清空。</p>
+      </section>
+
+      <section id="narrow" data-review-id="narrow" data-review-kind="story">
+        <p class="eyebrow">09 · 窄面板</p>
+        <h2>410px 下目录保持单列可扫读</h2>
+        <div class="flow"><span>收窄配置面板</span><span>模型行不横向溢出</span><span>下一步：展开参数</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-narrow.png" data-source="真实 ConfigWorkspace 组件 fixture · 410×957" data-caption="410px 模型目录">
+              <img src="assets/story-narrow.png" alt="410 宽 Morpheus Providers 面板：单列显示模型目录，每行模型名、上下文容量和齿轮，Override 行另有垃圾桶，未出现横向滚动">
+            </button>
+            <figcaption>窄屏不切换成另一套目录结构；图示显示 Models 标题与目录首行 Seed-Evolving，Configured only 需继续向下滚动到达，模型行不横向溢出。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-chatbox-model-list.png" data-source="https://web.chatboxai.app/settings · 2026-11-23 16:03 CST 真实截图" data-caption="窄屏模型行参考">
+                <img src="assets/reference-chatbox-model-list.png" alt="Chatbox 真实模型列表的紧凑单行结构">
+              </button>
+              <figcaption>采用：名称、容量、操作保持同一行组。拒绝：为窄屏另造卡片墙。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="narrow-params" data-review-id="narrow-params" data-review-kind="story">
+        <p class="eyebrow">10 · 窄面板参数</p>
+        <h2>参数在 410px 下完整可见</h2>
+        <div class="flow"><span>在窄面板点击齿轮</span><span>三个字段纵向排列</span><span>完成或重置</span></div>
+        <div class="pair">
+          <figure>
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-narrow-params.png" data-source="真实 ConfigWorkspace 组件 fixture · 410×957" data-caption="410px 参数面板">
+              <img src="assets/story-narrow-params.png" alt="410 宽 Providers 面板中展开 DeepSeek-V4.1-Flash 参数，行级 Override 徽标与 override max 1.2M 可见，三个字段纵向排列，说明与 Done 可见">
+            </button>
+            <figcaption>行级 Override 徽标、模型身份、三个字段标签、单位、继承/覆盖说明、重置按钮与 Done 同屏；输入不裁切。</figcaption>
+          </figure>
+          <div class="refs">
+            <figure class="ref-figure">
+              <button type="button" class="shot" data-morpheus-review-image="assets/reference-dsh-context-badge.png" data-source="DSH 实际模型选择截图" data-caption="容量信息参考">
+                <img src="assets/reference-dsh-context-badge.png" alt="DSH 真实模型浮层中的上下文容量标签">
+              </button>
+              <figcaption>采用：容量标签在窄宽度下仍短小。拒绝：把参数编辑器塞进 composer。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="contract" data-review-id="contract" data-review-kind="contract">
+        <p class="eyebrow">Contract</p>
+        <h2>交互与 typed ownership</h2>
+        <dl>
+          <dt>入口</dt>
+          <dd>每个目录行一个齿轮按钮，展开该行参数；advanced 行改为打开源文件。键盘 Enter / Space 等价点击，焦点随展开进入首个字段，Done 返回齿轮。</dd>
+          <dt>身份</dt>
+          <dd>目录模型以 <code>provider + model</code> 去重；同模型存在 basic <code>model_options</code> 时合并成一行。只有容量 override 才标 Override；仅有 model/provider 的 basic entry 标 also in User config。仅存在于 <code>model_options</code> 的显示在 Configured only。Override 行只显示 <code>override max</code> 有效值，不并列覆盖前的目录默认 max。</dd>
+          <dt>移除</dt>
+          <dd>行尾垃圾桶只针对 User <code>model_options</code> 的 basic entry，不删除 Provider，也不删除目录模型本身。点击只把该条目暂存为待移除，图标变为撤销，行立即退出 Override / also in User config；Save 才从 User <code>config.toml</code> 删除整个条目（含该模型三个容量 override），Discard 或撤销恢复。Configured only 条目移除后从列表消失；目录中仍存在的模型保留为纯目录行。</dd>
+          <dt>字段</dt>
+          <dd><code>contextWindow</code> 是有效窗口，<code>maxContextWindow</code> 是允许上限，<code>autoCompactTokenLimit</code> 是自动 compact 阈值。Provider 配置不持有这三个容量字段；运行时按 User override → 目录/模型默认值 → 运行时默认值合成，<code>model/list</code> 返回合成后的有效值。重置按钮写回未设置。</dd>
+          <dt>读取投影</dt>
+          <dd><code>ConfigWorkspaceModelOption</code> 增加三个可选数值字段，表示 User override 原值；<code>RunModel</code> 现有三个容量字段继续表示合成后的有效值。UI 只用“有效值 + override 是否存在”渲染：override 为 <code>None</code> 时显示 Inherited · effective X；为 <code>Some(v)</code> 时显示 Override · effective v。已有 override 时不再展示未覆盖前的目录数字，因此不新增纯目录 base 字段，也不扩共享 <code>Model</code> wire 类型。</dd>
+          <dt>写入</dt>
+          <dd><code>ConfigWorkspaceModelEdit</code> 使用显式三态：字段省略 = 未编辑；<code>contextWindow</code> 等携带正数 = 设置；<code>clearContextWindow</code> / <code>clearMaxContextWindow</code> / <code>clearAutoCompactTokenLimit</code> 为 true = 移除对应 key。同一字段的设置值与清除标记互斥，后端拒绝同时出现。不要用裸 <code>Option&lt;Option&lt;i64&gt;&gt;</code> 依赖 JSON 缺失/null 区分。后端只写这三个已知字段，保留 advanced 条目只读边界。目录展示本身不触发写入。</dd>
+          <dt>作用域</dt>
+          <dd>参数保存到 User <code>config.toml</code>，经现有 CAS；只影响后续新解析的 thread，不改变运行中 thread。Thread scope 不提供模型参数编辑。</dd>
+          <dt>失败</dt>
+          <dd>普通写失败保留 draft，提供 Retry save / Copy draft。CAS 冲突冻结写，提供 Keep draft / Reload and discard draft / Copy draft，不自动覆盖磁盘版本。</dd>
+          <dt>目录失败</dt>
+          <dd>目录请求失败只降级目录区，保留 Configured only 与保存能力；Retry 只重取目录，不清空 draft。</dd>
+          <dt>响应式</dt>
+          <dd>410px 下目录与参数均单列可滚动，不产生横向溢出；Config 分区导航在窄屏换行到第二行，保持 Application 完整可读；长模型名可换行，齿轮、垃圾桶与 Done 保持可见。参数展开时滚动位置必须同时显示行级 Override 徽标、模型身份、三个字段标签和 Done；目录标题与首行可同屏，Configured only 可继续向下滚动到达。</dd>
+        </dl>
+      </section>
+
+      <section id="brief" data-review-id="brief" data-review-kind="implementation">
+        <p class="eyebrow">Implementation brief</p>
+        <h2>最小实现边界</h2>
+        <dl>
+          <dt>前端</dt>
+          <dd><code>ConfigWorkspace.tsx</code> 把已有 <code>props.models</code> 与 <code>snapshot.modelOptions</code> 合并成目录行；<code>snapshot.modelOptions</code> 需带三个 override 原值，不能从 <code>RunModel</code> 的有效值反推。参数草稿进入现有 draft，不新增第二套保存状态。齿轮、展开面板、错误提示与窄屏样式放在现有 Providers 详情内。目录失败时计数显示不可用，不沿用 12。</dd>
+          <dt>协议</dt>
+          <dd><code>ConfigWorkspaceModelEdit</code> 增加可选正数 <code>contextWindow</code> / <code>maxContextWindow</code> / <code>autoCompactTokenLimit</code>，以及显式 <code>clearContextWindow</code> / <code>clearMaxContextWindow</code> / <code>clearAutoCompactTokenLimit</code> 布尔标记；仅当用户编辑该模型参数时携带。保持现有 <code>index</code>、<code>model</code>、<code>provider</code>、<code>remove</code> 语义。</dd>
+          <dt>后端</dt>
+          <dd><code>config_manager_workspace.rs</code> 对 basic 条目写入三个已知字段，值必须为正数；清除时移除对应 key。仍拒绝含未知字段的 advanced 条目。写回整个 <code>model_options</code> 时保留其他条目、原有顺序和未知字节边界，按现有 index 去重；继续复用现有 CAS 与 User scope 写入。</dd>
+          <dt>读取</dt>
+          <dd>目录来自现有 <code>model/list</code> 投影；<code>RunModel</code> 已含三个容量有效值与 hidden。只需为 <code>ConfigWorkspaceModelOption</code> 增加三个 override 原值；<code>RunModel</code> 和 Rust <code>Model</code> 协议均不新增纯目录 base 字段。这是 A 方案：未覆盖前的目录数字只是展示锦上添花，不值得扩共享 wire 类型；UI 用有效值 + override 是否存在渲染，Override 行只显示 <code>override max</code>，不并列覆盖前的目录默认值。保持 <code>includeHidden:false</code>，不扩大请求范围。</dd>
+          <dt>非目标</dt>
+          <dd>不改 runtime 模型解析、不批量迁移目录、不自动保存、不把目录元数据写成 Provider 配置、不新增 hidden 展示开关。</dd>
+        </dl>
+        <p class="note warn">以上是设计 brief，不是已实现事实。目录展示与参数写入均需 owner 按此边界实现并验证。</p>
+      </section>
+
+      <section id="acceptance" data-review-id="acceptance" data-review-kind="acceptance">
+        <p class="eyebrow">Acceptance</p>
+        <h2>实现后验收矩阵</h2>
+        <table>
+          <thead><tr><th>场景</th><th>通过标准</th></tr></thead>
+          <tbody>
+            <tr><td>目录与手工模型</td><td>12 个可见目录模型全部显示，并明确内部模型被排除；有容量 override 的行标 Override 且只显示 <code>override max</code> 有效值，不并列目录默认 max；仅有 basic entry 的行标 also in User config；Configured only 只列目录外手工模型；advanced 单独只读。垃圾桶只暂存移除 User basic entry，可撤销，目录模型与 Provider 不被删除。</td></tr>
+            <tr><td>参数编辑</td><td>三个字段可继承、覆盖、重置；正数校验；未设置不写 0；保存后行显示 Override，重新打开值保持。</td></tr>
+            <tr><td>草稿与保存</td><td>修改只产生 draft；Save 写 User config.toml；成功提示明确只影响新 thread；运行中 thread 参数不变。</td></tr>
+            <tr><td>重新打开</td><td>保存成功后丢弃内存 draft，重新读取 workspace snapshot 并折叠再展开同一模型；三个 override 值、继承/未设置状态保持一致。重启配置面板后仍从 User config.toml 读回，不依赖内存草稿。</td></tr>
+            <tr><td>失败恢复</td><td>普通失败保留 draft 与 Retry；CAS 冲突冻结写并提供保留/丢弃/复制；无静默覆盖。</td></tr>
+            <tr><td>目录失败 / 只读</td><td>目录失败保留 Configured only 与保存；目录计数不显示为 12 或明确标注为上次已知值；advanced 条目不能进入参数表单，只能打开源文件。</td></tr>
+            <tr><td>键盘 / 窄屏</td><td>齿轮、垃圾桶与 Done 可键盘操作，焦点返回正确；410px 无横向溢出，Config 分区导航完整换行；参数态同屏显示行级 Override 徽标、模型身份、字段标签与 Done；目录标题与首行可同屏，Configured only 可继续向下滚动到达。</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="review-status" data-review-id="review-status" data-review-kind="status">
+        <p class="eyebrow">Review</p>
+        <h2>门禁状态</h2>
+        <p class="status" id="review-status-text">固定 <code>/self/ui_design/reviewer</code> 已于 2026-11-23 13:14 CST 明确 <strong>PASS</strong>。审查对象为 <code>review.html</code> SHA-256 <code>2c4dca6f4a61629e07860b02626b9ee123fbb68e96fb54471b17b36ece5a61fa</code> 及同目录 14 张资产；本状态块为 PASS 后唯一改动，设计内容未变。</p>
+        <p class="note">修订记录 2026-11-23 13:10 CST：按 A 方案统一所有 Override 行为只显示 <code>override max</code>，不再并列覆盖前目录默认 max；所有 Override 行补齐垃圾桶，与 basic entry 暂存移除契约一致；参数、草稿、失败、冲突与完成图贯穿 1,200,000 → 1,300,000；410 目录图显示标题与首行，Configured only 向下滚动到达；410 参数图含行级 Override 徽标与 Done。权威 HTML 与图片以磁盘文件为准。</p>
+        <p class="note">产物验证为静态结构、图片路径/alt/source、键盘与窄屏实现检查；所有 story 图来自真实 ConfigWorkspace 组件 fixture 上的设计注入，不是 installed host 运行 PASS。</p>
+        <p class="note">Reviewer 残余风险：垃圾桶的暂存移除/撤销由 contract 与验收矩阵覆盖，尚无独立 storyboard 图；CAS 冲突、目录失败与 advanced 只读缺少外部参考 App 截图，已按证据缺口披露。实现 owner 需按契约补交互验证。</p>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="review-lightbox" aria-labelledby="review-lightbox-title" aria-describedby="review-lightbox-caption">
+    <div class="review-lightbox__dialog">
+      <div class="review-lightbox__bar">
+        <strong id="review-lightbox-title">设计证据大图</strong>
+        <button type="button" class="review-lightbox__close">关闭</button>
+      </div>
+      <div class="review-lightbox__stage">
+        <img class="review-lightbox__image" alt="">
+      </div>
+      <p id="review-lightbox-caption" class="review-lightbox__caption"></p>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      const dialog = document.querySelector('.review-lightbox');
+      const image = dialog.querySelector('.review-lightbox__image');
+      const caption = dialog.querySelector('.review-lightbox__caption');
+      const closeButton = dialog.querySelector('.review-lightbox__close');
+      let origin = null;
+
+      const close = () => {
+        if (dialog.open) dialog.close();
+      };
+
+      document.querySelectorAll('[data-morpheus-review-image]').forEach((trigger) => {
+        trigger.addEventListener('morpheus-review-image-rejected', () => {
+          trigger.dataset.rejected = 'true';
+          if (origin === trigger) close();
+        });
+        trigger.addEventListener('click', (event) => {
+          if (event.defaultPrevented || trigger.dataset.rejected || dialog.open) return;
+          if (typeof dialog.showModal !== 'function') return;
+          const images = trigger.querySelectorAll('img');
+          if (images.length !== 1) return;
+          const child = images[0];
+          if (child.ownerDocument !== document || !child.complete || !child.naturalWidth) return;
+          if (trigger.getAttribute('data-morpheus-review-image') !== child.getAttribute('src')) return;
+          origin = trigger;
+          image.src = child.currentSrc || child.src;
+          image.alt = child.alt;
+          caption.textContent = [trigger.dataset.caption, child.alt, trigger.dataset.source].filter(Boolean).join(' · ');
+          document.body.classList.add('lightbox-open');
+          dialog.showModal();
+          closeButton.focus();
+        });
+      });
+
+      closeButton.addEventListener('click', close);
+      dialog.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        close();
+      });
+      dialog.addEventListener('click', (event) => {
+        if (event.target === dialog) close();
+      });
+      dialog.addEventListener('close', () => {
+        document.body.classList.remove('lightbox-open');
+        image.removeAttribute('src');
+        caption.textContent = '';
+        if (origin && origin.isConnected) origin.focus();
+      });
+    })();
+  </script>
+</body>
+</html>
