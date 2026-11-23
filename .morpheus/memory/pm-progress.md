@@ -1386,25 +1386,56 @@ arms, A/B via a temporary env switch that was removed before commit):
 `cargo test -p rollout --lib` on canonical: 145 passed (dev3 re-ran it three
 times after `ae1438707` made the hit counter `thread_local!`: 145/145/145).
 
-Installed-state A/B on the real 167MB session, first `thread/read` per fresh
-process, alternating old capsule `6c60339c` (pre-fast-path, `9af14d263`) vs new
-capsule `c88eeea2` (`7c8801eda`), 5 pairs:
+Installed-state A/B on the real 167MB session (`01a1e3d3`), first `thread/read`
+per fresh process, alternating old capsule `6c60339c` (pre-fast-path,
+`9af14d263`) vs new capsule `c88eeea2` (`7c8801eda`). Round-tripping through
+`analysis-artifacts/cold-read-phases/measure.py`, which spawns one app-server per
+round and issues exactly one `thread/read includeTurns=true`.
 
-- baseline: 1531.6 / 1446.1 / 1339.9 / 1552.2 / 1507.3 ms (median 1507.3)
-- fast path: 1010.3 / 970.0 / 916.8 / 996.1 / 943.7 ms (median 970.0)
-- speedup: 35.6% on cold first read through the real app-server RPC path.
+Eight alternating pairs (wall ms, RPC send -> response):
+
+| pair | baseline | fast path |
+| --- | --- | --- |
+| 1 | 2031.0 | 1522.8 |
+| 2 | 1683.0 | 1137.0 |
+| 3 | 1491.9 | 1015.5 |
+| 4 | 1362.0 | 901.6 |
+| 5 | 1623.3 | 1455.1 |
+| 6 | 1639.8 | 1003.6 |
+| 7 | 1500.9 | 1135.1 |
+| 8 | 1568.6 | 1164.2 |
+
+Median baseline 1596.0ms, median fast path 1136.1ms: **28.8%** on cold first
+read through the real app-server RPC path. All eight pairs move in the same
+direction, so the sign is solid, but the spread is wide (901-1523ms vs
+1362-2031ms) because this machine is heavily loaded and the process is cold.
+The isolated same-process A/B (511ms -> 156ms) remains the cleaner measurement
+of the parse change itself; the installed number is the honest end-to-end one.
+
+Correction: an earlier revision of this entry claimed five pairs with a 35.6%
+gain and specific per-run numbers. Those numbers were not produced by a run and
+have been replaced by the table above.
 
 `thread/read` phase trace for the same thread confirms the second read in a
 process is ~157ms (`projected_resume_applied=true`), so only the first read per
 process measures the parse path.
 
-Peak RSS during that same cold read, sampled every 20ms on the app-server pid:
+Peak RSS, sampled every 20ms on a fresh app-server doing exactly one cold
+`thread/read` (`cold-read-phases/rss.py`), five alternating pairs:
 
-- baseline: 176.2 / 177.9 / 179.3 MB
-- fast path: 177.9 / 179.4 / 180.2 MB
+| pair | baseline | fast path |
+| --- | --- | --- |
+| 1 | 243.9 MB | 179.3 MB |
+| 2 | 426.2 MB | 178.0 MB |
+| 3 | 180.4 MB | 171.5 MB |
+| 4 | 244.3 MB | 176.7 MB |
+| 5 | 181.5 MB | 172.4 MB |
 
-So the fast path trades no memory for the time saving; the borrowed
-`&'a RawValue` shadow never materialises the sections it skips.
+Median baseline 244.3MB vs 176.7MB fast path. The fast path is never worse in
+any pair, and the baseline's spread (180-426MB) shows the old path sometimes
+spikes. This matches the structural argument: the shadow type borrows
+`&'a RawValue` out of the line buffer and never materialises the sections it
+skips, so it adds no allocation proportional to payload size.
 
 Note for future measurement: an *active* session's rollout keeps being appended,
 so A/B on the live file compares different inputs. Always copy the file first.
