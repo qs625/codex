@@ -2356,3 +2356,73 @@ invalidation event or a thundering-herd where N threads all miss the same key
 before the first fills it. The existing `in_flight_enabled_loads` coalescing
 covers `plugins_for_config`, so the open question is whether
 `plugin_hook_sources_for_config` reaches it on this path.
+
+### Resolved: the plugin-source spike is blocking sync fs in an async path (2026-11-23)
+
+The open question at the end of the previous entry is now answered, and my
+"cache miss under concurrency" hypothesis was wrong.
+
+`owner_dev_3` measured `config_version` across 32+ consecutive turns on one
+thread in an isolated HOME: **it never changed** (`sha256:65e4f044…`). Cache hits
+cost 0.02–0.09 ms and a real cold load costs 0.3 ms. So neither a miss nor a
+thundering herd can explain 47–178 ms.
+
+The decisive sample: outer `plugin_hook_sources_for_config` at
+`wall_ms=47.071, cpu_ms=0.000`. Forty-seven milliseconds of wall time with zero
+CPU on the calling thread is a blocked `.await`, not computation. A second
+sample showed `wall=89 ms / cpu=292 ms` (CPU > wall), i.e. the future was
+rotated across worker threads — again inconsistent with a single-thread CPU hot
+path.
+
+Root cause, located in code after that measurement:
+
+- `plugin-service/src/loader.rs:537 load_plugin` is an `async fn`, but it calls
+  `manifest::load_plugin_manifest` (`plugin-service/src/manifest.rs:140`), which
+  uses **synchronous** `std::fs::read_to_string` plus a synchronous `is_file()`
+  probe in `find_plugin_manifest_path`.
+- `append_plugin_hook_file` (`loader.rs:870`) and
+  `configured_plugins_from_codex_home` (`loader.rs:453`) also use sync `fs`.
+- The same file already does it correctly elsewhere (`loader.rs:917`,
+  `loader.rs:1028` use `tokio::fs::read_to_string().await`), so this is an
+  omission, not a design choice.
+
+With ~38 plugins each doing several stats/reads, a worker thread blocks and
+cannot drive other futures; the waiter measures wall time while its own CPU
+stays at zero. This also explains why a single-threaded isolated probe
+reproduces it.
+
+Dispatched to `owner_dev_3` as `perf/plugin-cache-turn-hit` with the invariant
+that discovery order, outcome shape, error/warning text, concurrency bound and
+cache key all stay unchanged — only the blocking I/O moves off the async path.
+Preferred fix is async I/O reusing the existing `tokio::fs` pattern, with
+`spawn_blocking` around a whole load pass as the fallback (not per-file, to avoid
+38 thread hops). Diagnostic evidence:
+`~/.morpheus/analysis-artifacts/plugin-hook-timing/DIAG.md`.
+
+Process note: this is the third time a plausible mechanism I inferred from code
+reading was falsified by measurement (earlier: TCP handshake, then client
+construction). The pattern that works is to measure wall vs CPU on the exact
+boundary before proposing a fix.
+
+### Delivered: MCP schema-rejection dedup, and the log DB is clean (2026-11-23)
+
+Capsule `534e937a` (sourceCommit `307e95132b`) is installed and running:
+`externalCurrent == selected ==` direct child, pid 86831.
+
+Installed-state proof the fix works, rather than just merged:
+
+| process | rows in last 15 min | `skipping MCP tool …` rows |
+| --- | --- | --- |
+| `77647` (previous capsule) | 3744 | **444** |
+| `86840` (new capsule) | 471 | **0** |
+
+Then deleted the accumulated noise and reclaimed the file:
+
+- `delete from logs where feedback_log_body like '%skipping MCP tool with an invalid input schema%'`
+  removed **66,004** rows.
+- `VACUUM` + `PRAGMA wal_checkpoint(TRUNCATE)` took `logs_2.sqlite` from
+  **224 MB → 136 MB**; 204,282 rows remain.
+
+Note for future log analysis: after the delete, all remaining noise rows belong
+to the old pid, so "rows exist" is not evidence the fix failed — group by
+`process_uuid` and check the newest pid.
