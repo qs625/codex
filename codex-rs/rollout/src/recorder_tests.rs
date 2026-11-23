@@ -4782,3 +4782,405 @@ async fn narrow_metadata_scan_still_classifies_skipped_and_typed_lines() -> std:
     assert_eq!(last_meta, Some(thread_id));
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// TurnContext init-context dedup on write
+// ---------------------------------------------------------------------------
+
+/// Write `contexts` through the real `JsonlWriter` (the write path under test)
+/// and read the file back with the real reader.
+async fn write_contexts_and_read(
+    path: &Path,
+    contexts: &[TurnContextItem],
+) -> std::io::Result<Vec<RolloutItem>> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    let mut writer = JsonlWriter::new(tokio::fs::File::from_std(file));
+    for context in contexts {
+        writer
+            .write_rollout_item(&RolloutItem::TurnContext(context.clone()))
+            .await?;
+    }
+    writer.file.flush().await?;
+    let (items, _, parse_errors) = RolloutRecorder::load_rollout_items(path).await?;
+    assert_eq!(parse_errors, 0);
+    Ok(items)
+}
+
+/// The reference: write every record in full, then let the *read* path shrink.
+/// `load_rollout_snapshot` does exactly that, so this is what a pre-change file
+/// produced.
+async fn full_write_then_read(
+    path: &Path,
+    contexts: &[TurnContextItem],
+) -> std::io::Result<Vec<RolloutItem>> {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    for context in contexts {
+        let line = RolloutLine {
+            timestamp: "2025-01-03T13:00:01Z".to_string(),
+            item: RolloutItem::TurnContext(context.clone()),
+        };
+        writeln!(file, "{}", serde_json::to_string(&line)?)?;
+    }
+    drop(file);
+    let (items, _, _) = RolloutRecorder::load_rollout_items(path).await?;
+    Ok(items)
+}
+
+fn rollout_items_json(items: &[RolloutItem]) -> Vec<serde_json::Value> {
+    items
+        .iter()
+        .map(|item| serde_json::to_value(item).expect("serialize rollout item"))
+        .collect()
+}
+
+#[tokio::test]
+async fn write_dedup_round_trips_identically_to_full_write_plus_read_dedup() -> std::io::Result<()>
+{
+    let mut contexts = Vec::new();
+    // Five identical turns, then one content change, then more repeats, plus a
+    // legacy text-only snapshot and a snapshot with no assembly envelope.
+    for turn in 0..5 {
+        contexts.push(dedup_context(
+            &format!("turn-{turn}"),
+            Some(dedup_prepared("prepared-1", "v9", 9)),
+            Some(dedup_assembly("prepared-1", 9, "v9")),
+            Vec::new(),
+        ));
+    }
+    contexts.push(dedup_context(
+        "turn-changed",
+        Some(dedup_prepared("prepared-1", "v8", 8)),
+        Some(dedup_assembly("prepared-1", 8, "v8")),
+        Vec::new(),
+    ));
+    for turn in 0..3 {
+        contexts.push(dedup_context(
+            &format!("turn-again-{turn}"),
+            Some(dedup_prepared("prepared-1", "v8", 8)),
+            Some(dedup_assembly("prepared-1", 8, "v8")),
+            Vec::new(),
+        ));
+    }
+    contexts.push(dedup_context(
+        "turn-legacy",
+        None,
+        None,
+        vec!["legacy developer text".to_string()],
+    ));
+    contexts.push(dedup_context(
+        "turn-legacy-2",
+        None,
+        None,
+        vec!["legacy developer text".to_string()],
+    ));
+    contexts.push(dedup_context(
+        "turn-no-assembly",
+        Some(dedup_prepared("prepared-2", "v2", 2)),
+        None,
+        Vec::new(),
+    ));
+
+    let home = TempDir::new().expect("temp dir");
+    let deduped_path = home.path().join("deduped.jsonl");
+    let reference_path = home.path().join("reference.jsonl");
+    let actual = write_contexts_and_read(&deduped_path, &contexts).await?;
+    let expected = full_write_then_read(&reference_path, &contexts).await?;
+
+    assert_eq!(
+        rollout_items_json(&actual),
+        rollout_items_json(&expected),
+        "shrink-on-write must read back exactly like full-write plus read-side dedup"
+    );
+    // The file must actually be smaller: the repeated payloads are gone.
+    assert!(
+        fs::metadata(&deduped_path)?.len() < fs::metadata(&reference_path)?.len(),
+        "deduped file must be smaller than the full-write file"
+    );
+    // Legacy snapshots keep their text sections verbatim in both files.
+    let legacy_snapshots = actual
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => context.init_context_snapshot.as_ref(),
+            _ => None,
+        })
+        .filter(|snapshot| snapshot.prepared_display_item.is_none())
+        .count();
+    assert_eq!(legacy_snapshots, 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn write_dedup_keeps_nearest_predecessor_for_alternating_content() -> std::io::Result<()> {
+    for pattern in [
+        vec![("v9", 9), ("v8", 8), ("v9", 9), ("v8", 8)],
+        vec![("v8", 8), ("v8", 8), ("v9", 9), ("v9", 9), ("v9", 9)],
+        vec![("v9", 9), ("v9", 9), ("v9", 9)],
+    ] {
+        let contexts = pattern
+            .iter()
+            .enumerate()
+            .map(|(index, (tag, count))| {
+                dedup_context(
+                    &format!("turn-{index}"),
+                    Some(dedup_prepared("prepared-1", tag, *count)),
+                    Some(dedup_assembly("prepared-1", *count, tag)),
+                    Vec::new(),
+                )
+            })
+            .collect::<Vec<_>>();
+
+        let home = TempDir::new().expect("temp dir");
+        let deduped_path = home.path().join("deduped.jsonl");
+        let reference_path = home.path().join("reference.jsonl");
+        let actual = write_contexts_and_read(&deduped_path, &contexts).await?;
+        let expected = full_write_then_read(&reference_path, &contexts).await?;
+        assert_eq!(
+            rollout_items_json(&actual),
+            rollout_items_json(&expected),
+            "alternating content must read back identically for {pattern:?}"
+        );
+
+        // Every turn's backward resolution must find the right predecessor.
+        for (index, context) in contexts.iter().enumerate() {
+            let reference = match &actual[index] {
+                RolloutItem::TurnContext(context) => context,
+                other => panic!("expected turn context, got {other:?}"),
+            };
+            assert_eq!(
+                serde_json::to_value(resolved_reference(&actual, reference)).unwrap(),
+                serde_json::to_value(context).unwrap(),
+                "turn {index} must resolve to its own content, not a stale variant"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn write_dedup_resets_baseline_at_segment_boundary() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("segment-boundary.jsonl");
+    let thread_id = ThreadId::new();
+    let repeated = dedup_context(
+        "turn-repeated",
+        Some(dedup_prepared("prepared-1", "v9", 9)),
+        Some(dedup_assembly("prepared-1", 9, "v9")),
+        Vec::new(),
+    );
+
+    // Segment rotation re-reads the head's session meta, so the first segment
+    // needs one.
+    fs::write(&rollout_path, session_meta_line_for(thread_id, None) + "\n")?;
+    let append_file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&rollout_path)?;
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(append_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+    );
+
+    // Shrink the first segment: turn 2 repeats turn 1, so it lands identity-only.
+    state.add_items(vec![
+        RolloutItem::TurnContext(repeated.clone()),
+        RolloutItem::TurnContext(repeated.clone()),
+    ]);
+    state.write_pending_items_once().await?;
+    let first_segment = std::fs::read_to_string(&rollout_path)?;
+    let identity_only = first_segment
+        .lines()
+        .filter(|line| line.contains("\"prepared_display_item\""))
+        .filter(|line| line.contains("\"sections\":[]"))
+        .count();
+    assert_eq!(
+        identity_only, 1,
+        "the second identical turn in the first segment is shrunk"
+    );
+
+    // Rotate to a new segment, then write the same content again.
+    state.prepare_segment_for_compaction().await?;
+    // `prepare_segment_for_compaction` repoints `rollout_path` at the new
+    // segment but does not push it into `segment_chain` until the compaction
+    // checkpoint finalizes. Read `rollout_path` (and require it to differ) so
+    // this test really observes the new file instead of re-reading the old one.
+    let head_path = state.rollout_path.clone();
+    assert_ne!(
+        head_path, rollout_path,
+        "segment rotation must produce a distinct file"
+    );
+    state.add_items(vec![RolloutItem::TurnContext(repeated.clone())]);
+    state.write_pending_items_once().await?;
+
+    let new_segment = std::fs::read_to_string(&head_path)?;
+    assert_eq!(
+        new_segment
+            .lines()
+            .filter(|line| line.contains("\"type\":\"turn_context\""))
+            .count(),
+        1,
+        "the new segment holds exactly the record written after rotation"
+    );
+    assert!(
+        new_segment.contains("\"sections\":[{"),
+        "the first record of a new segment must be written in full: {new_segment}"
+    );
+
+    // And the new segment alone resolves its own payload without reaching back.
+    let (items, _, _) = RolloutRecorder::load_rollout_items(&head_path).await?;
+    let resolved = resolved_reference(
+        &items,
+        match items.last() {
+            Some(RolloutItem::TurnContext(context)) => context,
+            other => panic!("expected turn context, got {other:?}"),
+        },
+    );
+    assert_eq!(
+        serde_json::to_value(&resolved).unwrap(),
+        serde_json::to_value(&repeated).unwrap(),
+        "the new segment owns a full record for its own turn"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn write_dedup_retries_in_full_after_a_failed_write() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("retry.jsonl");
+    File::create(&rollout_path)?;
+    // A read-only handle makes the first write fail, exactly like the existing
+    // recovery-path test.
+    let read_only_file = std::fs::OpenOptions::new().read(true).open(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(read_only_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+    );
+    let repeated = dedup_context(
+        "turn-retry",
+        Some(dedup_prepared("prepared-1", "v9", 9)),
+        Some(dedup_assembly("prepared-1", 9, "v9")),
+        Vec::new(),
+    );
+    state.add_items(vec![
+        RolloutItem::TurnContext(repeated.clone()),
+        RolloutItem::TurnContext(repeated.clone()),
+    ]);
+
+    state.flush().await?;
+
+    // Both records must be present, and the retried second record must be the
+    // identity-only projection (not a full duplicate) because the first write
+    // did reach the file and only then established the baseline.
+    let text = std::fs::read_to_string(&rollout_path)?;
+    assert_eq!(
+        text.lines().count(),
+        2,
+        "both queued records must be written after retry"
+    );
+    let (items, _, parse_errors) = RolloutRecorder::load_rollout_items(&rollout_path).await?;
+    assert_eq!(parse_errors, 0);
+    let contexts = items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(contexts.len(), 2);
+    assert!(
+        !contexts[0]
+            .init_context_snapshot
+            .as_ref()
+            .unwrap()
+            .prepared_display_item
+            .as_ref()
+            .unwrap()
+            .sections
+            .is_empty(),
+        "the first record must own the payload"
+    );
+    assert!(
+        contexts[1]
+            .init_context_snapshot
+            .as_ref()
+            .unwrap()
+            .prepared_display_item
+            .as_ref()
+            .unwrap()
+            .sections
+            .is_empty(),
+        "the repeated record must be identity-only"
+    );
+    // Backward resolution still restores the full payload for the second turn.
+    assert_eq!(
+        serde_json::to_value(resolved_reference(&items, contexts[1])).unwrap(),
+        serde_json::to_value(&repeated).unwrap(),
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn write_dedup_evicts_old_baselines_instead_of_growing_forever() -> std::io::Result<()> {
+    // The writer holds one full payload per live baseline id, so the map must
+    // stay bounded. Eviction is safe: the evicted id's next record is simply
+    // written in full again.
+    let mut contexts = Vec::new();
+    for index in 0..(WRITE_DEDUP_BASELINE_IDS + 2) {
+        contexts.push(dedup_context(
+            &format!("turn-{index}"),
+            Some(dedup_prepared(&format!("prepared-{index}"), "v9", 9)),
+            Some(dedup_assembly(&format!("prepared-{index}"), 9, "v9")),
+            Vec::new(),
+        ));
+    }
+    // Revisit the first id: it must have been evicted, so this write is full.
+    contexts.push(dedup_context(
+        "turn-revisit",
+        Some(dedup_prepared("prepared-0", "v9", 9)),
+        Some(dedup_assembly("prepared-0", 9, "v9")),
+        Vec::new(),
+    ));
+
+    let home = TempDir::new().expect("temp dir");
+    let path = home.path().join("bounded.jsonl");
+    let items = write_contexts_and_read(&path, &contexts).await?;
+    // The read path shrinks repeats again, so count full records in the file.
+    let file = std::fs::read_to_string(&path)?;
+    let full_records = file
+        .lines()
+        .filter(|line| line.contains("\"type\":\"turn_context\""))
+        .filter(|line| !line.contains("\"sections\":[]"))
+        .count();
+    assert_eq!(
+        full_records,
+        contexts.len(),
+        "every distinct id plus the revisit is written in full"
+    );
+    // And the revisit still resolves to its own content.
+    let last = match items.last() {
+        Some(RolloutItem::TurnContext(context)) => context,
+        other => panic!("expected turn context, got {other:?}"),
+    };
+    assert_eq!(
+        serde_json::to_value(resolved_reference(&items, last)).unwrap(),
+        serde_json::to_value(&contexts[contexts.len() - 1]).unwrap(),
+    );
+    Ok(())
+}
+
