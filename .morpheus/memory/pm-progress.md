@@ -2241,3 +2241,38 @@ warning are pure repetition. Sent to `owner_dev_3` with a requirement that the
 unsupported result be cached or the warning deduplicated per
 (server, tool, error-kind) — explicitly not a downgrade to debug and not a
 silent swallow.
+
+### `Session::new` investigation: the cost is contention, not payload (2026-11-23)
+
+Follow-up on the 831 ms `resume_cold_resume_thread_ms` above. Built an isolated
+probe (`analysis-artifacts/session-new-probe`, reusing `warm-probe/run.py`)
+with a copied HOME, one thread, and the real installed app-server binary.
+
+Isolated cold resume of the same 6.6 MB thread: **310 ms** (vs 831 ms in the
+live process). Warm re-open in the same process: **142 ms**. The isolated path
+is already 2.7x faster than what the installed client sees, so the extra time
+is not in the resume code path itself.
+
+Cross-referencing the live log by timestamp shows the 831 ms open happened in
+the same second as two other cold opens (99 ms and 426 ms) right after a
+restart. Concurrent cold opens in one process inflate each other.
+
+Ruled out as the cause:
+
+- Lock waits inside resume-apply: `settings_lock_ms`, `state_lock_ms`,
+  `state_block_ms` are all < 1 ms in every sample.
+- Plugin hook sources: `plugin_hook_sources_for_config` routes through
+  `plugins_for_config`, cached by `version_for_toml(config_layer_stack)` with
+  in-flight coalescing. 64/75/146 ms on first use in a process, then 0 ms on
+  the following 23 samples.
+- Model catalog: `list_models_ms` about 0.5 ms (on-disk cache hit).
+- Rollout parsing: 38 ms of the 924 ms, already established.
+
+So the remaining 831 ms is cold-process contention: several threads
+materialising at once, each doing first-time plugin/hook/skill work that is
+otherwise cached. The productive next step is not micro-optimising
+`Session::new` but measuring concurrent cold opens and deciding whether
+admission should serialise or share that one-time work.
+
+Important: this is a different problem from write-side dedup. Dedup made files
+8x smaller and cut parse from 880 ms to 266 ms; it does not touch this.
