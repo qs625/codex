@@ -189,6 +189,13 @@ pub struct ReadThreadProviderFactsParams {
     pub include_archived: bool,
 }
 
+/// Durable archive fact for a thread, answered without reading its rollout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadArchiveStatus {
+    /// Whether the thread is currently archived.
+    pub archived: bool,
+}
+
 /// Parameters for reading a local rollout-backed thread by path.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadThreadByRolloutPathParams {

@@ -71,6 +71,31 @@ pub(super) async fn read_for_known_live_lifecycle(
     .await;
 }
 
+/// Answers the archived/active question from the metadata index alone.
+///
+/// `Ok(None)` means no metadata row could be read, so the caller must fall back
+/// to the rollout-backed read to preserve the "file is archived" compatibility
+/// case.
+pub(super) async fn read_thread_archive_status(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+) -> ThreadStoreResult<Option<crate::ThreadArchiveStatus>> {
+    let Some(metadata) = read_sqlite_metadata(store, thread_id).await else {
+        return Ok(None);
+    };
+    // Mirror the rollout-backed read: legacy files can already live under the
+    // archived directory even when the metadata row was never marked archived.
+    // Treating that as active would make deletion re-archive an already-moved
+    // rollout and fail the "must be in sessions directory" check.
+    Ok(Some(crate::ThreadArchiveStatus {
+        archived: metadata.archived_at.is_some()
+            || super::helpers::rollout_path_is_archived(
+                store.config.codex_home.as_path(),
+                metadata.rollout_path.as_path(),
+            ),
+    }))
+}
+
 async fn read_live_writer_history(
     store: &LocalThreadStore,
     path: std::path::PathBuf,
@@ -2186,5 +2211,95 @@ mod tests {
             "an explicit sqlite snapshot must win over history"
         );
         assert_eq!(scans.load(ordering), 0);
+    }
+
+    #[tokio::test]
+    async fn archive_status_reads_metadata_without_touching_rollout() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+
+        let active_uuid = Uuid::from_u128(401);
+        let active_id = ThreadId::from_string(&active_uuid.to_string()).expect("thread id");
+        let active_path =
+            write_session_file(home.path(), "2025-01-03T12-00-00", active_uuid).expect("session");
+        let archived_uuid = Uuid::from_u128(402);
+        let archived_id = ThreadId::from_string(&archived_uuid.to_string()).expect("thread id");
+        let archived_path = home
+            .path()
+            .join(rollout_api::ARCHIVED_SESSIONS_SUBDIR)
+            .join(format!("rollout-2025-01-03T12-00-01-{archived_uuid}.jsonl"));
+
+        let mut active_builder =
+            ThreadMetadataBuilder::new(active_id, active_path, Utc::now(), SessionSource::Cli);
+        active_builder.model_provider = Some(config.default_model_provider_id.clone());
+        runtime
+            .upsert_thread(&active_builder.build(&config.default_model_provider_id))
+            .await
+            .expect("upsert active");
+        let mut archived_builder =
+            ThreadMetadataBuilder::new(archived_id, archived_path, Utc::now(), SessionSource::Cli);
+        archived_builder.model_provider = Some(config.default_model_provider_id.clone());
+        archived_builder.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&archived_builder.build(&config.default_model_provider_id))
+            .await
+            .expect("upsert archived");
+
+        // Neither rollout is readable. A metadata-only answer must still succeed,
+        // which proves the archived fact never parses rollout content.
+        assert_eq!(
+            store.read_thread_archive_status(active_id).await.unwrap(),
+            Some(crate::ThreadArchiveStatus { archived: false })
+        );
+        assert_eq!(
+            store
+                .read_thread_archive_status(archived_id)
+                .await
+                .unwrap(),
+            Some(crate::ThreadArchiveStatus { archived: true })
+        );
+        assert!(
+            store
+                .read_thread_archive_status(ThreadId::new())
+                .await
+                .unwrap()
+                .is_none(),
+            "unknown thread must report no metadata answer"
+        );
+
+        // A legacy rollout already under the archived directory counts as
+        // archived even if the metadata row was never marked, matching the
+        // rollout-backed read.
+        let legacy_uuid = Uuid::from_u128(403);
+        let legacy_id = ThreadId::from_string(&legacy_uuid.to_string()).expect("thread id");
+        let legacy_path = home
+            .path()
+            .join(rollout_api::ARCHIVED_SESSIONS_SUBDIR)
+            .join(format!("rollout-2025-01-03T12-00-02-{legacy_uuid}.jsonl"));
+        let mut legacy_builder =
+            ThreadMetadataBuilder::new(legacy_id, legacy_path, Utc::now(), SessionSource::Cli);
+        legacy_builder.model_provider = Some(config.default_model_provider_id.clone());
+        runtime
+            .upsert_thread(&legacy_builder.build(&config.default_model_provider_id))
+            .await
+            .expect("upsert legacy archived");
+        assert_eq!(
+            store.read_thread_archive_status(legacy_id).await.unwrap(),
+            Some(crate::ThreadArchiveStatus { archived: true })
+        );
+
+        // Without a state DB there is no metadata index; callers must fall back.
+        let no_db_store = LocalThreadStore::new(config, /*state_db*/ None);
+        assert_eq!(
+            no_db_store.read_thread_archive_status(active_id).await.unwrap(),
+            None
+        );
     }
 }

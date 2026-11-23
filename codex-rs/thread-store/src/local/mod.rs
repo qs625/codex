@@ -475,6 +475,13 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(async move { read_thread::read_thread(self, params).await })
     }
 
+    fn read_thread_archive_status(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<crate::ThreadArchiveStatus>>> {
+        Box::pin(read_thread::read_thread_archive_status(self, thread_id))
+    }
+
     fn read_thread_provider_facts(
         &self,
         params: ReadThreadProviderFactsParams,

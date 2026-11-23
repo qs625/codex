@@ -47,6 +47,7 @@ use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::ThreadGoalStatus as StateThreadGoalStatus;
 use std::future::Future;
 use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::AtomicUsize;
@@ -938,6 +939,25 @@ async fn persist_thread_for_tree_resume(thread: &Arc<CodexThread>, message: &str
         .flush_rollout()
         .await
         .expect("test thread rollout should flush");
+}
+
+/// Makes an archive destination un-renamable into: POSIX `rename(dir, dst)`
+/// succeeds when `dst` is an *empty* directory, so the blocker must contain a
+/// file to force `ENOTEMPTY`.
+fn occupy_archive_destination(codex_home: &Path, rollout_path: &Path) {
+    let archive_dir = codex_home.join(rollout::ARCHIVED_SESSIONS_SUBDIR);
+    std::fs::create_dir_all(&archive_dir).expect("archive dir");
+    // The move renames the whole rollout container (directory-layout rollouts
+    // move `rollout-<ts>-<uuid>/`, not its inner `rollout.jsonl`), so block the
+    // container name at the archive destination.
+    let container = rollout::rollout_container_path(rollout_path);
+    let blocker = archive_dir.join(
+        container
+            .file_name()
+            .expect("rollout container name for blocker"),
+    );
+    std::fs::create_dir_all(&blocker).expect("archive blocker dir");
+    std::fs::write(blocker.join("occupied"), b"occupied").expect("archive blocker file");
 }
 
 async fn archive_thread_for_test(harness: &AgentControlHarness, thread_id: ThreadId) {
@@ -12964,6 +12984,244 @@ async fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancest
             .any(|agent| agent.agent_name == worker_path.as_str()),
         "ancestor should remain visible after rejected deletion",
     );
+}
+
+#[tokio::test]
+async fn delete_agent_subtree_rolls_back_archived_children_when_one_archive_fails() {
+    run_large_resume_test(|| async {
+        let harness = AgentControlHarness::new().await;
+        let (root_thread_id, root_thread) = harness.start_thread().await;
+        let worker_path = AgentPath::root().join("worker").expect("worker path");
+        let reviewer_path = worker_path.join("reviewer").expect("reviewer path");
+        let worker_thread_id = harness
+            .control
+            .spawn_agent(
+                harness.config.clone(),
+                text_input("hello worker"),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                    parent_thread_id: root_thread_id,
+                    depth: 1,
+                    agent_path: Some(worker_path),
+                    agent_nickname: None,
+                    agent_role: Some("worker".to_string()),
+                })),
+            )
+            .await
+            .expect("worker spawn should succeed");
+        let reviewer_thread_id = harness
+            .control
+            .spawn_agent(
+                harness.config.clone(),
+                text_input("hello reviewer"),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                    parent_thread_id: worker_thread_id,
+                    depth: 2,
+                    agent_path: Some(reviewer_path),
+                    agent_nickname: None,
+                    agent_role: Some("reviewer".to_string()),
+                })),
+            )
+            .await
+            .expect("reviewer spawn should succeed");
+        let worker_thread = harness
+            .manager
+            .get_thread(worker_thread_id)
+            .await
+            .expect("worker thread");
+        let reviewer_thread = harness
+            .manager
+            .get_thread(reviewer_thread_id)
+            .await
+            .expect("reviewer thread");
+        persist_thread_for_tree_resume(&root_thread, "root persisted").await;
+        persist_thread_for_tree_resume(&worker_thread, "worker persisted").await;
+        persist_thread_for_tree_resume(&reviewer_thread, "reviewer persisted").await;
+        wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[worker_thread_id])
+            .await;
+        wait_for_live_thread_spawn_children(
+            &harness.control,
+            worker_thread_id,
+            &[reviewer_thread_id],
+        )
+        .await;
+
+        let worker_rollout = worker_thread
+            .rollout_path()
+            .expect("worker rollout path");
+        let reviewer_rollout = reviewer_thread
+            .rollout_path()
+            .expect("reviewer rollout path");
+        // Block exactly one child's archive so that child's rename fails while
+        // the other child archives successfully.
+        occupy_archive_destination(harness.config.codex_home.as_path(), &reviewer_rollout);
+
+        let error = harness
+            .control
+            .delete_agent_subtree(worker_thread_id)
+            .await
+            .expect_err("one failed child archive must fail the whole deletion");
+        assert!(
+            error.to_string().contains("failed to move rollout collection"),
+            "unexpected delete error: {error}",
+        );
+
+        // The successfully archived child must be restored, and the deletion
+        // must not be recorded as complete.
+        assert!(
+            worker_rollout.exists(),
+            "archived child must be rolled back after a sibling archive failure"
+        );
+        assert!(
+            reviewer_rollout.exists(),
+            "failed child rollout must stay in sessions"
+        );
+        let db = harness.state_db.as_ref().expect("state db");
+        assert_eq!(
+            db.get_agent_deletion_state(worker_thread_id)
+                .await
+                .expect("deletion state"),
+            Some(AgentDeletionState::Blocked),
+            "an archive failure must leave the subtree unavailable, not deleted"
+        );
+        assert!(
+            db.get_thread(worker_thread_id)
+                .await
+                .expect("worker metadata")
+                .is_some(),
+            "rolled-back child metadata must remain"
+        );
+        let worker_metadata = db
+            .get_thread(worker_thread_id)
+            .await
+            .expect("worker metadata")
+            .expect("worker metadata row");
+        assert!(
+            worker_metadata.archived_at.is_none(),
+            "rolled-back child must be unarchived in metadata"
+        );
+    })
+}
+
+#[tokio::test]
+async fn delete_agent_subtree_rolls_back_every_archived_child_at_full_concurrency() {
+    run_large_resume_test(|| async {
+        let mut harness = AgentControlHarness::new().await;
+        harness.config.agent_max_threads = Some(4);
+        let (root_thread_id, root_thread) = harness.start_thread().await;
+        let worker_path = AgentPath::root().join("worker").expect("worker path");
+        let worker_thread_id = harness
+            .control
+            .spawn_agent(
+                harness.config.clone(),
+                text_input("hello worker"),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                    parent_thread_id: root_thread_id,
+                    depth: 1,
+                    agent_path: Some(worker_path.clone()),
+                    agent_nickname: None,
+                    agent_role: Some("worker".to_string()),
+                })),
+            )
+            .await
+            .expect("worker spawn should succeed");
+
+        // Three children plus the worker give exactly four subtree threads,
+        // matching AGENT_DELETE_ARCHIVE_CONCURRENCY so every child archives in
+        // the same wave. One of them fails, and all successes must roll back.
+        let child_ids = ["alpha", "beta", "gamma"];
+        let mut spawned = vec![worker_thread_id];
+        for name in child_ids {
+            let path = worker_path.join(name).expect("child path");
+            let child_id = harness
+                .control
+                .spawn_agent(
+                    harness.config.clone(),
+                    text_input("hello child"),
+                    Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                        parent_thread_id: worker_thread_id,
+                        depth: 2,
+                        agent_path: Some(path),
+                        agent_nickname: None,
+                        agent_role: Some("worker".to_string()),
+                    })),
+                )
+                .await
+                .expect("child spawn should succeed");
+            spawned.push(child_id);
+        }
+
+        persist_thread_for_tree_resume(&root_thread, "root persisted").await;
+        let mut rollouts = Vec::new();
+        for thread_id in &spawned {
+            let thread = harness
+                .manager
+                .get_thread(*thread_id)
+                .await
+                .expect("subtree thread");
+            persist_thread_for_tree_resume(&thread, "subtree persisted").await;
+            rollouts.push((*thread_id, thread.rollout_path().expect("rollout path")));
+        }
+        wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[worker_thread_id])
+            .await;
+        wait_for_live_thread_spawn_children(&harness.control, worker_thread_id, &spawned[1..])
+            .await;
+
+        let (failed_id, failed_rollout) = rollouts
+            .iter()
+            .find(|(thread_id, _)| *thread_id != worker_thread_id)
+            .expect("a non-worker child");
+        occupy_archive_destination(harness.config.codex_home.as_path(), failed_rollout);
+
+        let error = harness
+            .control
+            .delete_agent_subtree(worker_thread_id)
+            .await
+            .expect_err("one failed child archive must fail the whole deletion");
+        assert!(
+            error.to_string().contains("failed to move rollout collection"),
+            "unexpected delete error: {error}",
+        );
+
+        let db = harness.state_db.as_ref().expect("state db");
+        for (thread_id, rollout) in &rollouts {
+            if thread_id == failed_id {
+                assert!(
+                    rollout.exists(),
+                    "failed child rollout must stay in sessions"
+                );
+                continue;
+            }
+            assert!(
+                rollout.exists(),
+                "every successfully archived child must be rolled back to sessions"
+            );
+            let metadata = db
+                .get_thread(*thread_id)
+                .await
+                .expect("metadata lookup")
+                .expect("rolled-back child metadata must remain");
+            assert!(
+                metadata.archived_at.is_none(),
+                "rolled-back child {thread_id} must be unarchived in metadata"
+            );
+        }
+        for thread_id in &spawned {
+            assert!(
+                db.get_thread(*thread_id)
+                    .await
+                    .expect("metadata lookup")
+                    .is_some(),
+                "failed deletion must not remove thread row {thread_id}"
+            );
+        }
+        assert_eq!(
+            db.get_agent_deletion_state(worker_thread_id)
+                .await
+                .expect("deletion state"),
+            Some(AgentDeletionState::Blocked),
+            "an archive failure must leave the subtree unavailable, not deleted"
+        );
+    })
 }
 
 #[tokio::test]

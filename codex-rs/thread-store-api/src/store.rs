@@ -17,6 +17,7 @@ use crate::ReadThreadProviderFactsParams;
 use crate::ResumeThreadParams;
 use crate::StoredThread;
 use crate::StoredThreadHistory;
+use crate::ThreadArchiveStatus;
 use crate::ThreadPage;
 use crate::ThreadStoreError;
 use crate::ThreadStoreFuture;
@@ -79,6 +80,20 @@ pub trait ThreadStore: Any + Send + Sync {
         &self,
         params: ReadThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>>;
+
+    /// Reads only the durable archived/active fact for a thread.
+    ///
+    /// This exists for lifecycle paths that must decide whether a thread still
+    /// needs archiving without paying for rollout parsing. Implementations with
+    /// a metadata index answer from it; `Ok(None)` means the store cannot
+    /// answer without a rollout read, so the caller must fall back to
+    /// [`ThreadStore::read_thread`].
+    fn read_thread_archive_status(
+        &self,
+        _thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<ThreadArchiveStatus>>> {
+        Box::pin(async { Ok(None) })
+    }
 
     /// Reads only the thread metadata needed to classify persisted provider facts.
     ///
