@@ -155,14 +155,15 @@ use tracing::warn;
 const THREAD_CREATED_CHANNEL_CAPACITY: usize = 1024;
 const DEFAULT_TERMINAL_TYPE: &str = "unknown";
 
-/// Upper bound on waiting for a child session loop to terminate during agent
-/// deletion.
+/// Upper bound on waiting for a child session loop to terminate on the
+/// agent-deletion path.
 ///
-/// Only the deletion path uses this: the shared shutdown path keeps its
-/// original unbounded wait so app-server's own timeout still reports a wedged
-/// loop as `TimedOut`. Deletion has no outer timeout and observed multi-minute
-/// stalls, so a missing termination confirmation must not block teardown
-/// forever.
+/// This covers subtree deletion and the rejected-spawn cleanup that reuses the
+/// same shutdown helper. The shared `shutdown_live_thread` path (normal
+/// close/unload) keeps its original unbounded wait so app-server's own timeout
+/// still reports a wedged loop as `TimedOut`. Deletion has no outer timeout and
+/// observed multi-minute stalls, so a missing termination confirmation must not
+/// block teardown forever.
 const AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Test-only override for enabling thread service behaviors used by integration

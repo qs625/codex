@@ -92,7 +92,9 @@ async fn shared_shutdown_termination_wait_stays_unbounded_for_wedged_session_loo
         std::future::pending::<()>(),
     ));
     assert!(futures::poll!(&mut wait).is_pending());
-    tokio::time::advance(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT * 2).await;
+    // Advance far past any plausible future timeout so a re-introduced bound of
+    // any length (not just ~10s) still trips this assertion.
+    tokio::time::advance(Duration::from_secs(60 * 60)).await;
     assert!(
         futures::poll!(&mut wait).is_pending(),
         "shared shutdown wait must not resolve after the deletion deadline; \
@@ -120,10 +122,16 @@ async fn archive_thread_for_agent_delete_uses_metadata_and_moves_rollout() -> an
         .expect("persisted thread should have a rollout path");
 
     assert!(
-        manager.state.archive_thread_for_agent_delete(thread_id).await?,
+        manager
+            .state
+            .archive_thread_for_agent_delete(thread_id)
+            .await?,
         "first archive must report a new archive"
     );
-    assert!(!rollout_path.exists(), "rollout must be moved out of sessions");
+    assert!(
+        !rollout_path.exists(),
+        "rollout must be moved out of sessions"
+    );
     let archived = state_db
         .as_ref()
         .unwrap()
@@ -135,7 +143,10 @@ async fn archive_thread_for_agent_delete_uses_metadata_and_moves_rollout() -> an
 
     // Already-archived threads must not be archived again.
     assert!(
-        !manager.state.archive_thread_for_agent_delete(thread_id).await?,
+        !manager
+            .state
+            .archive_thread_for_agent_delete(thread_id)
+            .await?,
         "second archive must report an already-archived thread"
     );
     assert_eq!(
@@ -149,13 +160,15 @@ async fn archive_thread_for_agent_delete_uses_metadata_and_moves_rollout() -> an
         archived.rollout_path,
         "a no-op archive must not move the rollout again"
     );
-    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+    manager
+        .shutdown_all_threads_bounded(Duration::from_secs(10))
+        .await;
     Ok(())
 }
 
 #[tokio::test]
-async fn archive_thread_for_agent_delete_reports_unknown_thread_as_not_archived() -> anyhow::Result<()>
-{
+async fn archive_thread_for_agent_delete_reports_unknown_thread_as_not_archived()
+-> anyhow::Result<()> {
     let config = test_config().await;
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
@@ -207,14 +220,17 @@ async fn archive_thread_for_agent_delete_treats_missing_rollout_as_nothing_to_ar
     } else {
         std::fs::remove_file(&rollout_container).expect("remove rollout file");
     }
+    let metadata = state_db
+        .as_ref()
+        .unwrap()
+        .get_thread(thread_id)
+        .await?
+        .expect("metadata row should still exist");
+    // Precondition: the row must look unarchived, otherwise the fast path would
+    // short-circuit on `archived` and this test would pass vacuously.
     assert!(
-        state_db
-            .as_ref()
-            .unwrap()
-            .get_thread(thread_id)
-            .await?
-            .is_some(),
-        "metadata row should still exist"
+        metadata.archived_at.is_none(),
+        "row must be unarchived so the test exercises the missing-rollout branch"
     );
     assert!(
         !manager
