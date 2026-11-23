@@ -2579,3 +2579,45 @@ order: (a) the root path runs `merge_plugin_agent_roles_for_config` /
 thread's plugin config version differs, so it misses the single slot cache on
 alternate turns; (c) a remote plugin cache refresh coinciding. This needs a
 controlled A/B on those two threads, not more log reading.
+
+### Cold-open contention: the real cost is `merge_plugin_agent_roles_ms` (2026-11-23)
+
+`owner_dev_2` first attributed the 1.3–1.7 s cold open to MCP startup waits,
+then correctly retracted it: direct measurement of `rea mcp` showed
+initialize at 649–907 ms solo and 695–810 ms with 3 concurrent processes, i.e.
+**no** concurrency penalty, and the 440–830 ms it had measured came from a
+self-built probe HOME that injected an HTTP MCP server which does not exist in
+the user's config.
+
+The decisive production data is in the log, on the first spawn batch after
+capsule `5b44560d` started at 20:11:24 — six threads opened concurrently:
+
+| `total_ms` | `session_new_ms` | `merge_plugin_agent_roles_ms` |
+| --- | --- | --- |
+| 972.9 | 639.5 | **295.7** |
+| 670.5 | 335.8 | **180.2** |
+| 533.7 | 217.1 | **228.0** |
+| 296.5 | 291.6 | 0.3 |
+| 296.4 | 293.5 | 0.3 |
+| 66.8 | 57.9 | 0.7 |
+
+So the contention point is `merge_plugin_agent_roles_for_config`, not MCP: it
+costs 0.3–0.7 ms when a thread opens alone and 180–296 ms when six open
+together. Across all 29 `session_spawn_phases` samples, **14 exceed 50 ms**, max
+328 ms.
+
+This also retro-explains the earlier 831 ms / 1261 ms outliers: they are
+concurrent cold opens paying this same function, not rollout parsing and not
+plugin loading.
+
+Dispatched to `owner_dev_2` as a read-only attribution first (data before code),
+scoped strictly to `merge_plugin_agent_roles_for_config` →
+`plugin_agent_dirs_for_config` → `merge_missing_agent_roles_from_plugin_dirs`,
+with the invariants that the merged agent-role result must stay identical to the
+serial path and real agent-file edits must still take effect.
+
+Process note worth keeping: both of us produced a wrong attribution here (me:
+plugin cache misses; dev2: MCP startup), and in both cases the error was caught
+by measuring the exact boundary instead of reasoning from code. The second
+correction was the owner disproving its own prior claim — that is the behaviour
+to reinforce, not just the fix.
