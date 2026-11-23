@@ -1393,7 +1393,7 @@ impl RolloutRecorder {
                 && let Some(shrunk) = turn_context_dedup.try_shrink_from_raw(trimmed)
             {
                 #[cfg(test)]
-                FAST_SHRINK_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                FAST_SHRINK_HITS.with(|hits| hits.set(hits.get() + 1));
                 summary.observe_nonempty_line(None);
                 items.push(RolloutItem::TurnContext(shrunk));
                 return;
@@ -1948,13 +1948,18 @@ struct TurnContextDedupState {
 /// taken. Without this, a regression that moved the fast path after the full
 /// parse (or made it always return `None`) would still produce correct items and
 /// leave every other test green while silently losing the whole speedup.
+///
+/// Thread-local so parallel tests cannot take each other's counts: the loader
+/// runs on the test's own runtime thread, and a process-wide counter would let
+/// one test's `take` steal another's hits.
 #[cfg(test)]
-static FAST_SHRINK_HITS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    static FAST_SHRINK_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 pub(crate) fn take_fast_shrink_hits() -> usize {
-    FAST_SHRINK_HITS.swap(0, std::sync::atomic::Ordering::Relaxed)
+    FAST_SHRINK_HITS.with(|hits| hits.replace(0))
 }
 
 type SnapshotPair = (
