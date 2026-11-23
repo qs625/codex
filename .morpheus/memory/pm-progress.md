@@ -2460,3 +2460,50 @@ Two parallel tranches now in flight:
   and only then decide between shared one-time loading, narrower critical
   sections, or blocking-I/O removal. Explicitly told not to touch
   `plugin-service` to avoid a file conflict with dev3.
+
+### Next attribution target: `turn/start` rebuilds the whole Config every turn (2026-11-23)
+
+Reading `turn_start_phases` (19 samples, capsule `534e937a`) shows a per-send
+cost that is independent of reasoning time:
+
+| phase | p50 | p90 | max |
+| --- | --- | --- | --- |
+| `resume_load_ms` | 111.4 | 418.2 | 492.6 |
+| `resume_apply_metadata_ms` | 71.7 | 242.3 | 269.2 |
+| `resume_projected_read_ms` | 25.0 | 90.6 | 166.4 |
+| **`resume_load_config_ms`** | **9.8** | **38.9** | **52.5** |
+| `listener_ms` | 3.9 | 11.8 | 14.3 |
+| `post_submit_ms` | 2.6 | 4.6 | 4.8 |
+
+`resume_load_config_ms` is marked at `turn_processor.rs:1411` around
+`load_resume_config_for_agent_role_with_live_layers`, which calls
+`ConfigManager::load_for_cwd` → `config_builder().build()`. That path runs
+`load_config_layers_state` in full on **every** turn:
+
+- cloud requirements (`CloudRequirementsLoader::get`),
+- macOS managed admin requirements,
+- system requirements TOML,
+- legacy managed config layer,
+- system layer, base user layer, optional profile user layer, project layers,
+- thread config layers,
+- then `effective_config()` merge plus `ConfigToml` deserialization.
+
+What is already known and should not be re-derived:
+
+- `CloudRequirementsLoader` wraps its future in `.shared()`, so it is
+  single-flight per loader instance — it is not re-fetching per turn.
+- `build_per_turn_config_from_session_overlay` only mutates `Config` fields and
+  leaves `config_layer_stack` untouched, so it is not the cost.
+- Plugin/skill caches are keyed by the effective config version; changing how
+  often the layer stack is rebuilt interacts with those keys, so any caching
+  must preserve version semantics.
+
+Not yet dispatched (all three dev checkouts busy). The brief to use when one
+frees up must require, in order: (1) sub-segment wall/CPU timing inside
+`load_config_layers_state` to find which layer actually costs the 10–52 ms;
+(2) only then decide between reusing the live session's layer stack when no
+config-relevant input changed, caching by an explicit invalidation key, or
+removing a redundant layer read. Invariants: a real config edit, profile
+switch, cwd change, or explicit reload must still take effect on the next turn;
+the effective config version must stay identical for identical inputs; no
+cross-process persistence.
