@@ -104,6 +104,12 @@ mod thread_processor_behavior_tests {
             .map(|thread_id| thread_id.to_string())
     }
 
+    /// Project keys are TOML basic strings, so a Windows path's backslashes
+    /// must be escaped or `\U`/`\A` make the whole config unparsable.
+    fn toml_project_key(path: &Path) -> String {
+        path.to_string_lossy().replace('\\', "\\\\")
+    }
+
     use super::super::*;
     use crate::outgoing_message::OutgoingEnvelope;
     use crate::outgoing_message::OutgoingMessage;
@@ -757,6 +763,9 @@ mod thread_processor_behavior_tests {
         .await;
         let error =
             result.expect_err("the default provider is missing, so falling back must not succeed");
+        // Exact match: the resume error must be the untouched load error. This
+        // pins `config_load_error`'s message prefix, so a prefix change updates
+        // this line too rather than looking like a provider-probe regression.
         assert_eq!(
             error.message,
             format!("failed to load configuration: {direct_error}"),
@@ -795,8 +804,8 @@ mod thread_processor_behavior_tests {
                 "model_provider = \"openai\"\n\
                  [projects.\"{}\"]\ntrust_level = \"trusted\"\n\
                  [projects.\"{}\"]\ntrust_level = \"trusted\"\n",
-                first_cwd.path().display(),
-                role_cwd.path().display(),
+                toml_project_key(first_cwd.path()),
+                toml_project_key(role_cwd.path()),
             ),
         )
         .await?;
