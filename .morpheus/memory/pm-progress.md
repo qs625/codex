@@ -2666,3 +2666,44 @@ first load, paid once and then charged to every concurrent waiter.
 Sent back to `owner_dev_2` to verify (empty agent dirs, cold `plugins_for_config`
 duration, and which segment inside `load_plugins_from_layer_stack` dominates)
 before any code is written.
+
+### Measured: the cold plugin load is ~150 ms of APFS file opens, not code (2026-11-23)
+
+I built a throwaway probe (added, run, deleted; working tree clean afterwards) to
+answer "what does the first `plugins_for_config` in a process actually cost".
+
+Inside the test binary, against the real `~/.morpheus` home:
+
+```
+COLDBENCH cold_us=3965 plugins=7 loads=1
+COLDBENCH warm_us=1408
+```
+
+Four milliseconds. So the Rust loading path is not the problem — which rules out
+the layer-stack merge, the manifest parse, and the plugin loop as the cause of
+180–330 ms.
+
+The filesystem is the problem. Measured directly:
+
+| probe | result |
+| --- | --- |
+| read all 500 plugin-cache files (31.2 MB), cold | **913.5 ms** |
+| same 500 files, warm | 153.7 ms |
+| 160 `stat` calls in one plugin | 0.4 ms |
+| 160 file reads in that same plugin | 87.6 ms |
+
+Per plugin, reads cost a steady **0.28–0.42 ms per file** regardless of file
+size (`sites`: 160 files / 1.36 MB / 52.8 ms; `openai-templates`: 106 files /
+27.1 MB / 34.2 ms). `stat` is essentially free; `open`+`read` is the cost.
+
+So a cold load touching ~500 files at ~0.3 ms each lands at ~150 ms, which
+matches the observed 180–330 ms once the real spawn path also parses and merges.
+The number is not a code inefficiency and not a lock; it is per-file open
+latency on this volume (`/dev/disk3s3s1`, APFS sealed).
+
+Implication for the next tranche: the only changes that can move this are
+(a) reading fewer files (lazy manifest/skill loading where a consumer does not
+need the full set), or (b) doing the one-time read once per process and sharing
+it, which `plugins_for_config` already does via its cache plus `SingleFlight`.
+Micro-optimising the loader loop cannot help. Do not re-dispatch this as a
+"make the plugin loop faster" task.
