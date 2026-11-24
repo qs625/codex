@@ -1576,6 +1576,52 @@ async fn external_live_display_snapshot_shares_payloads_and_isolates_appends() -
 }
 
 #[tokio::test]
+async fn external_live_record_revision_is_unique_across_rebuilds() -> anyhow::Result<()> {
+    use thread_service_api::LiveThreadHistoryRuntime;
+
+    // The same thread id is unloaded and re-registered, which is what happens
+    // when a thread idle-unloads and is resumed. The two records are distinct
+    // instances with different display content, so their revisions must differ;
+    // otherwise the projection cache would serve the retired record's turns.
+    let thread_id = ThreadId::new();
+    let (manager, temp_dir, _) =
+        external_display_fixture(thread_id, vec![RolloutItem::ResponseItem(assistant_msg("a"))])
+            .await?;
+    let first_revision = manager
+        .live_thread_display_snapshot(thread_id)
+        .await?
+        .items_revision;
+
+    // Simulate unload: drop the record, then register the same id again.
+    manager.state.external_live_threads.write().await.remove(&thread_id);
+    let mut rebuilt_config = test_config().await;
+    rebuilt_config.codex_home = temp_dir.path().join("codex-home").abs();
+    rebuilt_config.cwd = rebuilt_config.codex_home.abs();
+    manager
+        .state
+        .register_external_live_thread_snapshot_with_features(
+            thread_id,
+            live_thread_snapshot_for_config(&rebuilt_config, thread_id),
+            Vec::new(),
+            None,
+            codex_features::Features::with_defaults(),
+            AgentStatus::Running,
+            vec![RolloutItem::ResponseItem(assistant_msg("b"))],
+        )
+        .await;
+    let second_revision = manager
+        .live_thread_display_snapshot(thread_id)
+        .await?
+        .items_revision;
+
+    assert_ne!(
+        first_revision, second_revision,
+        "a rebuilt external record must not reuse a retired instance's revision"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn external_live_display_snapshot_matches_rollout_cache_and_subscription_facts()
 -> anyhow::Result<()> {
     use thread_service_api::LiveThreadHistoryRuntime;

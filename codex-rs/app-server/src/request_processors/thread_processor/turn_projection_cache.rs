@@ -367,4 +367,14 @@ mod tests {
             "a removed thread must rebuild even at the same revision"
         );
     }
+
+    // The cross-Session collision this cache must be safe against is a
+    // producer-side property: a rebuilt display must never reissue a revision an
+    // earlier instance already published. Asserting that here with literal
+    // revisions would be vacuous, because this cache already misses whenever the
+    // revisions differ. The uniqueness contract is pinned where revisions are
+    // produced instead:
+    //   - `thread-service` `display_history::tests::revision_is_unique_across_rebuilt_displays`
+    //   - `thread-service` `manager_tests::external_live_record_revision_is_unique_across_rebuilds`
+    // The cache's own tests above cover the matching/miss mechanics it owns.
 }
