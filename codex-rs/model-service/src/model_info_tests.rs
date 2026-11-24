@@ -76,18 +76,19 @@ fn model_context_window_uses_model_value_without_override() {
     assert_eq!(updated, model);
 }
 
+/// Artifact publishing is a client-provided dynamic tool now, so the server
+/// prompt must not advertise a tool it no longer serves.
 #[test]
-fn base_instructions_include_artifact_publishing_guidance() {
+fn base_instructions_do_not_advertise_the_removed_artifact_tool() {
     let model = model_info_from_slug("unknown-model");
 
-    assert!(BASE_INSTRUCTIONS.contains("# Artifact Publishing"));
-    assert!(BASE_INSTRUCTIONS.contains("publish_artifact"));
+    assert!(!BASE_INSTRUCTIONS.contains("# Artifact Publishing"));
+    assert!(!model.base_instructions.contains("# Artifact Publishing"));
     assert!(!BASE_INSTRUCTIONS.contains(LEGACY_ARTIFACT_TOKEN));
-    assert!(model.base_instructions.contains("publish_artifact"));
 }
 
 #[test]
-fn bundled_catalog_models_include_artifact_publishing_guidance_after_resolution() {
+fn bundled_catalog_models_do_not_advertise_the_removed_artifact_tool_after_resolution() {
     let models_response = bundled_models_response().expect("bundled models should parse");
     let candidate = models_response
         .models
@@ -102,17 +103,16 @@ fn bundled_catalog_models_include_artifact_publishing_guidance_after_resolution(
         &ModelsManagerConfig::default(),
     );
 
-    assert!(model.base_instructions.contains("# Artifact Publishing"));
-    assert!(model.base_instructions.contains("publish_artifact"));
+    assert!(!model.base_instructions.contains("# Artifact Publishing"));
     assert!(
-        model
+        !model
             .get_model_instructions(None)
-            .contains("Use the `publish_artifact` tool")
+            .contains("# Artifact Publishing")
     );
 }
 
 #[test]
-fn config_base_instructions_override_keeps_artifact_publishing_guidance() {
+fn config_base_instructions_override_does_not_inject_artifact_guidance() {
     let model = model_info_from_slug("unknown-model");
     let config = ModelsManagerConfig {
         base_instructions: Some("custom instructions".to_string()),
@@ -122,10 +122,6 @@ fn config_base_instructions_override_keeps_artifact_publishing_guidance() {
     let updated = with_config_overrides(model, &config);
 
     assert!(updated.base_instructions.starts_with("custom instructions"));
-    assert!(updated.base_instructions.contains("publish_artifact"));
-    assert!(
-        !updated
-            .base_instructions
-            .contains(LEGACY_ARTIFACT_TOKEN)
-    );
+    assert!(!updated.base_instructions.contains("# Artifact Publishing"));
+    assert!(!updated.base_instructions.contains(LEGACY_ARTIFACT_TOKEN));
 }

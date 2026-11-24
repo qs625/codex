@@ -10,6 +10,12 @@ const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./br
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
+const {
+  buildArtifactErrorResponse,
+  buildArtifactSuccessResponse,
+  isArtifactToolCall,
+  normalizeArtifactArguments,
+} = require("./artifactTool.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
@@ -1107,6 +1113,10 @@ appServerClient.on("request", (request) => {
     void handleClientRelaunchRequest(request);
     return;
   }
+  if (isArtifactToolCall(request)) {
+    void handleArtifactToolCall(request);
+    return;
+  }
   if (!isApprovalServerRequest(request)) {
     void appServerClient.rejectServerRequest(
       request.id,
@@ -1123,6 +1133,49 @@ appServerClient.on("request", (request) => {
   }
   broadcast("codex:request", normalizeRequest(request));
 });
+
+/**
+ * Run a client-side `publish_artifact` call.
+ *
+ * The artifact is forwarded to the renderer for display only: it is never
+ * persisted and never becomes a thread item, so it disappears on restart by
+ * design. The model always gets a typed response so the turn cannot stall.
+ */
+async function handleArtifactToolCall(request) {
+  const params = request?.params ?? {};
+  const threadId =
+    typeof params.threadId === "string" ? params.threadId : null;
+  const callId = typeof params.callId === "string" ? params.callId : null;
+
+  if (!threadId || !callId) {
+    void appServerClient.rejectServerRequest(
+      request.id,
+      "publish_artifact request is missing threadId or callId",
+    );
+    return;
+  }
+
+  let response;
+  let artifact = null;
+  const normalized = normalizeArtifactArguments(params.arguments);
+  if (normalized.error) {
+    response = buildArtifactErrorResponse(normalized.error);
+  } else {
+    response = buildArtifactSuccessResponse();
+    artifact = normalized.artifact;
+  }
+
+  try {
+    // Answer first: the caller awaits this response with no timeout, so a
+    // renderer/broadcast failure must never prevent it.
+    await appServerClient.respondToServerRequest(request.id, response);
+    if (artifact) {
+      broadcast("codex:artifact", { threadId, callId, artifact });
+    }
+  } catch (error) {
+    console.warn("[prototype] failed to answer publish_artifact call", error);
+  }
+}
 
 appServerClient.on("status", (status) => {
   if (!status.connected) {

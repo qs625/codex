@@ -1,5 +1,6 @@
 export {};
 import type {
+  ClientArtifactEvent,
   ConfigWorkspaceReadParams,
   ConfigWorkspaceReadResponse,
   ConfigWorkspaceWriteParams,
@@ -714,6 +715,9 @@ declare global {
       ) => () => void;
       subscribeTerminalState: (
         listener: (event: TerminalPanelEvent) => void,
+      ) => () => void;
+      subscribeArtifacts: (
+        listener: (event: ClientArtifactEvent) => void,
       ) => () => void;
       sendMessage: (payload: {
         files?: Array<{ name: string; bytes: ArrayBuffer }>;

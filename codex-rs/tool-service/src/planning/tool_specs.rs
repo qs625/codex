@@ -1,5 +1,4 @@
 mod apply_patch;
-mod artifact;
 mod code_mode_execute;
 mod code_mode_cancel;
 mod goal;
@@ -16,8 +15,6 @@ mod view_image;
 mod workflow;
 
 pub use apply_patch::create_apply_patch_freeform_tool;
-pub use artifact::PUBLISH_ARTIFACT_TOOL_NAME;
-pub use artifact::create_publish_artifact_tool;
 pub use code_mode_execute::create_code_mode_tool;
 pub use code_mode_cancel::create_cancel_tool as create_code_mode_cancel_tool;
 pub use goal::CREATE_GOAL_TOOL_NAME;

@@ -14,12 +14,6 @@ use model_service_api::ModelsManagerConfig;
 use tracing::warn;
 
 pub const BASE_INSTRUCTIONS: &str = include_str!("../prompt.md");
-const ARTIFACT_PUBLISHING_MARKER: &str = "publish_artifact";
-const ARTIFACT_PUBLISHING_INSTRUCTIONS: &str = r#"
-# Artifact Publishing
-
-Default assistant replies are Markdown. Use the `publish_artifact` tool when the user needs a distinct previewable artifact, such as self-contained `text/html`, `image/svg+xml`, `text/markdown`, `text/mermaid`, `application/json`, `text/csv`, source/code content, or a URL-backed preview. Artifact content should be self-contained unless published as a URL source.
-"#;
 const DEFAULT_PERSONALITY_HEADER: &str = "You are Codex, a coding agent based on GPT-5. You and the user share the same workspace and collaborate to achieve the user's goals.";
 const LOCAL_FRIENDLY_TEMPLATE: &str =
     "You optimize for team morale and being a supportive teammate as much as code quality.";
@@ -86,30 +80,12 @@ pub fn with_config_overrides(mut model: ModelInfo, config: &ModelsManagerConfig)
     }
 
     if let Some(base_instructions) = &config.base_instructions {
-        model.base_instructions = ensure_artifact_publishing_instructions(base_instructions.clone());
+        model.base_instructions = base_instructions.clone();
         model.model_messages = None;
     } else if !config.personality_enabled {
         model.model_messages = None;
     }
-    model.base_instructions = ensure_artifact_publishing_instructions(model.base_instructions);
-    if let Some(model_messages) = &mut model.model_messages
-        && let Some(template) = &mut model_messages.instructions_template
-    {
-        *template = ensure_artifact_publishing_instructions(std::mem::take(template));
-    }
-
     model
-}
-
-pub fn ensure_artifact_publishing_instructions(mut instructions: String) -> String {
-    if instructions.contains(ARTIFACT_PUBLISHING_MARKER) {
-        return instructions;
-    }
-    if !instructions.ends_with('\n') {
-        instructions.push('\n');
-    }
-    instructions.push_str(ARTIFACT_PUBLISHING_INSTRUCTIONS);
-    instructions
 }
 
 /// Build a minimal fallback model descriptor for missing/unknown slugs.

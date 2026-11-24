@@ -2,7 +2,6 @@ import "../i18n/catalogs/conversation";
 import { outputWitness, type ClientPerformanceOperation, type OutputWitness } from "./clientPerformance";
 import { formatNumber, getTranslator } from "../i18n";
 import type {
-  ConversationArtifactSource,
   ConversationCell,
   ConversationEntry,
   InterAgentDisplayContentPart,
@@ -17,6 +16,10 @@ import {
 } from "./conversationActiveCommands";
 import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
+import {
+  buildClientArtifactEntries,
+  type ClientArtifactsByThread,
+} from "./clientArtifacts";
 import {
   createClockTimeFormatter,
   isCommittedContextCompactionItem,
@@ -62,7 +65,6 @@ type ConversationBuildState = {
 };
 
 const AGENT_STATUS_PREVIEW_MAX_CHARS = 120;
-const ARTIFACT_SUMMARY_MAX_CHARS = 96;
 const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
 
 type CollabAgentStateView = {
@@ -100,6 +102,7 @@ export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,
   measurement?: ClientPerformanceOperation | null,
+  clientArtifacts?: ClientArtifactsByThread | null,
 ): ConversationBuildState {
   if (measurement && !measurement.finished) {
     measurement.turnCount = thread?.turns.length ?? 0;
@@ -329,7 +332,15 @@ export function buildConversationState(
     canonicalToolsItemId,
     latestCompactBoundary?.committed ? latestCompactItemId : null,
   );
-  const entries = orderedFlatItems.flatMap((item) => item.entries);
+  // Client-side artifacts are display-only and always trail the durable
+  // conversation, so a restart drops them without touching stored history.
+  const entries = [
+    ...orderedFlatItems.flatMap((item) => item.entries),
+    ...buildClientArtifactEntries(
+      thread.id,
+      clientArtifacts?.get(thread.id) ?? [],
+    ),
+  ];
 
   return {
     presentationLocale,
@@ -882,28 +893,6 @@ function buildConversationItemEntries(
     ];
   }
 
-  if (item.type === "conversationArtifact") {
-    return [
-      {
-        id: item.id,
-        kind: "artifact" as const,
-        author,
-        role: "agent" as const,
-        text: summarizeConversationArtifact(item),
-        timestamp,
-        attachments: [],
-        artifact: {
-          title: item.title || getTranslator("conversation")("artifact"),
-          source: conversationArtifactSource(item),
-          mimeType: item.mimeType,
-          content: item.content,
-          language: item.language,
-          truncated: item.truncated,
-        },
-      },
-    ];
-  }
-
   if (item.type === "contextCompaction") {
     return [buildContextCompactionEntry(item, { author, timestamp })];
   }
@@ -1350,55 +1339,6 @@ function hasAdjacentMatchingCollabStatus(
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
-}
-
-function summarizeConversationArtifact(
-  item: Extract<ThreadItem, { type: "conversationArtifact" }>,
-) {
-  const title = item.title.trim() || getTranslator("conversation")("artifact");
-  const source = conversationArtifactSource(item);
-  const mimeType = artifactSourceMimeType(source, item.mimeType);
-  const summary =
-    source.type === "url"
-      ? `${title} • ${mimeType} • ${source.url}`
-      : `${title} • ${mimeType}`;
-  return previewInlineText(summary, ARTIFACT_SUMMARY_MAX_CHARS) ?? summary;
-}
-
-function conversationArtifactSource(
-  item: Extract<ThreadItem, { type: "conversationArtifact" }>,
-): ConversationArtifactSource {
-  if (item.source?.type === "url") {
-    return {
-      type: "url",
-      url: item.source.url,
-      mimeType: item.source.mimeType ?? item.mimeType,
-      fallbackContent: item.source.fallbackContent ?? item.content,
-    };
-  }
-  if (item.source?.type === "inline") {
-    return {
-      type: "inline",
-      content: item.source.content,
-      mimeType: item.source.mimeType,
-      language: item.source.language,
-      truncated: item.source.truncated,
-    };
-  }
-  return {
-    type: "inline",
-    content: item.content,
-    mimeType: item.mimeType,
-    language: item.language,
-    truncated: item.truncated,
-  };
-}
-
-function artifactSourceMimeType(
-  source: ConversationArtifactSource,
-  fallbackMimeType: string,
-) {
-  return (source.mimeType ?? fallbackMimeType).trim() || "unknown";
 }
 
 function buildContextCompactionEntry(

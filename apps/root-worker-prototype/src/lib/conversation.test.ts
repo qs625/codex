@@ -1116,87 +1116,6 @@ test("builds a workflow progress tool entry from typed thread items", () => {
   ]);
 });
 
-test("builds inline artifact entries from typed thread items", () => {
-  const entries = buildConversationEntries(
-    makeThread([
-      {
-        type: "conversationArtifact",
-        id: "artifact-1",
-        title: "Signup mock",
-        mimeType: "text/html",
-        content: "<main><h1>Signup</h1></main>",
-        language: "html",
-      },
-    ]),
-  );
-
-  assert.deepEqual(entries, [
-    {
-      id: "artifact-1",
-      kind: "artifact",
-      author: "",
-      role: "agent",
-      text: "Signup mock • text/html",
-      timestamp: formatClockTime(1),
-      attachments: [],
-      artifact: {
-        title: "Signup mock",
-        source: {
-          type: "inline",
-          content: "<main><h1>Signup</h1></main>",
-          mimeType: "text/html",
-          language: "html",
-          truncated: undefined,
-        },
-        mimeType: "text/html",
-        content: "<main><h1>Signup</h1></main>",
-        language: "html",
-        truncated: undefined,
-      },
-      turnId: "turn-1",
-    },
-  ]);
-
-  assert.deepEqual(buildConversationCells(entries), [
-    {
-      id: "artifact-1",
-      kind: "artifact",
-      entries,
-    },
-  ]);
-});
-
-test("builds url artifact entries from source union thread items", () => {
-  const entries = buildConversationEntries(
-    makeThread([
-      {
-        type: "conversationArtifact",
-        id: "artifact-1",
-        title: "Preview server",
-        source: {
-          type: "url",
-          url: "http://localhost:5173/",
-          mimeType: "text/html",
-          fallbackContent: "Local preview",
-        },
-        mimeType: "text/uri-list",
-        content: "http://localhost:5173/",
-      },
-    ]),
-  );
-
-  assert.equal(
-    entries[0].text,
-    "Preview server • text/html • http://localhost:5173/",
-  );
-  assert.deepEqual(entries[0].artifact?.source, {
-    type: "url",
-    url: "http://localhost:5173/",
-    mimeType: "text/html",
-    fallbackContent: "Local preview",
-  });
-});
-
 test("ordinary html or svg code blocks stay agent messages", () => {
   const entries = buildConversationEntries(
     makeThread([
@@ -1235,40 +1154,48 @@ test("ordinary markdown assistant messages stay on the message path", () => {
   assert.equal(entries[0].artifact, undefined);
 });
 
-test("compact projection removes prior artifact cells instead of archiving them", () => {
-  const entries = buildConversationEntries(
-    normalizeThreadSnapshot(
-      makeThreadWithTurns([
-        makeTurn(
-          [
-            {
-              type: "conversationArtifact",
-              id: "artifact-1",
-              title: "Inline chart",
+// Client-side artifacts are appended after durable entries, so history
+// compaction cannot delete them. Pin that so a future refactor does not
+// accidentally route them through the compaction path.
+test("client artifacts survive history compaction", () => {
+  const threadId = "thread-client-artifact";
+  const thread = normalizeThreadSnapshot(
+    makeThreadWithTurns([
+      makeTurn([{ type: "contextCompaction", id: "compact-1" }], {
+        id: "turn-1",
+        startedAt: 2,
+        completedAt: 2,
+      }),
+    ]),
+  );
+  const state = buildConversationState(
+    { ...thread, id: threadId },
+    null,
+    null,
+    new Map([
+      [
+        threadId,
+        [
+          {
+            title: "Inline chart",
+            source: {
+              type: "inline" as const,
+              content: "<svg><circle /></svg>",
               mimeType: "image/svg+xml",
-              content:
-                '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" /></svg>',
             },
-          ],
-          { id: "turn-1" },
-        ),
-        makeTurn(
-          [
-            {
-              type: "contextCompaction",
-              id: "compact-1",
-            },
-          ],
-          { id: "turn-2", startedAt: 2, completedAt: 2 },
-        ),
-      ]),
-    ),
+            mimeType: "image/svg+xml",
+            content: "<svg><circle /></svg>",
+          },
+        ],
+      ],
+    ]),
   );
 
-  const cells = buildConversationCells(entries);
-
-  assert.equal(cells.length, 1);
-  assert.equal(cells[0].kind, "compact");
+  const artifactCells = state.cells.filter((cell) => cell.kind === "artifact");
+  assert.equal(artifactCells.length, 1);
+  assert.equal(artifactCells[0].entries[0].artifact?.title, "Inline chart");
+  // It trails the compact marker rather than being removed by it.
+  assert.equal(state.cells.at(-1)?.kind, "artifact");
 });
 
 test("keeps consecutive ordinary tools grouped in one visible cell", () => {

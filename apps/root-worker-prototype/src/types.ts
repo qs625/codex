@@ -232,16 +232,6 @@ export type ThreadItem = ThreadItemTimestamps &
         triggerTurn: boolean;
       }
     | {
-        type: "conversationArtifact";
-        id: string;
-        title: string;
-        source?: ConversationArtifactSource | null;
-        mimeType: string;
-        content: string;
-        language?: string | null;
-        truncated?: boolean;
-      }
-    | {
         type: "clientRecovery";
         id: string;
         activationId: string;
@@ -403,6 +393,27 @@ export type ConversationArtifactSource =
       mimeType?: string | null;
       fallbackContent?: string | null;
     };
+
+/**
+ * Artifact produced by the client-side `publish_artifact` dynamic tool.
+ *
+ * Unlike a thread item this is display-only state: it is never persisted and
+ * is gone after a restart by design.
+ */
+export type ClientArtifact = {
+  title: string;
+  source: ConversationArtifactSource;
+  mimeType: string;
+  content: string;
+  /** Set when the client truncated oversized inline content. */
+  truncated?: boolean;
+};
+
+export type ClientArtifactEvent = {
+  threadId: string;
+  callId: string;
+  artifact: ClientArtifact;
+};
 
 export type Turn = {
   id: string;
