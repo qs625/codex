@@ -70,14 +70,13 @@ li{margin:4px 0}
   <div class="nav-group">Storyboard</div>
   <a href="#step-open">1 · 打开任务板</a>
   <a href="#step-widen">2 · 临时加宽</a>
-  <a href="#step-create">3 · 模型新建任务</a>
-  <a href="#step-move">4 · 移到处理中</a>
-  <a href="#step-done">5 · 移到处理完</a>
-  <a href="#step-empty">6 · 空项目</a>
-  <a href="#step-notool">7 · 尚未初始化</a>
-  <a href="#step-loaderror">8 · 快照读取失败</a>
-  <a href="#step-toolfailure">9 · 工具更新失败</a>
-  <a href="#step-narrow">10 · 最小宽度</a>
+  <a href="#step-create-user">3 · 自己新建任务</a>
+  <a href="#step-create-message">4 · 自动通知当前对话</a>
+  <a href="#step-message-fail">5 · 消息发送失败</a>
+  <a href="#step-detail">6 · 任务详情</a>
+  <a href="#step-empty">7 · 空项目</a>
+  <a href="#step-notool">8 · 尚未初始化</a>
+  <a href="#step-narrow">9 · 最小宽度</a>
   <div class="nav-group">实现</div>
   <a href="#contract">交互 contract</a>
   <a href="#ownership">Typed ownership</a>
@@ -90,7 +89,7 @@ li{margin:4px 0}
 <main>
 <section id="baseline" data-review-section="baseline">
   <h1>Project Task Board · 右侧第 8 视图</h1>
-  <p class="lede">当前项目（cwd）的任务看板：待处理 / 处理中 / 处理完。任务事实由后端工具维护，客户端只订阅快照并渲染；不支持拖拽，也不在前端做乐观状态。</p>
+  <p class="lede">当前项目（cwd）的任务看板：待处理 / 处理中 / 处理完。用户可以在面板里新建任务；任务状态、进展与决策请求由后端工具维护，客户端只订阅整份快照并渲染，不做拖拽或乐观写入。</p>
   <div class="pair">
     <figure>
       <button type="button" data-morpheus-review-image="assets/baseline-morpheus-shell.png" data-source="Morpheus 安装态 c5e79994 / 2026-11-24" data-caption="当前安装态完整 shell">
@@ -141,7 +140,7 @@ li{margin:4px 0}
       <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board views 营销页局部">
         <img src="assets/reference-notion-board.png" alt="Notion 官方 Board views 页面局部：三列分组与卡片纵向堆叠">
       </button>
-      <figcaption><b>采用：</b>三列分组与卡片纵向堆叠。<b>拒绝：</b>每列底部 “+ New” 手动新增、看板内直接编辑——任务状态只能由模型工具改。<b>证据限制：</b>这是官方营销页的局部 Board hero，不是完整产品截图；图中没有列头计数，计数样式沿用 Morpheus 现有列表密度，不声称来自该参考。</figcaption>
+      <figcaption><b>采用：</b>三列分组与卡片纵向堆叠。<b>拒绝：</b>每列底部 “+ New” 的分列新增、看板内直接编辑状态——本设计只保留一个面板级新建入口，状态仍由模型工具推进。<b>证据限制：</b>这是官方营销页的局部 Board hero，不是完整产品截图；图中没有列头计数，计数样式沿用 Morpheus 现有列表密度，不声称来自该参考。</figcaption>
     </figure>
   </div>
 </section>
@@ -165,155 +164,136 @@ li{margin:4px 0}
   </div>
 </section>
 
-<section id="step-create" data-review-section="storyboard" data-review-step="3">
-  <h2>3 · 模型新建任务</h2>
-  <p>用户在对话里让模型建任务，工具成功后看板顶部出现短促确认条，新卡片落在“待处理”顶部并带“刚刚由模型创建”。客户端没有手动新增入口。</p>
+<section id="step-create-user" data-review-section="storyboard" data-review-step="3">
+  <h2>3 · 自己新建任务</h2>
+  <p>点头部“新建”，面板在看板上方展开一个最小表单：标题必填、描述可选。提交后客户端只发创建意图，后端落库并返回新快照，新卡片出现在“待处理”顶部。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-create.png" data-source="生成设计 / 真实安装态 shell + Notion Board 参考输入" data-caption="模型新建任务后的完整 UI">
-        <img src="assets/state-create.png" alt="完整 Morpheus 界面：对话显示创建任务，右侧待处理栏顶部新增高亮卡片与确认条">
+      <button type="button" data-morpheus-review-image="assets/state-createopen.png" data-source="生成设计 / 真实安装态 shell" data-caption="新建任务表单展开">
+        <img src="assets/state-createopen.png" alt="完整 Morpheus 界面：任务看板顶部展开新建任务表单，含标题、可选描述、取消与创建按钮">
       </button>
-      <figcaption><b>动作后。</b>确认条写明“模型已创建 1 个任务”和任务 ID；卡片高亮只用于本次更新，不持续闪烁。对话侧同时保留工具结果。</figcaption>
+      <figcaption><b>动作后。</b>表单横跨面板宽度，不与某一列绑定；看板保持原样，取消即收起，不产生任何本地卡片。</figcaption>
     </figure>
     <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 营销页局部">
-        <img src="assets/reference-notion-board.png" alt="Notion 官方 Board 页面局部的列内卡片顺序">
+      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board views 页面局部">
+        <img src="assets/reference-notion-board.png" alt="Notion 官方 Board views 页面局部：三列分组与列内卡片">
       </button>
-      <figcaption><b>采用：</b>列内卡片纵向顺序稳定。<b>拒绝：</b>图中三列底部的 “+ New” 手动新增入口；新建必须经过后端工具，前端不插卡。<b>证据限制：</b>新卡片落在列顶是 Morpheus 本设计约定，不声称来自 Notion。</figcaption>
+      <figcaption><b>采用：</b>“新建后落到列顶”的顺序与卡片密度。<b>拒绝：</b>图中每列底部 “+ New” 的分列新建；这里只保留一个面板级入口，避免用户先选列再填内容。<b>证据限制：</b>该图是已填充看板，不能证明表单样式或窄容器表现。</figcaption>
     </figure>
   </div>
 </section>
 
-<section id="step-move" data-review-section="storyboard" data-review-step="4">
-  <h2>4 · 模型把任务移到处理中</h2>
-  <p>工具把 T-102 从待处理移到处理中后，卡片跨栏移动，顶部确认条写明目标列。原栏计数减少、目标栏计数增加；没有拖拽轨迹或本地占位。</p>
+<section id="step-create-message" data-review-section="storyboard" data-review-step="4">
+  <h2>4 · 自动通知当前对话</h2>
+  <p>创建成功后，面板自动向当前 thread 追加一条 user message，内容是任务标题与描述，让模型知道有新任务可做。它就是一条普通用户消息，不加“系统/自动”标记，避免引入第二套消息类型。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-move.png" data-source="生成设计 / 真实安装态 shell + Jira Kanban 参考输入" data-caption="任务跨栏移动到处理中">
-        <img src="assets/state-move.png" alt="完整 Morpheus 界面：任务 T-102 已从待处理移到处理中，两列计数同步变化">
+      <button type="button" data-morpheus-review-image="assets/state-createsaved.png" data-source="生成设计 / 真实安装态 shell" data-caption="创建成功：新卡片 + 对话消息">
+        <img src="assets/state-createsaved.png" alt="完整 Morpheus 界面：待处理栏顶部新增 T-104 卡片，对话区出现同标题的普通用户消息">
       </button>
-      <figcaption><b>动作后。</b>卡片整张移动，不复制；目标卡片短暂描边并显示“刚刚移到处理中”。计数是快照事实，不由前端自增。</figcaption>
+      <figcaption><b>动作后。</b>任务计数 5→6、待处理 3→4；对话里出现与表单同内容的用户消息，气泡样式与用户手打消息完全一致。</figcaption>
     </figure>
     <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-jira-kanban-template.png" data-source="https://www.atlassian.com/software/jira/templates/kanban · 2026-11-24" data-caption="Jira 官方 Kanban 模板完整看板">
-        <img src="assets/reference-jira-kanban-template.png" alt="Jira 官方 Kanban 模板真实完整看板：多列列头计数与卡片结构">
+      <button type="button" data-morpheus-review-image="assets/baseline-morpheus-shell.png" data-source="Morpheus 安装态 c5e79994 / 2026-11-24" data-caption="当前对话消息形态 baseline">
+        <img src="assets/baseline-morpheus-shell.png" alt="真实 Morpheus 安装态界面：对话区中用户消息为右侧浅底气泡">
       </button>
-      <figcaption><b>采用：</b>列头计数与卡片结构、密度。<b>拒绝：</b>拖拽排序、卡片快捷菜单、列内批量操作。<b>证据限制：</b>这是单张静态看板，没有移动前后状态；不能证明“移动后计数同步”，该行为由本设计的快照 contract 保证。</figcaption>
+      <figcaption><b>采用：</b>现有 user message 的右对齐浅底气泡与时间位置。<b>拒绝：</b>为自动消息新增卡片、徽标或“由任务创建”的系统样式。<b>证据限制：</b>baseline 中没有任务自动消息，此处只复用气泡形态。</figcaption>
     </figure>
   </div>
 </section>
 
-<section id="step-done" data-review-section="storyboard" data-review-step="5">
-  <h2>5 · 模型完成任务</h2>
-  <p>工具把任务标记完成后，卡片进入“处理完”，标题弱化并出现对勾。确认条写明“模型完成了 1 个任务”，不弹出阻塞式成功弹窗。</p>
+<section id="step-message-fail" data-review-section="storyboard" data-review-step="5">
+  <h2>5 · 消息发送失败</h2>
+  <p>任务已创建但消息发送失败时，不回滚任务：卡片保留，面板顶部出现一行提示“任务已创建，但消息未发送”并提供重试。这是允许的最终状态，不是错误页。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-done.png" data-source="生成设计 / 真实安装态 shell + Jira Kanban 参考输入" data-caption="任务完成后的完整 UI">
-        <img src="assets/state-done.png" alt="完整 Morpheus 界面：T-102 已进入处理完栏，标题弱化并带完成对勾与确认条">
+      <button type="button" data-morpheus-review-image="assets/state-msgfail.png" data-source="生成设计 / 真实安装态 shell" data-caption="消息发送失败：任务保留 + 一行提示">
+        <img src="assets/state-msgfail.png" alt="完整 Morpheus 界面：待处理栏保留新建任务，顶部一行提示任务已创建但消息未发送，右侧有重试">
       </button>
-      <figcaption><b>动作后。</b>完成态仍保留任务标题、摘要与元数据，便于回看；不只显示一个计数。确认条可被下一条更新替换。</figcaption>
+      <figcaption><b>动作后。</b>提示只占一行，任务计数与卡片不变；对话里没有伪造的用户消息。重试只重发消息，不重复创建任务。</figcaption>
     </figure>
     <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-jira-kanban-board.png" data-source="https://www.atlassian.com/software/jira/features/kanban-boards · 2026-11-24" data-caption="Jira 看板完成列">
-        <img src="assets/reference-jira-kanban-board.png" alt="Jira 官方看板中完成状态列的卡片结构与列头计数">
+      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 页面局部">
+        <img src="assets/reference-notion-board.png" alt="Notion 官方 Board 页面局部：列与卡片的稳定结构">
       </button>
-      <figcaption><b>采用：</b>完成列的卡片结构与列头计数。<b>拒绝：</b>绿色大面积状态块、完成动画、归档操作。<b>证据限制：</b>静态图没有完成前后状态，不能证明“完成后仍保留”；该行为由本设计的只读快照 contract 保证。</figcaption>
+      <figcaption><b>采用：</b>失败时列与卡片结构不动。<b>拒绝：</b>把失败做成整页错误或给卡片加错误色；只保留顶部一行状态。<b>证据限制：</b>该图没有失败态，失败提示来自本设计的可靠性要求。</figcaption>
     </figure>
   </div>
 </section>
 
-<section id="step-empty" data-review-section="storyboard" data-review-step="6">
-  <h2>6 · 空项目</h2>
-  <p>切换到另一个空项目 <code>/self/design_sandbox</code> 时，不显示三个空列，而是给一个明确的空态：说明任务由模型创建，并提供一句可直接复制的提示。面板结构与 rail 保持。</p>
-  <p class="note">第 6–7 步用独立空项目分支；第 8–10 步回到 <code>/self/ui_design</code>，第 8 步是读取失败分支，第 9 步保留创建后 6 个任务的上次确认快照，第 10 步延续第 5 步完成态。</p>
+<section id="step-detail" data-review-section="storyboard" data-review-step="6">
+  <h2>6 · 任务详情</h2>
+  <p>点击任意卡片，右侧面板内从看板切到详情，带“返回看板”；不弹模态、不全屏。详情固定信息架构：返回看板 + 状态 + 标题 + 描述 + 决策块 + 当前进展 + 元信息 + 只读说明。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-empty.png" data-source="生成设计 / 真实安装态 shell + Notion Board 参考输入" data-caption="空项目任务板">
-        <img src="assets/state-empty.png" alt="完整 Morpheus 界面：任务看板空态，显示项目范围、说明与可复制提示，没有三列空壳">
+      <button type="button" data-morpheus-review-image="assets/state-detail.png" data-source="生成设计 / 真实安装态 shell" data-caption="任务详情：返回、状态、标题、描述、决策块、进展时间线、元信息与只读说明">
+        <img src="assets/state-detail.png" alt="完整 Morpheus 界面：右侧任务详情含返回看板、状态、标题、描述、需要你决策的具体问题、按时间倒序的当前进展时间线、任务元信息与只读说明">
       </button>
-      <figcaption><b>动作后。</b>项目路径显示 <code>/self/design_sandbox</code>、0 个任务；空态与“读取失败”明确区分，不给前端新建按钮。</figcaption>
+      <figcaption><b>动作后。</b>标题下先显示任务描述；“需要你决策”用文字 + 警示图标给出具体问题；“当前进展”是最新在上的时间线，每条带时间；末尾只读说明。返回看板后恢复原滚动位置。</figcaption>
     </figure>
     <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 营销页局部">
+      <button type="button" data-morpheus-review-image="assets/reference-jira-issue-detail.png" data-source="https://www.atlassian.com/software/jira/features · 2026-11-24" data-caption="Jira 官方任务详情：标题、描述、活动流与右侧属性栏">
+        <img src="assets/reference-jira-issue-detail.png" alt="Jira 官方任务详情页：标题在上，描述与活动流在左侧纵向排列，属性字段在右侧栏">
+      </button>
+      <figcaption><b>采用：</b>标题在上、描述与活动流纵向排列、属性字段独立成栏的层级。<b>拒绝：</b>Jira 的评论/历史多标签页与编辑入口；这里只读、单列。<b>证据限制：</b>该图没有“需要你决策”块或进展时间线，这两块是本设计自有结构。</figcaption>
+    </figure>
+  </div>
+  <p class="note">“需要决策”不是第四种状态：三态仍是待处理 / 处理中 / 处理完，它是叠加在任务上的独立标记（<code>needs_decision</code> + <code>decision_prompt</code>）。一个处理中任务也可以需要决策，做成第四列会与进度语义冲突。</p>
+</section>
+
+<section id="step-empty" data-review-section="storyboard" data-review-step="7">
+  <h2>7 · 空项目</h2>
+  <p>切换到空项目 <code>/self/design_sandbox</code> 时不显示三个空列，而是给一个空态：说明新建后会发生什么，并直接提供“新建任务”按钮。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/state-empty.png" data-source="生成设计 / 真实安装态 shell" data-caption="空项目任务板">
+        <img src="assets/state-empty.png" alt="完整 Morpheus 界面：空项目任务板显示项目范围、说明与新建任务按钮，没有三列空壳">
+      </button>
+      <figcaption><b>动作后。</b>项目路径 <code>/self/design_sandbox</code>、0 个任务、无徽标；空态按钮与头部“新建”打开同一个表单。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 页面局部">
         <img src="assets/reference-notion-board.png" alt="Notion 官方 Board 页面局部的三列分组与卡片">
       </button>
-      <figcaption><b>采用：</b>分组与卡片的纵向结构。<b>拒绝：</b>图中三列底部的 “+ New” 手动创建入口；这里改为提示模型。<b>证据限制：</b>该图没有空列或空态引导，空态版式来自 Morpheus 现有面板空态，不声称来自 Notion。</figcaption>
+      <figcaption><b>采用：</b>分组与卡片的纵向结构。<b>拒绝：</b>图中三列底部的 “+ New” 分列入口。<b>证据限制：</b>该图没有空态引导，空态版式来自 Morpheus 现有面板空态。</figcaption>
     </figure>
   </div>
 </section>
 
-<section id="step-notool" data-review-section="storyboard" data-review-step="7">
-  <h2>7 · 尚未初始化</h2>
-  <p>项目任务工具尚未被调用过时，空态文案改为“任务板尚未初始化”，给出建立清单的提示。它与“项目确实没有任务”是两种不同事实。</p>
+<section id="step-notool" data-review-section="storyboard" data-review-step="8">
+  <h2>8 · 尚未初始化</h2>
+  <p>项目任务存储尚未建立时，空态文案改为“任务板尚未初始化”，与“项目确实没有任务”区分；两者都提供同一个新建入口。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-notool.png" data-source="生成设计 / 真实安装态 shell + Notion Board 参考输入" data-caption="尚未初始化任务板">
-        <img src="assets/state-notool.png" alt="完整 Morpheus 界面：任务板尚未初始化，提示先在对话中让模型建立当前项目任务清单">
+      <button type="button" data-morpheus-review-image="assets/state-notool.png" data-source="生成设计 / 真实安装态 shell" data-caption="尚未初始化任务板">
+        <img src="assets/state-notool.png" alt="完整 Morpheus 界面：任务板尚未初始化，说明新建第一个任务即可开始，并提供新建按钮">
       </button>
-      <figcaption><b>动作后。</b>同一空项目路径，图标与标题强调“未初始化”，不显示计数徽标，也不暗示读取失败。</figcaption>
+      <figcaption><b>动作后。</b>同一路径下图标与标题强调“未初始化”，不显示计数徽标，也不暗示读取失败。</figcaption>
     </figure>
     <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 营销页局部">
+      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 页面局部">
         <img src="assets/reference-notion-board.png" alt="Notion 官方 Board 页面局部的分组与卡片">
       </button>
-      <figcaption><b>采用：</b>分组与卡片的纵向结构。<b>拒绝：</b>图中 “+ New” 手动创建入口，以及把初始化做成可点击的看板内表单。<b>证据限制：</b>该图是已填充看板，不能证明首次使用引导；“任务板尚未初始化”空态为本设计自有，不声称来自 Notion。</figcaption>
+      <figcaption><b>采用：</b>分组与卡片的纵向结构。<b>拒绝：</b>图中 “+ New” 分列入口。<b>证据限制：</b>该图是已填充看板，不能证明首次使用引导；“尚未初始化”空态为本设计自有。</figcaption>
     </figure>
   </div>
 </section>
 
-<section id="step-loaderror" data-review-section="storyboard" data-review-step="8">
-  <h2>8 · 快照读取失败</h2>
-  <p>读取当前项目任务快照失败时，面板保留头部、三栏骨架和重试按钮，底部状态改为“快照读取失败”。不显示成空项目，也不显示任何任务卡。</p>
+<section id="step-narrow" data-review-section="storyboard" data-review-step="9">
+  <h2>9 · 右栏最小宽度</h2>
+  <p>面板拖到最窄时看板不压缩三栏：每栏保底 210px、横向滚动。最小宽度是视口的 22%（1440 视口约 317px），由 <code>clampPanelWidth</code> 决定；这里用 1440 视口的 317px 验证，包含创建后的 6 个任务与“需要你决策”提示。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-loaderror.png" data-source="生成设计 / 真实安装态 shell + Jira Kanban 参考输入" data-caption="任务快照读取失败">
-        <img src="assets/state-loaderror.png" alt="完整 Morpheus 界面：任务读取失败提示、重试按钮与三栏骨架，底部显示快照读取失败">
+      <button type="button" data-morpheus-review-image="assets/state-narrowmin.png" data-source="生成设计 / 真实安装态 shell" data-caption="右栏 317px 最小宽度下的任务板">
+        <img src="assets/state-narrowmin.png" alt="完整 Morpheus 界面：1440 视口下右侧面板 317 像素，任务看板横向滚动，第一栏完整并含需要你决策提示">
       </button>
-      <figcaption><b>动作后。</b>错误原因与恢复动作同屏；重试只重新订阅快照，不在客户端伪造任务。</figcaption>
+      <figcaption><b>动作后。</b>横向滚动是唯一降级方式；rail 仍固定 46px。决策提示在窄卡片里换行但不被裁切，标题与摘要不省略。</figcaption>
     </figure>
     <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-jira-kanban-template.png" data-source="https://www.atlassian.com/software/jira/templates/kanban · 2026-11-24" data-caption="Jira 官方 Kanban 模板完整看板">
-        <img src="assets/reference-jira-kanban-template.png" alt="Jira 官方 Kanban 模板中有卡片的三列看板">
-      </button>
-      <figcaption><b>采用：</b>列结构与列宽比例。<b>拒绝：</b>Jira 的离线/权限错误弹窗与重定向；这里只在面板内恢复。<b>证据限制：</b>该图有卡片，不是无卡片骨架或错误态，也不能证明列宽不随内容跳动；失败骨架来自 Morpheus 面板结构，不声称来自 Jira。</figcaption>
-    </figure>
-  </div>
-</section>
-
-<section id="step-toolfailure" data-review-section="storyboard" data-review-step="9">
-  <h2>9 · 工具更新失败</h2>
-  <p>模型尝试把 T-104 移到处理中，但工具调用失败。看板保留上一次已确认状态，顶部明确“尝试移动 T-104 失败 · T-104 仍在待处理”；对话侧同时显示失败原因，不假装任务已移动。</p>
-  <div class="pair">
-    <figure>
-      <button type="button" data-morpheus-review-image="assets/state-toolfailure.png" data-source="生成设计 / 真实安装态 shell + Jira Kanban 参考输入" data-caption="工具更新失败的完整 UI">
-        <img src="assets/state-toolfailure.png" alt="完整 Morpheus 界面：任务同步失败提示，卡片保持原栏，对话中显示工具失败">
-      </button>
-      <figcaption><b>动作后。</b>T-104 仍在待处理，计数仍为 4/1/1；底部显示“同步失败 · 显示上次确认状态”，重试由用户触发。</figcaption>
-    </figure>
-    <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-jira-kanban-board.png" data-source="https://www.atlassian.com/software/jira/features/kanban-boards · 2026-11-24" data-caption="Jira 官方 Kanban 看板">
-        <img src="assets/reference-jira-kanban-board.png" alt="Jira 官方 Kanban 看板中任务卡所在列的结构">
-      </button>
-      <figcaption><b>采用：</b>列与卡片的结构稳定。<b>拒绝：</b>把失败状态做成卡片上的彩色标签墙；这里只用一条同步提示。<b>证据限制：</b>该图没有失败态，只能作列布局参考；“失败保留原栏”来自本设计的只读快照 contract。</figcaption>
-    </figure>
-  </div>
-</section>
-
-<section id="step-narrow" data-review-section="storyboard" data-review-step="10">
-  <h2>10 · 右栏最小宽度</h2>
-  <p>用户把面板拖到当前允许的最窄宽度时，看板不压缩三栏：每栏保底 210px，横向滚动查看。右栏最小宽度是视口的 22%（1440 视口约 317px，1728 视口约 380px），由 <code>clampPanelWidth</code> 决定；这里用 1440 视口的 317px 验证，任务状态延续第 5 步完成态。</p>
-  <div class="pair">
-    <figure>
-      <button type="button" data-morpheus-review-image="assets/state-narrowmin.png" data-source="生成设计 / 真实安装态 shell + Notion Board 参考输入" data-caption="右栏 317px 最小宽度下的任务板">
-        <img src="assets/state-narrowmin.png" alt="完整 Morpheus 界面：1440 视口下右侧面板 317 像素，任务看板横向滚动，第一栏完整、第二栏露出边缘">
-      </button>
-      <figcaption><b>动作后。</b>横向滚动是唯一降级方式；rail 仍固定 46px，不被内容挤压。卡片标题与摘要不截断成省略号。</figcaption>
-    </figure>
-    <figure>
-      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 营销页局部">
+      <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 页面局部">
         <img src="assets/reference-notion-board.png" alt="Notion 官方 Board 页面局部的三列横向排列">
       </button>
-      <figcaption><b>采用：</b>状态列横向排列，不折叠成下拉选择器。<b>拒绝：</b>把列压缩到不可读。<b>证据限制：</b>该图不是窄容器截图，不能证明 Notion 的窄宽行为；210px 最小列宽与横向滚动来自本设计对 Morpheus 面板的约束。</figcaption>
+      <figcaption><b>采用：</b>状态列横向排列，不折叠成下拉选择器。<b>拒绝：</b>把列压缩到不可读。<b>证据限制：</b>该图不是窄容器截图；210px 最小列宽来自本设计约束。</figcaption>
     </figure>
   </div>
 </section>
@@ -322,29 +302,32 @@ li{margin:4px 0}
   <h2>交互 contract</h2>
   <ul>
     <li><b>入口：</b>第 8 个 <code>panel-rail-button</code>，复用 <code>resolveRightPanelTabClick</code>：点击其他视图切换并展开，点击当前任务板折叠。徽标是任务总数，0 时不显示。</li>
-    <li><b>加宽：</b>头部按钮切换任务板专用宽度。首次加宽时记录 <code>rightPanelWidth</code>，通过新增的受控 <code>onSetRightPanelWidth</code> 写回 App；目标值 <code>clampPanelWidth(760, viewportWidth, "right")</code>。再次点击、切走视图、折叠或卸载都恢复记录值。不写持久化、不跨视图保留、不提供全屏。</li>
-    <li><b>只读：</b>没有拖拽、没有列内新增、没有状态菜单、没有本地任务缓存。所有写操作都通过对话中的模型工具。</li>
-    <li><b>反馈：</b>工具成功后顶部确认条显示创建/移动/完成；对应卡片短促描边，持续约 1.2s。尊重 <code>prefers-reduced-motion</code>：无动画时仍保留文字状态。</li>
-    <li><b>错误恢复：</b>读取失败保留列骨架 + 重试；工具失败保留上次确认状态 + 顶部同步提示。两者不共用文案，不把失败显示成空态。</li>
-    <li><b>键盘：</b>rail 按钮、加宽、重试、复制提示均可用 Tab 到达，Enter/Space 触发；焦点环可见。确认条使用 <code>role="status"</code> 且不抢焦点。</li>
-    <li><b>响应式：</b>列最小 210px，放不下时横向滚动；加宽后三栏等分。右栏最小宽度由 <code>clampPanelWidth</code> 的 22% 决定（1440 视口约 317px），rail 固定 46px，卡片文字换行，不出现页面级横向溢出。</li>
-    <li><b>可访问名称：</b>任务板入口“任务看板”；加宽按钮随状态为“临时加宽任务看板 / 恢复任务看板宽度”；更多按钮“更多任务看板操作”；读取失败“重试任务读取”；同步失败“重试任务同步”；空态复制按钮“复制提示”。焦点顺序为头部按钮 → 看板列内容 → 底部状态，rail 保持在面板末尾。</li>
+    <li><b>加宽：</b>头部按钮切换任务板专用宽度。首次加宽时记录 <code>rightPanelWidth</code>，通过新增的受控 <code>onSetRightPanelWidth</code> 写回 App。再次点击、切走视图、折叠或卸载都恢复记录值；不持久化、不提供全屏。</li>
+    <li><b>用户创建：</b>头部“新建”和空态按钮打开同一个面板级表单（标题必填、描述可选）。提交时客户端只发创建意图（含幂等键），不插本地卡片；后端成功返回后整份重取快照，新任务排在“待处理”顶部。新卡片只用普通卡片样式，不加“刚刚创建”徽标或绿色描边。</li>
+    <li><b>自动消息：</b>创建成功后，向<b>当前 thread</b>追加一条普通 user message，正文只有任务标题与描述；不新增消息类型、不加“自动”标记、不加“新建任务：”前缀。发送失败不回滚任务，只在面板顶部保留一行“任务已创建，但消息未发送 · 重试”。</li>
+    <li><b>详情：</b>点击卡片在面板内切到详情（不弹模态、不全屏），带“返回看板”。固定信息架构：返回看板 + 状态 + 标题 + 描述 + 决策块 + 当前进展 + 元信息 + 只读说明。返回后恢复看板滚动位置。</li>
+    <li><b>需要决策：</b>不是第四种状态。三态仍是 <code>todo</code> / <code>doing</code> / <code>done</code>；决策是叠加标记 <code>needs_decision</code> + <code>decision_prompt</code>。卡片显示“需要你决策”文字与具体问题首行；详情完整展示问题。一个 <code>doing</code> 任务同样可以需要决策。</li>
+    <li><b>进展：</b>详情展示后端写入的进展记录，按时间倒序、最新在上，每条含一句描述与时间。客户端不根据对话或消息流推导进展。</li>
+    <li><b>只读边界：</b>看板内无拖拽、无状态下拉、无本地任务缓存、无乐观写入。创建、状态推进、进展追加、决策请求全部走后端任务工具。</li>
+    <li><b>最小失败反馈：</b>任何写操作失败只给一行面板级提示 + 可重试动作，保留上一次确认快照；不做整页错误页，也不把失败显示成空态。</li>
+    <li><b>键盘与可访问名称：</b>rail、新建、加宽/恢复、返回看板、重试均可用 Tab 到达并以 Enter/Space 触发，焦点环可见。名称分别为“任务看板”“新建任务”“临时加宽任务看板 / 恢复任务看板宽度”“返回任务看板”“重试发送任务消息”。状态提示使用 <code>role="status"</code>，不抢焦点。</li>
+    <li><b>响应式：</b>列最小 210px，放不下时横向滚动；加宽后三栏等分。右栏最小宽度为视口 22%（1440 视口约 317px），rail 固定 46px，卡片文字与决策提示换行不裁切，不出现页面级横向溢出。</li>
   </ul>
 </section>
 
 <section id="ownership" data-review-section="ownership">
   <h2>Typed ownership</h2>
-  <p>任务 authority 必须在后端项目任务服务。仓库目前没有可复用的项目任务工具：<code>update_plan</code> 是 turn-scoped 计划（pending / in_progress / blocked / completed），<code>buildCurrentThreadTodoItems</code> 是子线程列表，两者都不是 cwd 项目任务。本设计把项目任务工具标为<b>待实现依赖</b>，不把现有工具改造成任务 authority。</p>
+  <p>任务 authority 必须在后端项目任务服务。仓库目前没有可复用的项目任务工具：<code>update_plan</code> 是 turn-scoped 计划，<code>buildCurrentThreadTodoItems</code> 是子线程列表，两者都不是 cwd 项目任务。本设计把项目任务工具标为<b>待实现依赖</b>。</p>
   <table>
     <thead><tr><th>层</th><th>拥有</th><th>不拥有</th></tr></thead>
     <tbody>
-      <tr><td>后端任务服务（待实现）</td><td>任务 ID、标题、摘要、三态、创建/更新时间、所属项目路径、版本号、工具调用结果</td><td>面板宽度、选中视图、客户端动画</td></tr>
-      <tr><td>客户端订阅层</td><td>最近一次完整快照、快照版本、重连重取、请求去重</td><td>乐观状态、本地任务账本、增量补丁、消费标记、手动排序</td></tr>
-      <tr><td>任务板视图</td><td>三栏投影、确认条、错误提示、临时加宽</td><td>任务写操作、状态推断、空态即成功</td></tr>
-      <tr><td>对话工具卡</td><td>工具调用的输入、输出、失败原因</td><td>替代任务快照作为看板事实来源</td></tr>
+      <tr><td>后端任务服务（待实现）</td><td>任务 ID、标题、描述、三态、创建/更新时间、所属项目路径、版本号、进展记录、<code>needs_decision</code> 与 <code>decision_prompt</code></td><td>面板宽度、选中视图、客户端动画</td></tr>
+      <tr><td>客户端订阅层</td><td>最近一次完整快照、快照版本、重连重取、请求去重</td><td>乐观状态、本地任务账本、增量补丁、消费标记、手动排序、本地进展推导</td></tr>
+      <tr><td>任务板视图</td><td>三栏投影、创建表单、详情视图、一行失败提示、临时加宽</td><td>任务写操作、状态推断、决策判断、空态即成功</td></tr>
+      <tr><td>对话</td><td>创建成功后追加的普通 user message；消息失败重试</td><td>替代任务快照作为看板事实来源；从消息推导任务状态或进展</td></tr>
     </tbody>
   </table>
-  <p class="note">重连时丢弃旧快照并整份重取，不做客户端增量 merge；同一版本号的重复响应直接丢弃。客户端不得用“最后看到的状态”覆盖服务端快照。</p>
+  <p class="note"><b>用户意图 → 后端工具 → 快照：</b>客户端提交创建意图（标题、描述、cwd、幂等键），后端创建并返回任务与版本号，客户端整份重取快照后渲染。客户端不生成任务 ID、不先插卡片、不把表单内容当成任务事实。</p>
 </section>
 
 <section id="task-tool" data-review-section="contract">
@@ -353,12 +336,14 @@ li{margin:4px 0}
   <table>
     <thead><tr><th>项</th><th>约定</th></tr></thead>
     <tbody>
-      <tr><td>范围</td><td>按项目 cwd 隔离；任务记录归属一个规范化项目路径，跨项目不混用。当前会话的 cwd 决定读取哪个项目。</td></tr>
-      <tr><td>工具</td><td>至少三个写工具：创建任务、移动任务、完成任务。输入含项目路径、任务 ID（创建时可缺）、目标三态、幂等键；输出含任务 ID、最终状态、版本号。</td></tr>
-      <tr><td>三态</td><td>只允许 <code>todo</code> / <code>doing</code> / <code>done</code>，分别对应待处理 / 处理中 / 处理完。不支持 blocked 或其他临时列。</td></tr>
-      <tr><td>快照</td><td>只读接口返回整个项目任务列表 + 单调递增版本号 + 服务端排序；客户端整份替换，不做本地合并。</td></tr>
-      <tr><td>更新通知</td><td>工具成功后只发“项目任务已变更”的失效通知，客户端据此重取快照；通知不携带可直接渲染的增量补丁。</td></tr>
-      <tr><td>失败</td><td>工具失败返回结构化错误，任务状态不变；客户端保留上一次成功快照并显示同步失败，不把失败写成新状态。</td></tr>
+      <tr><td>范围</td><td>按项目 cwd 隔离；任务归属规范化项目路径，跨项目不混用。当前会话 cwd 决定读取哪个项目。</td></tr>
+      <tr><td>创建</td><td>用户创建入口调用后端 <code>createTask</code>：输入 cwd、标题、可选描述、幂等键；输出任务 ID、初始状态 <code>todo</code>、版本号。同一幂等键重放返回同一任务，不重复创建。</td></tr>
+      <tr><td>状态</td><td>只允许 <code>todo</code> / <code>doing</code> / <code>done</code>。状态推进由模型工具完成；用户创建只产生 <code>todo</code>。</td></tr>
+      <tr><td>进展</td><td><code>appendProgress</code> 写入一条进展记录（文本、时间、作者），返回新版本号。记录只追加，不覆盖历史。</td></tr>
+      <tr><td>决策</td><td><code>requestDecision</code> 设置 <code>needs_decision=true</code> 与一句具体 <code>decision_prompt</code>；<code>resolveDecision</code> 清除标记。二者都不改变三态。</td></tr>
+      <tr><td>快照</td><td>只读接口返回整个项目任务列表 + 单调递增版本号 + 服务端排序，每项含进展数组与决策字段；客户端整份替换，不做本地合并。</td></tr>
+      <tr><td>消息</td><td>创建成功后由客户端向当前 thread 发送一条普通 user message。任务与消息不是同一事务：消息失败不回滚任务，任务存在、消息可重试。</td></tr>
+      <tr><td>失败</td><td>写工具失败返回结构化错误，任务与进展不变；客户端保留上一次成功快照并显示一行失败提示。</td></tr>
       <tr><td>重连</td><td>重连后先取完整快照；旧版本响应丢弃。版本号回退视为异常，保留当前快照并提示同步失败。</td></tr>
     </tbody>
   </table>
@@ -367,17 +352,21 @@ li{margin:4px 0}
 <section id="brief" data-review-section="brief">
   <h2>实现 brief</h2>
   <h3>视图接入</h3>
-  <p>在 <code>RightPanel.tsx</code> 的 view 列表增加 <code>project-task-board</code>，位置在现有 7 个视图之后；图标使用与 <code>GridIcon</code> 同尺寸的 24×24 线稿（三列看板轮廓）。复用 <code>panel-rail</code>、<code>panel-rail-button</code>、active 样式与折叠逻辑，不新建第二套 rail。</p>
+  <p>在 <code>RightPanel.tsx</code> 的 view 列表增加 <code>project-task-board</code>，位置在现有 7 个视图之后；图标使用与 <code>GridIcon</code> 同尺寸的 24×24 线稿。复用 <code>panel-rail</code>、<code>panel-rail-button</code>、active 样式与折叠逻辑，不新建第二套 rail。</p>
   <h3>面板布局</h3>
-  <p>内容区为纵向 flex：头部、可选确认条/错误条、看板、底部同步状态。看板为横向滚动容器，三列 <code>grid-template-columns: repeat(3, minmax(210px, 1fr))</code>；加宽态改为 <code>minmax(0, 1fr)</code> 并隐藏横向滚动。列头为短名称 + 计数，卡片沿用现有 <code>todo-card</code> 的 12px 内边距、14px 圆角、浅边框和 neutral 色。</p>
+  <p>内容区为纵向 flex：头部（新建 / 加宽 / 更多）、可选一行状态提示、看板或详情、底部同步状态。看板为横向滚动容器，三列 <code>repeat(3, minmax(210px, 1fr))</code>；加宽态改为 <code>minmax(0, 1fr)</code> 并隐藏横向滚动。卡片沿用现有 <code>todo-card</code> 的浅边框与 neutral 色。</p>
+  <h3>创建流程</h3>
+  <p>新建表单横跨面板宽度，含标题（必填）、描述（可选）、取消、创建。提交后进入 pending：按钮禁用、表单保留输入；成功后关闭表单并整份重取快照；失败保留输入并显示一行错误。客户端不预插卡片。</p>
+  <h3>自动消息</h3>
+  <p>创建成功后调用现有发送消息入口，向当前 thread 追加 user message，正文为任务标题与描述。消息与任务分两步：任务成功后立即渲染；消息失败只记录 <code>messageDelivery: "failed"</code> 并显示重试，不删除任务、不重复创建。</p>
+  <h3>详情</h3>
+  <p>选中任务用 <code>selectedTaskId</code> 表示，面板内渲染详情并隐藏看板；返回时清空选择并恢复滚动位置。详情按固定顺序渲染：返回看板 + 状态标签 + 标题 + 描述、决策块（仅 <code>needs_decision</code> 时）、当前进展时间线、元信息、只读说明。不提供改状态或删除按钮。</p>
   <h3>数据与状态</h3>
-  <p>新增只读订阅 hook，返回 <code>{ status: "loading" | "ready" | "empty" | "uninitialized" | "error", tasks, version, lastSyncedAt, retry }</code>。任务按 <code>status</code> 投影到三栏；排序使用服务端顺序，不在客户端重排。工具成功通知只触发确认条、短促高亮和一次快照重取；客户端不改本地数组、不做增量 patch。</p>
+  <p>只读订阅 hook 返回 <code>{ status: "loading" | "ready" | "empty" | "uninitialized", tasks, version, lastSyncedAt, retry }</code>。任务按 <code>status</code> 投影到三栏；排序使用服务端顺序。任何写操作成功后只重取整份快照，不改本地数组、不做增量 patch。</p>
   <h3>宽度</h3>
-  <p>在 <code>usePanelResizeController</code> 增加 <code>setRightPanelWidth(width)</code>，内部统一走 <code>clampPanelWidth</code>；App 把它作为 <code>onSetRightPanelWidth</code> 传给 RightPanel。任务板维护 <code>isWidened</code> 与 <code>restoreWidthRef</code>：首次加宽记录当前宽度，调用 <code>onSetRightPanelWidth(clampPanelWidth(760, viewportWidth, "right"))</code>；再次点击、切走视图、折叠或卸载时写回记录值。该状态不持久化，也不影响其他视图。</p>
-  <h3>错误与空态</h3>
-  <p><code>empty</code> 与 <code>uninitialized</code> 使用不同文案与图标；<code>error</code> 保留三列骨架并显示重试。工具失败通过独立事件更新顶部同步提示，卡片保持上一次确认位置。</p>
+  <p>在 <code>usePanelResizeController</code> 增加 <code>setRightPanelWidth(width)</code>，内部统一走 <code>clampPanelWidth</code>，调用方只传 760；App 以 <code>onSetRightPanelWidth</code> 传入。任务板维护 <code>isWidened</code> 与 <code>restoreWidthRef</code>，退出时写回记录值，不持久化。</p>
   <h3>无障碍与动态效果</h3>
-  <p>所有交互控件使用原生 <code>button</code>；确认条 <code>role="status"</code>、<code>aria-live="polite"</code>；徽标提供可读的任务数（如“6 个任务”），0 时不显示。卡片高亮在 <code>prefers-reduced-motion: reduce</code> 下取消过渡，但保留文字“刚刚由模型创建/移动/完成”。</p>
+  <p>所有交互使用原生 <code>button</code>；一行提示与决策块使用 <code>role="status"</code>。卡片“需要你决策”同时有文字和图标，不只靠颜色。徽标提供可读任务数，0 时不显示。新建任务不额外做高亮动画，因此无需依赖 <code>prefers-reduced-motion</code>。</p>
 </section>
 
 <section id="acceptance" data-review-section="acceptance">
@@ -387,18 +376,22 @@ li{margin:4px 0}
     <tbody>
       <tr><td>入口</td><td>第 8 个 rail 图标与现有 7 个同尺寸、同 active 指示；点击当前视图折叠，点击其他视图切换并展开；徽标数量与快照一致。</td></tr>
       <tr><td>三栏</td><td>待处理 / 处理中 / 处理完顺序固定；列计数等于该栏任务数；空列有独立空文案。</td></tr>
-      <tr><td>模型写入</td><td>创建、移动、完成均由工具事件驱动；卡片跨栏整张移动，无重复；确认条文案与目标列一致。</td></tr>
-      <tr><td>只读约束</td><td>看板内无拖拽、无新增、无状态下拉、无本地乐观插入；刷新后以服务端快照为准。</td></tr>
+      <tr><td>用户创建</td><td>头部与空态打开同一表单；标题为空时不能提交；提交后无本地预插卡片；成功后计数 +1、新卡片在待处理顶部、表单关闭；新卡片无“刚刚创建”徽标或绿色描边。</td></tr>
+      <tr><td>创建幂等</td><td>重复提交同一幂等键只产生一个任务；失败后重试不产生重复卡片。</td></tr>
+      <tr><td>自动消息</td><td>创建成功后当前 thread 出现一条普通 user message，正文只有标题与描述；样式与手打消息一致，无前缀、无额外标记。</td></tr>
+      <tr><td>消息失败</td><td>消息发送失败时任务保留、计数不变、对话不出现伪消息；面板顶部显示一行提示与重试，重试不重复创建任务。</td></tr>
+      <tr><td>详情</td><td>点击卡片在面板内切到详情，不出现模态/全屏；返回后恢复看板与滚动位置；详情含返回、状态、标题、描述、决策、进展、元信息与只读说明。</td></tr>
+      <tr><td>当前进展</td><td>时间线按时间倒序，最新在最上；每条含描述与时间；无进展时有明确空文案。</td></tr>
+      <tr><td>需要决策</td><td>卡片有“需要你决策”文字 + 图标 + 具体问题；详情完整展示问题；决策不改变三态，一个 doing 任务可同时需要决策。</td></tr>
+      <tr><td>只读约束</td><td>看板内无拖拽、无状态下拉、无删除；刷新后以服务端快照为准。</td></tr>
       <tr><td>加宽</td><td>仅任务板生效；进入时记录宽度，退出恢复；不持久化；不提供全屏入口。</td></tr>
-      <tr><td>窄面板</td><td>右栏拖到 22% 最小值（1440 视口约 317px）时每栏 ≥210px，横向滚动可用；<code>scrollWidth &gt; clientWidth</code> 且滚动后第三列可完整到达；rail 不被压缩；无页面级横向溢出；文字不省略任务事实。</td></tr>
-      <tr><td>空态区分</td><td>空项目、未初始化、读取失败三种状态文案与视觉不同；失败不显示成 0 个任务。</td></tr>
-      <tr><td>失败恢复</td><td>读取失败可重试；尝试移动 T-104 失败时 T-104 仍在待处理、计数不变；两者都不伪造任务移动。</td></tr>
-      <tr><td>键盘与读屏</td><td>所有控件可 Tab 到达并用 Enter/Space 触发；焦点环可见；确认条不抢焦点；徽标有可读文本。</td></tr>
+      <tr><td>窄面板</td><td>右栏 22% 最小值（1440 约 317px）时每栏 ≥210px；<code>scrollWidth &gt; clientWidth</code> 且滚动后第三列可完整到达；决策提示换行不裁切；无页面级横向溢出。</td></tr>
+      <tr><td>空态区分</td><td>空项目与未初始化文案、图标不同；两者都提供新建入口。</td></tr>
+      <tr><td>最小失败反馈</td><td>创建或消息失败只出现一行提示 + 重试，不出现整页错误；任务不被回滚。</td></tr>
+      <tr><td>键盘与读屏</td><td>rail、新建、加宽、返回、重试均可 Tab 到达并用 Enter/Space 触发；焦点环可见；决策提示不只靠颜色。</td></tr>
       <tr><td>动效偏好</td><td><code>prefers-reduced-motion</code> 下无过渡动画，文字状态仍完整。</td></tr>
-      <tr><td>计数连续性</td><td>入口基线 5 个任务；创建后 6 个，计数 4/1/1；移动后 3/2/1；完成后 3/1/2。第 6–10 步为独立分支，各自标注项目或快照。</td></tr>
-      <tr><td>加宽写入口</td><td>目标宽度经 <code>clampPanelWidth(760, viewportWidth, "right")</code>；1440 视口不超过 720px；切走、折叠、卸载均恢复进入前宽度。</td></tr>
-      <tr><td>工具 contract</td><td>实现前存在 cwd 范围、三态、幂等键、版本号、整份快照与失效重取 contract；客户端无增量 patch。</td></tr>
-      <tr><td>可访问名称</td><td>任务板入口、加宽/恢复、更多、重试、复制提示均有明确 aria-label；Tab 顺序符合 brief。</td></tr>
+      <tr><td>计数连续性</td><td>基线 5 个任务（3/1/1）；用户创建后 6 个（4/1/1）；空项目 0 个且无徽标。</td></tr>
+      <tr><td>工具 contract</td><td>实现前存在 cwd 范围、创建幂等、进展追加、决策设置/解除、整份快照与失效重取 contract；客户端无增量 patch。</td></tr>
     </tbody>
   </table>
 </section>
@@ -407,11 +400,11 @@ li{margin:4px 0}
   <h2>证据与缺口</h2>
   <ul>
     <li><b>Baseline：</b>安装态 <code>c5e79994</code> 的完整 shell 与右侧面板实采；当前确无任务板、无加宽/全屏能力。</li>
-    <li><b>参考：</b>Notion 官方 Board views 帮助页、Jira 官方 Kanban 功能页与模板页，均为真实产品截图；已在每一步标注采用点与拒绝点。</li>
+    <li><b>参考：</b>Notion 官方 Board views 帮助页、Jira 官方 Kanban 功能页，以及 Jira 官方功能页中的任务详情截图（标题、描述、活动流、右侧属性栏），均为真实产品截图；每步标注采用点与拒绝点。</li>
     <li><b>状态图：</b>以真实安装态 shell 为底图生成，保持左侧项目列表、中间对话、右侧 rail 与 composer；每张图只表达一个状态。</li>
-    <li><b>缺口：</b>尚未在安装态验证真实任务工具的创建/移动/失败事件；本设计不把静态图当作 runtime 行为证明。实现后需按 storyboard 在真实 UI 重放。</li>
+    <li><b>缺口：</b>尚未在安装态验证真实任务工具的创建、进展、决策与消息事件；静态图不作为 runtime 行为证明，实现后需按 storyboard 重放。</li>
   </ul>
-  <p class="status" data-review-status="pass">review_passed · 固定 reviewer <code>/self/ui_design/reviewer</code> 于 2026-11-24 独立复审通过（审查对象 sha256 <code>7394f1c6d516b89b28019fe85ea63030bf724e0efbff0825c4cadd4682f72a00</code>）。PASS 仅代表设计产物通过，不代表 runtime 行为已验证。内容图片均无空 alt；共享 lightbox 的动态占位图在打开时由 JS 填充原图 alt。</p>
+  <p class="status" data-review-status="pass">review_passed · 固定 reviewer <code>/self/ui_design/reviewer</code> 于 2026-11-24 对 sha256 <code>0e7faee657b0e20017fd61dc98073a9e33ba20ef9ca9938992c55d2dc631d6ae</code> 明确 PASS；覆盖自动消息去前缀、详情描述与只读说明、Jira 详情参考替换、T-104 普通卡片化。PASS 仅代表设计产物通过，不代表 runtime 行为已验证。内容图片均无空 alt；共享 lightbox 的动态占位图在打开时由 JS 填充原图 alt。</p>
 </section>
 </main>
 
