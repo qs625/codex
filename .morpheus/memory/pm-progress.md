@@ -3183,3 +3183,40 @@ The owner's "`children_ms` 806ms -> 14ms" figure comes from a temporary local
 probe. That counter does not exist in the source tree and `logs_2.sqlite` has
 zero such rows, so the number is directionally plausible but is not
 installed-state evidence. Do not quote it as proof.
+
+### Installed 2026-11-24: phase instrumentation pays for itself immediately
+
+Capsule `sha256:efb4ca1b` (sourceCommit `f70a39ce1a`, control revision 549395)
+is installed and active: `externalCurrent == selected`, new app-server running
+from the new artifact root, `codesign --verify --strict` clean, release binary.
+It carries the session-spawn / resume-repair bucketing plus the child-status
+tail scan.
+
+The instrumentation answered its question on the very first spawns. Because
+`initial_history_kind` is now a logged field, no `state_5.created_at` inference
+is needed any more:
+
+| `session_new_ms` | `serial_tail_ms` | `record_initial_history_ms` | `new_default_turn_ms` |
+| --- | --- | --- | --- |
+| 392 | 390 | 310 | **299** |
+| 368 | 355 | 298 | **291** |
+| 517 | 514 | 450 | **437** |
+| 80 | 76 | 29 | **22** |
+
+All four are `initial_history_kind="resume"`. So on the resume path the three
+concurrent `tokio::join!` legs are *not* the cost — `thread_persistence` 2.8ms,
+`state_db` 0.00004ms, `auth_mcp` 2.2ms. The cost is the serial tail, and inside
+it `new_default_turn` alone is 95-97% of `record_initial_history_ms`.
+
+That inverts the earlier working hypothesis. `Session::new` on a resume is
+essentially "build a default turn", not "load a thread". `new_default_turn` ->
+`new_turn_from_configuration` -> `build_fresh_per_turn_config` ->
+`refresh_agent_roles_for_turn_config` (a full `load_agent_roles`) plus
+`merge_plugin_agent_roles_for_config`, `get_model_info`, and `list_models`.
+
+Note the duplication this exposes: `merge_plugin_agent_roles_for_config` runs
+once in the spawn phases (`merge_plugin_agent_roles_ms`, 0.5-82ms) and again
+inside `new_default_turn`. Whether the second call is redundant, or whether
+`load_agent_roles` is the real term, is the next thing to measure — not to
+assume. `new_default_turn_ms` currently has no children of its own, so the next
+step is to split it rather than to "optimise" it.
