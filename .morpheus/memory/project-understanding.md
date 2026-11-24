@@ -263,6 +263,11 @@
 - `thread/read` 对未加载 thread 会 auto-resume 并**急切**启动全部 MCP server（`McpConnectionManager::new` 内逐个 `spec.start`），
   每次冷读拉起约 4 个、每个约 270–290MB 的子进程。惰性能力已存在于 `ensure_client()`（release 后按需重启），修复方向是把
   首次启动也推迟到 `ensure_client`，同时保持 turn/tool/`list_all_tools` 必须等到就绪的不变量。
+- 冷读拉起 MCP 还有第二条链，**只改 `McpConnectionManager::new` 不够**：`Session::new`（`bootstrap.rs:863`）无条件
+  `schedule_startup_prewarm`（`tokio::spawn`，不阻塞构造），prewarm → `built_tools`（`turn.rs:2869`）→ `list_all_tools`
+  → 拉起全部 MCP。实测纳秒时间线：MCP start 在 `thread_read_completed` 之前 275ms，且 prewarm 还发起
+  `provider_phase turn_id="auto-compact-0"`（纯读会触发 provider 请求）。因此需同时给 `thread/read` 的 auto-resume 传
+  「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule，且 Defer 后 turn 必须补一次 prewarm。
 - `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）安装态实测有效：
   live thread `view_ms` 从 535–565ms 降到 13–85ms，冷读首投影仍 380–560ms，冷/热 turns 内容逐字节一致。
   `(!legacy_init_context_facts.is_empty()).then_some(revision)` 是**正确**写法：facts 为空表示未发生原地改写，正该走缓存。
