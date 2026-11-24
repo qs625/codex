@@ -95,10 +95,9 @@
 - R307：生产 ModelRequestError adapter 必须进程内直接传递，保原 CodexErr 与唯一 is_retryable 判定；
   字符串往返会把 InvalidRequest 误转 Stream 并触发连续 HTTP 400 重试（180e588d8 已安装 2dee5fdb83ed）。
   私有 serde(skip) owned source 不跨序列化，旧 message/kind 形状与 legacy fallback 保持；具体 400 拒绝字段未知。
-- 断链保 durable completed items/确认工具结果，无法证明的未完成输出 retract/drop 后从 durable history 新请求；
-  不为短暂中间态预建复杂持久状态机。恢复 gate 与替代恢复必须同切片交付，不能安装半迁移。
-- restart prepare 仅将真正 active turns 写为 typed interrupted 并完成 barrier；任一失败阻止切换。
-  启动单次 thread/list 对 interrupted 各发一条普通恢复 input，后续由正常后端生命周期推进。
+- 断链保 durable completed items/确认工具结果，无法证明的未完成输出 retract/drop 后从 durable history 新请求；不为短暂
+  中间态预建复杂持久状态机。恢复 gate 与替代恢复必须同切片交付，不能安装半迁移。restart prepare 仅将真正 active turns
+  写为 typed interrupted 并完成 barrier，任一失败阻止切换；启动单次 thread/list 对 interrupted 各发一条普通恢复 input。
 - Done owner/reviewer shutdown 不覆盖 Completed、不造恢复 input；正常 teardown 不擦真实 interrupted。
   Session teardown 复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
 - active goal completion/continuation 与 restart gate 同调度边界；prepare 借真实 permit 纳入真实 TurnStarted，
