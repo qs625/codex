@@ -468,6 +468,13 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(read_thread::read_restart_history_items(self, thread_id))
     }
 
+    fn read_last_agent_status_item_at_path(
+        &self,
+        path: std::path::PathBuf,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<protocol::protocol::RolloutItem>>> {
+        Box::pin(read_thread::read_last_agent_status_item_at_path(path))
+    }
+
     fn read_thread(
         &self,
         params: ReadThreadParams,

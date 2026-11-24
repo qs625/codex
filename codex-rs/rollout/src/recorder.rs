@@ -974,6 +974,21 @@ impl RolloutRecorder {
         .await
     }
 
+    /// Return the last event that maps to an agent status (`None` if the
+    /// rollout has none).
+    ///
+    /// Scans backwards from EOF and stops at the first status-bearing line, so
+    /// a rollout whose last status event sits near EOF costs a few blocks, not
+    /// a full read. Non-`event_msg` lines and `event_msg` lines that cannot
+    /// carry a status are skipped by the cheap pre-filter. Semantics match a
+    /// full scan: the returned item is the last status-bearing event in file
+    /// order.
+    pub async fn load_last_agent_status_event(path: &Path) -> std::io::Result<Option<RolloutItem>> {
+        Self::load_last_item_from_tail(path, 0, false, &is_agent_status_item)
+            .await
+            .map(|(item, _parse_errors)| item)
+    }
+
     async fn fold_selected_rollout_items<S>(
         path: &Path,
         mut state: S,
@@ -1248,13 +1263,46 @@ impl RolloutRecorder {
         path: &Path,
         skip_before: u64,
     ) -> std::io::Result<(Option<RolloutItem>, usize)> {
-        // Large blocks amortise the per-block allocation and seek over a
-        // hundred-megabyte segment, while still letting a run config near EOF
-        // finish after a single read. Observed single lines top out around
-        // 1 MiB, so `carry` stays small in practice; it is not bounded, though —
-        // a line longer than `BLOCK` grows `carry` to that line's length, which
-        // is the same peak the old `read_line` scan paid for one whole line.
-        const BLOCK: u64 = 8 * 1024 * 1024;
+        Self::load_last_item_from_tail(path, skip_before, true, &|item: &RolloutItem| {
+            matches!(
+                item,
+                RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRunConfigUpdated(_))
+            )
+        })
+        .await
+    }
+
+    /// Scan backwards from EOF for the last line whose parsed item satisfies
+    /// `select`, stopping as soon as one is found.
+    ///
+    /// Only bytes at or after `skip_before` are read. The scan walks
+    /// fixed-size blocks backwards and reconstructs every line exactly once:
+    /// the leading fragment of a block is carried into the next (earlier)
+    /// block, so a line split across a block boundary is still parsed whole.
+    /// Walking backwards means the first matching line found is the last one in
+    /// file order.
+    ///
+    /// This is a single pass over the scanned region: an item near EOF stops
+    /// after a few blocks, and a rollout with no match costs one full read of
+    /// the tail. The typed item is returned so last-key and legacy-filter
+    /// semantics stay identical to the full path.
+    async fn load_last_item_from_tail(
+        path: &Path,
+        skip_before: u64,
+        // When true, apply the loaded-resume fast skip that drops every
+        // `event_msg` except `thread_run_config_updated`. The run-config scan
+        // wants that; the agent-status scan must parse all `event_msg` lines.
+        skip_non_config_event_msg: bool,
+        select: &(dyn Fn(&RolloutItem) -> bool + Sync),
+    ) -> std::io::Result<(Option<RolloutItem>, usize)> {
+        // The block size grows geometrically from a small first read so an
+        // item near EOF (the common case: the last status/run-config event is
+        // usually the final line) costs a few hundred KiB, not a full 8 MiB.
+        // Block boundaries are irrelevant to correctness: the carry logic
+        // reconstructs any line split across a boundary, so the parsed lines —
+        // and their order — are identical to a single-block scan.
+        const FIRST_BLOCK: u64 = 256 * 1024;
+        const MAX_BLOCK: u64 = 8 * 1024 * 1024;
         let mut file = tokio::fs::File::open(path).await?;
         let len = file.metadata().await?.len();
         let mut parse_errors = 0usize;
@@ -1268,8 +1316,9 @@ impl RolloutRecorder {
         // carry`) so the split line becomes contiguous and is parsed whole.
         let mut carry: Vec<u8> = Vec::new();
         let mut buf: Vec<u8> = Vec::new();
+        let mut block: u64 = FIRST_BLOCK;
         'blocks: while pos > skip_before {
-            let block_start = pos.saturating_sub(BLOCK).max(skip_before);
+            let block_start = pos.saturating_sub(block).max(skip_before);
             // `skip_before` is a line boundary (the head ended after a complete
             // line), so the first fragment of the earliest block is complete.
             let region_starts_here = block_start == skip_before;
@@ -1326,7 +1375,9 @@ impl RolloutRecorder {
                 // Same classification as the full scan: provably harmless lines
                 // are skipped without parsing, everything else keeps the typed
                 // parser's error accounting.
-                if is_skippable_loaded_resume_item(trimmed) || is_skippable_by_envelope(trimmed) {
+                if (skip_non_config_event_msg && is_skippable_loaded_resume_item(trimmed))
+                    || is_skippable_by_envelope(trimmed)
+                {
                     continue;
                 }
                 let Ok(parsed) = parse_rollout_line_before_legacy_filter(trimmed) else {
@@ -1335,11 +1386,8 @@ impl RolloutRecorder {
                 };
                 match parsed.after_legacy_filter() {
                     Some(Ok(rollout_line)) => {
-                        if let item @ RolloutItem::EventMsg(
-                            protocol::protocol::EventMsg::ThreadRunConfigUpdated(_),
-                        ) = rollout_line.item
-                        {
-                            found = Some(item);
+                        if select(&rollout_line.item) {
+                            found = Some(rollout_line.item);
                             break 'blocks;
                         }
                     }
@@ -1348,6 +1396,7 @@ impl RolloutRecorder {
                 }
             }
             pos = block_start;
+            block = (block * 2).min(MAX_BLOCK);
         }
         Ok((found, parse_errors))
     }
@@ -1890,6 +1939,23 @@ pub fn is_restart_history_item(item: &RolloutItem) -> bool {
                     reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
                     ..
                 })
+        )
+    )
+}
+
+/// Whether `item` maps to an agent status. Kept exactly in sync with
+/// `codex_agent_runtime::status::agent_status_from_event`.
+pub fn is_agent_status_item(item: &RolloutItem) -> bool {
+    matches!(
+        item,
+        RolloutItem::EventMsg(
+            protocol::protocol::EventMsg::TurnStarted(_)
+                | protocol::protocol::EventMsg::TurnComplete(_)
+                | protocol::protocol::EventMsg::TurnAborted(_)
+                | protocol::protocol::EventMsg::Error(_)
+                | protocol::protocol::EventMsg::ShutdownComplete
+                | protocol::protocol::EventMsg::RuntimeRestartShutdownComplete
+                | protocol::protocol::EventMsg::ExternalTerminalStatus(_)
         )
     )
 }

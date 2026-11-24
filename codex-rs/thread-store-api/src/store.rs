@@ -176,6 +176,23 @@ pub trait ThreadStore: Any + Send + Sync {
         })
     }
 
+    /// Reads only the last status-bearing event of a thread's rollout at a
+    /// known path, without materializing full history or scanning the session
+    /// directory.
+    ///
+    /// Stores that cannot scan a rollout cheaply should decline; callers fall
+    /// back to [`ThreadStore::read_thread`].
+    fn read_last_agent_status_item_at_path(
+        &self,
+        _path: std::path::PathBuf,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<RolloutItem>>> {
+        Box::pin(async move {
+            Err(ThreadStoreError::Unsupported {
+                operation: "read_last_agent_status_item_at_path",
+            })
+        })
+    }
+
     /// Whether the most recent durable turn ended in a runtime restart abort.
     /// Stores without verified local provenance decline eligibility.
     fn latest_turn_was_interrupted_for_runtime_restart(
