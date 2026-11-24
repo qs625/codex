@@ -4239,3 +4239,41 @@ them by 21:34, so this self-heals — but the diagnostic counter I rely on
 
 Do not quote `mcp_child_lifecycle` start counts as a spawn count without
 accounting for this. dev-3's area; reported to them.
+
+### Cold first turn attributed (2026-11-24, merged `e4fd46cbc4`)
+
+`owner_dev` built an isolated matrix: 5 fresh app-server processes per arm × 2
+arms (with/without MCP) × 6 turns, separate `HOME`/`CODEX_HOME`/`MORPHEUS_HOME`,
+local mock provider, events parsed from stderr, each sample carrying its own
+`process_uuid` with no cross-process aggregation. Re-runnable scripts live in
+`.morpheus/audits/cold-first-turn/`.
+
+Handler ack barely moves with MCP: 253.6ms [238–324] no-mcp vs 274.2ms
+[269–346] mcp. Inside it, `resume_full_repair` 186ms (→
+`resume_cold_resume_thread` 182ms) dominates `resume_full_read` 65ms, and
+`resume_apply_metadata` is only 3–5ms. **My earlier 49ms apply_metadata figure
+was cross-process aggregation and is retracted.**
+
+After ack, to first token is the bigger cost and *does* move with MCP:
+`first_provider_ms` 1418ms [1274–2369] no-mcp vs 3212ms [3031–3648] mcp.
+Function-level split of the `turn` span (debug, single instrumented sample):
+
+| segment | ms |
+| --- | --- |
+| `record_context_updates_and_set_reference_context_item` | 155–521 |
+| `run_user_prompt_submit_hooks` | 116–222 |
+| `built_tools` / `run_pre_sampling_compact` | 0–9 |
+
+The MCP effect is entirely `startup_prewarm_build_tools` 1080–2289ms feeding
+`startup_prewarm_resolve` 1061–2202ms, which `run_turn` **awaits serially**
+(`tasks/regular.rs:70` → `session_startup_prewarm.rs:219`). So dev-3's lazy-MCP
+work buys first-token time, not ack time — the acceptance metric had to change.
+
+`build_hooks_plugin_sources` 36–146ms in the real install is confirmed
+per-process-first-turn only (18/69 rows >1ms, all in each process's first turn,
+0.0–1.0ms after the cache warms), and the isolated home cannot reproduce it
+because the 95MB curated plugin tree is not copied.
+
+Dispatched follow-up to `owner_dev`: verify H2 — whether
+`run_user_prompt_submit_hooks` really costs 116–222ms with zero hooks configured
+(fixed scan cost) and whether it is per-turn or per-process.
