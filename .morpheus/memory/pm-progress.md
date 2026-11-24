@@ -4002,3 +4002,80 @@ until ready.
 
 Operational note: my own probes are what put 8+ children under pid 29815. Probe
 side effects on the real install are not free; prefer temp-home isolation.
+
+### Self-audit 2026-11-24: the projection cache key collides across Sessions
+
+Reviewing my own merged code found a real defect, not a false alarm this time.
+
+`turn_projection_cache` keys on `(thread_id, revision)`. `revision` comes from
+`DisplayRolloutItems`, which is `#[derive(Default)]` with `revision: 0`, and every
+`From<Vec<RolloutItem>>` / `from_resumed` / `from_full_replay` starts from
+`default()` and bumps once — so a rebuilt Session begins at revision 1 again.
+The cache has a `remove(thread_id)` method but **no production caller**
+(`git grep 'turn_projection_cache::shared'` is empty outside the module), and no
+unload path touches it; only the 16-thread LRU ever evicts.
+
+So: thread unload → new Session → revision climbs from 1 → matches a pre-unload
+entry → stale turns.
+
+My repro attempt did **not** show wrong output: with `thread_idle_unload_sec=2`
+in a temp home, both reads returned the same 15 turns / 232 items. That is
+because the rebuilt items were identical, so the stale projection happened to be
+correct. I did not claim it was safe on that basis; the key simply does not
+encode Session identity while revision is not cross-Session monotonic.
+Unload paths do fire in production (`failed to read live thread agent status
+before idle unload` rows exist), so it is reachable.
+
+Dispatched to owner_dev with three candidate fixes and the invariant that
+same-Session repeat reads must still hit (13–85ms), real display changes must
+miss, and no cache key may leak into wire/persistence.
+
+**Lesson:** a cache keyed on a counter must prove that counter's lifetime is at
+least the cache's lifetime. I accepted "revision" without checking where it is
+initialized. When merging someone else's perf cache, the first question is what
+invalidates it and whether every invalidation edge is actually wired — a
+`remove()` that only tests call is a red flag.
+
+### Installed evidence 2026-11-24: MCP idle release works (stage 2 verified)
+
+Pid 29815 confirms stage 2 in the installed capsule. Across 4 threads the log
+shows `mcp_child_lifecycle action="shutdown" reason="idle_release"` for all four
+servers (`codex_apps`, `computer_use`, `morpheus_browser`, `rea`) at 20:24:17
+and 20:24:47 — roughly 34 minutes after those children started, consistent with
+the default 1800s threshold. Counts: 12 starts / 24 shutdowns, and live children
+fell from 8 (~442MB) to 1 (101MB).
+
+This closes the stage-2 acceptance that was previously blocked on "won't fire in
+a short window". No config change was needed; the default threshold fired on its
+own.
+
+### Corrected 2026-11-24 (third time): the 49ms send-path number mixed processes
+
+I reported `resume_apply_metadata` median 49ms as the send-path top cost. That
+was aggregated across many app-server processes — the exact mistake I had
+already written up twice for `mcp_child_lifecycle` and `skills_for_config_phases`.
+Re-cutting by `process_uuid`:
+
+`turn_start_completed.handler_ms` on `loaded_projected`, per process:
+
+| pid | n | med | min | max |
+| --- | --- | --- | --- | --- |
+| 36673 | 7 | 33.0 | 26.9 | 206.6 |
+| 8587 | 3 | 30.8 | 29.4 | 102.9 |
+| 17089 | 4 | 88.7 | 71.9 | 112.4 |
+| 14263 | 4 | 88.3 | 13.2 | 175.5 |
+| 55926 | 4 | 162.4 | 105.3 | 360.0 |
+| 27664 | 3 | 398.8 | 344.6 | 414.2 |
+
+`resume_apply_waits` in pid 36673: med 8.99ms, max 193ms. In pid 29815 all 13
+rows are med 1.27ms / max 4.46ms.
+
+So the steady-state send path is already ~30ms; the real problem is the **first
+few turns in each app-server process** (200–400ms). Also: `plugins_for_config_split`
+rows that made plugin loading look like a recurring cost are from 2026-11-21
+processes, not the current install — the installed binary does not even contain
+that string.
+
+**Lesson (repeated):** `process_uuid` is mandatory for every latency metric, not
+just lifecycle ones. Any "median" that spans processes measures restart
+behaviour, not steady state. I should have applied the rule I wrote down.

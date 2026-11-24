@@ -89,53 +89,51 @@
   display 走 typed `EventMsg -> ThreadItem`；`ResponseItem` 属模型输入，不从 raw marker/assistant JSON 反解 UI。
 - 后端状态 owner 持有 durability、状态转换、重试、幂等、提交与恢复；客户端提交意图、消费 typed snapshot。
   正常 input 足以驱动生命周期时，不增加客户端 readback、consume/claim/retry ledger 或 participant report。
-- 模型持续运行是活性目标：retryable transport/provider/lifecycle failure 应可取消、可观察、durable 自动恢复；
-  次数只控制 backoff/fallback/telemetry。取消、typed non-retryable auth/policy/protocol/input、
-  或无幂等/reconciliation 证据的 ambiguous side effect 才能阻断；后者须有 blocked 与继续/接管路径。
+- 模型持续运行是活性目标：retryable transport/provider/lifecycle failure 应可取消、可观察、durable 自动恢复，次数只控制
+  backoff/fallback/telemetry；取消、typed non-retryable auth/policy/protocol/input、或无幂等/reconciliation 证据的
+  ambiguous side effect 才能阻断，后者须有 blocked 与继续/接管路径。
 - R307：生产 ModelRequestError adapter 必须进程内直接传递，保原 CodexErr 与唯一 is_retryable 判定；
   字符串往返会把 InvalidRequest 误转 Stream 并触发连续 HTTP 400 重试（180e588d8 已安装 2dee5fdb83ed）。
   私有 serde(skip) owned source 不跨序列化，旧 message/kind 形状与 legacy fallback 保持；具体 400 拒绝字段未知。
-- 断链保 durable completed items/确认工具结果，无法证明的未完成输出 retract/drop 后从 durable history 新请求；
-  不为短暂中间态预建复杂持久状态机。恢复 gate 与替代恢复必须同切片交付，不能安装半迁移。
-- restart prepare 仅将真正 active turns 写为 typed interrupted 并完成 barrier；任一失败阻止切换。
-  启动单次 thread/list 对 interrupted 各发一条普通恢复 input，后续由正常后端生命周期推进。
-- Done owner/reviewer shutdown 不覆盖 Completed、不造恢复 input；正常 teardown 不擦真实 interrupted。
-  Session teardown 复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
+- 断链保 durable completed items/确认工具结果，无法证明的未完成输出 retract/drop 后从 durable history 新请求；不为短暂
+  中间态预建复杂持久状态机。恢复 gate 与替代恢复必须同切片交付，不能安装半迁移。restart prepare 仅将真正 active turns
+  写为 typed interrupted 并完成 barrier，任一失败阻止切换；启动单次 thread/list 对 interrupted 各发一条普通恢复 input。
+- Done owner/reviewer shutdown 不覆盖 Completed、不造恢复 input；正常 teardown 不擦真实 interrupted。Session teardown
+  复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
 - active goal completion/continuation 与 restart gate 同调度边界；prepare 借真实 permit 纳入真实 TurnStarted，
   goal/DB 复验失败则 Blocked 并恢复旧调度；不合成假 TurnAborted 或只有 Active metadata 而无继续入口。
-- cold turn/start 在 submit 前安装幂等 conversation listener，以真实事件更新 durable lifecycle；
-  不能依赖客户端先 resume、清 interrupted 或修 DB。
-- 协议只带当前 contract 必需事实；Launcher PID/start identity/generation 留进程监督层，
+- cold turn/start 在 submit 前安装幂等 conversation listener，以真实事件更新 durable lifecycle；不能依赖客户端先 resume、
+  清 interrupted 或修 DB。协议只带当前 contract 必需事实；Launcher PID/start identity/generation 留进程监督层，
   不复制 thread state、重复 participants 或 UI 推导状态；新增跨层字段须有直接需求证据及兼容测试。
-- loaded/running read/list/resume attach 的 turns/items/compact/command/active state 来自单一致性 live snapshot；
-  不做 persisted+live merge。unloaded/cold restore 才读 persisted，不能拿最后 persisted turn 覆盖 running。
-- reload 排查顺序：事件发出→Limited 持久化→thread-history/protocol replay→runtime registration→renderer。
-  Extended 有事件不等于 reload 可恢复；稳定 item 应 live 可见且 reload 可恢复，payload 须有界。
-- `UnifiedExecStartup`/`Agent` ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复；
-  initial_wait 内结束只展示 tool call/result，真正异步 output/exit 与 subscription fact 才另展示 command event。
+- loaded/running read/list/resume attach 的 turns/items/compact/command/active state 来自单一致性 live snapshot，
+  不做 persisted+live merge；unloaded/cold restore 才读 persisted，不能拿最后 persisted turn 覆盖 running。
+- reload 排查顺序：事件发出→Limited 持久化→thread-history/protocol replay→runtime registration→renderer；Extended 有事件
+  不等于 reload 可恢复，稳定 item 应 live 可见且 reload 可恢复、payload 须有界。`UnifiedExecStartup`/`Agent`
+  ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复；initial_wait 内结束只展示
+  tool call/result，真正异步 output/exit 与 subscription fact 才另展示 command event。
 - 新 rollout 为 `sessions/YYYY/MM/DD/rollout-<timestamp>-<thread_id>/rollout.jsonl` 容器，
   head/segments.json 同目录；兼容旧 flat/segmented。by-id 只读 manifest head，不读旧大文件/完整 chain；
   显式 segment path 保调试语义；新 head 自带 SessionMeta 与 compact checkpoint。
-- `threads.subscriptions` nullable JSON 是 current-state authority：Some([]) 覆盖历史 active，
-  None 才 fallback SessionMeta；compact 不能丢 active subscription。
-- structured transaction quarantine 保原始审计，只原子排除后续 prompt 的 call+output并投影 typed 有界脱敏说明。
-  provider input[N] 映射须随真实 formatting/compat transform/WS suffix 同步；有歧义不得猜最近项或 pop。
+- `threads.subscriptions` nullable JSON 是 current-state authority：Some([]) 覆盖历史 active，None 才 fallback
+  SessionMeta；compact 不能丢 active subscription。structured transaction quarantine 保原始审计，只原子排除后续
+  prompt 的 call+output 并投影 typed 有界脱敏说明；provider input[N] 映射须随真实 formatting/compat transform/WS
+  suffix 同步，有歧义不得猜最近项或 pop。
 
 ## Runtime、agent 与 workflow
 
-- ThreadServiceApi 仅兼容 facade，能力归窄 lifecycle/collaboration/event runtime；NativeAgentRuntime 处理 native agent 工具。
-  不把 shell/MCP/approval/dynamic tool/完整 Session 塞进 provider adapter 或复建 broad LiveThreadRegistry。
-- app-server 是请求/协议装配边界，thread-service 持 runtime/session/control；rollout 持 persistence policy，
+- ThreadServiceApi 仅兼容 facade，能力归窄 lifecycle/collaboration/event runtime；NativeAgentRuntime 处理 native agent
+  工具。不把 shell/MCP/approval/dynamic tool/完整 Session 塞进 provider adapter 或复建 broad LiveThreadRegistry。
+  app-server 是请求/协议装配边界，thread-service 持 runtime/session/control；rollout 持 persistence policy，
   thread-history 与 app-server-protocol 持 replay，前端不补后端缺失事实。
 - live inspection/config、command submit、history、usage、goal、listener、feedback、elicitation、skill-watch、
   conversation append、turn validation 已拆窄 runtime；AppServerLiveThreadHandle/旧 registry 已删除。
   memory consolidation 使用专用 handle；created-thread handle 只保 telemetry，不扩回 full handle。
 - listener 只持 event stream；idle unload/archive/cleanup shutdown/remove/status 归 ThreadLifecycleRuntime；
   removal 只有实际删 native 才释放 uncounted metadata。external terminal event payload 优先于 live status 查询。
-- running resume 顺序保 attach→goal effects→response/usage/goal/request replay→best-effort continue；
-  persisted goal mutation/ordered notifications 仍在 app-server，side effects 归 goal runtime。
-- turn overrides 仅 has_any_overrides 时在 enqueue 前校验；subscription append 是 async input 可触发 pending，
-  不换成仅 inject；MCP refresh、feedback、watch copied reads 保原时点和 warn/fallback。
+- running resume 顺序保 attach→goal effects→response/usage/goal/request replay→best-effort continue；persisted goal
+  mutation/ordered notifications 仍在 app-server，side effects 归 goal runtime。turn overrides 仅 has_any_overrides 时
+  在 enqueue 前校验；subscription append 是 async input 可触发 pending，不换成仅 inject；MCP refresh、feedback、
+  watch copied reads 保原时点和 warn/fallback。
 - 全局虚拟 `/` namespace 跨 project/root；relative 从当前 path 解析，raw ThreadId 受 directory visibility。
   无 explicit path 的普通 root 从 persisted cwd basename 派生；restore 按目标 cwd 重载 config。
   `/root` 仅兼容，不再定义全局根；不能复建 state all-status SQL 平行路径 authority。
@@ -143,10 +141,10 @@
   typed close 不复活，token 活跃时不跨 path 迁移，不用旧 snapshot 覆盖 metadata。
 - child notification 是 status/update 而非严格 subtree completion；active goal/pending input 阻止通知，同 lifecycle 去重、
   waiting→final 可再通知。bookkeeping 不定义 active，WaitChild 取 direct child 本地状态。
-- `poll_event` 统一 command/child/inter-agent 唤醒；空参数，runtime 注入 timeout/backoff，typed pending event
-  可同 turn 继续。workflow JS 用 target-specific `await agent.wait()`，低层 event.poll 不做普通轮询替代。
-- 生产 lifecycle 不按 tool 名、文案、provider 或 fixture 特判；等待信号复用 pending-input 链。final 后 late async input 留 mailbox
-  下轮消费；accepts_async_input_for_current_turn 是 turn-local gate。
+- `poll_event` 统一 command/child/inter-agent 唤醒；空参数，runtime 注入 timeout/backoff，typed pending event 可同 turn
+  继续；workflow JS 用 target-specific `await agent.wait()`，低层 event.poll 不做普通轮询替代。生产 lifecycle 不按 tool
+  名、文案、provider 或 fixture 特判；等待信号复用 pending-input 链；final 后 late async input 留 mailbox 下轮消费，
+  accepts_async_input_for_current_turn 是 turn-local gate。
 - `on_task_finished` 是 post-turn 唯一提交点：锁内取 leftover、查 thread pending、清旧 active、决定锁外 effects；
   只有 inspect_pending_input=Accepted 的 leftover 直接启动 follow-up，Blocked 不启动空 turn。无持久 PostTurn 状态；
   active turn 不代表仍接收输入，MailboxDeliveryPhase 已删除。
@@ -238,19 +236,19 @@
 - 完整 restart 在 selection/spawn 前停止旧受信进程树；禁止 daemonize/double-fork/setsid/group escape。
   逃逸/超时/身份或归属歧义/残留 durable Blocked；CooperativeObservedEmpty 非 kernel-contained/敌对同UID强证明。
   hot typed reject，legacy full 仅映射同一完整重启；失败退 previous，无 previous 退 Seed。
-- payload Capsule 不升级稳定 Launcher；host↔Launcher 改动须核新旧 payload/previous/Seed 兼容，
-  外壳升级走完整 App/DMG 与旧会话退出，不原位替签名 binary、不吞 exit0 异常诊断/backoff。
-- installer workflow tag `desktop-v*.*.*` 产 DMG/Windows zip/Linux tar.gz；缺 signing/notarization secrets 明示 dev/unsigned。
-- Android 是同一 stdio app-server 附 mobile capability-token WS listener，无第二 runtime；
-  Settings 只 typed/versioned QR(endpoint/token)，外部 tunnel 提供 wss，不内置 tunnel。
-  companion 走 initialize/list/read/resume/start/turn 与 typed notifications，不读本地 home/rollout/config或解析 raw provider。
-- 关键入口：thread-service `session/codex_runtime.rs`、`agents_md.rs`、`session/turn_context.rs`、tools/wait；
-  rollout `src/policy.rs`；app-server `request_processors`/thread ops 与 `tests/suite/thread_start.rs`；
-  thread-history `handle_event`；protocol `event_mapping.rs`/`thread_history/tool_events.rs`；客户端 `apps/root-worker-prototype`。
-- protocol/thread_history/tests 历史目录未整体接线；已迁 active snapshot/TurnContext 用例到真实 protocol::tests::thread_and_turn，
-  剩余孤立 attrs 不算覆盖，不盲接/删除独有断言；Bazel glob 也不证明 Rust 可达。裸 Session fixture 的 DisabledToolService
-  不证明生产 dispatch gate；需真实 ThreadService/AgentControl 保活 home/cwd、按 mock 选 HTTP/WS；不为 fixture 放宽
-  permit/path gate，Arc::get_mut 的 Weak 条件不能绕真实 ownership。
+- payload Capsule 不升级稳定 Launcher；host↔Launcher 改动须核新旧 payload/previous/Seed 兼容，外壳升级走完整 App/DMG
+  与旧会话退出，不原位替签名 binary、不吞 exit0 异常诊断/backoff。installer workflow tag `desktop-v*.*.*` 产
+  DMG/Windows zip/Linux tar.gz；缺 signing/notarization secrets 明示 dev/unsigned。
+- Android 是同一 stdio app-server 附 mobile capability-token WS listener，无第二 runtime；Settings 只 typed/versioned
+  QR(endpoint/token)，外部 tunnel 提供 wss、不内置 tunnel；companion 走 initialize/list/read/resume/start/turn 与
+  typed notifications，不读本地 home/rollout/config 或解析 raw provider。
+- 关键入口：thread-service `session/codex_runtime.rs`、`agents_md.rs`、`session/turn_context.rs`、tools/wait；rollout
+  `src/policy.rs`；app-server `request_processors`/thread ops 与 `tests/suite/thread_start.rs`；thread-history
+  `handle_event`；protocol `event_mapping.rs`/`thread_history/tool_events.rs`；客户端 `apps/root-worker-prototype`。
+- protocol/thread_history/tests 历史目录未整体接线；已迁 active snapshot/TurnContext 用例到真实
+  `protocol::tests::thread_and_turn`，剩余孤立 attrs 不算覆盖，不盲接/删除独有断言；Bazel glob 也不证明 Rust 可达。
+  裸 Session fixture 的 DisabledToolService 不证明生产 dispatch gate；需真实 ThreadService/AgentControl 保活 home/cwd、
+  按 mock 选 HTTP/WS；不为 fixture 放宽 permit/path gate，`Arc::get_mut` 的 Weak 条件不能绕真实 ownership。
 - 默认最小必要验证；review PASS 前不跑 Rust/Cargo。后端启动路径在 checkout 根运行
   `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`；仅 CLI/TUI 变更加 codex-cli；
   不默认全 cargo test/广域 fix/snapshot/schema/lockfile workflow。
@@ -260,9 +258,14 @@
   +完整 sessions / +N 次 read」分层取样。实测基线约 40MB；完整 3.9GB sessions 只到约 370MB；每加载一个 thread 增 70–90MB；
   同一 thread 重复 read 每次再增约 18MB 但 `heap` 的 640B 桶数不变（分配器高水位，非堆对象泄漏）。因此「启动固定占 1.5GB」
   是错误归因，640B 桶也不是 `EventMsg`(720B) 或 `RolloutItem`(736B)——两者落在 768B 桶且量级小 30 倍。
-- `thread/read` 对未加载 thread 会 auto-resume 并**急切**启动全部 MCP server（`McpConnectionManager::new` 内逐个 `spec.start`），
-  每次冷读拉起约 4 个、每个约 270–290MB 的子进程。惰性能力已存在于 `ensure_client()`（release 后按需重启），修复方向是把
-  首次启动也推迟到 `ensure_client`，同时保持 turn/tool/`list_all_tools` 必须等到就绪的不变量。
+- `thread/read` 冷读会 auto-resume 并急切拉起全部 MCP，**有两条链，必须同时处理**：
+  (a) `McpConnectionManager::new` 逐个 `spec.start`（每次 4 个子进程，每个 270–290MB）；
+  (b) `Session::new`（`bootstrap.rs:863`）无条件 `schedule_startup_prewarm`（`tokio::spawn`，不阻塞构造）→
+  `built_tools`（`turn.rs:2869`）→ `list_all_tools` → 再拉起 MCP，并额外发起 `provider_phase turn_id="auto-compact-0"`
+  （纯读会触发 provider 请求）。实测 MCP start 早于 `thread_read_completed` 275ms。
+  修复需：首次启动推迟到 `ensure_client`（惰性能力已存在，release 后按需重启）；给 `thread/read` 的 auto-resume 传
+  「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule 并在 Defer 后补一次 prewarm；
+  同时保持 turn/tool/`list_all_tools` 必须等到就绪、且 `list_all_tools` 不得静默返回空。
 - `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）安装态实测有效：
   live thread `view_ms` 从 535–565ms 降到 13–85ms，冷读首投影仍 380–560ms，冷/热 turns 内容逐字节一致。
   `(!legacy_init_context_facts.is_empty()).then_some(revision)` 是**正确**写法：facts 为空表示未发生原地改写，正该走缓存。
@@ -275,22 +278,21 @@
   保 Some空遮 fallback、缺失/invalid/null、trim/排序/重复/首错、await/锁/采样/Drop时点与真实 source 诊断。
 - 已审 authority：state-api 持 Stage1/Phase2/LogEntry；tool-service-api 持 ExtensionData/executor/output；
   mcp-service-api 持 exposure/call outcome/start request（Approved outcome 独立）；permissions/approval API 持请求/网络投影。
-- protocol 持 ContentItem text、ToolName flat、shell environment、HookEventName 与 shared skill dependencies；
-  plugin-service-api 持 SkillInterface；tool-types 持 ToolCall JSON 参数与 DiscoverablePluginInfo。
+  protocol 持 ContentItem text、ToolName flat、shell environment、HookEventName 与 shared skill dependencies；
+  plugin-service-api 持 SkillInterface；tool-types 持 ToolCall JSON 参数与 DiscoverablePluginInfo；
   app wire 与 core DynamicToolSpec 保各自 Serialize/schema/defer/null contract。
 - config-state 持 alias/origins/merge/TOML fingerprint；plugin loader 持 parsed plugins map，
   PluginRuntime 持能力投影；skill injection 持 env predicate/explicit plugin mentions，各 mention parser 语法仍独立。
-- file-system 持 FS wire metadata；shell-utils 持路径分类；network-proxy-api 持 domain pattern；
-  analytics-api/session-telemetry-api 持 facts；login 持 model auth manager/snapshot，
-  model-service-api 持 provider/header/Azure transport predicate；真实执行/缓存/审批仍归 concrete owner。
-- protocol 持 guardian/file-change/argv 展示纯投影，thread-service 持 review full-text；
-  conversation safeJson 与 schedule compact JSON 不混；raw event/history/身份/status/权限不迁到 formatter。
-- code-mode turn worker 包括 Disabled CodeMode 都必需，原具名 Box 作用域持有 Drop；
-  WorkflowService 只 Weak，调用时 upgrade；preview controller 持 root/path 发布 gate，不在 memory updater 复制。
-- typed error/source/时点、公开 owned eligibility、延迟首 poll、IO barrier、真实 lease/watermark、
-  provider-neutral nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。
-- 依赖删边不证明包不构建/统一 features 等价；readonly测试、格式旧债、临时 oracle 与线上端到端分开。
-  已退休 CSV job tools、Terminal 批量 Reattach、无consumer便利 API/DTO/registry 不为旧测试复建平行 authority。
+- file-system 持 FS wire metadata；shell-utils 持路径分类；network-proxy-api 持 domain pattern；analytics-api 与
+  session-telemetry-api 持 facts；login 持 model auth manager/snapshot；model-service-api 持 provider/header/Azure
+  transport predicate；真实执行/缓存/审批仍归 concrete owner。protocol 持 guardian/file-change/argv 展示纯投影，
+  thread-service 持 review full-text；conversation safeJson 与 schedule compact JSON 不混；raw event/history/身份/status/权限不迁 formatter。
+- code-mode turn worker 包括 Disabled CodeMode 都必需，原具名 Box 作用域持有 Drop；WorkflowService 只 Weak，
+  调用时 upgrade；preview controller 持 root/path 发布 gate，不在 memory updater 复制。
+- typed error/source/时点、公开 owned eligibility、延迟首 poll、IO barrier、真实 lease/watermark、provider-neutral
+  nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。依赖删边不证明包不构建或 features 等价；
+  readonly 测试、格式旧债、临时 oracle 与线上端到端分开；已退休 CSV job tools、Terminal 批量 Reattach、
+  无 consumer 的便利 API/DTO/registry 不为旧测试复建平行 authority。
 - 模型容量三字段（`protocol/src/openai_models.rs`、`app-server/src/models.rs`、
   `model-service/src/provider_runtime.rs`）：`max_context_window` 是硬天花板；
   `context_window` 是生效窗口，写入时被 `min(context_window, max_context_window)` 夹住；
