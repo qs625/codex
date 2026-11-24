@@ -4035,3 +4035,47 @@ least the cache's lifetime. I accepted "revision" without checking where it is
 initialized. When merging someone else's perf cache, the first question is what
 invalidates it and whether every invalidation edge is actually wired — a
 `remove()` that only tests call is a red flag.
+
+### Installed evidence 2026-11-24: MCP idle release works (stage 2 verified)
+
+Pid 29815 confirms stage 2 in the installed capsule. Across 4 threads the log
+shows `mcp_child_lifecycle action="shutdown" reason="idle_release"` for all four
+servers (`codex_apps`, `computer_use`, `morpheus_browser`, `rea`) at 20:24:17
+and 20:24:47 — roughly 34 minutes after those children started, consistent with
+the default 1800s threshold. Counts: 12 starts / 24 shutdowns, and live children
+fell from 8 (~442MB) to 1 (101MB).
+
+This closes the stage-2 acceptance that was previously blocked on "won't fire in
+a short window". No config change was needed; the default threshold fired on its
+own.
+
+### Corrected 2026-11-24 (third time): the 49ms send-path number mixed processes
+
+I reported `resume_apply_metadata` median 49ms as the send-path top cost. That
+was aggregated across many app-server processes — the exact mistake I had
+already written up twice for `mcp_child_lifecycle` and `skills_for_config_phases`.
+Re-cutting by `process_uuid`:
+
+`turn_start_completed.handler_ms` on `loaded_projected`, per process:
+
+| pid | n | med | min | max |
+| --- | --- | --- | --- | --- |
+| 36673 | 7 | 33.0 | 26.9 | 206.6 |
+| 8587 | 3 | 30.8 | 29.4 | 102.9 |
+| 17089 | 4 | 88.7 | 71.9 | 112.4 |
+| 14263 | 4 | 88.3 | 13.2 | 175.5 |
+| 55926 | 4 | 162.4 | 105.3 | 360.0 |
+| 27664 | 3 | 398.8 | 344.6 | 414.2 |
+
+`resume_apply_waits` in pid 36673: med 8.99ms, max 193ms. In pid 29815 all 13
+rows are med 1.27ms / max 4.46ms.
+
+So the steady-state send path is already ~30ms; the real problem is the **first
+few turns in each app-server process** (200–400ms). Also: `plugins_for_config_split`
+rows that made plugin loading look like a recurring cost are from 2026-11-21
+processes, not the current install — the installed binary does not even contain
+that string.
+
+**Lesson (repeated):** `process_uuid` is mandatory for every latency metric, not
+just lifecycle ones. Any "median" that spans processes measures restart
+behaviour, not steady state. I should have applied the rule I wrote down.
