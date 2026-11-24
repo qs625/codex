@@ -107,10 +107,10 @@
   不复制 thread state、重复 participants 或 UI 推导状态；新增跨层字段须有直接需求证据及兼容测试。
 - loaded/running read/list/resume attach 的 turns/items/compact/command/active state 来自单一致性 live snapshot，
   不做 persisted+live merge；unloaded/cold restore 才读 persisted，不能拿最后 persisted turn 覆盖 running。
-- reload 排查顺序：事件发出→Limited 持久化→thread-history/protocol replay→runtime registration→renderer。
-  Extended 有事件不等于 reload 可恢复；稳定 item 应 live 可见且 reload 可恢复，payload 须有界。
-- `UnifiedExecStartup`/`Agent` ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复；
-  initial_wait 内结束只展示 tool call/result，真正异步 output/exit 与 subscription fact 才另展示 command event。
+- reload 排查顺序：事件发出→Limited 持久化→thread-history/protocol replay→runtime registration→renderer；Extended 有事件
+  不等于 reload 可恢复，稳定 item 应 live 可见且 reload 可恢复、payload 须有界。`UnifiedExecStartup`/`Agent`
+  ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复；initial_wait 内结束只展示
+  tool call/result，真正异步 output/exit 与 subscription fact 才另展示 command event。
 - 新 rollout 为 `sessions/YYYY/MM/DD/rollout-<timestamp>-<thread_id>/rollout.jsonl` 容器，
   head/segments.json 同目录；兼容旧 flat/segmented。by-id 只读 manifest head，不读旧大文件/完整 chain；
   显式 segment path 保调试语义；新 head 自带 SessionMeta 与 compact checkpoint。
