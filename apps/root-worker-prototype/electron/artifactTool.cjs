@@ -2,8 +2,21 @@
 //
 // Artifact publishing is no longer a server tool: the client declares this
 // tool on `thread/start`, the model calls it, and the renderer displays the
-// result locally. Nothing here is written to the rollout or emitted as a
-// thread item, so artifacts intentionally do not survive a restart.
+// result. Durability is owned by the app-server: the
+// `dynamic_tool_call_response` event is persisted in limited history mode, and
+// the renderer rebuilds the artifact card from that `dynamicToolCall` item, so
+// artifacts survive a restart without any client-side store.
+
+// This module is imported by both the Electron main process and the renderer
+// bundle, so it must not depend on Node-only globals. In particular the
+// renderer runs with `nodeIntegration: false`, so `Buffer` is unavailable:
+// UTF-8 work below uses the web-standard `TextEncoder`/`TextDecoder`, which
+// both Node and Chromium provide.
+//
+// Durability note: the renderer rebuilds the artifact card from
+// `item.arguments`, so a persisted `dynamic_tool_call_response` MUST retain the
+// original call arguments. If upstream trimming ever strips `arguments`, the
+// artifact card silently disappears after a restart.
 
 const ARTIFACT_TOOL_NAME = "publish_artifact";
 
@@ -115,7 +128,7 @@ const MAX_INLINE_CONTENT_BYTES = 256 * 1024;
  */
 function truncateUtf8(value, maxBytes) {
   if (typeof value !== "string") return { text: "", truncated: false };
-  const bytes = Buffer.from(value, "utf8");
+  const bytes = new TextEncoder().encode(value);
   if (bytes.length <= maxBytes) {
     return { text: value, truncated: false };
   }
@@ -128,7 +141,15 @@ function truncateUtf8(value, maxBytes) {
       end -= 1;
     }
   }
-  return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
+  // `ignoreBOM: true` keeps a leading U+FEFF instead of stripping it, matching
+  // the previous `Buffer#toString("utf8")` behavior so the truncated text
+  // stays an exact prefix of the input.
+  return {
+    text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+      bytes.subarray(0, end),
+    ),
+    truncated: true,
+  };
 }
 
 /**

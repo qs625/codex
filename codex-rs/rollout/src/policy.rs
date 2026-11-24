@@ -246,8 +246,12 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         EventMsg::Error(_)
         | EventMsg::GuardianAssessment(_)
         | EventMsg::ViewImageToolCall(_)
-        | EventMsg::DynamicToolCallRequest(_)
-        | EventMsg::DynamicToolCallResponse(_) => Some(EventPersistenceMode::Extended),
+        | EventMsg::DynamicToolCallRequest(_) => Some(EventPersistenceMode::Extended),
+        // The response carries the call's full `arguments` plus its
+        // `content_items`, so one persisted event is enough to rebuild the
+        // `DynamicToolCall` thread item. Persisting only the response (not the
+        // request) keeps the rollout delta to a single line per call.
+        EventMsg::DynamicToolCallResponse(_) => Some(EventPersistenceMode::Limited),
         EventMsg::ExecCommandEnd(event) => should_persist_exec_command_end(event),
         EventMsg::Warning(_)
         | EventMsg::GuardianWarning(_)
@@ -383,6 +387,35 @@ mod tests {
     }
 
     #[test]
+    fn limited_mode_persists_dynamic_tool_call_response() {
+        let event =
+            EventMsg::DynamicToolCallResponse(protocol::protocol::DynamicToolCallResponseEvent {
+                call_id: "call-1".into(),
+                turn_id: "turn-1".into(),
+                completed_at_ms: 1,
+                namespace: None,
+                tool: "publish_artifact".into(),
+                arguments: serde_json::json!({
+                    "title": "Chart",
+                    "source": {"type": "inline", "content": "<h1>hi</h1>", "mimeType": "text/html"},
+                }),
+                content_items: vec![
+                    protocol::dynamic_tools::DynamicToolCallOutputContentItem::InputText {
+                        text: "Artifact displayed to the user.".into(),
+                    },
+                ],
+                success: true,
+                error: None,
+                duration: std::time::Duration::from_millis(5),
+            });
+
+        assert!(should_persist_event_msg(
+            &event,
+            EventPersistenceMode::Limited
+        ));
+    }
+
+    #[test]
     fn limited_mode_persists_atomic_thread_run_config_fact() {
         let event = EventMsg::ThreadRunConfigUpdated(ThreadRunConfigUpdatedEvent {
             run_config: ThreadRunConfig {
@@ -434,6 +467,45 @@ mod tests {
                 if event.item_ids == ["plan-attempt-1"]
         ));
         assert!(!format!("{persisted:?}").contains("discarded provisional plan payload"));
+    }
+
+    #[test]
+    fn limited_mode_persists_dynamic_tool_call_response_but_not_request() {
+        let response = RolloutItem::EventMsg(EventMsg::DynamicToolCallResponse(
+            protocol::protocol::DynamicToolCallResponseEvent {
+                call_id: "call-1".into(),
+                turn_id: "turn-1".into(),
+                completed_at_ms: 1,
+                namespace: None,
+                tool: "publish_artifact".into(),
+                arguments: serde_json::json!({"title": "Chart"}),
+                content_items: Vec::new(),
+                success: true,
+                error: None,
+                duration: std::time::Duration::from_millis(5),
+            },
+        ));
+        let request = RolloutItem::EventMsg(EventMsg::DynamicToolCallRequest(
+            protocol::dynamic_tools::DynamicToolCallRequest {
+                call_id: "call-1".into(),
+                turn_id: "turn-1".into(),
+                started_at_ms: 1,
+                namespace: None,
+                tool: "publish_artifact".into(),
+                arguments: serde_json::json!({"title": "Chart"}),
+            },
+        ));
+        let persisted =
+            persisted_rollout_items(&[request, response], EventPersistenceMode::Limited);
+
+        // One line per call is enough to rebuild the item, so only the
+        // response is persisted.
+        assert_eq!(persisted.len(), 1);
+        assert!(matches!(
+            &persisted[0],
+            RolloutItem::EventMsg(EventMsg::DynamicToolCallResponse(event))
+                if event.tool == "publish_artifact" && event.success
+        ));
     }
 
     #[test]

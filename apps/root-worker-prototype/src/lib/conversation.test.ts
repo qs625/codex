@@ -1157,45 +1157,88 @@ test("ordinary markdown assistant messages stay on the message path", () => {
 // Client-side artifacts are appended after durable entries, so history
 // compaction cannot delete them. Pin that so a future refactor does not
 // accidentally route them through the compaction path.
-test("client artifacts survive history compaction", () => {
-  const threadId = "thread-client-artifact";
-  const thread = normalizeThreadSnapshot(
-    makeThreadWithTurns([
-      makeTurn([{ type: "contextCompaction", id: "compact-1" }], {
-        id: "turn-1",
-        startedAt: 2,
-        completedAt: 2,
-      }),
-    ]),
-  );
-  const state = buildConversationState(
-    { ...thread, id: threadId },
-    null,
-    null,
-    new Map([
-      [
-        threadId,
-        [
-          {
-            title: "Inline chart",
-            source: {
-              type: "inline" as const,
-              content: "<svg><circle /></svg>",
-              mimeType: "image/svg+xml",
-            },
-            mimeType: "image/svg+xml",
+// A successful `publish_artifact` dynamic tool call renders as an artifact
+// card built from the item's own persisted `arguments`, so it survives a
+// restart with no client-side store.
+test("renders an artifact card from a successful publish_artifact dynamic tool call", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "dynamicToolCall",
+        id: "call-1",
+        namespace: null,
+        tool: "publish_artifact",
+        arguments: {
+          title: "Inline chart",
+          source: {
+            type: "inline",
             content: "<svg><circle /></svg>",
+            mimeType: "image/svg+xml",
           },
-        ],
-      ],
+        },
+        status: "completed",
+        contentItems: [{ type: "inputText", text: "Artifact displayed." }],
+        success: true,
+        durationMs: 5,
+      },
     ]),
   );
 
-  const artifactCells = state.cells.filter((cell) => cell.kind === "artifact");
-  assert.equal(artifactCells.length, 1);
-  assert.equal(artifactCells[0].entries[0].artifact?.title, "Inline chart");
-  // It trails the compact marker rather than being removed by it.
-  assert.equal(state.cells.at(-1)?.kind, "artifact");
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, "artifact");
+  assert.equal(entries[0].artifact?.title, "Inline chart");
+  assert.equal(entries[0].artifact?.mimeType, "image/svg+xml");
+  assert.equal(
+    entries[0].artifact?.source.type === "inline"
+      ? entries[0].artifact.source.content
+      : null,
+    "<svg><circle /></svg>",
+  );
+});
+
+test("a failed publish_artifact call stays an ordinary tool row, not an artifact card", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "dynamicToolCall",
+        id: "call-1",
+        namespace: null,
+        tool: "publish_artifact",
+        arguments: { title: "x", source: { type: "inline", content: "y", mimeType: "text/html" } },
+        status: "failed",
+        contentItems: [{ type: "inputText", text: "bad input" }],
+        success: false,
+        durationMs: 5,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, "tool");
+  assert.equal(entries[0].artifact, undefined);
+  assert.equal(entries[0].toolName, "publish_artifact");
+});
+
+test("other dynamic tool calls keep their ordinary tool row", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "dynamicToolCall",
+        id: "call-1",
+        namespace: null,
+        tool: "some_other_tool",
+        arguments: {},
+        status: "completed",
+        contentItems: [{ type: "inputText", text: "ok" }],
+        success: true,
+        durationMs: 5,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, "tool");
+  assert.equal(entries[0].artifact, undefined);
 });
 
 test("keeps consecutive ordinary tools grouped in one visible cell", () => {

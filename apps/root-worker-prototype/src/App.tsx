@@ -81,10 +81,6 @@ import {
 } from "./lib/composerDraft";
 import { buildConversationState } from "./lib/conversation";
 import {
-  appendClientArtifact,
-  type ClientArtifactsByThread,
-} from "./lib/clientArtifacts";
-import {
   collectInitContextSnapshots,
   contextSectionPreferenceId,
   readInitContextPreferences,
@@ -563,10 +559,6 @@ function App() {
   const conversationStateRef = useRef<ReturnType<
     typeof buildConversationState
   > | null>(null);
-  // Client-side artifacts from the `publish_artifact` dynamic tool. They live
-  // only in renderer memory so they vanish on restart by design.
-  const [clientArtifactsByThread, setClientArtifactsByThread] =
-    useState<ClientArtifactsByThread>(() => new Map());
   const threadsRef = useRef<Thread[]>([]);
   const composerDraftsRef = useRef<ComposerDraftsByThreadId>({});
   const shouldStickConversationToBottomRef = useRef(true);
@@ -1007,14 +999,6 @@ function App() {
     return unsubscribe;
   }, [selectedThread?.cwd, selectedThreadId]);
 
-  useEffect(() => {
-    return window.codexDesktop.subscribeArtifacts((event) => {
-      setClientArtifactsByThread((current) =>
-        appendClientArtifact(current, event),
-      );
-    });
-  }, []);
-
   const {
     entriesByPath: fileTreeEntriesByPath,
     errorsByPath: fileTreeErrorsByPath,
@@ -1084,7 +1068,6 @@ function App() {
       selectedThread,
       conversationStateRef.current,
       measurement,
-      clientArtifactsByThread,
     );
     conversationStateRef.current = nextConversationState;
     const cells = filterConversationCellsForDisplay(nextConversationState.cells);
@@ -1094,7 +1077,7 @@ function App() {
       clientProjectedThreadRef.current = selectedThread;
     }
     return cells;
-  }, [selectedThread, locale, clientArtifactsByThread]);
+  }, [selectedThread, locale]);
   useLayoutEffect(() => {
     if (isClientOperationCommit(clientOperationRef.current, clientProjectedThreadRef.current, selectedThread)) {
       finishClientOperation(clientOperationRef.current, "react_layout_commit");

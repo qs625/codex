@@ -17,9 +17,9 @@ import {
 import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
 import {
-  buildClientArtifactEntries,
-  type ClientArtifactsByThread,
-} from "./clientArtifacts";
+  ARTIFACT_TOOL_NAME,
+  normalizeArtifactArguments,
+} from "../../electron/artifactTool.cjs";
 import {
   createClockTimeFormatter,
   isCommittedContextCompactionItem,
@@ -102,7 +102,6 @@ export function buildConversationState(
   thread: Thread | null,
   previous?: ConversationBuildState | null,
   measurement?: ClientPerformanceOperation | null,
-  clientArtifacts?: ClientArtifactsByThread | null,
 ): ConversationBuildState {
   if (measurement && !measurement.finished) {
     measurement.turnCount = thread?.turns.length ?? 0;
@@ -332,15 +331,7 @@ export function buildConversationState(
     canonicalToolsItemId,
     latestCompactBoundary?.committed ? latestCompactItemId : null,
   );
-  // Client-side artifacts are display-only and always trail the durable
-  // conversation, so a restart drops them without touching stored history.
-  const entries = [
-    ...orderedFlatItems.flatMap((item) => item.entries),
-    ...buildClientArtifactEntries(
-      thread.id,
-      clientArtifacts?.get(thread.id) ?? [],
-    ),
-  ];
+  const entries = orderedFlatItems.flatMap((item) => item.entries);
 
   return {
     presentationLocale,
@@ -963,6 +954,19 @@ function buildConversationItemEntries(
     item.type === "mcpToolCall" ||
     item.type === "eventDrivenToolCall"
   ) {
+    // A successful `publish_artifact` call renders as an artifact card. The
+    // data comes from the persisted item's own `arguments`, so it survives a
+    // restart with no client-side store.
+    if (item.type === "dynamicToolCall") {
+      const artifactEntry = buildArtifactEntryFromDynamicToolCall(
+        item,
+        author,
+        timestamp,
+      );
+      if (artifactEntry) {
+        return [artifactEntry];
+      }
+    }
     const structuredOutput =
       item.type === "dynamicToolCall"
         ? item.contentItems
@@ -1339,6 +1343,60 @@ function hasAdjacentMatchingCollabStatus(
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Project a successful `publish_artifact` dynamic tool call into an artifact
+ * card.
+ *
+ * Returns `null` for any other tool, a failed call, or arguments that do not
+ * normalize, so the caller falls back to the ordinary tool row. The artifact
+ * is rebuilt from the persisted item's `arguments`; there is no client store.
+ */
+function buildArtifactEntryFromDynamicToolCall(
+  item: Extract<ThreadItem, { type: "dynamicToolCall" }>,
+  author: string,
+  timestamp: string,
+): ConversationEntry | null {
+  if (item.namespace != null || item.tool !== ARTIFACT_TOOL_NAME) {
+    return null;
+  }
+  if (item.success !== true) {
+    return null;
+  }
+  const normalized = normalizeArtifactArguments(item.arguments);
+  if (!normalized.artifact) {
+    return null;
+  }
+  const artifact = normalized.artifact;
+  return {
+    id: item.id,
+    kind: "artifact" as const,
+    author,
+    role: "agent" as const,
+    text: summarizeArtifactCard(artifact.title, artifact.mimeType, artifact.source),
+    timestamp,
+    attachments: [],
+    artifact: {
+      title: artifact.title,
+      source: artifact.source,
+      mimeType: artifact.mimeType,
+      content: artifact.content,
+      ...(artifact.truncated ? { truncated: true } : {}),
+    },
+  };
+}
+
+function summarizeArtifactCard(
+  title: string,
+  mimeType: string,
+  source: Extract<ConversationEntry["artifact"], object>["source"],
+) {
+  const summary =
+    source.type === "url"
+      ? `${title} • ${mimeType} • ${source.url}`
+      : `${title} • ${mimeType}`;
+  return summary.length > 96 ? summary.slice(0, 96) : summary;
 }
 
 function buildContextCompactionEntry(

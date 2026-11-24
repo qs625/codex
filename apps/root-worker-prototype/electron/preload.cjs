@@ -146,9 +146,6 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   subscribeTerminalState(listener) {
     return subscribeIpcState("codex:terminal:state", listener);
   },
-  subscribeArtifacts(listener) {
-    return subscribeIpcState("codex:artifact", listener);
-  },
   startLocalDirectoryWatch(target) {
     return ipcRenderer.invoke("codex:fileTree:watch", target);
   },

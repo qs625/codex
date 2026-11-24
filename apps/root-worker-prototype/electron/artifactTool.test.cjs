@@ -184,3 +184,46 @@ test("url fallback content is bounded and marked truncated", () => {
   assert.equal(result.artifact.source.truncated, true);
   assert.ok(Buffer.byteLength(result.artifact.content, "utf8") <= 256 * 1024);
 });
+
+// The renderer imports this module with `nodeIntegration: false`, so the page
+// world has no `Buffer` global. UTF-8 truncation must therefore rely on the
+// web-standard TextEncoder/TextDecoder, not Node's Buffer.
+test("normalization works without a Buffer global (renderer page world)", () => {
+  const modulePath = require.resolve("./artifactTool.cjs");
+  delete require.cache[modulePath];
+  const savedBuffer = globalThis.Buffer;
+  try {
+    globalThis.Buffer = undefined;
+    const {
+      normalizeArtifactArguments: normalizeWithoutBuffer,
+    } = require("./artifactTool.cjs");
+    const result = normalizeWithoutBuffer({
+      title: "no buffer",
+      source: {
+        type: "inline",
+        content: "\u597d".repeat(100_000),
+        mimeType: "text/plain",
+      },
+    });
+    assert.equal(result.artifact.truncated, true);
+    assert.ok(
+      savedBuffer.byteLength(result.artifact.content, "utf8") <= 256 * 1024,
+    );
+  } finally {
+    globalThis.Buffer = savedBuffer;
+    delete require.cache[modulePath];
+  }
+});
+
+test("truncation preserves a leading BOM byte-for-byte prefix", () => {
+  // A leading U+FEFF must survive truncation, matching Buffer#toString.
+  const content = "\uFEFF" + "a".repeat(300_000);
+  const result = normalizeArtifactArguments({
+    title: "bom",
+    source: { type: "inline", content, mimeType: "text/plain" },
+  });
+  assert.equal(result.artifact.truncated, true);
+  assert.equal(result.artifact.content.charCodeAt(0), 0xfeff);
+  assert.ok(result.artifact.content.startsWith("\uFEFF"));
+  assert.ok(content.startsWith(result.artifact.content));
+});
