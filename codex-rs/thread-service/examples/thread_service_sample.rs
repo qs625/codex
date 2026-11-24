@@ -254,6 +254,7 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         include_skill_instructions: false,
         include_environment_context: false,
         compact_prompt: None,
+        goal_prompt_dir: None,
         notify: None,
         tui_notifications: TuiNotificationSettings::default(),
         animations: true,

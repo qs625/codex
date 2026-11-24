@@ -37,10 +37,10 @@ async fn goal_display_three_inputs_keep_raw_bytes_and_replay_stable_occurrences(
         updated_at: 2,
     };
     let inputs = vec![
-        codex_agent_runtime::goal_continuation_input_item(&goal),
-        codex_agent_runtime::goal_objective_updated_steering_item(&goal),
-        codex_agent_runtime::goal_budget_limit_steering_item(&goal),
-        codex_agent_runtime::goal_continuation_input_item(&goal),
+        codex_agent_runtime::goal_continuation_input_item(&goal, None).expect("render"),
+        codex_agent_runtime::goal_objective_updated_steering_item(&goal, None).expect("render"),
+        codex_agent_runtime::goal_budget_limit_steering_item(&goal, None).expect("render"),
+        codex_agent_runtime::goal_continuation_input_item(&goal, None).expect("render"),
     ];
     let mut expected_raw = Vec::new();
     let started = RolloutItem::EventMsg(EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {

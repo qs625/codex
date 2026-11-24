@@ -7,6 +7,7 @@
 //! selection.
 
 use crate::PendingInputItem;
+use crate::config::Config;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::state::ActiveTurn;
@@ -18,6 +19,8 @@ use chrono::DateTime;
 use chrono::Utc;
 use codex_agent_runtime::BudgetLimitSteering;
 use codex_agent_runtime::ExternalGoalStatusAction;
+use codex_agent_runtime::GoalPromptKind;
+use codex_agent_runtime::GoalPromptTemplate;
 use codex_agent_runtime::TerminalMetricEmission;
 use codex_agent_runtime::ThreadPostTurnInputs;
 use codex_agent_runtime::ThreadPostTurnState;
@@ -27,7 +30,9 @@ use codex_agent_runtime::goal_continuation_input_item;
 use codex_agent_runtime::goal_objective_updated_steering_item;
 use codex_agent_runtime::select_thread_post_turn_state;
 use codex_agent_runtime::should_ignore_goal_for_mode;
+use codex_file_system::LOCAL_FS;
 use codex_features::Feature;
+use codex_utils_absolute_path::AbsolutePathBuf;
 use metrics_api::GOAL_BUDGET_LIMITED_METRIC;
 use metrics_api::GOAL_COMPLETED_METRIC;
 use metrics_api::GOAL_CREATED_METRIC;
@@ -53,7 +58,60 @@ struct GoalContinuationCandidate {
     items: Vec<ResponseInputItem>,
 }
 
+/// Filesystem locations consulted when resolving goal prompt overrides.
+pub(crate) struct GoalPromptLocations {
+    pub(crate) cwd: AbsolutePathBuf,
+    pub(crate) codex_home: AbsolutePathBuf,
+    pub(crate) explicit_dir: Option<AbsolutePathBuf>,
+}
+
 impl Session {
+    /// Resolve the on-disk override for one goal trigger prompt.
+    ///
+    /// Returns `Ok(None)` when no workspace or user file exists (or it is
+    /// empty), so the caller falls back to the embedded default. A file that
+    /// exists but cannot be read or parsed is an error: silently reverting to
+    /// the built-in prompt would hide a user's broken customization.
+    async fn goal_prompt_override(
+        &self,
+        kind: GoalPromptKind,
+    ) -> anyhow::Result<Option<GoalPromptTemplate>> {
+        let locations = self.goal_prompt_locations().await;
+        let resolved = Config::resolve_goal_prompt_file(
+            LOCAL_FS.as_ref(),
+            kind.file_name(),
+            locations.explicit_dir.as_ref(),
+            Some(&locations.cwd),
+            &locations.codex_home,
+        )
+        .await?;
+        let Some((prompt, _source)) = resolved else {
+            return Ok(None);
+        };
+        Ok(Some(GoalPromptTemplate::parse(kind, &prompt)?))
+    }
+
+    /// Build the steering input for `kind`, honouring any on-disk override.
+    async fn goal_steering_item(
+        &self,
+        kind: GoalPromptKind,
+        goal: &ThreadGoal,
+    ) -> anyhow::Result<ResponseInputItem> {
+        let custom = self.goal_prompt_override(kind).await?;
+        let item = match kind {
+            GoalPromptKind::Continuation => {
+                goal_continuation_input_item(goal, custom.as_ref())?
+            }
+            GoalPromptKind::BudgetLimit => {
+                goal_budget_limit_steering_item(goal, custom.as_ref())?
+            }
+            GoalPromptKind::ObjectiveUpdated => {
+                goal_objective_updated_steering_item(goal, custom.as_ref())?
+            }
+        };
+        Ok(item)
+    }
+
     /// Preserve the same admission boundary as hook-inspectable steering, while
     /// retaining the producer's identity until the input is actually recorded.
     #[expect(
@@ -108,15 +166,24 @@ impl Session {
                 self.mark_active_goal_accounting(goal_id, turn_id, current_token_usage)
                     .await;
                 if let Some(goal) = goal_for_steering {
-                    let item = goal_objective_updated_steering_item(&goal);
-                    if self
-                        .inject_goal_context(item)
+                    match self
+                        .goal_steering_item(GoalPromptKind::ObjectiveUpdated, &goal)
                         .await
-                        .is_err()
                     {
-                        tracing::debug!(
-                            "skipping objective-updated goal steering because no turn is active"
-                        );
+                        Ok(item) => {
+                            if self
+                                .inject_goal_context(item)
+                                .await
+                                .is_err()
+                            {
+                                tracing::debug!(
+                                    "skipping objective-updated goal steering because no turn is active"
+                                );
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!("skipping objective-updated goal steering: {err}")
+                        }
                     }
                 }
                 self.maybe_continue_goal_if_idle_runtime().await;
@@ -491,15 +558,33 @@ impl Session {
         )
         .await;
         if should_steer_budget_limit {
-            let item = goal_budget_limit_steering_item(&goal);
-            if self
-                .inject_goal_context(item)
+            match self
+                .goal_steering_item(GoalPromptKind::BudgetLimit, &goal)
                 .await
-                .is_err()
             {
-                tracing::debug!("skipping budget-limit goal steering because no turn is active");
+                Ok(item) => {
+                    if self
+                        .inject_goal_context(item)
+                        .await
+                        .is_err()
+                    {
+                        tracing::debug!(
+                            "skipping budget-limit goal steering because no turn is active"
+                        );
+                    }
+                    *self.goal_runtime.budget_limit_reported_goal_id.lock().await = Some(goal_id);
+                }
+                Err(err) => {
+                    // Leave the goal unreported so the steering is retried once
+                    // the override is fixed. The retry only happens when the
+                    // next accounting pass sees a usage delta while the goal is
+                    // still budget-limited; a goal that stops consuming usage
+                    // will not re-emit the wrap-up instruction.
+                    tracing::warn!(
+                        "skipping budget-limit goal steering; it will retry only on the next goal usage delta: {err}"
+                    );
+                }
             }
-            *self.goal_runtime.budget_limit_reported_goal_id.lock().await = Some(goal_id);
         }
         Ok(())
     }
@@ -938,7 +1023,9 @@ impl Session {
         let goal = protocol_goal_from_state(goal);
         Ok(Some(GoalContinuationCandidate {
             goal_id,
-            items: vec![goal_continuation_input_item(&goal)],
+            items: vec![self
+                .goal_steering_item(GoalPromptKind::Continuation, &goal)
+                .await?],
         }))
     }
 
@@ -1154,4 +1241,115 @@ async fn rollout_modified_at_utc(path: &Path) -> Option<DateTime<Utc>> {
         .ok()
         .and_then(|metadata| metadata.modified().ok())
         .map(DateTime::<Utc>::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::ThreadId;
+    use protocol::protocol::ThreadGoalStatus;
+
+    fn goal(objective: &str) -> ThreadGoal {
+        ThreadGoal {
+            thread_id: ThreadId::new(),
+            objective: objective.to_string(),
+            status: ThreadGoalStatus::Active,
+            token_budget: Some(10_000),
+            tokens_used: 1_234,
+            time_used_seconds: 56,
+            created_at: 1,
+            updated_at: 2,
+        }
+    }
+
+    fn message_text(item: ResponseInputItem) -> String {
+        let ResponseInputItem::Message { content, .. } = item else {
+            panic!("goal steering must be a user message");
+        };
+        let [protocol::models::ContentItem::InputText { text }] = content.as_slice() else {
+            panic!("goal steering must be a single input text");
+        };
+        text.clone()
+    }
+
+    /// The test session's cwd is its codex home, so `<cwd>/.morpheus/goals` and
+    /// `<codex_home>/goals` are distinct directories. Writing different
+    /// templates to both proves which one the session actually read.
+    #[tokio::test]
+    async fn session_prefers_workspace_goal_prompt_over_user_home() {
+        let (session, _context) = crate::test_support::make_session_and_context().await;
+        let codex_home = session.codex_home().await;
+        let workspace_goals = codex_home.join(".morpheus").join("goals");
+        let user_goals = codex_home.join("goals");
+        std::fs::create_dir_all(workspace_goals.as_path()).expect("create workspace goals dir");
+        std::fs::create_dir_all(user_goals.as_path()).expect("create user goals dir");
+        std::fs::write(
+            workspace_goals.join("continuation.md").as_path(),
+            "Workspace continuation for {{ objective }} ({{ tokens_used }} tokens)\n",
+        )
+        .expect("write workspace override");
+        std::fs::write(
+            user_goals.join("continuation.md").as_path(),
+            "User continuation\n",
+        )
+        .expect("write user override");
+
+        let item = session
+            .goal_steering_item(GoalPromptKind::Continuation, &goal("ship it"))
+            .await
+            .expect("override renders");
+        let text = message_text(item);
+
+        assert!(
+            text.contains("Workspace continuation for ship it (1234 tokens)"),
+            "unexpected goal context: {text}"
+        );
+        assert!(
+            !text.contains("User continuation"),
+            "workspace override must win over user home: {text}"
+        );
+        assert!(!text.contains("Continue working toward the active thread goal"));
+    }
+
+    /// With only a user-home override the session must still read it.
+    #[tokio::test]
+    async fn session_reads_user_home_goal_prompt_override() {
+        let (session, _context) = crate::test_support::make_session_and_context().await;
+        let codex_home = session.codex_home().await;
+        let user_goals = codex_home.join("goals");
+        std::fs::create_dir_all(user_goals.as_path()).expect("create user goals dir");
+        std::fs::write(
+            user_goals.join("budget_limit.md").as_path(),
+            "User budget wrap-up for {{ objective }}\n",
+        )
+        .expect("write user override");
+
+        let mut budget_limited = goal("ship it");
+        budget_limited.status = ThreadGoalStatus::BudgetLimited;
+        let item = session
+            .goal_steering_item(GoalPromptKind::BudgetLimit, &budget_limited)
+            .await
+            .expect("override renders");
+        let text = message_text(item);
+
+        assert!(
+            text.contains("User budget wrap-up for ship it"),
+            "unexpected goal context: {text}"
+        );
+    }
+
+    /// With no override on disk the session must fall back to the embedded
+    /// prompt rather than failing.
+    #[tokio::test]
+    async fn session_falls_back_to_builtin_goal_prompt() {
+        let (session, _context) = crate::test_support::make_session_and_context().await;
+
+        let item = session
+            .goal_steering_item(GoalPromptKind::Continuation, &goal("ship it"))
+            .await
+            .expect("builtin renders");
+        let text = message_text(item);
+
+        assert!(text.contains("Continue working toward the active thread goal"));
+    }
 }

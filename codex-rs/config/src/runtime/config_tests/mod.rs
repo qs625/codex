@@ -298,6 +298,7 @@ async fn derive_legacy_sandbox_policy_for_test(
 mod agent_roles_and_plugins;
 mod approval_aliases_and_tail;
 mod compact_prompt;
+mod goal_prompt;
 mod config_edits;
 mod fixtures_and_requirements;
 mod load_and_parse;

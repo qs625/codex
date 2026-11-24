@@ -456,6 +456,9 @@ pub struct ConfigToml {
     pub notice: Option<Notice>,
 
     pub experimental_compact_prompt_file: Option<AbsolutePathBuf>,
+    /// Optional directory holding goal trigger prompt overrides
+    /// (`continuation.md`, `budget_limit.md`, `objective_updated.md`).
+    pub experimental_goal_prompt_file: Option<AbsolutePathBuf>,
     pub experimental_use_unified_exec_tool: Option<bool>,
     /// Preferred OSS provider for local models, e.g. "lmstudio" or "ollama".
     pub oss_provider: Option<String>,

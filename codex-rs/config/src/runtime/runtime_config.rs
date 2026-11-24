@@ -152,6 +152,13 @@ pub struct Config {
     /// Compact prompt override.
     pub compact_prompt: Option<String>,
 
+    /// Directory containing optional goal trigger prompt overrides
+    /// (`continuation.md`, `budget_limit.md`, `objective_updated.md`).
+    ///
+    /// Unlike `compact_prompt` the files are read when a goal message is
+    /// produced, so this only carries the configured location.
+    pub goal_prompt_dir: Option<AbsolutePathBuf>,
+
     /// Optional external notifier command. When set, Codex will spawn this
     /// program after each completed *turn* (i.e. when the agent finishes
     /// processing a user submission). The value must be the full command
