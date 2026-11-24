@@ -29,8 +29,7 @@
 - 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（frequency=never 不足，此项在 GC 前返回）；
   后续 pinned 调用显式 `--config build.gc.enabled=false`。wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入
   最终 GC=false，其他命令未保护，不要宣称任意 alias/external 都受保护。
-- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary；旧哈希清单不能证明文件仍在，
-  共享输出不得承担长期诊断归档。
+- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary；旧哈希清单不能证明文件仍在，共享输出不得承担长期诊断归档。
 - Shutdown 明确 ephemeral 才允许 None writer，Some writer 仍 append+flush 失败关闭；真实 owners 成功后同步
   收束 active 并保 pending，通知逐项无 await 交给现 commit owner 避免取消丢后缀。证据
   shutdown-contract-implementation-66da37f66-dev3。
