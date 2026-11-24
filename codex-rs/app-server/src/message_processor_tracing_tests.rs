@@ -1774,6 +1774,116 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
     })
 }
 
+/// Drains outgoing traffic until the given turn reports completion.
+///
+/// Reads must happen against a settled display sequence: a turn that is still
+/// appending items legitimately advances the revision and should miss the
+/// cache.
+async fn wait_for_turn_completed(
+    outgoing_rx: &mut mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+    turn_id: &str,
+) {
+    loop {
+        let envelope = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, outgoing_rx.recv())
+            .await
+            .expect("timed out waiting for turn/completed")
+            .expect("outgoing channel closed");
+        let message = match envelope {
+            crate::outgoing_message::OutgoingEnvelope::ToConnection { message, .. } => message,
+            crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => message,
+        };
+        if let crate::outgoing_message::OutgoingMessage::AppServerNotification(notification) =
+            message
+            && let app_server_protocol::ServerNotification::TurnCompleted(completed) = notification
+            && completed.turn.id == turn_id
+        {
+            return;
+        }
+    }
+}
+
+/// A real `thread/read` must reach the turn projection cache.
+///
+/// The projection helper's own tests pass a revision explicitly, so they stay
+/// green even when the handler forgets to supply one — which is exactly the
+/// defect that kept this cache dead on the normal (non-legacy) path. This test
+/// drives the actual handler and asserts the second read of an unchanged
+/// thread is served from the cache.
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_populates_and_hits_the_turn_projection_cache() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_read_populates_and_hits_the_turn_projection_cache",
+        async move {
+            let mut harness = TracingHarness::new().await?;
+            let started = harness
+                .start_thread(/*request_id*/ 56_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let thread_uuid = protocol::ThreadId::from_string(&thread_id)?;
+
+            // One real turn so the live thread has turns to project.
+            let started_turn: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(56_001),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            input: vec![UserInput::Text {
+                                text: "cache probe turn".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            wait_for_turn_completed(&mut harness.outgoing_rx, &started_turn.turn.id).await;
+
+            let counts_before =
+                crate::request_processors::turn_projection_cache_test_counts(thread_uuid);
+            assert_eq!(
+                counts_before,
+                (0, 0),
+                "no read yet, so the projection cache must not have seen this thread"
+            );
+
+            let read = |request_id: i64| ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(request_id),
+                params: ThreadReadParams {
+                    thread_id: thread_id.clone(),
+                    include_turns: true,
+                },
+            };
+            let first: ThreadReadResponse = harness.request(read(56_002), None).await;
+            assert!(!first.thread.turns.is_empty(), "fixture must project turns");
+            let counts_after_first =
+                crate::request_processors::turn_projection_cache_test_counts(thread_uuid);
+            assert!(
+                counts_after_first.0 >= 1,
+                "the first read must build the projection, counts: {counts_after_first:?}"
+            );
+
+            let second: ThreadReadResponse = harness.request(read(56_003), None).await;
+            let counts_after_second =
+                crate::request_processors::turn_projection_cache_test_counts(thread_uuid);
+            assert!(
+                counts_after_second.1 > counts_after_first.1,
+                "an unchanged thread must hit the cache on the second read, \
+                 counts went from {counts_after_first:?} to {counts_after_second:?}"
+            );
+            assert_eq!(
+                second.thread.turns, first.thread.turns,
+                "a cache hit must return the same turns as the cold projection"
+            );
+
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
 #[test]
 #[serial(app_server_tracing)]
 fn thread_read_missing_persisted_source_fails_closed() -> Result<()> {

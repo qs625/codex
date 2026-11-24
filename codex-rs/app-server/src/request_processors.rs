@@ -605,6 +605,8 @@ pub(crate) use remote_control_processor::RemoteControlRequestProcessor;
 pub(crate) use search::SearchRequestProcessor;
 pub(crate) use thread_goal_processor::ThreadGoalRequestProcessor;
 pub(crate) use thread_processor::ThreadRequestProcessor;
+#[cfg(test)]
+pub(crate) use thread_processor::turn_projection_cache_test_counts;
 pub(crate) use turn_processor::TurnRequestProcessor;
 pub(crate) use turn_processor::TurnStartObservation;
 pub(crate) use windows_sandbox_processor::WindowsSandboxRequestProcessor;
