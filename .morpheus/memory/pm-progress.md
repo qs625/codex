@@ -4101,3 +4101,22 @@ that string.
 **Lesson (repeated):** `process_uuid` is mandatory for every latency metric, not
 just lifecycle ones. Any "median" that spans processes measures restart
 behaviour, not steady state. I should have applied the rule I wrote down.
+
+### Installed and verified 2026-11-24: restart-history cache cuts hist to ~0.07ms
+
+Capsule `sha256:65cebcfb…` (sourceCommit `e4c406f7d4`, pid 62898) is live.
+Measured on the installed binary via the mobile WS probe, same thread read twice:
+
+| thread | cold `persisted_history_ms` | warm | ratio |
+| --- | --- | --- | --- |
+| 01a1bede | 24.33ms | **0.075ms** | ~324x |
+| 01a1ba2a | 11.07ms | **0.076ms** | ~146x |
+| 01a1e3d3 | 2.78ms | **0.073ms** | ~38x |
+
+Warm reads land in a tight 0.073–0.076ms band across all three threads — that is
+a single stat, exactly the designed cost. This is the first optimisation in this
+goal that is both implemented *and* proven effective on the installed capsule.
+
+Same run also re-confirms the projection cache is still inert: `view_ms` stays
+16–85ms, proportional to payload size, with no collapse on the second read. That
+matches the inverted-condition finding; the fix is not installed yet.
