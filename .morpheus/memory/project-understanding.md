@@ -289,11 +289,16 @@
 - plugin-service 插件加载在 async 路径误用同步 `std::fs`（`loader.rs` → `load_plugin_manifest`、
   `append_plugin_hook_file`、`configured_plugins_from_codex_home`），阻塞 tokio worker，
   表现为 wall 远大于 CPU（实测 47ms wall / 0ms CPU）；此类问题看 wall vs CPU。
-- `thread/read` 的 `view_ms` 不是单一成本：turn 投影（cache 命中 ~2ms）只占约 20%，
-  大头是 `Session::usage_snapshot` 每次在 session-state 锁内**两遍**遍历
-  `projected_model_input_items()`（`build_thread_context_usage_from_history` +
-  `compact_token_usage_estimate`），每遍用 `serde_json::to_writer` 序列化每个 item
-  只为数字节（273MB thread 上约 47–52ms + 46–50ms）。改这里之前先确认 key 覆盖
-  追加路径：`ContextManager::history_version` 只在重写时 bump，`record_prepared`
-  追加不 bump，`set_registered_tool_metadata_bytes`/`set_reasoning_content_replay`/
-  `update_token_info` 也不 bump。
+- **本机有企业强制 hook**：`/etc/codex/requirements.toml`（root:wheel）注册 `UserPromptSubmit`、
+  `PreToolUse`(Read|Bash|mcp__*) 与 `PostToolUse`(.*)，命令为 `/Library/CorpLink/resources/corplink-bridge`。
+  `system_requirements_toml_file()` 硬编码该路径、**不读 HOME/CODEX_HOME**，所以任何「隔离 home」测量
+  都无法排除它。实测成本：`UserPromptSubmit` 每 turn 一次，首 turn 108–222ms（含 dyld 冷加载），
+  稳态 20–44ms；`sh -c` 包装比直接 exec 每次多约 10ms。它随每次工具调用再各付一次 Pre/Post。
+  这不是可优化项（企业安全策略），所有性能数字都必须标注这一常量，跨机对比时会失真。
+- `thread/read` 的 `view_ms` 几乎全部是 context-usage 重算，与 turns 无关（实测同一 thread
+  `includeTurns=false` 与 `true` 的 `view_ms` 相同：4367KB 均为 ~90ms，416KB 均为 15–25ms）。
+  两个入口（`Session::usage_snapshot` 与 turn 的 `send_thread_context_usage_event`）都在
+  session-state 锁内**各遍历两遍** `projected_model_input_items()`，每遍用
+  `serde_json::to_writer` 序列化每个 item 只为数字节。改这里必须先解决 key：`history_version`
+  只在重写时 bump（追加/删除/标量 setter 都不 bump），需要独立的 `usage_revision`。
+  缓存必须放在 `ContextManager` 的**单项字节成本**层，两条入口才能共享。
