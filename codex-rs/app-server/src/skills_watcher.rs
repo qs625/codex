@@ -52,7 +52,6 @@ pub(crate) struct ThreadSkillWatchRegistration {
     watcher: std::sync::Weak<SkillsWatcher>,
     thread_id: ThreadId,
     generation: u64,
-    roots: Vec<PathBuf>,
 }
 
 impl Drop for ThreadSkillWatchRegistration {
@@ -119,6 +118,14 @@ impl SkillsWatcher {
         // once here. A root that stayed watched by another thread needs no
         // invalidation: its edits were observed all along, so dropping the cache
         // would only force an unrelated rescan.
+        //
+        // The throttled delivery window is not a hole in this rule. If an edit
+        // landed just before this attach and its event has not been delivered
+        // yet, that same event is still queued and will invalidate the root when
+        // it arrives. If the event were lost entirely, clearing the cache here
+        // would not help either: a rescan would read the same edited file and
+        // produce the same result, just at a higher cost. So a blanket clear
+        // buys more rescans, not stronger correctness.
         let roots: Vec<PathBuf> = paths.iter().map(|path| path.path.clone()).collect();
         let (generation, newly_covered) = self.claim_roots(thread_id, roots.clone());
         if let Some(skill_service) = &self.skill_service
@@ -140,7 +147,6 @@ impl SkillsWatcher {
             watcher: Arc::downgrade(self),
             thread_id,
             generation,
-            roots,
         }
     }
 
@@ -301,8 +307,60 @@ mod tests {
     /// A second thread attaching for a root that another thread already
     /// watches must not invalidate it: that root was watched the whole time,
     /// so nothing under it can have been missed.
+    ///
+    /// Re-attaching the *same* thread is different: its old registration is
+    /// still alive when the new one is created, so a refcount alone would hide
+    /// the offline window. The generation guard must still invalidate there.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn second_attach_for_an_already_watched_root_keeps_the_cache() {
+    async fn re_attach_by_the_same_thread_still_invalidates_offline_edits() {
+        let codex_home = tempfile::tempdir().expect("codex home");
+        let skill_service: SharedSkillServiceApi =
+            Arc::new(skill_service::SkillService::new(
+                AbsolutePathBuf::try_from(codex_home.path().to_path_buf())
+                    .expect("absolute codex home"),
+                /*bundled_skills_enabled*/ true,
+            ));
+        let watcher = SkillsWatcher::for_tests(Arc::clone(&skill_service));
+        let thread_id = ThreadId::new();
+
+        write_skill(codex_home.path(), "first");
+        let first = watcher
+            .register_thread_skill_watch_paths(thread_id, watch_paths_for(codex_home.path()));
+        assert_eq!(
+            load_description(&skill_service, codex_home.path()).await,
+            "first"
+        );
+
+        write_skill(codex_home.path(), "second");
+        assert_eq!(
+            load_description(&skill_service, codex_home.path()).await,
+            "first"
+        );
+
+        // Replace the registration while the old one is still alive.
+        let second = watcher
+            .register_thread_skill_watch_paths(thread_id, watch_paths_for(codex_home.path()));
+        assert_eq!(
+            load_description(&skill_service, codex_home.path()).await,
+            "second",
+            "a same-thread re-attach must still cover the offline window"
+        );
+
+        // Dropping the superseded registration must not clear the new claim.
+        drop(first);
+        write_skill(codex_home.path(), "third");
+        let _third = watcher
+            .register_thread_skill_watch_paths(ThreadId::new(), watch_paths_for(codex_home.path()));
+        assert_eq!(
+            load_description(&skill_service, codex_home.path()).await,
+            "second",
+            "a different thread attaching must not invalidate an already-watched root"
+        );
+        drop(second);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn attaching_thread_does_not_invalidate_a_root_another_thread_still_watches() {
         let codex_home = tempfile::tempdir().expect("codex home");
         let skill_service: SharedSkillServiceApi =
             Arc::new(skill_service::SkillService::new(
