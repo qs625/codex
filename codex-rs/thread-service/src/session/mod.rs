@@ -1731,7 +1731,24 @@ impl Session {
     }
 
     async fn record_initial_history(&self, conversation_history: InitialHistory) {
+        self.record_initial_history_timed(conversation_history, None)
+            .await;
+    }
+
+    /// Same as `record_initial_history`, with optional sub-lap timing for the
+    /// NEW-vs-RESUME spawn split. `timings` is `None` everywhere except the
+    /// `Session::new` spawn path, so no clock is read otherwise.
+    async fn record_initial_history_timed(
+        &self,
+        conversation_history: InitialHistory,
+        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+    ) {
+        let total_started = timings.as_ref().map(|_| std::time::Instant::now());
+        let turn_started = timings.as_ref().map(|_| std::time::Instant::now());
         let turn_context = Box::pin(self.new_default_turn()).await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), turn_started) {
+            timings.new_default_turn = Some(started.elapsed());
+        }
         let is_subagent = {
             let state = self.state.lock().await;
             state
@@ -1748,10 +1765,23 @@ impl Session {
             InitialHistory::New | InitialHistory::Cleared => {
                 self.set_previous_turn_settings(/*previous_turn_settings*/ None)
                     .await;
-                self.record_initial_context_and_set_reference_context_item(&turn_context)
-                    .await;
+                self.record_initial_context_and_set_reference_context_item_timed(
+                    &turn_context,
+                    timings.as_deref_mut(),
+                )
+                .await;
+                let materialize_started = timings.as_ref().map(|_| std::time::Instant::now());
                 self.ensure_rollout_materialized().await;
+                if let (Some(timings), Some(started)) =
+                    (timings.as_deref_mut(), materialize_started)
+                {
+                    timings.ensure_materialized = Some(started.elapsed());
+                }
+                let flush_started = timings.as_ref().map(|_| std::time::Instant::now());
                 let _ = self.flush_rollout().await;
+                if let (Some(timings), Some(started)) = (timings.as_deref_mut(), flush_started) {
+                    timings.flush_rollout = Some(started.elapsed());
+                }
             }
             InitialHistory::Resumed(resumed_history) => {
                 let rollout_items = resumed_history.history;
@@ -1789,7 +1819,13 @@ impl Session {
                 // Defer seeding the session's initial context until the first turn starts so
                 // turn/start overrides can be merged before we write to the rollout.
                 if !is_subagent {
+                    let flush_started = timings.as_ref().map(|_| std::time::Instant::now());
                     let _ = self.flush_rollout().await;
+                    if let (Some(timings), Some(started)) =
+                        (timings.as_deref_mut(), flush_started)
+                    {
+                        timings.flush_rollout = Some(started.elapsed());
+                    }
                 }
             }
             InitialHistory::Forked(rollout_items) => {
@@ -1810,13 +1846,28 @@ impl Session {
                 }
 
                 // Forked threads should remain file-backed immediately after startup.
+                let materialize_started = timings.as_ref().map(|_| std::time::Instant::now());
                 self.ensure_rollout_materialized().await;
+                if let (Some(timings), Some(started)) =
+                    (timings.as_deref_mut(), materialize_started)
+                {
+                    timings.ensure_materialized = Some(started.elapsed());
+                }
 
                 // Flush after seeding history and any persisted rollout copy.
                 if !is_subagent {
+                    let flush_started = timings.as_ref().map(|_| std::time::Instant::now());
                     let _ = self.flush_rollout().await;
+                    if let (Some(timings), Some(started)) =
+                        (timings.as_deref_mut(), flush_started)
+                    {
+                        timings.flush_rollout = Some(started.elapsed());
+                    }
                 }
             }
+        }
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), total_started) {
+            timings.record_initial_history = Some(started.elapsed());
         }
     }
 

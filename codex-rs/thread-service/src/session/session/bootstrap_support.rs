@@ -52,17 +52,33 @@ pub(super) async fn load_auth_and_mcp(
     Option<RequestAuthSnapshot>,
     HashMap<String, EffectiveMcpServer>,
     HashMap<String, McpAuthStatusEntry>,
+    crate::session::codex_runtime::SessionInitTimings,
 ) {
+    // Gated by the provider-phase marker so a normal install never reads the
+    // clock. `None` means "not measured" and is skipped when emitting.
+    let enabled = model_service::ProviderPhase::enabled();
+    let total_started = enabled.then(std::time::Instant::now);
+    let lap = enabled.then(std::time::Instant::now);
+    let mut timings = crate::session::codex_runtime::SessionInitTimings::default();
+
     let auth_snapshot = shared_auth_runtime.auth().await;
+    if let Some(started) = lap {
+        timings.auth_snapshot = Some(started.elapsed());
+    }
+    let lap = enabled.then(std::time::Instant::now);
     let auth_context = mcp_service.codex_apps_auth_context(auth_snapshot.as_ref());
     let mcp_servers = mcp_service
         .effective_servers(plugins_manager.as_ref(), &config, auth_context.as_ref())
         .await;
+    if let Some(started) = lap {
+        timings.effective_servers = Some(started.elapsed());
+    }
     let host_owned_codex_apps_enabled = config.features.apps_enabled_for_auth(
         auth_snapshot
             .as_ref()
             .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend),
     );
+    let lap = enabled.then(std::time::Instant::now);
     let auth_statuses = mcp_auth_runtime
         .compute_auth_statuses(
             mcp_servers
@@ -73,7 +89,11 @@ pub(super) async fn load_auth_and_mcp(
             host_owned_codex_apps_enabled,
         )
         .await;
-    (auth_snapshot, mcp_servers, auth_statuses)
+    if let Some(started) = lap {
+        timings.compute_auth_statuses = Some(started.elapsed());
+    }
+    timings.auth_mcp = total_started.map(|started| started.elapsed());
+    (auth_snapshot, mcp_servers, auth_statuses, timings)
 }
 
 pub(super) fn build_post_session_configured_events(config: &Config) -> Vec<Event> {

@@ -4779,9 +4779,26 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) {
+        self.record_initial_context_and_set_reference_context_item_timed(turn_context, None)
+            .await;
+    }
+
+    /// Same as the untimed variant, but reports the init-context build and the
+    /// surrounding call separately. `timings` is `None` on every ordinary path,
+    /// so no clock is read there.
+    pub(crate) async fn record_initial_context_and_set_reference_context_item_timed(
+        &self,
+        turn_context: &TurnContext,
+        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+    ) {
+        let total_started = timings.as_ref().map(|_| std::time::Instant::now());
+        let build_started = timings.as_ref().map(|_| std::time::Instant::now());
         let assembled = self
             .build_initial_context_with_overrides(turn_context, None, None)
             .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), build_started) {
+            timings.initial_context_build = Some(started.elapsed());
+        }
         let initialization_event = EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: self.conversation_id,
             turn_id: turn_context.sub_id.clone(),
@@ -4820,6 +4837,9 @@ impl Session {
 
         let mut state = self.state.lock().await;
         state.set_reference_context_item(Some(turn_context_item));
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), total_started) {
+            timings.initial_context = Some(started.elapsed());
+        }
     }
 
     /// Whether an earlier record already owns the full sections for this

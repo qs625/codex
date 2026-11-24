@@ -1485,7 +1485,13 @@ impl ThreadRequestProcessor {
                 )
                 .await
             && let Ok(NativeResumeOutcome::Finished(result)) = self
-                .repair_or_restore_persisted_native_thread(thread_id, None, stored, Some(owner))
+                .repair_or_restore_persisted_native_thread(
+                    thread_id,
+                    None,
+                    stored,
+                    Some(owner),
+                    Some(timings),
+                )
                 .await
         {
             Some(result)
@@ -1525,7 +1531,13 @@ impl ThreadRequestProcessor {
             )
             .await?;
         match self
-            .repair_or_restore_persisted_native_thread(thread_id, parent_trace, stored_thread, None)
+            .repair_or_restore_persisted_native_thread(
+                thread_id,
+                parent_trace,
+                stored_thread,
+                None,
+                /*timings*/ None,
+            )
             .await?
         {
             NativeResumeOutcome::Finished(result) => result,
@@ -1539,6 +1551,7 @@ impl ThreadRequestProcessor {
         parent_trace: Option<W3cTraceContext>,
         mut stored_thread: thread_store_api::StoredThread,
         expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
+        mut timings: Option<&mut ThreadReadTimings>,
     ) -> Result<NativeResumeOutcome, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
         if let Some(owner) = &expected_owner {
@@ -1557,10 +1570,16 @@ impl ThreadRequestProcessor {
             .history
             .as_ref()
             .and_then(|history| latest_thread_run_config(history.items.as_slice()));
+        // Clocks are read only when a caller asked for timings, so ordinary
+        // `turn/start` callers pay nothing.
+        let state_db_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut persisted_metadata = match self.state_db.as_ref() {
             Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
             None => None,
         };
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), state_db_started) {
+            timings.resume_state_db_get = Some(started.elapsed());
+        }
         let mut run_config = history_run_config.or_else(|| {
             persisted_metadata
                 .as_ref()
@@ -1602,6 +1621,7 @@ impl ThreadRequestProcessor {
         // Resolve the lifecycle-relevant subscription snapshot from the history we
         // just loaded, before it is moved into the resumed session. Otherwise the
         // lifecycle check below rescans the whole rollout for the same facts.
+        let subscriptions_started = timings.as_ref().map(|_| std::time::Instant::now());
         let persisted_subscriptions = self
             .thread_store
             .read_thread_subscriptions_with_history(
@@ -1610,6 +1630,9 @@ impl ThreadRequestProcessor {
                 Some(history.items.as_slice()),
             )
             .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), subscriptions_started) {
+            timings.resume_subscriptions = Some(started.elapsed());
+        }
         let thread_history = ResumedHistory {
             conversation_id: thread_id,
             history: history.items,
@@ -1672,8 +1695,14 @@ impl ThreadRequestProcessor {
                 )
             };
             if reconciled {
+                let persist_started = timings.as_ref().map(|_| std::time::Instant::now());
                 persist_reconciled_thread_run_config(&self.thread_store, persisted_metadata)
                     .await?;
+                if let (Some(timings), Some(started)) =
+                    (timings.as_deref_mut(), persist_started)
+                {
+                    timings.resume_persist_reconciled = Some(started.elapsed());
+                }
             }
             // This path builds overrides without a caller model selection, so a
             // provider here came from persisted metadata (droppable when gone).
@@ -1697,6 +1726,7 @@ impl ThreadRequestProcessor {
         } else {
             None
         };
+        let config_load_started = timings.as_ref().map(|_| std::time::Instant::now());
         let config = load_resume_config_for_agent_role_with_live_layers(
             &self.config_manager,
             request_overrides,
@@ -1710,6 +1740,9 @@ impl ThreadRequestProcessor {
             live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
         )
         .await?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_load_started) {
+            timings.resume_config_load = Some(started.elapsed());
+        }
         if self
             .live_thread_inspection
             .is_live_thread_loaded(thread_id)
@@ -1725,6 +1758,7 @@ impl ThreadRequestProcessor {
             }
             // Once application starts, its result is terminal. The owner check
             // can fail after application has already updated the old session.
+            let apply_live_started = timings.as_ref().map(|_| std::time::Instant::now());
             let applied = self.live_thread_turn
                 .apply_live_thread_persisted_resume_metadata(
                     thread_id,
@@ -1751,6 +1785,11 @@ impl ThreadRequestProcessor {
                     }
                     err => thread_materialization_error("repairing live resume metadata for", err),
                 });
+            if let (Some(timings), Some(started)) =
+                (timings.as_deref_mut(), apply_live_started)
+            {
+                timings.resume_apply_live = Some(started.elapsed());
+            }
             return Ok(NativeResumeOutcome::Finished(applied.map(|_| run_config)));
         }
 
