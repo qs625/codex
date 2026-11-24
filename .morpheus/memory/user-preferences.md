@@ -84,3 +84,5 @@
 - Terminal 面板 manager 视图**不要**显示标题与 tabs 之间那条“运行中命令 / Live Commands”条（`.terminal-live-commands`）。这是用户反复提出的冗余 UI，删除后不得以替代入口或状态解释补回。
 - Terminal 面板标题显示“终端 / Terminal”，**不要**显示 `fish` / `zsh` / `bash` 等 shell 可执行文件名；模型执行的命令 tab 仍显示命令文本。
 - 已通过 reviewer PASS 的设计稿不等于已实现。派发实现前必须核对代码现状（设计目录里的状态可能是 `design_complete_awaiting_user_approval` 而代码仍保留旧 UI）；用户重复提出的问题应先查是否卡在“设计已过、实现未派”。
+- 派发任务时，`followup_task` 的 `content` 必须是结构化 parts 数组（`[{"type":"text","text":...}]`），不能传 JSON 字符串；调用报解析失败必须立即补发并确认送达，不能因为下一条用户消息换了话题就当作没发生。派发完成的判据是目标确认收到，不是“我调用了工具”。
+- 这条已在 2026-11-24 复发过一次：写长 brief 时正文里带大量反引号、引号和中文标点，很容易整段被当成字符串塞进 `content`。写长消息后先自检 `content` 是数组、每个元素有 `type`/`text` 两个键，再发；报 `expected a sequence` 就是同一个错误，立刻重发而不是换个说法绕开。
