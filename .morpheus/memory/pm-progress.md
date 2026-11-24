@@ -3257,6 +3257,30 @@ this before letting it into the record. The same thread `01a1f87f` read
 the new app-server process started at 13:18:23. Same thread, same file, one
 restart apart.
 
+**Correction (2026-11-24, later the same hour): it is not "restart", it is
+"never resumed in this process".** `owner_dev_3` read the code and I verified
+the call sites: `insert_live_recorder` has exactly two callers,
+`live_writer::create_thread` and `live_writer::resume_thread`, and both are only
+reached from `LocalThreadStore::create_thread` / `resume_thread`. The
+`thread/read` path never inserts a recorder — it only does
+`read_thread_after_writer_miss`.
+
+So a thread that is only ever *read* never becomes live, and **every** read of
+it pays the full resume, indefinitely. The restart observation was a symptom:
+the restart was simply the event that emptied `live_recorders`, and a thread
+that had been resumed before the restart lost its recorder and never got it
+back, because nothing on the read path restores it.
+
+That makes this a per-thread steady-state cost, not a one-time cold-start cost —
+materially worse than my previous sentence in this file claimed. The corrected
+statement is: a read-only thread pays full resume on every open, forever.
+
+I rejected the obvious fix (register a read-only recorder from the read path):
+it would redefine `is_live_thread_loaded` from "has an active session" to "has
+been read", which then feeds unload decisions and resume-eligibility checks.
+`owner_dev_3` reached the same conclusion independently. If this is pursued, it
+needs a separate read-only cache, not a reuse of `live_recorders`.
+
 So the correct statement is: **after every app-server restart, `live_recorders`
 is empty, and the first `thread/read` of every thread pays a full resume.** That
 is a cold-start-of-session cost, not a steady-state one. `owner_dev_3` initially
