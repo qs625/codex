@@ -17,6 +17,7 @@ use codex_connectors_api::ConnectorDirectoryCacheKey;
 use codex_features::Feature;
 use exec_server_api::ExecEnvironmentProvider;
 use mcp_service_api::McpAuthRuntime;
+use mcp_service_api::McpChildShutdownReason;
 use mcp_service_api::McpConnectionRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpConnectionRuntimeStartRequest;
@@ -346,7 +347,9 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
     }
     let accessible_connectors =
         with_app_plugin_sources(accessible_connectors, &tool_plugin_provenance);
-    mcp_connection_manager.shutdown().await;
+    mcp_connection_manager
+        .shutdown(McpChildShutdownReason::ConnectorProbe)
+        .await;
     Ok(AccessibleConnectorsStatus {
         connectors: accessible_connectors,
         codex_apps_ready,

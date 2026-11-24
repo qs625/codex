@@ -290,7 +290,9 @@ impl Session {
             let mut manager = self.services.mcp_connection_manager.write().await;
             std::mem::replace(&mut *manager, refreshed_manager)
         };
-        old_manager.shutdown().await;
+        old_manager
+            .shutdown(mcp_service::McpChildShutdownReason::ConfigRefresh)
+            .await;
     }
 
     pub(crate) async fn refresh_mcp_servers_if_requested(

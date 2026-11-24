@@ -11,6 +11,7 @@ use std::env;
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
@@ -27,6 +28,7 @@ use crate::codex_apps::write_cached_codex_apps_tools_if_needed;
 use crate::elicitation::ElicitationRequestManager;
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::runtime::emit_duration;
+use crate::runtime::emit_mcp_child_ready;
 use crate::tools::ToolFilter;
 use crate::tools::filter_tools;
 use anyhow::Result;
@@ -69,6 +71,11 @@ use tracing::warn;
 pub(crate) const MCP_TOOLS_LIST_DURATION_METRIC: &str = "codex.mcp.tools.list.duration_ms";
 pub(crate) const MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC: &str =
     "codex.mcp.tools.fetch_uncached.duration_ms";
+pub(crate) const MCP_CHILD_STARTUP_DURATION_METRIC: &str = "codex.mcp.child.startup.duration_ms";
+pub(crate) const MCP_CHILD_INITIALIZE_DURATION_METRIC: &str =
+    "codex.mcp.child.initialize.duration_ms";
+pub(crate) const MCP_CHILD_TOOLS_LIST_DURATION_METRIC: &str =
+    "codex.mcp.child.tools_list.duration_ms";
 pub(crate) const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const DEFAULT_TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -127,6 +134,9 @@ pub(crate) struct AsyncManagedClient {
     pub(crate) startup_complete: Arc<AtomicBool>,
     pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) cancel_token: CancellationToken,
+    /// Local child pid, filled in once the transport is created. `0` means
+    /// "no local child" (remote executor, in-process, or not started yet).
+    pub(crate) child_pid: Arc<AtomicU32>,
 }
 
 impl AsyncManagedClient {
@@ -145,6 +155,7 @@ impl AsyncManagedClient {
         runtime_environment: McpRuntimeEnvironment,
         runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
         client_elicitation_capability: ElicitationCapability,
+        thread_id: Option<String>,
     ) -> Self {
         let tool_filter = server
             .configured_config()
@@ -158,6 +169,8 @@ impl AsyncManagedClient {
         let startup_tool_filter = tool_filter;
         let startup_complete = Arc::new(AtomicBool::new(false));
         let startup_complete_for_fut = Arc::clone(&startup_complete);
+        let child_pid = Arc::new(AtomicU32::new(0));
+        let child_pid_for_fut = Arc::clone(&child_pid);
         let cancel_token_for_fut = cancel_token.clone();
         let fut = async move {
             let outcome = match async {
@@ -165,16 +178,18 @@ impl AsyncManagedClient {
                     return Err(error.into());
                 }
 
-                let client = Arc::new(
-                    make_rmcp_client(
-                        &server_name,
-                        server.clone(),
-                        store_mode,
-                        runtime_environment,
-                        runtime_auth_provider,
-                    )
-                    .await?,
-                );
+                let rmcp_client = make_rmcp_client(
+                    &server_name,
+                    server.clone(),
+                    store_mode,
+                    runtime_environment,
+                    runtime_auth_provider,
+                )
+                .await?;
+                if let Some(pid) = rmcp_client.child_pid() {
+                    child_pid_for_fut.store(pid, Ordering::Release);
+                }
+                let client = Arc::new(rmcp_client);
                 start_server_task(
                     server_name,
                     client,
@@ -192,6 +207,7 @@ impl AsyncManagedClient {
                         elicitation_requests,
                         codex_apps_tools_cache_context,
                         client_elicitation_capability,
+                        thread_id: thread_id.clone(),
                     },
                 )
                 .await
@@ -220,11 +236,21 @@ impl AsyncManagedClient {
             startup_complete,
             tool_plugin_provenance,
             cancel_token,
+            child_pid,
         }
     }
 
     pub(crate) async fn client(&self) -> Result<ManagedClient, StartupOutcomeError> {
         self.client.clone().await
+    }
+
+    /// Local child pid for diagnostics, available even before the client
+    /// future resolves because the transport owns the process handle.
+    pub(crate) fn child_pid(&self) -> Option<u32> {
+        match self.child_pid.load(Ordering::Acquire) {
+            0 => None,
+            pid => Some(pid),
+        }
     }
 
     pub(crate) async fn shutdown(&self) {
@@ -515,6 +541,8 @@ async fn start_server_task(
     client: Arc<RmcpClient>,
     params: StartServerTaskParams,
 ) -> Result<ManagedClient, StartupOutcomeError> {
+    let startup_start = Instant::now();
+    let child_pid = client.child_pid();
     let StartServerTaskParams {
         startup_timeout,
         tool_timeout,
@@ -523,6 +551,7 @@ async fn start_server_task(
         elicitation_requests,
         codex_apps_tools_cache_context,
         client_elicitation_capability,
+        thread_id,
     } = params;
     let params = InitializeRequestParams {
         meta: None,
@@ -547,10 +576,16 @@ async fn start_server_task(
 
     let send_elicitation = elicitation_requests.make_sender(server_name.clone(), tx_event);
 
+    let initialize_start = Instant::now();
     let initialize_result = client
         .initialize(params, startup_timeout, send_elicitation)
         .await
         .map_err(StartupOutcomeError::from)?;
+    emit_duration(
+        MCP_CHILD_INITIALIZE_DURATION_METRIC,
+        initialize_start.elapsed(),
+        &[],
+    );
 
     let server_supports_sandbox_state_meta_capability = initialize_result
         .capabilities
@@ -571,6 +606,11 @@ async fn start_server_task(
     emit_duration(
         MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC,
         fetch_start.elapsed(),
+        &[],
+    );
+    emit_duration(
+        MCP_CHILD_TOOLS_LIST_DURATION_METRIC,
+        list_start.elapsed(),
         &[],
     );
     write_cached_codex_apps_tools_if_needed(
@@ -597,6 +637,15 @@ async fn start_server_task(
         codex_apps_tools_cache_context,
     };
 
+    let startup_elapsed = startup_start.elapsed();
+    emit_duration(MCP_CHILD_STARTUP_DURATION_METRIC, startup_elapsed, &[]);
+    emit_mcp_child_ready(
+        &server_name,
+        thread_id.as_deref(),
+        child_pid,
+        startup_elapsed.as_secs_f64() * 1000.0,
+    );
+
     Ok(managed)
 }
 
@@ -608,6 +657,7 @@ struct StartServerTaskParams {
     elicitation_requests: ElicitationRequestManager,
     codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
     client_elicitation_capability: ElicitationCapability,
+    thread_id: Option<String>,
 }
 
 async fn make_rmcp_client(
@@ -815,6 +865,7 @@ mod tests {
                 startup_complete: Arc::new(AtomicBool::new(true)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
             transport,
         )
@@ -996,6 +1047,7 @@ mod tests {
                 startup_complete: Arc::new(AtomicBool::new(true)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             };
             assert!(fixture.client().await.is_err());
             assert_eq!(fixture.listed_tools().await.unwrap().len(), 1);

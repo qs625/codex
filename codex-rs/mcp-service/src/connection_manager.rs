@@ -35,6 +35,7 @@ use async_channel::Sender;
 use codex_config_types::Constrained;
 use codex_config_types::McpServerTransportConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
+use mcp_service_api::McpChildShutdownReason;
 use mcp_service_api::McpConnectionRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpConnectionRuntimeStart;
@@ -83,10 +84,23 @@ use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 use tracing::warn;
 
+/// Minimum spacing between `mcp_child_idle` snapshots.
+const IDLE_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
+
 /// A thin wrapper around a set of running [`RmcpClient`] instances.
 pub struct McpConnectionManager {
     clients: HashMap<String, AsyncManagedClient>,
     server_metadata: HashMap<String, McpServerMetadata>,
+    /// Last time each server was actually used for a tool/resource request.
+    ///
+    /// Distinct from "is the thread loaded": this is the signal an idle
+    /// release policy needs, and it is diagnostics-only until that policy
+    /// exists. Missing entries mean "never used since startup".
+    last_used_at: std::sync::Mutex<HashMap<String, Instant>>,
+    /// Manager start, used as the "not used yet" baseline for idle time.
+    started_at: Instant,
+    /// Throttles the idle snapshot so turn assembly does not flood the log.
+    last_idle_emit: std::sync::Mutex<Option<Instant>>,
     host_owned_codex_apps_enabled: bool,
     elicitation_requests: ElicitationRequestManager,
     startup_cancellation_token: CancellationToken,
@@ -177,6 +191,9 @@ impl McpConnectionManager {
         Self {
             clients: HashMap::new(),
             server_metadata: HashMap::new(),
+            last_used_at: std::sync::Mutex::new(HashMap::new()),
+            started_at: Instant::now(),
+            last_idle_emit: std::sync::Mutex::new(None),
             host_owned_codex_apps_enabled: false,
             elicitation_requests: ElicitationRequestManager::new(
                 approval_policy.value(),
@@ -194,7 +211,15 @@ impl McpConnectionManager {
 
     /// Drain all MCP clients from this manager and return a future that stops
     /// them and terminates their stdio server processes.
-    pub fn begin_shutdown(&mut self) -> impl std::future::Future<Output = ()> + Send + 'static {
+    ///
+    /// `reason` is recorded on each shutdown event. Callers must pass the real
+    /// cause: labelling a config refresh or a connector probe as a thread
+    /// unload would make an idle-release measurement overstate what thread
+    /// teardown actually reclaims.
+    pub fn begin_shutdown(
+        &mut self,
+        reason: McpChildShutdownReason,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
         self.startup_cancellation_token.cancel();
         let clients = std::mem::take(&mut self.clients);
         self.server_metadata.clear();
@@ -205,6 +230,7 @@ impl McpConnectionManager {
                     McpChildLifecycleAction::Shutdown,
                     &server,
                     thread_id.as_deref(),
+                    Some(reason),
                 );
                 client.shutdown().await;
             }
@@ -212,8 +238,8 @@ impl McpConnectionManager {
     }
 
     /// Stop all MCP clients owned by this manager and terminate stdio server processes.
-    pub async fn shutdown(&mut self) {
-        self.begin_shutdown().await;
+    pub async fn shutdown(&mut self, reason: McpChildShutdownReason) {
+        self.begin_shutdown(reason).await;
     }
 
     pub fn server_origin(&self, server_name: &str) -> Option<&str> {
@@ -231,6 +257,91 @@ impl McpConnectionManager {
 
     pub fn is_host_owned_codex_apps_server(&self, server_name: &str) -> bool {
         self.host_owned_codex_apps_enabled && server_name == CODEX_APPS_MCP_SERVER_NAME
+    }
+
+    /// Record that `server` was just used to serve a real request.
+    ///
+    /// Only tool and resource traffic counts. Listing tools during turn
+    /// assembly is not a use: an idle thread re-lists its tools every turn,
+    /// so counting that would make every server look permanently busy and
+    /// defeat an idle-release policy.
+    ///
+    /// This runs unconditionally (not behind the diagnostics marker): the
+    /// timestamp is the input to an idle-release policy, so it must be correct
+    /// even when tracing is off. The cost is one uncontended mutex lock plus a
+    /// short key allocation per real MCP request.
+    fn note_server_used(&self, server: &str) {
+        let mut last_used = match self.last_used_at.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        last_used.insert(server.to_string(), Instant::now());
+    }
+
+    /// Idle time per server since its last real request.
+    ///
+    /// Servers that have not served anything since startup fall back to the
+    /// manager's own start, which is the best available "not recently used"
+    /// bound without adding per-server start timestamps.
+    pub fn idle_since_last_use(&self) -> HashMap<String, Duration> {
+        let last_used = match self.last_used_at.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        let now = Instant::now();
+        self.clients
+            .keys()
+            .map(|server| {
+                let idle = last_used
+                    .get(server)
+                    .map(|at| now.saturating_duration_since(*at))
+                    .unwrap_or_else(|| now.saturating_duration_since(self.started_at));
+                (server.clone(), idle)
+            })
+            .collect()
+    }
+
+    /// Diagnostics-only snapshot of per-server idle time and child RSS.
+    ///
+    /// Gated like the other MCP child tracing events; without the marker this
+    /// is one relaxed atomic load and no allocation. (The duration histograms
+    /// in `rmcp_client` are separate and stay always-on, like the existing
+    /// MCP tools metrics.)
+    pub fn emit_idle_snapshot(&self) {
+        if !model_service::ProviderPhase::enabled() {
+            return;
+        }
+        // Turn assembly lists tools on every turn. Emit at most once a minute
+        // so the idle signal stays observable without flooding the log.
+        {
+            let now = Instant::now();
+            let mut last = match self.last_idle_emit.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if last.is_some_and(|previous| now.duration_since(previous) < IDLE_SNAPSHOT_INTERVAL) {
+                return;
+            }
+            *last = Some(now);
+        }
+        let idle = self.idle_since_last_use();
+        for (server, idle) in idle {
+            let pid = self
+                .clients
+                .get(&server)
+                .and_then(|client| client.child_pid());
+            let rss_bytes = pid.and_then(crate::runtime::process_rss_bytes);
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "mcp_child_idle",
+                server,
+                thread_id = self.thread_id.as_deref(),
+                pid = pid.map(i64::from),
+                rss_bytes = rss_bytes.map(|bytes| bytes as i64),
+                idle_ms = idle.as_secs_f64() * 1000.0,
+                "mcp child idle"
+            );
+        }
     }
 
     pub fn set_approval_policy(&self, approval_policy: &Constrained<AskForApproval>) {
@@ -296,6 +407,7 @@ impl McpConnectionManager {
                 McpChildLifecycleAction::Start,
                 &server_name,
                 thread_id.as_deref(),
+                None,
             );
             let _ = emit_update(
                 startup_submit_id.as_str(),
@@ -342,6 +454,7 @@ impl McpConnectionManager {
                 runtime_environment.clone(),
                 runtime_auth_provider,
                 client_elicitation_capability.clone(),
+                thread_id.clone(),
             );
             clients.insert(server_name.clone(), async_managed_client.clone());
             let tx_event = tx_event.clone();
@@ -381,6 +494,9 @@ impl McpConnectionManager {
         let manager = Self {
             clients,
             server_metadata,
+            last_used_at: std::sync::Mutex::new(HashMap::new()),
+            started_at: Instant::now(),
+            last_idle_emit: std::sync::Mutex::new(None),
             host_owned_codex_apps_enabled,
             elicitation_requests: elicitation_requests.clone(),
             startup_cancellation_token: cancel_token.clone(),
@@ -461,6 +577,10 @@ impl McpConnectionManager {
     /// Returns all tools with model-visible names normalized.
     #[instrument(level = "trace", skip_all)]
     pub async fn list_all_tools(&self) -> Vec<ToolInfo> {
+        // Turn assembly already walks every client; piggyback the diagnostics
+        // snapshot here instead of adding a second polling task. Gated by the
+        // opt-in marker, so a normal install only pays one atomic load.
+        self.emit_idle_snapshot();
         let mut tools = Vec::new();
         for managed_client in self.clients.values() {
             let Some(server_tools) = managed_client.listed_tools().await else {
@@ -695,6 +815,7 @@ impl McpConnectionManager {
         meta: Option<serde_json::Value>,
     ) -> Result<CallToolResult> {
         let client = self.client_by_name(server).await?;
+        self.note_server_used(server);
         if !client.tool_filter.allows(tool) {
             return Err(anyhow!(
                 "tool '{tool}' is disabled for MCP server '{server}'"
@@ -728,10 +849,9 @@ impl McpConnectionManager {
         &self,
         server: &str,
     ) -> Result<bool> {
-        Ok(self
-            .client_by_name(server)
-            .await?
-            .server_supports_sandbox_state_meta_capability)
+        let client = self.client_by_name(server).await?;
+        self.note_server_used(server);
+        Ok(client.server_supports_sandbox_state_meta_capability)
     }
 
     /// List resources from the specified server.
@@ -741,6 +861,7 @@ impl McpConnectionManager {
         params: Option<PaginatedRequestParams>,
     ) -> Result<ListResourcesResult> {
         let managed = self.client_by_name(server).await?;
+        self.note_server_used(server);
         let timeout = managed.tool_timeout;
 
         let result = managed
@@ -758,6 +879,7 @@ impl McpConnectionManager {
         params: Option<PaginatedRequestParams>,
     ) -> Result<ListResourceTemplatesResult> {
         let managed = self.client_by_name(server).await?;
+        self.note_server_used(server);
         let client = managed.client.clone();
         let timeout = managed.tool_timeout;
 
@@ -775,6 +897,7 @@ impl McpConnectionManager {
         params: ReadResourceRequestParams,
     ) -> Result<ReadResourceResult> {
         let managed = self.client_by_name(server).await?;
+        self.note_server_used(server);
         let client = managed.client.clone();
         let timeout = managed.tool_timeout;
         let uri = params.uri.clone();
@@ -937,8 +1060,11 @@ impl McpConnectionRuntime for McpConnectionManager {
         Box::pin(async move { McpConnectionManager::read_resource(self, server, params).await })
     }
 
-    fn shutdown<'a>(&'a mut self) -> McpRuntimeFuture<'a, ()> {
-        Box::pin(async move { McpConnectionManager::shutdown(self).await })
+    fn shutdown<'a>(
+        &'a mut self,
+        reason: McpChildShutdownReason,
+    ) -> McpRuntimeFuture<'a, ()> {
+        Box::pin(async move { McpConnectionManager::shutdown(self, reason).await })
     }
 }
 
@@ -965,12 +1091,12 @@ impl McpChildLifecycleAction {
 /// the existing exact-marker gate with `session_spawn_phases`, so it costs a
 /// single relaxed atomic load when tracing is off and adds no global state.
 ///
-/// The child pid is deliberately not recorded: `AsyncManagedClient` exposes no
-/// pid and this event must not change the rmcp client's return type.
+/// `reason` is only meaningful for shutdown; start events pass `None`.
 fn emit_mcp_child_lifecycle(
     action: McpChildLifecycleAction,
     server: &str,
     thread_id: Option<&str>,
+    reason: Option<McpChildShutdownReason>,
 ) {
     if !model_service::ProviderPhase::enabled() {
         return;
@@ -981,6 +1107,7 @@ fn emit_mcp_child_lifecycle(
         action = action.as_str(),
         server,
         thread_id,
+        reason = reason.map(McpChildShutdownReason::as_str),
         "mcp child lifecycle"
     );
 }

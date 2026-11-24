@@ -57,6 +57,7 @@ pub use mcp::CODEX_APPS_MCP_SERVER_NAME;
 pub use mcp::DefaultMcpAuthRuntime;
 pub use mcp::MCP_SANDBOX_STATE_META_CAPABILITY;
 pub use mcp::McpOAuthScopesSource;
+pub use mcp_service_api::McpChildShutdownReason;
 pub use mcp::McpServerStatusSnapshot;
 pub use mcp::McpSnapshotDetail;
 pub use mcp::ResolvedMcpOAuthScopes;
