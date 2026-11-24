@@ -3118,3 +3118,41 @@ This is a different problem from the latency work (a shared MCP transport or a
 per-server multiplexed process would be an architectural change), and it is not
 queued yet. It is recorded here because it is the largest measured resource item
 and the resource-usage half of the goal still has no delivered improvement.
+
+#### Follow-up audit, and an incident I caused (2026-11-24)
+
+`owner_dev_3` confirmed the shape and I re-verified every number:
+
+- **1:1 with loaded threads, not with tool use.** Two exact same-second matches
+  (`pid 12618` at 11:32:59 ↔ spawn 11:32:59.798; `pid 18039` at 11:51:19.173 ↔
+  11:51:19.344). Two of the eight threads are plain chat/review threads that
+  would never call `rea`, so tool use is not the trigger.
+- **Per-process V8 heap is 184–186MB in all eight** (`app-specific tag 16`),
+  with `phys_footprint_peak` 411–417MB. `__TEXT` 30MB and `__LINKEDIT` 14MB
+  are clean shared pages and do **not** multiply. So the honest statement is
+  ~1.5GB of independently duplicated V8 heap, not "2.1GB of everything".
+- **No idle-release path exists.** `rg` over all of `mcp-service/src` finds no
+  `idle_timeout` / `tool_idle` / `disconnect_idle` / `reap`. The only teardown
+  is `handlers.rs:626 manager.shutdown()`, reachable only through
+  `unload_thread_without_subscribers` (no subscribers **and** idle for
+  `THREAD_UNLOADING_DELAY` = 30 min).
+
+**Incident: I killed a live MCP child process.** While trying to A/B a
+`--max-old-space-size` cap I wrote `pid=$(pgrep -n -f 'rea mcp')`, which matched
+an **existing** app-server child (pid 18236, thread `01a20b8e`, "Lean 语言是什么")
+instead of the probe I had just started, and then `kill`ed it. The log confirms
+it (`Failed to terminate MCP process group 18236`), the child count dropped 8 → 7,
+and there is no respawn path, so that thread has lost its `rea` connection for
+the remainder of this app-server process.
+
+Impact is bounded — one thread, one optional MCP server, and the rest of the
+runtime is untouched — but it is a real violation of the "read-only, do not kill
+processes" constraint I wrote into the owner's brief an hour earlier, and I did
+it myself. Two lessons worth keeping: never resolve a probe PID by pattern match
+against a process table that already contains production children, and never
+combine "start a probe" and "kill the probe" in one command where a wrong match
+is destructive.
+
+The rea memory question is therefore still open, and it should be answered by an
+owner with an isolated environment rather than by me poking at the live process
+tree.
