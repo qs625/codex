@@ -3917,3 +3917,28 @@ brief on it. Two independent checks would have caught it: counting over the
 whole log table rather than a window, and reading the constructor's call
 graph. An owner pushing back with a call-graph argument deserves immediate
 re-verification, not a restated brief.
+
+### Corrected again 2026-11-24: the "3 spawns in 4 seconds" claim mixed processes
+
+I told the MCP-leak owner that one thread spawned three Sessions inside four
+seconds, and used that as evidence of unsynchronized concurrent `thread/read`.
+The owner re-cut the same `mcp_child_lifecycle` rows **by `process_uuid`** and
+showed the spawns belonged to three different app-server processes
+(`pid:14263`, `pid:64874`, `pid:36673`). They were process restarts, not
+in-process concurrency. Re-cutting by process, no `(process, server, thread)`
+triple has net > 1; the only real leak is one process where a thread got
+8 starts and 4 shutdowns (one extra child per server).
+
+This is the same failure as the skills-cache one: I aggregated rows that are
+only meaningful within a process. `process_uuid` is a mandatory grouping key
+for every lifecycle metric, not an optional detail — a restart looks exactly
+like a duplicate spawn if you drop it.
+
+The underlying fixes were still right (concurrent resume had no single-flight;
+stale entries were removed without shutdown), but my stated evidence was wrong
+and I should say so. Two more honest notes from this tranche:
+
+- `shutdown_and_wait` had no timeout; a wedged old session would block resume
+  forever. Now bounded at 10s with a warn-only failure path.
+- The third leak path was real and I had missed it: `resume_live_thread_if_running`
+  called `threads.remove()` and returned without shutting the session down.
