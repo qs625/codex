@@ -235,7 +235,6 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
                     | protocol::items::TurnItem::AgentMessage(_)
                     | protocol::items::TurnItem::Plan(_)
                     | protocol::items::TurnItem::InjectedContext(_)
-                    | protocol::items::TurnItem::ConversationArtifact(_)
                     | protocol::items::TurnItem::ContextCompaction(_)
             ) {
                 Some(EventPersistenceMode::Limited)
@@ -308,7 +307,6 @@ mod tests {
     use protocol::items::AgentMessageContent;
     use protocol::items::AgentMessageItem;
     use protocol::items::ContextCompactionItem;
-    use protocol::items::ConversationArtifactItem;
     use protocol::items::InjectedContextItem;
     use protocol::items::InjectedContextSection;
     use protocol::items::TurnItem;
@@ -701,30 +699,6 @@ mod tests {
                 id: "compact-1".to_string(),
                 summary: Some("durable compact summary".to_string()),
                 replacement_history: Vec::new(),
-            }),
-        });
-
-        assert_eq!(
-            should_persist_event_msg(&event, EventPersistenceMode::Limited),
-            true
-        );
-    }
-
-    #[test]
-    fn limited_mode_persists_conversation_artifact_item_completed() {
-        let event = EventMsg::ItemCompleted(ItemCompletedEvent {
-            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
-                .expect("valid thread"),
-            turn_id: "turn-1".to_string(),
-            completed_at_ms: 1_000,
-            item: TurnItem::ConversationArtifact(ConversationArtifactItem {
-                id: "artifact-1".to_string(),
-                title: "Inline page".to_string(),
-                source: None,
-                mime_type: "text/html".to_string(),
-                content: "<main>Hello</main>".to_string(),
-                language: Some("html".to_string()),
-                truncated: false,
             }),
         });
 

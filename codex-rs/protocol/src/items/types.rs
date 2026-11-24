@@ -29,7 +29,6 @@ pub enum TurnItem {
     EventDrivenTool(EventDrivenToolItem),
     EventCommandEvent(EventCommandEventItem),
     CollabAgentMessage(CollabAgentMessageItem),
-    ConversationArtifact(ConversationArtifactItem),
     Plan(PlanItem),
     Reasoning(ReasoningItem),
     WebSearch(WebSearchItem),
@@ -38,6 +37,15 @@ pub enum TurnItem {
     FileChange(FileChangeItem),
     McpToolCall(McpToolCallItem),
     ContextCompaction(ContextCompactionItem),
+    /// Catch-all for item types this build does not model, including the
+    /// retired `ConversationArtifact`. Old rollouts that contain them must keep
+    /// deserializing; every consumer treats `Skipped` as inert.
+    ///
+    /// `#[serde(other)]` only matches when the tag is a string that no variant
+    /// claims, so a malformed line (missing/non-string tag, bad inner payload of
+    /// a known variant) still fails to parse and is still counted.
+    #[serde(other)]
+    Skipped,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema)]
@@ -191,67 +199,6 @@ pub struct CollabAgentMessageItem {
     pub communication: InterAgentCommunication,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-pub struct ConversationArtifactItem {
-    pub id: String,
-    pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub source: Option<ConversationArtifactSource>,
-    pub mime_type: String,
-    pub content: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub language: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]
-#[serde(tag = "type", rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
-pub enum ConversationArtifactSource {
-    #[serde(rename_all = "camelCase")]
-    #[ts(rename_all = "camelCase")]
-    Inline {
-        content: String,
-        mime_type: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        language: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        truncated: bool,
-    },
-    #[serde(rename_all = "camelCase")]
-    #[ts(rename_all = "camelCase")]
-    Url {
-        url: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        mime_type: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        fallback_content: Option<String>,
-    },
-}
-
-impl ConversationArtifactItem {
-    pub fn inline_source(&self) -> ConversationArtifactSource {
-        ConversationArtifactSource::Inline {
-            content: self.content.clone(),
-            mime_type: self.mime_type.clone(),
-            language: self.language.clone(),
-            truncated: self.truncated,
-        }
-    }
-
-    pub fn resolved_source(&self) -> ConversationArtifactSource {
-        self.source.clone().unwrap_or_else(|| self.inline_source())
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema)]
 pub struct PlanItem {
     pub id: String,
@@ -357,7 +304,8 @@ pub struct ContextCompactionItem {
     #[serde(rename = "replacementHistory", alias = "replacement_history")]
     #[serde(
         default,
-        deserialize_with = "deserialize_context_compaction_replacement_history"
+        deserialize_with = "deserialize_context_compaction_replacement_history",
+        serialize_with = "serialize_context_compaction_replacement_history"
     )]
     #[ts(rename = "replacementHistory")]
     pub replacement_history: Vec<ContextCompactionReplacementItem>,
@@ -370,7 +318,36 @@ pub enum ContextCompactionReplacementItem {
     InjectedContext(InjectedContextItem),
     UserMessage(UserMessageItem),
     AgentMessage(AgentMessageItem),
-    ConversationArtifact(ConversationArtifactItem),
+    /// Retired `ConversationArtifact` rows (and any other unmodeled type) are
+    /// dropped on read so old compactions still load. They are also filtered
+    /// out by `serialize_context_compaction_replacement_history`, so this
+    /// serializer never emits a `skipped` entry.
+    #[serde(other)]
+    Skipped,
+}
+
+/// Serialize the replacement history without the catch-all variant. A
+/// `ContextCompaction` replayed from an old rollout can hold `Skipped` entries
+/// (retired/unmodeled types); writing them back would emit a `skipped` tag no
+/// reader models.
+fn serialize_context_compaction_replacement_history<S>(
+    items: &[ContextCompactionReplacementItem],
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    use serde::ser::SerializeSeq;
+
+    let kept: Vec<_> = items
+        .iter()
+        .filter(|item| !matches!(item, ContextCompactionReplacementItem::Skipped))
+        .collect();
+    let mut seq = serializer.serialize_seq(Some(kept.len()))?;
+    for item in kept {
+        seq.serialize_element(item)?;
+    }
+    seq.end()
 }
 
 fn deserialize_context_compaction_replacement_history<'de, D>(
@@ -529,9 +506,13 @@ mod tests {
         );
     }
 
+    /// The retired `ConversationArtifact` item type must not break old
+    /// rollouts: it deserializes to the inert `Skipped` variant instead of
+    /// failing the line.
     #[test]
-    fn old_flat_conversation_artifact_resolves_to_inline_source() {
-        let item: ConversationArtifactItem = serde_json::from_value(json!({
+    fn retired_conversation_artifact_item_deserializes_as_skipped() {
+        let item: TurnItem = serde_json::from_value(json!({
+            "type": "ConversationArtifact",
             "id": "artifact-1",
             "title": "Inline page",
             "mimeType": "text/html",
@@ -539,43 +520,82 @@ mod tests {
             "language": "html",
             "truncated": false
         }))
-        .expect("old flat artifact should deserialize");
+        .expect("retired artifact item must still deserialize");
 
-        assert_eq!(item.source, None);
-        assert_eq!(
-            item.resolved_source(),
-            ConversationArtifactSource::Inline {
-                content: "<main>Hello</main>".to_string(),
-                mime_type: "text/html".to_string(),
-                language: Some("html".to_string()),
-                truncated: false,
-            }
-        );
+        assert!(matches!(item, TurnItem::Skipped));
     }
 
     #[test]
-    fn conversation_artifact_source_uses_camel_case_wire_fields() {
-        let item: ConversationArtifactItem = serde_json::from_value(json!({
-            "id": "artifact-1",
-            "title": "Preview",
-            "source": {
-                "type": "url",
-                "url": "http://localhost:5173/",
-                "mimeType": "text/html",
-                "fallbackContent": "Open preview"
-            },
-            "mimeType": "text/uri-list",
-            "content": "http://localhost:5173/"
+    fn unknown_turn_item_type_deserializes_as_skipped() {
+        let item: TurnItem = serde_json::from_value(json!({
+            "type": "SomeFutureItem",
+            "anything": [1, 2, 3]
         }))
-        .expect("source union artifact should deserialize");
+        .expect("unknown item type must deserialize as skipped");
 
+        assert!(matches!(item, TurnItem::Skipped));
+    }
+
+    /// The catch-all must not swallow genuinely malformed input: a missing or
+    /// non-string tag, or a bad payload for a known variant, still fails.
+    #[test]
+    fn malformed_turn_items_still_fail_to_deserialize() {
+        for malformed in [
+            json!({"id": "u1"}),
+            json!({"type": 7, "id": "u1"}),
+            json!({"type": "UserMessage"}),
+            json!(null),
+        ] {
+            assert!(
+                serde_json::from_value::<TurnItem>(malformed.clone()).is_err(),
+                "malformed turn item must not deserialize: {malformed}"
+            );
+        }
+    }
+
+    #[test]
+    fn retired_artifact_in_compaction_replacement_history_is_skipped() {
+        let item: ContextCompactionReplacementItem = serde_json::from_value(json!({
+            "type": "conversationArtifact",
+            "id": "artifact-1",
+            "content": "x"
+        }))
+        .expect("retired artifact replacement must still deserialize");
+
+        assert!(matches!(item, ContextCompactionReplacementItem::Skipped));
+    }
+
+    /// A compaction replayed from an old rollout can carry `Skipped`
+    /// replacements; serializing it must drop them rather than emit a
+    /// `skipped` tag that no reader models.
+    #[test]
+    fn skipped_replacements_are_not_serialized() {
+        let compaction = ContextCompactionItem {
+            id: "compaction-1".into(),
+            summary: None,
+            replacement_history: vec![
+                ContextCompactionReplacementItem::UserMessage(UserMessageItem {
+                    id: "u1".into(),
+                    content: Vec::new(),
+                    model_input_provenance: None,
+                }),
+                ContextCompactionReplacementItem::Skipped,
+            ],
+        };
+
+        let value = serde_json::to_value(&compaction).expect("serialize compaction");
+        let replacements = value
+            .get("replacementHistory")
+            .and_then(serde_json::Value::as_array)
+            .expect("replacementHistory array");
+        assert_eq!(replacements.len(), 1, "Skipped must be dropped: {value}");
         assert_eq!(
-            item.source,
-            Some(ConversationArtifactSource::Url {
-                url: "http://localhost:5173/".to_string(),
-                mime_type: Some("text/html".to_string()),
-                fallback_content: Some("Open preview".to_string()),
-            })
+            replacements[0].get("type").and_then(|v| v.as_str()),
+            Some("userMessage")
+        );
+        assert!(
+            !value.to_string().contains("skipped"),
+            "no skipped tag may be serialized: {value}"
         );
     }
 

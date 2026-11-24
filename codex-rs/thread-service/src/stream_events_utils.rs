@@ -258,7 +258,6 @@ pub(crate) fn project_model_stream_item_display_id(
         TurnItem::EventDrivenTool(item) => item.id = display_id,
         TurnItem::EventCommandEvent(item) => item.id = display_id,
         TurnItem::CollabAgentMessage(item) => item.id = display_id,
-        TurnItem::ConversationArtifact(item) => item.id = display_id,
         TurnItem::Plan(item) => item.id = display_id,
         TurnItem::Reasoning(item) => item.id = display_id,
         TurnItem::WebSearch(item) => item.id = display_id,
@@ -267,6 +266,8 @@ pub(crate) fn project_model_stream_item_display_id(
         TurnItem::FileChange(item) => item.id = display_id,
         TurnItem::McpToolCall(item) => item.id = display_id,
         TurnItem::ContextCompaction(item) => item.id = display_id,
+        // Retired/unmodeled items have no id to rewrite.
+        TurnItem::Skipped => {}
     }
 }
 

@@ -15,7 +15,6 @@ use crate::protocol::ThreadItem;
 use crate::protocol::UserInput;
 use crate::protocol::WebSearchAction;
 use crate::protocol::assistant_message_thread_item;
-use crate::protocol::conversation_artifact_thread_item;
 use crate::protocol::item_builders::convert_patch_changes;
 use crate::protocol::response_item_projection::is_legacy_structured_assistant_message_text;
 use crate::protocol::response_item_projection::is_legacy_structured_user_inputs;
@@ -442,9 +441,8 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
         CoreTurnItem::CollabAgentMessage(collab) => Some(
             thread_item_from_inter_agent_communication(collab.id, collab.communication),
         ),
-        CoreTurnItem::ConversationArtifact(artifact) => {
-            Some(conversation_artifact_thread_item(artifact))
-        }
+        // Retired artifacts never reach a client projection.
+        CoreTurnItem::Skipped => None,
         CoreTurnItem::Plan(plan) => Some(ThreadItem::Plan {
             id: plan.id,
             text: plan.text,

@@ -119,7 +119,6 @@ export type { ContentItem } from "./ContentItem";
 export type { ContextCompactedNotification } from "./ContextCompactedNotification";
 export type { ConversationAnnotationSelection } from "./ConversationAnnotationSelection";
 export type { ConversationAnnotationSource } from "./ConversationAnnotationSource";
-export type { ConversationArtifactSource } from "./ConversationArtifactSource";
 export type { CreditsSnapshot } from "./CreditsSnapshot";
 export type { DeprecationNoticeNotification } from "./DeprecationNoticeNotification";
 export type { DynamicToolCallOutputContentItem } from "./DynamicToolCallOutputContentItem";

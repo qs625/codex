@@ -134,7 +134,7 @@ pub fn finalized_turn_item_facts(turn_item: &TurnItem) -> FinalizedTurnItemFacts
                 defers_mailbox_delivery_to_next_turn,
             }
         }
-        TurnItem::ConversationArtifact(_) | TurnItem::ImageGeneration(_) => {
+        TurnItem::ImageGeneration(_) => {
             FinalizedTurnItemFacts {
                 defers_mailbox_delivery_to_next_turn: true,
                 ..Default::default()
@@ -171,7 +171,6 @@ fn strip_hidden_assistant_markup_and_parse_memory_citation(
 mod tests {
     use super::*;
     use pretty_assertions::assert_eq;
-    use protocol::items::ConversationArtifactItem;
     use protocol::items::ImageGenerationItem;
     use protocol::models::ContentItem;
     use protocol::models::FunctionCallOutputPayload;
@@ -421,22 +420,14 @@ mod tests {
         assert!(facts.defers_mailbox_delivery_to_next_turn);
     }
 
+    /// A retired/unmodeled item carries no turn facts and must not defer
+    /// mailbox delivery.
     #[test]
-    fn finalized_turn_item_facts_defer_conversation_artifact() {
-        let turn_item = TurnItem::ConversationArtifact(ConversationArtifactItem {
-            id: "artifact-1".to_string(),
-            title: "Demo".to_string(),
-            source: None,
-            mime_type: "text/html".to_string(),
-            content: "<p>Hello</p>".to_string(),
-            language: Some("html".to_string()),
-            truncated: false,
-        });
-
-        let facts = finalized_turn_item_facts(&turn_item);
+    fn finalized_turn_item_facts_ignore_skipped_item() {
+        let facts = finalized_turn_item_facts(&TurnItem::Skipped);
 
         assert!(facts.last_agent_message.is_none());
         assert!(facts.memory_citation.is_none());
-        assert!(facts.defers_mailbox_delivery_to_next_turn);
+        assert!(!facts.defers_mailbox_delivery_to_next_turn);
     }
 }

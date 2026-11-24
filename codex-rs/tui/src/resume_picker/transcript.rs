@@ -399,13 +399,6 @@ fn fallback_transcript_cell(item: &ThreadItem) -> Option<PlainHistoryCell> {
                 .into(),
             ]
         }
-        ThreadItem::ConversationArtifact {
-            title, mime_type, ..
-        } => vec![
-            format!("conversation artifact: {title} · {mime_type}")
-                .dim()
-                .into(),
-        ],
         ThreadItem::WebSearch { query, .. } => {
             vec![vec!["web search: ".dim(), query.clone().into()].into()]
         }
