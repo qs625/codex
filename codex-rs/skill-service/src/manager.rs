@@ -116,7 +116,7 @@ impl SkillsForConfigPhases {
 pub struct SkillService {
     codex_home: AbsolutePathBuf,
     restriction_product: Option<Product>,
-    cache_by_cwd: RwLock<HashMap<AbsolutePathBuf, SkillLoadOutcome>>,
+    cache_by_cwd: RwLock<HashMap<AbsolutePathBuf, CachedCwdOutcome>>,
     cache_by_config: RwLock<HashMap<ConfigSkillsCacheKey, SkillLoadOutcome>>,
     // Coalesces concurrent cold config-keyed loads so parallel first-time
     // readers run the full skill scan once instead of each scanning the roots.
@@ -129,6 +129,17 @@ pub struct SkillService {
     // Test-only; no production cost.
     #[cfg(test)]
     test_load_gate: RwLock<Option<tokio::sync::watch::Receiver<bool>>>,
+}
+
+/// A cwd-keyed cached load plus the roots it scanned.
+///
+/// The roots are kept separately because [`SkillLoadOutcome::skill_roots`]
+/// only lists roots that produced at least one skill; invalidation must also
+/// cover roots that were scanned and came back empty, or a later SKILL.md
+/// added there would never be picked up.
+struct CachedCwdOutcome {
+    outcome: SkillLoadOutcome,
+    scanned_roots: Vec<AbsolutePathBuf>,
 }
 
 impl SkillService {
@@ -297,6 +308,10 @@ impl SkillService {
         if !bundled_skills_enabled_from_stack(&stack) {
             roots.retain(|root| root.scope != SkillScope::System);
         }
+        // Record every scanned root, not just the ones that yielded skills.
+        // A root with no skills still has to be invalidated when it changes,
+        // otherwise a newly added SKILL.md would stay invisible.
+        let scanned_roots = roots.iter().map(|root| root.path.clone()).collect();
         let skill_config_rules = skill_config_rules_from_stack(&stack);
         let outcome = self
             .build_skill_outcome(
@@ -310,7 +325,13 @@ impl SkillService {
                 .cache_by_cwd
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            cache.insert(input.cwd.clone(), outcome.clone());
+            cache.insert(
+                input.cwd.clone(),
+                CachedCwdOutcome {
+                    outcome: outcome.clone(),
+                    scanned_roots,
+                },
+            );
         }
         outcome
     }
@@ -373,8 +394,8 @@ impl SkillService {
         if paths.is_empty() {
             return;
         }
-        let cleared_cwd = self.retain_cwd_entries(|outcome| {
-            !outcome.skill_roots().iter().any(|root| {
+        let cleared_cwd = self.retain_cwd_entries(|entry| {
+            !entry.scanned_roots.iter().any(|root| {
                 paths
                     .iter()
                     .any(|path| paths_overlap(root.as_path(), path))
@@ -395,13 +416,13 @@ impl SkillService {
 
     /// Retains cwd-keyed entries for which `keep` returns true and reports how
     /// many were removed.
-    fn retain_cwd_entries(&self, keep: impl Fn(&SkillLoadOutcome) -> bool) -> usize {
+    fn retain_cwd_entries(&self, keep: impl Fn(&CachedCwdOutcome) -> bool) -> usize {
         let mut cache = self
             .cache_by_cwd
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let before = cache.len();
-        cache.retain(|_, outcome| keep(outcome));
+        cache.retain(|_, entry| keep(entry));
         before - cache.len()
     }
 
@@ -422,8 +443,11 @@ impl SkillService {
 
     fn cached_outcome_for_cwd(&self, cwd: &AbsolutePathBuf) -> Option<SkillLoadOutcome> {
         match self.cache_by_cwd.read() {
-            Ok(cache) => cache.get(cwd).cloned(),
-            Err(err) => err.into_inner().get(cwd).cloned(),
+            Ok(cache) => cache.get(cwd).map(|entry| entry.outcome.clone()),
+            Err(err) => err
+                .into_inner()
+                .get(cwd)
+                .map(|entry| entry.outcome.clone()),
         }
     }
 

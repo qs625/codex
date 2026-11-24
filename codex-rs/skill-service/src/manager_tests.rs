@@ -954,6 +954,51 @@ async fn invalidating_nested_changed_file_matches_its_skill_root() {
 
 /// The full clear stays available for explicit invalidation paths (plugin
 /// install, config reload), which must keep dropping every entry.
+///
+/// A cwd cache entry must also be invalidated when a root it scanned was
+/// empty, otherwise a skill added there later would never be discovered.
+#[tokio::test]
+async fn invalidating_a_root_with_no_skills_still_evicts_the_cwd_entry() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    // The repo root exists but holds no skill yet.
+    let repo_root = project.path().join(".agents").join("skills");
+    fs::create_dir_all(&repo_root).expect("create empty repo skills root");
+    let input = SkillsLoadInput::new(
+        project.path().abs(),
+        Vec::new(),
+        skill_stack(&config_layer_stack),
+        bundled_skills_enabled_from_config_stack(&config_layer_stack),
+    );
+    let before = service
+        .skills_for_cwd(&input, /*force_reload*/ false, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    assert!(before.skills.iter().all(|skill| skill.name != "late-skill"));
+
+    // Add a skill under that previously empty root, then invalidate the root.
+    let skill_dir = repo_root.join("late-skill");
+    fs::create_dir_all(&skill_dir).expect("create skill dir");
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: late-skill\ndescription: added later\n---\n\n# Body\n",
+    )
+    .expect("write skill");
+    service.invalidate_cache_for_paths(&[repo_root]);
+
+    let after = service
+        .skills_for_cwd(&input, /*force_reload*/ false, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    assert!(
+        after.skills.iter().any(|skill| skill.name == "late-skill"),
+        "a skill added under a previously empty root must be discovered after invalidation"
+    );
+}
+
 #[tokio::test]
 async fn full_clear_still_drops_all_entries() {
     let codex_home = tempfile::tempdir().expect("tempdir");
