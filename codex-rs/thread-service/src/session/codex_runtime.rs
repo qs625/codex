@@ -138,6 +138,13 @@ pub(crate) struct SessionInitTimings {
     pub(crate) flush_rollout: Option<std::time::Duration>,
 }
 
+/// The single decision point for whether `Session::new` may read clocks for its
+/// sub-laps. `None` means "do not measure": every downstream site keys off the
+/// sink being present, so the gate is decided here exactly once.
+fn session_init_sink(trace_enabled: bool) -> Option<SessionInitTimings> {
+    trace_enabled.then(SessionInitTimings::default)
+}
+
 struct SpawnPhases {
     enabled: bool,
     started: Option<std::time::Instant>,
@@ -771,8 +778,9 @@ impl Codex {
         // The catalog lookups above emit their own `session_catalog_lookup`
         // event, so only measure `Session::new` itself here.
         spawn_phases.restart_lap();
-        // Filled in by `Session::new`; stays all-`None` when tracing is off.
-        let mut session_init_timings = SessionInitTimings::default();
+        // The only gate for these clocks. `None` when tracing is off, which makes
+        // every downstream site skip its `Instant::now()`.
+        let mut session_init_timings = session_init_sink(spawn_phases.enabled);
         let session_result = Session::new(
             session_configuration,
             config.clone(),
@@ -816,10 +824,10 @@ impl Codex {
             approval_service,
             goal_service,
             tool_service,
-            Some(&mut session_init_timings),
+            session_init_timings.as_mut(),
         )
         .await;
-        spawn_phases.record_session_init(Some(session_init_timings));
+        spawn_phases.record_session_init(session_init_timings);
         spawn_phases.mark(SpawnPhase::SessionNew);
         // New/forked threads only learn their id from the created session, so
         // prefer that and fall back to the resumed id when creation failed.
@@ -1135,5 +1143,29 @@ mod spawn_phase_tests {
             !logged.contains("session_spawn_phases"),
             "gate off must not log: {logged}"
         );
+    }
+
+    /// Guards the gate itself, not just the log line: with tracing off the sink
+    /// is `None`, which is what makes every downstream site skip its clock read.
+    #[test]
+    fn session_init_sink_is_absent_when_the_trace_gate_is_off() {
+        assert!(session_init_sink(false).is_none());
+        let enabled = session_init_sink(true).expect("gate on must provide a sink");
+        assert!(enabled.thread_persistence.is_none());
+        assert!(enabled.state_db.is_none());
+        assert!(enabled.auth_mcp.is_none());
+        assert!(enabled.auth_snapshot.is_none());
+        assert!(enabled.effective_servers.is_none());
+        assert!(enabled.compute_auth_statuses.is_none());
+        assert!(enabled.initial_history_kind.is_none());
+        assert!(enabled.live_thread_create.is_none());
+        assert!(enabled.live_thread_resume.is_none());
+        assert!(enabled.serial_tail.is_none());
+        assert!(enabled.record_initial_history.is_none());
+        assert!(enabled.new_default_turn.is_none());
+        assert!(enabled.initial_context.is_none());
+        assert!(enabled.initial_context_build.is_none());
+        assert!(enabled.ensure_materialized.is_none());
+        assert!(enabled.flush_rollout.is_none());
     }
 }

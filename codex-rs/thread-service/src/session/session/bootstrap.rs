@@ -254,6 +254,8 @@ impl Session {
             timings.compute_auth_statuses = auth_timings.compute_auth_statuses;
             timings.live_thread_create = live_thread_create_ms;
             timings.live_thread_resume = live_thread_resume_ms;
+            // `init_timings` being `Some` already means tracing is on, so this
+            // needs no second gate.
             timings.initial_history_kind = Some(initial_history_kind(&initial_history));
         }
 
@@ -262,14 +264,13 @@ impl Session {
                 error!("failed to initialize thread persistence: {e:#}");
                 e
             })?);
-        let serial_tail_started = init_timings
-            .as_ref()
-            .map(|_| std::time::Instant::now());
+        // `init_timings` is `None` whenever tracing is off; the caller decides
+        // that once, so `is_some()` here is the single gate.
+        let measure_serial_tail = init_timings.is_some();
+        let serial_tail_started = measure_serial_tail.then(std::time::Instant::now);
         // The `Box::pin(async { .. })` body owns this while it runs; it is
         // merged back into `init_timings` after the future completes.
         let mut serial_tail_timings = crate::session::codex_runtime::SessionInitTimings::default();
-        // Pass `None` when tracing is off so the serial tail never reads a clock.
-        let measure_serial_tail = init_timings.is_some();
         let session_result: anyhow::Result<Arc<Self>> = Box::pin(async {
             let rollout_path = if let Some(live_thread) = live_thread_init.as_ref() {
                 live_thread.local_rollout_path().await?

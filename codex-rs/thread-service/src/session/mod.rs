@@ -1846,7 +1846,13 @@ impl Session {
                 }
 
                 // Forked threads should remain file-backed immediately after startup.
+                let materialize_started = timings.as_ref().map(|_| std::time::Instant::now());
                 self.ensure_rollout_materialized().await;
+                if let (Some(timings), Some(started)) =
+                    (timings.as_deref_mut(), materialize_started)
+                {
+                    timings.ensure_materialized = Some(started.elapsed());
+                }
 
                 // Flush after seeding history and any persisted rollout copy.
                 if !is_subagent {
