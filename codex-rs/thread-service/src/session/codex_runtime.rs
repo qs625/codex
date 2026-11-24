@@ -104,6 +104,40 @@ enum SpawnPhase {
     SessionNew,
 }
 
+/// Sub-laps of `Session::new`, filled in by the constructor and folded into the
+/// existing `session_spawn_phases` event. Every field stays `None` when tracing
+/// is off, so the clock is never read on a normal install.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct SessionInitTimings {
+    /// The three concurrent legs of the `tokio::join!` in `Session::new`.
+    pub(crate) thread_persistence: Option<std::time::Duration>,
+    pub(crate) state_db: Option<std::time::Duration>,
+    pub(crate) auth_mcp: Option<std::time::Duration>,
+    /// Serial sub-laps inside `auth_and_mcp`; `None` unless tracing is on.
+    pub(crate) auth_snapshot: Option<std::time::Duration>,
+    pub(crate) effective_servers: Option<std::time::Duration>,
+    pub(crate) compute_auth_statuses: Option<std::time::Duration>,
+    /// Which `InitialHistory` arm this spawn took. Recorded so NEW and RESUME
+    /// spawns can be separated in the log instead of inferred after the fact.
+    pub(crate) initial_history_kind: Option<&'static str>,
+    /// Inside `thread_persistence`: create vs resume. Mutually exclusive.
+    pub(crate) live_thread_create: Option<std::time::Duration>,
+    pub(crate) live_thread_resume: Option<std::time::Duration>,
+    /// The serial tail after `tokio::join!` (everything before `Session::new`
+    /// returns), including `record_initial_history`.
+    pub(crate) serial_tail: Option<std::time::Duration>,
+    /// Inside the serial tail: the whole `record_initial_history` call.
+    pub(crate) record_initial_history: Option<std::time::Duration>,
+    /// Sub-laps of `record_initial_history`.
+    pub(crate) new_default_turn: Option<std::time::Duration>,
+    pub(crate) initial_context: Option<std::time::Duration>,
+    /// The `build_initial_context_with_overrides` call inside
+    /// `record_initial_context_and_set_reference_context_item`.
+    pub(crate) initial_context_build: Option<std::time::Duration>,
+    pub(crate) ensure_materialized: Option<std::time::Duration>,
+    pub(crate) flush_rollout: Option<std::time::Duration>,
+}
+
 struct SpawnPhases {
     enabled: bool,
     started: Option<std::time::Instant>,
@@ -118,6 +152,7 @@ struct SpawnPhases {
     user_instructions: Option<std::time::Duration>,
     exec_policy: Option<std::time::Duration>,
     session_new: Option<std::time::Duration>,
+    session_init: SessionInitTimings,
 }
 
 impl SpawnPhases {
@@ -135,6 +170,15 @@ impl SpawnPhases {
             user_instructions: None,
             exec_policy: None,
             session_new: None,
+            session_init: SessionInitTimings::default(),
+        }
+    }
+
+    /// Fold the `Session::new` sub-laps into this event. `None` is a no-op so
+    /// callers that could not measure (tests, tracing off) stay silent.
+    fn record_session_init(&mut self, timings: Option<SessionInitTimings>) {
+        if let Some(timings) = timings {
+            self.session_init = timings;
         }
     }
 
@@ -178,6 +222,8 @@ impl SpawnPhases {
             value.map(|duration| duration.as_secs_f64() * 1000.0)
         };
         let unaccounted = self.total.map(|total| {
+            // `session_init` laps are sub-laps of `session_new`, so they are
+            // deliberately excluded here to avoid double-counting.
             let named = [
                 self.merge_plugin_agent_roles,
                 self.effective_skill_roots,
@@ -202,6 +248,26 @@ impl SpawnPhases {
             user_instructions_ms = ms(self.user_instructions),
             exec_policy_ms = ms(self.exec_policy),
             session_new_ms = ms(self.session_new),
+            // Sub-laps of `session_new_ms`, not disjoint from it.
+            thread_persistence_ms = ms(self.session_init.thread_persistence),
+            state_db_ms = ms(self.session_init.state_db),
+            auth_mcp_ms = ms(self.session_init.auth_mcp),
+            auth_snapshot_ms = ms(self.session_init.auth_snapshot),
+            effective_servers_ms = ms(self.session_init.effective_servers),
+            compute_auth_statuses_ms = ms(self.session_init.compute_auth_statuses),
+            // Lets NEW and RESUME spawns be separated without post-hoc joins.
+            initial_history_kind = self.session_init.initial_history_kind,
+            // Sub-laps of `thread_persistence_ms` (mutually exclusive).
+            live_thread_create_ms = ms(self.session_init.live_thread_create),
+            live_thread_resume_ms = ms(self.session_init.live_thread_resume),
+            // Serial tail after the join, and its own sub-laps.
+            serial_tail_ms = ms(self.session_init.serial_tail),
+            record_initial_history_ms = ms(self.session_init.record_initial_history),
+            new_default_turn_ms = ms(self.session_init.new_default_turn),
+            initial_context_ms = ms(self.session_init.initial_context),
+            initial_context_build_ms = ms(self.session_init.initial_context_build),
+            ensure_materialized_ms = ms(self.session_init.ensure_materialized),
+            flush_rollout_ms = ms(self.session_init.flush_rollout),
             "session spawn phase timing"
         );
     }
@@ -705,6 +771,8 @@ impl Codex {
         // The catalog lookups above emit their own `session_catalog_lookup`
         // event, so only measure `Session::new` itself here.
         spawn_phases.restart_lap();
+        // Filled in by `Session::new`; stays all-`None` when tracing is off.
+        let mut session_init_timings = SessionInitTimings::default();
         let session_result = Session::new(
             session_configuration,
             config.clone(),
@@ -748,8 +816,10 @@ impl Codex {
             approval_service,
             goal_service,
             tool_service,
+            Some(&mut session_init_timings),
         )
         .await;
+        spawn_phases.record_session_init(Some(session_init_timings));
         spawn_phases.mark(SpawnPhase::SessionNew);
         // New/forked threads only learn their id from the created session, so
         // prefer that and fall back to the resumed id when creation failed.

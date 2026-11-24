@@ -2215,6 +2215,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),
+        /*init_timings*/ None,
     )
     .await;
 
@@ -3509,6 +3510,7 @@ async fn make_session_with_config_home_and_agent_control_and_rx(
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),
+        /*init_timings*/ None,
     )
     .await?;
 
@@ -3697,6 +3699,7 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),
+        /*init_timings*/ None,
     )
     .await?;
 

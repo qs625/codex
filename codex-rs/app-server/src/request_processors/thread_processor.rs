@@ -64,6 +64,14 @@ struct ThreadReadTimings {
     listener: Option<std::time::Duration>,
     view: Option<std::time::Duration>,
     persisted_history: Option<std::time::Duration>,
+    /// Sub-laps of `auto_resume`, filled in by
+    /// `repair_or_restore_persisted_native_thread`. All `None` unless tracing is
+    /// enabled, so the clock is never read on a normal install.
+    resume_state_db_get: Option<std::time::Duration>,
+    resume_subscriptions: Option<std::time::Duration>,
+    resume_config_load: Option<std::time::Duration>,
+    resume_apply_live: Option<std::time::Duration>,
+    resume_persist_reconciled: Option<std::time::Duration>,
 }
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
     "persistExtendedHistory is deprecated and ignored";
@@ -1719,6 +1727,17 @@ impl ThreadRequestProcessor {
                     thread_id = thread_id.as_deref(), include_turns, queue_wait_ms, handler_ms,
                     total_to_handler_complete_ms = handler_ms + queue_wait_ms,
                     auto_resume_ms = phases.auto_resume.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `auto_resume_ms`; `None` records no field.
+                    resume_state_db_get_ms =
+                        phases.resume_state_db_get.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_subscriptions_ms =
+                        phases.resume_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_config_load_ms =
+                        phases.resume_config_load.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_apply_live_ms =
+                        phases.resume_apply_live.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_persist_reconciled_ms =
+                        phases.resume_persist_reconciled.map(|d| d.as_secs_f64() * 1000.0),
                     listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
                     view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),
                     persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),

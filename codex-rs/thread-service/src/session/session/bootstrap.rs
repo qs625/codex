@@ -88,6 +88,9 @@ impl Session {
         approval_service: Arc<dyn ApprovalServiceApi>,
         goal_service: Arc<dyn GoalServiceApi>,
         tool_service: Arc<crate::ToolServiceApi>,
+        // Out-param so the three concurrent legs can be reported on the existing
+        // `session_spawn_phases` event without changing any call site's shape.
+        mut init_timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
     ) -> anyhow::Result<Arc<Self>> {
         debug!(
             "Configuring session: model={}; provider={:?}",
@@ -98,13 +101,21 @@ impl Session {
             &initial_history,
             session_configuration.persist_extended_history,
         );
+        // Each leg times itself. `tokio::join!` runs them concurrently, so the
+        // individual values overlap; they are reported as-is (not summed) and
+        // only when tracing is enabled.
+        let leg_clock = || model_service::ProviderPhase::enabled().then(std::time::Instant::now);
         let thread_persistence_fut = async {
+            let started = leg_clock();
             if config.ephemeral {
-                Ok::<_, anyhow::Error>(None)
+                Ok::<_, anyhow::Error>((None, started.map(|started| started.elapsed()), None, None))
             } else {
+                // `create` and `resume` are mutually exclusive; exactly one of
+                // the two timing slots is set for any given spawn.
+                let kind_started = leg_clock();
                 let live_thread = match &initial_history {
                     InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => {
-                        live_thread_factory
+                        let created = live_thread_factory
                             .create(
                                 Arc::clone(&thread_store),
                                 CreateThreadParams {
@@ -138,10 +149,15 @@ impl Session {
                                     event_persistence_mode: init.event_persistence_mode,
                                 },
                             )
-                            .await?
+                            .await?;
+                        (
+                            created,
+                            kind_started.map(|started| started.elapsed()),
+                            None,
+                        )
                     }
                     InitialHistory::Resumed(resumed_history) => {
-                        live_thread_factory
+                        let resumed = live_thread_factory
                             .resume(
                                 Arc::clone(&thread_store),
                                 ResumeThreadParams {
@@ -166,10 +182,21 @@ impl Session {
                                     event_persistence_mode: init.event_persistence_mode,
                                 },
                             )
-                            .await?
+                            .await?;
+                        (
+                            resumed,
+                            None,
+                            kind_started.map(|started| started.elapsed()),
+                        )
                     }
                 };
-                Ok(Some(live_thread))
+                let (live_thread, created_ms, resumed_ms) = live_thread;
+                Ok((
+                    Some(live_thread),
+                    started.map(|started| started.elapsed()),
+                    created_ms,
+                    resumed_ms,
+                ))
             }
         }
         .instrument(info_span!(
@@ -177,12 +204,16 @@ impl Session {
             otel.name = "session_init.thread_persistence",
             session_init.ephemeral = config.ephemeral,
         ));
-        let state_db_fut =
-            async { if config.ephemeral { None } else { state_db } }.instrument(info_span!(
-                "session_init.state_db",
-                otel.name = "session_init.state_db",
-                session_init.ephemeral = config.ephemeral,
-            ));
+        let state_db_fut = async {
+            let started = leg_clock();
+            let handle = if config.ephemeral { None } else { state_db };
+            (handle, started.map(|started| started.elapsed()))
+        }
+        .instrument(info_span!(
+            "session_init.state_db",
+            otel.name = "session_init.state_db",
+            session_init.ephemeral = config.ephemeral,
+        ));
 
         let auth_and_mcp_fut = load_auth_and_mcp(
             Arc::clone(&shared_auth_runtime),
@@ -196,14 +227,49 @@ impl Session {
             otel.name = "session_init.auth_mcp",
         ));
 
-        let (thread_persistence_result, state_db_ctx, (auth_snapshot, mcp_servers, auth_statuses)) =
-            tokio::join!(thread_persistence_fut, state_db_fut, auth_and_mcp_fut);
+        let (
+            thread_persistence_result,
+            (state_db_ctx, state_db_ms),
+            (auth_snapshot, mcp_servers, auth_statuses, auth_timings),
+        ) = tokio::join!(thread_persistence_fut, state_db_fut, auth_and_mcp_fut);
+        // Split the timing off the result without changing how errors surface:
+        // the `LiveThreadInitGuard` below still maps and propagates them.
+        let (
+            thread_persistence_result,
+            thread_persistence_ms,
+            live_thread_create_ms,
+            live_thread_resume_ms,
+        ) = match thread_persistence_result {
+            Ok((live_thread, elapsed, created, resumed)) => {
+                (Ok(live_thread), elapsed, created, resumed)
+            }
+            Err(err) => (Err(err), None, None, None),
+        };
+        if let Some(timings) = init_timings.as_deref_mut() {
+            timings.thread_persistence = thread_persistence_ms;
+            timings.state_db = state_db_ms;
+            timings.auth_mcp = auth_timings.auth_mcp;
+            timings.auth_snapshot = auth_timings.auth_snapshot;
+            timings.effective_servers = auth_timings.effective_servers;
+            timings.compute_auth_statuses = auth_timings.compute_auth_statuses;
+            timings.live_thread_create = live_thread_create_ms;
+            timings.live_thread_resume = live_thread_resume_ms;
+            timings.initial_history_kind = Some(initial_history_kind(&initial_history));
+        }
 
         let mut live_thread_init =
             LiveThreadInitGuard::new(thread_persistence_result.map_err(|e| {
                 error!("failed to initialize thread persistence: {e:#}");
                 e
             })?);
+        let serial_tail_started = init_timings
+            .as_ref()
+            .map(|_| std::time::Instant::now());
+        // The `Box::pin(async { .. })` body owns this while it runs; it is
+        // merged back into `init_timings` after the future completes.
+        let mut serial_tail_timings = crate::session::codex_runtime::SessionInitTimings::default();
+        // Pass `None` when tracing is off so the serial tail never reads a clock.
+        let measure_serial_tail = init_timings.is_some();
         let session_result: anyhow::Result<Arc<Self>> = Box::pin(async {
             let rollout_path = if let Some(live_thread) = live_thread_init.as_ref() {
                 live_thread.local_rollout_path().await?
@@ -797,7 +863,11 @@ impl Session {
                 InitialHistory::Cleared => hooks_api::SessionStartSource::Clear,
             };
 
-            Box::pin(sess.record_initial_history(initial_history)).await;
+            Box::pin(sess.record_initial_history_timed(
+                initial_history,
+                measure_serial_tail.then_some(&mut serial_tail_timings),
+            ))
+            .await;
             {
                 let mut state = sess.state.lock().await;
                 state.set_pending_session_start_source(Some(session_start_source));
@@ -806,6 +876,15 @@ impl Session {
             Ok(sess)
         })
         .await;
+        if let (Some(timings), Some(started)) = (init_timings.as_deref_mut(), serial_tail_started) {
+            timings.serial_tail = Some(started.elapsed());
+            timings.record_initial_history = serial_tail_timings.record_initial_history;
+            timings.new_default_turn = serial_tail_timings.new_default_turn;
+            timings.initial_context = serial_tail_timings.initial_context;
+            timings.initial_context_build = serial_tail_timings.initial_context_build;
+            timings.ensure_materialized = serial_tail_timings.ensure_materialized;
+            timings.flush_rollout = serial_tail_timings.flush_rollout;
+        }
         match session_result {
             Ok(sess) => {
                 live_thread_init.commit();
@@ -816,6 +895,17 @@ impl Session {
                 Err(err)
             }
         }
+    }
+}
+
+/// Stable label for the `InitialHistory` arm, so log rows can be grouped by
+/// NEW vs RESUME without a post-hoc join against `state_5`.
+fn initial_history_kind(history: &InitialHistory) -> &'static str {
+    match history {
+        InitialHistory::New => "new",
+        InitialHistory::Cleared => "cleared",
+        InitialHistory::Resumed(_) => "resume",
+        InitialHistory::Forked(_) => "forked",
     }
 }
 
