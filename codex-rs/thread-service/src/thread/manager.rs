@@ -2966,7 +2966,9 @@ impl ThreadServiceState {
                 session_layers,
                 _live_thread: live_thread,
                 display_items: initial_display_items.into_iter().map(Arc::new).collect(),
-                display_items_revision: 1,
+                // A fresh record must not reuse a retired instance's revision,
+                // or the projection cache would serve its stale turns.
+                display_items_revision: crate::session::next_display_revision(),
                 presentation,
                 features,
                 status,
@@ -2996,7 +2998,9 @@ impl ThreadServiceState {
             record
                 .display_items
                 .extend(items.iter().cloned().map(Arc::new));
-            record.display_items_revision = record.display_items_revision.wrapping_add(1);
+            // Draw from the shared monotonic source so this owner can never
+            // collide with a rebuilt one (see `next_display_revision`).
+            record.display_items_revision = crate::session::next_display_revision();
             crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
                 &mut record.presentation,
                 items,

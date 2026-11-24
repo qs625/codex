@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::next_display_revision;
+
 /// Prepared-display id of an item that durably owns the full section payload.
 ///
 /// Only a non-empty `sections` counts: an identity-only record delegates its
@@ -288,7 +290,6 @@ fn clone_batch_item(
     }
 }
 
-#[derive(Default)]
 pub(crate) struct DisplayRolloutItems {
     groups: Vec<Group>,
     /// Monotonic counter bumped on every mutation of the visible item sequence.
@@ -315,6 +316,24 @@ pub(crate) struct DisplayRolloutItems {
     local_materializations: usize,
 }
 
+impl Default for DisplayRolloutItems {
+    fn default() -> Self {
+        Self {
+            groups: Vec::new(),
+            // A fresh instance starts from a unique revision rather than 0 so
+            // an empty display cannot collide with another Session's empty
+            // display in the projection cache.
+            revision: next_display_revision(),
+            durable_full_prepared_ids: HashSet::new(),
+            capacity_sample_attempted: false,
+            #[cfg(test)]
+            full_materializations: std::cell::Cell::new(0),
+            #[cfg(test)]
+            local_materializations: 0,
+        }
+    }
+}
+
 impl DisplayRolloutItems {
     /// Value that changes whenever the visible item sequence changes.
     pub(crate) fn revision(&self) -> u64 {
@@ -323,7 +342,7 @@ impl DisplayRolloutItems {
 
     /// Advance the revision. Call after any mutation of the visible sequence.
     fn bump_revision(&mut self) {
-        self.revision = self.revision.wrapping_add(1);
+        self.revision = next_display_revision();
     }
 
     /// Whether an earlier durable record in this replay window already owns the
@@ -1330,6 +1349,40 @@ mod tests {
             serde_json::to_value(&expected).unwrap(),
         );
     }
+
+    /// A resumed thread builds a fresh `DisplayRolloutItems`. Its revision must
+    /// not repeat a value an earlier instance already published, or a
+    /// projection cache keyed on the revision would serve the retired
+    /// Session's turns.
+    ///
+    /// This is the regression test for the per-Session counter collision: with
+    /// a per-instance counter both displays would report revision 1 here and
+    /// the assertion below would fail.
+    #[test]
+    fn revision_is_unique_across_rebuilt_displays() {
+        let first = DisplayRolloutItems::from(vec![rollback_item(1)]);
+        // Simulate unload + resume: a brand-new display with a different item.
+        let rebuilt = DisplayRolloutItems::from(vec![rollback_item(2)]);
+
+        assert_ne!(
+            first.revision(),
+            rebuilt.revision(),
+            "a rebuilt display must not reuse an earlier instance's revision"
+        );
+    }
+
+    /// Appending within one display keeps advancing monotonically, so an
+    /// unchanged display still returns a stable revision that a cache can hit.
+    #[test]
+    fn revision_advances_within_one_display() {
+        let mut display = DisplayRolloutItems::default();
+        let before = display.revision();
+        display.extend(vec![rollback_item(1)]);
+        let after = display.revision();
+
+        assert!(after > before, "append must advance the revision");
+        assert_eq!(display.revision(), after, "unchanged display is stable");
+    }
 }
 
 enum Group {
@@ -1434,7 +1487,7 @@ impl DisplayRolloutItems {
     /// state must not reuse an old revision number or a stale projection would
     /// be served.
     pub(super) fn replace_with_full_replay(&mut self, items: Vec<RolloutItem>) {
-        let next_revision = self.revision.wrapping_add(1);
+        let next_revision = next_display_revision();
         let mut replacement = Self::from_full_replay(items);
         replacement.revision = next_revision;
         *self = replacement;

@@ -238,6 +238,32 @@ mod config_lock;
 mod cache_usage;
 mod events_history;
 mod display_history;
+
+/// Process-global monotonic source for display-item revisions.
+///
+/// The revision keys a process-wide turn-projection cache (`thread/read`), so
+/// two live display owners must never hand out the same value for the same
+/// thread. A per-instance counter would restart at 1 whenever a thread is
+/// unloaded and resumed into a fresh owner, letting the new owner walk back
+/// onto a revision an earlier one already published and serve that stale
+/// projection.
+///
+/// Both display owners draw from this one counter:
+/// - `DisplayRolloutItems` (the in-Session mirror), and
+/// - `ExternalLiveThreadRecord` (externally registered live threads).
+///
+/// Because every bump consumes a fresh value, a rebuilt owner can never collide
+/// with a retired one, while an unchanged owner keeps returning the same value
+/// and still hits the cache.
+///
+/// Ordering assumption: `fetch_add` wraps only after 2^64 increments, which a
+/// process cannot reach; the value order therefore always matches time order
+/// for the lifetime of the process.
+pub(crate) fn next_display_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) use events_history::response_item_id;
 pub(crate) use events_history::tool_facts;
 #[cfg(test)]
