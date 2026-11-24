@@ -140,6 +140,8 @@ pub(crate) struct SessionInitTimings {
     /// spawn cost actually lives, so these are the buckets that explain it.
     pub(crate) turn_resolve_environments: Option<std::time::Duration>,
     pub(crate) turn_sync_mcp_policy: Option<std::time::Duration>,
+    /// Whole `build_fresh_per_turn_config`, so it contains
+    /// `turn_refresh_agent_roles` rather than being disjoint from it.
     pub(crate) turn_build_config: Option<std::time::Duration>,
     /// The `load_agent_roles` refresh inside `build_fresh_per_turn_config`.
     pub(crate) turn_refresh_agent_roles: Option<std::time::Duration>,
@@ -150,9 +152,12 @@ pub(crate) struct SessionInitTimings {
     /// work is repeated.
     pub(crate) turn_merge_agent_roles: Option<std::time::Duration>,
     pub(crate) turn_role_instructions: Option<std::time::Duration>,
+    /// Covers `effective_skill_roots_for_config`, the skill input build, the
+    /// optional per-turn cache clear, and the `skills_for_config` await.
     pub(crate) turn_skills: Option<std::time::Duration>,
     /// Whole `make_turn_context`, plus its two notable serial awaits.
     pub(crate) turn_make_context: Option<std::time::Duration>,
+    /// Inside `turn_make_context`; not disjoint from it.
     pub(crate) turn_prepare_provider: Option<std::time::Duration>,
     pub(crate) turn_tools_config: Option<std::time::Duration>,
 }
