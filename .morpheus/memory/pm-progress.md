@@ -3274,3 +3274,32 @@ I also rejected `owner_dev_3`'s proposal to relax the projected gate from
 disk-projected view is byte-identical to a live-rebuilt one, which is the
 hardest class of regression to catch, and the disk projection still has to read
 and parse the head. Not worth it.
+
+### Two independent paths now name the same root cause: `Session::new`
+
+`turn/start` has had full bucketing for a while (`turn_start_phases`), so it is
+an independent witness to the same question. Installed `efb4ca1b`, one real
+`turn_path="cold_full"`:
+
+| bucket | ms |
+| --- | --- |
+| `resume_load_ms` | 632.2 |
+| `resume_full_read_ms` | **34.5** |
+| `resume_full_repair_ms` | 549.3 |
+| ├ `resume_cold_resume_thread_ms` | **484.0** |
+| ├ `resume_cold_apply_display_ms` | 32.2 |
+| ├ `resume_cold_prepare_display_ms` | 22.6 |
+| └ `resume_cold_display_input_ms` | 2.7 |
+| `resume_load_config_ms` | 31.4 |
+
+So on the send path, reading the rollout is 34ms and `Session::new` is 484ms —
+the same conclusion the `thread/read` spawn buckets reached from a different
+entry point (`new_default_turn` = 95-97% of `record_initial_history`).
+
+**This is now the single confirmed root cause for cold open on both paths.** It
+is not rollout parsing, not config loading (31ms), not display projection
+(57ms combined), and not the concurrency structure of `Session::new`.
+
+Steady state for contrast, same capsule: `turn_path="loaded_projected"` has
+`resume_load_ms=148` with `resume_projected_read_ms=10`, so once a thread is
+live the send path is ~10-20% of the cold cost.
