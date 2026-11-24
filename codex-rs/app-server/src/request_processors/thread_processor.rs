@@ -17,6 +17,7 @@ use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::PersistedThreadMetadataRuntime;
 
 mod listing;
+mod mcp_image_payload;
 mod ops;
 mod restart_history_cache;
 mod runtime;

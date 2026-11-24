@@ -460,6 +460,17 @@ impl ThreadRequestProcessor {
         } else {
             persisted_run_config
         };
+        // The inspector never renders MCP image blocks, so shipping their base64
+        // data only costs serialization and transfer. Bound it here, at the one
+        // response boundary, so no other caller's projection changes.
+        let bounded_mcp_images = super::mcp_image_payload::bound_mcp_image_payloads(&mut thread);
+        if bounded_mcp_images > 0 {
+            tracing::debug!(
+                thread_id = %thread_uuid,
+                bounded_mcp_images,
+                "bounded non-rendered MCP image payloads in thread/read response"
+            );
+        }
         Ok(ThreadReadResponse {
             thread,
             effective_init_context,
