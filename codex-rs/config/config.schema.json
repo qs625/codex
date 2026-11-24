@@ -392,7 +392,7 @@
         "experimental_compact_prompt_file": {
           "$ref": "#/definitions/AbsolutePathBuf"
         },
-        "experimental_goal_prompt_file": {
+        "experimental_goal_prompt_dir": {
           "allOf": [
             {
               "$ref": "#/definitions/AbsolutePathBuf"
@@ -4327,7 +4327,7 @@
     "experimental_compact_prompt_file": {
       "$ref": "#/definitions/AbsolutePathBuf"
     },
-    "experimental_goal_prompt_file": {
+    "experimental_goal_prompt_dir": {
       "allOf": [
         {
           "$ref": "#/definitions/AbsolutePathBuf"

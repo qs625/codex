@@ -77,7 +77,7 @@ impl Session {
         kind: GoalPromptKind,
     ) -> anyhow::Result<Option<GoalPromptTemplate>> {
         let locations = self.goal_prompt_locations().await;
-        let resolved = Config::resolve_goal_prompt_file(
+        let resolved = Config::resolve_goal_prompt_dir(
             LOCAL_FS.as_ref(),
             kind.file_name(),
             locations.explicit_dir.as_ref(),

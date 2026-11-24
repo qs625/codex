@@ -30,7 +30,7 @@ async fn goal_prompt_prefers_exact_workspace_then_user_home() -> std::io::Result
     )?;
 
     let cwd = workspace.abs();
-    let resolved = Config::resolve_goal_prompt_file(
+    let resolved = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "continuation.md",
         None,
@@ -48,7 +48,7 @@ async fn goal_prompt_prefers_exact_workspace_then_user_home() -> std::io::Result
     );
 
     std::fs::remove_file(workspace_goals(&workspace).join("continuation.md"))?;
-    let resolved = Config::resolve_goal_prompt_file(
+    let resolved = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "continuation.md",
         None,
@@ -72,7 +72,7 @@ async fn goal_prompt_missing_everywhere_reports_no_override() -> std::io::Result
     let workspace = codex_home.path().join("workspace");
     std::fs::create_dir_all(&workspace)?;
 
-    let resolved = Config::resolve_goal_prompt_file(
+    let resolved = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "budget_limit.md",
         None,
@@ -85,7 +85,7 @@ async fn goal_prompt_missing_everywhere_reports_no_override() -> std::io::Result
 }
 
 #[tokio::test]
-async fn empty_goal_prompt_files_fall_back_like_missing() -> std::io::Result<()> {
+async fn empty_goal_prompt_overrides_fall_back_like_missing() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
     let workspace = codex_home.path().join("workspace");
     std::fs::create_dir_all(workspace_goals(&workspace))?;
@@ -93,7 +93,7 @@ async fn empty_goal_prompt_files_fall_back_like_missing() -> std::io::Result<()>
     std::fs::write(workspace_goals(&workspace).join("objective_updated.md"), "   ")?;
     std::fs::write(user_goals(&codex_home).join("objective_updated.md"), "\n\t ")?;
 
-    let resolved = Config::resolve_goal_prompt_file(
+    let resolved = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "objective_updated.md",
         None,
@@ -114,7 +114,7 @@ async fn goal_prompt_read_error_surfaces_instead_of_falling_back() -> std::io::R
     // something other than NotFound/empty.
     std::fs::create_dir_all(workspace_goals(&workspace).join("continuation.md"))?;
 
-    let err = Config::resolve_goal_prompt_file(
+    let err = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "continuation.md",
         None,
@@ -140,7 +140,7 @@ async fn goal_prompt_without_cwd_still_uses_user_home() -> std::io::Result<()> {
     )?;
 
     let resolved =
-        Config::resolve_goal_prompt_file(
+        Config::resolve_goal_prompt_dir(
             LOCAL_FS.as_ref(),
             "continuation.md",
             None,
@@ -178,7 +178,7 @@ async fn explicit_goal_prompt_dir_scopes_all_three_messages() -> std::io::Result
     std::fs::write(explicit_dir.join("continuation.md"), "  explicit prompt  ")?;
     let explicit_dir = explicit_dir.abs();
 
-    let resolved = Config::resolve_goal_prompt_file(
+    let resolved = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "continuation.md",
         Some(&explicit_dir),
@@ -196,7 +196,7 @@ async fn explicit_goal_prompt_dir_scopes_all_three_messages() -> std::io::Result
 
     // A message the explicit dir does not provide must not silently borrow a
     // workspace or user file: it falls back to the embedded default instead.
-    let resolved = Config::resolve_goal_prompt_file(
+    let resolved = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "budget_limit.md",
         Some(&explicit_dir),
@@ -216,7 +216,7 @@ async fn explicit_goal_prompt_dir_read_error_surfaces() -> std::io::Result<()> {
     let explicit_dir = codex_home.path().join("explicit-goals");
     std::fs::create_dir_all(explicit_dir.join("continuation.md"))?;
 
-    let err = Config::resolve_goal_prompt_file(
+    let err = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "continuation.md",
         Some(&explicit_dir.abs()),
@@ -226,7 +226,7 @@ async fn explicit_goal_prompt_dir_read_error_surfaces() -> std::io::Result<()> {
     .await
     .expect_err("unreadable explicit goal prompt file must surface");
     assert!(
-        err.to_string().contains("experimental goal prompt file"),
+        err.to_string().contains("experimental goal prompt dir"),
         "unexpected error: {err}"
     );
     Ok(())
@@ -240,7 +240,7 @@ async fn explicit_goal_prompt_path_pointing_at_a_file_is_rejected() -> std::io::
     let not_a_dir = codex_home.path().join("goal_prompts.md");
     std::fs::write(&not_a_dir, "single file")?;
 
-    let err = Config::resolve_goal_prompt_file(
+    let err = Config::resolve_goal_prompt_dir(
         LOCAL_FS.as_ref(),
         "continuation.md",
         Some(&not_a_dir.abs()),
@@ -267,7 +267,7 @@ async fn config_toml_goal_prompt_dir_reaches_runtime_config() -> std::io::Result
 
     let config = Config::load_from_base_config_with_overrides(
         ConfigToml {
-            experimental_goal_prompt_file: Some(goals_dir.abs()),
+            experimental_goal_prompt_dir: Some(goals_dir.abs()),
             ..Default::default()
         },
         ConfigOverrides {
@@ -293,13 +293,13 @@ async fn profile_goal_prompt_dir_overrides_global() -> std::io::Result<()> {
     std::fs::create_dir_all(&profile_dir)?;
 
     let mut cfg = ConfigToml {
-        experimental_goal_prompt_file: Some(global_dir.abs()),
+        experimental_goal_prompt_dir: Some(global_dir.abs()),
         ..Default::default()
     };
     cfg.profiles.insert(
         "goals".to_string(),
         ConfigProfile {
-            experimental_goal_prompt_file: Some(profile_dir.abs()),
+            experimental_goal_prompt_dir: Some(profile_dir.abs()),
             ..Default::default()
         },
     );

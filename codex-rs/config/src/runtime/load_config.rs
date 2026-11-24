@@ -962,9 +962,9 @@ impl Config {
         )
         .await?;
         let goal_prompt_dir = config_profile
-            .experimental_goal_prompt_file
+            .experimental_goal_prompt_dir
             .clone()
-            .or_else(|| cfg.experimental_goal_prompt_file.clone());
+            .or_else(|| cfg.experimental_goal_prompt_dir.clone());
         let zsh_path = zsh_path_override
             .or(config_profile.zsh_path.map(Into::into))
             .or(cfg.zsh_path.map(Into::into));
@@ -1468,11 +1468,11 @@ impl Config {
     /// the compact prompt: exact workspace directory first, then the user
     /// home, then the embedded default. An empty file is treated as missing.
     ///
-    /// `explicit_dir` (from `experimental_goal_prompt_file`) is a hard scope:
+    /// `explicit_dir` (from `experimental_goal_prompt_dir`) is a hard scope:
     /// when set, only that directory is consulted, so one source owns all
     /// three messages. A file missing there falls back to the embedded default
     /// rather than silently mixing in workspace or user files.
-    pub async fn resolve_goal_prompt_file(
+    pub async fn resolve_goal_prompt_dir(
         fs: &dyn ExecutorFileSystem,
         file_name: &str,
         explicit_dir: Option<&AbsolutePathBuf>,
@@ -1480,10 +1480,10 @@ impl Config {
         user_home: &AbsolutePathBuf,
     ) -> std::io::Result<Option<(String, GoalPromptSource)>> {
         if let Some(dir) = explicit_dir {
-            // `experimental_goal_prompt_file` names a directory holding the
-            // three goal prompts. A plain file path is a likely misreading of
-            // the compact `..._prompt_file` precedent, and silently falling
-            // back to the built-in prompt would hide the mistake.
+            // `experimental_goal_prompt_dir` holds the three goal prompts. A
+            // plain file path is a likely misreading of the compact
+            // `..._prompt_file` precedent, and silently falling back to the
+            // built-in prompt would hide the mistake.
             if fs
                 .get_metadata(dir, /*sandbox*/ None)
                 .await
@@ -1492,7 +1492,7 @@ impl Config {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     format!(
-                        "experimental goal prompt file must be a directory, but {} is a file",
+                        "experimental goal prompt dir must be a directory, but {} is a file",
                         dir.display()
                     ),
                 ));
@@ -1501,7 +1501,7 @@ impl Config {
             return match Self::try_read_non_empty_file(
                 fs,
                 Some(&explicit_path),
-                "experimental goal prompt file",
+                "experimental goal prompt dir",
             )
             .await
             {
