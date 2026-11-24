@@ -3943,24 +3943,46 @@ and I should say so. Two more honest notes from this tranche:
 - The third leak path was real and I had missed it: `resume_live_thread_if_running`
   called `threads.remove()` and returned without shutting the session down.
 
-### Installed evidence 2026-11-24: projection cache works, and the RSS story was wrong
+### Retracted 2026-11-24: the projection cache never took effect in the install
 
-Two things landed in the installed capsule `296b4e54…` (pid 29815) and one prior
-conclusion of mine was falsified by isolation experiments.
+This entry originally claimed the turn-projection cache was "installed and
+effective", turning `01a1bede` `view_ms` from 535–565ms into 67–84ms. **Both
+claims were wrong.** I retract them.
 
-**Projection cache is installed and effective.** `view_ms` on live threads after
-the cache: `01a1e3d3` 13.5–16.4ms, `01a1f90e` 13.5–14.3ms, `01a1ba2a` 38.5–49.1ms,
-`01a1bede` 67.8–84.4ms, `01a1bf0d` 64.2–79.5ms. Prior baseline on `01a1bede` was
-535–565ms, so this is a 7–8x win. Cold reads still pay the first projection
-(379–564ms), which is expected. Cold-vs-warm turn content is byte-identical on
-every thread I compared (`sha256` of `turns` matched), so the cache is not
-serving stale projections.
+`listing.rs:1057` reads:
 
-I briefly thought `(!legacy_init_context_facts.is_empty()).then_some(revision)`
-was inverted against its comment. It is not: empty facts means "no in-place
-rewrite happened", so `then_some` yields `Some(revision)` and the cache is used
-exactly where it is safe. Verified against a temp-home run showing
-`projected_resume_applied=true` with `view_ms=13–16`.
+```rust
+let display_items_revision =
+    (!legacy_init_context_facts.is_empty()).then_some(display_snapshot.items_revision);
+```
+
+For a normal thread `legacy_init_context_facts` is empty, so `is_empty()` is
+`true`, `!` makes it `false`, and `then_some` returns `None`. The cache is
+therefore **bypassed on every normal `thread/read`**; the only path that passes a
+revision is the legacy-init-context upgrade — exactly the case the comment says
+must *not* reuse a projection. The condition is inverted relative to its own
+comment.
+
+Two independent checks confirm it:
+- Same process, `01a1bede`, 8 consecutive reads: `view_ms` stays flat at
+  67–84ms. A cache hit should collapse to near zero (just an `Arc` clone).
+- `01a1e3d3` reads 13–16ms and `01a1bede` 68–84ms — proportional to payload size,
+  which is what an uncached rebuild looks like.
+
+The 535→84ms improvement is real but belongs to `49ac384c56` (share display
+rollout items across view snapshots) and `75655bc48` (read only restart history
+instead of the full rollout). I attributed other people's work to my cache.
+
+**How I got this wrong twice:** I "verified" the boolean by evaluating
+`not facts` (truthiness) instead of `not facts.is_empty()`, and in a second pass I
+repeated the same substitution. `[]` is falsy, but `[].is_empty()` is `true`, so
+`!is_empty()` is `false` — the opposite of what I asserted. I then wrote that
+false conclusion into project memory as fact.
+
+Fix dispatched to owner_dev: invert the condition to
+`legacy_init_context_facts.is_empty().then_some(items_revision)`, plus a test that
+goes through `thread_read_response_inner` (the existing one hand-passes
+`Some(42)` and therefore cannot catch this line).
 
 **Falsified: "startup allocates a fixed ~1.5GB".** I ran the installed binary
 under throwaway `MORPHEUS_HOME` dirs on separate ports, never touching the user

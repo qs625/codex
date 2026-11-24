@@ -149,18 +149,12 @@
   只有 inspect_pending_input=Accepted 的 leftover 直接启动 follow-up，Blocked 不启动空 turn。无持久 PostTurn 状态；
   active turn 不代表仍接收输入，MailboxDeliveryPhase 已删除。
 - native/external 一等 provider-neutral 边界；model-visible tools/schema 分离，共享 control/communication/pending facts。
-  external 不隐含支持 native agent_type/role/model；root route/capability 需真实支持，不能只隐藏工具绕过。
-- external bridge 注入并解析协作 schema/stdin/stdout；typed 输入输出透明展示/reload，不能只 fake UI。tool spec reinjection
-  由 bridge 负责，compact-aware/有界 repair，不假设 provider 保留、不每次重复整份。
-- external spawn/history/tool start-complete/terminal status bounded typed 持久化，raw external JSON 不作普通消息；
-  inter-agent envelope 仅模型格式，展示 CollabAgentMessage/StatusUpdate，compact head 后继续接 live items。
-- external durable recovery 基于 Open spawn edge：Completed 可恢复列出，无可重连 process 的 running 明确 Interrupted；
-  Closed+Shutdown 不进默认 list/resolve。list_agents 仍依赖 runtime registry，不能只改查询解决未注册问题。
-- OpenCode descriptor 有 session id 仍缺 durable endpoint/input ownership/wait facts，cold restore 禁止伪装可重连；
-  external-source fork 当前是 native target from-history，非 external fork（后者须 fresh session、typed source 及全链测试）。
-- Claude CLI stream-json、OpenCode HTTP/SSE 为 adapter transport；Codex app-server 需专用 remote JSON-RPC adapter，
-  不能引入 app-server-client 反向依赖。codex_cli error willRetry=true 仅重试状态，否则 bounded typed error/terminal。
-- workflow 是可恢复有限状态/typed 门禁而非可靠性保证；owner wait/timeout/完成消费/校验归 workflow runtime，
+- external bridge 注入并解析协作 schema/stdin/stdout；typed 输入输出透明展示/reload，不能只 fake UI。tool spec reinjection 由 bridge 负责，compact-aware/有界 repair，不假设 provider 保留、不每次重复整份。
+- external spawn/history/tool start-complete/terminal status bounded typed 持久化，raw external JSON 不作普通消息；inter-agent envelope 仅模型格式，展示 CollabAgentMessage/StatusUpdate，compact head 后继续接 live items。
+- external durable recovery 基于 Open spawn edge：Completed 可恢复列出，无可重连 process 的 running 明确 Interrupted；Closed+Shutdown 不进默认 list/resolve。list_agents 仍依赖 runtime registry，不能只改查询解决未注册问题。
+- OpenCode descriptor 有 session id 仍缺 durable endpoint/input ownership/wait facts，cold restore 禁止伪装可重连；external-source fork 当前是 native target from-history，非 external fork（后者须 fresh session、typed source 及全链测试）。
+- Claude CLI stream-json、OpenCode HTTP/SSE 为 adapter transport；Codex app-server 需专用 remote JSON-RPC adapter，不能引入 app-server-client 反向依赖。codex_cli error willRetry=true 仅重试状态，否则 bounded typed error/terminal。
+- workflow 是可恢复有限状态/typed 门禁而非可靠性保证；owner wait/timeout/完成消费/校验归 workflow runtime，PM turn 结束不自动持续监督；只固化高价值可验证转移，不膨胀状态机，core gate 提供窄 introspection、策略留 plugin/hook。
   PM turn 结束不自动持续监督；只固化高价值可验证转移，不膨胀状态机，core gate 提供窄 introspection、策略留 plugin/hook。
 
 ## Config、Compact、usage 与 UI
@@ -266,9 +260,13 @@
   修复需：首次启动推迟到 `ensure_client`（惰性能力已存在，release 后按需重启）；给 `thread/read` 的 auto-resume 传
   「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule 并在 Defer 后补一次 prewarm；
   同时保持 turn/tool/`list_all_tools` 必须等到就绪、且 `list_all_tools` 不得静默返回空。
-- `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）安装态实测有效：
-  live thread `view_ms` 从 535–565ms 降到 13–85ms，冷读首投影仍 380–560ms，冷/热 turns 内容逐字节一致。
-  `(!legacy_init_context_facts.is_empty()).then_some(revision)` 是**正确**写法：facts 为空表示未发生原地改写，正该走缓存。
+- `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）**在安装态从未生效**：
+  `listing.rs:1057` 写成 `(!legacy_init_context_facts.is_empty()).then_some(revision)`，对空 facts 返回 `None`，
+  于是正常路径全部绕过缓存、只有 legacy 升级路径才传 revision（而那正是注释说不能复用的场景）。条件与注释相反。
+  判据：同一进程内对 01a1bede 连读 8 次，`view_ms` 平在 67–84ms 不下降（命中应接近 0）；小 thread 13–16ms 只是体积效应。
+  535→84ms 的改善来自 `49ac384c56`（共享 display items）与 `75655bc48`（只读 restart history），**不是**该缓存。
+  修复方向：`legacy_init_context_facts.is_empty().then_some(items_revision)`，并补一条经过 `thread_read_response_inner`
+  真实路径、断言第二次 read 命中的测试（现有测试手工传 `Some(42)`，绕过了这一行）。
 
 ## 代码健康保留门禁与职责索引
 
