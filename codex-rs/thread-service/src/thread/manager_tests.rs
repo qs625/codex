@@ -4931,3 +4931,52 @@ async fn external_live_display_snapshot_measurement() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+/// A thread entry whose session loop already exited must be reclaimed (not just
+/// dropped from the map) before the same thread is resumed, otherwise its MCP
+/// child processes are orphaned: dropping a `Session` does not terminate them.
+#[tokio::test]
+async fn resume_reclaims_stale_thread_entry_before_spawning_again() -> anyhow::Result<()> {
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let started = manager.start_thread(config.clone()).await?;
+    let thread_id = started.thread_id;
+
+    // Drive the session loop to exit so the entry looks present but dead, which
+    // is exactly the state that used to be removed without a shutdown.
+    started.thread.shutdown_and_wait().await?;
+    assert!(
+        !started.thread.is_running(),
+        "session loop must have exited for this test to be meaningful"
+    );
+
+    let probe = InitialHistory::Resumed(ResumedHistory {
+        conversation_id: thread_id,
+        history: Vec::new(),
+        rollout_path: None,
+    });
+    let resumed = manager.state.resume_live_thread_if_running(&probe).await?;
+
+    assert!(
+        resumed.is_none(),
+        "a dead entry must not be reported as a running thread"
+    );
+    assert!(
+        manager.state.threads.read().await.get(&thread_id).is_none(),
+        "the stale entry must be removed so the caller materializes a fresh session"
+    );
+    Ok(())
+}

@@ -277,9 +277,19 @@ pub(super) async fn start_session_mcp_runtime(
         .await;
     let mcp_connection_manager = mcp_connection_runtime_start.runtime;
     let cancel_token = mcp_connection_runtime_start.startup_cancellation_token;
-    {
+    // A session normally starts its MCP runtime once. If a future path starts it
+    // again on the same session, the previous manager must be shut down rather
+    // than dropped: `McpConnectionManager`'s `Drop` only clears its client map,
+    // so a bare overwrite would orphan live MCP child processes (they would keep
+    // running with no owner and no shutdown). Replace under the write lock, then
+    // shut the old manager down outside it so the lock is never held across an
+    // `.await`.
+    let mut previous_manager = {
         let mut manager_guard = sess.services.mcp_connection_manager.write().await;
-        *manager_guard = mcp_connection_manager;
+        std::mem::replace(&mut *manager_guard, mcp_connection_manager)
+    };
+    if previous_manager.has_servers() {
+        previous_manager.shutdown().await;
     }
     {
         let mut cancel_guard = sess.services.mcp_startup_cancellation_token.lock().await;

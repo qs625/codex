@@ -155,15 +155,16 @@ use tracing::warn;
 const THREAD_CREATED_CHANNEL_CAPACITY: usize = 1024;
 const DEFAULT_TERMINAL_TYPE: &str = "unknown";
 
-/// Upper bound on waiting for a child session loop to terminate on the
-/// agent-deletion path.
+/// Upper bound on waiting for a session loop to terminate when the caller
+/// cannot rely on app-server's outer timeout.
 ///
-/// This covers subtree deletion and the rejected-spawn cleanup that reuses the
-/// same shutdown helper. The shared `shutdown_live_thread` path (normal
-/// close/unload) keeps its original unbounded wait so app-server's own timeout
-/// still reports a wedged loop as `TimedOut`. Deletion has no outer timeout and
-/// observed multi-minute stalls, so a missing termination confirmation must not
-/// block teardown forever.
+/// This covers subtree deletion, the rejected-spawn cleanup that reuses the
+/// same shutdown helper, and reclaiming a stale session before resuming the
+/// same thread. The shared `shutdown_live_thread` path (normal close/unload)
+/// keeps its original unbounded wait so app-server's own timeout still reports
+/// a wedged loop as `TimedOut`. These callers have no outer timeout and observed
+/// multi-minute stalls, so a missing termination confirmation must not block
+/// teardown (or resume) forever.
 const AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Test-only override for enabling thread service behaviors used by integration
@@ -2479,27 +2480,57 @@ impl ThreadServiceState {
         let InitialHistory::Resumed(resumed) = initial_history else {
             return Ok(None);
         };
-        let mut threads = self.threads.write().await;
-        let Some(thread) = threads.get(&resumed.conversation_id).cloned() else {
-            return Ok(None);
+        // An entry whose session loop already exited is stale: drop it so the
+        // caller materializes a fresh session. Remove it under the lock, but
+        // shut it down only after releasing the lock, since a bare removal
+        // leaves its MCP child processes orphaned (dropping a Session does not
+        // terminate them).
+        let stale_thread = {
+            let mut threads = self.threads.write().await;
+            let Some(thread) = threads.get(&resumed.conversation_id).cloned() else {
+                return Ok(None);
+            };
+            if thread.is_running() {
+                if let Some(requested_rollout_path) = resumed.rollout_path.as_deref()
+                    && thread.rollout_path().as_deref() != Some(requested_rollout_path)
+                {
+                    return Err(CodexErr::InvalidRequest(format!(
+                        "thread {} is already running with a different rollout path",
+                        resumed.conversation_id
+                    )));
+                }
+                return Ok(Some(NewThread {
+                    thread_id: resumed.conversation_id,
+                    session_configured: thread.session_configured(),
+                    thread,
+                }));
+            }
+            threads.remove(&resumed.conversation_id)
         };
-        if !thread.is_running() {
-            threads.remove(&resumed.conversation_id);
-            return Ok(None);
+        if let Some(stale_thread) = stale_thread {
+            // The shutdown op is already submitted inside `shutdown_and_wait`;
+            // only the termination confirmation is bounded here. A stale
+            // session that will not confirm termination must not wedge the
+            // resume, and a resume must not fail because an already-dead
+            // session could not be reaped. Report and continue.
+            if tokio::time::timeout(
+                AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT,
+                stale_thread.shutdown_and_wait(),
+            )
+            .await
+            .is_err()
+            {
+                let timeout_ms =
+                    u64::try_from(AGENT_DELETE_SHUTDOWN_TERMINATION_TIMEOUT.as_millis())
+                        .unwrap_or(u64::MAX);
+                warn!(
+                    thread_id = %resumed.conversation_id,
+                    timeout_ms,
+                    "stale thread session did not confirm termination before resume"
+                );
+            }
         }
-        if let Some(requested_rollout_path) = resumed.rollout_path.as_deref()
-            && thread.rollout_path().as_deref() != Some(requested_rollout_path)
-        {
-            return Err(CodexErr::InvalidRequest(format!(
-                "thread {} is already running with a different rollout path",
-                resumed.conversation_id
-            )));
-        }
-        Ok(Some(NewThread {
-            thread_id: resumed.conversation_id,
-            session_configured: thread.session_configured(),
-            thread,
-        }))
+        Ok(None)
     }
 
     fn terminal_type(&self) -> String {

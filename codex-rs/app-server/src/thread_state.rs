@@ -673,6 +673,16 @@ pub(crate) struct ThreadStateManager {
 }
 
 impl ThreadStateManager {
+    /// Per-thread resume mutex shared by every cold-start path
+    /// (`thread/read`, `turn/start`, startup subscription restore).
+    ///
+    /// Stored as `Weak` so the map never keeps a resume lock alive: the entry
+    /// is only a rendezvous point, and callers that drop their `Arc` release
+    /// the memory without leaving a per-thread entry behind. A stale `Weak`
+    /// upgrade failure simply allocates a fresh lock, so the map is a hint
+    /// rather than authoritative state. The 1024-entry sweep reclaims the dead
+    /// slots only once the map grows past the cap, keeping the steady-state
+    /// cost off the hot path.
     pub(crate) async fn startup_resume_lock(&self, thread_id: ThreadId) -> Arc<Mutex<bool>> {
         let mut locks = self.startup_resume_locks.lock().await;
         if locks.len() >= 1024 {
@@ -1099,5 +1109,31 @@ mod host_lifecycle_tests {
             Err(HostLifecycleRegistrationError::Ineligible)
         );
         assert_eq!(manager.host_lifecycle_connection().await, None);
+    }
+
+    /// `thread/read` and `turn/start` must serialize a cold resume on the same
+    /// thread, otherwise each concurrent request spawns its own Session and its
+    /// own MCP children, and only the last one is ever shut down.
+    #[tokio::test]
+    async fn startup_resume_lock_is_shared_per_thread_and_serializes_holders() {
+        let manager = ThreadStateManager::new();
+        let thread_id = ThreadId::new();
+        let other_thread_id = ThreadId::new();
+
+        // Repeated lookups for one thread hand out the same lock.
+        let first = manager.startup_resume_lock(thread_id).await;
+        let second = manager.startup_resume_lock(thread_id).await;
+        assert!(Arc::ptr_eq(&first, &second));
+
+        // Different threads never contend with each other.
+        let other = manager.startup_resume_lock(other_thread_id).await;
+        assert!(!Arc::ptr_eq(&first, &other));
+
+        // Holding the lock blocks another acquire for the same thread.
+        let held = first.lock().await;
+        assert!(second.try_lock().is_err());
+        assert!(other.try_lock().is_ok());
+        drop(held);
+        assert!(second.try_lock().is_ok());
     }
 }

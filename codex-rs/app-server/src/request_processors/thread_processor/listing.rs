@@ -351,9 +351,23 @@ impl ThreadRequestProcessor {
 
         let mut auto_resume_skipped_for_unknown_agent_role = false;
         let phase_started = std::time::Instant::now();
-        let resume_result = self
-            .ensure_native_thread_loaded_for_read(thread_uuid, timings)
+        // `thread/read` auto-resumes a cold thread, and it may be issued
+        // concurrently (several connections or a burst of reads). Every read
+        // would otherwise spawn its own Session and its own full set of MCP
+        // child processes. Only the first is ever shut down; the extras are
+        // orphaned because dropping a Session does not terminate its MCP
+        // children. Reuse the same per-thread resume lock `turn/start` and the
+        // startup subscription restore already hold so exactly one resume runs
+        // and the rest observe the loaded thread.
+        let resume_lock = self
+            .thread_state_manager
+            .startup_resume_lock(thread_uuid)
             .await;
+        let resume_result = {
+            let _resume_guard = resume_lock.lock().await;
+            self.ensure_native_thread_loaded_for_read(thread_uuid, timings)
+                .await
+        };
         timings.auto_resume = Some(phase_started.elapsed());
         let persisted_run_config = match resume_result {
             Ok(run_config) => run_config,
