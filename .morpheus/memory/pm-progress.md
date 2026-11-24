@@ -3942,3 +3942,63 @@ and I should say so. Two more honest notes from this tranche:
   forever. Now bounded at 10s with a warn-only failure path.
 - The third leak path was real and I had missed it: `resume_live_thread_if_running`
   called `threads.remove()` and returned without shutting the session down.
+
+### Installed evidence 2026-11-24: projection cache works, and the RSS story was wrong
+
+Two things landed in the installed capsule `296b4e54…` (pid 29815) and one prior
+conclusion of mine was falsified by isolation experiments.
+
+**Projection cache is installed and effective.** `view_ms` on live threads after
+the cache: `01a1e3d3` 13.5–16.4ms, `01a1f90e` 13.5–14.3ms, `01a1ba2a` 38.5–49.1ms,
+`01a1bede` 67.8–84.4ms, `01a1bf0d` 64.2–79.5ms. Prior baseline on `01a1bede` was
+535–565ms, so this is a 7–8x win. Cold reads still pay the first projection
+(379–564ms), which is expected. Cold-vs-warm turn content is byte-identical on
+every thread I compared (`sha256` of `turns` matched), so the cache is not
+serving stale projections.
+
+I briefly thought `(!legacy_init_context_facts.is_empty()).then_some(revision)`
+was inverted against its comment. It is not: empty facts means "no in-place
+rewrite happened", so `then_some` yields `Some(revision)` and the cache is used
+exactly where it is safe. Verified against a temp-home run showing
+`projected_resume_applied=true` with `view_ms=13–16`.
+
+**Falsified: "startup allocates a fixed ~1.5GB".** I ran the installed binary
+under throwaway `MORPHEUS_HOME` dirs on separate ports, never touching the user
+process:
+
+| condition | RSS |
+| --- | --- |
+| empty home | 40MB |
+| empty home + real `config.toml` | 40MB |
+| home with one rollout dir (455MB) | 130MB |
+| home with the full 3.9GB `sessions/` | 369–389MB |
+| + `thread/read` on 4 threads | 734MB (~70–90MB per thread) |
+| same thread read 6x | 534→625MB (~18MB/read) |
+
+So startup is ~40MB, not 1.5GB; the 1.5GB figure was a snapshot taken after many
+threads were already loaded. The 640B bucket did **not** grow across repeated
+reads (stayed at 151,188), so it is a per-loaded-thread resident projection, not
+a per-read leak. The ~18MB/read growth with a flat bucket count is allocator
+high-water from response bodies, not retained heap objects.
+
+This also retires the earlier claim that the 640B bucket was giant enums:
+`RolloutItem` is 736B and `EventMsg` is 720B, so both land in the 768B bucket
+(~47k objects, ~24MB), 30x smaller than the 640B population. I did not approve
+`MALLOC_STACK_LOGGING` restart; it is no longer the highest-value next step.
+
+### Confirmed defect 2026-11-24: `thread/read` eagerly spawns every MCP child
+
+Reading a never-loaded thread triggers auto-resume, which constructs a `Session`,
+which calls `McpConnectionManager::new` and **immediately** `spec.start(...)` for
+every enabled server (`mcp-service/src/connection_manager.rs:737-800`). My 4 probe
+reads produced 16 `mcp_child_lifecycle action="start"` rows (4 threads x 4 servers:
+`codex_apps`, `computer_use`, `morpheus_browser`, `rea`), each child ~270–290MB.
+
+A pure read should not spawn children. The lazy path already exists —
+`ensure_client()` (`:218`) restarts a released child on demand — so the fix is to
+defer the *first* start into `ensure_client` too. Dispatched to dev-3 with the
+invariant that `turn/start`, tool dispatch and `list_all_tools` must still block
+until ready.
+
+Operational note: my own probes are what put 8+ children under pid 29815. Probe
+side effects on the real install are not free; prefer temp-home isolation.

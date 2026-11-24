@@ -6,10 +6,9 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule：`d2bb7c133125dbecfc8f326b327a94b97505f7a97adb4d21fedddada6cb30588`。
-  source `7e8b6f6e1bc08fa28d4cd0b6c8fa2b03f90079d9`；manifest exact、288 entries、
-  signature、control/进程链 PASS，payload PID98740、app-server PID98757（当次验收身份，非固定配置）。
-  证据：`~/.morpheus/analysis-artifacts/shutdown-contract-canonical/installed-integrity.json`。
+- Installed Capsule（2026-11-24）：`296b4e547665c7376bdfd616adc5652902c859b2c5ace34b88733f6930412133`，
+  source `ba0d50f858`，control revision 549411，app-server PID 29815，`externalCurrent == directChild`。
+  PID 只是当次验收身份，非固定配置。
 - Manifest命名policy允许普通顶层bare目录名或codex前缀，semantic例外单值/utils不变；8边界测试PASS。
   53命名诊断消除、56feature诊断保留/CI非绿；config test-support改变缺loader fallback，四crate cfg/实例仍未证。
 - Bazel生成的依赖/feature元数据不等于实际Rust cfg；本地宏只传显式crate_features，不能据query加载宣称编译或实例一致。
@@ -32,16 +31,12 @@
 - 此 fork 忽略 build/target 目录覆盖，保护旧诊断输出时不得假定隔离有效。
   本轮仅测试验证用相同 rustc1.97.1 的 stock Cargo1.97.1，metadata 先证明独立 CARGO_TARGET_DIR；
   Capsule 仍用正常 pinned 链。证据见 shutdown-wrapper-implementation-2026-11-15-dev3。
-- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary 与相关257输出；
-  旧哈希清单不能证明文件仍在。源码/补丁/IPS/日志保留，原 binary SHA d661551f… 当前不可用。
-  共享输出不得承担长期诊断归档；后续构建须先解决自动GC控制和剩余证据保全。
-- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`，固定实际静态复核 PASS；
-  精确e611源码表明此项在GC前返回，frequency=never不足。官方archive与installed binary哈希相同、
-  官方tag绑定exact源码，固定review PASS；报告 cargo-gc-protection/exact-release-report.md。
-  PM核四checkout无覆盖/无在途构建后解除暂停，后续pinned调用显式 `--config build.gc.enabled=false`。
-  非可复现构建证明或运行效果实测；正常构建替换与下载缓存GC仍独立，缺失证据未恢复。
-- 已安装 wrapper 对明确build/metadata/test在首独立`--`前注入最终GCfalse，其他命令原样未保护；
-  原7项stub测试及canonical重复PASS，安装SHA c1eea7c3…；不要宣称任意alias/external都受保护。
+- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary 与 257 输出；旧哈希清单不能证明文件仍在，
+  原 binary SHA d661551f… 当前不可用。共享输出不得承担长期诊断归档。
+- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（精确 e611 源码表明此项在 GC 前返回，frequency=never 不足）；
+  官方 archive 与 installed binary 哈希相同、tag 绑定 exact 源码。后续 pinned 调用显式 `--config build.gc.enabled=false`。
+- 已安装 wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入最终 GC=false，其他命令未保护；
+  不要宣称任意 alias/external 都受保护。
 - Shutdown明确ephemeral才允许None writer，Some writer仍append+flush失败关闭；真实owners成功后
   同步收束active并保pending，通知逐项无await交给现commit owner避免取消丢后缀。无新authority；
   owner/canonical10exactPASS，原两fixtureFAIL日志保留。证据shutdown-contract-implementation-66da37f66-dev3。
@@ -68,29 +63,25 @@
 
 ## 工作与交付边界
 
-- owner 本人实现、修复、验证和提交；child 只做只读探索/独立 review，不代写产品或测试。
-- 固定 checkout 独立开发；已批准范围内自主推进 review/普通测试与构建，不设例行 Node/Cargo 槽。
-  真阻塞、实质扩域、共享 contract/资源冲突才协调；PM 集成，完整 Capsule/安装/重启只在 canonical 执行。
-- canonical 为 `~/.morpheus/source_workspace`；固定 dev、dev-2、dev-3 同级。
-  `~/Projects/my-codex*` 仅旧只读/恢复来源；dev 提交后 merge，不手工复制/apply 到 main。
-- 同区域/语义链 follow-up 优先续派原 owner；更换须有忙碌、隔离或依赖冲突等原因。
-  协作角色以 `.morpheus/agents/` 为准；一个 owner 复用一个固定 reviewer。
-- review 绑定具体字节；最终 PASS 后相同字节提交无需重复 review，交哈希与 committed diff 供 PM 核验。
+- owner 本人实现、修复、验证和提交；child 只做只读探索/独立 review，不代写产品或测试。同区域/语义链 follow-up
+  优先续派原 owner（除非忙碌/隔离/依赖冲突）；协作角色以 `.morpheus/agents/` 为准，一个 owner 复用一个固定 reviewer。
+- 固定 checkout 独立开发；已批准范围内自主推进 review/普通测试与构建，不设例行 Node/Cargo 槽。真阻塞、实质扩域、
+  共享 contract/资源冲突才协调；PM 集成，完整 Capsule/安装/重启只在 canonical 执行。canonical 为
+  `~/.morpheus/source_workspace`，固定 dev、dev-2、dev-3 同级；`~/Projects/my-codex*` 仅旧只读/恢复来源，dev 提交后 merge。
+- review 绑定具体字节；最终 PASS 后相同字节提交无需重复 review，交哈希与 committed diff 供 PM 核验；
   格式/测试/临时接线变化仍需同 reviewer 审增量，未解决复审不得撤回。
-- 临时测量 runner 启动前保存输入/配置 hash 与有效 nested Cargo/rustc；有界回收自建进程组，
-  异常落盘并非零退出；leader 退出不代表子进程退出。旧 PASS 不代替当前能力核查。
-- Cargo.lock seed 不保证 generate-lockfile 保版本或后续 locked run 成功；须核 exact
-  name/version/source/checksum/依赖边与实际 A/B exit。JSON 用原生 list，shell 显式传播失败。
-- Rust consumer 审计须解析 dependency rename 与 lib.name（如 `tool_service_api`），不按 package 名猜。
-  代码健康选题须查 exclusions 与完整 archive；既有 NO-GO 无新职责证据不重开。
-- tranche 仅在产品队列空且无高风险交付在途时开展；有 before/after ownership、回归矩阵与收口点，
-  不演变为背景重写；固定 worktree 可并行独立边界，共享语义/机械大范围改动由 canonical 独占。
-- merge、构建、安装与用户验收必须区分；重大改动及时完整 Capsule，低风险可明确 pending delivery。
-  文档不构建/重启；桌面 manifest 不含独立 CLI 时，不能把 TUI 源码/CLI build 称为 CLI 已安装。
-- installed-content-equivalent 仅适用于核实 metadata 唯一差异且 entries/launch/target/hash/signature 一致；
-  不冒称 manifest 逐字相等或旧 source 已更新。Done 基线在收尾 followup 后采集，后续真实回合需归因。
-- Morpheus 是自有 runtime 产品；`codex_cli` 是外部官方 provider。代码默认语义名，不滥加产品名前缀。
-  参考 harness 在 `~/.morpheus/reference-sources/`，只读参考，不是主线 checkout。
+- 临时测量 runner 启动前保存输入/配置 hash 与有效 nested Cargo/rustc；有界回收自建进程组，异常落盘并非零退出；
+  leader 退出不代表子进程退出。旧 PASS 不代替当前能力核查。
+- Cargo.lock seed 不保证 generate-lockfile 保版本或后续 locked run 成功；须核 exact name/version/source/checksum/
+  依赖边与实际 A/B exit。JSON 用原生 list，shell 显式传播失败。Rust consumer 审计须解析 dependency rename 与
+  lib.name（如 `tool_service_api`）；代码健康选题须查 exclusions 与完整 archive，既有 NO-GO 无新职责证据不重开。
+- tranche 仅在产品队列空且无高风险交付在途时开展；有 before/after ownership、回归矩阵与收口点，不演变为背景重写；
+  固定 worktree 可并行独立边界，共享语义/机械大范围改动由 canonical 独占。
+- merge、构建、安装与用户验收必须区分；重大改动及时完整 Capsule，低风险可明确 pending delivery。文档不构建/重启；
+  桌面 manifest 不含独立 CLI 时不能把 TUI 源码/CLI build 称为 CLI 已安装。installed-content-equivalent 仅适用于
+  metadata 唯一差异且 entries/launch/target/hash/signature 一致，不冒称 manifest 逐字相等或旧 source 已更新。
+- Morpheus 是自有 runtime 产品；`codex_cli` 是外部官方 provider。代码默认语义名，不滥加产品名前缀；
+  `~/.morpheus/reference-sources/` 只读参考，不是主线 checkout。
 
 ## 状态 authority 与恢复
 
@@ -101,17 +92,17 @@
 - 模型持续运行是活性目标：retryable transport/provider/lifecycle failure 应可取消、可观察、durable 自动恢复；
   次数只控制 backoff/fallback/telemetry。取消、typed non-retryable auth/policy/protocol/input、
   或无幂等/reconciliation 证据的 ambiguous side effect 才能阻断；后者须有 blocked 与继续/接管路径。
-- R307：生产 ModelRequestError adapter 为进程内直接传递；必须保原 CodexErr 与唯一 is_retryable 判定。
-  原字符串往返将 InvalidRequest 等误转 Stream，实证连续HTTP400重试。180e588d8已安装2dee5fdb83ed；
-  私有 serde(skip) owned source 不跨序列化，旧message/kind形状及legacy fallback保持。具体400拒绝字段未知。
+- R307：生产 ModelRequestError adapter 必须进程内直接传递，保原 CodexErr 与唯一 is_retryable 判定；
+  字符串往返会把 InvalidRequest 误转 Stream 并触发连续 HTTP 400 重试（180e588d8 已安装 2dee5fdb83ed）。
+  私有 serde(skip) owned source 不跨序列化，旧 message/kind 形状与 legacy fallback 保持；具体 400 拒绝字段未知。
 - 断链保 durable completed items/确认工具结果，无法证明的未完成输出 retract/drop 后从 durable history 新请求；
   不为短暂中间态预建复杂持久状态机。恢复 gate 与替代恢复必须同切片交付，不能安装半迁移。
 - restart prepare 仅将真正 active turns 写为 typed interrupted 并完成 barrier；任一失败阻止切换。
   启动单次 thread/list 对 interrupted 各发一条普通恢复 input，后续由正常后端生命周期推进。
-- Done owner/reviewer shutdown 不覆盖 Completed 或制造恢复 input；正常 teardown 不擦除真实 interrupted。
+- Done owner/reviewer shutdown 不覆盖 Completed、不造恢复 input；正常 teardown 不擦真实 interrupted。
   Session teardown 复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
 - active goal completion/continuation 与 restart gate 同调度边界；prepare 借真实 permit 纳入真实 TurnStarted，
-  goal/DB 复验失败 Blocked 并恢复旧调度；不合成假 TurnAborted 或只有 Active metadata 而无继续入口。
+  goal/DB 复验失败则 Blocked 并恢复旧调度；不合成假 TurnAborted 或只有 Active metadata 而无继续入口。
 - cold turn/start 在 submit 前安装幂等 conversation listener，以真实事件更新 durable lifecycle；
   不能依赖客户端先 resume、清 interrupted 或修 DB。
 - 协议只带当前 contract 必需事实；Launcher PID/start identity/generation 留进程监督层，
@@ -120,8 +111,8 @@
   不做 persisted+live merge。unloaded/cold restore 才读 persisted，不能拿最后 persisted turn 覆盖 running。
 - reload 排查顺序：事件发出→Limited 持久化→thread-history/protocol replay→runtime registration→renderer。
   Extended 有事件不等于 reload 可恢复；稳定 item 应 live 可见且 reload 可恢复，payload 须有界。
-- `UnifiedExecStartup`/`Agent` ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复。
-  initial_wait 内结束只展示 tool call/result；真正异步 output/exit 与 subscription fact 才另展示 command event。
+- `UnifiedExecStartup`/`Agent` ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复；
+  initial_wait 内结束只展示 tool call/result，真正异步 output/exit 与 subscription fact 才另展示 command event。
 - 新 rollout 为 `sessions/YYYY/MM/DD/rollout-<timestamp>-<thread_id>/rollout.jsonl` 容器，
   head/segments.json 同目录；兼容旧 flat/segmented。by-id 只读 manifest head，不读旧大文件/完整 chain；
   显式 segment path 保调试语义；新 head 自带 SessionMeta 与 compact checkpoint。
@@ -148,109 +139,102 @@
 - 全局虚拟 `/` namespace 跨 project/root；relative 从当前 path 解析，raw ThreadId 受 directory visibility。
   无 explicit path 的普通 root 从 persisted cwd basename 派生；restore 按目标 cwd 重载 config。
   `/root` 仅兼容，不再定义全局根；不能复建 state all-status SQL 平行路径 authority。
-- native cold followup 复用 same-ID registry identity/guard；锁/token 原子核 target/path/parent，
-  失败先清 runtime 再 Drop；typed close 不复活，token 活跃时不跨 path 迁移，不用旧 snapshot 覆盖 metadata。
-- child notification 是 status/update 而非严格 subtree completion；active goal/pending input 阻止通知，
-  同 lifecycle 去重、waiting→final 可再通知。bookkeeping 不定义 active，WaitChild 取 direct child 本地状态。
+- native cold followup 复用 same-ID registry identity/guard；锁/token 原子核 target/path/parent，失败先清 runtime 再 Drop；
+  typed close 不复活，token 活跃时不跨 path 迁移，不用旧 snapshot 覆盖 metadata。
+- child notification 是 status/update 而非严格 subtree completion；active goal/pending input 阻止通知，同 lifecycle 去重、
+  waiting→final 可再通知。bookkeeping 不定义 active，WaitChild 取 direct child 本地状态。
 - `poll_event` 统一 command/child/inter-agent 唤醒；空参数，runtime 注入 timeout/backoff，typed pending event
   可同 turn 继续。workflow JS 用 target-specific `await agent.wait()`，低层 event.poll 不做普通轮询替代。
-- 生产 lifecycle 不按 tool 名、文案、provider 或 fixture 特判；等待信号复用 pending-input 链。
-  final 后 late async input 留 mailbox，下轮消费；accepts_async_input_for_current_turn 是 turn-local gate。
+- 生产 lifecycle 不按 tool 名、文案、provider 或 fixture 特判；等待信号复用 pending-input 链。final 后 late async input 留 mailbox
+  下轮消费；accepts_async_input_for_current_turn 是 turn-local gate。
 - `on_task_finished` 是 post-turn 唯一提交点：锁内取 leftover、查 thread pending、清旧 active、决定锁外 effects；
-  只有 inspect_pending_input=Accepted 的 leftover 直接启动 follow-up，Blocked 不启动空 turn。
-  没有持久 PostTurn 状态；active turn 不代表仍接收输入，MailboxDeliveryPhase 已删除。
+  只有 inspect_pending_input=Accepted 的 leftover 直接启动 follow-up，Blocked 不启动空 turn。无持久 PostTurn 状态；
+  active turn 不代表仍接收输入，MailboxDeliveryPhase 已删除。
 - native/external 一等 provider-neutral 边界；model-visible tools/schema 分离，共享 control/communication/pending facts。
   external 不隐含支持 native agent_type/role/model；root route/capability 需真实支持，不能只隐藏工具绕过。
-- external bridge 注入并解析协作 schema/stdin/stdout；typed 输入输出透明展示/reload，不能只 fake UI。
-  tool spec reinjection 由 bridge 负责，compact-aware/有界 repair，不假设 provider 保留、不每次重复整份。
-- external spawn/history/tool start-complete/terminal status bounded typed 持久化；raw external JSON 不作普通消息。
+- external bridge 注入并解析协作 schema/stdin/stdout；typed 输入输出透明展示/reload，不能只 fake UI。tool spec reinjection
+  由 bridge 负责，compact-aware/有界 repair，不假设 provider 保留、不每次重复整份。
+- external spawn/history/tool start-complete/terminal status bounded typed 持久化，raw external JSON 不作普通消息；
   inter-agent envelope 仅模型格式，展示 CollabAgentMessage/StatusUpdate，compact head 后继续接 live items。
 - external durable recovery 基于 Open spawn edge：Completed 可恢复列出，无可重连 process 的 running 明确 Interrupted；
-  Closed+Shutdown 不进默认 list/resolve。list_agents 仍依赖 runtime registry，不能只改查询来解决未注册问题。
-- OpenCode descriptor 有 session id 仍缺 durable endpoint/input ownership/wait facts，cold restore 禁止伪装可重连。
-  external-source fork 当前是 native target from-history，非 external fork；后者须 fresh session、typed source及全链测试。
+  Closed+Shutdown 不进默认 list/resolve。list_agents 仍依赖 runtime registry，不能只改查询解决未注册问题。
+- OpenCode descriptor 有 session id 仍缺 durable endpoint/input ownership/wait facts，cold restore 禁止伪装可重连；
+  external-source fork 当前是 native target from-history，非 external fork（后者须 fresh session、typed source 及全链测试）。
 - Claude CLI stream-json、OpenCode HTTP/SSE 为 adapter transport；Codex app-server 需专用 remote JSON-RPC adapter，
   不能引入 app-server-client 反向依赖。codex_cli error willRetry=true 仅重试状态，否则 bounded typed error/terminal。
-- workflow 是可恢复有限状态/typed 门禁，不是可靠性保证；PM 保留依赖/拆分/验收语义判断。
-  owner wait/timeout/完成消费/校验由 workflow runtime 持有，PM turn 结束不自动持续监督；
-  只固化高价值可验证转移，不膨胀状态机。core gate 提供窄 introspection，策略留 plugin/hook。
+- workflow 是可恢复有限状态/typed 门禁而非可靠性保证；owner wait/timeout/完成消费/校验归 workflow runtime，
+  PM turn 结束不自动持续监督；只固化高价值可验证转移，不膨胀状态机，core gate 提供窄 introspection、策略留 plugin/hook。
 
 ## Config、Compact、usage 与 UI
 
 - home 为 MORPHEUS_HOME（默认 ~/.morpheus），project assets 为 .morpheus；不兼容 project .codex，
-  外部 codex_cli/~/.codex/.codex-plugin 保原义。
-- instructions 顺序：cwd AGENTS hierarchy→home instructions 直属普通非隐藏文件→启用 Project instructions
-  →legacy instruction_files；canonical 去重、共享 project_doc_max_bytes，sources 只报实际正文贡献。
-  通用 `# Instructions for` marker，旧 AGENTS marker 仅历史兼容；session 本地读取不依赖执行环境。
-- ordinary context 按同次读取/预算后的正文 occurrence 增量追加，role/catalog 独立；
-  initial/compact 仍 combined，删除不撤回历史、重加重发、组内重排仅该组 fallback，预算挤短也是变化。
-- workflow discovery 来自 config_layer_stack 的 project .morpheus/workflows 与 discovery_context。
-  skills discovery 仅有界 name/description/path/roots metadata，不读 SKILL body；
-  body 只能来自明确 injection/trigger，baseline/diff/compact 不扩大为 loaded。
-- compact 是独立 phase，仍支持 workspace/home COMPACT.md 与内置 fallback；复用普通 build_prompt 链，
-  仅在 compact 调用点传空 TurnToolInputs，普通 turn 工具可见性不变。
-  replacement 只 initial context、近期真实 user、当前 compact 最后 assistant；
-  不复制 memory checkpoint，不展示 compact turn/row，客户端按需加载 history。
+  外部 codex_cli/~/.codex/.codex-plugin 保原义。instructions 顺序：cwd AGENTS hierarchy→home instructions 直属普通
+  非隐藏文件→启用 Project instructions→legacy instruction_files；canonical 去重、共享 project_doc_max_bytes，
+  sources 只报实际正文贡献。通用 `# Instructions for` marker，旧 AGENTS marker 仅历史兼容；session 本地读取不依赖执行环境。
+- ordinary context 按同次读取/预算后的正文 occurrence 增量追加，role/catalog 独立；initial/compact 仍 combined，
+  删除不撤回历史、重加重发、组内重排仅该组 fallback，预算挤短也是变化。
+- workflow discovery 来自 config_layer_stack 的 project .morpheus/workflows 与 discovery_context；skills discovery 仅有界
+  name/description/path/roots metadata、不读 SKILL body，body 只能来自明确 injection/trigger，baseline/diff/compact 不扩大为 loaded。
+- compact 是独立 phase，仍支持 workspace/home COMPACT.md 与内置 fallback；复用普通 build_prompt 链，仅在 compact 调用点传空
+  TurnToolInputs。replacement 只 initial context、近期真实 user、当前 compact 最后 assistant；不复制 memory checkpoint，
+  不展示 compact turn/row，客户端按需加载 history。
 - compact final 仅取当前 compact prompt 后最后 assistant；PostCompact Continue 后一次性物化 fresh context。
-  BeforeLastUserMessage 共享 reference/display 与 user baseline；DoNotInject 只原子更新 baseline，reference None。
+  BeforeLastUserMessage 共享 reference/display 与 user baseline；DoNotInject 只原子更新 baseline、reference None。
   durable Compacted+optional TurnContext flush 后才发布新 head/live baseline，失败不露部分 checkpoint。
 - loaded skills 是当前可信 body 状态，successful compact 清除 compact 前 load 的 current-state，不是永久历史标记。
-- overflow recovery suffix-staged：真实 ContextWindowExceeded 后暂存尾 suffix，compact prefix，必要扩大 suffix，
-  成功接回并重试；不删 persisted、不重复展示/持久化 suffix，visible_replacement_history_len 保 reload；
-  单条 current input 本身过大仍明确报错。
-- auto compact：正数 auto_compact_token_limit 是绝对值，不再乘 ratio；
-  否则 ceil(context_window×ratio)，默认0.90；manual/model-switch/overflow 各自独立。
+- overflow recovery suffix-staged：真实 ContextWindowExceeded 后暂存尾 suffix、compact prefix、必要时扩大 suffix，
+  成功接回重试；不删 persisted、不重复展示/持久化 suffix，visible_replacement_history_len 保 reload；单条输入过大仍报错。
+- auto compact：正数 auto_compact_token_limit 是绝对值不再乘 ratio；否则 ceil(context_window×ratio)，默认 0.90；
+  manual/model-switch/overflow 各自独立。
 - User Config unset 是本层未设置，null 只删目标键，已不存在则 noop；不是全部配置起点或指定默认 provider。
   effective provider 优先 request→selected profile→merged cfg→openai；inherited 是移除当前字段后其它 enabled layers 合并。
-- User model select 仅投影已有 runModels catalog，按 draft/inherited provider 过滤，同 slug 合并，
-  current/custom/unknown 保留；loading/empty/error 不清值，改 provider 不清 model、不隐式写 provider或另建请求。
-  Thread model 仍 input，Provider disabled；原 dirty/CAS/Apply/secret 门禁保留。
-- Config 使用 selectedThreadId 唯一上下文、实际 cwd 的 shared target，不造 thread-private 文件；
-  Electron IPC 代理 app-server config API，不直接 fs 拼写 TOML。资源 preview 同页 readonly Markdown，
-  main 重核 scope/context/section、bounded256KiB FD UTF8/nofollow/nonblock/regular-file；非普遍外部 writer race 保证。
-- basic 自有 User provider 可编辑；advanced/secret/unsupported 只读是防整表 replace 丢隐藏字段，
-  与 builtin/managed/其它来源/file readonly 分开。R295 未实现；不能只解禁 UI，未来须安全字段 patch/CAS 契约。
-  Provider onboarding 用现 account API；OpenAI apiKey/chatgpt 才视 authenticated，不虚构通用 Connector OAuth。
+- User model select 仅投影已有 runModels catalog，按 draft/inherited provider 过滤、同 slug 合并，current/custom/unknown 保留；
+  loading/empty/error 不清值，改 provider 不清 model 也不隐式写 provider；Thread model 仍 input、Provider disabled，dirty/CAS/Apply/secret 门禁保留。
+- Config 使用 selectedThreadId 唯一上下文、实际 cwd 的 shared target，不造 thread-private 文件；Electron IPC 代理 app-server
+  config API，不直接 fs 拼写 TOML。资源 preview 同页 readonly Markdown，main 重核 scope/context/section、
+  bounded 256KiB FD UTF8/nofollow/nonblock/regular-file；不保证普遍外部 writer race。
+- basic 自有 User provider 可编辑；advanced/secret/unsupported 只读以防整表 replace 丢隐藏字段，与 builtin/managed/file readonly 分开。
+  R295 未实现；不能只解禁 UI，未来须安全字段 patch/CAS 契约。Provider onboarding 用现 account API；OpenAI apiKey/chatgpt
+  才视 authenticated，不虚构通用 Connector OAuth。
 - Settings Provider registry/model_options 与当前/thread model selection 分工；不写全局 model/provider 冒充新增模型。
-  catalog authority 在 model-service remote compatibility/bundled fallback，更新 version 使旧 cache 自动失效，
-  不硬编码前端新模型或要求用户删 cache；renderer Thread overlay 可 provider=null，wire/持久化仍 string。
+  catalog authority 在 model-service remote compatibility/bundled fallback，更新 version 使旧 cache 失效；不硬编码前端新模型
+  或要求用户删 cache；renderer Thread overlay 可 provider=null，wire/持久化仍 string。
 - usage/cache presence 保 Missing/Integer/Invalid；source strict decode 先行，私有 stats best-effort 不引 provider 错误。
   cache ratio 与 context 占用独立，compact epoch sum(cached)/sum(input)，pending 保旧值；不从 TokenUsage 补覆盖。
-- reportedUsage valid pair（含0/0）保恢复事实，partial 仅 positive input 且标 Reported requests；
-  legacy 缺总量 Unknown 到 compact；HTTP/Chat hidden retries/redirects 不证 physical attempts，WS 要 owner 完整覆盖证据。
-  不加 durable request ledger，不把局部 Known live sample 推成全 provider/partial 安装验收。
-- context usage 是当前 history bytes/估算 occupancy，非精确 wire tokens；tools metadata 是最新 prepared registered definitions，
+- reportedUsage valid pair（含0/0）保恢复事实，partial 仅 positive input 且标 Reported requests；legacy 缺总量 Unknown 到 compact。
+  HTTP/Chat hidden retries/redirects 不证 physical attempts，WS 要 owner 完整覆盖证据；不加 durable request ledger，
+  不把局部 Known live sample 推成全 provider/partial 安装验收。
+- context usage 是当前 history bytes/估算 occupancy 而非精确 wire tokens；tools metadata 是最新 prepared registered definitions、
   覆盖不累积，observed empty 与 unknown 分开；instructions/role/environment/async 占 I/O，skills 维持独立语义。
-- generation facts 复用 usage/compact checkpoint，TTFT 与 output rate 独立样本/覆盖，Partial/unknown 明示，
-  不添加 request ledger。i18n 只翻产品文案；用户/模型/tool/code/path/raw error 与 annotation model-input wrapper
-  保原文，OS permission 文案由 OS/bundle 控制；Android companion i18n 不据桌面 installed 推成完成。
-- File 复用 OS picker/Text/Image：草稿 metadata，send snapshot 读 bytes，main 独立签名/UTF8核验，
-  text/file1MiB、batch4MiB；无 Rust File schema/path authority。原子失败留草稿，清理 accepted IDs 不删后续编辑。
-- 所有用户工作流先明入口/反馈/确认/取消接管/恢复/审计/完成证明，再选 UI；真实操作位置不被模拟展示替代。
-  picker 复用既有边界不扩 composer；Upcoming 在 Skills 后自然流；raw kind-only drag 不伪造 truthy active ID。
-- Annotate inline Markdown remount→observer→layout feedback 已以稳定组件/context 修复；保 observer。
-  R296 以 composer collection 为唯一 authority，未发送的已 Add targets 仍为普通 Annotate boxes；
-  mode 保 active，新批次不重复 prior payload。Skills list/detail 有界滚动，未知 Compact source 为 Unavailable。
-- image_ref 权限扫描真实 for_prompt typed outputs（含 quarantine/normalization）；非图片 turn 不授权。
-  view_image 成功后发原格式 attachment tag+typed pixels，同 code-mode ID；旧无ID结果不追注册。
-  exec stdout 是文本，不能 shell-base64/PIL roundtrip 充图像输入；用 typed ImageContent/合法 image tool。
+- generation facts 复用 usage/compact checkpoint，TTFT 与 output rate 独立样本/覆盖，Partial/unknown 明示，不加 request ledger。
+  i18n 只翻产品文案；用户/模型/tool/code/path/raw error 与 annotation wrapper 保原文，OS permission 文案由 OS/bundle 控制；
+  Android companion i18n 不据桌面 installed 推成完成。
+- File 复用 OS picker/Text/Image：草稿 metadata，send snapshot 读 bytes，main 独立签名/UTF8 核验，text/file 1MiB、batch 4MiB；
+  无 Rust File schema/path authority。原子失败留草稿，清理 accepted IDs 不删后续编辑。
+- 所有用户工作流先明入口/反馈/确认/取消接管/恢复/审计/完成证明，再选 UI；真实操作位置不被模拟展示替代。picker 复用
+  既有边界不扩 composer；Upcoming 在 Skills 后自然流；raw kind-only drag 不伪造 truthy active ID。
+- Annotate inline Markdown remount→observer→layout feedback 已以稳定组件/context 修复，保 observer。R296 以 composer collection
+  为唯一 authority，未发送的已 Add targets 仍是普通 Annotate boxes；mode 保 active，新批次不重复 prior payload。
+  Skills list/detail 有界滚动，未知 Compact source 为 Unavailable。
+- image_ref 权限扫描真实 for_prompt typed outputs（含 quarantine/normalization），非图片 turn 不授权；view_image 成功后发原格式
+  attachment tag+typed pixels、同 code-mode ID，旧无 ID 结果不追注册。exec stdout 是文本，不能 base64/PIL roundtrip 充图像输入。
 - Browser 是 Chromium WebContentsView+preload annotation/capturePage/CDP，App Annotate 是 React DOM rect/descriptor；
-  Monaco/xterm 依赖 DOM。无已证 GPUI Chromium host 或量化不可恢复瓶颈，不授权 Electron rewrite。
-- Computer Use exact-window visual evidence 不能因 AX trusted 消失；overlay click-through 紧邻目标正常层级，
-  后台交 WindowServer occlusion，不激活/raise/全局置顶/动系统鼠标，不绕 target-bound AX。
-- `publish_artifact` 是唯一 model-visible 发布入口，typed ConversationArtifact 走 live/reload/persistence；
-  不恢复旧 marker parser，不从普通 Markdown/code block 自动解析 artifact，不作为 runtime inspection/control。
-- HTML sandbox 可自包含 script，但禁止 same-origin/top-navigation/forms/popups；SVG 禁 script，Markdown 复用 MarkdownContent。
-  URL artifact 是有界 http/https card，须用户显式 action 才导航 Browser，发布本身不导航。
+  Monaco/xterm 依赖 DOM。无已证 GPUI Chromium host 或量化不可恢复瓶颈，不授权 Electron rewrite。Computer Use exact-window
+  visual evidence 不能因 AX trusted 消失；overlay click-through 紧邻目标正常层级，后台交 WindowServer occlusion，
+  不激活/raise/全局置顶/动系统鼠标，不绕 target-bound AX。
+- `publish_artifact` 是唯一 model-visible 发布入口，typed ConversationArtifact 走 live/reload/persistence；不恢复旧 marker parser，
+  不从普通 Markdown/code block 自动解析 artifact，不作为 runtime inspection/control。HTML sandbox 可自包含 script，但禁止
+  same-origin/top-navigation/forms/popups；SVG 禁 script，Markdown 复用 MarkdownContent。URL artifact 是有界 http/https card，
+  须用户显式 action 才导航 Browser，发布本身不导航。
 - reasoning 默认不在 transcript 展示，保 typed data/schema/context usage/token accounting；
   [artifact/客户端原约束](pm-progress-archive/project-understanding-history-2026-11-11.md#key-module-map)保详细入口。
 
 ## Capsule、客户端与验证入口
 
-- signed App Bundle 是只读 Launcher+Seed；Main/preload/renderer/app-server/config 同 verified release，
-  external artifacts current/previous 两代、Seed 独立 fallback；不写 bundle 或激活时重新 codesign。
-- source workspace 是候选生产能力而非启动依赖；无源码仍跑 Seed/external，restart typed disabled；
-  不自动 clone/build/pull/reset。`/self` 仅真实源码结构 materialize，IPC 只发该 cwd；Cmd+P 是专用 self 输入方向。
+- signed App Bundle 是只读 Launcher+Seed；Main/preload/renderer/app-server/config 同 verified release，external artifacts
+  current/previous 两代、Seed 独立 fallback；不写 bundle 或激活时重新 codesign。source workspace 是候选生产能力而非启动依赖；
+  无源码仍跑 Seed/external，restart typed disabled；不自动 clone/build/pull/reset。`/self` 仅真实源码结构 materialize，
+  IPC 只发该 cwd；Cmd+P 是专用 self 输入方向。
 - 完整 restart 在 selection/spawn 前停止旧受信进程树；禁止 daemonize/double-fork/setsid/group escape。
   逃逸/超时/身份或归属歧义/残留 durable Blocked；CooperativeObservedEmpty 非 kernel-contained/敌对同UID强证明。
   hot typed reject，legacy full 仅映射同一完整重启；失败退 previous，无 previous 退 Seed。
@@ -263,15 +247,25 @@
 - 关键入口：thread-service `session/codex_runtime.rs`、`agents_md.rs`、`session/turn_context.rs`、tools/wait；
   rollout `src/policy.rs`；app-server `request_processors`/thread ops 与 `tests/suite/thread_start.rs`；
   thread-history `handle_event`；protocol `event_mapping.rs`/`thread_history/tool_events.rs`；客户端 `apps/root-worker-prototype`。
-- protocol/thread_history/tests 历史目录未整体接线；已迁 active snapshot/TurnContext 用例到真实
-  protocol::tests::thread_and_turn，剩余孤立 attrs 不能算覆盖，不盲接/删除独有断言；Bazel glob 也不证明 Rust 可达。
-- 裸 Session fixture 的 DisabledToolService 不证明生产 dispatch gate；需真实 ThreadService/AgentControl 保活
-  home/cwd、按 mock 选 HTTP/WS；不为 fixture 放宽 permit/path gate，Arc::get_mut 的 Weak 条件不能绕真实 ownership。
+- protocol/thread_history/tests 历史目录未整体接线；已迁 active snapshot/TurnContext 用例到真实 protocol::tests::thread_and_turn，
+  剩余孤立 attrs 不算覆盖，不盲接/删除独有断言；Bazel glob 也不证明 Rust 可达。裸 Session fixture 的 DisabledToolService
+  不证明生产 dispatch gate；需真实 ThreadService/AgentControl 保活 home/cwd、按 mock 选 HTTP/WS；不为 fixture 放宽
+  permit/path gate，Arc::get_mut 的 Weak 条件不能绕真实 ownership。
 - 默认最小必要验证；review PASS 前不跑 Rust/Cargo。后端启动路径在 checkout 根运行
-  `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`；
-  仅 CLI/TUI 变更加 codex-cli；不默认全 cargo test/广域 fix/snapshot/schema/lockfile workflow。
+  `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`；仅 CLI/TUI 变更加 codex-cli；
+  不默认全 cargo test/广域 fix/snapshot/schema/lockfile workflow。
 - sandbox V8 aarch64 库404为既有 exact-base 构建缺口，不把默认 Capsule PASS 称 sandbox 安全构建 PASS。
   synthetic alloc/requested bytes 不等于 RSS/CPU/线上频率/延迟/物理磁盘或恢复 E2E；skip/编译不冒充测试运行。
+- 测量 app-server 内存必须用隔离 `MORPHEUS_HOME` + 独立端口 + 同一安装态二进制，并按「空 home / +config / +单个 rollout /
+  +完整 sessions / +N 次 read」分层取样。实测基线约 40MB；完整 3.9GB sessions 只到约 370MB；每加载一个 thread 增 70–90MB；
+  同一 thread 重复 read 每次再增约 18MB 但 `heap` 的 640B 桶数不变（分配器高水位，非堆对象泄漏）。因此「启动固定占 1.5GB」
+  是错误归因，640B 桶也不是 `EventMsg`(720B) 或 `RolloutItem`(736B)——两者落在 768B 桶且量级小 30 倍。
+- `thread/read` 对未加载 thread 会 auto-resume 并**急切**启动全部 MCP server（`McpConnectionManager::new` 内逐个 `spec.start`），
+  每次冷读拉起约 4 个、每个约 270–290MB 的子进程。惰性能力已存在于 `ensure_client()`（release 后按需重启），修复方向是把
+  首次启动也推迟到 `ensure_client`，同时保持 turn/tool/`list_all_tools` 必须等到就绪的不变量。
+- `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）安装态实测有效：
+  live thread `view_ms` 从 535–565ms 降到 13–85ms，冷读首投影仍 380–560ms，冷/热 turns 内容逐字节一致。
+  `(!legacy_init_context_facts.is_empty()).then_some(revision)` 是**正确**写法：facts 为空表示未发生原地改写，正该走缓存。
 
 ## 代码健康保留门禁与职责索引
 
@@ -297,17 +291,11 @@
   provider-neutral nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。
 - 依赖删边不证明包不构建/统一 features 等价；readonly测试、格式旧债、临时 oracle 与线上端到端分开。
   已退休 CSV job tools、Terminal 批量 Reattach、无consumer便利 API/DTO/registry 不为旧测试复建平行 authority。
-- 模型容量三字段语义（`protocol/src/openai_models.rs`、`app-server/src/models.rs`、
-  `model-service/src/provider_runtime.rs`）：
-  `max_context_window` 是模型支持上限（硬天花板）；`context_window` 是实际生效窗口，
-  写入时会被 `min(context_window, max_context_window)` 夹住；运行时
-  `ModelInfo::resolved_context_window()` = `context_window.or(max_context_window)`，
-  即优先 `context_window`、缺失才回退 `max_context_window`；
-  `auto_compact_token_limit` 未设时由 `context_window` 与比例推导。
-  因此 UI 必须对“填了超过上限的 context_window 会被夹住”给出可见反馈，不能静默接受。
-- plugin-service 的插件加载在 async 路径上使用了同步 `std::fs`
-  （`loader.rs` 的 `load_plugin` → `manifest::load_plugin_manifest`、
-  `append_plugin_hook_file`、`configured_plugins_from_codex_home`），
-  而同文件其它位置已正确使用 `tokio::fs`。这会阻塞 tokio worker，
-  表现为 wall 时间远大于 CPU 时间（实测 47ms wall / 0ms CPU）。
-  判断此类问题要看 wall vs CPU，不能只看总耗时。
+- 模型容量三字段（`protocol/src/openai_models.rs`、`app-server/src/models.rs`、
+  `model-service/src/provider_runtime.rs`）：`max_context_window` 是硬天花板；
+  `context_window` 是生效窗口，写入时被 `min(context_window, max_context_window)` 夹住；
+  `resolved_context_window()` = `context_window.or(max_context_window)`；
+  `auto_compact_token_limit` 未设时由 `context_window` 与比例推导。UI 必须对夹取给出可见反馈。
+- plugin-service 插件加载在 async 路径误用同步 `std::fs`（`loader.rs` → `load_plugin_manifest`、
+  `append_plugin_hook_file`、`configured_plugins_from_codex_home`），阻塞 tokio worker，
+  表现为 wall 远大于 CPU（实测 47ms wall / 0ms CPU）；此类问题看 wall vs CPU。
