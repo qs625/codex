@@ -10,6 +10,12 @@ const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./br
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
+const {
+  buildArtifactErrorResponse,
+  buildArtifactSuccessResponse,
+  isArtifactToolCall,
+  normalizeArtifactArguments,
+} = require("./artifactTool.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
@@ -1107,6 +1113,10 @@ appServerClient.on("request", (request) => {
     void handleClientRelaunchRequest(request);
     return;
   }
+  if (isArtifactToolCall(request)) {
+    void handleArtifactToolCall(request);
+    return;
+  }
   if (!isApprovalServerRequest(request)) {
     void appServerClient.rejectServerRequest(
       request.id,
@@ -1123,6 +1133,34 @@ appServerClient.on("request", (request) => {
   }
   broadcast("codex:request", normalizeRequest(request));
 });
+
+/**
+ * Run a client-side `publish_artifact` call.
+ *
+ * The artifact is forwarded to the renderer for display only: it is never
+ * persisted by this process. Durability comes from the app-server persisting
+ * the `dynamic_tool_call_response` event, which the renderer projects back
+ * into an artifact card. The model always gets a typed response so the turn
+ * cannot stall.
+ */
+async function handleArtifactToolCall(request) {
+  const params = request?.params ?? {};
+  let response;
+  const normalized = normalizeArtifactArguments(params.arguments);
+  if (normalized.error) {
+    response = buildArtifactErrorResponse(normalized.error);
+  } else {
+    response = buildArtifactSuccessResponse();
+  }
+
+  try {
+    // The caller awaits this response with no timeout, so nothing may run
+    // before it that could throw.
+    await appServerClient.respondToServerRequest(request.id, response);
+  } catch (error) {
+    console.warn("[prototype] failed to answer publish_artifact call", error);
+  }
+}
 
 appServerClient.on("status", (status) => {
   if (!status.connected) {

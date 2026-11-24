@@ -46,6 +46,7 @@ use protocol::models::PermissionProfile;
 use protocol::models::ResponseItem;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
+use protocol::protocol::DynamicToolCallResponseEvent;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::McpServerRefreshConfig;
@@ -459,21 +460,57 @@ async fn request_dynamic_tool(
         return None;
     }
 
+    let started_at = std::time::Instant::now();
     session
         .send_event(
             turn,
             EventMsg::DynamicToolCallRequest(DynamicToolCallRequest {
-                call_id,
+                call_id: call_id.clone(),
                 turn_id: turn.turn_id_str().to_string(),
                 started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
-                namespace: tool_name.namespace,
-                tool: tool_name.name,
-                arguments,
+                namespace: tool_name.namespace.clone(),
+                tool: tool_name.name.clone(),
+                arguments: arguments.clone(),
             }),
         )
         .await;
 
-    rx_response.await.ok()
+    let response = rx_response.await.ok();
+
+    // Emit the completion event so the app-server projects an
+    // `item/completed` `DynamicToolCall` item (with the original `arguments`)
+    // and, in limited history mode, persists the response. Without this the
+    // client never sees a completed dynamic tool item, so client-rendered
+    // artifacts could not be rebuilt after a restart.
+    let response_event = match &response {
+        Some(response) => EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
+            call_id,
+            turn_id: turn.turn_id_str().to_string(),
+            completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+            namespace: tool_name.namespace,
+            tool: tool_name.name,
+            arguments,
+            content_items: response.content_items.clone(),
+            success: response.success,
+            error: None,
+            duration: started_at.elapsed(),
+        }),
+        None => EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
+            call_id,
+            turn_id: turn.turn_id_str().to_string(),
+            completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
+            namespace: tool_name.namespace,
+            tool: tool_name.name,
+            arguments,
+            content_items: Vec::new(),
+            success: false,
+            error: Some("dynamic tool call was cancelled before receiving a response".to_string()),
+            duration: started_at.elapsed(),
+        }),
+    };
+    session.send_event(turn, response_event).await;
+
+    response
 }
 
 impl ThreadContextCapability for Session {

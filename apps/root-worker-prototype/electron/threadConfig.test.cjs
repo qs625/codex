@@ -160,6 +160,40 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
   assert.equal(params.config.features.unified_exec, true);
 });
 
+test("buildCreateThreadStartParams declares the artifact dynamic tool for native threads", () => {
+  const params = buildCreateThreadStartParams({
+    threadMode: "project",
+    cwd: "/work/project",
+  });
+  assert.equal(params.dynamicTools.length, 1);
+  assert.equal(params.dynamicTools[0].name, "publish_artifact");
+
+  const explicitNative = buildCreateThreadStartParams({
+    threadMode: "project",
+    cwd: "/work/project",
+    threadProvider: "native",
+  });
+  assert.equal(explicitNative.dynamicTools.length, 1);
+});
+
+// app-server rejects a non-empty `dynamicTools` list for external CLI root
+// threads, so sending one there would make thread/start fail outright.
+test("buildCreateThreadStartParams omits dynamic tools for external providers", () => {
+  for (const threadProvider of ["claude_cli", "opencode", "codex_cli"]) {
+    const params = buildCreateThreadStartParams({
+      threadMode: "project",
+      cwd: "/work/project",
+      threadProvider,
+    });
+    assert.equal(params.threadProvider, threadProvider);
+    assert.equal(
+      params.dynamicTools,
+      undefined,
+      `${threadProvider} must not receive dynamicTools`,
+    );
+  }
+});
+
 test("buildSelfCommandThreadStartParams always targets self workspace", () => {
   const params = buildSelfCommandThreadStartParams({
     id: "/self",

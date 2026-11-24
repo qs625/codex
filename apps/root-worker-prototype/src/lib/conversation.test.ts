@@ -1116,87 +1116,6 @@ test("builds a workflow progress tool entry from typed thread items", () => {
   ]);
 });
 
-test("builds inline artifact entries from typed thread items", () => {
-  const entries = buildConversationEntries(
-    makeThread([
-      {
-        type: "conversationArtifact",
-        id: "artifact-1",
-        title: "Signup mock",
-        mimeType: "text/html",
-        content: "<main><h1>Signup</h1></main>",
-        language: "html",
-      },
-    ]),
-  );
-
-  assert.deepEqual(entries, [
-    {
-      id: "artifact-1",
-      kind: "artifact",
-      author: "",
-      role: "agent",
-      text: "Signup mock • text/html",
-      timestamp: formatClockTime(1),
-      attachments: [],
-      artifact: {
-        title: "Signup mock",
-        source: {
-          type: "inline",
-          content: "<main><h1>Signup</h1></main>",
-          mimeType: "text/html",
-          language: "html",
-          truncated: undefined,
-        },
-        mimeType: "text/html",
-        content: "<main><h1>Signup</h1></main>",
-        language: "html",
-        truncated: undefined,
-      },
-      turnId: "turn-1",
-    },
-  ]);
-
-  assert.deepEqual(buildConversationCells(entries), [
-    {
-      id: "artifact-1",
-      kind: "artifact",
-      entries,
-    },
-  ]);
-});
-
-test("builds url artifact entries from source union thread items", () => {
-  const entries = buildConversationEntries(
-    makeThread([
-      {
-        type: "conversationArtifact",
-        id: "artifact-1",
-        title: "Preview server",
-        source: {
-          type: "url",
-          url: "http://localhost:5173/",
-          mimeType: "text/html",
-          fallbackContent: "Local preview",
-        },
-        mimeType: "text/uri-list",
-        content: "http://localhost:5173/",
-      },
-    ]),
-  );
-
-  assert.equal(
-    entries[0].text,
-    "Preview server • text/html • http://localhost:5173/",
-  );
-  assert.deepEqual(entries[0].artifact?.source, {
-    type: "url",
-    url: "http://localhost:5173/",
-    mimeType: "text/html",
-    fallbackContent: "Local preview",
-  });
-});
-
 test("ordinary html or svg code blocks stay agent messages", () => {
   const entries = buildConversationEntries(
     makeThread([
@@ -1235,40 +1154,91 @@ test("ordinary markdown assistant messages stay on the message path", () => {
   assert.equal(entries[0].artifact, undefined);
 });
 
-test("compact projection removes prior artifact cells instead of archiving them", () => {
+// Client-side artifacts are appended after durable entries, so history
+// compaction cannot delete them. Pin that so a future refactor does not
+// accidentally route them through the compaction path.
+// A successful `publish_artifact` dynamic tool call renders as an artifact
+// card built from the item's own persisted `arguments`, so it survives a
+// restart with no client-side store.
+test("renders an artifact card from a successful publish_artifact dynamic tool call", () => {
   const entries = buildConversationEntries(
-    normalizeThreadSnapshot(
-      makeThreadWithTurns([
-        makeTurn(
-          [
-            {
-              type: "conversationArtifact",
-              id: "artifact-1",
-              title: "Inline chart",
-              mimeType: "image/svg+xml",
-              content:
-                '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" /></svg>',
-            },
-          ],
-          { id: "turn-1" },
-        ),
-        makeTurn(
-          [
-            {
-              type: "contextCompaction",
-              id: "compact-1",
-            },
-          ],
-          { id: "turn-2", startedAt: 2, completedAt: 2 },
-        ),
-      ]),
-    ),
+    makeThread([
+      {
+        type: "dynamicToolCall",
+        id: "call-1",
+        namespace: null,
+        tool: "publish_artifact",
+        arguments: {
+          title: "Inline chart",
+          source: {
+            type: "inline",
+            content: "<svg><circle /></svg>",
+            mimeType: "image/svg+xml",
+          },
+        },
+        status: "completed",
+        contentItems: [{ type: "inputText", text: "Artifact displayed." }],
+        success: true,
+        durationMs: 5,
+      },
+    ]),
   );
 
-  const cells = buildConversationCells(entries);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, "artifact");
+  assert.equal(entries[0].artifact?.title, "Inline chart");
+  assert.equal(entries[0].artifact?.mimeType, "image/svg+xml");
+  assert.equal(
+    entries[0].artifact?.source.type === "inline"
+      ? entries[0].artifact.source.content
+      : null,
+    "<svg><circle /></svg>",
+  );
+});
 
-  assert.equal(cells.length, 1);
-  assert.equal(cells[0].kind, "compact");
+test("a failed publish_artifact call stays an ordinary tool row, not an artifact card", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "dynamicToolCall",
+        id: "call-1",
+        namespace: null,
+        tool: "publish_artifact",
+        arguments: { title: "x", source: { type: "inline", content: "y", mimeType: "text/html" } },
+        status: "failed",
+        contentItems: [{ type: "inputText", text: "bad input" }],
+        success: false,
+        durationMs: 5,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, "tool");
+  assert.equal(entries[0].artifact, undefined);
+  assert.equal(entries[0].toolName, "publish_artifact");
+});
+
+test("other dynamic tool calls keep their ordinary tool row", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "dynamicToolCall",
+        id: "call-1",
+        namespace: null,
+        tool: "some_other_tool",
+        arguments: {},
+        status: "completed",
+        contentItems: [{ type: "inputText", text: "ok" }],
+        success: true,
+        durationMs: 5,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, "tool");
+  assert.equal(entries[0].artifact, undefined);
 });
 
 test("keeps consecutive ordinary tools grouped in one visible cell", () => {

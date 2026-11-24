@@ -2,7 +2,6 @@ import "../i18n/catalogs/conversation";
 import { outputWitness, type ClientPerformanceOperation, type OutputWitness } from "./clientPerformance";
 import { formatNumber, getTranslator } from "../i18n";
 import type {
-  ConversationArtifactSource,
   ConversationCell,
   ConversationEntry,
   InterAgentDisplayContentPart,
@@ -17,6 +16,10 @@ import {
 } from "./conversationActiveCommands";
 import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
+import {
+  ARTIFACT_TOOL_NAME,
+  normalizeArtifactArguments,
+} from "../../electron/artifactTool.cjs";
 import {
   createClockTimeFormatter,
   isCommittedContextCompactionItem,
@@ -62,7 +65,6 @@ type ConversationBuildState = {
 };
 
 const AGENT_STATUS_PREVIEW_MAX_CHARS = 120;
-const ARTIFACT_SUMMARY_MAX_CHARS = 96;
 const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
 
 type CollabAgentStateView = {
@@ -882,28 +884,6 @@ function buildConversationItemEntries(
     ];
   }
 
-  if (item.type === "conversationArtifact") {
-    return [
-      {
-        id: item.id,
-        kind: "artifact" as const,
-        author,
-        role: "agent" as const,
-        text: summarizeConversationArtifact(item),
-        timestamp,
-        attachments: [],
-        artifact: {
-          title: item.title || getTranslator("conversation")("artifact"),
-          source: conversationArtifactSource(item),
-          mimeType: item.mimeType,
-          content: item.content,
-          language: item.language,
-          truncated: item.truncated,
-        },
-      },
-    ];
-  }
-
   if (item.type === "contextCompaction") {
     return [buildContextCompactionEntry(item, { author, timestamp })];
   }
@@ -974,6 +954,19 @@ function buildConversationItemEntries(
     item.type === "mcpToolCall" ||
     item.type === "eventDrivenToolCall"
   ) {
+    // A successful `publish_artifact` call renders as an artifact card. The
+    // data comes from the persisted item's own `arguments`, so it survives a
+    // restart with no client-side store.
+    if (item.type === "dynamicToolCall") {
+      const artifactEntry = buildArtifactEntryFromDynamicToolCall(
+        item,
+        author,
+        timestamp,
+      );
+      if (artifactEntry) {
+        return [artifactEntry];
+      }
+    }
     const structuredOutput =
       item.type === "dynamicToolCall"
         ? item.contentItems
@@ -1352,53 +1345,58 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-function summarizeConversationArtifact(
-  item: Extract<ThreadItem, { type: "conversationArtifact" }>,
+/**
+ * Project a successful `publish_artifact` dynamic tool call into an artifact
+ * card.
+ *
+ * Returns `null` for any other tool, a failed call, or arguments that do not
+ * normalize, so the caller falls back to the ordinary tool row. The artifact
+ * is rebuilt from the persisted item's `arguments`; there is no client store.
+ */
+function buildArtifactEntryFromDynamicToolCall(
+  item: Extract<ThreadItem, { type: "dynamicToolCall" }>,
+  author: string,
+  timestamp: string,
+): ConversationEntry | null {
+  if (item.namespace != null || item.tool !== ARTIFACT_TOOL_NAME) {
+    return null;
+  }
+  if (item.success !== true) {
+    return null;
+  }
+  const normalized = normalizeArtifactArguments(item.arguments);
+  if (!normalized.artifact) {
+    return null;
+  }
+  const artifact = normalized.artifact;
+  return {
+    id: item.id,
+    kind: "artifact" as const,
+    author,
+    role: "agent" as const,
+    text: summarizeArtifactCard(artifact.title, artifact.mimeType, artifact.source),
+    timestamp,
+    attachments: [],
+    artifact: {
+      title: artifact.title,
+      source: artifact.source,
+      mimeType: artifact.mimeType,
+      content: artifact.content,
+      ...(artifact.truncated ? { truncated: true } : {}),
+    },
+  };
+}
+
+function summarizeArtifactCard(
+  title: string,
+  mimeType: string,
+  source: Extract<ConversationEntry["artifact"], object>["source"],
 ) {
-  const title = item.title.trim() || getTranslator("conversation")("artifact");
-  const source = conversationArtifactSource(item);
-  const mimeType = artifactSourceMimeType(source, item.mimeType);
   const summary =
     source.type === "url"
       ? `${title} • ${mimeType} • ${source.url}`
       : `${title} • ${mimeType}`;
-  return previewInlineText(summary, ARTIFACT_SUMMARY_MAX_CHARS) ?? summary;
-}
-
-function conversationArtifactSource(
-  item: Extract<ThreadItem, { type: "conversationArtifact" }>,
-): ConversationArtifactSource {
-  if (item.source?.type === "url") {
-    return {
-      type: "url",
-      url: item.source.url,
-      mimeType: item.source.mimeType ?? item.mimeType,
-      fallbackContent: item.source.fallbackContent ?? item.content,
-    };
-  }
-  if (item.source?.type === "inline") {
-    return {
-      type: "inline",
-      content: item.source.content,
-      mimeType: item.source.mimeType,
-      language: item.source.language,
-      truncated: item.source.truncated,
-    };
-  }
-  return {
-    type: "inline",
-    content: item.content,
-    mimeType: item.mimeType,
-    language: item.language,
-    truncated: item.truncated,
-  };
-}
-
-function artifactSourceMimeType(
-  source: ConversationArtifactSource,
-  fallbackMimeType: string,
-) {
-  return (source.mimeType ?? fallbackMimeType).trim() || "unknown";
+  return summary.length > 96 ? summary.slice(0, 96) : summary;
 }
 
 function buildContextCompactionEntry(

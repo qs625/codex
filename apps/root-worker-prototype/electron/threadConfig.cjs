@@ -1,6 +1,10 @@
 const path = require("node:path");
+const { buildArtifactDynamicTool } = require("./artifactTool.cjs");
 
 const CHAT_COMPAT_CWD_BASENAME = ".my-codex-root-worker-chat-cwd";
+// Only the native provider accepts dynamic tools; app-server rejects a
+// non-empty `dynamicTools` list for external CLI root threads.
+const NATIVE_THREAD_PROVIDER_ID = "native";
 
 function withRealtimeConversationFeature(params = {}) {
   return {
@@ -47,9 +51,13 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
     throw new Error("chat thread needs a compat cwd");
   }
 
+  const threadProvider = payloadObject.threadProvider || undefined;
+  const supportsDynamicTools =
+    threadProvider === undefined || threadProvider === NATIVE_THREAD_PROVIDER_ID;
+
   return withRealtimeConversationFeature({
     ...(cwd ? { cwd } : {}),
-    threadProvider: payloadObject.threadProvider || undefined,
+    threadProvider,
     threadMode: isChatThread ? "chat" : "project",
     agentPath: payloadObject.agentPath || undefined,
     taskName: payloadObject.taskName || undefined,
@@ -66,6 +74,12 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
       ? { permissions: ":read-only" }
       : { sandbox: "danger-full-access" }),
     threadSource: "user",
+    // Artifacts are rendered by the client, so the tool is declared here
+    // instead of being a server-side builtin. External CLI root threads must
+    // omit it: app-server rejects dynamic tools on that path.
+    ...(supportsDynamicTools
+      ? { dynamicTools: [buildArtifactDynamicTool()] }
+      : {}),
   });
 }
 

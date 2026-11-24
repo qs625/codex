@@ -18,9 +18,7 @@ use crate::domains::ToolDomain;
 
 fn needs_display(domain: ToolDomain, name: &str) -> bool {
     match domain {
-        ToolDomain::Artifact | ToolDomain::Discovery | ToolDomain::Goal | ToolDomain::Workflow => {
-            true
-        }
+        ToolDomain::Discovery | ToolDomain::Goal | ToolDomain::Workflow => true,
         ToolDomain::Function => matches!(
             name,
             "update_plan"
@@ -210,10 +208,10 @@ mod tests {
             }
         }
         assert!(names.remove("fixture_dynamic"));
-        let expected = "spawn_agent followup_task poll_event list_agents read_agent close_agent agent_role_load spawn_external_agent followup_external_task poll_external_event list_external_agents read_external_agent close_external_agent publish_artifact apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions update_plan request_permissions request_user_input view_image test_sync_tool get_goal create_goal update_goal request_runtime_restart imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource workflow_list workflow_describe workflow_start workflow_status workflow_resume workflow_abort exec cancel_exec"
+        let expected = "spawn_agent followup_task poll_event list_agents read_agent close_agent agent_role_load spawn_external_agent followup_external_task poll_external_event list_external_agents read_external_agent close_external_agent apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions update_plan request_permissions request_user_input view_image test_sync_tool get_goal create_goal update_goal request_runtime_restart imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource workflow_list workflow_describe workflow_start workflow_status workflow_resume workflow_abort exec cancel_exec"
             .split_whitespace().map(str::to_string).collect::<BTreeSet<_>>();
         assert_eq!(names, expected);
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 41);
         let wrapped = names
             .iter()
             .filter(|name| {
@@ -222,7 +220,7 @@ mod tests {
                 needs_display(domains::classify_tool_name(&typed, &name), &name.name)
             })
             .count();
-        assert_eq!(wrapped, 17);
+        assert_eq!(wrapped, 16);
     }
 
     #[tokio::test]

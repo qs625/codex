@@ -232,16 +232,6 @@ export type ThreadItem = ThreadItemTimestamps &
         triggerTurn: boolean;
       }
     | {
-        type: "conversationArtifact";
-        id: string;
-        title: string;
-        source?: ConversationArtifactSource | null;
-        mimeType: string;
-        content: string;
-        language?: string | null;
-        truncated?: boolean;
-      }
-    | {
         type: "clientRecovery";
         id: string;
         activationId: string;

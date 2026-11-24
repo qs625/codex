@@ -585,6 +585,69 @@ use super::*;
     }
 
     #[test]
+    fn rebuilds_dynamic_tool_item_from_response_event_alone() {
+        // Limited history mode persists only the response event, so the item
+        // must be reconstructible without the request.
+        let events = vec![
+            EventMsg::TurnStarted(TurnStartedEvent {
+                turn_id: "turn-1".into(),
+                started_at: None,
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            }),
+            EventMsg::UserMessage(UserMessageEvent {
+                message: "publish an artifact".into(),
+                images: None,
+                text_elements: Vec::new(),
+                local_images: Vec::new(),
+                skills: Vec::new(),
+            }),
+            EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
+                call_id: "dyn-1".into(),
+                turn_id: "turn-1".into(),
+                completed_at_ms: 0,
+                namespace: None,
+                tool: "publish_artifact".into(),
+                arguments: serde_json::json!({
+                    "title": "Chart",
+                    "source": {"type": "inline", "content": "<h1>hi</h1>", "mimeType": "text/html"},
+                }),
+                content_items: vec![CoreDynamicToolCallOutputContentItem::InputText {
+                    text: "Artifact displayed to the user.".into(),
+                }],
+                success: true,
+                error: None,
+                duration: Duration::from_millis(3),
+            }),
+        ];
+
+        let items = events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>();
+        let turns = build_turns_from_rollout_items(&items);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(
+            turns[0].items[1],
+            ThreadItem::DynamicToolCall {
+                id: "dyn-1".into(),
+                namespace: None,
+                tool: "publish_artifact".into(),
+                arguments: serde_json::json!({
+                    "title": "Chart",
+                    "source": {"type": "inline", "content": "<h1>hi</h1>", "mimeType": "text/html"},
+                }),
+                status: DynamicToolCallStatus::Completed,
+                content_items: Some(vec![DynamicToolCallOutputContentItem::InputText {
+                    text: "Artifact displayed to the user.".into(),
+                }]),
+                success: Some(true),
+                duration_ms: Some(3),
+            }
+        );
+    }
+
+    #[test]
     fn typed_event_command_event_history_uses_typed_item_id() {
         let event = EventCommandEvent {
             subscription_id: "sub-1".into(),
