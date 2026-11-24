@@ -59,6 +59,10 @@ const THREAD_LIST_MAX_LIMIT: usize = 100;
 /// with the existing read owner.
 #[derive(Default)]
 struct ThreadReadTimings {
+    /// Single predicate for this request: read once from the shared
+    /// provider-phase gate. Every `resume_full_*` bucket below is derived from
+    /// it, so a normal install reads no clock for them.
+    trace_enabled: bool,
     projected_resume_applied: bool,
     auto_resume: Option<std::time::Duration>,
     listener: Option<std::time::Duration>,
@@ -72,6 +76,34 @@ struct ThreadReadTimings {
     resume_config_load: Option<std::time::Duration>,
     resume_apply_live: Option<std::time::Duration>,
     resume_persist_reconciled: Option<std::time::Duration>,
+    /// Buckets for the cold (non-projected) full-resume path only. `None`
+    /// whenever the read took the projected path or tracing is off.
+    resume_full_store_read: Option<std::time::Duration>,
+    resume_full_state_db: Option<std::time::Duration>,
+    resume_full_subscriptions: Option<std::time::Duration>,
+    resume_full_config_load: Option<std::time::Duration>,
+    resume_full_restore: Option<std::time::Duration>,
+    resume_full_snapshot: Option<std::time::Duration>,
+    resume_full_build_thread: Option<std::time::Duration>,
+    /// Whether the thread was already live when the full resume began. Lets
+    /// post-restart first reads be separated from in-process later reads.
+    resume_full_live_before: Option<bool>,
+}
+
+impl ThreadReadTimings {
+    /// Drop the projected-path sub-laps.
+    ///
+    /// A projected attempt can fail after it has already timed some of its
+    /// steps; the same `timings` is then reused by the cold full path. Without
+    /// this, the full-resume event would carry those stale projected numbers
+    /// alongside its own buckets, which would misattribute latency.
+    fn discard_projected_buckets(&mut self) {
+        self.resume_state_db_get = None;
+        self.resume_subscriptions = None;
+        self.resume_config_load = None;
+        self.resume_apply_live = None;
+        self.resume_persist_reconciled = None;
+    }
 }
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
     "persistExtendedHistory is deprecated and ignored";
@@ -248,6 +280,50 @@ pub(super) fn native_agent_role_for_resume<'a>(
 
 fn is_external_agent_provider_label(label: &str) -> bool {
     is_external_cli_thread_provider_id(label)
+}
+
+#[cfg(test)]
+mod thread_read_timings_tests {
+    use super::ThreadReadTimings;
+    use std::time::Duration;
+
+    /// A projected attempt can time some steps and then fail, after which the
+    /// same `ThreadReadTimings` is reused by the cold full path. The projected
+    /// sub-laps must be cleared so the full-resume event cannot report
+    /// projected numbers under the old field names.
+    #[test]
+    fn discard_projected_buckets_clears_only_projected_sub_laps() {
+        let mut timings = ThreadReadTimings {
+            trace_enabled: true,
+            projected_resume_applied: true,
+            auto_resume: Some(Duration::from_millis(1)),
+            listener: Some(Duration::from_millis(2)),
+            view: Some(Duration::from_millis(3)),
+            persisted_history: Some(Duration::from_millis(4)),
+            resume_state_db_get: Some(Duration::from_millis(5)),
+            resume_subscriptions: Some(Duration::from_millis(6)),
+            resume_config_load: Some(Duration::from_millis(7)),
+            resume_apply_live: Some(Duration::from_millis(8)),
+            resume_persist_reconciled: Some(Duration::from_millis(9)),
+            resume_full_live_before: Some(true),
+            ..ThreadReadTimings::default()
+        };
+
+        timings.discard_projected_buckets();
+
+        assert_eq!(timings.resume_state_db_get, None);
+        assert_eq!(timings.resume_subscriptions, None);
+        assert_eq!(timings.resume_config_load, None);
+        assert_eq!(timings.resume_apply_live, None);
+        assert_eq!(timings.resume_persist_reconciled, None);
+        // Everything else is owned by the full path or the request as a whole
+        // and must survive.
+        assert_eq!(timings.auto_resume, Some(Duration::from_millis(1)));
+        assert_eq!(timings.listener, Some(Duration::from_millis(2)));
+        assert_eq!(timings.view, Some(Duration::from_millis(3)));
+        assert_eq!(timings.persisted_history, Some(Duration::from_millis(4)));
+        assert_eq!(timings.resume_full_live_before, Some(true));
+    }
 }
 
 #[cfg(test)]
@@ -1715,7 +1791,12 @@ impl ThreadRequestProcessor {
         let thread_id = protocol::ThreadId::from_string(&params.thread_id)
             .ok().map(|id| id.to_string());
         let include_turns = params.include_turns;
-        let mut phases = ThreadReadTimings::default();
+        let mut phases = ThreadReadTimings {
+            // The only gate check for this request: every full-resume bucket
+            // reads its clock solely when this is true.
+            trace_enabled: model_service::ProviderPhase::enabled(),
+            ..ThreadReadTimings::default()
+        };
         let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;
         let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
         let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
@@ -1738,6 +1819,23 @@ impl ThreadRequestProcessor {
                         phases.resume_apply_live.map(|d| d.as_secs_f64() * 1000.0),
                     resume_persist_reconciled_ms =
                         phases.resume_persist_reconciled.map(|d| d.as_secs_f64() * 1000.0),
+                    // Cold full-resume buckets. Emitted only for the
+                    // non-projected path; `None` records no field.
+                    resume_full_store_read_ms =
+                        phases.resume_full_store_read.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_state_db_ms =
+                        phases.resume_full_state_db.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_subscriptions_ms =
+                        phases.resume_full_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_config_load_ms =
+                        phases.resume_full_config_load.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_restore_ms =
+                        phases.resume_full_restore.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_snapshot_ms =
+                        phases.resume_full_snapshot.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_build_thread_ms =
+                        phases.resume_full_build_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_full_live_before = phases.resume_full_live_before,
                     listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
                     view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),
                     persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),

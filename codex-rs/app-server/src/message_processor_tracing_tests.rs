@@ -1453,6 +1453,173 @@ fn thread_request_summary(span: &SpanData, kind: &str) -> BTreeMap<String, Strin
         .map(|field| (field.key.to_string(), field.value.to_string())).collect()
 }
 
+/// The cold full-resume buckets must be invisible when the provider-phase gate
+/// is off: a normal install must never read a clock for diagnostics it will not
+/// emit. This is a standalone test so it cannot be masked by the unrelated
+/// snapshot-read count assertion in the phase-measurement baseline test.
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_read_cold_resume_buckets_are_absent_when_trace_is_off",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            // The gate is a process-wide atomic; force it off so a previous
+            // test in this binary cannot leave it on.
+            assert!(
+                !model_service::initialize_provider_phase_trace(harness._codex_home.path()),
+                "trace gate must be off for the cold-bucket absence assertions"
+            );
+            let text = "cold resume bucket fixture ".repeat(512);
+            let thread_id = create_fake_rollout_with_text_elements(
+                harness._codex_home.path(),
+                "2026-01-06T09-00-00",
+                "2026-01-06T09:00:00Z",
+                &text,
+                Vec::new(),
+                Some("mock_provider"),
+                None,
+            )?;
+            let remote = RemoteTrace::new("00000000000000000000000000040001", "0000000000050001");
+            let response: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(40_001),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: true,
+                        },
+                    },
+                    Some(remote.context),
+                )
+                .await;
+            assert_eq!(response.thread.id, thread_id);
+
+            let spans = wait_for_exported_spans(harness.tracing, |spans| {
+                spans.iter().any(|span| {
+                    span_attr(span, "rpc.method") == Some("thread/read")
+                        && span.span_context.trace_id() == remote.trace_id
+                })
+            })
+            .await;
+            let span =
+                find_rpc_span_with_trace(&spans, SpanKind::Server, "thread/read", remote.trace_id);
+            let fields = thread_request_summary(span, "thread_read_completed");
+            assert_eq!(fields.get("failed").map(String::as_str), Some("false"));
+            // The fixture has no live thread, so this read must take the cold
+            // full-resume path. Without that, the absence checks below would
+            // pass even if the buckets were never wired at all.
+            assert_eq!(
+                fields.get("projected_resume_applied").map(String::as_str),
+                Some("false"),
+                "fixture must exercise the cold full-resume path"
+            );
+            for gated in [
+                "resume_full_store_read_ms",
+                "resume_full_state_db_ms",
+                "resume_full_subscriptions_ms",
+                "resume_full_config_load_ms",
+                "resume_full_restore_ms",
+                "resume_full_snapshot_ms",
+                "resume_full_build_thread_ms",
+                "resume_full_live_before",
+            ] {
+                assert!(
+                    !fields.contains_key(gated),
+                    "trace-off read must not report {gated}"
+                );
+            }
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_read_cold_resume_buckets_are_reported_when_trace_is_on",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let flag = harness
+                ._codex_home
+                .path()
+                .join("diagnostics/provider-phase-trace.flag");
+            std::fs::create_dir_all(flag.parent().expect("flag parent"))?;
+            std::fs::write(&flag, b"1")?;
+            assert!(
+                model_service::initialize_provider_phase_trace(harness._codex_home.path()),
+                "trace gate must be on for the cold-bucket presence assertions"
+            );
+
+            let text = "cold resume bucket fixture ".repeat(512);
+            let thread_id = create_fake_rollout_with_text_elements(
+                harness._codex_home.path(),
+                "2026-01-06T09-30-00",
+                "2026-01-06T09:30:00Z",
+                &text,
+                Vec::new(),
+                Some("mock_provider"),
+                None,
+            )?;
+            let remote = RemoteTrace::new("00000000000000000000000000040002", "0000000000050002");
+            let response: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(40_002),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: true,
+                        },
+                    },
+                    Some(remote.context),
+                )
+                .await;
+            assert_eq!(response.thread.id, thread_id);
+
+            let spans = wait_for_exported_spans(harness.tracing, |spans| {
+                spans.iter().any(|span| {
+                    span_attr(span, "rpc.method") == Some("thread/read")
+                        && span.span_context.trace_id() == remote.trace_id
+                })
+            })
+            .await;
+            let span =
+                find_rpc_span_with_trace(&spans, SpanKind::Server, "thread/read", remote.trace_id);
+            let fields = thread_request_summary(span, "thread_read_completed");
+            assert_eq!(
+                fields.get("projected_resume_applied").map(String::as_str),
+                Some("false"),
+                "fixture must exercise the cold full-resume path"
+            );
+            // With the gate on, the cold path must actually produce every
+            // bucket. This is what makes the trace-off absence test meaningful.
+            for reported in [
+                "resume_full_store_read_ms",
+                "resume_full_state_db_ms",
+                "resume_full_subscriptions_ms",
+                "resume_full_config_load_ms",
+                "resume_full_restore_ms",
+                "resume_full_snapshot_ms",
+                "resume_full_build_thread_ms",
+                "resume_full_live_before",
+            ] {
+                assert!(
+                    fields.contains_key(reported),
+                    "trace-on cold read must report {reported}"
+                );
+            }
+            // Reset the process-wide gate so later tests in this binary start
+            // from the off state.
+            let reset_home = TempDir::new()?;
+            model_service::initialize_provider_phase_trace(reset_home.path());
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
 #[test]
 #[serial(app_server_tracing)]
 fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {

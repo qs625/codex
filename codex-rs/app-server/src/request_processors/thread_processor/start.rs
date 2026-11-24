@@ -1493,6 +1493,8 @@ impl ThreadRequestProcessor {
                     None,
                     stored,
                     Some(owner),
+                    // Unchanged: the projected path always supplies timings, so
+                    // its existing buckets keep being reported as before.
                     Some(timings),
                 )
                 .await
@@ -1502,9 +1504,27 @@ impl ThreadRequestProcessor {
             None
         };
         let projected = finished.is_some();
+        // A projected attempt can fail after timing some of its steps, and the
+        // same `timings` is reused below. Drop those stale sub-laps so the
+        // full-resume event never mixes projected timings with its own.
+        if !projected {
+            timings.discard_projected_buckets();
+        }
+        // Only the cold path below is instrumented, so record whether the
+        // thread was already live before the full resume starts.
+        let live_before = if projected || !timings.trace_enabled {
+            None
+        } else {
+            Some(
+                self.live_thread_inspection
+                    .is_live_thread_loaded(thread_id)
+                    .await,
+            )
+        };
+        timings.resume_full_live_before = live_before;
         let result = finish_native_read_refresh(
             finished,
-            self.ensure_persisted_native_thread_loaded(thread_id, None),
+            self.ensure_persisted_native_thread_loaded(thread_id, None, Some(&mut *timings)),
         )
         .await;
         timings.projected_resume_applied = projected && result.is_ok();
@@ -1515,7 +1535,11 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
+        timings: Option<&mut ThreadReadTimings>,
     ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
+        // Single gate for this path: when tracing is off, drop the timings
+        // handle so none of the buckets below read a clock.
+        let mut timings = timings.filter(|timings| timings.trace_enabled);
         if self
             .pending_thread_unloads
             .lock()
@@ -1526,6 +1550,7 @@ impl ThreadRequestProcessor {
                 "thread {thread_id} is closing; retry after the thread is closed"
             )));
         }
+        let store_read_started = timings.as_ref().map(|_| std::time::Instant::now());
         let stored_thread = self
             .read_stored_thread_for_resume(
                 &thread_id.to_string(),
@@ -1533,13 +1558,16 @@ impl ThreadRequestProcessor {
                 /*include_history*/ true,
             )
             .await?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), store_read_started) {
+            timings.resume_full_store_read = Some(started.elapsed());
+        }
         match self
             .repair_or_restore_persisted_native_thread(
                 thread_id,
                 parent_trace,
                 stored_thread,
                 None,
-                /*timings*/ None,
+                timings,
             )
             .await?
         {
@@ -1581,7 +1609,14 @@ impl ThreadRequestProcessor {
             None => None,
         };
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), state_db_started) {
-            timings.resume_state_db_get = Some(started.elapsed());
+            let elapsed = started.elapsed();
+            // The legacy bucket keeps its original shape: only the projected
+            // path ever filled it. The full path gets its own bucket instead.
+            if projected {
+                timings.resume_state_db_get = Some(elapsed);
+            } else {
+                timings.resume_full_state_db = Some(elapsed);
+            }
         }
         let mut run_config = history_run_config.or_else(|| {
             persisted_metadata
@@ -1634,7 +1669,12 @@ impl ThreadRequestProcessor {
             )
             .await;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), subscriptions_started) {
-            timings.resume_subscriptions = Some(started.elapsed());
+            let elapsed = started.elapsed();
+            if projected {
+                timings.resume_subscriptions = Some(elapsed);
+            } else {
+                timings.resume_full_subscriptions = Some(elapsed);
+            }
         }
         let thread_history = ResumedHistory {
             conversation_id: thread_id,
@@ -1704,7 +1744,9 @@ impl ThreadRequestProcessor {
                 if let (Some(timings), Some(started)) =
                     (timings.as_deref_mut(), persist_started)
                 {
-                    timings.resume_persist_reconciled = Some(started.elapsed());
+                    if projected {
+                        timings.resume_persist_reconciled = Some(started.elapsed());
+                    }
                 }
             }
             // This path builds overrides without a caller model selection, so a
@@ -1744,7 +1786,12 @@ impl ThreadRequestProcessor {
         )
         .await?;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_load_started) {
-            timings.resume_config_load = Some(started.elapsed());
+            let elapsed = started.elapsed();
+            if projected {
+                timings.resume_config_load = Some(elapsed);
+            } else {
+                timings.resume_full_config_load = Some(elapsed);
+            }
         }
         if self
             .live_thread_inspection
@@ -1791,7 +1838,9 @@ impl ThreadRequestProcessor {
             if let (Some(timings), Some(started)) =
                 (timings.as_deref_mut(), apply_live_started)
             {
-                timings.resume_apply_live = Some(started.elapsed());
+                if projected {
+                    timings.resume_apply_live = Some(started.elapsed());
+                }
             }
             return Ok(NativeResumeOutcome::Finished(applied.map(|_| run_config)));
         }
@@ -1809,6 +1858,9 @@ impl ThreadRequestProcessor {
         let cache_usage =
             thread_service::cache_usage_from_rollout(&thread_id.to_string(), &resumed.history);
         let has_history_subscriptions = history_has_active_subscriptions(&resumed.history);
+        // Cold-path buckets are laps of the restore, so they sum to it. The
+        // clock is only read when the request-level gate was on.
+        let restore_started = timings.as_ref().map(|_| std::time::Instant::now());
         let new_thread = self
             .native_thread_creation
             .resume_thread_with_history_and_source(
@@ -1824,11 +1876,15 @@ impl ThreadRequestProcessor {
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), restore_started) {
+            timings.resume_full_restore = Some(started.elapsed());
+        }
         let ThreadProcessorNewThread {
             thread_id,
             session_configured,
             ..
         } = thread_processor_new_thread(new_thread);
+        let snapshot_started = timings.as_ref().map(|_| std::time::Instant::now());
         let config_snapshot = self
             .live_thread_inspection
             .live_thread_config_snapshot(thread_id)
@@ -1836,12 +1892,19 @@ impl ThreadRequestProcessor {
             .map_err(|err| {
                 internal_error(format!("failed to read live thread config snapshot: {err}"))
             })?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), snapshot_started) {
+            timings.resume_full_snapshot = Some(started.elapsed());
+        }
+        let build_thread_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut loaded_thread = build_thread_from_snapshot(
             thread_id,
             session_configured.session_id.to_string(),
             &config_snapshot,
             session_configured.rollout_path,
         );
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), build_thread_started) {
+            timings.resume_full_build_thread = Some(started.elapsed());
+        }
         loaded_thread.cache_usage = Some(cache_usage);
         display.apply(&mut loaded_thread);
         apply_stored_agent_metadata_to_loaded_thread(
@@ -1890,7 +1953,11 @@ impl ThreadRequestProcessor {
                     return (thread_id, Ok(None));
                 }
                 let result = self
-                    .ensure_persisted_native_thread_loaded(thread_id, /*parent_trace*/ None)
+                    .ensure_persisted_native_thread_loaded(
+                        thread_id,
+                        /*parent_trace*/ None,
+                        /*timings*/ None,
+                    )
                     .await;
                 (thread_id, result)
             },
