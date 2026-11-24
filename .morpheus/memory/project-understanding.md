@@ -1,8 +1,7 @@
 # Project Understanding
 
-当前可复用事实与约束；实现、设计、安装及验收边界分别记录。历史轮次的完整原文、
-详细验证与旧状态保存在[2026-11-11 历史](pm-progress-archive/project-understanding-history-2026-11-11.md)；
-其中旧 installed/待办/工具链状态不能覆盖本文件更新。其它证据从[归档索引](pm-progress-archive/index.md)查询。
+当前可复用事实与约束。历史原文与旧状态见[2026-11-11 历史](pm-progress-archive/project-understanding-history-2026-11-11.md)，
+其中旧 installed/待办状态不能覆盖本文件；其它证据从[归档索引](pm-progress-archive/index.md)查询。
 
 ## 当前安装、工具链与记忆
 
