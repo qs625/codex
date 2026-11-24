@@ -3010,3 +3010,50 @@ Lesson for my own future analysis: a thread's cost lives in the **current
 segment** (`segments.json` → `head`), not in `rollout.jsonl`. Sizing any
 per-turn cost off the oldest segment will overstate it by the number of turns
 since the last compaction.
+
+### Open-thread audit: three claims falsified, one blind spot confirmed (2026-11-24)
+
+Three parallel read-only audits ran on send-to-first-text, thread open, and
+resource usage. The send path came back as "already at the model's limit"; the
+thread-open numbers had to be re-derived because three separate claims were
+wrong in the same way — **mixed build generations inside one percentile**.
+
+Falsified, do not re-propose:
+
+| claim | what the data actually says |
+| --- | --- |
+| Ark `http_transport_open` is 99.6% >100ms, so the reqwest pool never reuses connections | 11-18 (2429/2429) and 11-19 (162/162) are the only 100% days; 11-21 onward is 5%. Last 3 days: p50 **26ms**, p95 105ms, n=1673 |
+| Connection reuse would save 2.8s on Ark | Measured with curl on this host: 1MB POST fresh connection 116–145ms, reused 33–35ms. Gain is **~85ms/request**, and only for remote providers |
+| `session_new_ms` averages 690ms today | That mean spans `86be15097a`/`9af14d263b`. Current capsule `240ac57b` has n=2: **91.0ms** (traex) and **236.3ms** (openai) |
+
+Also falsified: the 2124ms `skills_for_config` MISS is not a per-thread cost.
+It belongs to `pid:44875`, which started at 00:24 and hit the MISS at
+11:16:51 after a config/skill-directory change (00:24 hit → 11:15:10 MISS 77.9 →
+11:15:20 hit → 11:16:51 MISS 2124.4 → 11:16:58 MISS 167.9). The three
+same-timestamp rows are `in_flight_config_loads` waiters, so the real cost is
+the single 2124ms leader. The current process `pid:8587` has two records, both
+`cache_hit=true` at 0.5ms and 0.2ms.
+
+What survives, and the actual next step:
+
+- Send → first text is dominated by model-side first-token scheduling.
+  `turn/start` handler p50 is 19.8ms; `reasoning=0` requests still spend 2.07s
+  pre-text, and the sse_reader→model_consumer handoff differs by 0.011ms p50,
+  so the local pipeline adds nothing. 81.2% of turns get their first text from
+  the first model request; the delayed 18.8% are what push p90 to 8.6 minutes.
+- Client reuse is real but small (~85ms, remote providers only). Not queued.
+- The remaining genuine blind spot: `Session::new` (three-way `tokio::join!`
+  and the serial tail) and the `auto_resume` repair path both have **no internal
+  bucketing**. Their spans go to otel only, not to `logs_2.sqlite`. Dispatched
+  `owner_dev` to add `thread_persistence_ms` / `state_db_ms` / `auth_mcp_ms`
+  (plus `auth_snapshot_ms` / `effective_servers_ms` /
+  `compute_auth_statuses_ms`) and `resume_state_db_get_ms` /
+  `resume_subscriptions_ms` / `resume_config_load_ms` /
+  `resume_apply_live_ms` — instrumentation only, no behavior change.
+
+Process note, and the reason this entry exists: I told `owner_dev_3` that
+`pid:8587` had a warm mean of 822ms over n=9. That was wrong — the 822ms group
+was "every spawn after the process's first", which swept in nine rows from
+`pid:55926` (build `9af14d263`). I corrected it in the next message. Grouping
+by `process_uuid` first, and only then by build, is the discipline that would
+have prevented all four errors in this batch.
