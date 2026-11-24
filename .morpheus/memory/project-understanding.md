@@ -33,9 +33,9 @@
   最终 GC=false，其他命令未保护，不要宣称任意 alias/external 都受保护。
 - 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary；旧哈希清单不能证明文件仍在，
   共享输出不得承担长期诊断归档。
-- Shutdown明确ephemeral才允许None writer，Some writer仍append+flush失败关闭；真实owners成功后
-  同步收束active并保pending，通知逐项无await交给现commit owner避免取消丢后缀。无新authority；
-  owner/canonical10exactPASS，原两fixtureFAIL日志保留。证据shutdown-contract-implementation-66da37f66-dev3。
+- Shutdown 明确 ephemeral 才允许 None writer，Some writer 仍 append+flush 失败关闭；真实 owners 成功后同步
+  收束 active 并保 pending，通知逐项无 await 交给现 commit owner 避免取消丢后缀。证据
+  shutdown-contract-implementation-66da37f66-dev3。
 - canonical root `target` 持有迁移后的共享 build 数据，旧 `~/.cargo/targets/source_workspace-50c3ce8f`
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。
@@ -48,11 +48,10 @@
   不额外手工清 trial cache；已有 daily cleanup 不新建/重复。
 - [R292 RESULT](/Users/bytedance/.morpheus/round292-evidence/RESULT.md)保留迁移 manifests、GC/构建实测、
   锁与工具链证据及 rollback；操作说明见 `scripts/cargo-trial.md`。
-- User Compact 已去首行及 Files Already Read；Project Compact 已删除。自定义 compact prompt 与内置 fallback
-  的 runtime 能力仍存在，不把当前配置文件删除误写成整个能力退休。
-- 三个维护 skill 已合并为用户级 `~/.morpheus/skills/maintain-project-memory/SKILL.md`；
-  memory/progress/archive 当前在 `.morpheus/memory/`，但 skill 按上下文定位，路径不固定。
-  user preferences 主文件≤200行，project understanding≤300行，标题/空行计入；不以超长行规避。
+- User Compact 已去首行及 Files Already Read；Project Compact 已删除，但自定义 compact prompt 与内置
+  fallback 的 runtime 能力仍在，不把配置文件删除误写成能力退休。
+- 三个维护 skill 已合并为用户级 `~/.morpheus/skills/maintain-project-memory/SKILL.md`；memory 当前在
+  `.morpheus/memory/`，skill 按上下文定位不假设路径。preferences ≤200 行、understanding ≤300 行（含标题空行）。
 - memory 的 instruction_files 注册已移除，不自动把 memory 正文注入 init/compact history；原 `.codex/` 项目资料
   迁至 `.morpheus/`，历史证据旧路径仍保留当时含义。
 
