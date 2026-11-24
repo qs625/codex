@@ -3220,3 +3220,33 @@ inside `new_default_turn`. Whether the second call is redundant, or whether
 `load_agent_roles` is the real term, is the next thing to measure — not to
 assume. `new_default_turn_ms` currently has no children of its own, so the next
 step is to split it rather than to "optimise" it.
+
+### Same installed capsule: `thread/read` is dominated by the full-resume path
+
+The first six `thread_read_completed` rows after installing `efb4ca1b`:
+
+| thread | `auto_resume_ms` | `projected_resume_applied` |
+| --- | --- | --- |
+| 01a1f87f | **754.7** | false |
+| 01a1f87f | 24.5 | true |
+| 01a1e3d3 | 411.6 | false |
+| 01a206e0 | 338.9 | false |
+| 01a20709 | 504.0 | false |
+| 01a206ae | 536.5 | false |
+
+One thread appears twice: 754.7ms on the full path, 24.5ms on the projected
+path. So the fast path works and is ~30x cheaper; almost every real read just
+does not reach it.
+
+The gate is in `read_loaded_resume_thread` (`thread-store/src/local/read_thread.rs:306`):
+its very first step is `live_writer::rollout_path`, which looks up
+`store.live_recorders` and returns `ThreadNotFound` when the thread is not live
+in this process. The projected path is then abandoned and
+`ensure_persisted_native_thread_loaded` re-reads the rollout with
+`include_history: true`.
+
+This also explains why the five `resume_*` repair buckets added in the same
+capsule are effectively silent in production: they only fire when
+`projected_resume_applied=true`, which was 1 of 6 samples. **The full-resume
+path still has no internal bucketing**, so its 339–755ms is the next blind spot,
+not a place to guess.
