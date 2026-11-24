@@ -260,17 +260,13 @@
   修复需：首次启动推迟到 `ensure_client`（惰性能力已存在，release 后按需重启）；给 `thread/read` 的 auto-resume 传
   「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule 并在 Defer 后补一次 prewarm；
   同时保持 turn/tool/`list_all_tools` 必须等到就绪、且 `list_all_tools` 不得静默返回空。
-- `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）**在安装态从未生效**：
-  `listing.rs:1057` 写成 `(!legacy_init_context_facts.is_empty()).then_some(revision)`，对空 facts 返回 `None`，
-  于是正常路径全部绕过缓存、只有 legacy 升级路径才传 revision（而那正是注释说不能复用的场景）。条件与注释相反。
-  判据：同一进程内对 01a1bede 连读 8 次，`view_ms` 平在 67–84ms 不下降（命中应接近 0）；小 thread 13–16ms 只是体积效应。
-  535→84ms 的改善来自 `49ac384c56`（共享 display items）与 `75655bc48`（只读 restart history），**不是**该缓存。
-  修复方向：`legacy_init_context_facts.is_empty().then_some(items_revision)`，并补一条经过 `thread_read_response_inner`
-  真实路径、断言第二次 read 命中的测试（现有测试手工传 `Some(42)`，绕过了这一行）。
-- `view_ms` 的剩余成本已归因到代码：`build_display_turns_from_borrowed_rollout_items` 每次 read 全量重跑
-  `project_display_slots`（三个 stage 遍历全部 display items）+ `build_turns_from_rollout_item_refs`（全量重建 Turn）
-  + `merge_associated_compaction_tools`。实测约 **18µs/KB**（416KB→17ms，4367KB→78ms），线性。缓存命中后这三步全跳过，
-  只剩 `Arc` clone，故修复后 `view_ms` 应从 78–96ms 塌到接近 0。
+- `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）曾因
+  `listing.rs:1057` 的 `(!legacy_init_context_facts.is_empty()).then_some(revision)` 而**从未生效**：空 facts 返回 `None`，
+  正常路径全绕过、只有 legacy 升级才传 revision（正是注释说不能复用的场景）。判据：连读 8 次 `view_ms` 平在 67–84ms 不降。
+  535→84ms 的改善来自 `49ac384c56` 与 `75655bc48`，不是该缓存。修复为 `facts.is_empty().then_some(...)` + 真实 handler 测试。
+- `view_ms` 剩余成本已归因：`build_display_turns_from_borrowed_rollout_items` 每次全量重跑 `project_display_slots`
+  （三 stage）+ `build_turns_from_rollout_item_refs` + `merge_associated_compaction_tools`，实测约 **18µs/KB** 线性
+  （416KB→17ms，4367KB→78ms）。缓存命中后全跳过、只剩 `Arc` clone。
 
 ## 代码健康保留门禁与职责索引
 
