@@ -366,6 +366,7 @@ async fn load_config_normalizes_agent_role_nickname_candidates() -> std::io::Res
             max_depth: None,
             job_max_runtime_seconds: None,
             interrupt_message: None,
+            thread_idle_unload_sec: None,
             roles: BTreeMap::from([(
                 "researcher".to_string(),
                 AgentRoleToml {
@@ -409,6 +410,7 @@ async fn load_config_rejects_empty_agent_role_nickname_candidates() -> std::io::
             max_depth: None,
             job_max_runtime_seconds: None,
             interrupt_message: None,
+            thread_idle_unload_sec: None,
             roles: BTreeMap::from([(
                 "researcher".to_string(),
                 AgentRoleToml {
@@ -446,6 +448,7 @@ async fn load_config_rejects_duplicate_agent_role_nickname_candidates() -> std::
             max_depth: None,
             job_max_runtime_seconds: None,
             interrupt_message: None,
+            thread_idle_unload_sec: None,
             roles: BTreeMap::from([(
                 "researcher".to_string(),
                 AgentRoleToml {
@@ -483,6 +486,7 @@ async fn load_config_rejects_unsafe_agent_role_nickname_candidates() -> std::io:
             max_depth: None,
             job_max_runtime_seconds: None,
             interrupt_message: None,
+            thread_idle_unload_sec: None,
             roles: BTreeMap::from([(
                 "researcher".to_string(),
                 AgentRoleToml {
@@ -740,6 +744,7 @@ async fn test_precedence_fixture_with_o3_profile() -> std::io::Result<()> {
             instruction_files: Vec::new(),
             tool_output_token_limit: None,
             agent_max_threads: Some(DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION - 1),
+            thread_idle_unload_sec: 30 * 60,
             agent_max_depth: DEFAULT_AGENT_MAX_DEPTH,
             agent_roles: BTreeMap::new(),
             agent_tool_patterns: None,
@@ -1196,6 +1201,7 @@ async fn test_precedence_fixture_with_gpt3_profile() -> std::io::Result<()> {
         instruction_files: Vec::new(),
         tool_output_token_limit: None,
         agent_max_threads: Some(DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION - 1),
+        thread_idle_unload_sec: 30 * 60,
         agent_max_depth: DEFAULT_AGENT_MAX_DEPTH,
         agent_roles: BTreeMap::new(),
         agent_tool_patterns: None,
@@ -1366,6 +1372,7 @@ async fn test_precedence_fixture_with_zdr_profile() -> std::io::Result<()> {
         instruction_files: Vec::new(),
         tool_output_token_limit: None,
         agent_max_threads: Some(DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION - 1),
+        thread_idle_unload_sec: 30 * 60,
         agent_max_depth: DEFAULT_AGENT_MAX_DEPTH,
         agent_roles: BTreeMap::new(),
         agent_tool_patterns: None,

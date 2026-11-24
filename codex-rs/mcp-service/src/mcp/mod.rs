@@ -81,6 +81,7 @@ pub async fn read_mcp_resource(
     drop(rx_event);
     let (manager, cancel_token) = McpConnectionManager::new(
         &mcp_servers,
+        /*thread_id*/ None,
         config.mcp_oauth_credentials_store_mode,
         auth_statuses,
         &config.approval_policy,
@@ -150,6 +151,7 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
 
     let (mcp_connection_manager, cancel_token) = McpConnectionManager::new(
         &mcp_servers,
+        /*thread_id*/ None,
         config.mcp_oauth_credentials_store_mode,
         auth_status_entries.clone(),
         &config.approval_policy,

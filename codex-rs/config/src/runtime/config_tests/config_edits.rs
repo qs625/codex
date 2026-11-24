@@ -451,6 +451,7 @@ async fn load_config_rejects_missing_agent_role_config_file() -> std::io::Result
             max_depth: None,
             job_max_runtime_seconds: None,
             interrupt_message: None,
+            thread_idle_unload_sec: None,
             roles: BTreeMap::from([(
                 "researcher".to_string(),
                 AgentRoleToml {

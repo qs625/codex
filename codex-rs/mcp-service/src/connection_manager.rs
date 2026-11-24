@@ -90,6 +90,9 @@ pub struct McpConnectionManager {
     host_owned_codex_apps_enabled: bool,
     elicitation_requests: ElicitationRequestManager,
     startup_cancellation_token: CancellationToken,
+    /// Owning thread, recorded once at construction so the lifecycle events for
+    /// both `start` and `shutdown` carry the same identity. Diagnostics only.
+    thread_id: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -116,6 +119,7 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
         Box::pin(async move {
             let McpConnectionRuntimeStartRequest {
                 mcp_servers,
+                thread_id,
                 store_mode,
                 auth_entries,
                 approval_policy,
@@ -133,6 +137,7 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
             } = request;
             let (manager, startup_cancellation_token) = McpConnectionManager::new(
                 &mcp_servers,
+                thread_id,
                 store_mode,
                 auth_entries,
                 &approval_policy,
@@ -179,6 +184,7 @@ impl McpConnectionManager {
                 /*reviewer*/ None,
             ),
             startup_cancellation_token: CancellationToken::new(),
+            thread_id: None,
         }
     }
 
@@ -192,8 +198,14 @@ impl McpConnectionManager {
         self.startup_cancellation_token.cancel();
         let clients = std::mem::take(&mut self.clients);
         self.server_metadata.clear();
+        let thread_id = self.thread_id.clone();
         async move {
-            for client in clients.into_values() {
+            for (server, client) in clients {
+                emit_mcp_child_lifecycle(
+                    McpChildLifecycleAction::Shutdown,
+                    &server,
+                    thread_id.as_deref(),
+                );
                 client.shutdown().await;
             }
         }
@@ -244,6 +256,7 @@ impl McpConnectionManager {
     #[allow(clippy::new_ret_no_self, clippy::too_many_arguments)]
     pub async fn new(
         mcp_servers: &HashMap<String, EffectiveMcpServer>,
+        thread_id: Option<String>,
         store_mode: OAuthCredentialsStoreMode,
         auth_entries: HashMap<String, McpAuthStatusEntry>,
         approval_policy: &Constrained<AskForApproval>,
@@ -279,6 +292,11 @@ impl McpConnectionManager {
         {
             server_metadata.insert(server_name.clone(), McpServerMetadata::from(&server));
             let cancel_token = cancel_token.child_token();
+            emit_mcp_child_lifecycle(
+                McpChildLifecycleAction::Start,
+                &server_name,
+                thread_id.as_deref(),
+            );
             let _ = emit_update(
                 startup_submit_id.as_str(),
                 &tx_event,
@@ -366,6 +384,7 @@ impl McpConnectionManager {
             host_owned_codex_apps_enabled,
             elicitation_requests: elicitation_requests.clone(),
             startup_cancellation_token: cancel_token.clone(),
+            thread_id,
         };
         tokio::spawn(async move {
             let outcomes = join_set.join_all().await;
@@ -921,6 +940,49 @@ impl McpConnectionRuntime for McpConnectionManager {
     fn shutdown<'a>(&'a mut self) -> McpRuntimeFuture<'a, ()> {
         Box::pin(async move { McpConnectionManager::shutdown(self).await })
     }
+}
+
+/// Which end of an MCP child's lifetime an event describes.
+#[derive(Clone, Copy)]
+enum McpChildLifecycleAction {
+    Start,
+    Shutdown,
+}
+
+impl McpChildLifecycleAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Shutdown => "shutdown",
+        }
+    }
+}
+
+/// Record one MCP child lifecycle transition on the shared provider-phase gate.
+///
+/// This is the only observability hook for MCP child processes: without it the
+/// process-to-thread mapping has to be inferred from spawn timings. It shares
+/// the existing exact-marker gate with `session_spawn_phases`, so it costs a
+/// single relaxed atomic load when tracing is off and adds no global state.
+///
+/// The child pid is deliberately not recorded: `AsyncManagedClient` exposes no
+/// pid and this event must not change the rmcp client's return type.
+fn emit_mcp_child_lifecycle(
+    action: McpChildLifecycleAction,
+    server: &str,
+    thread_id: Option<&str>,
+) {
+    if !model_service::ProviderPhase::enabled() {
+        return;
+    }
+    tracing::warn!(
+        target: "app_server.performance",
+        event = "mcp_child_lifecycle",
+        action = action.as_str(),
+        server,
+        thread_id,
+        "mcp child lifecycle"
+    );
 }
 
 fn rmcp_paginated_params(

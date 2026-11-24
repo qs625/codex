@@ -11,15 +11,19 @@ use thread_service_api::LiveThreadSkillWatchRuntime;
 use thread_service_api::LiveThreadUsageRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
 
-pub(super) const THREAD_UNLOADING_DELAY: Duration = Duration::from_secs(30 * 60);
 const THREAD_UNLOADING_DELAY_MS_ENV: &str = "CODEX_APP_SERVER_THREAD_UNLOADING_DELAY_MS";
 
-fn thread_unloading_delay() -> Duration {
+/// Resolve the idle unload delay for a listener.
+///
+/// Precedence: test-only millisecond override, then the configured
+/// `agents.thread_idle_unload_sec` (default 1800s), then the compiled default.
+/// The configured path is validated at config load, so `0` cannot reach here.
+fn thread_unloading_delay(configured: Duration) -> Duration {
     std::env::var(THREAD_UNLOADING_DELAY_MS_ENV)
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .map(Duration::from_millis)
-        .unwrap_or(THREAD_UNLOADING_DELAY)
+        .unwrap_or(configured)
 }
 
 #[derive(Clone)]
@@ -41,6 +45,11 @@ pub(super) struct ListenerTaskContext {
     pub(super) thread_list_state_permit: Arc<Semaphore>,
     pub(super) codex_home: PathBuf,
     pub(super) skills_watcher: Arc<SkillsWatcher>,
+    /// Idle delay before an unreferenced thread session is unloaded.
+    ///
+    /// Resolved from `agents.thread_idle_unload_sec` at context construction so
+    /// the lifecycle module never re-reads config.
+    pub(super) thread_idle_unload_delay: Duration,
 }
 
 struct UnloadingState {
@@ -296,7 +305,7 @@ pub(super) async fn ensure_listener_task_running(
     let Some(mut unloading_state) = UnloadingState::new(
         &listener_task_context,
         conversation_id,
-        thread_unloading_delay(),
+        thread_unloading_delay(listener_task_context.thread_idle_unload_delay),
     )
     .await
     else {
@@ -642,7 +651,7 @@ pub(super) async fn ensure_external_root_unload_watcher(
             thread_state.set_listener(cancel_tx, session_id, Default::default());
         listener_generation
     };
-    let delay = thread_unloading_delay();
+    let delay = thread_unloading_delay(listener_task_context.thread_idle_unload_delay);
 
     let ListenerTaskContext {
         outgoing,
@@ -1665,6 +1674,7 @@ mod tests {
             thread_list_state_permit: Arc::new(Semaphore::new(1)),
             codex_home: PathBuf::from("/tmp"),
             skills_watcher: SkillsWatcher::noop(),
+            thread_idle_unload_delay: Duration::from_secs(30 * 60),
         }
     }
 

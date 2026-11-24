@@ -1026,3 +1026,171 @@ fn mcp_init_error_display_includes_startup_timeout_hint() {
         display
     );
 }
+
+/// Shared fixture for the lifecycle-event tests: turns the provider-phase gate
+/// on via a temp marker and restores the previous gate on drop.
+struct LifecycleTraceGate {
+    _home: tempfile::TempDir,
+}
+
+impl LifecycleTraceGate {
+    fn enable() -> Self {
+        let home = tempfile::tempdir().expect("tempdir");
+        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        std::fs::create_dir_all(flag.parent().expect("flag parent")).expect("mkdir");
+        std::fs::write(&flag, b"1").expect("write flag");
+        model_service::initialize_provider_phase_trace(home.path());
+        Self { _home: home }
+    }
+}
+
+impl Drop for LifecycleTraceGate {
+    fn drop(&mut self) {
+        let home = tempfile::tempdir().expect("tempdir for reset");
+        model_service::initialize_provider_phase_trace(home.path());
+    }
+}
+
+fn trace_writer() -> (
+    &'static std::sync::Mutex<Vec<u8>>,
+    tracing::subscriber::DefaultGuard,
+) {
+    let buffer: &'static std::sync::Mutex<Vec<u8>> =
+        Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+    struct Writer(&'static std::sync::Mutex<Vec<u8>>);
+    impl std::io::Write for Writer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("buffer").extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let subscriber = tracing_subscriber::fmt()
+        .with_level(true)
+        .with_ansi(false)
+        .with_max_level(tracing::Level::WARN)
+        .with_writer(move || Writer(buffer))
+        .finish();
+    (buffer, tracing::subscriber::set_default(subscriber))
+}
+
+fn trace_text(buffer: &'static std::sync::Mutex<Vec<u8>>) -> String {
+    String::from_utf8(buffer.lock().expect("buffer").clone()).expect("utf8")
+}
+
+fn capture_trace<F: FnOnce()>(f: F) -> String {
+    let (buffer, _guard) = trace_writer();
+    f();
+    trace_text(buffer)
+}
+
+async fn capture_trace_async<F: std::future::Future<Output = ()>>(f: F) -> String {
+    let (buffer, _guard) = trace_writer();
+    f.await;
+    trace_text(buffer)
+}
+
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn mcp_child_lifecycle_emits_start_and_shutdown_with_fields() {
+    let _gate = LifecycleTraceGate::enable();
+
+    let logs = capture_trace(|| {
+        emit_mcp_child_lifecycle(
+            McpChildLifecycleAction::Start,
+            "rea",
+            Some("01a20b8e-5d7e-7ac0-8eca-dbe88d760e37"),
+        );
+        emit_mcp_child_lifecycle(McpChildLifecycleAction::Shutdown, "rea", None);
+    });
+
+    assert!(
+        logs.contains("event=\"mcp_child_lifecycle\"") && logs.contains("action=\"start\""),
+        "missing start event: {logs}"
+    );
+    assert!(
+        logs.contains("server=\"rea\""),
+        "missing server field: {logs}"
+    );
+    assert!(
+        logs.contains("thread_id=\"01a20b8e-5d7e-7ac0-8eca-dbe88d760e37\""),
+        "missing thread_id field: {logs}"
+    );
+    assert!(
+        logs.contains("action=\"shutdown\""),
+        "missing shutdown event: {logs}"
+    );
+    assert!(
+        logs.contains("target=\"app_server.performance\"")
+            || logs.contains("app_server.performance"),
+        "missing performance target: {logs}"
+    );
+}
+
+/// With the gate off the hook must stay silent: it is opt-in diagnostics, and
+/// emitting unconditionally would turn every session into a log flood.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn mcp_child_lifecycle_is_silent_when_gate_is_off() {
+    let home = tempfile::tempdir().expect("tempdir");
+    model_service::initialize_provider_phase_trace(home.path());
+
+    let logs = capture_trace(|| {
+        emit_mcp_child_lifecycle(McpChildLifecycleAction::Start, "rea", Some("thread-1"));
+    });
+
+    assert!(
+        !logs.contains("mcp_child_lifecycle"),
+        "gate off must not emit: {logs}"
+    );
+}
+
+/// `begin_shutdown` must emit one shutdown event per server and keep working
+/// when called twice (idempotent drain).
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
+    let _gate = LifecycleTraceGate::enable();
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    manager.thread_id = Some("thread-abc".to_string());
+    for server in ["rea", "other"] {
+        manager.clients.insert(
+            server.to_string(),
+            AsyncManagedClient {
+                // `shutdown` awaits the shared client future, so it must resolve;
+                // `Cancelled` is the outcome the shutdown path treats as a no-op.
+                client: futures::future::ready::<Result<ManagedClient, StartupOutcomeError>>(Err(
+                    StartupOutcomeError::Cancelled,
+                ))
+                .boxed()
+                .shared(),
+                startup_snapshot: None,
+                startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+            },
+        );
+    }
+
+    let logs = capture_trace_async(async {
+        manager.begin_shutdown().await;
+        // Second call must be a no-op, not an error or a duplicate.
+        manager.begin_shutdown().await;
+    })
+    .await;
+
+    assert_eq!(
+        logs.matches("event=\"mcp_child_lifecycle\"").count(),
+        2,
+        "expected exactly two shutdown events: {logs}"
+    );
+    assert!(logs.contains("server=\"rea\""));
+    assert!(logs.contains("server=\"other\""));
+    assert!(logs.contains("thread_id=\"thread-abc\""));
+    assert!(logs.contains("action=\"shutdown\""));
+}

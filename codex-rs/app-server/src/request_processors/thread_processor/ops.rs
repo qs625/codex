@@ -544,6 +544,9 @@ impl ThreadRequestProcessor {
             thread_list_state_permit: self.thread_list_state_permit.clone(),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
+            thread_idle_unload_delay: std::time::Duration::from_secs(
+                self.config.thread_idle_unload_sec,
+            ),
         }
     }
 

@@ -797,6 +797,17 @@ impl Config {
             .as_ref()
             .and_then(|agents| agents.interrupt_message)
             .unwrap_or(true);
+        let thread_idle_unload_sec = cfg
+            .agents
+            .as_ref()
+            .and_then(|agents| agents.thread_idle_unload_sec)
+            .unwrap_or(DEFAULT_THREAD_IDLE_UNLOAD_SEC);
+        if thread_idle_unload_sec == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "agents.thread_idle_unload_sec must be at least 1; use a large value to approximate \"never\"",
+            ));
+        }
         let background_terminal_max_timeout = cfg
             .background_terminal_max_timeout
             .unwrap_or(DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS);
@@ -1169,6 +1180,7 @@ impl Config {
                 .collect(),
             tool_output_token_limit: cfg.tool_output_token_limit,
             agent_max_threads,
+            thread_idle_unload_sec,
             agent_max_depth,
             agent_roles,
             agent_tool_patterns: None,

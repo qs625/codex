@@ -251,6 +251,7 @@ impl Session {
                 self.services.mcp_connection_runtime_factory.as_ref(),
                 McpConnectionRuntimeStartRequest {
                     mcp_servers,
+                    thread_id: Some(self.conversation_id.to_string()),
                     store_mode,
                     auth_entries: auth_statuses,
                     approval_policy: turn_context.approval_policy.clone(),
