@@ -3057,3 +3057,64 @@ was "every spawn after the process's first", which swept in nine rows from
 `pid:55926` (build `9af14d263`). I corrected it in the next message. Grouping
 by `process_uuid` first, and only then by build, is the discipline that would
 have prevented all four errors in this batch.
+
+### Confirmed: creating a thread costs ~1.2s, resuming one costs ~160ms (2026-11-24)
+
+The one durable finding from the open-thread audit, verified myself rather than
+taken from an owner report. Joining `session_spawn_phases` against
+`state_5.threads.created_at` (a spawn within 120s of the thread row's creation
+is NEW) splits `session_new_ms` cleanly:
+
+| kind | n | mean | min | max |
+| --- | --- | --- | --- | --- |
+| NEW | 10 | **1424ms** | 955 | 3506 |
+| RESUME | 18 | **319ms** | 53 | 1294 |
+
+Stable per day (11-24 NEW 3506 / RESUME 164; 11-23 NEW 1200 / RESUME 378;
+11-22 NEW 1137 / RESUME 66), and **all ten NEW samples are ≥955ms with no
+exception**. Nine of the ten NEW threads are subagents (`thread_spawn`,
+depth 1–3). The same subagent paths cost only 61–151ms when resumed
+(`Bacon` 91, `Huygens` 66, `Maxwell` 151).
+
+`unaccounted_ms` is 4.8ms (NEW) and 2.3ms (RESUME), so the ~1.1s gap sits inside
+`Session::new` but outside every phase that is currently named. The only branch
+difference found in `record_initial_history` is that NEW runs
+`record_initial_context_and_set_reference_context_item` +
+`ensure_rollout_materialized` + `flush_rollout`, while a resumed subagent runs
+no flush at all.
+
+**My fsync hypothesis was falsified by my own measurement.** Ten
+open+write+fsync+close cycles under `~/.morpheus/sessions` took 0.21 / 0.27 /
+0.43ms (min/p50/max). Durability is not the cost, and I told the owner not to
+encode that guess anywhere.
+
+Data point that constrains the next hypothesis: a rollout's first line
+(`session_meta`) is 23KB, but the initial-context line on a compacted thread is
+**up to 2.4MB**. So the NEW path builds and serializes a large init-context
+payload that the RESUME path never constructs. Whether that construction or the
+subsequent serialization dominates is exactly what the in-flight
+`initial_context_build_ms` / `initial_context_ms` /
+`ensure_materialized_ms` / `flush_rollout_ms` buckets are meant to answer.
+
+Queued behind that instrumentation: if `initial_context` construction turns out
+to dominate, the likely fix is to stop paying it synchronously before the
+`thread/start` response for subagent threads — not to speed up fsync.
+
+### Resource finding: 8 MCP child processes hold ~2.1GB (2026-11-24)
+
+Not yet owned, but measured: the running app-server (pid 8587) has **8
+`rea mcp` stdio children**, one per live thread, each ~262MB
+`phys_footprint` (RSS reads 290–300MB, which double-counts shared pages, so the
+footprint number is the honest one). Together that is **~2.1GB** — larger than
+the app-server's own resident cost and the biggest single reclaimable block on
+this machine.
+
+They are spawned per thread at thread creation and are only torn down by
+`unload_thread_without_subscribers`, which needs the thread to be idle for
+`THREAD_UNLOADING_DELAY` = 30 minutes with no subscribers. So an active session
+accumulates one V8 heap per thread.
+
+This is a different problem from the latency work (a shared MCP transport or a
+per-server multiplexed process would be an architectural change), and it is not
+queued yet. It is recorded here because it is the largest measured resource item
+and the resource-usage half of the goal still has no delivered improvement.
