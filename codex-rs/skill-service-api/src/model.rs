@@ -209,6 +209,14 @@ impl SkillLoadOutcome {
         self.file_systems_by_skill_path = SkillFileSystemsByPath::new(file_systems_by_skill_path);
     }
 
+    /// Roots this outcome was loaded from.
+    ///
+    /// Exposed so a cache owner can tell which entries a given root set could
+    /// have affected, instead of invalidating unrelated cached loads.
+    pub fn skill_roots(&self) -> &[AbsolutePathBuf] {
+        &self.skill_roots
+    }
+
     pub fn set_implicit_skill_indexes(
         &mut self,
         by_scripts_dir: HashMap<AbsolutePathBuf, SkillMetadata>,

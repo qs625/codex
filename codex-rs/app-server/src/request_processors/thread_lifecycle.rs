@@ -329,7 +329,7 @@ pub(super) async fn ensure_listener_task_running(
     };
     let watch_registration = listener_task_context
         .skills_watcher
-        .register_thread_skill_watch_paths(skill_watch_paths);
+        .register_thread_skill_watch_paths(conversation_id, skill_watch_paths);
     let session_id = listener_task_context
         .live_thread_inspection
         .live_thread_info(conversation_id)
@@ -362,7 +362,7 @@ pub(super) async fn ensure_listener_task_running(
         if let Some(name) = projected_thread_name {
             thread_state.initialize_thread_name_projection(name);
         }
-        thread_state.set_listener(cancel_tx, session_id, watch_registration)
+        thread_state.set_listener(cancel_tx, session_id, Some(watch_registration))
     };
     let ListenerTaskContext {
         outgoing,
@@ -648,7 +648,7 @@ pub(super) async fn ensure_external_root_unload_watcher(
             thread_state.initialize_thread_name_projection(name);
         }
         let (_listener_command_rx, listener_generation) =
-            thread_state.set_listener(cancel_tx, session_id, Default::default());
+            thread_state.set_listener(cancel_tx, session_id, None);
         listener_generation
     };
     let delay = thread_unloading_delay(listener_task_context.thread_idle_unload_delay);
@@ -1251,6 +1251,110 @@ mod tests {
     use thread_service_api::LiveThreadSnapshot;
     use thread_service_api::LiveThreadUsageSnapshot;
     use thread_service_api::ThreadConfigSnapshot;
+    use tempfile::TempDir;
+
+    // Real two-thread regression: a single process-wide `SkillService`
+    // serves two threads in different cwds. Attaching thread B must not
+    // discard thread A's cached skills.
+    //
+    // Uses the real `ThreadService` + `SkillService` + `SkillsWatcher`
+    // wiring; only the skill load is observed through the test-only
+    // cold-load counter, so a hit is asserted rather than just equal output.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn attach_in_one_project_keeps_another_projects_skill_cache(
+    ) -> anyhow::Result<()> {
+        let codex_home = TempDir::new()?;
+        let skill_service = Arc::new(skill_service::SkillService::new(
+            AbsolutePathBuf::try_from(codex_home.path().canonicalize()?)?,
+            /*bundled_skills_enabled*/ true,
+        ));
+        let (temp_dir, service, _config_manager) =
+            crate::mcp_refresh::tests::native_listener_test_state_with_skill_service(
+                Arc::clone(&skill_service),
+            )
+            .await?;
+        // The harness config manager uses a loader that fails one cwd on
+        // purpose; this test needs both projects to load normally.
+        let config_manager =
+            ConfigManager::without_managed_config_for_tests(temp_dir.path().to_path_buf());
+        // Give each project its own repo skill root so the two threads use
+        // distinct cache keys, as two real projects would.
+        for (dir, skill) in [("good", "project-a"), ("bad", "project-b")] {
+            let skill_dir = temp_dir
+                .path()
+                .join(dir)
+                .join(".agents")
+                .join("skills")
+                .join(skill);
+            std::fs::create_dir_all(&skill_dir)?;
+            std::fs::write(
+                skill_dir.join("SKILL.md"),
+                format!("---\nname: {skill}\ndescription: from repo\n---\n\n# Body\n"),
+            )?;
+        }
+        let watcher = SkillsWatcher::for_tests(
+            Arc::clone(&skill_service) as Arc<dyn skill_service_api::SkillServiceApi>,
+        );
+
+        let load = |config: &thread_service::config::Config| {
+            let input = skill_service::SkillsLoadInput::new(
+                config.cwd.clone(),
+                Vec::new(),
+                thread_service::config::skill_config_layer_stack_from_config_layer_stack(
+                    &config.config_layer_stack,
+                ),
+                config.bundled_skills_enabled(),
+            );
+            let skill_service = Arc::clone(&skill_service);
+            async move { skill_service.skills_for_config(&input, None).await }
+        };
+
+        let config_a = config_manager
+            .load_for_cwd(
+                None,
+                thread_service::config::ConfigOverrides::default(),
+                Some(temp_dir.path().join("good")),
+            )
+            .await?;
+            let config_b = config_manager
+                .load_for_cwd(
+                    None,
+                    thread_service::config::ConfigOverrides::default(),
+                    Some(temp_dir.path().join("bad")),
+                )
+                .await?;
+            let thread_a = service.start_thread(config_a.clone()).await?;
+            let thread_b = service.start_thread(config_b.clone()).await?;
+            // Thread startup itself loads skills, so measure deltas from here.
+            let baseline = skill_service.config_load_count();
+
+            // Thread A opens (attach), then loads its skills: a real miss.
+            let paths_a = service
+                .thread_skill_watch_paths(thread_a.thread_id)
+                .await?;
+            let _registration_a =
+                watcher.register_thread_skill_watch_paths(thread_a.thread_id, paths_a);
+            let _ = load(&config_a).await;
+            assert_eq!(skill_service.config_load_count(), baseline + 1);
+
+            // Thread B opens (attach) and loads: one more real miss.
+            let paths_b = service
+                .thread_skill_watch_paths(thread_b.thread_id)
+                .await?;
+            let _registration_b =
+                watcher.register_thread_skill_watch_paths(thread_b.thread_id, paths_b);
+            let _ = load(&config_b).await;
+            assert_eq!(skill_service.config_load_count(), baseline + 2);
+
+            // Returning to A must hit: B's attach may not evict A's entry.
+            let _ = load(&config_a).await;
+            assert_eq!(
+                skill_service.config_load_count(),
+                baseline + 2,
+                "attaching thread B must not evict thread A's cached skills"
+            );
+            Ok(())
+        }
 
     #[test]
     fn listener_attach_uses_two_narrow_identity_fences() {
