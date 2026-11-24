@@ -2975,3 +2975,38 @@ and neither of those files is touched by this change.
 
 Verified on canonical: 257 passed / 2 known failures / 1 ignored,
 `cargo build -p app-server --bin app-server` OK.
+
+### Retracted: the "1MB per turn in turn_context" alarm (2026-11-24)
+
+I claimed `turn_context.init_context_snapshot` writes ~1MB per turn and that
+110-turn threads carry 110MB of it. **That was wrong** and the user caught it.
+
+What is actually true, verified on
+`01a1e3d3`'s segment set (`segments.json` head = `compact-000002.jsonl`):
+
+| segment | total | turn_context | full | identity-only |
+| --- | --- | --- | --- | --- |
+| `rollout.jsonl` | 159.9 MB | 151.3 MB | 79 | 24 |
+| `compact-000001.jsonl` | 12.0 MB | 2.5 MB | 1 | 65 |
+| `compact-000002.jsonl` | 1.6 MB | 0.3 MB | 1 | 10 |
+
+So compaction **does** work: after a compact the live segment holds one full
+snapshot plus per-turn identity records of ~6 KB. The 159.9 MB file is the
+pre-compaction historical segment, which is archived rather than the current
+per-turn cost. My measurement was taken from the stale segment.
+
+Also verified while chasing this, and worth keeping:
+
+- `context_window` is the value that actually drives compaction
+  (`protocol/src/openai_models.rs:346 resolved_context_window()` prefers it;
+  `max_context_window` is only the fallback and the clamp ceiling).
+- The same ~1MB tools section genuinely is written twice in a *pre-compaction*
+  segment: once in the `item_completed` `InjectedContext` event and once in
+  `turn_context.prepared_display_item.sections`. That is real duplication, but
+  it is bounded by one window, not by turn count, so it is not the 100MB-class
+  problem I described.
+
+Lesson for my own future analysis: a thread's cost lives in the **current
+segment** (`segments.json` → `head`), not in `rollout.jsonl`. Sizing any
+per-turn cost off the oldest segment will overstate it by the number of turns
+since the last compaction.
