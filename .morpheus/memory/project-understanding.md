@@ -102,12 +102,11 @@
   复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
 - active goal completion/continuation 与 restart gate 同调度边界；prepare 借真实 permit 纳入真实 TurnStarted，
   goal/DB 复验失败则 Blocked 并恢复旧调度；不合成假 TurnAborted 或只有 Active metadata 而无继续入口。
-- cold turn/start 在 submit 前安装幂等 conversation listener，以真实事件更新 durable lifecycle；
-  不能依赖客户端先 resume、清 interrupted 或修 DB。
-- 协议只带当前 contract 必需事实；Launcher PID/start identity/generation 留进程监督层，
+- cold turn/start 在 submit 前安装幂等 conversation listener，以真实事件更新 durable lifecycle；不能依赖客户端先 resume、
+  清 interrupted 或修 DB。协议只带当前 contract 必需事实；Launcher PID/start identity/generation 留进程监督层，
   不复制 thread state、重复 participants 或 UI 推导状态；新增跨层字段须有直接需求证据及兼容测试。
-- loaded/running read/list/resume attach 的 turns/items/compact/command/active state 来自单一致性 live snapshot；
-  不做 persisted+live merge。unloaded/cold restore 才读 persisted，不能拿最后 persisted turn 覆盖 running。
+- loaded/running read/list/resume attach 的 turns/items/compact/command/active state 来自单一致性 live snapshot，
+  不做 persisted+live merge；unloaded/cold restore 才读 persisted，不能拿最后 persisted turn 覆盖 running。
 - reload 排查顺序：事件发出→Limited 持久化→thread-history/protocol replay→runtime registration→renderer。
   Extended 有事件不等于 reload 可恢复；稳定 item 应 live 可见且 reload 可恢复，payload 须有界。
 - `UnifiedExecStartup`/`Agent` ExecCommandBegin/End 进入 Limited，UserShell/UnifiedExecInteraction 不借此进入展示恢复；
