@@ -4117,9 +4117,10 @@ Warm reads land in a tight 0.073–0.076ms band across all three threads — tha
 a single stat, exactly the designed cost. This is the first optimisation in this
 goal that is both implemented *and* proven effective on the installed capsule.
 
-Same run also re-confirms the projection cache is still inert: `view_ms` stays
-16–85ms, proportional to payload size, with no collapse on the second read. That
-matches the inverted-condition finding; the fix is not installed yet.
+Same run also re-confirmed the projection cache was still inert at that capsule:
+`view_ms` stayed 16–85ms, proportional to payload size, with no collapse on the
+second read. That matched the inverted-condition finding; the fix landed later as
+`9ed18333a0` (see the merged entry above).
 
 ### Merged 2026-11-24: MCP image payload bounding (verified on canonical)
 
@@ -4156,3 +4157,43 @@ the fix locally, confirmed the new test fails, then restored:
 
 Both files were restored and re-grepped to confirm no residue. This is the
 standard I should apply to every "the test covers it" claim.
+
+### Merged 2026-11-24: projection cache fix, and the `view_ms` attribution it disproved
+
+`06a2608d98`, merged as `9ed18333a0`. The inverted condition is gone:
+`display_revision_for_projection(items_match_revision, items_revision)` now names
+the invariant instead of encoding it as `!facts.is_empty()`, so normal reads pass
+their revision and the cache actually engages.
+
+Independently verified on canonical: `cargo test -p app-server --lib --
+turn_projection_cache` → 7 passed; `cargo test -p app-server --lib -- thread_read`
+→ 75 passed, 0 failed.
+
+**The important part is what the owner's measurement disproved.** In-process
+probes on `01a1bede` (273MB, 15 turns, 232 items) show `build rev=3` once then
+`hit rev=3` three times — the cache works — yet `view_ms` does not move
+(base 151–173ms vs fix 130–183ms). Phase-split timing explains it:
+
+| phase | cost |
+| --- | --- |
+| `live_thread_display_snapshot` | 95–101ms |
+| └ `usage_snapshot(Include)` | 93–101ms |
+| &nbsp;&nbsp;└ `build_thread_context_usage_from_history` | 47–52ms |
+| &nbsp;&nbsp;└ `compact_token_usage_estimate` | 46–50ms |
+| projection (cache hit) | 2.0–2.2ms |
+| `turns.clone()` | 1.3–1.8ms |
+
+So the 29ms→2ms projection win is only ~20% of `view_ms`. My earlier prediction
+that the cache would take repeat reads "to single digits" was wrong, and I told
+the owner so. Do not record this commit as a `view_ms` improvement.
+
+Root cause of the remaining ~100ms, read from source: `Session::usage_snapshot`
+walks `projected_model_input_items()` **twice** under the session-state lock, and
+each walk serializes every item through `serde_json::to_writer` purely to count
+bytes (`estimate_response_item_model_visible_bytes`). Dispatched to owner_dev_2
+as `perf/context-usage-cache`.
+
+Note for that task: `ContextManager::history_version` only bumps on *rewrites*;
+`record_prepared` appends without bumping, and neither
+`set_registered_tool_metadata_bytes` nor `set_reasoning_content_replay` nor
+`update_token_info` bump it. A cache keyed on `history_version` alone is unsound.

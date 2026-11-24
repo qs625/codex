@@ -299,3 +299,11 @@
 - plugin-service 插件加载在 async 路径误用同步 `std::fs`（`loader.rs` → `load_plugin_manifest`、
   `append_plugin_hook_file`、`configured_plugins_from_codex_home`），阻塞 tokio worker，
   表现为 wall 远大于 CPU（实测 47ms wall / 0ms CPU）；此类问题看 wall vs CPU。
+- `thread/read` 的 `view_ms` 不是单一成本：turn 投影（cache 命中 ~2ms）只占约 20%，
+  大头是 `Session::usage_snapshot` 每次在 session-state 锁内**两遍**遍历
+  `projected_model_input_items()`（`build_thread_context_usage_from_history` +
+  `compact_token_usage_estimate`），每遍用 `serde_json::to_writer` 序列化每个 item
+  只为数字节（273MB thread 上约 47–52ms + 46–50ms）。改这里之前先确认 key 覆盖
+  追加路径：`ContextManager::history_version` 只在重写时 bump，`record_prepared`
+  追加不 bump，`set_registered_tool_metadata_bytes`/`set_reasoning_content_replay`/
+  `update_token_info` 也不 bump。
