@@ -4197,3 +4197,45 @@ Note for that task: `ContextManager::history_version` only bumps on *rewrites*;
 `record_prepared` appends without bumping, and neither
 `set_registered_tool_metadata_bytes` nor `set_reasoning_content_replay` nor
 `update_token_info` bump it. A cache keyed on `history_version` alone is unsound.
+
+### Decisive 2026-11-24: `view_ms` is almost entirely `usage_snapshot`, not turns
+
+I measured the installed capsule (pid 62898) with `includeTurns=false` vs `true`
+on the same threads, twice each. `includeTurns=false` returns a 5KB response
+(turns are projected then cleared), so response serialization and turn cloning
+cannot be the cost:
+
+| thread | payload | `view_ms` turns=false | `view_ms` turns=true |
+| --- | --- | --- | --- |
+| 01a1e3d3 | 416KB | 15.0 / 20.7 | 15.3 / 24.9 |
+| 01a1bede | 4367KB | 89.3 / 119.5 | 85.7 / 87.5 |
+
+For the 4.3MB thread, `view_ms` is ~90ms **with or without turns**. Turn
+projection plus `turns.clone()` therefore contribute ~0 at this size, and the
+whole residual is `usage_snapshot`. For the 416KB thread the split is roughly
+15ms usage / 5–10ms projection.
+
+This also kills the earlier "18µs/KB linear" attribution to turn projection: the
+byte-linear slope belongs to context-usage estimation, which serializes every
+item twice to count bytes.
+
+Corollary for dev-2's acceptance: a correct fix should make the 01a1bede
+`view_ms` collapse toward the 01a1e3d3 range (~15–25ms) while leaving the
+416KB thread roughly where it is.
+
+### Found 2026-11-24: MCP child restarts emit no lifecycle event
+
+`emit_mcp_child_lifecycle(Start)` is only called in `McpConnectionManager::new`
+(`connection_manager.rs:743`). The restart path used by `ensure_client` →
+`starter.start(...)` (`:225-240`) emits **nothing**. `release_idle_servers` does
+emit `Shutdown` (`:662`), so a released-then-restarted child produces a shutdown
+with no matching start.
+
+Observed consequence: 9 `rea` children under pid 62898 at 21:31 (started
+21:03:35–21:06:04, ~230MB each, ~2GB total) while the log held only 4 `rea`
+`start` rows for that window and 5 threads. Idle release then reclaimed 7 of
+them by 21:34, so this self-heals — but the diagnostic counter I rely on
+("count `action=start`") under-reports, and the transient spike is real memory.
+
+Do not quote `mcp_child_lifecycle` start counts as a spawn count without
+accounting for this. dev-3's area; reported to them.
