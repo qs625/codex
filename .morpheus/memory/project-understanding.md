@@ -267,6 +267,10 @@
   535→84ms 的改善来自 `49ac384c56`（共享 display items）与 `75655bc48`（只读 restart history），**不是**该缓存。
   修复方向：`legacy_init_context_facts.is_empty().then_some(items_revision)`，并补一条经过 `thread_read_response_inner`
   真实路径、断言第二次 read 命中的测试（现有测试手工传 `Some(42)`，绕过了这一行）。
+- `view_ms` 的剩余成本已归因到代码：`build_display_turns_from_borrowed_rollout_items` 每次 read 全量重跑
+  `project_display_slots`（三个 stage 遍历全部 display items）+ `build_turns_from_rollout_item_refs`（全量重建 Turn）
+  + `merge_associated_compaction_tools`。实测约 **18µs/KB**（416KB→17ms，4367KB→78ms），线性。缓存命中后这三步全跳过，
+  只剩 `Arc` clone，故修复后 `view_ms` 应从 78–96ms 塌到接近 0。
 
 ## 代码健康保留门禁与职责索引
 
