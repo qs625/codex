@@ -197,6 +197,10 @@ pub struct LiveThreadDisplaySnapshot {
     /// without cloning payloads; callers that need owned mutations must
     /// materialize.
     pub items: Vec<std::sync::Arc<RolloutItem>>,
+    /// Monotonic revision of `items`, bumped on every mutation of the visible
+    /// item sequence. Callers that project the whole sequence can cache their
+    /// result against this value instead of re-deriving it on every read.
+    pub items_revision: u64,
     pub token_usage: Option<TokenUsageInfo>,
     pub context_usage: Option<ThreadContextUsage>,
     pub active_subscription_events_start: usize,

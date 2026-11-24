@@ -291,6 +291,14 @@ fn clone_batch_item(
 #[derive(Default)]
 pub(crate) struct DisplayRolloutItems {
     groups: Vec<Group>,
+    /// Monotonic counter bumped on every mutation of the visible item sequence.
+    ///
+    /// Readers that project the whole sequence (e.g. `thread/read` turn
+    /// projection) cache their result against this value. It must therefore be
+    /// bumped by every method that can change what `iter()`/`snapshot()`
+    /// yields, including in-place payload rewrites that keep the item count and
+    /// the `Arc` identity unchanged.
+    revision: u64,
     /// Prepared ids for which a full section payload was appended into this
     /// mirror during the current replay window.
     ///
@@ -308,6 +316,16 @@ pub(crate) struct DisplayRolloutItems {
 }
 
 impl DisplayRolloutItems {
+    /// Value that changes whenever the visible item sequence changes.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Advance the revision. Call after any mutation of the visible sequence.
+    fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     /// Whether an earlier durable record in this replay window already owns the
     /// full section payload for `prepared_id`.
     pub(crate) fn has_durable_full_prepared(&self, prepared_id: &str) -> bool {
@@ -1408,6 +1426,20 @@ impl DisplayRolloutItems {
         display
     }
 
+    /// Replace this mirror in place with a full replay, keeping the revision
+    /// monotonic.
+    ///
+    /// A rollback can reproduce an item sequence that an earlier revision
+    /// already produced (e.g. rollback then re-run the same turn), so the new
+    /// state must not reuse an old revision number or a stale projection would
+    /// be served.
+    pub(super) fn replace_with_full_replay(&mut self, items: Vec<RolloutItem>) {
+        let next_revision = self.revision.wrapping_add(1);
+        let mut replacement = Self::from_full_replay(items);
+        replacement.revision = next_revision;
+        *self = replacement;
+    }
+
     pub(super) fn capacity_sample(&mut self) -> Option<super::payload_capacity_probe::Sample> {
         use super::payload_capacity_probe as probe;
         if !probe::claim(&mut self.capacity_sample_attempted, || !self.groups.is_empty(), false) {
@@ -1508,6 +1540,7 @@ impl DisplayRolloutItems {
 
     fn append_owned_items(&mut self, mut items: Vec<RolloutItem>) {
         if items.is_empty() { return; }
+        self.bump_revision();
         self.record_durable_full_prepared_ids(&items);
         if !self.groups.is_empty() {
             // Runtime append onto an already-populated display. `groups` is
@@ -1544,6 +1577,7 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn append_checkpoint(&mut self, items: &[RolloutItem]) {
+        self.bump_revision();
         // A checkpoint batch durably writes its full reference `TurnContext`
         // into the new segment, so its prepared id owns the payload from here on.
         self.record_durable_full_prepared_ids(items);
@@ -1586,6 +1620,7 @@ impl DisplayRolloutItems {
     /// Retractions/canonicalization only mutate event records. Virtual responses
     /// are not event aliases and are never silently changed through this method.
     pub(crate) fn retain_events(&mut self, mut keep: impl FnMut(&RolloutItem) -> bool) {
+        self.bump_revision();
         for group in &mut self.groups {
             let items = match group {
                 Group::Items(items) | Group::ResumedPrefix(items) => items,
@@ -1602,6 +1637,10 @@ impl DisplayRolloutItems {
     /// traversal; never scan history just to recover projection evidence.
     pub(super) fn retain_for_canonical_install(&mut self, canonical: &RolloutItem, turn_id: Option<&str>) {
         let Some(context) = injected_context(canonical) else { return };
+        // Payloads are rewritten in place via `Arc::make_mut`, which can keep
+        // both the item count and the `Arc` identity unchanged, so this must
+        // bump explicitly rather than rely on any structural signal.
+        self.bump_revision();
         let mut candidate_seen = false;
         for group in &mut self.groups {
             let items = match group {
@@ -1636,6 +1675,7 @@ impl DisplayRolloutItems {
     }
 
     pub(crate) fn insert(&mut self, mut index: usize, item: RolloutItem) {
+        self.bump_revision();
         self.record_durable_full_prepared_ids(std::slice::from_ref(&item));
         for group_index in 0..self.groups.len() {
             let len = self.groups[group_index].len();

@@ -182,6 +182,9 @@ struct ExternalLiveThreadRecord {
     session_layers: Vec<config_service::ConfigLayerEntry>,
     _live_thread: Option<SharedLiveThread>,
     display_items: Vec<Arc<RolloutItem>>,
+    /// Monotonic revision of `display_items`, bumped on every append so a
+    /// reader can cache its projection against it.
+    display_items_revision: u64,
     presentation: thread_service_api::LiveThreadPresentationSnapshot,
     features: codex_features::Features,
     status: AgentStatus,
@@ -2932,6 +2935,7 @@ impl ThreadServiceState {
                 session_layers,
                 _live_thread: live_thread,
                 display_items: initial_display_items.into_iter().map(Arc::new).collect(),
+                display_items_revision: 1,
                 presentation,
                 features,
                 status,
@@ -2961,6 +2965,7 @@ impl ThreadServiceState {
             record
                 .display_items
                 .extend(items.iter().cloned().map(Arc::new));
+            record.display_items_revision = record.display_items_revision.wrapping_add(1);
             crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
                 &mut record.presentation,
                 items,
@@ -3841,6 +3846,7 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
                         record.display_items.iter().map(Arc::as_ref),
                     )),
                     items: record.display_items.clone(),
+                    items_revision: record.display_items_revision,
                     token_usage: None,
                     context_usage: None,
                     active_subscription_events_start,
