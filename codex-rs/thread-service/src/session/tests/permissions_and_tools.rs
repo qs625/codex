@@ -365,6 +365,7 @@ Reload developer instructions v2.
     let refreshed_config = Session::build_fresh_per_turn_config(
         &session_configuration,
         session_configuration.cwd.clone(),
+        /*timings*/ None,
     )
     .await;
     assert_eq!(
@@ -384,6 +385,7 @@ Reload developer instructions v2.
             session_configuration,
             None,
             turn_environments,
+            /*timings*/ None,
         )
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;
@@ -465,6 +467,7 @@ Reload developer instructions v1.
     let refreshed_config = Session::build_fresh_per_turn_config(
         &session_configuration,
         session_configuration.cwd.clone(),
+        /*timings*/ None,
     )
     .await;
     assert!(
@@ -481,6 +484,7 @@ Reload developer instructions v1.
             session_configuration,
             None,
             turn_environments,
+            /*timings*/ None,
         )
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;
@@ -2106,6 +2110,7 @@ where
         "turn_id".to_string(),
         skills_outcome,
         /*goal_tools_supported*/ true,
+        /*timings*/ None,
     )
     .await;
 

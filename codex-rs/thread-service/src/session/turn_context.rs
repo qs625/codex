@@ -939,14 +939,19 @@ impl Session {
     pub(crate) async fn build_fresh_per_turn_config(
         session_configuration: &SessionConfiguration,
         cwd: AbsolutePathBuf,
+        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
     ) -> Config {
         let mut per_turn_config = Self::build_per_turn_config(session_configuration, cwd);
+        let refresh_started = timings.as_ref().map(|_| std::time::Instant::now());
         if let Err(err) = Box::pin(Self::refresh_agent_roles_for_turn_config(
             &mut per_turn_config,
         ))
         .await
         {
             warn!("failed to refresh agent role files for turn context: {err}");
+        }
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), refresh_started) {
+            timings.turn_refresh_agent_roles = Some(started.elapsed());
         }
         per_turn_config
     }
@@ -1032,6 +1037,7 @@ impl Session {
         sub_id: String,
         skills_outcome: Arc<SkillLoadOutcome>,
         goal_tools_supported: bool,
+        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
     ) -> TurnContext {
         let reasoning_effort = session_configuration.collaboration_mode.reasoning_effort();
         let reasoning_summary = session_configuration
@@ -1047,13 +1053,18 @@ impl Session {
             provider,
             provider_auth_manager,
         );
+        let prepare_started = timings.as_ref().map(|_| std::time::Instant::now());
         let prepared_model_provider_request =
             tracing::Instrument::instrument(
                 prepare_model_provider_request(&provider_for_context),
                 model_service::ProviderPhase::request_span(&thread_id.to_string(), &sub_id),
             ).await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), prepare_started) {
+            timings.turn_prepare_provider = Some(started.elapsed());
+        }
         let provider_capabilities = prepared_model_provider_request.capabilities;
         let session_telemetry_for_context = session_telemetry;
+        let tools_started = timings.as_ref().map(|_| std::time::Instant::now());
         let tools_config = ToolsConfig::new(&ToolsConfigParams {
             model_info: &model_info,
             available_models,
@@ -1090,6 +1101,9 @@ impl Session {
             &per_turn_config.agent_roles,
         ))
         .with_agent_tool_patterns(per_turn_config.agent_tool_patterns.clone());
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), tools_started) {
+            timings.turn_tools_config = Some(started.elapsed());
+        }
 
         let mut per_turn_config = per_turn_config;
         per_turn_config.service_tier = per_turn_config
@@ -1318,6 +1332,7 @@ impl Session {
                 snapshot.session_configuration.clone(),
                 final_output_json_schema.clone(),
                 snapshot.turn_environments.clone(),
+                /*timings*/ None,
             ))
             .await;
             if self.settings_snapshot_is_current(&snapshot).await {
@@ -1358,6 +1373,7 @@ impl Session {
                 snapshot.session_configuration.clone(),
                 final_output_json_schema,
                 snapshot.turn_environments.clone(),
+                /*timings*/ None,
             )
             .await;
         self.sync_mcp_policy_to(&snapshot.session_configuration).await;
@@ -1484,21 +1500,28 @@ impl Session {
         mut session_configuration: SessionConfiguration,
         final_output_json_schema: Option<Option<Value>>,
         turn_environments: ResolvedTurnEnvironments,
+        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
     ) -> Arc<TurnContext> {
         let primary_turn_environment = turn_environments.primary();
         let cwd = primary_turn_environment
             .map(|turn_environment| turn_environment.cwd.clone())
             .unwrap_or_else(|| session_configuration.cwd.clone());
+        let config_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut per_turn_config = Box::pin(Self::build_fresh_per_turn_config(
             &session_configuration,
             cwd.clone(),
+            timings.as_deref_mut(),
         ))
         .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_started) {
+            timings.turn_build_config = Some(started.elapsed());
+        }
         let current_agent_role = session_configuration
             .root_agent_metadata
             .as_ref()
             .and_then(|metadata| metadata.agent_role.clone())
             .or_else(|| session_configuration.session_source.get_agent_role());
+        let model_info_started = timings.as_ref().map(|_| std::time::Instant::now());
         let model_info = self
             .services
             .model_service
@@ -1510,6 +1533,10 @@ impl Session {
                     session_configuration.collaboration_mode.model()
                 )
             });
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), model_info_started) {
+            timings.turn_model_info = Some(started.elapsed());
+        }
+        let list_models_started = timings.as_ref().map(|_| std::time::Instant::now());
         let available_models = self
             .services
             .model_service
@@ -1519,6 +1546,10 @@ impl Session {
             })
             .await
             .unwrap_or_default();
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), list_models_started) {
+            timings.turn_list_models = Some(started.elapsed());
+        }
+        let merge_started = timings.as_ref().map(|_| std::time::Instant::now());
         crate::session::merge_plugin_agent_roles_for_config(
             self.services.plugins_manager.as_ref(),
             &per_turn_config.plugins_config_input(),
@@ -1526,14 +1557,22 @@ impl Session {
             &mut per_turn_config.startup_warnings,
         )
         .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), merge_started) {
+            timings.turn_merge_agent_roles = Some(started.elapsed());
+        }
         if let Some(current_agent_role) = current_agent_role.as_deref() {
+            let role_started = timings.as_ref().map(|_| std::time::Instant::now());
             session_configuration.developer_instructions =
                 Self::agent_role_developer_instructions_from_config(
                     &per_turn_config,
                     current_agent_role,
                 )
                 .await;
+            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_started) {
+                timings.turn_role_instructions = Some(started.elapsed());
+            }
         }
+        let skills_started = timings.as_ref().map(|_| std::time::Instant::now());
         let effective_skill_roots = self
             .services
             .plugins_manager
@@ -1558,7 +1597,11 @@ impl Session {
                 .skills_for_config(&skills_input, fs)
                 .await,
         );
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), skills_started) {
+            timings.turn_skills = Some(started.elapsed());
+        }
         let goal_tools_supported = !per_turn_config.ephemeral && self.state_db().is_some();
+        let make_context_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut turn_context: TurnContext = Self::make_turn_context(
             self.thread_id(),
             self.session_id(),
@@ -1588,8 +1631,12 @@ impl Session {
             sub_id,
             skills_outcome,
             goal_tools_supported,
+            timings.as_deref_mut(),
         )
         .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), make_context_started) {
+            timings.turn_make_context = Some(started.elapsed());
+        }
         turn_context.session = self.self_weak.get().cloned().unwrap_or_default();
         turn_context.realtime_active = self.conversation.running_state().await.is_some();
 
@@ -1623,6 +1670,17 @@ impl Session {
     }
 
     pub(crate) async fn new_default_turn_with_sub_id(&self, sub_id: String) -> Arc<TurnContext> {
+        self.new_default_turn_with_sub_id_timed(sub_id, None)
+            .await
+    }
+
+    /// Split out so the spawn path can pass timings without changing the
+    /// signature every other caller uses.
+    pub(crate) async fn new_default_turn_with_sub_id_timed(
+        &self,
+        sub_id: String,
+        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+    ) -> Arc<TurnContext> {
         let session_configuration = {
             let state = self.state.lock().await;
             state.session_configuration.clone()
@@ -1632,6 +1690,7 @@ impl Session {
             &mut effective_environments,
             &session_configuration.cwd,
         );
+        let env_started = timings.as_ref().map(|_| std::time::Instant::now());
         let turn_environments = match self.resolve_turn_environments(&effective_environments) {
             Ok(turn_environments) => turn_environments,
             Err(err) => {
@@ -1639,15 +1698,23 @@ impl Session {
                 ResolvedTurnEnvironments::default()
             }
         };
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), env_started) {
+            timings.turn_resolve_environments = Some(started.elapsed());
+        }
         // Compact/rollback/goal-continuation/prewarm/tasks build turns here
         // rather than through turn start, so MCP policy is synced for them too.
+        let mcp_started = timings.as_ref().map(|_| std::time::Instant::now());
         self.sync_mcp_policy_to(&session_configuration).await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), mcp_started) {
+            timings.turn_sync_mcp_policy = Some(started.elapsed());
+        }
 
         Box::pin(self.new_turn_from_configuration(
             sub_id,
             session_configuration,
             /*final_output_json_schema*/ None,
             turn_environments,
+            timings,
         ))
         .await
     }
