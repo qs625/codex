@@ -5848,24 +5848,58 @@ impl AgentControl {
 
     async fn persisted_final_agent_status(&self, thread_id: ThreadId) -> Option<AgentStatus> {
         let state = self.upgrade().ok()?;
-        let stored_thread = state
-            .read_stored_thread(ReadThreadParams {
-                thread_id,
-                include_archived: true,
-                include_history: true,
-            })
-            .await
-            .ok()?;
-        let eligibility = external_live_restore_eligibility(&stored_thread);
-        let history = stored_thread.history?;
-        let latest_status = history
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                protocol::protocol::RolloutItem::EventMsg(event) => agent_status_from_event(event),
-                _ => None,
-            })
-            .next_back();
+        // Classify external vs native and resolve the rollout path from one
+        // SQLite metadata read (cheap): external threads need the full history
+        // to decide restore eligibility, while native threads only need their
+        // last status event.
+        let (is_external, rollout_path) = state.thread_external_and_rollout_path(thread_id).await?;
+        let (eligibility, latest_status) = if is_external {
+            // External restore eligibility depends on the full history (terminal
+            // markers, reconnect descriptors); keep the full read for these.
+            let stored_thread = state
+                .read_stored_thread(ReadThreadParams {
+                    thread_id,
+                    include_archived: true,
+                    include_history: true,
+                })
+                .await
+                .ok()?;
+            let eligibility = external_live_restore_eligibility(&stored_thread);
+            // Preserve the previous behavior: a missing history returned None
+            // outright rather than falling through to the eligibility match.
+            let history = stored_thread.history.as_ref()?;
+            let latest_status = history
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    protocol::protocol::RolloutItem::EventMsg(event) => {
+                        agent_status_from_event(event)
+                    }
+                    _ => None,
+                })
+                .next_back();
+            (eligibility, latest_status)
+        } else {
+            // Native threads: NotExternal needs no history, and the last status
+            // event is read by a backward tail scan that never materializes the
+            // full rollout and never re-scans the session directory.
+            let latest_status = match rollout_path {
+                Some(path) => state
+                    .read_last_agent_status_item(thread_id, path)
+                    .await
+                    .and_then(|item| match item {
+                        protocol::protocol::RolloutItem::EventMsg(event) => {
+                            agent_status_from_event(&event)
+                        }
+                        _ => None,
+                    }),
+                None => None,
+            };
+            (
+                thread_store_api::ExternalLiveRestoreEligibility::NotExternal,
+                latest_status,
+            )
+        };
         latest_status
             .clone()
             .filter(is_final)

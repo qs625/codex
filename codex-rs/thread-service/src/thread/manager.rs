@@ -2610,6 +2610,88 @@ impl ThreadServiceState {
             })
     }
 
+    /// Reads a thread's persisted metadata **without history** (a head-only
+    /// rollout read), returning whether it is a persisted external thread and
+    /// its rollout path.
+    ///
+    /// This is a cheap hint for choosing the status-read strategy, not the
+    /// authority on external classification. It reads one metadata row and
+    /// skips the full-history parse, so it can differ from the full-history
+    /// path on the fields that feed that classification:
+    ///
+    /// * `model_provider`: metadata-only reads take the SQLite value (falling
+    ///   back to the default provider), while the full path lets the rollout's
+    ///   `session_meta` override it.
+    /// * `source`: metadata-only reads parse the stored source string, which
+    ///   degrades to `Unknown` on a parse failure; the full path also reads
+    ///   session-meta/thread-item source facts.
+    /// * `agent_role` / `agent_nickname`: the full path additionally applies
+    ///   the SQLite overlay to fill missing values.
+    ///
+    /// A thread that is external per the full path but native per this hint
+    /// would take the tail-scan branch and lose restore eligibility, so callers
+    /// must not treat the returned flag as a durable external verdict.
+    pub(crate) async fn thread_external_and_rollout_path(
+        &self,
+        thread_id: ThreadId,
+    ) -> Option<(bool, Option<std::path::PathBuf>)> {
+        let stored_thread = self
+            .thread_store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+            .ok()?;
+        Some((
+            thread_store_api::is_persisted_external_thread(&stored_thread),
+            stored_thread.rollout_path,
+        ))
+    }
+
+    /// Reads only the last status-bearing rollout event at a known path,
+    /// without materializing full history or scanning the session directory.
+    ///
+    /// Stores that cannot scan a rollout (for example the in-memory store) fall
+    /// back to a full history read so the returned status is identical to the
+    /// previous full-history path.
+    pub(crate) async fn read_last_agent_status_item(
+        &self,
+        thread_id: ThreadId,
+        path: std::path::PathBuf,
+    ) -> Option<protocol::protocol::RolloutItem> {
+        match self
+            .thread_store
+            .read_last_agent_status_item_at_path(path)
+            .await
+        {
+            Ok(item) => item,
+            // Unsupported stores cannot scan; a failed scan usually means the
+            // stored path is stale or moved. Both fall back to the full read,
+            // which re-resolves the rollout location and so can still recover a
+            // terminal status the tail scan could not reach.
+            Err(_) => {
+                let stored_thread = self
+                    .thread_store
+                    .read_thread(ReadThreadParams {
+                        thread_id,
+                        include_archived: true,
+                        include_history: true,
+                    })
+                    .await
+                    .ok()?;
+                stored_thread.history.and_then(|history| {
+                    history
+                        .items
+                        .into_iter()
+                        .filter(rollout::is_agent_status_item)
+                        .next_back()
+                })
+            }
+        }
+    }
+
     pub(crate) async fn persisted_external_thread_facts(
         &self,
         selector: PersistedThreadProviderFactsSelector,

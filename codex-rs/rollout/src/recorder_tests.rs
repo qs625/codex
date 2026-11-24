@@ -5397,3 +5397,159 @@ fn write_dedup_baseline_does_not_grow_when_one_id_keeps_changing() {
         "a hot id must not evict its neighbour"
     );
 }
+
+fn status_line(timestamp: &str, payload: &str) -> String {
+    format!(r#"{{"timestamp":"{timestamp}","type":"event_msg","payload":{payload}}}"#)
+}
+
+fn filler_lines(count: usize) -> Vec<String> {
+    (0..count)
+        .map(|index| {
+            format!(
+                r#"{{"timestamp":"2025-01-03T12:00:{:02}Z","type":"response_item","payload":{{"type":"message","role":"assistant","content":[]}}}}"#,
+                index % 60
+            )
+        })
+        .collect()
+}
+
+/// Debug form of the last status item a full scan finds. `RolloutItem` has no
+/// `PartialEq`, so compare its debug rendering instead.
+async fn full_scan_last_agent_status(path: &Path) -> std::io::Result<Option<String>> {
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path).await?;
+    Ok(snapshot
+        .items
+        .into_iter()
+        .filter(is_agent_status_item)
+        .next_back()
+        .map(|item| format!("{item:?}")))
+}
+
+async fn tail_scan_last_agent_status(path: &Path) -> std::io::Result<Option<String>> {
+    Ok(RolloutRecorder::load_last_agent_status_event(path)
+        .await?
+        .map(|item| format!("{item:?}")))
+}
+
+/// The tail reader must return exactly the last status-bearing item a full scan
+/// would find: when it is the final line, when it is followed by more filler,
+/// when a non-status `event_msg` (e.g. token_count) is the final line, when the
+/// file ends without a trailing newline, and when no status item exists at all.
+#[tokio::test]
+async fn last_agent_status_event_matches_full_scan() -> std::io::Result<()> {
+    let filler = filler_lines(200);
+
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let mut lines = filler.clone();
+    lines.push(status_line(
+        "2025-01-03T12:01:00Z",
+        r#"{"type":"task_complete","turn_id":"turn-1","last_agent_message":"done"}"#,
+    ));
+    fs::write(&path, lines.join("\n") + "\n")?;
+    assert!(matches!(
+        RolloutRecorder::load_last_agent_status_event(&path).await?,
+        Some(RolloutItem::EventMsg(EventMsg::TurnComplete(_)))
+    ));
+    assert_eq!(
+        tail_scan_last_agent_status(&path).await?,
+        full_scan_last_agent_status(&path).await?
+    );
+
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let mut lines = filler.clone();
+    lines.push(status_line(
+        "2025-01-03T12:01:00Z",
+        r#"{"type":"task_started","turn_id":"turn-1"}"#,
+    ));
+    lines.extend(filler.clone());
+    lines.push(status_line(
+        "2025-01-03T12:02:00Z",
+        r#"{"type":"task_complete","turn_id":"turn-2","last_agent_message":"final"}"#,
+    ));
+    lines.extend(filler.clone());
+    fs::write(&path, lines.join("\n") + "\n")?;
+    match RolloutRecorder::load_last_agent_status_event(&path).await? {
+        Some(RolloutItem::EventMsg(EventMsg::TurnComplete(event))) => {
+            assert_eq!(event.last_agent_message.as_deref(), Some("final"));
+        }
+        other => panic!("expected the last turn_complete, got {other:?}"),
+    }
+    assert_eq!(
+        tail_scan_last_agent_status(&path).await?,
+        full_scan_last_agent_status(&path).await?
+    );
+
+    // The final line is a non-status `event_msg` (token_count): the tail scan
+    // must skip it and keep walking back to the earlier turn_complete. The file
+    // also ends without a trailing newline.
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let mut lines = filler.clone();
+    lines.push(status_line(
+        "2025-01-03T12:01:00Z",
+        r#"{"type":"task_complete","turn_id":"turn-1","last_agent_message":"done"}"#,
+    ));
+    lines.push(status_line(
+        "2025-01-03T12:02:00Z",
+        r#"{"type":"token_count","info":null}"#,
+    ));
+    fs::write(&path, lines.join("\n"))?;
+    match RolloutRecorder::load_last_agent_status_event(&path).await? {
+        Some(RolloutItem::EventMsg(EventMsg::TurnComplete(event))) => {
+            assert_eq!(event.last_agent_message.as_deref(), Some("done"));
+        }
+        other => panic!("expected the earlier turn_complete, got {other:?}"),
+    }
+    assert_eq!(
+        tail_scan_last_agent_status(&path).await?,
+        full_scan_last_agent_status(&path).await?
+    );
+
+    // A status line that straddles the first (256 KiB) block boundary must be
+    // reconstructed whole from the carry. The status line is ~200 KB and is
+    // followed by ~200 KB of filler, so the first block (last 256 KiB) starts
+    // inside the status line.
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    let long_message = "x".repeat(200_000);
+    let mut lines = filler_lines(50);
+    lines.push(status_line(
+        "2025-01-03T12:01:00Z",
+        &format!(
+            r#"{{"type":"task_complete","turn_id":"turn-1","last_agent_message":"{long_message}"}}"#
+        ),
+    ));
+    lines.extend(filler_lines(1700));
+    fs::write(&path, lines.join("\n") + "\n")?;
+    let file_len = fs::metadata(&path)?.len();
+    assert!(
+        file_len > 256 * 1024,
+        "cross-block fixture must exceed one block"
+    );
+    match RolloutRecorder::load_last_agent_status_event(&path).await? {
+        Some(RolloutItem::EventMsg(EventMsg::TurnComplete(event))) => {
+            assert_eq!(event.last_agent_message.as_deref(), Some(long_message.as_str()));
+        }
+        other => panic!("expected the cross-block turn_complete, got {other:?}"),
+    }
+    assert_eq!(
+        tail_scan_last_agent_status(&path).await?,
+        full_scan_last_agent_status(&path).await?
+    );
+
+    let tmp = TempDir::new()?;
+    let path = tmp.path().join("rollout.jsonl");
+    fs::write(&path, filler.join("\n") + "\n")?;
+    assert!(
+        RolloutRecorder::load_last_agent_status_event(&path)
+            .await?
+            .is_none()
+    );
+    assert_eq!(
+        tail_scan_last_agent_status(&path).await?,
+        full_scan_last_agent_status(&path).await?
+    );
+    Ok(())
+}

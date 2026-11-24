@@ -506,6 +506,23 @@ pub(super) async fn read_restart_history_items(
         })
 }
 
+/// Reads only the last status-bearing event of a rollout at a known path,
+/// without materializing full history or scanning the session directory. Used
+/// by lifecycle probes that need the last agent status of a child thread (e.g.
+/// `direct_agent_children_are_active`).
+pub(super) async fn read_last_agent_status_item_at_path(
+    path: std::path::PathBuf,
+) -> ThreadStoreResult<Option<RolloutItem>> {
+    let path = resolve_current_segment_path(path.as_path())
+        .await
+        .unwrap_or(path);
+    RolloutRecorder::load_last_agent_status_event(&path)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to read last agent status for {}: {err}", path.display()),
+        })
+}
+
 async fn resolve_rollout_path(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
