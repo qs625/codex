@@ -280,22 +280,21 @@
   保 Some空遮 fallback、缺失/invalid/null、trim/排序/重复/首错、await/锁/采样/Drop时点与真实 source 诊断。
 - 已审 authority：state-api 持 Stage1/Phase2/LogEntry；tool-service-api 持 ExtensionData/executor/output；
   mcp-service-api 持 exposure/call outcome/start request（Approved outcome 独立）；permissions/approval API 持请求/网络投影。
-- protocol 持 ContentItem text、ToolName flat、shell environment、HookEventName 与 shared skill dependencies；
-  plugin-service-api 持 SkillInterface；tool-types 持 ToolCall JSON 参数与 DiscoverablePluginInfo。
+  protocol 持 ContentItem text、ToolName flat、shell environment、HookEventName 与 shared skill dependencies；
+  plugin-service-api 持 SkillInterface；tool-types 持 ToolCall JSON 参数与 DiscoverablePluginInfo；
   app wire 与 core DynamicToolSpec 保各自 Serialize/schema/defer/null contract。
 - config-state 持 alias/origins/merge/TOML fingerprint；plugin loader 持 parsed plugins map，
   PluginRuntime 持能力投影；skill injection 持 env predicate/explicit plugin mentions，各 mention parser 语法仍独立。
-- file-system 持 FS wire metadata；shell-utils 持路径分类；network-proxy-api 持 domain pattern；
-  analytics-api/session-telemetry-api 持 facts；login 持 model auth manager/snapshot，
-  model-service-api 持 provider/header/Azure transport predicate；真实执行/缓存/审批仍归 concrete owner。
-- protocol 持 guardian/file-change/argv 展示纯投影，thread-service 持 review full-text；
-  conversation safeJson 与 schedule compact JSON 不混；raw event/history/身份/status/权限不迁到 formatter。
-- code-mode turn worker 包括 Disabled CodeMode 都必需，原具名 Box 作用域持有 Drop；
-  WorkflowService 只 Weak，调用时 upgrade；preview controller 持 root/path 发布 gate，不在 memory updater 复制。
-- typed error/source/时点、公开 owned eligibility、延迟首 poll、IO barrier、真实 lease/watermark、
-  provider-neutral nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。
-- 依赖删边不证明包不构建/统一 features 等价；readonly测试、格式旧债、临时 oracle 与线上端到端分开。
-  已退休 CSV job tools、Terminal 批量 Reattach、无consumer便利 API/DTO/registry 不为旧测试复建平行 authority。
+- file-system 持 FS wire metadata；shell-utils 持路径分类；network-proxy-api 持 domain pattern；analytics-api 与
+  session-telemetry-api 持 facts；login 持 model auth manager/snapshot；model-service-api 持 provider/header/Azure
+  transport predicate；真实执行/缓存/审批仍归 concrete owner。protocol 持 guardian/file-change/argv 展示纯投影，
+  thread-service 持 review full-text；conversation safeJson 与 schedule compact JSON 不混；raw event/history/身份/status/权限不迁 formatter。
+- code-mode turn worker 包括 Disabled CodeMode 都必需，原具名 Box 作用域持有 Drop；WorkflowService 只 Weak，
+  调用时 upgrade；preview controller 持 root/path 发布 gate，不在 memory updater 复制。
+- typed error/source/时点、公开 owned eligibility、延迟首 poll、IO barrier、真实 lease/watermark、provider-neutral
+  nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。依赖删边不证明包不构建或 features 等价；
+  readonly 测试、格式旧债、临时 oracle 与线上端到端分开；已退休 CSV job tools、Terminal 批量 Reattach、
+  无 consumer 的便利 API/DTO/registry 不为旧测试复建平行 authority。
 - 模型容量三字段（`protocol/src/openai_models.rs`、`app-server/src/models.rs`、
   `model-service/src/provider_runtime.rs`）：`max_context_window` 是硬天花板；
   `context_window` 是生效窗口，写入时被 `min(context_window, max_context_window)` 夹住；
