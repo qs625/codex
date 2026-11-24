@@ -264,13 +264,17 @@ impl Session {
                 error!("failed to initialize thread persistence: {e:#}");
                 e
             })?);
-        // `init_timings` is `None` whenever tracing is off; the caller decides
-        // that once, so `is_some()` here is the single gate.
-        let measure_serial_tail = init_timings.is_some();
-        let serial_tail_started = measure_serial_tail.then(std::time::Instant::now);
-        // The `Box::pin(async { .. })` body owns this while it runs; it is
-        // merged back into `init_timings` after the future completes.
-        let mut serial_tail_timings = crate::session::codex_runtime::SessionInitTimings::default();
+        // `sink` is `None` whenever tracing is off; the caller decides that
+        // once, so `is_some()` here is the single gate.
+        //
+        // The serial tail writes into the same sink as the concurrent legs
+        // instead of a temporary that is merged back field by field. That merge
+        // was a silent data-loss seam: adding a sub-lap to `SessionInitTimings`
+        // and forgetting its one copy line lost the measurement with no compile
+        // error, which is what happened to the twelve `turn_*` fields. One sink
+        // removes the seam instead of relying on remembering it.
+        let mut sink = init_timings;
+        let serial_tail_started = sink.as_ref().map(|_| std::time::Instant::now());
         let session_result: anyhow::Result<Arc<Self>> = Box::pin(async {
             let rollout_path = if let Some(live_thread) = live_thread_init.as_ref() {
                 live_thread.local_rollout_path().await?
@@ -866,7 +870,7 @@ impl Session {
 
             Box::pin(sess.record_initial_history_timed(
                 initial_history,
-                measure_serial_tail.then_some(&mut serial_tail_timings),
+                sink.as_deref_mut(),
             ))
             .await;
             {
@@ -877,14 +881,8 @@ impl Session {
             Ok(sess)
         })
         .await;
-        if let (Some(timings), Some(started)) = (init_timings.as_deref_mut(), serial_tail_started) {
+        if let (Some(timings), Some(started)) = (sink.as_deref_mut(), serial_tail_started) {
             timings.serial_tail = Some(started.elapsed());
-            timings.record_initial_history = serial_tail_timings.record_initial_history;
-            timings.new_default_turn = serial_tail_timings.new_default_turn;
-            timings.initial_context = serial_tail_timings.initial_context;
-            timings.initial_context_build = serial_tail_timings.initial_context_build;
-            timings.ensure_materialized = serial_tail_timings.ensure_materialized;
-            timings.flush_rollout = serial_tail_timings.flush_rollout;
         }
         match session_result {
             Ok(sess) => {

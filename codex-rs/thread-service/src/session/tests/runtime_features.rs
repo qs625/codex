@@ -3565,6 +3565,23 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
     session_source: SessionSource,
     agent_control: AgentControl,
 ) -> anyhow::Result<(Arc<Session>, async_channel::Receiver<Event>)> {
+    make_session_with_history_source_agent_control_and_timings(
+        initial_history,
+        session_source,
+        agent_control,
+        /*init_timings*/ None,
+    )
+    .await
+}
+
+/// Same fixture, but lets the caller hand in the spawn timing sink so a test can
+/// assert which sub-laps actually reach it.
+async fn make_session_with_history_source_agent_control_and_timings(
+    initial_history: InitialHistory,
+    session_source: SessionSource,
+    agent_control: AgentControl,
+    init_timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+) -> anyhow::Result<(Arc<Session>, async_channel::Receiver<Event>)> {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let mut config = build_test_config(codex_home.path()).await;
     config.ephemeral = true;
@@ -3700,7 +3717,7 @@ async fn make_session_with_history_source_and_agent_control_and_rx(
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),
-        /*init_timings*/ None,
+        init_timings,
     )
     .await?;
 

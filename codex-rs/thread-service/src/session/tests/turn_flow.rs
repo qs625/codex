@@ -2191,6 +2191,75 @@ async fn subagent_turn_start_marker_is_gated_and_stamped_on_the_delivery_clock()
     );
 }
 
+/// The serial tail of `Session::new` used to write into a throwaway
+/// `SessionInitTimings` and copy six fields back by hand, so every later
+/// sub-lap (the twelve `turn_*` buckets) was silently dropped. This test drives
+/// a real spawn through the real sink and asserts the deep laps arrive, which
+/// fails if the tail ever stops sharing the caller's sink again.
+#[tokio::test]
+#[serial_test::serial(compact_trigger_trace)]
+async fn spawn_timings_reach_the_caller_sink_for_deep_turn_sub_laps() {
+    struct ResetGate(PathBuf);
+    impl Drop for ResetGate {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
+            model_service::initialize_provider_phase_trace(&self.0);
+        }
+    }
+
+    async fn spawn_with_sink(
+        init_timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+    ) {
+        make_session_with_history_source_agent_control_and_timings(
+            InitialHistory::New,
+            SessionSource::Exec,
+            AgentControl::default(),
+            init_timings,
+        )
+        .await
+        .expect("session should start");
+    }
+
+    let gate_home = tempfile::tempdir().unwrap();
+    let flag = gate_home.path().join("diagnostics/provider-phase-trace.flag");
+    std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+    let _reset = ResetGate(gate_home.path().to_path_buf());
+
+    std::fs::write(&flag, b"1").unwrap();
+    model_service::initialize_provider_phase_trace(gate_home.path());
+
+    let mut timings = crate::session::codex_runtime::SessionInitTimings::default();
+    spawn_with_sink(Some(&mut timings)).await;
+
+    // The whole point of the fix: laps written by the serial tail, not just the
+    // three concurrent legs, must survive to the caller.
+    assert!(
+        timings.new_default_turn.is_some(),
+        "new_default_turn must reach the sink: {timings:?}"
+    );
+    for (name, value) in [
+        ("turn_build_config", timings.turn_build_config),
+        ("turn_refresh_agent_roles", timings.turn_refresh_agent_roles),
+        ("turn_model_info", timings.turn_model_info),
+        ("turn_list_models", timings.turn_list_models),
+        ("turn_merge_agent_roles", timings.turn_merge_agent_roles),
+        ("turn_skills", timings.turn_skills),
+        ("turn_make_context", timings.turn_make_context),
+        ("turn_tools_config", timings.turn_tools_config),
+    ] {
+        assert!(value.is_some(), "{name} must reach the sink: {timings:?}");
+    }
+    assert!(
+        timings.record_initial_history.is_some() && timings.serial_tail.is_some(),
+        "serial tail laps must still be recorded: {timings:?}"
+    );
+
+    // Gate off: the caller passes no sink, so nothing may be measured.
+    std::fs::remove_file(&flag).unwrap();
+    model_service::initialize_provider_phase_trace(gate_home.path());
+    spawn_with_sink(/*init_timings*/ None).await;
+}
+
 #[tokio::test]
 async fn request_mcp_server_elicitation_auto_accepts_when_auto_deny_is_enabled() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;

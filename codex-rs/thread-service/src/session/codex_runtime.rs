@@ -107,7 +107,7 @@ enum SpawnPhase {
 /// Sub-laps of `Session::new`, filled in by the constructor and folded into the
 /// existing `session_spawn_phases` event. Every field stays `None` when tracing
 /// is off, so the clock is never read on a normal install.
-#[derive(Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct SessionInitTimings {
     /// The three concurrent legs of the `tokio::join!` in `Session::new`.
     pub(crate) thread_persistence: Option<std::time::Duration>,
