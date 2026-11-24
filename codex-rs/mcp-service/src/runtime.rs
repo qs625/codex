@@ -87,7 +87,12 @@ pub(crate) fn process_rss_bytes(_pid: u32) -> Option<u64> {
 /// a normal install pays only a relaxed atomic load. The pid and RSS are what
 /// let an idle-release threshold be argued from real process sizes instead of
 /// guesses.
-pub(crate) fn emit_mcp_child_ready(server: &str, pid: Option<u32>, startup_ms: f64) {
+pub(crate) fn emit_mcp_child_ready(
+    server: &str,
+    thread_id: Option<&str>,
+    pid: Option<u32>,
+    startup_ms: f64,
+) {
     if !model_service::ProviderPhase::enabled() {
         return;
     }
@@ -96,6 +101,7 @@ pub(crate) fn emit_mcp_child_ready(server: &str, pid: Option<u32>, startup_ms: f
         target: "app_server.performance",
         event = "mcp_child_ready",
         server,
+        thread_id,
         pid = pid.map(i64::from),
         rss_bytes = rss_bytes.map(|bytes| bytes as i64),
         startup_ms,

@@ -155,6 +155,7 @@ impl AsyncManagedClient {
         runtime_environment: McpRuntimeEnvironment,
         runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
         client_elicitation_capability: ElicitationCapability,
+        thread_id: Option<String>,
     ) -> Self {
         let tool_filter = server
             .configured_config()
@@ -206,6 +207,7 @@ impl AsyncManagedClient {
                         elicitation_requests,
                         codex_apps_tools_cache_context,
                         client_elicitation_capability,
+                        thread_id: thread_id.clone(),
                     },
                 )
                 .await
@@ -549,6 +551,7 @@ async fn start_server_task(
         elicitation_requests,
         codex_apps_tools_cache_context,
         client_elicitation_capability,
+        thread_id,
     } = params;
     let params = InitializeRequestParams {
         meta: None,
@@ -638,6 +641,7 @@ async fn start_server_task(
     emit_duration(MCP_CHILD_STARTUP_DURATION_METRIC, startup_elapsed, &[]);
     emit_mcp_child_ready(
         &server_name,
+        thread_id.as_deref(),
         child_pid,
         startup_elapsed.as_secs_f64() * 1000.0,
     );
@@ -653,6 +657,7 @@ struct StartServerTaskParams {
     elicitation_requests: ElicitationRequestManager,
     codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
     client_elicitation_capability: ElicitationCapability,
+    thread_id: Option<String>,
 }
 
 async fn make_rmcp_client(

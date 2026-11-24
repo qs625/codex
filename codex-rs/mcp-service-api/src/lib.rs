@@ -247,7 +247,38 @@ pub trait McpConnectionRuntime: McpToolRuntime {
         params: ReadResourceRequestParams,
     ) -> McpRuntimeFuture<'a, anyhow::Result<ReadResourceResult>>;
 
-    fn shutdown<'a>(&'a mut self) -> McpRuntimeFuture<'a, ()>;
+    /// Stop all owned children, recording `reason` on each shutdown event.
+    fn shutdown<'a>(
+        &'a mut self,
+        reason: McpChildShutdownReason,
+    ) -> McpRuntimeFuture<'a, ()>;
+}
+
+/// Why an MCP child was shut down.
+///
+/// Recorded on the child lifecycle event so an installed log can separate
+/// "the thread was unloaded" from "the server sat idle" from "config changed".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum McpChildShutdownReason {
+    /// The owning thread/session was torn down.
+    ThreadUnload,
+    /// The MCP server configuration changed and the old manager was replaced.
+    ConfigRefresh,
+    /// A throwaway manager used only to probe connectors finished.
+    ConnectorProbe,
+    /// An idle server was released and will be restarted on next use.
+    IdleRelease,
+}
+
+impl McpChildShutdownReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ThreadUnload => "thread_unload",
+            Self::ConfigRefresh => "config_refresh",
+            Self::ConnectorProbe => "connector_probe",
+            Self::IdleRelease => "idle_release",
+        }
+    }
 }
 
 /// Owned startup request for constructing a concrete MCP connection runtime.
@@ -485,7 +516,10 @@ impl McpConnectionRuntime for DisabledMcpConnectionRuntime {
         })
     }
 
-    fn shutdown<'a>(&'a mut self) -> McpRuntimeFuture<'a, ()> {
+    fn shutdown<'a>(
+        &'a mut self,
+        _reason: McpChildShutdownReason,
+    ) -> McpRuntimeFuture<'a, ()> {
         Box::pin(async {})
     }
 }

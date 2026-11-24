@@ -1107,8 +1107,14 @@ fn mcp_child_lifecycle_emits_start_and_shutdown_with_fields() {
             McpChildLifecycleAction::Start,
             "rea",
             Some("01a20b8e-5d7e-7ac0-8eca-dbe88d760e37"),
+            None,
         );
-        emit_mcp_child_lifecycle(McpChildLifecycleAction::Shutdown, "rea", None);
+        emit_mcp_child_lifecycle(
+            McpChildLifecycleAction::Shutdown,
+            "rea",
+            None,
+            Some(McpChildShutdownReason::ThreadUnload),
+        );
     });
 
     assert!(
@@ -1128,6 +1134,10 @@ fn mcp_child_lifecycle_emits_start_and_shutdown_with_fields() {
         "missing shutdown event: {logs}"
     );
     assert!(
+        logs.contains("reason=\"thread_unload\""),
+        "shutdown must carry its reason so unload vs idle-release is separable: {logs}"
+    );
+    assert!(
         logs.contains("target=\"app_server.performance\"")
             || logs.contains("app_server.performance"),
         "missing performance target: {logs}"
@@ -1143,7 +1153,12 @@ fn mcp_child_lifecycle_is_silent_when_gate_is_off() {
     model_service::initialize_provider_phase_trace(home.path());
 
     let logs = capture_trace(|| {
-        emit_mcp_child_lifecycle(McpChildLifecycleAction::Start, "rea", Some("thread-1"));
+        emit_mcp_child_lifecycle(
+            McpChildLifecycleAction::Start,
+            "rea",
+            Some("thread-1"),
+            None,
+        );
     });
 
     assert!(
@@ -1152,8 +1167,9 @@ fn mcp_child_lifecycle_is_silent_when_gate_is_off() {
     );
 }
 
-/// `begin_shutdown` must emit one shutdown event per server and keep working
-/// when called twice (idempotent drain).
+/// `begin_shutdown` must emit one shutdown event per server, forward the
+/// caller's reason verbatim, and keep working when called twice (idempotent
+/// drain).
 #[tokio::test]
 #[serial_test::serial(provider_phase_trace)]
 async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
@@ -1184,9 +1200,15 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
     }
 
     let logs = capture_trace_async(async {
-        manager.begin_shutdown().await;
+        // Use a non-default reason so a hard-coded `ThreadUnload` inside
+        // `begin_shutdown` would fail this test instead of passing silently.
+        manager
+            .begin_shutdown(McpChildShutdownReason::ConfigRefresh)
+            .await;
         // Second call must be a no-op, not an error or a duplicate.
-        manager.begin_shutdown().await;
+        manager
+            .begin_shutdown(McpChildShutdownReason::ConfigRefresh)
+            .await;
     })
     .await;
 
@@ -1199,6 +1221,10 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
     assert!(logs.contains("server=\"other\""));
     assert!(logs.contains("thread_id=\"thread-abc\""));
     assert!(logs.contains("action=\"shutdown\""));
+    assert!(
+        logs.contains("reason=\"config_refresh\""),
+        "begin_shutdown must forward the caller's reason, not hard-code one: {logs}"
+    );
 }
 
 fn idle_fixture_manager() -> McpConnectionManager {
@@ -1285,4 +1311,57 @@ fn idle_snapshot_emits_per_server_fields_when_gate_is_on() {
     assert!(logs.contains("server=\"rea\""), "{logs}");
     assert!(logs.contains("server=\"other\""), "{logs}");
     assert!(logs.contains("idle_ms="), "{logs}");
+}
+
+/// The ready event must carry `thread_id` so startup cost and RSS can be
+/// attributed to a thread without joining a second event.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn mcp_child_ready_includes_thread_id() {
+    let _gate = LifecycleTraceGate::enable();
+
+    let logs = capture_trace(|| {
+        crate::runtime::emit_mcp_child_ready(
+            "probe",
+            Some("thread-ready"),
+            Some(4242),
+            12.5,
+        );
+    });
+
+    assert!(logs.contains("event=\"mcp_child_ready\""), "{logs}");
+    assert!(logs.contains("thread_id=\"thread-ready\""), "{logs}");
+    assert!(logs.contains("pid=4242"), "{logs}");
+}
+
+/// Each shutdown cause must be distinguishable in the log, otherwise an
+/// idle-release measurement cannot tell thread teardown from config refresh
+/// or a throwaway connector probe.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn shutdown_reason_is_recorded_per_cause() {
+    let _gate = LifecycleTraceGate::enable();
+
+    let logs = capture_trace(|| {
+        for (reason, label) in [
+            (McpChildShutdownReason::ThreadUnload, "thread_unload"),
+            (McpChildShutdownReason::ConfigRefresh, "config_refresh"),
+            (McpChildShutdownReason::ConnectorProbe, "connector_probe"),
+        ] {
+            emit_mcp_child_lifecycle(
+                McpChildLifecycleAction::Shutdown,
+                "rea",
+                Some("thread-1"),
+                Some(reason),
+            );
+            assert_eq!(reason.as_str(), label);
+        }
+    });
+
+    for label in ["thread_unload", "config_refresh", "connector_probe"] {
+        assert!(
+            logs.contains(&format!("reason=\"{label}\"")),
+            "missing reason {label}: {logs}"
+        );
+    }
 }

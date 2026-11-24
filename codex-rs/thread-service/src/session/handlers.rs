@@ -623,7 +623,9 @@ async fn shutdown_session_runtime(
         .await;
     {
         let mut manager = sess.services.mcp_connection_manager.write().await;
-        manager.shutdown().await;
+        manager
+            .shutdown(mcp_service::McpChildShutdownReason::ThreadUnload)
+            .await;
     }
     sess.guardian_review_session.shutdown().await;
 
