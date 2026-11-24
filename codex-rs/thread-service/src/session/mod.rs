@@ -1396,6 +1396,17 @@ impl Session {
         state.session_configuration.thread_config_snapshot()
     }
 
+    /// Locations needed to resolve on-disk goal prompt overrides.
+    pub(crate) async fn goal_prompt_locations(&self) -> crate::goal::GoalPromptLocations {
+        let state = self.state.lock().await;
+        let config = &state.session_configuration;
+        crate::goal::GoalPromptLocations {
+            cwd: config.cwd.clone(),
+            codex_home: config.codex_home.clone(),
+            explicit_dir: config.original_config_do_not_use.goal_prompt_dir.clone(),
+        }
+    }
+
     pub(crate) async fn terminal_type(&self) -> String {
         let state = self.state.lock().await;
         state.session_configuration.terminal_type.clone()

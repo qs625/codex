@@ -11,6 +11,14 @@ pub enum CompactPromptSource {
     BuiltIn,
 }
 
+/// Source selected by a fresh disk resolution of one goal trigger prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GoalPromptSource {
+    ExplicitDir(AbsolutePathBuf),
+    WorkspaceFile(AbsolutePathBuf),
+    UserFile(AbsolutePathBuf),
+}
+
 #[cfg(test)]
 mod compact_preview_tests {
     use super::*;
@@ -953,6 +961,10 @@ impl Config {
             &codex_home,
         )
         .await?;
+        let goal_prompt_dir = config_profile
+            .experimental_goal_prompt_dir
+            .clone()
+            .or_else(|| cfg.experimental_goal_prompt_dir.clone());
         let zsh_path = zsh_path_override
             .or(config_profile.zsh_path.map(Into::into))
             .or(cfg.zsh_path.map(Into::into));
@@ -1138,6 +1150,7 @@ impl Config {
             personality,
             developer_instructions,
             compact_prompt,
+            goal_prompt_dir,
             include_permissions_instructions,
             include_apps_instructions,
             include_collaboration_mode_instructions,
@@ -1448,6 +1461,87 @@ impl Config {
         err.kind() == std::io::ErrorKind::NotFound
             || (err.kind() == std::io::ErrorKind::InvalidData
                 && err.to_string().contains("is empty"))
+    }
+
+    /// Resolve one goal trigger prompt (`continuation.md`, `budget_limit.md`,
+    /// `objective_updated.md`) through the same disk fallback rules used for
+    /// the compact prompt: exact workspace directory first, then the user
+    /// home, then the embedded default. An empty file is treated as missing.
+    ///
+    /// `explicit_dir` (from `experimental_goal_prompt_dir`) is a hard scope:
+    /// when set, only that directory is consulted, so one source owns all
+    /// three messages. A file missing there falls back to the embedded default
+    /// rather than silently mixing in workspace or user files.
+    pub async fn resolve_goal_prompt_dir(
+        fs: &dyn ExecutorFileSystem,
+        file_name: &str,
+        explicit_dir: Option<&AbsolutePathBuf>,
+        cwd: Option<&AbsolutePathBuf>,
+        user_home: &AbsolutePathBuf,
+    ) -> std::io::Result<Option<(String, GoalPromptSource)>> {
+        if let Some(dir) = explicit_dir {
+            // `experimental_goal_prompt_dir` holds the three goal prompts. A
+            // plain file path is a likely misreading of the compact
+            // `..._prompt_file` precedent, and silently falling back to the
+            // built-in prompt would hide the mistake.
+            if fs
+                .get_metadata(dir, /*sandbox*/ None)
+                .await
+                .is_ok_and(|metadata| metadata.is_file)
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "experimental goal prompt dir must be a directory, but {} is a file",
+                        dir.display()
+                    ),
+                ));
+            }
+            let explicit_path = dir.join(file_name);
+            return match Self::try_read_non_empty_file(
+                fs,
+                Some(&explicit_path),
+                "experimental goal prompt dir",
+            )
+            .await
+            {
+                Ok(Some(prompt)) => {
+                    Ok(Some((prompt, GoalPromptSource::ExplicitDir(dir.clone()))))
+                }
+                Ok(None) => Ok(None),
+                Err(err) if Self::is_default_compact_prompt_fallback(&err) => Ok(None),
+                Err(err) => Err(err),
+            };
+        }
+        if let Some(cwd) = cwd {
+            let workspace_path = cwd
+                .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+                .join("goals")
+                .join(file_name);
+            match Self::try_read_non_empty_file(
+                fs,
+                Some(&workspace_path),
+                "workspace goal prompt file",
+            )
+            .await
+            {
+                Ok(Some(prompt)) => {
+                    return Ok(Some((prompt, GoalPromptSource::WorkspaceFile(workspace_path))));
+                }
+                Ok(None) => {}
+                Err(err) if Self::is_default_compact_prompt_fallback(&err) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        let user_path = user_home.join("goals").join(file_name);
+        match Self::try_read_non_empty_file(fs, Some(&user_path), "Codex home goal prompt file")
+            .await
+        {
+            Ok(Some(prompt)) => Ok(Some((prompt, GoalPromptSource::UserFile(user_path)))),
+            Ok(None) => Ok(None),
+            Err(err) if Self::is_default_compact_prompt_fallback(&err) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     pub fn set_windows_sandbox_enabled(&mut self, value: bool) {
