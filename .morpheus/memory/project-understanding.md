@@ -238,19 +238,19 @@
 - 完整 restart 在 selection/spawn 前停止旧受信进程树；禁止 daemonize/double-fork/setsid/group escape。
   逃逸/超时/身份或归属歧义/残留 durable Blocked；CooperativeObservedEmpty 非 kernel-contained/敌对同UID强证明。
   hot typed reject，legacy full 仅映射同一完整重启；失败退 previous，无 previous 退 Seed。
-- payload Capsule 不升级稳定 Launcher；host↔Launcher 改动须核新旧 payload/previous/Seed 兼容，
-  外壳升级走完整 App/DMG 与旧会话退出，不原位替签名 binary、不吞 exit0 异常诊断/backoff。
-- installer workflow tag `desktop-v*.*.*` 产 DMG/Windows zip/Linux tar.gz；缺 signing/notarization secrets 明示 dev/unsigned。
-- Android 是同一 stdio app-server 附 mobile capability-token WS listener，无第二 runtime；
-  Settings 只 typed/versioned QR(endpoint/token)，外部 tunnel 提供 wss，不内置 tunnel。
-  companion 走 initialize/list/read/resume/start/turn 与 typed notifications，不读本地 home/rollout/config或解析 raw provider。
-- 关键入口：thread-service `session/codex_runtime.rs`、`agents_md.rs`、`session/turn_context.rs`、tools/wait；
-  rollout `src/policy.rs`；app-server `request_processors`/thread ops 与 `tests/suite/thread_start.rs`；
-  thread-history `handle_event`；protocol `event_mapping.rs`/`thread_history/tool_events.rs`；客户端 `apps/root-worker-prototype`。
-- protocol/thread_history/tests 历史目录未整体接线；已迁 active snapshot/TurnContext 用例到真实 protocol::tests::thread_and_turn，
-  剩余孤立 attrs 不算覆盖，不盲接/删除独有断言；Bazel glob 也不证明 Rust 可达。裸 Session fixture 的 DisabledToolService
-  不证明生产 dispatch gate；需真实 ThreadService/AgentControl 保活 home/cwd、按 mock 选 HTTP/WS；不为 fixture 放宽
-  permit/path gate，Arc::get_mut 的 Weak 条件不能绕真实 ownership。
+- payload Capsule 不升级稳定 Launcher；host↔Launcher 改动须核新旧 payload/previous/Seed 兼容，外壳升级走完整 App/DMG
+  与旧会话退出，不原位替签名 binary、不吞 exit0 异常诊断/backoff。installer workflow tag `desktop-v*.*.*` 产
+  DMG/Windows zip/Linux tar.gz；缺 signing/notarization secrets 明示 dev/unsigned。
+- Android 是同一 stdio app-server 附 mobile capability-token WS listener，无第二 runtime；Settings 只 typed/versioned
+  QR(endpoint/token)，外部 tunnel 提供 wss、不内置 tunnel；companion 走 initialize/list/read/resume/start/turn 与
+  typed notifications，不读本地 home/rollout/config 或解析 raw provider。
+- 关键入口：thread-service `session/codex_runtime.rs`、`agents_md.rs`、`session/turn_context.rs`、tools/wait；rollout
+  `src/policy.rs`；app-server `request_processors`/thread ops 与 `tests/suite/thread_start.rs`；thread-history
+  `handle_event`；protocol `event_mapping.rs`/`thread_history/tool_events.rs`；客户端 `apps/root-worker-prototype`。
+- protocol/thread_history/tests 历史目录未整体接线；已迁 active snapshot/TurnContext 用例到真实
+  `protocol::tests::thread_and_turn`，剩余孤立 attrs 不算覆盖，不盲接/删除独有断言；Bazel glob 也不证明 Rust 可达。
+  裸 Session fixture 的 DisabledToolService 不证明生产 dispatch gate；需真实 ThreadService/AgentControl 保活 home/cwd、
+  按 mock 选 HTTP/WS；不为 fixture 放宽 permit/path gate，`Arc::get_mut` 的 Weak 条件不能绕真实 ownership。
 - 默认最小必要验证；review PASS 前不跑 Rust/Cargo。后端启动路径在 checkout 根运行
   `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`；仅 CLI/TUI 变更加 codex-cli；
   不默认全 cargo test/广域 fix/snapshot/schema/lockfile workflow。
