@@ -1,0 +1,550 @@
+//! Process-wide cache for `thread/read`'s durable runtime-restart history.
+//!
+//! `thread/read` on a live thread still reads the rollout file to reconstruct
+//! `runtime_restart_history`, which is a protocol-level *durable* fact ("ordered
+//! durable restart recovery facts reconstructed from this thread's rollout").
+//! That read scans the whole current segment, costing ~157ms on a large thread,
+//! even when nothing changed since the previous read.
+//!
+//! The cache stores the projected events, never the raw items, and is keyed by
+//! a cheap stat of the segment the read would use. A cache hit skips the read
+//! entirely; a miss behaves exactly like today.
+//!
+//! Note: `read_restart_history_items` deliberately reads only the *current*
+//! segment. That is existing behavior, not a bug, and this cache must not widen
+//! it: the key includes the resolved segment path, so a segment switch misses
+//! rather than serving another segment's events.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::time::SystemTime;
+
+use app_server_protocol::RuntimeRestartHistoryEvent;
+use protocol::ThreadId;
+
+/// Threads whose restart history is retained.
+const RETAINED_THREADS: usize = 16;
+
+/// Identity of the durable content a read would observe.
+///
+/// `file_len` is the primary signal: every persisted line goes through
+/// `JsonlWriter::write_line`, which flushes immediately, so an append always
+/// grows the file. `modified` is a secondary guard for rewrites that keep the
+/// length identical. Filesystems with coarse mtime granularity could in theory
+/// hide an equal-length rewrite within the same tick; that is accepted here
+/// because the rollout writer only ever appends, and the segment path covers
+/// the one case that replaces the file wholesale (segment switch).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RestartHistoryKey {
+    segment_path: PathBuf,
+    file_len: u64,
+    modified: Option<SystemTime>,
+}
+
+struct Entry {
+    key: RestartHistoryKey,
+    last_used: u64,
+    events: Arc<Vec<RuntimeRestartHistoryEvent>>,
+}
+
+#[derive(Default)]
+pub(crate) struct RestartHistoryCache {
+    entries: Mutex<HashMap<ThreadId, Entry>>,
+    /// One lock per thread: concurrent reads of the same thread serialize (the
+    /// later one hits the cache) while different threads never block each other.
+    thread_locks: Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>,
+    clock: Mutex<u64>,
+    /// Test-only evidence that a read was actually served from the cache.
+    #[cfg(test)]
+    hits: std::sync::atomic::AtomicUsize,
+}
+
+/// The process-wide cache.
+pub(crate) fn shared() -> &'static RestartHistoryCache {
+    static CACHE: OnceLock<RestartHistoryCache> = OnceLock::new();
+    CACHE.get_or_init(RestartHistoryCache::default)
+}
+
+/// Stat the segment a restart-history read would use.
+///
+/// Resolves the rollout path to its current segment, then stats it. Resolution
+/// is cheap (a manifest read at most); only the content scan is expensive, and
+/// that is what the cache skips.
+///
+/// A resolution failure is reported as an error rather than falling back to
+/// `rollout_path`. The base path is the *old* segment after a switch, so keying
+/// on it would silently tie cache identity to the reader's own fallback. Callers
+/// treat `Err` as "do not use the cache", so this can only cost a cache miss.
+pub(crate) async fn key_for_rollout_path(
+    rollout_path: &Path,
+) -> std::io::Result<RestartHistoryKey> {
+    let segment_path = rollout::resolve_current_segment_path(rollout_path).await?;
+    let metadata = tokio::fs::metadata(&segment_path).await?;
+    Ok(RestartHistoryKey {
+        segment_path,
+        file_len: metadata.len(),
+        modified: metadata.modified().ok(),
+    })
+}
+
+impl RestartHistoryCache {
+    /// Returns the cached events when `key` matches, else runs `build` once and
+    /// publishes the result.
+    ///
+    /// Returns `None` when `build` fails. Failures are never cached: a transient
+    /// I/O error must stay retryable instead of being frozen into an empty
+    /// history.
+    pub(crate) async fn get_or_compute<F, Fut>(
+        &self,
+        thread_id: ThreadId,
+        key: RestartHistoryKey,
+        build: F,
+    ) -> Option<Arc<Vec<RuntimeRestartHistoryEvent>>>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = std::io::Result<Vec<RuntimeRestartHistoryEvent>>>,
+    {
+        if let Some(hit) = self.lookup(thread_id, &key) {
+            return Some(hit);
+        }
+        let lock = {
+            let mut locks = self
+                .thread_locks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            Arc::clone(
+                locks
+                    .entry(thread_id)
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+            )
+        };
+        let _guard = lock.lock().await;
+        // Another reader may have published while we waited for the lock.
+        if let Some(hit) = self.lookup(thread_id, &key) {
+            return Some(hit);
+        }
+        let events = build().await.ok()?;
+        let events = Arc::new(events);
+        self.publish(thread_id, key, Arc::clone(&events));
+        Some(events)
+    }
+
+    fn lookup(
+        &self,
+        thread_id: ThreadId,
+        key: &RestartHistoryKey,
+    ) -> Option<Arc<Vec<RuntimeRestartHistoryEvent>>> {
+        let tick = self.next_tick();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = entries.get_mut(&thread_id)?;
+        if &entry.key != key {
+            return None;
+        }
+        entry.last_used = tick;
+        #[cfg(test)]
+        self.hits
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Some(Arc::clone(&entry.events))
+    }
+
+    /// Number of reads served from the cache. Test-only.
+    #[cfg(test)]
+    pub(crate) fn hit_count(&self) -> usize {
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn publish(
+        &self,
+        thread_id: ThreadId,
+        key: RestartHistoryKey,
+        events: Arc<Vec<RuntimeRestartHistoryEvent>>,
+    ) {
+        let tick = self.next_tick();
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        entries.insert(
+            thread_id,
+            Entry {
+                key,
+                last_used: tick,
+                events,
+            },
+        );
+        while entries.len() > RETAINED_THREADS {
+            let Some(oldest) = entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(thread_id, _)| *thread_id)
+            else {
+                return;
+            };
+            entries.remove(&oldest);
+        }
+    }
+
+    fn next_tick(&self) -> u64 {
+        let mut clock = self
+            .clock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *clock = clock.wrapping_add(1);
+        *clock
+    }
+
+    /// Drop a thread's entry.
+    pub(crate) fn remove(&self, thread_id: ThreadId) {
+        let mut entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        entries.remove(&thread_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    fn event(turn_id: &str) -> RuntimeRestartHistoryEvent {
+        app_server_protocol::RuntimeRestartHistoryEvent {
+            event_type: app_server_protocol::RuntimeRestartHistoryEventType::TurnStarted,
+            turn_id: Some(turn_id.to_string()),
+            message: None,
+        }
+    }
+
+    fn key(len: u64) -> RestartHistoryKey {
+        RestartHistoryKey {
+            segment_path: PathBuf::from("/tmp/rollout.jsonl"),
+            file_len: len,
+            modified: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn same_key_builds_once_and_returns_the_same_events() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+        let builds = AtomicUsize::new(0);
+
+        let first = cache
+            .get_or_compute(thread_id, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("a")]) }
+            })
+            .await
+            .expect("build succeeds");
+        let second = cache
+            .get_or_compute(thread_id, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("b")]) }
+            })
+            .await
+            .expect("build succeeds");
+
+        assert_eq!(builds.load(Ordering::SeqCst), 1, "same key must hit");
+        assert_eq!(first, second);
+        assert_eq!(first[0].turn_id.as_deref(), Some("a"));
+    }
+
+    #[tokio::test]
+    async fn a_grown_file_rebuilds_and_returns_new_events() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+
+        let first = cache
+            .get_or_compute(thread_id, key(10), || async { Ok(vec![event("before")]) })
+            .await
+            .expect("build succeeds");
+        let second = cache
+            .get_or_compute(thread_id, key(20), || async {
+                Ok(vec![event("before"), event("after")])
+            })
+            .await
+            .expect("build succeeds");
+
+        assert_eq!(first.len(), 1);
+        assert_eq!(
+            second.len(),
+            2,
+            "a new event on disk must not serve the old history"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_segment_switch_rebuilds_even_at_the_same_length() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+
+        let _ = cache
+            .get_or_compute(thread_id, key(10), || async { Ok(vec![event("old-segment")]) })
+            .await
+            .expect("build succeeds");
+        let mut next = key(10);
+        next.segment_path = PathBuf::from("/tmp/rollout-segment-2.jsonl");
+        let switched = cache
+            .get_or_compute(thread_id, next, || async { Ok(vec![event("new-segment")]) })
+            .await
+            .expect("build succeeds");
+
+        assert_eq!(switched[0].turn_id.as_deref(), Some("new-segment"));
+    }
+
+    #[tokio::test]
+    async fn a_failed_read_is_not_cached() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+        let builds = AtomicUsize::new(0);
+
+        let failed = cache
+            .get_or_compute(thread_id, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Err(std::io::Error::other("transient")) }
+            })
+            .await;
+        assert!(failed.is_none(), "a failed read must report failure");
+
+        // The next read must retry rather than serve a cached empty history.
+        let recovered = cache
+            .get_or_compute(thread_id, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("recovered")]) }
+            })
+            .await
+            .expect("retry succeeds");
+        assert_eq!(builds.load(Ordering::SeqCst), 2, "failure must not be cached");
+        assert_eq!(recovered[0].turn_id.as_deref(), Some("recovered"));
+    }
+
+    #[tokio::test]
+    async fn threads_never_share_a_cached_history() {
+        let cache = RestartHistoryCache::default();
+        let a = ThreadId::new();
+        let b = ThreadId::new();
+
+        let first = cache
+            .get_or_compute(a, key(10), || async { Ok(vec![event("a")]) })
+            .await
+            .expect("build succeeds");
+        let second = cache
+            .get_or_compute(b, key(10), || async { Ok(vec![event("b")]) })
+            .await
+            .expect("build succeeds");
+
+        assert_eq!(first[0].turn_id.as_deref(), Some("a"));
+        assert_eq!(second[0].turn_id.as_deref(), Some("b"));
+    }
+
+    /// Eviction must not invalidate a history a reader still holds.
+    #[tokio::test]
+    async fn eviction_does_not_drop_history_already_handed_out() {
+        let cache = RestartHistoryCache::default();
+        let first_thread = ThreadId::new();
+        let held = cache
+            .get_or_compute(first_thread, key(10), || async { Ok(vec![event("held")]) })
+            .await
+            .expect("build succeeds");
+
+        for _ in 0..(RETAINED_THREADS + 4) {
+            let thread_id = ThreadId::new();
+            cache
+                .get_or_compute(thread_id, key(10), || async { Ok(vec![event("other")]) })
+                .await
+                .expect("build succeeds");
+        }
+
+        assert_eq!(
+            held[0].turn_id.as_deref(),
+            Some("held"),
+            "history handed to a caller must stay readable after eviction"
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_reads_of_one_key_build_once() {
+        let cache = Arc::new(RestartHistoryCache::default());
+        let thread_id = ThreadId::new();
+        let builds = Arc::new(AtomicUsize::new(0));
+
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let cache = Arc::clone(&cache);
+                let builds = Arc::clone(&builds);
+                tokio::spawn(async move {
+                    cache
+                        .get_or_compute(thread_id, key(10), || {
+                            builds.fetch_add(1, Ordering::SeqCst);
+                            async {
+                                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                                Ok(vec![event("shared")])
+                            }
+                        })
+                        .await
+                        .expect("build succeeds")
+                })
+            })
+            .collect();
+
+        for handle in handles {
+            let events = handle.await.expect("task should not panic");
+            assert_eq!(events[0].turn_id.as_deref(), Some("shared"));
+        }
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            1,
+            "concurrent reads of one key must share a single build"
+        );
+    }
+
+    #[tokio::test]
+    async fn remove_drops_the_thread_entry() {
+        let cache = RestartHistoryCache::default();
+        let thread_id = ThreadId::new();
+        let builds = AtomicUsize::new(0);
+
+        cache
+            .get_or_compute(thread_id, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("one")]) }
+            })
+            .await;
+        cache.remove(thread_id);
+        cache
+            .get_or_compute(thread_id, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("two")]) }
+            })
+            .await;
+
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            2,
+            "a removed thread must rebuild even at the same key"
+        );
+    }
+
+    /// The stat key must actually change when a real rollout file grows, since
+    /// that is the whole basis for invalidating on a new persisted event.
+    #[tokio::test]
+    async fn key_changes_when_the_rollout_file_grows() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout.jsonl");
+        tokio::fs::write(&path, "{\"a\":1}\n").await.expect("write");
+        let before = key_for_rollout_path(&path).await.expect("stat before");
+
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .await
+            .expect("open for append");
+        file.write_all(b"{\"b\":2}\n").await.expect("append");
+        file.flush().await.expect("flush");
+        drop(file);
+
+        let after = key_for_rollout_path(&path).await.expect("stat after");
+        assert_ne!(
+            before, after,
+            "appending a persisted line must invalidate the cached history"
+        );
+        assert!(after.file_len > before.file_len);
+    }
+
+    /// An unchanged file must keep the same key, so a repeated read hits.
+    #[tokio::test]
+    async fn key_is_stable_for_an_unchanged_rollout_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rollout.jsonl");
+        tokio::fs::write(&path, "{\"a\":1}\n").await.expect("write");
+
+        let first = key_for_rollout_path(&path).await.expect("stat");
+        let second = key_for_rollout_path(&path).await.expect("stat");
+        assert_eq!(first, second, "an unchanged file must produce the same key");
+    }
+
+    /// A manifest that parses but declares an unsupported version must surface
+    /// as an error instead of silently keying on the base (pre-switch) segment.
+    #[tokio::test]
+    async fn an_unsupported_manifest_version_does_not_fall_back_to_the_base_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let container = dir.path().join("rollout-container");
+        tokio::fs::create_dir_all(&container).await.expect("dir");
+        let base = container.join("rollout.jsonl");
+        tokio::fs::write(&base, "{\"a\":1}\n").await.expect("write");
+        // A structurally valid manifest whose version is rejected. All five
+        // fields are required, so omitting any of them would fail during
+        // deserialization instead of reaching the version check.
+        tokio::fs::write(
+            container.join("segments.json"),
+            serde_json::json!({
+                "version": 99,
+                "thread_id": ThreadId::new().to_string(),
+                "head": "rollout.jsonl",
+                "segments": ["rollout.jsonl"],
+                "updated_at": "2025-01-03T12:00:00Z",
+            })
+            .to_string(),
+        )
+        .await
+        .expect("write manifest");
+
+        assert!(
+            key_for_rollout_path(&base).await.is_err(),
+            "a rejected manifest version must not key on the base path"
+        );
+    }
+
+    /// The realistic "stale base path" hazard: a *valid* manifest whose head
+    /// file is gone. `resolve_current_segment_path` then returns the base path
+    /// (the pre-switch segment) instead of erroring.
+    ///
+    /// This case does *not* distinguish the strict `?` from the old
+    /// `unwrap_or_else(|_| path)` fallback — both resolve to the base path here,
+    /// because resolution itself succeeds. Its job is to pin that contract:
+    /// whatever the reader resolves is exactly what the key describes, so the
+    /// cache and the uncached read can never disagree about which segment they
+    /// are talking about.
+    #[tokio::test]
+    async fn a_missing_head_resolves_to_the_path_the_reader_would_use() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let container = dir.path().join("rollout-container");
+        tokio::fs::create_dir_all(&container).await.expect("dir");
+        let base = container.join("rollout.jsonl");
+        tokio::fs::write(&base, "{\"a\":1}\n").await.expect("write");
+        // Valid manifest pointing at a head that does not exist on disk.
+        tokio::fs::write(
+            container.join("segments.json"),
+            serde_json::json!({
+                "version": 1,
+                "thread_id": ThreadId::new().to_string(),
+                "head": "compact-000002.jsonl",
+                "segments": ["rollout.jsonl", "compact-000002.jsonl"],
+                "updated_at": "2025-01-03T12:00:00Z",
+            })
+            .to_string(),
+        )
+        .await
+        .expect("write manifest");
+
+        let resolved = rollout::resolve_current_segment_path(&base)
+            .await
+            .expect("resolution falls back rather than erroring");
+        let key = key_for_rollout_path(&base).await.expect("stat");
+        assert_eq!(
+            key.segment_path, resolved,
+            "the key must describe the segment the reader actually resolves"
+        );
+        assert_eq!(key.segment_path, base, "with no head, that is the base file");
+    }
+}

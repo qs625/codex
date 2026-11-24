@@ -18,6 +18,7 @@ use thread_service_api::PersistedThreadMetadataRuntime;
 
 mod listing;
 mod ops;
+mod restart_history_cache;
 mod runtime;
 mod start;
 mod support;

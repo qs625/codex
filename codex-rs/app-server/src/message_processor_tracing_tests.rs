@@ -1717,18 +1717,25 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                 })
                 .collect();
             let snapshot_reads = reads.iter().filter(|event| event.name.ends_with("(full snapshot)")).count();
-            // `reads.len()` counts every rollout segment read in this RPC trace,
-            // including the narrow subscription fold. It is `[2, 2, 1]` rather
-            // than the historical `[3, 2, 1]` because the resume path now
-            // derives subscriptions from the history it already loaded instead
-            // of rescanning the rollout.
-            assert_eq!(reads.len(), [2, 2, 1][index]);
-            // Only the cold full-history load is a `(full snapshot)` read; the
-            // remaining reads stream and no longer emit that event. The old
-            // `[2, 2, 1]` expectation was left behind by `75655bc48`, which
-            // switched the live-branch restart read to a narrow fold without
-            // updating this count.
-            assert_eq!(snapshot_reads, [1, 1, 1][index]);
+            // `reads.len()` counts every "Resuming rollout from …" event in this
+            // RPC trace, whatever its suffix. `[2, 1, 1]`:
+            //  - index 0 (cold): a `(full snapshot)` resume load plus the narrow
+            //    restart-history fold.
+            //  - index 1 (live, second read): only the `(loaded resume snapshot)`
+            //    read. The restart-history fold is served by the stat-keyed
+            //    cache, so the second scan is gone — this is the number the
+            //    cache is supposed to move, and a regression back to 2 shows up
+            //    here.
+            //  - index 2 (metadata only, includeTurns=false): never touches the
+            //    rollout beyond the same loaded-resume snapshot read.
+            // History: `[3, 2, 1]` → `[2, 2, 1]` (narrow fold replaced a full
+            // rescan) → `[2, 1, 1]` (fold now cached).
+            assert_eq!(reads.len(), [2, 1, 1][index]);
+            // `snapshot_reads` counts only the `(full snapshot)` variant, i.e.
+            // full-history materialization. Only the cold read does that; the
+            // later reads use the loaded-resume snapshot path, which streams and
+            // never emits this event.
+            assert_eq!(snapshot_reads, [1, 0, 0][index]);
             let metadata_scans: Vec<_> = spans.iter()
                 .filter(|span| span.span_context.trace_id() == remote.trace_id)
                 .flat_map(|span| span.events.iter())

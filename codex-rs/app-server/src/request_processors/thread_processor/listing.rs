@@ -408,52 +408,74 @@ impl ThreadRequestProcessor {
         if auto_resume_skipped_for_unknown_agent_role && thread.active_command_items.is_none() {
             thread.active_command_items = Some(Vec::new());
         }
-        let persisted_items = if auto_resume_skipped_for_unknown_agent_role || include_turns {
-            match persisted_items {
-                Some(items) => Some(items),
-                None => {
-                    let phase_started = std::time::Instant::now();
-                    // The live branch only needs restart history and the latest
-                    // run config. Read those directly so a large rollout's
-                    // turn_context/response_item payloads are never parsed.
-                    let history_result = match self
-                        .thread_store
-                        .read_restart_history_items(thread_uuid)
+        // The unknown-role path derives `run_config` from the persisted items,
+        // so it must keep reading them. Every other live read needs only the
+        // restart history, which is a durable projection of the rollout and is
+        // therefore served from the stat-keyed cache when nothing changed.
+        let (persisted_items, runtime_restart_history) =
+            if auto_resume_skipped_for_unknown_agent_role {
+                let items = match persisted_items {
+                    Some(items) => items,
+                    None => {
+                        let phase_started = std::time::Instant::now();
+                        let history_result = self.read_persisted_history(thread_uuid).await;
+                        timings.persisted_history = Some(phase_started.elapsed());
+                        history_result.map_err(|err| {
+                            internal_error(format!(
+                                "failed to read persisted history for thread {thread_uuid}: {err}"
+                            ))
+                        })?
+                    }
+                };
+                let runtime_restart_history = runtime_restart_history(&items);
+                (Some(items), runtime_restart_history)
+            } else if include_turns {
+                match persisted_items {
+                    Some(items) => {
+                        let runtime_restart_history = runtime_restart_history(&items);
+                        (Some(items), runtime_restart_history)
+                    }
+                    None => {
+                        let phase_started = std::time::Instant::now();
+                        let runtime_restart_history = read_live_restart_history_cached(
+                            self.thread_store.as_ref(),
+                            thread_uuid,
+                            thread.path.as_deref(),
+                        )
                         .await
-                    {
-                        Ok(items) => Ok(items),
-                        Err(ThreadStoreError::Unsupported { .. }) => {
-                            read_thread_history_items(self.thread_store.as_ref(), thread_uuid).await
-                        }
-                        Err(err) => Err(err),
-                    };
-                    timings.persisted_history = Some(phase_started.elapsed());
-                    Some(history_result
                         .map_err(|err| {
                             internal_error(format!(
                                 "failed to read persisted history for thread {thread_uuid}: {err}"
                             ))
-                        })?)
+                        })?;
+                        timings.persisted_history = Some(phase_started.elapsed());
+                        (None, runtime_restart_history)
+                    }
                 }
-            }
-        } else {
-            None
-        };
+            } else {
+                (None, Vec::new())
+            };
         let run_config = if auto_resume_skipped_for_unknown_agent_role {
             latest_thread_run_config(persisted_items.as_deref().unwrap_or_default())
         } else {
             persisted_run_config
         };
-        let runtime_restart_history = persisted_items
-            .as_deref()
-            .map(runtime_restart_history)
-            .unwrap_or_default();
         Ok(ThreadReadResponse {
             thread,
             effective_init_context,
             run_config,
             runtime_restart_history,
         })
+    }
+
+    /// Reads the persisted items the unknown-agent-role path needs for its
+    /// `run_config`, falling back to a full store read for stores without the
+    /// narrow restart-history projection.
+    async fn read_persisted_history(
+        &self,
+        thread_uuid: ThreadId,
+    ) -> Result<Vec<RolloutItem>, ThreadStoreError> {
+        read_persisted_history(self.thread_store.as_ref(), thread_uuid).await
     }
 
     async fn list_threads_common(
@@ -1446,6 +1468,76 @@ fn runtime_restart_history(
             Some(projected)
         })
         .collect()
+}
+
+/// Reads the narrow restart-history projection, falling back to a full store
+/// read for stores that do not implement it.
+async fn read_persisted_history(
+    thread_store: &dyn ThreadStore,
+    thread_uuid: ThreadId,
+) -> Result<Vec<RolloutItem>, ThreadStoreError> {
+    match thread_store.read_restart_history_items(thread_uuid).await {
+        Ok(items) => Ok(items),
+        Err(ThreadStoreError::Unsupported { .. }) => {
+            read_thread_history_items(thread_store, thread_uuid).await
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Restart history for a live read, cached against a cheap stat of the segment
+/// the read would use.
+///
+/// Any inability to stat the rollout (no path, missing file) falls back to the
+/// uncached read so the cache can never turn a readable thread into a failed
+/// one.
+async fn read_live_restart_history_cached(
+    thread_store: &dyn ThreadStore,
+    thread_uuid: ThreadId,
+    rollout_path: Option<&Path>,
+) -> Result<Vec<app_server_protocol::RuntimeRestartHistoryEvent>, ThreadStoreError> {
+    read_live_restart_history_cached_with(
+        restart_history_cache::shared(),
+        thread_store,
+        thread_uuid,
+        rollout_path,
+    )
+    .await
+}
+
+/// [`read_live_restart_history_cached`] against an explicit cache, so tests can
+/// observe hit/miss behaviour without touching the process-wide instance.
+async fn read_live_restart_history_cached_with(
+    cache: &restart_history_cache::RestartHistoryCache,
+    thread_store: &dyn ThreadStore,
+    thread_uuid: ThreadId,
+    rollout_path: Option<&Path>,
+) -> Result<Vec<app_server_protocol::RuntimeRestartHistoryEvent>, ThreadStoreError> {
+    let uncached = || async {
+        read_persisted_history(thread_store, thread_uuid)
+            .await
+            .map(|items| runtime_restart_history(&items))
+    };
+    let Some(rollout_path) = rollout_path else {
+        return uncached().await;
+    };
+    let Ok(key) = restart_history_cache::key_for_rollout_path(rollout_path).await else {
+        return uncached().await;
+    };
+    let cached = cache
+        .get_or_compute(thread_uuid, key, || async {
+            // The cache only distinguishes "built" from "not built"; the real
+            // store error is re-raised by the uncached fallback below.
+            let items = read_persisted_history(thread_store, thread_uuid)
+                .await
+                .map_err(|err| std::io::Error::other(err.to_string()))?;
+            Ok(runtime_restart_history(&items))
+        })
+        .await;
+    match cached {
+        Some(events) => Ok(events.as_ref().clone()),
+        None => uncached().await,
+    }
 }
 
 /// Materializes a shared display snapshot into owned rollout items.
@@ -3284,5 +3376,235 @@ mod tests {
             completed_runtime_preserves_durable_failure.status,
             ThreadLifecycleStatus::errored(Some("failed".to_string()))
         );
+    }
+}
+
+#[cfg(test)]
+mod live_restart_history_cache_tests {
+    use super::*;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::RolloutLine;
+    use protocol::protocol::SessionMeta;
+    use protocol::protocol::SessionMetaLine;
+    use protocol::protocol::TurnAbortReason;
+    use protocol::protocol::TurnAbortedEvent;
+    use protocol::protocol::TurnStartedEvent;
+    use protocol::protocol::UserMessageEvent;
+    use std::io::Write;
+    use thread_store::LocalThreadStore;
+    use thread_store::LocalThreadStoreConfig;
+
+    fn line(item: RolloutItem) -> String {
+        let line = RolloutLine {
+            timestamp: "2025-01-03T12:00:00Z".to_string(),
+            item,
+        };
+        format!("{}\n", serde_json::to_string(&line).expect("serialize line"))
+    }
+
+    fn turn_started(turn_id: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }))
+    }
+
+    fn user_message(message: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+            message: message.to_string(),
+            images: None,
+            local_images: Vec::new(),
+            skills: Vec::new(),
+            text_elements: Vec::new(),
+        }))
+    }
+
+    fn runtime_restart_abort(turn_id: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TurnAborted(TurnAbortedEvent {
+            turn_id: Some(turn_id.to_string()),
+            reason: TurnAbortReason::RuntimeRestartInterrupted,
+            completed_at: None,
+            duration_ms: None,
+        }))
+    }
+
+    fn append(path: &Path, item: RolloutItem) {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(path)
+            .expect("open rollout for append");
+        file.write_all(line(item).as_bytes()).expect("append line");
+        file.flush().expect("flush");
+    }
+
+    /// Writes a rollout the store can discover by thread id, then returns the
+    /// store and the file path.
+    fn store_with_rollout(thread_id: ThreadId) -> (tempfile::TempDir, LocalThreadStore, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let day_dir = dir.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day_dir).expect("day dir");
+        let path = day_dir.join(format!("rollout-2025-01-03T12-00-00-{thread_id}.jsonl"));
+
+        let meta = SessionMetaLine {
+            meta: SessionMeta {
+                id: thread_id,
+                timestamp: "2025-01-03T12:00:00Z".to_string(),
+                cwd: dir.path().to_path_buf(),
+                originator: "test".to_string(),
+                cli_version: "test".to_string(),
+                ..SessionMeta::default()
+            },
+            git: None,
+        };
+        let mut contents = line(RolloutItem::SessionMeta(meta));
+        contents.push_str(&line(user_message("first")));
+        contents.push_str(&line(turn_started("turn-1")));
+        std::fs::write(&path, contents).expect("write rollout");
+
+        let store = LocalThreadStore::new(
+            LocalThreadStoreConfig {
+                codex_home: dir.path().to_path_buf(),
+                sqlite_home: dir.path().to_path_buf(),
+                default_model_provider_id: "test-provider".to_string(),
+            },
+            /*state_db*/ None,
+        );
+        (dir, store, path)
+    }
+
+    async fn uncached(store: &LocalThreadStore, thread_id: ThreadId) -> Vec<app_server_protocol::RuntimeRestartHistoryEvent> {
+        let items = read_persisted_history(store, thread_id)
+            .await
+            .expect("read persisted history");
+        runtime_restart_history(&items)
+    }
+
+    /// The cached path must produce byte-for-byte the same history the uncached
+    /// read produces, on a real store and a real rollout file.
+    #[tokio::test]
+    async fn cached_history_matches_uncached_read_field_for_field() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_rollout(thread_id);
+        let cache = restart_history_cache::RestartHistoryCache::default();
+        let hits_before = cache.hit_count();
+
+        let first = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+        let second = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+        assert_eq!(
+            cache.hit_count(),
+            hits_before + 1,
+            "the second read of an unchanged segment must be a cache hit"
+        );
+        let direct = uncached(&store, thread_id).await;
+
+        assert_eq!(first, direct, "cache must match the uncached projection");
+        assert_eq!(second, direct, "a cache hit must match the uncached projection");
+        assert_eq!(first.len(), 2, "one user message and one turn started");
+    }
+
+    /// A newly persisted restart event must invalidate the cache: the next read
+    /// has to observe it, and still equal the uncached projection.
+    #[tokio::test]
+    async fn a_new_persisted_event_is_visible_on_the_next_read() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_rollout(thread_id);
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+        assert_eq!(before.len(), 2);
+
+        append(&path, runtime_restart_abort("turn-1"));
+        let hits_before = cache.hit_count();
+
+        let after = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+        assert_eq!(
+            cache.hit_count(),
+            hits_before,
+            "a grown rollout must not be served from the previous cache entry"
+        );
+        assert_eq!(
+            after.len(),
+            3,
+            "a new restart event must not be served from the previous cache entry"
+        );
+        assert_eq!(
+            after,
+            uncached(&store, thread_id).await,
+            "the invalidated read must still match the uncached projection"
+        );
+        assert!(matches!(
+            after.last().expect("last event").event_type,
+            app_server_protocol::RuntimeRestartHistoryEventType::Interruption
+        ));
+    }
+
+    /// A cold (not-yet-cached) read must still return the complete history.
+    #[tokio::test]
+    async fn a_cold_read_returns_the_complete_history() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_rollout(thread_id);
+        append(&path, turn_started("turn-2"));
+        append(&path, user_message("second"));
+        let cache = restart_history_cache::RestartHistoryCache::default();
+        let hits_before = cache.hit_count();
+
+        let cached = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+        assert_eq!(
+            cache.hit_count(),
+            hits_before,
+            "a cold read must build, not hit"
+        );
+        assert_eq!(cached.len(), 4, "cold read must replay the whole segment");
+        assert_eq!(cached, uncached(&store, thread_id).await);
+    }
+
+    /// Rollback is an appended event, so the file grows and the cache misses.
+    /// The projected history must stay correct across it.
+    #[tokio::test]
+    async fn rollback_invalidates_and_keeps_the_projection_correct() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_rollout(thread_id);
+        let cache = restart_history_cache::RestartHistoryCache::default();
+
+        let before = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+
+        append(
+            &path,
+            RolloutItem::EventMsg(EventMsg::ThreadRolledBack(
+                protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+            )),
+        );
+        append(&path, turn_started("turn-2"));
+        let hits_before = cache.hit_count();
+
+        let after = read_live_restart_history_cached_with(&cache, &store, thread_id, Some(&path))
+            .await
+            .expect("cached read");
+        assert_eq!(
+            cache.hit_count(),
+            hits_before,
+            "a rollback append must invalidate the cached history"
+        );
+        assert_ne!(after, before, "rollback must invalidate the cached history");
+        assert_eq!(
+            after,
+            uncached(&store, thread_id).await,
+            "post-rollback history must match the uncached projection"
+        );
+        assert_eq!(after.len(), 3, "rollback itself is not a restart event");
     }
 }
