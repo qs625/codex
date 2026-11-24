@@ -644,6 +644,16 @@ pub(crate) mod tests {
         Ok((temp_dir, service, config_manager))
     }
 
+    /// Like [`native_listener_test_state`], but with a caller-supplied skill
+    /// service so a test can observe that service's cache directly.
+    pub(crate) async fn native_listener_test_state_with_skill_service(
+        skill_service: Arc<skill_service::SkillService>,
+    ) -> anyhow::Result<(TempDir, Arc<ThreadService>, ConfigManager)> {
+        let (temp_dir, service, config_manager, _) =
+            refresh_test_state_with_threads_and_skill_service(false, Some(skill_service)).await?;
+        Ok((temp_dir, service, config_manager))
+    }
+
     async fn refresh_test_state() -> anyhow::Result<(
         TempDir,
         Arc<ThreadService>,
@@ -654,6 +664,18 @@ pub(crate) mod tests {
     }
 
     async fn refresh_test_state_with_threads(start_threads: bool) -> anyhow::Result<(
+        TempDir,
+        Arc<ThreadService>,
+        ConfigManager,
+        Arc<CountingThreadConfigLoader>,
+    )> {
+        refresh_test_state_with_threads_and_skill_service(start_threads, None).await
+    }
+
+    async fn refresh_test_state_with_threads_and_skill_service(
+        start_threads: bool,
+        skill_service: Option<Arc<skill_service::SkillService>>,
+    ) -> anyhow::Result<(
         TempDir,
         Arc<ThreadService>,
         ConfigManager,
@@ -749,11 +771,16 @@ pub(crate) mod tests {
                     Arc::new(codex_otel::OtelSessionTelemetryFactory),
                     Arc::new(hooks::HooksRuntimeFactory),
                     Arc::new(memory_service::FsMemoryToolDeveloperInstructionsProvider),
-                    Arc::new(skill_service::SkillService::new_with_restriction_product(
-                        good_config.codex_home.clone(),
-                        good_config.bundled_skills_enabled(),
-                        SessionSource::Exec.restriction_product(),
-                    )),
+                    match skill_service.clone() {
+                        Some(skill_service) => skill_service as skill_service_api::SharedSkillServiceApi,
+                        None => Arc::new(
+                            skill_service::SkillService::new_with_restriction_product(
+                                good_config.codex_home.clone(),
+                                good_config.bundled_skills_enabled(),
+                                SessionSource::Exec.restriction_product(),
+                            ),
+                        ),
+                    },
                     Arc::new(
                         plugin_service::PluginsManager::new_with_restriction_product(
                             good_config.codex_home.to_path_buf(),

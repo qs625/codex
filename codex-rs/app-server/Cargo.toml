@@ -128,6 +128,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
 app_test_support = { workspace = true }
+skill-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
 codex-utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }

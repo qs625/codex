@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::RwLock;
 
@@ -120,8 +122,8 @@ pub struct SkillService {
     // readers run the full skill scan once instead of each scanning the roots.
     in_flight_config_loads: SingleFlight<ConfigSkillsCacheKey, SkillLoadOutcome, ()>,
     // Counts real cold config-keyed loads so tests can prove concurrency
-    // coalescing. Only present under `cfg(test)`, so it adds no production cost.
-    #[cfg(test)]
+    // coalescing. Compiled only for tests, so it adds no production cost.
+    #[cfg(any(test, feature = "test-support"))]
     load_config_outcome_count: std::sync::atomic::AtomicUsize,
     // When set, `load_config_outcome` blocks until the gate flips to `true`.
     // Test-only; no production cost.
@@ -145,7 +147,7 @@ impl SkillService {
             cache_by_cwd: RwLock::new(HashMap::new()),
             cache_by_config: RwLock::new(HashMap::new()),
             in_flight_config_loads: SingleFlight::default(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             load_config_outcome_count: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             test_load_gate: RwLock::new(None),
@@ -218,7 +220,7 @@ impl SkillService {
         skill_config_rules: &SkillConfigRules,
         allowlist_patterns: Option<&[String]>,
     ) -> SkillLoadOutcome {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.load_config_outcome_count
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
@@ -363,6 +365,61 @@ impl SkillService {
         info!("skills cache cleared ({cleared} entries)");
     }
 
+    /// Drop entries whose skill roots overlap any of `paths`.
+    ///
+    /// Only entries that actually read from an affected path are dropped, so
+    /// invalidating one project no longer discards every other project's cache.
+    pub fn invalidate_cache_for_paths(&self, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let cleared_cwd = self.retain_cwd_entries(|outcome| {
+            !outcome.skill_roots().iter().any(|root| {
+                paths
+                    .iter()
+                    .any(|path| paths_overlap(root.as_path(), path))
+            })
+        });
+        let cleared_config = self.retain_config_entries(|key| {
+            !key.roots.iter().any(|(path, _, _)| {
+                paths
+                    .iter()
+                    .any(|candidate| paths_overlap(path.as_path(), candidate))
+            })
+        });
+        let cleared = cleared_cwd + cleared_config;
+        if cleared > 0 {
+            info!("skills cache invalidated for paths ({cleared} entries)");
+        }
+    }
+
+    /// Retains cwd-keyed entries for which `keep` returns true and reports how
+    /// many were removed.
+    fn retain_cwd_entries(&self, keep: impl Fn(&SkillLoadOutcome) -> bool) -> usize {
+        let mut cache = self
+            .cache_by_cwd
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = cache.len();
+        cache.retain(|_, outcome| keep(outcome));
+        before - cache.len()
+    }
+
+    /// Retains config-keyed entries for which `keep` returns true and reports
+    /// how many were removed.
+    fn retain_config_entries(
+        &self,
+        keep: impl Fn(&ConfigSkillsCacheKey) -> bool,
+    ) -> usize {
+        let mut cache = self
+            .cache_by_config
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = cache.len();
+        cache.retain(|key, _| keep(key));
+        before - cache.len()
+    }
+
     fn cached_outcome_for_cwd(&self, cwd: &AbsolutePathBuf) -> Option<SkillLoadOutcome> {
         match self.cache_by_cwd.read() {
             Ok(cache) => cache.get(cwd).cloned(),
@@ -393,8 +450,10 @@ impl SkillService {
         tx
     }
 
-    #[cfg(test)]
-    fn config_load_count(&self) -> usize {
+    /// Real cold config-keyed loads performed so far. Test-only; lets a caller
+    /// prove a cache hit instead of only comparing results.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn config_load_count(&self) -> usize {
         self.load_config_outcome_count
             .load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -428,6 +487,23 @@ fn config_skills_cache_key(
         skill_config_rules: skill_config_rules.clone(),
         allowlist_patterns: allowlist_patterns.clone(),
     }
+}
+
+/// Whether `path` is `root` itself or lives below it.
+fn path_is_within(path: &Path, root: &Path) -> bool {
+    path == root || path.starts_with(root)
+}
+
+fn path_is_within_any(path: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| path_is_within(path, root))
+}
+
+/// Whether two paths could affect each other, i.e. one contains the other.
+///
+/// Watcher events can report either a directory that contains a skill root or
+/// a file inside one, so containment in either direction counts.
+fn paths_overlap(left: &Path, right: &Path) -> bool {
+    path_is_within(left, right) || path_is_within(right, left)
 }
 
 fn skill_matches_pattern(skill: &crate::SkillMetadata, pattern: &str) -> bool {
@@ -494,6 +570,10 @@ impl SkillServiceApi for SkillService {
 
     fn clear_cache(&self) {
         Self::clear_cache(self);
+    }
+
+    fn invalidate_skill_cache_for_paths(&self, paths: &[PathBuf]) {
+        Self::invalidate_cache_for_paths(self, paths);
     }
 }
 

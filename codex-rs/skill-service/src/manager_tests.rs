@@ -40,6 +40,18 @@ fn write_user_skill(codex_home: &TempDir, dir: &str, name: &str, description: &s
     fs::write(skill_dir.join("SKILL.md"), content).unwrap();
 }
 
+/// Writes a repo-scoped skill under `cwd/.agents/skills/<name>` and returns
+/// that skill's root directory. Two projects with different `cwd`s therefore
+/// produce different cache keys, matching how real projects differ.
+fn write_repo_skill(cwd: &TempDir, name: &str) -> PathBuf {
+    let root = cwd.path().join(".agents").join("skills");
+    let skill_dir = root.join(name);
+    fs::create_dir_all(&skill_dir).unwrap();
+    let content = format!("---\nname: {name}\ndescription: from repo\n---\n\n# Body\n");
+    fs::write(skill_dir.join("SKILL.md"), content).unwrap();
+    root
+}
+
 fn write_plugin_skill(
     codex_home: &TempDir,
     marketplace: &str,
@@ -858,4 +870,113 @@ async fn skills_for_config_ignores_cwd_cache_when_session_flags_reenable_skill()
         .find(|skill| skill.name == "demo-skill")
         .expect("demo skill should be discovered");
     assert_eq!(child_outcome.is_skill_enabled(child_skill), true);
+}
+
+/// Attaching a watcher for one project must not discard another project's
+/// cached load: the two threads share one process-wide service, so a blanket
+/// clear here is what made cold opens re-scan.
+#[tokio::test]
+async fn invalidating_paths_keeps_unrelated_cwd_cached() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    // Each project gets its own repo skill root, so the two loads use distinct
+    // cache keys exactly as two real projects would.
+    let repo_root_a = write_repo_skill(&project_a, "project-a");
+    let repo_root_b = write_repo_skill(&project_b, "project-b");
+
+    let first_a =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    assert!(first_a.skills.iter().any(|skill| skill.name == "project-a"));
+    let first_b =
+        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    assert!(first_b.skills.iter().any(|skill| skill.name == "project-b"));
+    assert_eq!(skill_service.config_load_count(), 2, "distinct roots miss");
+
+    // Project B attaches its watcher; project A's entry must survive.
+    skill_service.invalidate_cache_for_paths(&[repo_root_b]);
+    let _ =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        2,
+        "invalidating another project must not evict project A"
+    );
+
+    // Project A's own root is invalidated, so its next load is a real miss.
+    skill_service.invalidate_cache_for_paths(&[repo_root_a]);
+    let _ =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        3,
+        "invalidating a root the entry read from must force a reload"
+    );
+}
+
+/// A watcher event reports the changed file, which is nested under the skill
+/// root. The root must still be matched, and unrelated roots must be kept.
+#[tokio::test]
+async fn invalidating_nested_changed_file_matches_its_skill_root() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    let repo_root = write_repo_skill(&project, "project-skill");
+
+    let _ = skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &[]).await;
+    assert_eq!(skill_service.config_load_count(), 1);
+
+    let changed = repo_root.join("project-skill").join("SKILL.md");
+    skill_service.invalidate_cache_for_paths(&[changed]);
+    let reloaded =
+        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &[]).await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        2,
+        "a changed file under a skill root must invalidate that entry"
+    );
+    assert!(
+        reloaded
+            .skills
+            .iter()
+            .any(|skill| skill.name == "project-skill")
+    );
+}
+
+/// The full clear stays available for explicit invalidation paths (plugin
+/// install, config reload), which must keep dropping every entry.
+#[tokio::test]
+async fn full_clear_still_drops_all_entries() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_repo_skill(&project_a, "project-a");
+    write_repo_skill(&project_b, "project-b");
+
+    let _ = skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    assert_eq!(skill_service.config_load_count(), 2);
+
+    skill_service.clear_cache();
+    let _ = skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    let _ = skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        4,
+        "an explicit full clear must still invalidate every entry"
+    );
 }

@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -83,6 +84,15 @@ pub trait SkillServiceApi: Send + Sync {
     ) -> SkillServiceApiFuture<'a, Vec<AbsolutePathBuf>>;
 
     fn clear_cache(&self);
+
+    /// Drop cached loads whose skill roots overlap any of `paths`.
+    ///
+    /// Used both when a thread attaches its skill watchers (paths are that
+    /// thread's watch roots, which may have changed while it had no listener)
+    /// and when a watch event fires (paths are the changed files). Only entries
+    /// that actually read from an affected path are dropped, so a thread
+    /// opening in one project no longer discards another project's cache.
+    fn invalidate_skill_cache_for_paths(&self, paths: &[PathBuf]);
 }
 
 pub type SharedSkillServiceApi = Arc<dyn SkillServiceApi>;
@@ -116,6 +126,8 @@ impl SkillServiceApi for DisabledSkillService {
     }
 
     fn clear_cache(&self) {}
+
+    fn invalidate_skill_cache_for_paths(&self, _paths: &[PathBuf]) {}
 }
 
 pub fn bundled_skills_enabled_from_stack(config_layer_stack: &SkillConfigLayerStack) -> bool {

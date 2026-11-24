@@ -5,7 +5,7 @@ use app_server_protocol::ThreadGoal;
 use thread_history::ThreadHistoryBuilder;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnError;
-use codex_file_watcher::WatchRegistration;
+use crate::skills_watcher::ThreadSkillWatchRegistration;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::SessionId;
 use protocol::ThreadId;
@@ -434,7 +434,7 @@ pub(crate) struct ThreadState {
     current_turn_history: ThreadHistoryBuilder,
     listener_session_id: Option<SessionId>,
     projected_thread_name: Option<Option<String>>,
-    watch_registration: WatchRegistration,
+    watch_registration: Option<ThreadSkillWatchRegistration>,
 }
 
 impl ThreadState {
@@ -465,7 +465,7 @@ impl ThreadState {
         &mut self,
         cancel_tx: oneshot::Sender<()>,
         session_id: SessionId,
-        watch_registration: WatchRegistration,
+        watch_registration: Option<ThreadSkillWatchRegistration>,
     ) -> (mpsc::UnboundedReceiver<ThreadListenerCommand>, u64) {
         if let Some(previous) = self.cancel_tx.replace(cancel_tx) {
             let _ = previous.send(());
@@ -486,7 +486,7 @@ impl ThreadState {
         self.current_turn_history.reset();
         self.listener_session_id = None;
         self.projected_thread_name = None;
-        self.watch_registration = WatchRegistration::default();
+        self.watch_registration = None;
     }
 
     pub(crate) fn listener_command_tx(
