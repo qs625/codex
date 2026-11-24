@@ -3250,3 +3250,27 @@ capsule are effectively silent in production: they only fire when
 `projected_resume_applied=true`, which was 1 of 6 samples. **The full-resume
 path still has no internal bucketing**, so its 339–755ms is the next blind spot,
 not a place to guess.
+
+**The 30x gap is a restart effect, not a projection-cost effect.** I checked
+this before letting it into the record. The same thread `01a1f87f` read
+24.5ms/`projected=true` at 13:15:42 and 754.7ms/`projected=false` at 13:18:26;
+the new app-server process started at 13:18:23. Same thread, same file, one
+restart apart.
+
+So the correct statement is: **after every app-server restart, `live_recorders`
+is empty, and the first `thread/read` of every thread pays a full resume.** That
+is a cold-start-of-session cost, not a steady-state one. `owner_dev_3` initially
+attributed the gap to "avoiding re-parsing the whole history"; that is wrong —
+`load_loaded_resume_snapshot` already reads only a head prefix plus a backward
+run-config scan (`recorder.rs:1090-1101`).
+
+Consequence for all future measurement in this area: **report first-read and
+same-process-read medians separately.** Mixing them is what produced the
+misleading 339–755ms "typical" number in the table above — 5 of those 6 samples
+were first reads after a restart.
+
+I also rejected `owner_dev_3`'s proposal to relax the projected gate from
+"must be live" to "rollout file is readable". It requires proving a
+disk-projected view is byte-identical to a live-rebuilt one, which is the
+hardest class of regression to catch, and the disk projection still has to read
+and parse the head. Not worth it.
