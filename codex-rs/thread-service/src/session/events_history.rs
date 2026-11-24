@@ -4566,7 +4566,7 @@ impl Session {
         // per-turn `init_context_snapshot` payload the display never reads.
         // Seed the durable-full index from those full copies, then trim the
         // owned copies so a rollback cannot reload ~1MB per turn.
-        *display_items = super::display_history::DisplayRolloutItems::from_full_replay(items);
+        display_items.replace_with_full_replay(items);
         let mut presentation = self.display_presentation.lock().await;
         crate::live_thread_presentation::replace_live_fields_from_rollout_items(
             &mut presentation,
@@ -4579,11 +4579,17 @@ impl Session {
     pub(crate) async fn live_display_snapshot(
         &self,
     ) -> thread_service_api::LiveThreadDisplaySnapshot {
-        let (items, presentation, capacity_sample) = {
+        let (items, items_revision, presentation, capacity_sample) = {
             let mut display_items = self.display_rollout_items.lock().await;
             let capacity_sample = display_items.capacity_sample();
+            let items_revision = display_items.revision();
             let presentation = self.display_presentation.lock().await;
-            (display_items.snapshot(), presentation.clone(), capacity_sample)
+            (
+                display_items.snapshot(),
+                items_revision,
+                presentation.clone(),
+                capacity_sample,
+            )
         };
         if let Some(sample) = capacity_sample {
             sample.emit(self.thread_id());
@@ -4605,6 +4611,7 @@ impl Session {
         thread_service_api::LiveThreadDisplaySnapshot {
             cache_usage: usage.cache_usage,
             items,
+            items_revision,
             token_usage: usage.token_usage,
             context_usage: usage.context_usage,
             active_subscription_events_start,

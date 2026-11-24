@@ -23,6 +23,7 @@ mod start;
 mod support;
 mod thread_read_activity_projection;
 mod thread_turns_projection;
+mod turn_projection_cache;
 
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
 pub(super) use self::ops::external_thread_startup_config;

@@ -1036,11 +1036,17 @@ impl ThreadRequestProcessor {
                 display_snapshot.items.iter().map(|item| item.as_ref()).collect();
             effective_init_context_from_display_item_refs(&shared_items)
         };
-        let mut thread = project_thread_from_runtime_snapshots(
+        // The legacy upgrade above rewrites `display_snapshot.items` in place
+        // without advancing the revision, so that (rare) path must not reuse a
+        // projection keyed on the pre-upgrade revision.
+        let display_items_revision =
+            (!legacy_init_context_facts.is_empty()).then_some(display_snapshot.items_revision);
+        let mut thread = project_thread_from_runtime_snapshots_at_revision(
             thread_id,
             live_snapshot,
             display_snapshot,
             include_turns,
+            display_items_revision,
         );
         if include_turns {
             restore_legacy_init_context_display_fact(
@@ -1448,6 +1454,27 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
     include_turns: bool,
 ) -> Thread {
+    project_thread_from_runtime_snapshots_at_revision(
+        thread_id,
+        live_snapshot,
+        display_snapshot,
+        include_turns,
+        /*display_items_revision*/ None,
+    )
+}
+
+/// [`project_thread_from_runtime_snapshots`] with an explicit display revision.
+///
+/// `thread/read` passes the revision of the snapshot it just read so the turn
+/// projection can be reused across reads. Other callers pass `None` and get
+/// the unchanged behavior.
+pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
+    thread_id: ThreadId,
+    live_snapshot: &thread_service_api::LiveThreadSnapshot,
+    display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
+    include_turns: bool,
+    display_items_revision: Option<u64>,
+) -> Thread {
     let thread_service_api::LiveThreadDisplaySnapshot {
         cache_usage,
         items,
@@ -1455,6 +1482,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
         context_usage,
         active_subscription_events_start,
         presentation,
+        items_revision: _,
     } = display_snapshot;
     let mut thread = build_thread_from_live_snapshot(thread_id, live_snapshot);
     thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
@@ -1488,17 +1516,29 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     let active_subscription_items =
         active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
     let requested_thread_id = ThreadId::from_string(&thread.id).ok();
-    let projected = populate_projected_display_turns_from_shared_rollout_items(
-        &mut thread,
-        &borrowed,
-        requested_thread_id,
-    );
-    if !projected {
-        let owned: Vec<RolloutItem> = items
-            .into_iter()
-            .map(|item| std::sync::Arc::unwrap_or_clone(item))
-            .collect();
-        populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
+    // `thread/read` supplies a display revision and reuses the cached turns;
+    // the other callers (start/resume/fork) pass 0 and behave as before.
+    if let Some(revision) = display_items_revision {
+        super::turn_projection_cache::populate_projected_display_turns_cached(
+            &mut thread,
+            &items,
+            requested_thread_id,
+            revision,
+            include_turns,
+        );
+    } else {
+        let projected = populate_projected_display_turns_from_shared_rollout_items(
+            &mut thread,
+            &borrowed,
+            requested_thread_id,
+        );
+        if !projected {
+            let owned: Vec<RolloutItem> = items
+                .into_iter()
+                .map(|item| std::sync::Arc::unwrap_or_clone(item))
+                .collect();
+            populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
+        }
     }
     thread.active_subscription_items = Some(active_subscription_items);
     apply_active_command_items_from_projected_thread(&mut thread);
@@ -1787,6 +1827,7 @@ mod tests {
 
     #[test]
     fn effective_init_context_reduces_typed_rollout_items_with_rollback() {
+
         fn turn_context(
             turn_id: &str,
             context_id: &str,
@@ -2118,6 +2159,149 @@ mod tests {
         assert!(colliding_non_context_thread.turns[0].items.iter().any(
             |item| matches!(item, ThreadItem::InjectedContext { id, .. } if id == &switched_effective.id),
         ));
+    }
+
+    /// The cached path must be equivalent to the cold path.
+    ///
+    /// A speed win that silently drops or reorders turn content would be the
+    /// worst possible outcome here, so compare the full projected payload, not
+    /// just a cache-hit flag.
+    #[test]
+    fn cached_projection_matches_cold_projection() {
+        fn turn_context(
+            turn_id: &str,
+            context_id: &str,
+            kind: protocol::items::InjectedContextKind,
+        ) -> RolloutItem {
+            RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+                turn_id: Some(turn_id.to_string()),
+                trace_id: None,
+                cwd: PathBuf::from("/tmp"),
+                current_date: None,
+                timezone: None,
+                approval_policy: AskForApproval::Never,
+                sandbox_policy: SandboxPolicy::DangerFullAccess,
+                permission_profile: None,
+                network: None,
+                file_system_sandbox_policy: None,
+                model: "test-model".to_string(),
+                personality: None,
+                collaboration_mode: None,
+                realtime_active: None,
+                effort: None,
+                summary: protocol::config_types::ReasoningSummary::Auto,
+                user_instructions: None,
+                developer_instructions: None,
+                init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                    developer_sections: Vec::new(),
+                    contextual_user_sections: Vec::new(),
+                    prepared_display_item: Some(protocol::items::InjectedContextItem {
+                        id: context_id.to_string(),
+                        kind: Some(kind),
+                        injection_reason: None,
+                        title: "Init Context".to_string(),
+                        preview: String::new(),
+                        sections: Vec::new(),
+                    }),
+                    assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                        id: context_id.to_string(),
+                        injection_reason: None,
+                        sections: Vec::new(),
+                    }),
+                }),
+                final_output_json_schema: None,
+                truncation_policy: None,
+            })
+        }
+
+        let thread_id = ThreadId::new();
+        // Two real turns, each with a boundary, an injected-context item and a
+        // completion, so the projection produces multiple turns with items.
+        let items: Vec<std::sync::Arc<RolloutItem>> = vec![
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-1".to_string(),
+                    started_at: Some(1_700_000_000),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(turn_context(
+                "turn-1",
+                "context-a",
+                protocol::items::InjectedContextKind::Initialization,
+            )),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnComplete(
+                protocol::protocol::TurnCompleteEvent {
+                    turn_id: "turn-1".to_string(),
+                    last_agent_message: None,
+                    completed_at: Some(1_700_000_001),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-2".to_string(),
+                    started_at: Some(1_700_000_002),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(turn_context(
+                "turn-2",
+                "context-b",
+                protocol::items::InjectedContextKind::Initialization,
+            )),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnComplete(
+                protocol::protocol::TurnCompleteEvent {
+                    turn_id: "turn-2".to_string(),
+                    last_agent_message: None,
+                    completed_at: Some(1_700_000_003),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                },
+            ))),
+        ];
+        let live_snapshot = live_snapshot_for_projection(thread_id);
+        let cold_thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+        );
+        let cached_thread = project_thread_from_runtime_snapshots_at_revision(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items,
+                items_revision: 42,
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+            Some(42),
+        );
+
+        assert!(
+            cold_thread.turns.len() >= 2,
+            "fixture must produce multiple turns, got {}",
+            cold_thread.turns.len()
+        );
+        assert_eq!(
+            cached_thread.turns, cold_thread.turns,
+            "cached turns must match the cold projection exactly"
+        );
+        assert_eq!(
+            cached_thread.active_command_items, cold_thread.active_command_items,
+            "cached active command items must match the cold projection"
+        );
+        assert_eq!(
+            cached_thread.active_subscription_items, cold_thread.active_subscription_items,
+            "cached active subscription items must match the cold projection"
+        );
     }
 
     fn stored_thread_for_filter(source: SessionSource, cwd: PathBuf) -> StoredThread {
