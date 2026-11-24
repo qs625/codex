@@ -2238,6 +2238,10 @@ async fn spawn_timings_reach_the_caller_sink_for_deep_turn_sub_laps() {
         "new_default_turn must reach the sink: {timings:?}"
     );
     for (name, value) in [
+        // Unconditional on the spawn path, so these two are the strongest
+        // guards that the tail really shares the caller's sink.
+        ("turn_resolve_environments", timings.turn_resolve_environments),
+        ("turn_sync_mcp_policy", timings.turn_sync_mcp_policy),
         ("turn_build_config", timings.turn_build_config),
         ("turn_refresh_agent_roles", timings.turn_refresh_agent_roles),
         ("turn_model_info", timings.turn_model_info),
