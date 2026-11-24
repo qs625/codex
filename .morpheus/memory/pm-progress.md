@@ -3889,3 +3889,31 @@ That makes the eventual target reachable in two steps rather than one:
 
 Recording the split so the current tranche is not blocked on Step 2, and so
 nobody re-derives `find_project_root` from scratch later.
+
+### Corrected 2026-11-24: the skills cache is process-scoped, and my "0 hits" claim was wrong
+
+I told the owner that `SkillService` was built per-thread and that
+`skills_for_config_phases` had 0 cache hits in 27 calls, then dispatched a
+"share the service" task on that basis. Both halves were wrong.
+
+`MessageProcessor::new` runs once per process (`lib.rs:860`,
+`in_process.rs:431`); `SkillService::new_with_restriction_product` is
+constructed inside it, `ThreadService` holds an `Arc`, and each `Session` only
+clones it. Sharing was already true, so the planned change was a no-op.
+
+The "0 hits" number came from a short window, not the population. Reading
+`logs_2.sqlite` for every `skills_for_config_phases` row: 88 calls, hit=32 /
+miss=56 (36.4%), hit p50 0.30ms, miss p50 127.85ms. Hits and misses interleave
+inside a single pid (e.g. `pid:14263` had 5 hits and 4 misses in a 9-call run),
+which is the signature of repeated invalidation, not of per-thread splitting.
+
+Real cause: `SkillsWatcher::register_thread_skill_watch_paths`
+(`skills_watcher.rs:67-81`) calls the process-wide `clear_cache()` on every
+listener attach, from `request_processors/thread_lifecycle.rs:318-332`. Every
+thread switch wipes every thread's cache.
+
+**Lesson:** I derived a root cause from one narrow log slice and shipped a
+brief on it. Two independent checks would have caught it: counting over the
+whole log table rather than a window, and reading the constructor's call
+graph. An owner pushing back with a call-graph argument deserves immediate
+re-verification, not a restated brief.
