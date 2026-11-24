@@ -2244,6 +2244,78 @@ mod build_api_turns_from_rollout_items_tests {
         );
     }
 
+    /// End-to-end restart path for a client `publish_artifact` call: the
+    /// response event the session now emits is the only persisted fact in
+    /// limited history mode, and replay must rebuild a completed
+    /// `DynamicToolCall` item carrying the original `arguments` (the artifact
+    /// card's data source).
+    #[test]
+    fn limited_replay_rebuilds_publish_artifact_item_from_response_event() {
+        let arguments = serde_json::json!({
+            "title": "Chart",
+            "source": {
+                "type": "inline",
+                "content": "<h1>hi</h1>",
+                "mimeType": "text/html",
+            },
+        });
+        let persisted = persisted_rollout_items(
+            &[
+                RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+                    turn_id: "turn-1".into(),
+                    started_at: None,
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                })),
+                RolloutItem::EventMsg(EventMsg::DynamicToolCallResponse(
+                    protocol::protocol::DynamicToolCallResponseEvent {
+                        call_id: "artifact-1".into(),
+                        turn_id: "turn-1".into(),
+                        completed_at_ms: 7,
+                        namespace: None,
+                        tool: "publish_artifact".into(),
+                        arguments: arguments.clone(),
+                        content_items: vec![
+                            protocol::dynamic_tools::DynamicToolCallOutputContentItem::InputText {
+                                text: "Artifact displayed to the user.".into(),
+                            },
+                        ],
+                        success: true,
+                        error: None,
+                        duration: Duration::from_millis(5),
+                    },
+                )),
+            ],
+            EventPersistenceMode::Limited,
+        );
+        assert_eq!(
+            persisted.len(),
+            2,
+            "limited mode must persist exactly the turn start and the response"
+        );
+
+        let turns = build_api_turns_from_rollout_items(&persisted);
+
+        assert_eq!(turns.len(), 1);
+        assert_eq!(
+            turns[0].items,
+            vec![ThreadItem::DynamicToolCall {
+                id: "artifact-1".into(),
+                namespace: None,
+                tool: "publish_artifact".into(),
+                arguments,
+                status: DynamicToolCallStatus::Completed,
+                content_items: Some(vec![
+                    app_server_protocol::DynamicToolCallOutputContentItem::InputText {
+                        text: "Artifact displayed to the user.".into(),
+                    },
+                ]),
+                success: Some(true),
+                duration_ms: Some(5),
+            }]
+        );
+    }
+
     #[test]
     fn limited_replay_projects_active_schedule_subscription_from_persisted_event_after_compact() {
         let persisted = persisted_rollout_items(
