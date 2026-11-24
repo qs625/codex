@@ -130,10 +130,10 @@
   memory consolidation 使用专用 handle；created-thread handle 只保 telemetry，不扩回 full handle。
 - listener 只持 event stream；idle unload/archive/cleanup shutdown/remove/status 归 ThreadLifecycleRuntime；
   removal 只有实际删 native 才释放 uncounted metadata。external terminal event payload 优先于 live status 查询。
-- running resume 顺序保 attach→goal effects→response/usage/goal/request replay→best-effort continue；
-  persisted goal mutation/ordered notifications 仍在 app-server，side effects 归 goal runtime。
-- turn overrides 仅 has_any_overrides 时在 enqueue 前校验；subscription append 是 async input 可触发 pending，
-  不换成仅 inject；MCP refresh、feedback、watch copied reads 保原时点和 warn/fallback。
+- running resume 顺序保 attach→goal effects→response/usage/goal/request replay→best-effort continue；persisted goal
+  mutation/ordered notifications 仍在 app-server，side effects 归 goal runtime。turn overrides 仅 has_any_overrides 时
+  在 enqueue 前校验；subscription append 是 async input 可触发 pending，不换成仅 inject；MCP refresh、feedback、
+  watch copied reads 保原时点和 warn/fallback。
 - 全局虚拟 `/` namespace 跨 project/root；relative 从当前 path 解析，raw ThreadId 受 directory visibility。
   无 explicit path 的普通 root 从 persisted cwd basename 派生；restore 按目标 cwd 重载 config。
   `/root` 仅兼容，不再定义全局根；不能复建 state all-status SQL 平行路径 authority。
@@ -141,10 +141,10 @@
   typed close 不复活，token 活跃时不跨 path 迁移，不用旧 snapshot 覆盖 metadata。
 - child notification 是 status/update 而非严格 subtree completion；active goal/pending input 阻止通知，同 lifecycle 去重、
   waiting→final 可再通知。bookkeeping 不定义 active，WaitChild 取 direct child 本地状态。
-- `poll_event` 统一 command/child/inter-agent 唤醒；空参数，runtime 注入 timeout/backoff，typed pending event
-  可同 turn 继续。workflow JS 用 target-specific `await agent.wait()`，低层 event.poll 不做普通轮询替代。
-- 生产 lifecycle 不按 tool 名、文案、provider 或 fixture 特判；等待信号复用 pending-input 链。final 后 late async input 留 mailbox
-  下轮消费；accepts_async_input_for_current_turn 是 turn-local gate。
+- `poll_event` 统一 command/child/inter-agent 唤醒；空参数，runtime 注入 timeout/backoff，typed pending event 可同 turn
+  继续；workflow JS 用 target-specific `await agent.wait()`，低层 event.poll 不做普通轮询替代。生产 lifecycle 不按 tool
+  名、文案、provider 或 fixture 特判；等待信号复用 pending-input 链；final 后 late async input 留 mailbox 下轮消费，
+  accepts_async_input_for_current_turn 是 turn-local gate。
 - `on_task_finished` 是 post-turn 唯一提交点：锁内取 leftover、查 thread pending、清旧 active、决定锁外 effects；
   只有 inspect_pending_input=Accepted 的 leftover 直接启动 follow-up，Blocked 不启动空 turn。无持久 PostTurn 状态；
   active turn 不代表仍接收输入，MailboxDeliveryPhase 已删除。
