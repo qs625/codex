@@ -2919,3 +2919,59 @@ actually happened.
 Verified on canonical: `cargo test -p rollout --lib` 155 passed,
 `cargo test -p thread-store --lib` 143 passed / 1 ignored, `cargo build -p
 app-server --bin app-server` OK.
+
+### Merged: resume no longer re-reads every config layer per turn (2026-11-23)
+
+`0d120a2abb` merges `perf/resume-load-config` (`c7e286e282` +
+`bb445885bc` + `e2b277627a`). Targets `resume_load_config_ms` (p50 ~11 ms,
+p90 ~39 ms, paid on every `turn/start`).
+
+**The dominant term was not the agent-role rebuild**, which is what I had
+predicted. Bucketed measurement on a real fixture (11.7 KB user layer, 5
+layers, role + active profile) showed the cost was
+`persisted_provider_fallback_warning` probing the entire layer stack up front
+on every resume, and then `load_for_cwd` reading all of it again. The role
+path's double deserialize (~0.4 ms) and `Config` clone (~0.04 ms) were noise.
+
+Fix: defer the probe. Load once; only on `ErrorKind::NotFound` re-check
+whether a *persisted* provider vanished, and only then reload without it.
+Steady state 12.3–12.7 ms → 7.2–7.5 ms.
+
+Two things I verified rather than trusted:
+
+- Provider-missing really surfaces as `ErrorKind::NotFound` from
+  `config/src/runtime/load_config.rs:704`, so the retry trigger is sound.
+- That same `NotFound` is also used for a missing config profile, so the
+  retry path could have misread one for the other. It does not:
+  `persisted_provider_fallback_warning` returns `Some` only when the provider
+  is genuinely absent **and** the default provider still resolves, so a
+  profile-not-found error is returned unchanged.
+
+Two defects the reviewer caught before merge, both real:
+
+- The role-cwd retry branch rebuilt `Config` and dropped the fallback warning
+  recorded on the main path (`bb445885bc`, with a caller-level regression test
+  that goes red if the line is removed).
+- The new tests embedded raw `tempfile` paths into a TOML basic string, which
+  breaks on Windows (`\U`/`\A`), so those CI legs would have gone red
+  (`e2b277627a`).
+
+**My own blocking finding.** All three new tests stack-overflowed and aborted
+the whole test binary at the default 2 MiB stack. `RUST_MIN_STACK=32 MiB`
+made them pass, which proved it was stack depth rather than logic — but a
+test that aborts the process is worse than a failing test. I required a fix
+rather than an `#[ignore]`; they now run on a 16 MiB thread and pass at the
+default stack.
+
+Baseline correction, worth keeping: **two** pre-existing tests in this module
+overflow at 2 MiB, not one —
+`live_resume_retains_caller_flags_without_pinning_home_or_role` and
+`live_resume_keeps_fresh_role_profile_model_precedence`. Both are byte-identical
+to `ee14eb528f`. With `RUST_MIN_STACK=16 MiB` the module runs 257 passed with
+only two known assertion failures (`listing::tests::
+cold_list_projection_emits_only_semantic_lifecycle_statuses` and
+`ops::tests::runtime_restart_outcome_allows_new_terminal_and_runtime_facts`),
+and neither of those files is touched by this change.
+
+Verified on canonical: 257 passed / 2 known failures / 1 ignored,
+`cargo build -p app-server --bin app-server` OK.
