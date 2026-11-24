@@ -6,8 +6,9 @@
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule（2026-11-24）：`296b4e547665c7376bdfd616adc5652902c859b2c5ace34b88733f6930412133`，
-  source `ba0d50f858`，control revision 549411，app-server PID 29815，`externalCurrent == directChild`。
+- Installed Capsule（2026-11-24）：`sha256:65cebcfb9f0be3ea11e91ad4795d819a97a486be4976f31c02277728cecafc2d`，
+  source `e4c406f7d4`，control revision 549414，`externalCurrent == selected`。含 restart-history 缓存
+  与 MCP image payload 削减；**不含** 投影缓存修复（`9ed18333a0`）与 MCP 惰性启动（未提交）。
   PID 只是当次验收身份，非固定配置。
 - Manifest命名policy允许普通顶层bare目录名或codex前缀，semantic例外单值/utils不变；8边界测试PASS。
   53命名诊断消除、56feature诊断保留/CI非绿；config test-support改变缺loader fallback，四crate cfg/实例仍未证。
@@ -21,22 +22,17 @@
   [R299打开图标](pm-progress-archive/round299-installed.md)：Skill/Instructions/Compact统一无常驻字按钮，title/aria保留。
   [R298 Compact按钮交付](pm-progress-archive/round298-installed.md)：单个“打开文件”，无复制源路径。
 - i18n、R290、R292、R293/R294、R296 已 installed；R295 是待用户确认的设计，未实现。
-  安装证据：[R296 integrity](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)；
-  同目录 control-after/history-comparison/locale-live 保留实际验收入口，不将局部 live PASS 扩大为全场景。
-- [R283–R296 installed 归档](pm-progress-archive/round283-296-installed.md)保留完整交付：
-  31条历史 thread/rollout/status 快照相同；live 仅语言切换、Config 与 Annotate 入口有限验收。
-  连续 Add/all-box 行为是 isolated fixture 证明，未向真实用户草稿 Add 或重放，未作真实配置写入。
+  安装证据：[R296 integrity](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)。
+- [R283–R296 installed 归档](pm-progress-archive/round283-296-installed.md)：live 仅语言切换、Config 与
+  Annotate 入口有限验收；连续 Add/all-box 是 isolated fixture 证明，未向真实草稿 Add，未作真实配置写入。
 - Cargo 持久 wrapper 为 `~/.local/share/morpheus/cargo/bin/cargo`，固定 fork `v0.102.0-9`；
   local 与 Capsule 构建复用同一 resolver/commandEnv，旧“Capsule 用 stock”结论已失效。
-- 此 fork 忽略 build/target 目录覆盖，保护旧诊断输出时不得假定隔离有效。
-  本轮仅测试验证用相同 rustc1.97.1 的 stock Cargo1.97.1，metadata 先证明独立 CARGO_TARGET_DIR；
-  Capsule 仍用正常 pinned 链。证据见 shutdown-wrapper-implementation-2026-11-15-dev3。
-- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary 与 257 输出；旧哈希清单不能证明文件仍在，
-  原 binary SHA d661551f… 当前不可用。共享输出不得承担长期诊断归档。
-- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（精确 e611 源码表明此项在 GC 前返回，frequency=never 不足）；
-  官方 archive 与 installed binary 哈希相同、tag 绑定 exact 源码。后续 pinned 调用显式 `--config build.gc.enabled=false`。
-- 已安装 wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入最终 GC=false，其他命令未保护；
-  不要宣称任意 alias/external 都受保护。
+- 此 fork 忽略 build/target 目录覆盖，保护旧诊断输出时不得假定隔离有效；Capsule 仍用正常 pinned 链。
+- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（frequency=never 不足，此项在 GC 前返回）；
+  后续 pinned 调用显式 `--config build.gc.enabled=false`。wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入
+  最终 GC=false，其他命令未保护，不要宣称任意 alias/external 都受保护。
+- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary；旧哈希清单不能证明文件仍在，
+  共享输出不得承担长期诊断归档。
 - Shutdown明确ephemeral才允许None writer，Some writer仍append+flush失败关闭；真实owners成功后
   同步收束active并保pending，通知逐项无await交给现commit owner避免取消丢后缀。无新authority；
   owner/canonical10exactPASS，原两fixtureFAIL日志保留。证据shutdown-contract-implementation-66da37f66-dev3。
@@ -44,22 +40,21 @@
   是兼容 symlink；`~/.cargo/targets/shared-deps` 原地保留，artifact 出口仍按 metadata 判定
   （各 worktree 的 `codex-rs/target/<profile>`），不可猜 target 路径。
 - fork 忽略标准 target-dir/build-dir overrides，wrapper 支持 `+toolchain`、保显式 compiler override，
-  拒绝 fork unsafe clean。project-build GC 已实测；idle-project discovery 不扫描 symlink，
-  因而不覆盖迁移 root 的自动整根 idle 回收；不是 stock/fork 性能基准或 APFS 物理回收证明。
+  拒绝 fork unsafe clean。idle-project discovery 不扫描 symlink，因而不覆盖迁移 root 的自动整根回收。
 - stock rustup proxy `~/.cargo/bin/cargo` 保留；单次 packaging 可 `MORPHEUS_CARGO_STOCK=1`，
   shell 可直接调用 stock。禁止将 stock CARGO_TARGET_DIR 指向 shared root 来 clean。
   试用无自动升级/定时任务；回退保留 payload/cache，位置恢复只在所有构建 idle 时操作。
 - 用户要求“先跑几天看看”：保现 trial target/shared-deps 观察增长，除 fork 自身 GC 或用户明确清理，
-  不额外手工清 trial cache。已有 daily cleanup 不新建/重复；其它有证据 unused cache 可清，本 trial target 先保。
+  不额外手工清 trial cache；已有 daily cleanup 不新建/重复。
 - [R292 RESULT](/Users/bytedance/.morpheus/round292-evidence/RESULT.md)保留迁移 manifests、GC/构建实测、
-  锁与工具链证据及 rollback；操作说明见 `scripts/cargo-trial.md`。旧 hydrate 限制见历史，使用前重核工具能力。
+  锁与工具链证据及 rollback；操作说明见 `scripts/cargo-trial.md`。
 - User Compact 已去首行及 Files Already Read；Project Compact 已删除。自定义 compact prompt 与内置 fallback
   的 runtime 能力仍存在，不把当前配置文件删除误写成整个能力退休。
 - 三个维护 skill 已合并为用户级 `~/.morpheus/skills/maintain-project-memory/SKILL.md`；
   memory/progress/archive 当前在 `.morpheus/memory/`，但 skill 按上下文定位，路径不固定。
   user preferences 主文件≤200行，project understanding≤300行，标题/空行计入；不以超长行规避。
-- memory 的 instruction_files 注册已移除，不自动把 memory 正文注入 init/compact history；
-  原 `.codex/` 项目资料迁至 `.morpheus/`，历史证据的旧路径仍保留当时含义。
+- memory 的 instruction_files 注册已移除，不自动把 memory 正文注入 init/compact history；原 `.codex/` 项目资料
+  迁至 `.morpheus/`，历史证据旧路径仍保留当时含义。
 
 ## 工作与交付边界
 
@@ -154,8 +149,8 @@
 - external durable recovery 基于 Open spawn edge：Completed 可恢复列出，无可重连 process 的 running 明确 Interrupted；Closed+Shutdown 不进默认 list/resolve。list_agents 仍依赖 runtime registry，不能只改查询解决未注册问题。
 - OpenCode descriptor 有 session id 仍缺 durable endpoint/input ownership/wait facts，cold restore 禁止伪装可重连；external-source fork 当前是 native target from-history，非 external fork（后者须 fresh session、typed source 及全链测试）。
 - Claude CLI stream-json、OpenCode HTTP/SSE 为 adapter transport；Codex app-server 需专用 remote JSON-RPC adapter，不能引入 app-server-client 反向依赖。codex_cli error willRetry=true 仅重试状态，否则 bounded typed error/terminal。
-- workflow 是可恢复有限状态/typed 门禁而非可靠性保证；owner wait/timeout/完成消费/校验归 workflow runtime，PM turn 结束不自动持续监督；只固化高价值可验证转移，不膨胀状态机，core gate 提供窄 introspection、策略留 plugin/hook。
-  PM turn 结束不自动持续监督；只固化高价值可验证转移，不膨胀状态机，core gate 提供窄 introspection、策略留 plugin/hook。
+- workflow 是可恢复有限状态/typed 门禁而非可靠性保证；owner wait/timeout/完成消费/校验归 workflow runtime，PM turn
+  结束不自动持续监督；只固化高价值可验证转移，不膨胀状态机，core gate 提供窄 introspection、策略留 plugin/hook。
 
 ## Config、Compact、usage 与 UI
 
@@ -248,10 +243,9 @@
   不默认全 cargo test/广域 fix/snapshot/schema/lockfile workflow。
 - sandbox V8 aarch64 库404为既有 exact-base 构建缺口，不把默认 Capsule PASS 称 sandbox 安全构建 PASS。
   synthetic alloc/requested bytes 不等于 RSS/CPU/线上频率/延迟/物理磁盘或恢复 E2E；skip/编译不冒充测试运行。
-- 测量 app-server 内存必须用隔离 `MORPHEUS_HOME` + 独立端口 + 同一安装态二进制，并按「空 home / +config / +单个 rollout /
-  +完整 sessions / +N 次 read」分层取样。实测基线约 40MB；完整 3.9GB sessions 只到约 370MB；每加载一个 thread 增 70–90MB；
-  同一 thread 重复 read 每次再增约 18MB 但 `heap` 的 640B 桶数不变（分配器高水位，非堆对象泄漏）。因此「启动固定占 1.5GB」
-  是错误归因，640B 桶也不是 `EventMsg`(720B) 或 `RolloutItem`(736B)——两者落在 768B 桶且量级小 30 倍。
+- 测量 app-server 内存必须用隔离 `MORPHEUS_HOME` + 独立端口 + 同一安装态二进制，分层取样（空 home/+config/+单个
+  rollout/+完整 sessions/+N 次 read）。实测：启动约 40MB，完整 3.9GB sessions 约 370MB，每加载 thread +70–90MB，
+  同 thread 重复 read 每次 +18MB 但 640B 桶数不变（分配器高水位，非泄漏）。「启动固定占 1.5GB」是错误归因。
 - `thread/read` 冷读会 auto-resume 并急切拉起全部 MCP，**有两条链，必须同时处理**：
   (a) `McpConnectionManager::new` 逐个 `spec.start`（每次 4 个子进程，每个 270–290MB）；
   (b) `Session::new`（`bootstrap.rs:863`）无条件 `schedule_startup_prewarm`（`tokio::spawn`，不阻塞构造）→
@@ -261,12 +255,10 @@
   「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule 并在 Defer 后补一次 prewarm；
   同时保持 turn/tool/`list_all_tools` 必须等到就绪、且 `list_all_tools` 不得静默返回空。
 - `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）曾因
-  `listing.rs:1057` 的 `(!legacy_init_context_facts.is_empty()).then_some(revision)` 而**从未生效**：空 facts 返回 `None`，
-  正常路径全绕过、只有 legacy 升级才传 revision（正是注释说不能复用的场景）。判据：连读 8 次 `view_ms` 平在 67–84ms 不降。
-  535→84ms 的改善来自 `49ac384c56` 与 `75655bc48`，不是该缓存。修复为 `facts.is_empty().then_some(...)` + 真实 handler 测试。
-- `view_ms` 剩余成本已归因：`build_display_turns_from_borrowed_rollout_items` 每次全量重跑 `project_display_slots`
-  （三 stage）+ `build_turns_from_rollout_item_refs` + `merge_associated_compaction_tools`，实测约 **18µs/KB** 线性
-  （416KB→17ms，4367KB→78ms）。缓存命中后全跳过、只剩 `Arc` clone。
+  `(!legacy_init_context_facts.is_empty()).then_some(revision)` 而**从未生效**（空 facts 返回 `None`，只有 legacy 升级才传
+  revision，正是注释禁止复用的场景）；535→84ms 的改善其实来自 `49ac384c56` 与 `75655bc48`。已修为
+  `facts.is_empty().then_some(...)`（`9ed18333a0`），投影 29ms→2ms。
+  但它只占 `view_ms` 约 20%，**不是**大 thread 连读延迟主因；剩余 ~100ms 见上一节 usage 两遍重算。
 
 ## 代码健康保留门禁与职责索引
 
@@ -284,17 +276,15 @@
 - file-system 持 FS wire metadata；shell-utils 持路径分类；network-proxy-api 持 domain pattern；analytics-api 与
   session-telemetry-api 持 facts；login 持 model auth manager/snapshot；model-service-api 持 provider/header/Azure
   transport predicate；真实执行/缓存/审批仍归 concrete owner。protocol 持 guardian/file-change/argv 展示纯投影，
-  thread-service 持 review full-text；conversation safeJson 与 schedule compact JSON 不混；raw event/history/身份/status/权限不迁 formatter。
+  thread-service 持 review full-text；raw event/history/身份/status/权限不迁 formatter。
 - code-mode turn worker 包括 Disabled CodeMode 都必需，原具名 Box 作用域持有 Drop；WorkflowService 只 Weak，
   调用时 upgrade；preview controller 持 root/path 发布 gate，不在 memory updater 复制。
 - typed error/source/时点、公开 owned eligibility、延迟首 poll、IO barrier、真实 lease/watermark、provider-neutral
   nominal contract 不能因薄包装/同文字面退休；公开 API 成本不冒称仓外兼容。依赖删边不证明包不构建或 features 等价；
-  readonly 测试、格式旧债、临时 oracle 与线上端到端分开；已退休 CSV job tools、Terminal 批量 Reattach、
-  无 consumer 的便利 API/DTO/registry 不为旧测试复建平行 authority。
+  readonly 测试、格式旧债、临时 oracle 与线上端到端分开；无 consumer 的便利 API/DTO/registry 不为旧测试复建平行 authority。
 - 模型容量三字段（`protocol/src/openai_models.rs`、`app-server/src/models.rs`、
-  `model-service/src/provider_runtime.rs`）：`max_context_window` 是硬天花板；
-  `context_window` 是生效窗口，写入时被 `min(context_window, max_context_window)` 夹住；
-  `resolved_context_window()` = `context_window.or(max_context_window)`；
+  `model-service/src/provider_runtime.rs`）：`max_context_window` 是硬天花板，`context_window` 是生效窗口且写入时被
+  `min(context_window, max_context_window)` 夹住，`resolved_context_window()` = `context_window.or(max_context_window)`；
   `auto_compact_token_limit` 未设时由 `context_window` 与比例推导。UI 必须对夹取给出可见反馈。
 - plugin-service 插件加载在 async 路径误用同步 `std::fs`（`loader.rs` → `load_plugin_manifest`、
   `append_plugin_hook_file`、`configured_plugins_from_codex_home`），阻塞 tokio worker，
