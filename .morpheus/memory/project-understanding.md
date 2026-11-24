@@ -114,16 +114,16 @@
 - 新 rollout 为 `sessions/YYYY/MM/DD/rollout-<timestamp>-<thread_id>/rollout.jsonl` 容器，
   head/segments.json 同目录；兼容旧 flat/segmented。by-id 只读 manifest head，不读旧大文件/完整 chain；
   显式 segment path 保调试语义；新 head 自带 SessionMeta 与 compact checkpoint。
-- `threads.subscriptions` nullable JSON 是 current-state authority：Some([]) 覆盖历史 active，
-  None 才 fallback SessionMeta；compact 不能丢 active subscription。
-- structured transaction quarantine 保原始审计，只原子排除后续 prompt 的 call+output并投影 typed 有界脱敏说明。
-  provider input[N] 映射须随真实 formatting/compat transform/WS suffix 同步；有歧义不得猜最近项或 pop。
+- `threads.subscriptions` nullable JSON 是 current-state authority：Some([]) 覆盖历史 active，None 才 fallback
+  SessionMeta；compact 不能丢 active subscription。structured transaction quarantine 保原始审计，只原子排除后续
+  prompt 的 call+output 并投影 typed 有界脱敏说明；provider input[N] 映射须随真实 formatting/compat transform/WS
+  suffix 同步，有歧义不得猜最近项或 pop。
 
 ## Runtime、agent 与 workflow
 
-- ThreadServiceApi 仅兼容 facade，能力归窄 lifecycle/collaboration/event runtime；NativeAgentRuntime 处理 native agent 工具。
-  不把 shell/MCP/approval/dynamic tool/完整 Session 塞进 provider adapter 或复建 broad LiveThreadRegistry。
-- app-server 是请求/协议装配边界，thread-service 持 runtime/session/control；rollout 持 persistence policy，
+- ThreadServiceApi 仅兼容 facade，能力归窄 lifecycle/collaboration/event runtime；NativeAgentRuntime 处理 native agent
+  工具。不把 shell/MCP/approval/dynamic tool/完整 Session 塞进 provider adapter 或复建 broad LiveThreadRegistry。
+  app-server 是请求/协议装配边界，thread-service 持 runtime/session/control；rollout 持 persistence policy，
   thread-history 与 app-server-protocol 持 replay，前端不补后端缺失事实。
 - live inspection/config、command submit、history、usage、goal、listener、feedback、elicitation、skill-watch、
   conversation append、turn validation 已拆窄 runtime；AppServerLiveThreadHandle/旧 registry 已删除。
