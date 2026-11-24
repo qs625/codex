@@ -23,9 +23,9 @@
   安装证据：[R296 integrity](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)。
 - [R283–R296 installed 归档](pm-progress-archive/round283-296-installed.md)：live 仅语言切换、Config 与
   Annotate 入口有限验收；连续 Add/all-box 是 isolated fixture 证明，未向真实草稿 Add，未作真实配置写入。
-- Cargo 持久 wrapper 为 `~/.local/share/morpheus/cargo/bin/cargo`，固定 fork `v0.102.0-9`；
-  local 与 Capsule 构建复用同一 resolver/commandEnv，旧“Capsule 用 stock”结论已失效。
-- 此 fork 忽略 build/target 目录覆盖，保护旧诊断输出时不得假定隔离有效；Capsule 仍用正常 pinned 链。
+- Cargo 持久 wrapper 为 `~/.local/share/morpheus/cargo/bin/cargo`，固定 fork `v0.102.0-9`；local 与 Capsule
+  构建复用同一 resolver/commandEnv（旧“Capsule 用 stock”已失效），且该 fork 忽略 build/target 目录覆盖，
+  保护旧诊断输出时不得假定隔离有效；Capsule 仍用正常 pinned 链。
 - 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（frequency=never 不足，此项在 GC 前返回）；
   后续 pinned 调用显式 `--config build.gc.enabled=false`。wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入
   最终 GC=false，其他命令未保护，不要宣称任意 alias/external 都受保护。
