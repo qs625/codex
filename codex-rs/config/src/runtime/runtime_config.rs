@@ -299,6 +299,10 @@ pub struct Config {
 
     /// Maximum number of agent threads that can be open concurrently.
     pub agent_max_threads: Option<usize>,
+    /// Idle delay before app-server unloads an unreferenced thread session.
+    ///
+    /// Defaults to 1800 seconds; see `agents.thread_idle_unload_sec`.
+    pub thread_idle_unload_sec: u64,
     /// Maximum runtime in seconds for agent job workers before they are failed.
     pub agent_job_max_runtime_seconds: Option<u64>,
 

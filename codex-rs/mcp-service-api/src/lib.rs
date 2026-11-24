@@ -256,6 +256,11 @@ pub trait McpConnectionRuntime: McpToolRuntime {
 /// implementation while keeping the trait boundary free of RMCP DTOs.
 pub struct McpConnectionRuntimeStartRequest {
     pub mcp_servers: HashMap<String, EffectiveMcpServer>,
+    /// Thread that owns this MCP runtime, used only for lifecycle diagnostics.
+    ///
+    /// `None` when the caller is not a single thread (for example the
+    /// connector probe). It never affects connection behavior.
+    pub thread_id: Option<String>,
     pub store_mode: OAuthCredentialsStoreMode,
     pub auth_entries: HashMap<String, McpAuthStatusEntry>,
     pub approval_policy: Constrained<AskForApproval>,

@@ -31,6 +31,7 @@ codex-guardian = { workspace = true }
 mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }
 model-service-api = { workspace = true }
+model-service = { workspace = true }
 codex-openai-files-api = { workspace = true }
 protocol = { workspace = true }
 tool-config = { workspace = true }
@@ -56,11 +57,11 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 config-service = { workspace = true, features = ["test-support"] }
-model-service = { workspace = true }
 codex-openai-files = { workspace = true }
 pretty_assertions = { workspace = true }
 rmcp = { workspace = true, default-features = false, features = ["base64", "macros", "schemars", "server"] }
 tempfile = { workspace = true }
+serial_test = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 toml = { workspace = true }
 tracing-subscriber = { workspace = true }

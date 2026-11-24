@@ -8616,6 +8616,7 @@ dependencies = [
  "rmcp",
  "serde",
  "serde_json",
+ "serial_test",
  "sha1",
  "skill-service-api",
  "tempfile",

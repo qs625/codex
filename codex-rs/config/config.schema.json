@@ -57,6 +57,12 @@
           "format": "uint",
           "minimum": 1.0,
           "type": "integer"
+        },
+        "thread_idle_unload_sec": {
+          "description": "How long a thread may stay unloaded-idle before app-server tears down its session (which also stops the MCP child processes that session owns). The timer only starts once the thread has no subscribers and no active turn.\n\nDefaults to 1800 seconds (30 minutes), which matches the previous hard-coded behavior. A lower value frees memory sooner but makes the next read of that thread pay a full session spawn again.\n\n`0` is rejected: \"unload immediately\" would make an idle thread unreachable in practice. Use a large value to approximate \"never\".",
+          "format": "uint64",
+          "minimum": 1.0,
+          "type": "integer"
         }
       },
       "type": "object"

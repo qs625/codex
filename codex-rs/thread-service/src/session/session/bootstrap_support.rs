@@ -226,6 +226,7 @@ pub(super) async fn start_session_mcp_runtime(
             sess.services.mcp_connection_runtime_factory.as_ref(),
             mcp_service_api::McpConnectionRuntimeStartRequest {
                 mcp_servers,
+                thread_id: Some(sess.conversation_id.to_string()),
                 store_mode: config.mcp_oauth_credentials_store_mode,
                 auth_entries: auth_statuses,
                 approval_policy: session_configuration.approval_policy.clone(),

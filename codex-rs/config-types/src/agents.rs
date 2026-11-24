@@ -25,6 +25,20 @@ pub struct AgentsToml {
     /// Defaults to true.
     pub interrupt_message: Option<bool>,
 
+    /// How long a thread may stay unloaded-idle before app-server tears down
+    /// its session (which also stops the MCP child processes that session
+    /// owns). The timer only starts once the thread has no subscribers and no
+    /// active turn.
+    ///
+    /// Defaults to 1800 seconds (30 minutes), which matches the previous
+    /// hard-coded behavior. A lower value frees memory sooner but makes the
+    /// next read of that thread pay a full session spawn again.
+    ///
+    /// `0` is rejected: "unload immediately" would make an idle thread
+    /// unreachable in practice. Use a large value to approximate "never".
+    #[schemars(range(min = 1))]
+    pub thread_idle_unload_sec: Option<u64>,
+
     /// User-defined role declarations keyed by role name.
     ///
     /// Example:

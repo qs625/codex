@@ -281,6 +281,73 @@ max_threads = 0
     Ok(())
 }
 
+/// The shipped default must stay byte-identical to the old hard-coded
+/// app-server value so that upgrading without touching config changes nothing.
+#[tokio::test]
+async fn thread_idle_unload_defaults_to_thirty_minutes() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await?;
+
+    assert_eq!(config.thread_idle_unload_sec, 1800);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_idle_unload_accepts_configured_override() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"[agents]
+thread_idle_unload_sec = 120
+"#,
+    )?;
+
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await?;
+
+    assert_eq!(config.thread_idle_unload_sec, 120);
+
+    Ok(())
+}
+
+/// `0` must be a hard error, not "unload immediately": an idle thread that
+/// unloads the instant it has no subscribers would be unreachable in practice.
+#[tokio::test]
+async fn thread_idle_unload_rejects_zero() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"[agents]
+thread_idle_unload_sec = 0
+"#,
+    )?;
+
+    let err = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await
+        .expect_err("zero thread_idle_unload_sec should be rejected");
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        err.to_string()
+            .contains("agents.thread_idle_unload_sec must be at least 1"),
+        "unexpected error: {err}"
+    );
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn multi_agent_v2_rejects_invalid_wait_timeouts() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;

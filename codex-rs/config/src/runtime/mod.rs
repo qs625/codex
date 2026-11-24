@@ -241,6 +241,8 @@ pub(crate) const HARD_MAX_MULTI_AGENT_V2_TIMEOUT_MS: i64 =
     DEFAULT_MULTI_AGENT_V2_MAX_WAIT_TIMEOUT_MS;
 pub(crate) const DEFAULT_AGENT_MAX_DEPTH: i32 = 1;
 pub(crate) const DEFAULT_AGENT_JOB_MAX_RUNTIME_SECONDS: Option<u64> = None;
+/// Matches the previously hard-coded app-server thread unload delay.
+pub(crate) const DEFAULT_THREAD_IDLE_UNLOAD_SEC: u64 = 30 * 60;
 
 const LOCAL_DEV_BUILD_VERSION: &str = "0.0.0";
 

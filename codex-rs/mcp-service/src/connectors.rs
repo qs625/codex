@@ -261,6 +261,8 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
     let mut mcp_runtime_start = mcp_connection_runtime_factory
         .start(McpConnectionRuntimeStartRequest {
             mcp_servers,
+            // Connector probing is not scoped to a single thread.
+            thread_id: None,
             store_mode: config.mcp_oauth_credentials_store_mode,
             auth_entries: auth_status_entries,
             approval_policy: config.permissions.approval_policy.clone(),
