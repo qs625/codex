@@ -8604,6 +8604,7 @@ dependencies = [
  "futures",
  "hooks-api",
  "http 1.4.0",
+ "libc",
  "mcp-service-api",
  "mcp-types",
  "metrics-api",

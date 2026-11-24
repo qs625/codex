@@ -11,3 +11,94 @@ pub use mcp_types::SandboxState;
 pub(crate) fn emit_duration(metric: &str, duration: Duration, tags: &[(&str, &str)]) {
     metrics_api::record_global_duration(metric, duration, tags);
 }
+
+/// Resident set size of a local process, in bytes.
+///
+/// This is opt-in diagnostics only, so it stays dependency-free: macOS uses
+/// `proc_pidinfo(PROC_PIDTASKINFO)`, Linux reads `/proc/<pid>/statm`. Remote
+/// executor children are not visible from this process and report `None`.
+#[cfg(target_os = "macos")]
+pub(crate) fn process_rss_bytes(pid: u32) -> Option<u64> {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct ProcTaskInfo {
+        pti_virtual_size: u64,
+        pti_resident_size: u64,
+        pti_total_user: u64,
+        pti_total_system: u64,
+        pti_threads_user: u64,
+        pti_threads_system: u64,
+        pti_policy: i32,
+        pti_faults: i32,
+        pti_pageins: i32,
+        pti_cow_faults: i32,
+        pti_messages_sent: i32,
+        pti_messages_received: i32,
+        pti_syscalls_mach: i32,
+        pti_syscalls_unix: i32,
+        pti_csw: i32,
+        pti_threadnum: i32,
+        pti_numrunning: i32,
+        pti_priority: i32,
+    }
+
+    const PROC_PIDTASKINFO: i32 = 4;
+
+    unsafe extern "C" {
+        fn proc_pidinfo(
+            pid: i32,
+            flavor: i32,
+            arg: u64,
+            buffer: *mut libc::c_void,
+            buffersize: i32,
+        ) -> i32;
+    }
+
+    let mut info = ProcTaskInfo::default();
+    let expected = std::mem::size_of::<ProcTaskInfo>() as i32;
+    let read = unsafe {
+        proc_pidinfo(
+            pid as i32,
+            PROC_PIDTASKINFO,
+            0,
+            (&mut info as *mut ProcTaskInfo).cast(),
+            expected,
+        )
+    };
+    (read == expected).then_some(info.pti_resident_size)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn process_rss_bytes(pid: u32) -> Option<u64> {
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let resident_pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    (page_size > 0).then(|| resident_pages * page_size as u64)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub(crate) fn process_rss_bytes(_pid: u32) -> Option<u64> {
+    None
+}
+
+/// Record that a child MCP server finished `initialize` + `tools/list`.
+///
+/// Gated by the same opt-in marker as the rest of the MCP child diagnostics so
+/// a normal install pays only a relaxed atomic load. The pid and RSS are what
+/// let an idle-release threshold be argued from real process sizes instead of
+/// guesses.
+pub(crate) fn emit_mcp_child_ready(server: &str, pid: Option<u32>, startup_ms: f64) {
+    if !model_service::ProviderPhase::enabled() {
+        return;
+    }
+    let rss_bytes = pid.and_then(process_rss_bytes);
+    tracing::warn!(
+        target: "app_server.performance",
+        event = "mcp_child_ready",
+        server,
+        pid = pid.map(i64::from),
+        rss_bytes = rss_bytes.map(|bytes| bytes as i64),
+        startup_ms,
+        "mcp child ready"
+    );
+}

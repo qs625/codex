@@ -753,6 +753,7 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
     );
 
@@ -785,6 +786,7 @@ async fn list_all_tools_blocks_while_client_is_pending_without_startup_snapshot(
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
     );
 
@@ -810,6 +812,7 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
     );
 
@@ -845,6 +848,7 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
             startup_complete,
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
     );
 
@@ -889,6 +893,7 @@ async fn list_all_tools_adds_server_metadata_to_cached_tools() {
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
         },
     );
 
@@ -1173,6 +1178,7 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
             },
         );
     }
@@ -1193,4 +1199,90 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
     assert!(logs.contains("server=\"other\""));
     assert!(logs.contains("thread_id=\"thread-abc\""));
     assert!(logs.contains("action=\"shutdown\""));
+}
+
+fn idle_fixture_manager() -> McpConnectionManager {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    for server in ["rea", "other"] {
+        manager.clients.insert(
+            server.to_string(),
+            AsyncManagedClient {
+                client: futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
+                    .boxed()
+                    .shared(),
+                startup_snapshot: None,
+                startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            },
+        );
+    }
+    manager
+}
+
+/// A never-used server must still report an idle duration, and using one
+/// server must reset only that server's idle clock.
+#[test]
+fn idle_since_last_use_tracks_use_per_server() {
+    let manager = idle_fixture_manager();
+
+    // Let some real time pass so the reset is observable, not a zero-delta tie.
+    std::thread::sleep(Duration::from_millis(20));
+    let before = manager.idle_since_last_use();
+    assert_eq!(before.len(), 2, "every loaded server needs an idle entry");
+    assert!(
+        before["rea"] >= Duration::from_millis(20),
+        "unused servers must accumulate idle time: {:?}",
+        before["rea"]
+    );
+
+    manager.note_server_used("rea");
+    let after = manager.idle_since_last_use();
+    assert!(
+        after["rea"] < before["rea"],
+        "using a server must reset its idle clock: {:?} -> {:?}",
+        before["rea"],
+        after["rea"]
+    );
+    assert!(
+        after["other"] >= before["other"],
+        "an unused server's idle clock must keep growing"
+    );
+}
+
+/// The idle snapshot is opt-in: with the marker off it must not emit, and it
+/// must not accumulate state that changes later behaviour.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn idle_snapshot_is_silent_when_gate_is_off() {
+    let home = tempfile::tempdir().expect("tempdir");
+    model_service::initialize_provider_phase_trace(home.path());
+
+    let manager = idle_fixture_manager();
+    let logs = capture_trace(|| manager.emit_idle_snapshot());
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "gate off must not emit: {logs}"
+    );
+}
+
+/// With the gate on, the snapshot carries the fields needed to argue an idle
+/// release threshold from real data.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn idle_snapshot_emits_per_server_fields_when_gate_is_on() {
+    let _gate = LifecycleTraceGate::enable();
+    let manager = idle_fixture_manager();
+
+    let logs = capture_trace(|| manager.emit_idle_snapshot());
+
+    assert!(logs.contains("event=\"mcp_child_idle\""), "{logs}");
+    assert!(logs.contains("server=\"rea\""), "{logs}");
+    assert!(logs.contains("server=\"other\""), "{logs}");
+    assert!(logs.contains("idle_ms="), "{logs}");
 }

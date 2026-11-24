@@ -696,6 +696,12 @@ impl RmcpClient {
         drop(previous_state);
     }
 
+    /// Local child pid for diagnostics, when this client owns a local stdio
+    /// process. Remote executor transports return `None`.
+    pub fn child_pid(&self) -> Option<u32> {
+        self.stdio_process.as_ref().and_then(|process| process.pid())
+    }
+
     /// This should be called after every tool call so that if a given tool call triggered
     /// a refresh of the OAuth tokens, they are persisted.
     async fn persist_oauth_tokens(&self) {

@@ -296,6 +296,21 @@ impl LocalStdioServerLauncher {
 }
 
 impl LocalProcessTerminator {
+    #[cfg(unix)]
+    fn process_id(&self) -> u32 {
+        self.process_group_id
+    }
+
+    #[cfg(windows)]
+    fn process_id(&self) -> u32 {
+        self.pid
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn process_id(&self) -> u32 {
+        0
+    }
+
     fn new(process_group_id: u32) -> Self {
         #[cfg(unix)]
         {
@@ -352,6 +367,17 @@ impl LocalProcessTerminator {
 }
 
 impl StdioServerProcessHandle {
+    /// Local child pid, when this handle owns a local process.
+    ///
+    /// Diagnostics only: the remote executor variant owns its process in
+    /// another process, so it reports `None`.
+    pub fn pid(&self) -> Option<u32> {
+        match &self.inner.kind {
+            StdioServerProcessKind::Local(Some(terminator)) => Some(terminator.process_id()),
+            StdioServerProcessKind::Local(None) | StdioServerProcessKind::Executor(_) => None,
+        }
+    }
+
     fn local(program_name: String, terminator: Option<LocalProcessTerminator>) -> Self {
         Self {
             inner: Arc::new(StdioServerProcessHandleInner {
