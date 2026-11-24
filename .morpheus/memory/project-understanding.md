@@ -260,14 +260,14 @@
   +完整 sessions / +N 次 read」分层取样。实测基线约 40MB；完整 3.9GB sessions 只到约 370MB；每加载一个 thread 增 70–90MB；
   同一 thread 重复 read 每次再增约 18MB 但 `heap` 的 640B 桶数不变（分配器高水位，非堆对象泄漏）。因此「启动固定占 1.5GB」
   是错误归因，640B 桶也不是 `EventMsg`(720B) 或 `RolloutItem`(736B)——两者落在 768B 桶且量级小 30 倍。
-- `thread/read` 对未加载 thread 会 auto-resume 并**急切**启动全部 MCP server（`McpConnectionManager::new` 内逐个 `spec.start`），
-  每次冷读拉起约 4 个、每个约 270–290MB 的子进程。惰性能力已存在于 `ensure_client()`（release 后按需重启），修复方向是把
-  首次启动也推迟到 `ensure_client`，同时保持 turn/tool/`list_all_tools` 必须等到就绪的不变量。
-- 冷读拉起 MCP 还有第二条链，**只改 `McpConnectionManager::new` 不够**：`Session::new`（`bootstrap.rs:863`）无条件
-  `schedule_startup_prewarm`（`tokio::spawn`，不阻塞构造），prewarm → `built_tools`（`turn.rs:2869`）→ `list_all_tools`
-  → 拉起全部 MCP。实测纳秒时间线：MCP start 在 `thread_read_completed` 之前 275ms，且 prewarm 还发起
-  `provider_phase turn_id="auto-compact-0"`（纯读会触发 provider 请求）。因此需同时给 `thread/read` 的 auto-resume 传
-  「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule，且 Defer 后 turn 必须补一次 prewarm。
+- `thread/read` 冷读会 auto-resume 并急切拉起全部 MCP，**有两条链，必须同时处理**：
+  (a) `McpConnectionManager::new` 逐个 `spec.start`（每次 4 个子进程，每个 270–290MB）；
+  (b) `Session::new`（`bootstrap.rs:863`）无条件 `schedule_startup_prewarm`（`tokio::spawn`，不阻塞构造）→
+  `built_tools`（`turn.rs:2869`）→ `list_all_tools` → 再拉起 MCP，并额外发起 `provider_phase turn_id="auto-compact-0"`
+  （纯读会触发 provider 请求）。实测 MCP start 早于 `thread_read_completed` 275ms。
+  修复需：首次启动推迟到 `ensure_client`（惰性能力已存在，release 后按需重启）；给 `thread/read` 的 auto-resume 传
+  「不调度 prewarm」的 typed 策略（Defer），turn 路径保持 Schedule 并在 Defer 后补一次 prewarm；
+  同时保持 turn/tool/`list_all_tools` 必须等到就绪、且 `list_all_tools` 不得静默返回空。
 - `thread/read` 投影缓存（`turn_projection_cache`，key = thread_id + display revision，`RETAINED_THREADS=16`）安装态实测有效：
   live thread `view_ms` 从 535–565ms 降到 13–85ms，冷读首投影仍 380–560ms，冷/热 turns 内容逐字节一致。
   `(!legacy_init_context_facts.is_empty()).then_some(revision)` 是**正确**写法：facts 为空表示未发生原地改写，正该走缓存。
