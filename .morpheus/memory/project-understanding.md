@@ -89,17 +89,17 @@
   display 走 typed `EventMsg -> ThreadItem`；`ResponseItem` 属模型输入，不从 raw marker/assistant JSON 反解 UI。
 - 后端状态 owner 持有 durability、状态转换、重试、幂等、提交与恢复；客户端提交意图、消费 typed snapshot。
   正常 input 足以驱动生命周期时，不增加客户端 readback、consume/claim/retry ledger 或 participant report。
-- 模型持续运行是活性目标：retryable transport/provider/lifecycle failure 应可取消、可观察、durable 自动恢复；
-  次数只控制 backoff/fallback/telemetry。取消、typed non-retryable auth/policy/protocol/input、
-  或无幂等/reconciliation 证据的 ambiguous side effect 才能阻断；后者须有 blocked 与继续/接管路径。
+- 模型持续运行是活性目标：retryable transport/provider/lifecycle failure 应可取消、可观察、durable 自动恢复，次数只控制
+  backoff/fallback/telemetry；取消、typed non-retryable auth/policy/protocol/input、或无幂等/reconciliation 证据的
+  ambiguous side effect 才能阻断，后者须有 blocked 与继续/接管路径。
 - R307：生产 ModelRequestError adapter 必须进程内直接传递，保原 CodexErr 与唯一 is_retryable 判定；
   字符串往返会把 InvalidRequest 误转 Stream 并触发连续 HTTP 400 重试（180e588d8 已安装 2dee5fdb83ed）。
   私有 serde(skip) owned source 不跨序列化，旧 message/kind 形状与 legacy fallback 保持；具体 400 拒绝字段未知。
 - 断链保 durable completed items/确认工具结果，无法证明的未完成输出 retract/drop 后从 durable history 新请求；不为短暂
   中间态预建复杂持久状态机。恢复 gate 与替代恢复必须同切片交付，不能安装半迁移。restart prepare 仅将真正 active turns
   写为 typed interrupted 并完成 barrier，任一失败阻止切换；启动单次 thread/list 对 interrupted 各发一条普通恢复 input。
-- Done owner/reviewer shutdown 不覆盖 Completed、不造恢复 input；正常 teardown 不擦真实 interrupted。
-  Session teardown 复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
+- Done owner/reviewer shutdown 不覆盖 Completed、不造恢复 input；正常 teardown 不擦真实 interrupted。Session teardown
+  复用 abort 主体但禁止尾部启动 pending work，普通 interrupt 保留 continuation。
 - active goal completion/continuation 与 restart gate 同调度边界；prepare 借真实 permit 纳入真实 TurnStarted，
   goal/DB 复验失败则 Blocked 并恢复旧调度；不合成假 TurnAborted 或只有 Active metadata 而无继续入口。
 - cold turn/start 在 submit 前安装幂等 conversation listener，以真实事件更新 durable lifecycle；
