@@ -3156,3 +3156,30 @@ is destructive.
 The rea memory question is therefore still open, and it should be answered by an
 owner with an isolated environment rather than by me poking at the live process
 tree.
+
+### Merged 2026-11-24: child status tail scan
+
+Commit `7fc804411d` (dev2, merged as `f91f06c7c1`) stops reading a child's full
+history to keep only its last agent-status event. `thread/read`'s
+`view_lifecycle_overlay` -> `idle_probe` used to parse every open child's whole
+rollout; native children now scan backwards from EOF in geometrically growing
+blocks.
+
+Verified on canonical after merge: `rollout --lib` green including the new
+`last_agent_status_event_matches_full_scan`, and `thread-store --lib` 143
+passed / 0 failed / 1 ignored.
+
+**I checked the degradation case the owner did not report.** Two of the 19 real
+rollouts on this machine have their last status event within the first 0.1MB of
+a 16MB file, so the backwards scan has to walk ~99% of the file. Measured worst
+case against the old path: 24.0ms vs 24.6ms of typed parsing on 16.9MB, and
+41.7ms vs 43.3ms on 9.8MB. The worst case is therefore *not slower than before*
+— it simply earns nothing, because non-`event_msg` lines still pay
+`is_skippable_by_envelope`'s full `serde_json` deserialize. That pre-filter is
+the remaining opportunity in this function: on the same file it accounts for
+10.8ms of the 24.7ms.
+
+The owner's "`children_ms` 806ms -> 14ms" figure comes from a temporary local
+probe. That counter does not exist in the source tree and `logs_2.sqlite` has
+zero such rows, so the number is directionally plausible but is not
+installed-state evidence. Do not quote it as proof.
