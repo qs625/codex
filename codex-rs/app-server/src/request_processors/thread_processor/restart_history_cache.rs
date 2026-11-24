@@ -58,6 +58,9 @@ pub(crate) struct RestartHistoryCache {
     /// later one hits the cache) while different threads never block each other.
     thread_locks: Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>,
     clock: Mutex<u64>,
+    /// Test-only evidence that a read was actually served from the cache.
+    #[cfg(test)]
+    hits: std::sync::atomic::AtomicUsize,
 }
 
 /// The process-wide cache.
@@ -68,15 +71,18 @@ pub(crate) fn shared() -> &'static RestartHistoryCache {
 
 /// Stat the segment a restart-history read would use.
 ///
-/// Mirrors `read_restart_history_items`: resolve the rollout path, then the
-/// current segment, then stat it. Resolution is cheap (a manifest read at
-/// most); only the content scan is expensive, and that is what the cache skips.
+/// Resolves the rollout path to its current segment, then stats it. Resolution
+/// is cheap (a manifest read at most); only the content scan is expensive, and
+/// that is what the cache skips.
+///
+/// A resolution failure is reported as an error rather than falling back to
+/// `rollout_path`. The base path is the *old* segment after a switch, so keying
+/// on it would silently tie cache identity to the reader's own fallback. Callers
+/// treat `Err` as "do not use the cache", so this can only cost a cache miss.
 pub(crate) async fn key_for_rollout_path(
     rollout_path: &Path,
 ) -> std::io::Result<RestartHistoryKey> {
-    let segment_path = rollout::resolve_current_segment_path(rollout_path)
-        .await
-        .unwrap_or_else(|_| rollout_path.to_path_buf());
+    let segment_path = rollout::resolve_current_segment_path(rollout_path).await?;
     let metadata = tokio::fs::metadata(&segment_path).await?;
     Ok(RestartHistoryKey {
         segment_path,
@@ -142,7 +148,16 @@ impl RestartHistoryCache {
             return None;
         }
         entry.last_used = tick;
+        #[cfg(test)]
+        self.hits
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Some(Arc::clone(&entry.events))
+    }
+
+    /// Number of reads served from the cache. Test-only.
+    #[cfg(test)]
+    pub(crate) fn hit_count(&self) -> usize {
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn publish(
@@ -456,5 +471,80 @@ mod tests {
         let first = key_for_rollout_path(&path).await.expect("stat");
         let second = key_for_rollout_path(&path).await.expect("stat");
         assert_eq!(first, second, "an unchanged file must produce the same key");
+    }
+
+    /// A manifest that parses but declares an unsupported version must surface
+    /// as an error instead of silently keying on the base (pre-switch) segment.
+    #[tokio::test]
+    async fn an_unsupported_manifest_version_does_not_fall_back_to_the_base_path() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let container = dir.path().join("rollout-container");
+        tokio::fs::create_dir_all(&container).await.expect("dir");
+        let base = container.join("rollout.jsonl");
+        tokio::fs::write(&base, "{\"a\":1}\n").await.expect("write");
+        // A structurally valid manifest whose version is rejected. All five
+        // fields are required, so omitting any of them would fail during
+        // deserialization instead of reaching the version check.
+        tokio::fs::write(
+            container.join("segments.json"),
+            serde_json::json!({
+                "version": 99,
+                "thread_id": ThreadId::new().to_string(),
+                "head": "rollout.jsonl",
+                "segments": ["rollout.jsonl"],
+                "updated_at": "2025-01-03T12:00:00Z",
+            })
+            .to_string(),
+        )
+        .await
+        .expect("write manifest");
+
+        assert!(
+            key_for_rollout_path(&base).await.is_err(),
+            "a rejected manifest version must not key on the base path"
+        );
+    }
+
+    /// The realistic "stale base path" hazard: a *valid* manifest whose head
+    /// file is gone. `resolve_current_segment_path` then returns the base path
+    /// (the pre-switch segment) instead of erroring.
+    ///
+    /// This case does *not* distinguish the strict `?` from the old
+    /// `unwrap_or_else(|_| path)` fallback — both resolve to the base path here,
+    /// because resolution itself succeeds. Its job is to pin that contract:
+    /// whatever the reader resolves is exactly what the key describes, so the
+    /// cache and the uncached read can never disagree about which segment they
+    /// are talking about.
+    #[tokio::test]
+    async fn a_missing_head_resolves_to_the_path_the_reader_would_use() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let container = dir.path().join("rollout-container");
+        tokio::fs::create_dir_all(&container).await.expect("dir");
+        let base = container.join("rollout.jsonl");
+        tokio::fs::write(&base, "{\"a\":1}\n").await.expect("write");
+        // Valid manifest pointing at a head that does not exist on disk.
+        tokio::fs::write(
+            container.join("segments.json"),
+            serde_json::json!({
+                "version": 1,
+                "thread_id": ThreadId::new().to_string(),
+                "head": "compact-000002.jsonl",
+                "segments": ["rollout.jsonl", "compact-000002.jsonl"],
+                "updated_at": "2025-01-03T12:00:00Z",
+            })
+            .to_string(),
+        )
+        .await
+        .expect("write manifest");
+
+        let resolved = rollout::resolve_current_segment_path(&base)
+            .await
+            .expect("resolution falls back rather than erroring");
+        let key = key_for_rollout_path(&base).await.expect("stat");
+        assert_eq!(
+            key.segment_path, resolved,
+            "the key must describe the segment the reader actually resolves"
+        );
+        assert_eq!(key.segment_path, base, "with no head, that is the base file");
     }
 }
