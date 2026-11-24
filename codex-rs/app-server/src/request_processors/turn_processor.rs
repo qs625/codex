@@ -4,7 +4,7 @@ use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
 use crate::request_processors::thread_processor::external_thread_startup_config;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role;
-use crate::request_processors::thread_processor::load_resume_config_for_agent_role_with_live_layers;
+use crate::request_processors::thread_processor::load_resume_config_for_agent_role_with_live_layers_timed;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_live_config;
@@ -81,6 +81,7 @@ struct ResumePhases {
     persist: Option<std::time::Duration>,
     refresh_snapshot: Option<std::time::Duration>,
     load_config: Option<std::time::Duration>,
+    load_config_buckets: Option<crate::request_processors::thread_processor::ResumeConfigTimings>,
     apply_metadata: Option<std::time::Duration>,
     // `full_repair` covers the whole cold restore; these are its nested
     // sub-laps in call order.
@@ -149,6 +150,64 @@ impl TurnStartPhases {
             resume_persist_ms = ms(self.resume.persist),
             resume_refresh_snapshot_ms = ms(self.resume.refresh_snapshot),
             resume_load_config_ms = ms(self.resume.load_config),
+            resume_cfg_provider_fallback_ms = ms(
+                self.resume.load_config_buckets.as_ref().and_then(|t| t.provider_fallback_check)
+            ),
+            resume_cfg_fallback_reload_ms = ms(
+                self.resume.load_config_buckets.as_ref().and_then(|t| t.fallback_reload)
+            ),
+            resume_cfg_load_for_cwd_ms = ms(
+                self.resume.load_config_buckets.as_ref().and_then(|t| t.load_for_cwd)
+            ),
+            resume_cfg_retain_live_flags_ms = ms(
+                self.resume.load_config_buckets.as_ref().and_then(|t| t.retain_live_flags)
+            ),
+            resume_cfg_apply_role_ms = ms(
+                self.resume.load_config_buckets.as_ref().and_then(|t| t.apply_role)
+            ),
+            resume_cfg_total_ms = ms(
+                self.resume.load_config_buckets.as_ref().and_then(|t| t.total)
+            ),
+            resume_cfg_role_load_layer_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.load_role_layer)
+            ),
+            resume_cfg_role_clone_config_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.clone_config)
+            ),
+            resume_cfg_role_build_stack_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.build_layer_stack)
+            ),
+            resume_cfg_role_resolved_profile_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.resolved_profile_layer)
+            ),
+            resume_cfg_role_resolved_profile_deser_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.resolved_profile_deserialize)
+            ),
+            resume_cfg_role_deser_effective_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.deserialize_effective)
+            ),
+            resume_cfg_role_load_with_stack_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.load_with_layer_stack)
+            ),
+            resume_cfg_role_total_ms = ms(
+                self.resume.load_config_buckets.as_ref()
+                    .and_then(|t| t.role.as_ref())
+                    .and_then(|r| r.total)
+            ),
             resume_apply_metadata_ms = ms(self.resume.apply_metadata),
             resume_cold_display_input_ms = ms(self.resume.cold_display_input),
             resume_cold_resume_thread_ms = ms(self.resume.cold_resume_thread),
@@ -1395,7 +1454,10 @@ impl TurnRequestProcessor {
             None
         };
         mark(&mut phases.resume.lap, &mut phases.resume.refresh_snapshot);
-        let config = load_resume_config_for_agent_role_with_live_layers(
+        let mut load_config_buckets = phases
+            .enabled
+            .then(crate::request_processors::thread_processor::ResumeConfigTimings::default);
+        let config = load_resume_config_for_agent_role_with_live_layers_timed(
             &self.config_manager,
             request_overrides,
             typesafe_overrides,
@@ -1405,9 +1467,13 @@ impl TurnRequestProcessor {
             resume_agent_role,
             /*prefer_persisted_cwd*/ true,
             persisted_model_provider_override,
-            live_snapshot.as_ref().map(|snapshot| snapshot.session_layers.as_slice()),
+            live_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.session_layers.as_slice()),
+            load_config_buckets.as_mut(),
         )
         .await?;
+        phases.resume.load_config_buckets = load_config_buckets;
         mark(&mut phases.resume.lap, &mut phases.resume.load_config);
         if self
             .live_thread_inspection
