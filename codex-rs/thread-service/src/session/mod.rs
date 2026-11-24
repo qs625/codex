@@ -1745,7 +1745,13 @@ impl Session {
     ) {
         let total_started = timings.as_ref().map(|_| std::time::Instant::now());
         let turn_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let turn_context = Box::pin(self.new_default_turn()).await;
+        let turn_context = Box::pin(
+            self.new_default_turn_with_sub_id_timed(
+                self.next_internal_sub_id(),
+                timings.as_deref_mut(),
+            ),
+        )
+        .await;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), turn_started) {
             timings.new_default_turn = Some(started.elapsed());
         }

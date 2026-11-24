@@ -3292,6 +3292,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         "turn_id".to_string(),
         skills_outcome,
         /*goal_tools_supported*/ true,
+        /*timings*/ None,
     )
     .await;
 

@@ -136,6 +136,30 @@ pub(crate) struct SessionInitTimings {
     pub(crate) initial_context_build: Option<std::time::Duration>,
     pub(crate) ensure_materialized: Option<std::time::Duration>,
     pub(crate) flush_rollout: Option<std::time::Duration>,
+    /// Sub-laps of `new_default_turn_ms`. On a resume spawn this is where the
+    /// spawn cost actually lives, so these are the buckets that explain it.
+    pub(crate) turn_resolve_environments: Option<std::time::Duration>,
+    pub(crate) turn_sync_mcp_policy: Option<std::time::Duration>,
+    /// Whole `build_fresh_per_turn_config`, so it contains
+    /// `turn_refresh_agent_roles` rather than being disjoint from it.
+    pub(crate) turn_build_config: Option<std::time::Duration>,
+    /// The `load_agent_roles` refresh inside `build_fresh_per_turn_config`.
+    pub(crate) turn_refresh_agent_roles: Option<std::time::Duration>,
+    pub(crate) turn_model_info: Option<std::time::Duration>,
+    pub(crate) turn_list_models: Option<std::time::Duration>,
+    /// The `merge_plugin_agent_roles_for_config` call on the turn path. Compare
+    /// against the spawn-stage `merge_plugin_agent_roles_ms` to see whether the
+    /// work is repeated.
+    pub(crate) turn_merge_agent_roles: Option<std::time::Duration>,
+    pub(crate) turn_role_instructions: Option<std::time::Duration>,
+    /// Covers `effective_skill_roots_for_config`, the skill input build, the
+    /// optional per-turn cache clear, and the `skills_for_config` await.
+    pub(crate) turn_skills: Option<std::time::Duration>,
+    /// Whole `make_turn_context`, plus its two notable serial awaits.
+    pub(crate) turn_make_context: Option<std::time::Duration>,
+    /// Inside `turn_make_context`; not disjoint from it.
+    pub(crate) turn_prepare_provider: Option<std::time::Duration>,
+    pub(crate) turn_tools_config: Option<std::time::Duration>,
 }
 
 /// The single decision point for whether `Session::new` may read clocks for its
@@ -275,6 +299,21 @@ impl SpawnPhases {
             initial_context_build_ms = ms(self.session_init.initial_context_build),
             ensure_materialized_ms = ms(self.session_init.ensure_materialized),
             flush_rollout_ms = ms(self.session_init.flush_rollout),
+            // Sub-laps of `new_default_turn_ms`, in call order. Not disjoint
+            // from it and not all disjoint from each other (make_turn_context
+            // wraps prepare_provider and tools_config).
+            turn_resolve_environments_ms = ms(self.session_init.turn_resolve_environments),
+            turn_sync_mcp_policy_ms = ms(self.session_init.turn_sync_mcp_policy),
+            turn_build_config_ms = ms(self.session_init.turn_build_config),
+            turn_refresh_agent_roles_ms = ms(self.session_init.turn_refresh_agent_roles),
+            turn_model_info_ms = ms(self.session_init.turn_model_info),
+            turn_list_models_ms = ms(self.session_init.turn_list_models),
+            turn_merge_agent_roles_ms = ms(self.session_init.turn_merge_agent_roles),
+            turn_role_instructions_ms = ms(self.session_init.turn_role_instructions),
+            turn_skills_ms = ms(self.session_init.turn_skills),
+            turn_make_context_ms = ms(self.session_init.turn_make_context),
+            turn_prepare_provider_ms = ms(self.session_init.turn_prepare_provider),
+            turn_tools_config_ms = ms(self.session_init.turn_tools_config),
             "session spawn phase timing"
         );
     }
@@ -1167,5 +1206,19 @@ mod spawn_phase_tests {
         assert!(enabled.initial_context_build.is_none());
         assert!(enabled.ensure_materialized.is_none());
         assert!(enabled.flush_rollout.is_none());
+        // The `new_default_turn` sub-laps must also start empty; a non-`None`
+        // default here would emit a fake 0ms bucket on every spawn.
+        assert!(enabled.turn_resolve_environments.is_none());
+        assert!(enabled.turn_sync_mcp_policy.is_none());
+        assert!(enabled.turn_build_config.is_none());
+        assert!(enabled.turn_refresh_agent_roles.is_none());
+        assert!(enabled.turn_model_info.is_none());
+        assert!(enabled.turn_list_models.is_none());
+        assert!(enabled.turn_merge_agent_roles.is_none());
+        assert!(enabled.turn_role_instructions.is_none());
+        assert!(enabled.turn_skills.is_none());
+        assert!(enabled.turn_make_context.is_none());
+        assert!(enabled.turn_prepare_provider.is_none());
+        assert!(enabled.turn_tools_config.is_none());
     }
 }
