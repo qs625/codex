@@ -310,6 +310,12 @@ pub(super) async fn start_session_mcp_runtime(
             anyhow::bail!("required MCP servers failed to initialize: {details}");
         }
     }
+
+    // Start the idle-release scan unconditionally: it is one cheap sleep loop,
+    // and starting it even with no servers (or release disabled) means a later
+    // config refresh that adds servers or enables release takes effect without
+    // restarting the session.
+    sess.start_mcp_idle_release_scan(config.as_ref()).await;
     Ok(())
 }
 

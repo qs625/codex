@@ -252,6 +252,44 @@ pub trait McpConnectionRuntime: McpToolRuntime {
         &'a mut self,
         reason: McpChildShutdownReason,
     ) -> McpRuntimeFuture<'a, ()>;
+
+    /// Release children idle past their configured threshold, returning their
+    /// names.
+    ///
+    /// In-flight requests are never interrupted; a released server is
+    /// restarted on next use. Default is a no-op for runtimes that do not
+    /// manage child processes.
+    fn release_idle_servers<'a>(
+        &'a self,
+        _policy: &'a McpIdleReleasePolicy,
+    ) -> McpRuntimeFuture<'a, Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
+}
+
+/// When to release idle MCP children.
+///
+/// Cold-start cost varies by orders of magnitude across servers, so the policy
+/// carries one default window plus optional per-server overrides. A threshold
+/// of zero disables release for that scope.
+#[derive(Clone, Debug, Default)]
+pub struct McpIdleReleasePolicy {
+    pub default_threshold: Duration,
+    pub per_server: HashMap<String, Duration>,
+}
+
+impl McpIdleReleasePolicy {
+    pub fn threshold_for(&self, server: &str) -> Duration {
+        self.per_server
+            .get(server)
+            .copied()
+            .unwrap_or(self.default_threshold)
+    }
+
+    /// Whether release is enabled at all for this server.
+    pub fn enabled_for(&self, server: &str) -> bool {
+        !self.threshold_for(server).is_zero()
+    }
 }
 
 /// Why an MCP child was shut down.

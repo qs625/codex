@@ -310,6 +310,16 @@ pub struct Config {
     ///
     /// Defaults to 1800 seconds; see `agents.thread_idle_unload_sec`.
     pub thread_idle_unload_sec: u64,
+    /// Idle time after which an MCP server child is released and restarted on
+    /// next use. `0` disables release; see `agents.mcp_idle_release_sec`.
+    ///
+    /// Defaults to 1800 seconds; see `agents.mcp_idle_release_sec`.
+    pub mcp_idle_release_sec: u64,
+    /// Per-server overrides for `mcp_idle_release_sec`, keyed by server name.
+    /// See `agents.mcp_idle_release_sec_by_server`.
+    pub mcp_idle_release_sec_by_server: BTreeMap<String, u64>,
+    /// Scan interval for idle MCP release and `mcp_child_idle` samples.
+    pub mcp_idle_scan_sec: u64,
     /// Maximum runtime in seconds for agent job workers before they are failed.
     pub agent_job_max_runtime_seconds: Option<u64>,
 

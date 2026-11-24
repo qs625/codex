@@ -349,6 +349,67 @@ thread_idle_unload_sec = 0
 }
 
 #[tokio::test]
+async fn mcp_idle_release_defaults_and_per_server_overrides_parse() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"[agents]
+mcp_idle_release_sec = 1800
+mcp_idle_scan_sec = 30
+
+[agents.mcp_idle_release_sec_by_server]
+rea = 1800
+computer_use = 300
+"#,
+    )?;
+
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await?;
+
+    assert_eq!(config.mcp_idle_release_sec, 1800);
+    assert_eq!(config.mcp_idle_scan_sec, 30);
+    assert_eq!(
+        config.mcp_idle_release_sec_by_server.get("computer_use"),
+        Some(&300)
+    );
+    assert_eq!(
+        config.mcp_idle_release_sec_by_server.get("rea"),
+        Some(&1800)
+    );
+    Ok(())
+}
+
+/// A zero scan interval would busy-loop the release task; reject it.
+#[tokio::test]
+async fn mcp_idle_scan_rejects_zero() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join(CONFIG_TOML_FILE),
+        r#"[agents]
+mcp_idle_scan_sec = 0
+"#,
+    )?;
+
+    let err = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await
+        .expect_err("zero mcp_idle_scan_sec should be rejected");
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        err.to_string()
+            .contains("agents.mcp_idle_scan_sec must be at least 1"),
+        "unexpected error: {err}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn multi_agent_v2_rejects_invalid_wait_timeouts() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
     std::fs::write(

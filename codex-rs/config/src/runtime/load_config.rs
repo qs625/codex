@@ -816,6 +816,27 @@ impl Config {
                 "agents.thread_idle_unload_sec must be at least 1; use a large value to approximate \"never\"",
             ));
         }
+        let mcp_idle_release_sec = cfg
+            .agents
+            .as_ref()
+            .and_then(|agents| agents.mcp_idle_release_sec)
+            .unwrap_or(DEFAULT_MCP_IDLE_RELEASE_SEC);
+        let mcp_idle_scan_sec = cfg
+            .agents
+            .as_ref()
+            .and_then(|agents| agents.mcp_idle_scan_sec)
+            .unwrap_or(DEFAULT_MCP_IDLE_SCAN_SEC);
+        if mcp_idle_scan_sec == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "agents.mcp_idle_scan_sec must be at least 1",
+            ));
+        }
+        let mcp_idle_release_sec_by_server = cfg
+            .agents
+            .as_ref()
+            .and_then(|agents| agents.mcp_idle_release_sec_by_server.clone())
+            .unwrap_or_default();
         let background_terminal_max_timeout = cfg
             .background_terminal_max_timeout
             .unwrap_or(DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS);
@@ -1194,6 +1215,9 @@ impl Config {
             tool_output_token_limit: cfg.tool_output_token_limit,
             agent_max_threads,
             thread_idle_unload_sec,
+            mcp_idle_release_sec,
+            mcp_idle_scan_sec,
+            mcp_idle_release_sec_by_server,
             agent_max_depth,
             agent_roles,
             agent_tool_patterns: None,

@@ -58,6 +58,27 @@
           "minimum": 1.0,
           "type": "integer"
         },
+        "mcp_idle_release_sec": {
+          "description": "How long an MCP server child may go without serving a tool/resource request before the session releases it. The child is restarted on the next request, which pays the cold `initialize` + `tools/list` cost.\n\nDefaults to 1800 seconds (30 minutes). Installed data shows the most expensive server (`codex_apps`) takes 2.7-4.0s to cold start, so a shorter window would make ordinary context switching pay that cost repeatedly.\n\n`0` disables idle release.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "mcp_idle_release_sec_by_server": {
+          "additionalProperties": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "description": "Per-server override for `mcp_idle_release_sec`, keyed by MCP server name.\n\nCold-start cost differs by orders of magnitude across servers (an in-process browser helper starts in ~5ms; a Node server that loads a full tool catalog can take seconds), so a single global window is either wasteful for cheap servers or too aggressive for expensive ones. A server missing from this map uses `mcp_idle_release_sec`.\n\n`0` disables idle release for that server only.",
+          "type": "object"
+        },
+        "mcp_idle_scan_sec": {
+          "description": "How often the session scans for idle MCP servers.\n\nDefaults to 60 seconds. This also bounds `mcp_child_idle` sample resolution, so it should stay coarse.",
+          "format": "uint64",
+          "minimum": 1.0,
+          "type": "integer"
+        },
         "thread_idle_unload_sec": {
           "description": "How long a thread may stay unloaded-idle before app-server tears down its session (which also stops the MCP child processes that session owns). The timer only starts once the thread has no subscribers and no active turn.\n\nDefaults to 1800 seconds (30 minutes), which matches the previous hard-coded behavior. A lower value frees memory sooner but makes the next read of that thread pay a full session spawn again.\n\n`0` is rejected: \"unload immediately\" would make an idle thread unreachable in practice. Use a large value to approximate \"never\".",
           "format": "uint64",

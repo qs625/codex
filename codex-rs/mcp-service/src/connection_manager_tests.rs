@@ -745,7 +745,7 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
-    manager.clients.insert(
+    manager.insert_test_client(
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
@@ -778,7 +778,7 @@ async fn list_all_tools_blocks_while_client_is_pending_without_startup_snapshot(
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
-    manager.clients.insert(
+    manager.insert_test_client(
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
@@ -804,7 +804,7 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
-    manager.clients.insert(
+    manager.insert_test_client(
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
@@ -840,7 +840,7 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let startup_complete = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    manager.clients.insert(
+    manager.insert_test_client(
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: failed_client,
@@ -885,7 +885,7 @@ async fn list_all_tools_adds_server_metadata_to_cached_tools() {
             supports_parallel_tool_calls: true,
         },
     );
-    manager.clients.insert(
+    manager.insert_test_client(
         server_name.to_string(),
         AsyncManagedClient {
             client: pending_client,
@@ -1180,7 +1180,7 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     manager.thread_id = Some("thread-abc".to_string());
     for server in ["rea", "other"] {
-        manager.clients.insert(
+        manager.insert_test_client(
             server.to_string(),
             AsyncManagedClient {
                 // `shutdown` awaits the shared client future, so it must resolve;
@@ -1233,7 +1233,7 @@ fn idle_fixture_manager() -> McpConnectionManager {
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     for server in ["rea", "other"] {
-        manager.clients.insert(
+        manager.insert_test_client(
             server.to_string(),
             AsyncManagedClient {
                 client: futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
@@ -1364,4 +1364,474 @@ fn shutdown_reason_is_recorded_per_cause() {
             "missing reason {label}: {logs}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Idle release
+//
+// These exercise the release/restart contract with a scripted starter instead
+// of spawning real children: the point is the manager's bookkeeping
+// (in-flight protection, catalog retention, per-server thresholds), not
+// process spawning, which the startup tests already cover.
+// ---------------------------------------------------------------------------
+
+/// Records every `start` and returns clients that report a fixed tool set.
+struct ScriptedStarter {
+    tools: Vec<ToolInfo>,
+    started: std::sync::atomic::AtomicUsize,
+}
+
+impl ScriptedStarter {
+    fn new(tools: Vec<ToolInfo>) -> Arc<Self> {
+        Arc::new(Self {
+            tools,
+            started: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn start_count(&self) -> usize {
+        self.started.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl ServerStarter for ScriptedStarter {
+    fn start(&self, _cancel_token: CancellationToken) -> AsyncManagedClient {
+        self.started
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        scripted_client(self.tools.clone())
+    }
+}
+
+fn scripted_client(tools: Vec<ToolInfo>) -> AsyncManagedClient {
+    // The client future builds a transport but never `initialize`s it: these
+    // tests only need a `ManagedClient` handle plus a tool catalog, and the
+    // catalog lives in `ManagedClient::tools` so no server round-trip occurs.
+    let future = async move {
+        let rmcp = codex_rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
+            .await
+            .map_err(|error| StartupOutcomeError::Failed {
+                error: error.to_string(),
+            })?;
+        Ok(ManagedClient {
+            client: Arc::new(rmcp),
+            tools: Arc::new(tools),
+            tool_filter: ToolFilter::default(),
+            tool_timeout: Some(Duration::from_secs(3)),
+            server_instructions: None,
+            server_supports_sandbox_state_meta_capability: false,
+            codex_apps_tools_cache_context: None,
+        })
+    };
+    AsyncManagedClient {
+        client: future.boxed().shared(),
+        startup_snapshot: None,
+        startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+        cancel_token: CancellationToken::new(),
+        child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+    }
+}
+
+/// A starter whose clients honour their launch token the way the real
+/// `AsyncManagedClient` does: if the token is already cancelled at launch (or
+/// is cancelled before the client future resolves), the client fails with
+/// `Cancelled`.
+///
+/// This is what makes a "restart after release" test able to catch the
+/// cancelled-root bug: a root poisoned by a prior shutdown would yield a
+/// born-cancelled token and the restart would fail.
+struct TokenAwareStarter {
+    tools: Vec<ToolInfo>,
+    started: std::sync::atomic::AtomicUsize,
+}
+
+impl TokenAwareStarter {
+    fn new(tools: Vec<ToolInfo>) -> Arc<Self> {
+        Arc::new(Self {
+            tools,
+            started: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn start_count(&self) -> usize {
+        self.started.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl ServerStarter for TokenAwareStarter {
+    fn start(&self, cancel_token: CancellationToken) -> AsyncManagedClient {
+        self.started
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let tools = self.tools.clone();
+        let token_for_client = cancel_token.clone();
+        let client = async move {
+            // `or_cancel` on the real client fails immediately for a token that
+            // is already cancelled, which is exactly what a poisoned root does.
+            if token_for_client.is_cancelled() {
+                return Err(StartupOutcomeError::Cancelled);
+            }
+            Ok(ManagedClient {
+                client: Arc::new(
+                    codex_rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
+                        .await
+                        .map_err(|error| StartupOutcomeError::Failed {
+                            error: error.to_string(),
+                        })?,
+                ),
+                tools: Arc::new(tools),
+                tool_filter: ToolFilter::default(),
+                tool_timeout: Some(Duration::from_secs(3)),
+                server_instructions: None,
+                server_supports_sandbox_state_meta_capability: false,
+                codex_apps_tools_cache_context: None,
+            })
+        }
+        .boxed()
+        .shared();
+        AsyncManagedClient {
+            client,
+            startup_snapshot: None,
+            startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+            cancel_token,
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        }
+    }
+}
+
+/// Opens a duplex pipe with no peer. Enough for `RmcpClient` construction;
+/// nothing in these tests sends a request over it.
+struct NoopTransport;
+
+impl codex_rmcp_client::InProcessTransportFactory for NoopTransport {
+    fn open(&self) -> futures::future::BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {
+        Box::pin(async {
+            let (client, server) = tokio::io::duplex(4096);
+            // Keep the peer alive so the client stream does not EOF.
+            tokio::spawn(async move {
+                let mut server = server;
+                use tokio::io::AsyncReadExt;
+                let mut sink = [0u8; 1024];
+                while server.read(&mut sink).await.map(|n| n > 0).unwrap_or(false) {}
+            });
+            Ok(client)
+        })
+    }
+}
+
+fn policy_with_default(threshold: Duration) -> McpIdleReleasePolicy {
+    McpIdleReleasePolicy {
+        default_threshold: threshold,
+        per_server: HashMap::new(),
+    }
+}
+
+/// Mark `server` as last used `idle` ago, bypassing the wall clock.
+fn set_idle(manager: &McpConnectionManager, server: &str, idle: Duration) {
+    let mut last_used = manager.last_used_at.lock().expect("last_used_at");
+    last_used.insert(
+        server.to_string(),
+        Instant::now()
+            .checked_sub(idle)
+            .expect("idle duration within process uptime"),
+    );
+    // A child cannot have been idle longer than it existed; backdate it too so
+    // the release clamp does not mask the case under test.
+    manager.backdate_child(server, idle);
+}
+
+/// Mark `server` as last used `idle` ago but leave the child young.
+///
+/// This is the shape the release clamp defends: a stale idle clock (e.g. the
+/// manager-age fallback after a restart that did not record a use) paired with
+/// a freshly started child.
+fn set_stale_idle_with_young_child(manager: &McpConnectionManager, server: &str, idle: Duration) {
+    let mut last_used = manager.last_used_at.lock().expect("last_used_at");
+    last_used.insert(
+        server.to_string(),
+        Instant::now()
+            .checked_sub(idle)
+            .expect("idle duration within process uptime"),
+    );
+}
+
+fn release_fixture_manager() -> (McpConnectionManager, Arc<ScriptedStarter>) {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_restartable(
+        "rea",
+        scripted_client(vec![create_test_tool("rea", "search")]),
+        starter.clone(),
+    );
+    (manager, starter)
+}
+
+/// Build a manager whose entry shares a single `cancel_root` with its starter,
+/// mirroring production: the initial client and every restart derive from the
+/// same root, and `shutdown` cancels only the per-launch child token.
+fn release_fixture_manager_with_shared_root(
+) -> (McpConnectionManager, Arc<TokenAwareStarter>, CancellationToken) {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = TokenAwareStarter::new(vec![create_test_tool("rea", "search")]);
+    let root = CancellationToken::new();
+    let initial = starter.start(root.child_token());
+    manager.insert_restartable("rea", initial, starter.clone());
+    // Give the entry the same root production uses, so the test exercises the
+    // real "release then restart" token chain.
+    manager.set_cancel_root_for_test("rea", root.clone());
+    (manager, starter, root)
+}
+
+/// A child idle past its threshold is released and labelled `idle_release`.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn release_idle_servers_releases_past_threshold_with_idle_reason() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    let logs = capture_trace_async(async {
+        let released = manager
+            .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+            .await;
+        assert_eq!(released, vec!["rea".to_string()]);
+    })
+    .await;
+
+    assert!(
+        logs.contains("reason=\"idle_release\""),
+        "release must be labelled idle_release, not confused with unload: {logs}"
+    );
+}
+
+/// A child that has not reached the threshold is left running.
+#[tokio::test]
+async fn release_idle_servers_keeps_children_below_threshold() {
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(10));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+
+    assert!(released.is_empty(), "below-threshold child must survive");
+    assert!(manager.servers["rea"].live_client().is_some());
+}
+
+/// Per-server overrides win over the default, so a cheap server can be
+/// released sooner than an expensive one under the same global default.
+#[tokio::test]
+async fn release_idle_servers_honors_per_server_threshold() {
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(120));
+
+    let policy = McpIdleReleasePolicy {
+        default_threshold: Duration::from_secs(1800),
+        per_server: HashMap::from([("rea".to_string(), Duration::from_secs(60))]),
+    };
+    let released = manager.release_idle_servers(&policy).await;
+    assert_eq!(released, vec!["rea".to_string()]);
+}
+
+/// A server with a zero threshold is never released, even if idle forever.
+#[tokio::test]
+async fn release_idle_servers_skips_disabled_servers() {
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(100_000));
+
+    let policy = McpIdleReleasePolicy {
+        default_threshold: Duration::from_secs(60),
+        per_server: HashMap::from([("rea".to_string(), Duration::ZERO)]),
+    };
+    let released = manager.release_idle_servers(&policy).await;
+
+    assert!(released.is_empty());
+    assert!(manager.servers["rea"].live_client().is_some());
+}
+
+/// After release the tool catalog survives, and the next request restarts the
+/// child through the same starter with the same tools. This is what keeps turn
+/// assembly from losing tools (and immediately reconnecting) after a release.
+#[tokio::test]
+async fn release_keeps_catalog_and_next_request_restarts_with_same_tools() {
+    let (manager, starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+    assert!(manager.servers["rea"].live_client().is_none());
+
+    // Catalog is retained from the released child.
+    let tools_after_release = manager.list_all_tools().await;
+    assert_eq!(
+        tools_after_release
+            .iter()
+            .map(|tool| tool.callable_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["search"],
+        "released child must still expose its tools to turn assembly"
+    );
+    assert_eq!(starter.start_count(), 0, "listing must not restart the child");
+
+    // A real request restarts it.
+    let entry = manager.servers.get("rea").expect("entry");
+    let client = entry.ensure_client().await.expect("restart succeeds");
+    assert_eq!(
+        client
+            .tools
+            .iter()
+            .map(|tool| tool.callable_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["search"]
+    );
+    assert_eq!(starter.start_count(), 1);
+}
+
+/// End-to-end: with the real shared-root token chain, a release followed by a
+/// request must restart successfully. This is the regression test for the bug
+/// where `shutdown` cancelled the root, making every later restart fail.
+#[tokio::test]
+async fn release_then_request_restarts_after_root_survives_shutdown() {
+    let (manager, starter, root) = release_fixture_manager_with_shared_root();
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+    assert_eq!(released, vec!["rea".to_string()]);
+    assert!(
+        !root.is_cancelled(),
+        "releasing one child must not cancel the shared root"
+    );
+
+    let client = manager.servers["rea"]
+        .ensure_client()
+        .await
+        .expect("restart must succeed after a release");
+    assert_eq!(client.tools.len(), 1);
+    assert_eq!(starter.start_count(), 2, "initial + one restart");
+}
+
+/// The root still propagates a real teardown: cancelling it must make the next
+/// launch fail, proving the fix does not orphan the session-shutdown path.
+#[tokio::test]
+async fn cancelled_root_still_stops_restart() {
+    let (manager, _starter, root) = release_fixture_manager_with_shared_root();
+    root.cancel();
+
+    let result = manager.servers["rea"].ensure_client().await;
+    assert!(
+        matches!(result, Err(StartupOutcomeError::Cancelled)),
+        "a cancelled root must still abort restarts"
+    );
+}
+
+/// An in-flight request keeps the child alive even if its idle clock is past
+/// the threshold, so a long tool call is never cut off by the release scan.
+#[tokio::test]
+async fn in_flight_request_is_not_released_across_threshold() {
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    let (_entry, _guard) = manager.begin_request("rea").expect("known server");
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+
+    assert!(
+        released.is_empty(),
+        "an in-flight call must survive a release scan"
+    );
+    assert!(manager.servers["rea"].live_client().is_some());
+}
+
+/// A stale idle clock must not release a freshly started child: after a
+/// restart that did not record a use, `last_used_at` can look older than the
+/// child itself. Without the `min(idle, child_age)` clamp the next scan would
+/// immediately release the new child, thrashing an expensive server.
+#[tokio::test]
+async fn stale_idle_clock_does_not_release_a_young_child() {
+    let (manager, _starter) = release_fixture_manager();
+    // Idle clock says 10 minutes, but the child was just spawned.
+    set_stale_idle_with_young_child(&manager, "rea", Duration::from_secs(600));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+
+    assert!(
+        released.is_empty(),
+        "a child younger than the threshold must not be released"
+    );
+    assert!(manager.servers["rea"].live_client().is_some());
+}
+
+/// Once the child is actually older than the threshold, the same stale clock
+/// does release it — the clamp only defers, it does not disable release.
+#[tokio::test]
+async fn aged_child_is_released_even_with_matching_idle_clock() {
+    let (manager, _starter) = release_fixture_manager();
+    set_stale_idle_with_young_child(&manager, "rea", Duration::from_secs(600));
+    manager.backdate_child("rea", Duration::from_secs(600));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+
+    assert_eq!(released, vec!["rea".to_string()]);
+}
+
+/// A release that cannot shut its child down cleanly still clears the slot and
+/// leaves no in-flight residue, so the next request recovers instead of
+/// blocking the turn.
+#[tokio::test]
+async fn failed_release_does_not_block_next_request_or_leak_in_flight() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    // Initial child fails to start; release must still free the slot.
+    let broken = AsyncManagedClient {
+        client: futures::future::ready(Err(StartupOutcomeError::Failed {
+            error: "synthetic startup failure".to_string(),
+        }))
+        .boxed()
+        .shared(),
+        startup_snapshot: None,
+        startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+        cancel_token: CancellationToken::new(),
+        child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+    };
+    manager.insert_restartable("rea", broken, starter.clone());
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+    assert_eq!(released, vec!["rea".to_string()]);
+
+    assert_eq!(
+        manager.servers["rea"]
+            .in_flight
+            .load(std::sync::atomic::Ordering::Acquire),
+        0,
+        "release must not leak an in-flight count"
+    );
+
+    let client = manager.servers["rea"]
+        .ensure_client()
+        .await
+        .expect("restart after failed release succeeds");
+    assert_eq!(starter.start_count(), 1);
+    assert_eq!(client.tools.len(), 1);
 }

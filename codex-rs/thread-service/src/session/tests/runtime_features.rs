@@ -3326,6 +3326,8 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         code_mode_output_error: Mutex::new(None),
         code_mode_output_wake: Mutex::new(None),
         code_mode_output_wake_cancellation: tokio_util::sync::CancellationToken::new(),
+        mcp_idle_scan_handle: Mutex::new(None),
+        mcp_idle_release_policy: Mutex::new(None),
         code_mode_output_commit: Mutex::new(Default::default()),
         display_rollout_items: Mutex::new(Vec::new().into()),
         display_presentation: Mutex::new(Default::default()),

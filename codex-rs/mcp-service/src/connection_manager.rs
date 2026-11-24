@@ -19,6 +19,7 @@ use crate::elicitation::ElicitationRequestManager;
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::DEFAULT_STARTUP_TIMEOUT;
+use crate::rmcp_client::McpServerLaunchSpec;
 use crate::rmcp_client::MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC;
 use crate::rmcp_client::MCP_TOOLS_LIST_DURATION_METRIC;
 use crate::rmcp_client::ManagedClient;
@@ -40,6 +41,7 @@ use mcp_service_api::McpConnectionRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpConnectionRuntimeStart;
 use mcp_service_api::McpConnectionRuntimeStartRequest;
+use mcp_service_api::McpIdleReleasePolicy;
 use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeFuture;
 use mcp_service_api::McpToolRuntime;
@@ -89,7 +91,7 @@ const IDLE_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
 
 /// A thin wrapper around a set of running [`RmcpClient`] instances.
 pub struct McpConnectionManager {
-    clients: HashMap<String, AsyncManagedClient>,
+    servers: HashMap<String, ServerEntry>,
     server_metadata: HashMap<String, McpServerMetadata>,
     /// Last time each server was actually used for a tool/resource request.
     ///
@@ -107,6 +109,212 @@ pub struct McpConnectionManager {
     /// Owning thread, recorded once at construction so the lifecycle events for
     /// both `start` and `shutdown` carry the same identity. Diagnostics only.
     thread_id: Option<String>,
+}
+
+/// One configured MCP server, which may or may not have a live child.
+pub(crate) struct ServerEntry {
+    /// Startup seam, retained so a released child can be restarted through the
+    /// exact path used at session startup.
+    starter: Arc<dyn ServerStarter>,
+    /// Live client and last known tool catalog.
+    ///
+    /// The catalog is kept across a release so turn assembly still sees the
+    /// full tool set; dropping it would make the model lose tools until the
+    /// next real request, and would also force an immediate reconnect.
+    state: tokio::sync::Mutex<ServerState>,
+    /// In-flight tool/resource requests. A release must not interrupt these.
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+    /// Serializes restart so concurrent callers share one startup.
+    restart: Arc<tokio::sync::Mutex<()>>,
+    /// Root token every (re)started child is derived from.
+    ///
+    /// This must never be cancelled by a release: `AsyncManagedClient::shutdown`
+    /// cancels its own per-launch child token, and `child_token()` on an
+    /// already-cancelled root yields a child that is cancelled from birth, so a
+    /// restart would fail forever. Only the manager's own teardown cancels it.
+    cancel_root: CancellationToken,
+}
+
+/// Starts one MCP server child.
+///
+/// Production uses [`McpServerLaunchSpec`]; tests substitute a scripted
+/// starter so release/restart can be exercised without spawning processes.
+pub(crate) trait ServerStarter: Send + Sync {
+    fn start(&self, cancel_token: CancellationToken) -> AsyncManagedClient;
+}
+
+impl ServerStarter for McpServerLaunchSpec {
+    fn start(&self, cancel_token: CancellationToken) -> AsyncManagedClient {
+        McpServerLaunchSpec::start(self, cancel_token)
+    }
+}
+
+struct ServerState {
+    client: Option<AsyncManagedClient>,
+    catalog: Option<Vec<ToolInfo>>,
+    /// When the current child was (re)started.
+    ///
+    /// A restart triggered by a non-request path (resource listing, connector
+    /// probe) does not record a "use", so without this the child's idle clock
+    /// would fall back to manager start and the very next scan could release a
+    /// child that was just started. Release clamps idle by this age.
+    spawned_at: Instant,
+}
+
+impl ServerEntry {
+    fn new(
+        starter: Arc<dyn ServerStarter>,
+        client: AsyncManagedClient,
+        cancel_root: CancellationToken,
+    ) -> Self {
+        Self {
+            starter,
+            state: tokio::sync::Mutex::new(ServerState {
+                client: Some(client),
+                catalog: None,
+                spawned_at: Instant::now(),
+            }),
+            in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            restart: Arc::new(tokio::sync::Mutex::new(())),
+            cancel_root,
+        }
+    }
+
+    fn from_spec(
+        spec: McpServerLaunchSpec,
+        client: AsyncManagedClient,
+        cancel_root: CancellationToken,
+    ) -> Self {
+        Self::new(Arc::new(spec), client, cancel_root)
+    }
+
+    fn live_client(&self) -> Option<AsyncManagedClient> {
+        // Non-blocking peek: only used for diagnostics (pid/RSS), where a
+        // momentary `None` during a restart is acceptable.
+        self.state
+            .try_lock()
+            .ok()
+            .and_then(|state| state.client.clone())
+    }
+
+    /// Current tool catalog, from the live client if it has started, else the
+    /// catalog captured at the last release.
+    async fn catalog(&self) -> Option<Vec<ToolInfo>> {
+        // Read the handle under the lock, but never await startup while
+        // holding it: turn assembly calls this on every turn, and a child that
+        // is still initializing can take seconds. Holding the lock here would
+        // stall `ensure_client`/`release_if_idle` for the same server.
+        let (client, cached) = {
+            let state = self.state.lock().await;
+            (state.client.clone(), state.catalog.clone())
+        };
+        match client {
+            Some(client) => client.listed_tools().await.or(cached),
+            None => cached,
+        }
+    }
+
+    /// Return a usable client, restarting a released child on demand.
+    async fn ensure_client(&self) -> Result<ManagedClient, StartupOutcomeError> {
+        let _restart = self.restart.lock().await;
+        let client = {
+            let mut state = self.state.lock().await;
+            match state.client.clone() {
+                Some(client) => client,
+                None => {
+                    let client = self.starter.start(self.fresh_launch_token());
+                    state.client = Some(client.clone());
+                    state.spawned_at = Instant::now();
+                    client
+                }
+            }
+        };
+        client.client().await
+    }
+
+    /// A per-launch token whose cancellation must not poison the root.
+    ///
+    /// `AsyncManagedClient::shutdown` cancels the token it was given. If that
+    /// token were the root, every later `child_token()` would be born
+    /// cancelled. A detached `child_token()` keeps the root alive while still
+    /// propagating a real teardown (`cancel_root.cancel()`).
+    fn fresh_launch_token(&self) -> CancellationToken {
+        self.cancel_root.child_token()
+    }
+
+    /// Release the child if it is idle and nothing is in flight.
+    ///
+    /// Returns `true` when a live child was released.
+    async fn release_if_idle(&self, idle: Duration, threshold: Duration) -> bool {
+        // A just-restarted child cannot have been idle longer than it has
+        // existed, even if no request has reset `last_used_at` yet.
+        let child_age = {
+            let state = self.state.lock().await;
+            if state.client.is_none() {
+                return false;
+            }
+            state.spawned_at.elapsed()
+        };
+        if idle.min(child_age) < threshold {
+            return false;
+        }
+        // Check in-flight without holding the state lock so a long call cannot
+        // be interrupted by a release.
+        if self.in_flight.load(std::sync::atomic::Ordering::Acquire) > 0 {
+            return false;
+        }
+        let _restart = self.restart.lock().await;
+        let client = {
+            let mut state = self.state.lock().await;
+            // Re-check under the lock: a call may have started between the
+            // first check and acquiring these locks.
+            if self.in_flight.load(std::sync::atomic::Ordering::Acquire) > 0 {
+                return false;
+            }
+            let Some(client) = state.client.take() else {
+                return false;
+            };
+            client
+        };
+        // Capture the catalog after dropping the lock so a slow listing cannot
+        // block a concurrent `ensure_client` for this server. Only do it for a
+        // child that already finished startup: otherwise `listed_tools` would
+        // wait on `initialize` for up to the startup timeout while holding the
+        // restart lock. A server idle past the threshold is essentially always
+        // ready, so skipping the refresh just keeps the previous catalog.
+        let catalog = if client.startup_completed() {
+            client.listed_tools().await
+        } else {
+            None
+        };
+        if let Some(tools) = catalog {
+            let mut state = self.state.lock().await;
+            if state.client.is_none() {
+                state.catalog = Some(tools);
+            }
+        }
+        client.shutdown().await;
+        true
+    }
+}
+
+/// RAII marker for an in-flight request so a release never interrupts it.
+struct InFlightGuard {
+    counter: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl InFlightGuard {
+    fn new(counter: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        counter.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Self { counter }
+    }
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.counter
+            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -189,7 +397,7 @@ impl McpConnectionManager {
         permission_profile: &PermissionProfile,
     ) -> Self {
         Self {
-            clients: HashMap::new(),
+            servers: HashMap::new(),
             server_metadata: HashMap::new(),
             last_used_at: std::sync::Mutex::new(HashMap::new()),
             started_at: Instant::now(),
@@ -206,7 +414,58 @@ impl McpConnectionManager {
     }
 
     pub fn has_servers(&self) -> bool {
-        !self.clients.is_empty()
+        !self.servers.is_empty()
+    }
+
+    /// Test-only: install a pre-built client under `server`.
+    ///
+    /// The restart path panics, so this is only for fixtures that never
+    /// release/restart. Release tests use `insert_restartable`.
+    #[cfg(test)]
+    fn insert_test_client(&mut self, server: impl Into<String>, client: AsyncManagedClient) {
+        struct PanicStarter;
+        impl ServerStarter for PanicStarter {
+            fn start(&self, _cancel_token: CancellationToken) -> AsyncManagedClient {
+                panic!("test fixture client must not be restarted");
+            }
+        }
+        self.servers.insert(
+            server.into(),
+            ServerEntry::new(Arc::new(PanicStarter), client, CancellationToken::new()),
+        );
+    }
+
+    /// Test-only: install a client that a release can restart via `starter`.
+    #[cfg(test)]
+    fn insert_restartable(
+        &mut self,
+        server: impl Into<String>,
+        client: AsyncManagedClient,
+        starter: Arc<dyn ServerStarter>,
+    ) {
+        self.servers.insert(
+            server.into(),
+            ServerEntry::new(starter, client, CancellationToken::new()),
+        );
+    }
+
+    /// Test-only: pretend the current child has already existed for `age`, so
+    /// release tests are not gated by the "child younger than threshold" clamp.
+    #[cfg(test)]
+    fn backdate_child(&self, server: &str, age: Duration) {
+        let entry = self.servers.get(server).expect("known server");
+        let mut state = entry.state.try_lock().expect("state lock free");
+        state.spawned_at = Instant::now()
+            .checked_sub(age)
+            .expect("age within process uptime");
+    }
+
+    /// Test-only: point the entry at `root` so release/restart exercises the
+    /// same token chain as production.
+    #[cfg(test)]
+    fn set_cancel_root_for_test(&mut self, server: &str, root: CancellationToken) {
+        let entry = self.servers.get_mut(server).expect("known server");
+        entry.cancel_root = root;
     }
 
     /// Drain all MCP clients from this manager and return a future that stops
@@ -221,11 +480,15 @@ impl McpConnectionManager {
         reason: McpChildShutdownReason,
     ) -> impl std::future::Future<Output = ()> + Send + 'static {
         self.startup_cancellation_token.cancel();
-        let clients = std::mem::take(&mut self.clients);
+        let servers = std::mem::take(&mut self.servers);
         self.server_metadata.clear();
         let thread_id = self.thread_id.clone();
         async move {
-            for (server, client) in clients {
+            for (server, entry) in servers {
+                let client = entry.state.into_inner().client;
+                let Some(client) = client else {
+                    continue;
+                };
                 emit_mcp_child_lifecycle(
                     McpChildLifecycleAction::Shutdown,
                     &server,
@@ -289,7 +552,7 @@ impl McpConnectionManager {
             Err(poisoned) => poisoned.into_inner().clone(),
         };
         let now = Instant::now();
-        self.clients
+        self.servers
             .keys()
             .map(|server| {
                 let idle = last_used
@@ -311,37 +574,111 @@ impl McpConnectionManager {
         if !model_service::ProviderPhase::enabled() {
             return;
         }
-        // Turn assembly lists tools on every turn. Emit at most once a minute
-        // so the idle signal stays observable without flooding the log.
-        {
-            let now = Instant::now();
-            let mut last = match self.last_idle_emit.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            if last.is_some_and(|previous| now.duration_since(previous) < IDLE_SNAPSHOT_INTERVAL) {
-                return;
-            }
-            *last = Some(now);
+        if !self.should_emit_idle_snapshot() {
+            return;
         }
+        self.emit_idle_samples();
+    }
+
+    /// Throttle gate shared by turn-assembly and periodic-scan sampling.
+    ///
+    /// Returns `true` when the caller may emit; updates the timestamp so a
+    /// later call within the interval is suppressed.
+    fn should_emit_idle_snapshot(&self) -> bool {
+        let now = Instant::now();
+        let mut last = match self.last_idle_emit.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if last.is_some_and(|previous| now.duration_since(previous) < IDLE_SNAPSHOT_INTERVAL) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+
+    /// Emit one `mcp_child_idle` sample per server.
+    ///
+    /// RSS is only sampled for children that finished startup; a freshly
+    /// `exec`ed child sits at a few hundred KB, which is not the steady-state
+    /// footprint an idle-release decision should be argued from.
+    fn emit_idle_samples(&self) {
         let idle = self.idle_since_last_use();
         for (server, idle) in idle {
-            let pid = self
-                .clients
-                .get(&server)
-                .and_then(|client| client.child_pid());
-            let rss_bytes = pid.and_then(crate::runtime::process_rss_bytes);
+            let client = self.servers.get(&server).and_then(ServerEntry::live_client);
+            let ready = client.as_ref().is_some_and(|client| client.startup_completed());
+            let pid = client.as_ref().and_then(|client| client.child_pid());
+            let rss_bytes = if ready {
+                pid.and_then(crate::runtime::process_rss_bytes)
+            } else {
+                None
+            };
             tracing::warn!(
                 target: "app_server.performance",
                 event = "mcp_child_idle",
                 server,
                 thread_id = self.thread_id.as_deref(),
                 pid = pid.map(i64::from),
+                ready,
                 rss_bytes = rss_bytes.map(|bytes| bytes as i64),
                 idle_ms = idle.as_secs_f64() * 1000.0,
                 "mcp child idle"
             );
         }
+    }
+
+    /// Release every MCP child that has been idle past its threshold.
+    ///
+    /// Cheap by construction: it only compares in-memory `last_used_at`
+    /// against `Instant::now()` and reads RSS only when it emits. It also emits
+    /// this scan's `mcp_child_idle` samples (subject to the same throttle), so
+    /// a single periodic scan covers both the release decision and the
+    /// long-tail idle data that turn-assembly sampling can never see.
+    ///
+    /// Returns the servers that were released.
+    pub async fn release_idle_servers(
+        &self,
+        policy: &McpIdleReleasePolicy,
+    ) -> Vec<String> {
+        if model_service::ProviderPhase::enabled() && self.should_emit_idle_snapshot() {
+            self.emit_idle_samples();
+        }
+        let idle_by_server = self.idle_since_last_use();
+        let mut released = Vec::new();
+        for (server, idle) in idle_by_server {
+            let threshold = policy.threshold_for(&server);
+            if threshold.is_zero() {
+                continue;
+            }
+            if idle < threshold {
+                continue;
+            }
+            let Some(entry) = self.servers.get(&server) else {
+                continue;
+            };
+            if !entry.release_if_idle(idle, threshold).await {
+                continue;
+            }
+            emit_mcp_child_lifecycle(
+                McpChildLifecycleAction::Shutdown,
+                &server,
+                self.thread_id.as_deref(),
+                Some(McpChildShutdownReason::IdleRelease),
+            );
+            released.push(server);
+        }
+        if !released.is_empty() {
+            // A released child's idle clock is meaningless until it restarts;
+            // drop the timestamp so the next scan does not re-report it.
+            let mut last_used = match self.last_used_at.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            for server in &released {
+                last_used.remove(server);
+            }
+        }
+        released
     }
 
     pub fn set_approval_policy(&self, approval_policy: &Constrained<AskForApproval>) {
@@ -384,7 +721,7 @@ impl McpConnectionManager {
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
     ) -> (Self, CancellationToken) {
         let cancel_token = CancellationToken::new();
-        let mut clients = HashMap::new();
+        let mut servers = HashMap::new();
         let mut server_metadata = HashMap::new();
         let mut join_set = JoinSet::new();
         let elicitation_requests = ElicitationRequestManager::new(
@@ -442,21 +779,27 @@ impl McpConnectionManager {
                 } else {
                     None
                 };
-            let async_managed_client = AsyncManagedClient::new(
-                server_name.clone(),
+            let spec = McpServerLaunchSpec {
+                server_name: server_name.clone(),
                 server,
                 store_mode,
-                cancel_token.clone(),
-                tx_event.clone(),
-                elicitation_requests.clone(),
+                elicitation_requests: elicitation_requests.clone(),
                 codex_apps_tools_cache_context,
-                Arc::clone(&tool_plugin_provenance),
-                runtime_environment.clone(),
+                tool_plugin_provenance: Arc::clone(&tool_plugin_provenance),
+                runtime_environment: runtime_environment.clone(),
                 runtime_auth_provider,
-                client_elicitation_capability.clone(),
-                thread_id.clone(),
+                client_elicitation_capability: client_elicitation_capability.clone(),
+                thread_id: thread_id.clone(),
+                tx_event: tx_event.clone(),
+            };
+            // The root is stored on the entry and never cancelled by a single
+            // shutdown; each launch (including the first) gets a child token so
+            // `AsyncManagedClient::shutdown` cannot poison future restarts.
+            let async_managed_client = spec.start(cancel_token.child_token());
+            servers.insert(
+                server_name.clone(),
+                ServerEntry::from_spec(spec, async_managed_client.clone(), cancel_token.clone()),
             );
-            clients.insert(server_name.clone(), async_managed_client.clone());
             let tx_event = tx_event.clone();
             let submit_id = startup_submit_id.clone();
             let auth_entry = auth_entries.get(&server_name).cloned();
@@ -492,7 +835,7 @@ impl McpConnectionManager {
             });
         }
         let manager = Self {
-            clients,
+            servers,
             server_metadata,
             last_used_at: std::sync::Mutex::new(HashMap::new()),
             started_at: Instant::now(),
@@ -539,11 +882,11 @@ impl McpConnectionManager {
     }
 
     pub async fn wait_for_server_ready(&self, server_name: &str, timeout: Duration) -> bool {
-        let Some(async_managed_client) = self.clients.get(server_name) else {
+        let Some(entry) = self.servers.get(server_name) else {
             return false;
         };
 
-        match tokio::time::timeout(timeout, async_managed_client.client()).await {
+        match tokio::time::timeout(timeout, entry.ensure_client()).await {
             Ok(Ok(_)) => true,
             Ok(Err(_)) | Err(_) => false,
         }
@@ -555,7 +898,7 @@ impl McpConnectionManager {
     ) -> Vec<McpStartupFailure> {
         let mut failures = Vec::new();
         for server_name in required_servers {
-            let Some(async_managed_client) = self.clients.get(server_name).cloned() else {
+            let Some(entry) = self.servers.get(server_name) else {
                 failures.push(McpStartupFailure {
                     server: server_name.clone(),
                     error: format!("required MCP server `{server_name}` was not initialized"),
@@ -563,7 +906,7 @@ impl McpConnectionManager {
                 continue;
             };
 
-            match async_managed_client.client().await {
+            match entry.ensure_client().await {
                 Ok(_) => {}
                 Err(error) => failures.push(McpStartupFailure {
                     server: server_name.clone(),
@@ -582,8 +925,8 @@ impl McpConnectionManager {
         // opt-in marker, so a normal install only pays one atomic load.
         self.emit_idle_snapshot();
         let mut tools = Vec::new();
-        for managed_client in self.clients.values() {
-            let Some(server_tools) = managed_client.listed_tools().await else {
+        for entry in self.servers.values() {
+            let Some(server_tools) = entry.catalog().await else {
                 continue;
             };
             tools.extend(
@@ -602,10 +945,10 @@ impl McpConnectionManager {
     /// failure, the existing cache remains unchanged.
     pub async fn hard_refresh_codex_apps_tools_cache(&self) -> Result<Vec<ToolInfo>> {
         let managed_client = self
-            .clients
+            .servers
             .get(CODEX_APPS_MCP_SERVER_NAME)
             .ok_or_else(|| anyhow!("unknown MCP server '{CODEX_APPS_MCP_SERVER_NAME}'"))?
-            .client()
+            .ensure_client()
             .await
             .context("failed to get client")?;
 
@@ -666,17 +1009,21 @@ impl McpConnectionManager {
     pub async fn list_all_resources(&self) -> HashMap<String, Vec<Resource>> {
         let mut join_set = JoinSet::new();
 
-        let clients_snapshot = &self.clients;
+        let servers_snapshot = &self.servers;
 
-        for (server_name, async_managed_client) in clients_snapshot {
+        for (server_name, entry) in servers_snapshot {
             let server_name = server_name.clone();
-            let Ok(managed_client) = async_managed_client.client().await else {
+            // Count the whole paginated listing as in flight so a concurrent
+            // idle release cannot shut the child down mid-listing.
+            let guard = InFlightGuard::new(Arc::clone(&entry.in_flight));
+            let Ok(managed_client) = entry.ensure_client().await else {
                 continue;
             };
             let timeout = managed_client.tool_timeout;
             let client = managed_client.client.clone();
 
             join_set.spawn(async move {
+                let _guard = guard;
                 let mut collected: Vec<Resource> = Vec::new();
                 let mut cursor: Option<String> = None;
 
@@ -736,17 +1083,19 @@ impl McpConnectionManager {
     pub async fn list_all_resource_templates(&self) -> HashMap<String, Vec<ResourceTemplate>> {
         let mut join_set = JoinSet::new();
 
-        let clients_snapshot = &self.clients;
+        let servers_snapshot = &self.servers;
 
-        for (server_name, async_managed_client) in clients_snapshot {
+        for (server_name, entry) in servers_snapshot {
             let server_name_cloned = server_name.clone();
-            let Ok(managed_client) = async_managed_client.client().await else {
+            let guard = InFlightGuard::new(Arc::clone(&entry.in_flight));
+            let Ok(managed_client) = entry.ensure_client().await else {
                 continue;
             };
             let client = managed_client.client.clone();
             let timeout = managed_client.tool_timeout;
 
             join_set.spawn(async move {
+                let _guard = guard;
                 let mut collected: Vec<ResourceTemplate> = Vec::new();
                 let mut cursor: Option<String> = None;
 
@@ -814,8 +1163,12 @@ impl McpConnectionManager {
         arguments: Option<serde_json::Value>,
         meta: Option<serde_json::Value>,
     ) -> Result<CallToolResult> {
-        let client = self.client_by_name(server).await?;
+        let (entry, _in_flight) = self.begin_request(server)?;
         self.note_server_used(server);
+        let client = entry
+            .ensure_client()
+            .await
+            .context("failed to get client")?;
         if !client.tool_filter.allows(tool) {
             return Err(anyhow!(
                 "tool '{tool}' is disabled for MCP server '{server}'"
@@ -849,8 +1202,12 @@ impl McpConnectionManager {
         &self,
         server: &str,
     ) -> Result<bool> {
-        let client = self.client_by_name(server).await?;
+        let (entry, _in_flight) = self.begin_request(server)?;
         self.note_server_used(server);
+        let client = entry
+            .ensure_client()
+            .await
+            .context("failed to get client")?;
         Ok(client.server_supports_sandbox_state_meta_capability)
     }
 
@@ -860,8 +1217,12 @@ impl McpConnectionManager {
         server: &str,
         params: Option<PaginatedRequestParams>,
     ) -> Result<ListResourcesResult> {
-        let managed = self.client_by_name(server).await?;
+        let (entry, _in_flight) = self.begin_request(server)?;
         self.note_server_used(server);
+        let managed = entry
+            .ensure_client()
+            .await
+            .context("failed to get client")?;
         let timeout = managed.tool_timeout;
 
         let result = managed
@@ -878,8 +1239,12 @@ impl McpConnectionManager {
         server: &str,
         params: Option<PaginatedRequestParams>,
     ) -> Result<ListResourceTemplatesResult> {
-        let managed = self.client_by_name(server).await?;
+        let (entry, _in_flight) = self.begin_request(server)?;
         self.note_server_used(server);
+        let managed = entry
+            .ensure_client()
+            .await
+            .context("failed to get client")?;
         let client = managed.client.clone();
         let timeout = managed.tool_timeout;
 
@@ -896,8 +1261,12 @@ impl McpConnectionManager {
         server: &str,
         params: ReadResourceRequestParams,
     ) -> Result<ReadResourceResult> {
-        let managed = self.client_by_name(server).await?;
+        let (entry, _in_flight) = self.begin_request(server)?;
         self.note_server_used(server);
+        let managed = entry
+            .ensure_client()
+            .await
+            .context("failed to get client")?;
         let client = managed.client.clone();
         let timeout = managed.tool_timeout;
         let uri = params.uri.clone();
@@ -915,13 +1284,14 @@ impl McpConnectionManager {
         read_resource_result_from_rmcp(result)
     }
 
-    async fn client_by_name(&self, name: &str) -> Result<ManagedClient> {
-        self.clients
+    /// Borrow the entry for `name` while counting the request as in flight.
+    fn begin_request(&self, name: &str) -> Result<(&ServerEntry, InFlightGuard)> {
+        let entry = self
+            .servers
             .get(name)
-            .ok_or_else(|| anyhow!("unknown MCP server '{name}'"))?
-            .client()
-            .await
-            .context("failed to get client")
+            .ok_or_else(|| anyhow!("unknown MCP server '{name}'"))?;
+        let guard = InFlightGuard::new(Arc::clone(&entry.in_flight));
+        Ok((entry, guard))
     }
 }
 
@@ -1066,6 +1436,13 @@ impl McpConnectionRuntime for McpConnectionManager {
     ) -> McpRuntimeFuture<'a, ()> {
         Box::pin(async move { McpConnectionManager::shutdown(self, reason).await })
     }
+
+    fn release_idle_servers<'a>(
+        &'a self,
+        policy: &'a McpIdleReleasePolicy,
+    ) -> McpRuntimeFuture<'a, Vec<String>> {
+        Box::pin(async move { McpConnectionManager::release_idle_servers(self, policy).await })
+    }
 }
 
 /// Which end of an MCP child's lifetime an event describes.
@@ -1189,7 +1566,7 @@ fn client_elicitation_capability(support: McpClientElicitationSupport) -> Elicit
 impl Drop for McpConnectionManager {
     fn drop(&mut self) {
         self.startup_cancellation_token.cancel();
-        self.clients.clear();
+        self.servers.clear();
     }
 }
 
