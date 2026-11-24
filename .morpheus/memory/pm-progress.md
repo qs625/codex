@@ -4120,3 +4120,39 @@ goal that is both implemented *and* proven effective on the installed capsule.
 Same run also re-confirms the projection cache is still inert: `view_ms` stays
 16–85ms, proportional to payload size, with no collapse on the second read. That
 matches the inverted-condition finding; the fix is not installed yet.
+
+### Merged 2026-11-24: MCP image payload bounding (verified on canonical)
+
+`6b922cfeb6`, merged as `58351ed383`. `thread/read` no longer ships MCP
+`result.content` image `data`; the field becomes
+`[image data omitted: N base64 bytes]` while the part, `type`, `mimeType` and
+position stay. `arguments`, `structuredContent`, `_meta`, `error` and text parts
+are untouched, and the operation is idempotent.
+
+Independently verified on canonical (not just the owner's report):
+- `cargo test -p app-server --lib -- mcp_image_payload` → **7 passed**
+- `cargo test -p app-server --lib -- thread_read` → **74 passed**
+
+Owner measured thread `01a1bede`: response **4461KB → 1661KB** (-2800KB across 7
+parts). Data remains retrievable — rollout is never rewritten, and
+`thread/resume` / `turn/start` / fork still carry full base64; pinned by
+`original_image_data_stays_available_outside_the_bounded_response`.
+
+Two review items I pushed back on and the owner fixed: a `#[ignore]` measurement
+module hardcoding `/Users/bytedance/.morpheus/sessions/...`, and the missing
+"data still retrievable" proof.
+
+### Verified 2026-11-24: two mutation checks on owner tests
+
+I did not take "tests pass" as proof. For both critical regressions I reverted
+the fix locally, confirmed the new test fails, then restored:
+
+- Projection cache: reinstating `(!legacy_init_context_facts.is_empty())` made
+  `thread_read_populates_and_hits_the_turn_projection_cache` fail with
+  `counts: (0, 0)` — the first read never even built, so the handler was
+  bypassing the cache entirely.
+- Prewarm policy: short-circuiting the `Schedule` branch to `if false && ...`
+  made `resume_prewarm_policy_follows_the_caller` fail.
+
+Both files were restored and re-grepped to confirm no residue. This is the
+standard I should apply to every "the test covers it" claim.
