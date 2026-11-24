@@ -23,7 +23,7 @@ mod start;
 mod support;
 mod thread_read_activity_projection;
 mod thread_turns_projection;
-mod turn_projection_cache;
+pub(crate) mod turn_projection_cache;
 
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
 pub(super) use self::ops::external_thread_startup_config;
@@ -55,6 +55,14 @@ use self::thread_turns_projection::*;
 
 const THREAD_LIST_DEFAULT_LIMIT: usize = 25;
 const THREAD_LIST_MAX_LIMIT: usize = 100;
+
+/// `(builds, hits)` the process-wide turn projection cache recorded for one
+/// thread. Test-only: lets a real `thread/read` test prove the handler reaches
+/// the cache instead of only exercising the projection helper.
+#[cfg(test)]
+pub(crate) fn turn_projection_cache_test_counts(thread_id: protocol::ThreadId) -> (u64, u64) {
+    self::turn_projection_cache::shared().test_counts(thread_id)
+}
 
 /// Request-local measurements only; all history and restore decisions remain
 /// with the existing read owner.

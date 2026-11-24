@@ -1052,9 +1052,13 @@ impl ThreadRequestProcessor {
         };
         // The legacy upgrade above rewrites `display_snapshot.items` in place
         // without advancing the revision, so that (rare) path must not reuse a
-        // projection keyed on the pre-upgrade revision.
-        let display_items_revision =
-            (!legacy_init_context_facts.is_empty()).then_some(display_snapshot.items_revision);
+        // projection keyed on the pre-upgrade revision. An empty fact list
+        // means no upgrade ran, so the snapshot still matches its revision and
+        // the projection can be cached.
+        let display_items_revision = display_revision_for_projection(
+            legacy_init_context_facts.is_empty(),
+            display_snapshot.items_revision,
+        );
         let mut thread = project_thread_from_runtime_snapshots_at_revision(
             thread_id,
             live_snapshot,
@@ -1071,7 +1075,7 @@ impl ThreadRequestProcessor {
                     .map(|context| context.id.as_str()),
                 effective_init_context
                     .as_ref()
-                    .map(|context| context.effective_from_turn_id.as_str()),
+                .map(|context| context.effective_from_turn_id.as_str()),
             );
         }
         Ok(Some((thread, effective_init_context)))
@@ -1477,6 +1481,18 @@ pub(crate) fn project_thread_from_runtime_snapshots(
     )
 }
 
+/// The display revision `thread/read` may key its projection cache on.
+///
+/// `None` means "the items no longer match `items_revision`". That is exactly
+/// the case after the legacy init-context upgrade rewrote them in place, so the
+/// upgrade path must stay uncached while every other read is cacheable.
+pub(crate) fn display_revision_for_projection(
+    items_match_revision: bool,
+    items_revision: u64,
+) -> Option<u64> {
+    items_match_revision.then_some(items_revision)
+}
+
 /// [`project_thread_from_runtime_snapshots`] with an explicit display revision.
 ///
 /// `thread/read` passes the revision of the snapshot it just read so the turn
@@ -1814,6 +1830,20 @@ mod tests {
     use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
+
+    #[test]
+    fn projection_revision_is_cached_only_when_items_match_it() {
+        assert_eq!(
+            display_revision_for_projection(/*items_match_revision*/ true, 42),
+            Some(42),
+            "an untouched snapshot keeps its revision and may be cached"
+        );
+        assert_eq!(
+            display_revision_for_projection(/*items_match_revision*/ false, 42),
+            None,
+            "a snapshot rewritten by the legacy upgrade must not be cached"
+        );
+    }
 
     #[test]
     fn effective_init_context_keeps_first_turn_for_each_identity() {
@@ -2180,6 +2210,10 @@ mod tests {
     /// A speed win that silently drops or reorders turn content would be the
     /// worst possible outcome here, so compare the full projected payload, not
     /// just a cache-hit flag.
+    ///
+    /// This test passes the revision explicitly, so it cannot catch a handler
+    /// that forgets to supply one. That wiring is pinned by the real-handler
+    /// `thread_read_populates_and_hits_the_turn_projection_cache` test.
     #[test]
     fn cached_projection_matches_cold_projection() {
         fn turn_context(

@@ -47,6 +47,10 @@ pub(crate) struct TurnProjectionCache {
     /// other.
     thread_locks: Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>,
     clock: Mutex<u64>,
+    /// Per-thread build/hit counts, so a test can prove the real `thread/read`
+    /// path actually reaches this cache instead of only exercising the helper.
+    #[cfg(test)]
+    test_counts: Mutex<HashMap<ThreadId, (u64, u64)>>,
 }
 
 /// The process-wide cache.
@@ -75,6 +79,8 @@ impl TurnProjectionCache {
         F: FnOnce() -> Vec<app_server_protocol::Turn>,
     {
         if let Some(hit) = self.lookup(thread_id, revision) {
+            #[cfg(test)]
+            self.record_test_count(thread_id, /*hit*/ true);
             return hit;
         }
         let lock = {
@@ -91,9 +97,13 @@ impl TurnProjectionCache {
         let _guard = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // Another reader may have published while we waited for the lock.
         if let Some(hit) = self.lookup(thread_id, revision) {
+            #[cfg(test)]
+            self.record_test_count(thread_id, /*hit*/ true);
             return hit;
         }
         let turns = Arc::new(build());
+        #[cfg(test)]
+        self.record_test_count(thread_id, /*hit*/ false);
         self.publish(
             CacheKey {
                 thread_id,
@@ -162,6 +172,31 @@ impl TurnProjectionCache {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *clock = clock.wrapping_add(1);
         *clock
+    }
+
+    #[cfg(test)]
+    fn record_test_count(&self, thread_id: ThreadId, hit: bool) {
+        let mut counts = self
+            .test_counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry = counts.entry(thread_id).or_insert((0, 0));
+        if hit {
+            entry.1 += 1;
+        } else {
+            entry.0 += 1;
+        }
+    }
+
+    /// `(builds, hits)` observed for one thread in this process.
+    #[cfg(test)]
+    pub(crate) fn test_counts(&self, thread_id: ThreadId) -> (u64, u64) {
+        self.test_counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&thread_id)
+            .copied()
+            .unwrap_or((0, 0))
     }
 
     /// Drop a thread's entry.
