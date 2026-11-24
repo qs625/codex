@@ -3988,17 +3988,56 @@ impl AgentControl {
     }
 
     pub(crate) async fn direct_agent_children_are_active(&self, agent_id: ThreadId) -> bool {
+        // The child-status probe is the expensive part of the post-turn state
+        // check: it resolves each open child's lifecycle, which for a native
+        // child reads that child's rollout. Measure only this segment, under
+        // the existing provider-phase gate so a normal install never reads the
+        // clock here. This covers this function alone (external check +
+        // open-child enumeration + per-child lifecycle), not the other phases
+        // of `view_lifecycle_overlay`.
+        let started = model_service::ProviderPhase::enabled().then(std::time::Instant::now);
         if self.external_agents.direct_children_are_active(agent_id) {
+            Self::emit_child_status_probe(agent_id, started, "external_children", 0, true);
             return true;
         }
         let Ok(children) = Box::pin(self.open_thread_spawn_children(agent_id)).await else {
+            Self::emit_child_status_probe(agent_id, started, "open_children_error", 0, false);
             return false;
         };
+        let child_count = children.len();
         let mut active_flags = Vec::with_capacity(children.len());
         for (thread_id, _) in children {
             active_flags.push(Box::pin(self.agent_thread_is_active(thread_id)).await);
         }
-        any_agent_thread_active(active_flags)
+        let any_active = any_agent_thread_active(active_flags);
+        Self::emit_child_status_probe(agent_id, started, "enumerated", child_count, any_active);
+        any_active
+    }
+
+    fn emit_child_status_probe(
+        agent_id: ThreadId,
+        started: Option<std::time::Instant>,
+        // Which exit produced this sample. The two early exits do not enumerate
+        // open children, so `child_count` is 0 there by construction, not a
+        // claim that the thread has no children.
+        branch: &'static str,
+        child_count: usize,
+        any_active: bool,
+    ) {
+        let Some(started) = started else {
+            return;
+        };
+        tracing::warn!(
+            target: "app_server.performance",
+            parent: None,
+            event = "child_status_probe",
+            thread_id = %agent_id,
+            branch,
+            child_count,
+            any_active,
+            probe_ms = started.elapsed().as_secs_f64() * 1000.0,
+            "child status probe timing"
+        );
     }
 
     pub(crate) fn register_session_root(

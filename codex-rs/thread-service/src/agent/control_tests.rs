@@ -14736,3 +14736,90 @@ async fn resume_agent_from_rollout_skips_descendants_when_parent_resume_fails_in
         .await
         .expect("tree shutdown after partial subtree resume should succeed");
 }
+
+/// The child-status probe must emit under the provider-phase gate and stay
+/// silent (and clock-free) when it is off. Guards the "gate off never reads the
+/// clock" invariant the spawn-phase instrumentation is held to.
+///
+/// Drives the real production entry point rather than a mirror of it: an
+/// `AgentControl::default()` has no live state, so `open_thread_spawn_children`
+/// fails its `upgrade()` and `direct_agent_children_are_active` deterministically
+/// takes the `open_children_error` exit (which emits). If the gate read were
+/// moved or dropped, this test would fail.
+#[tokio::test]
+#[serial_test::serial(compact_trigger_trace)]
+async fn child_status_probe_emits_only_when_gate_is_on() {
+    use std::sync::Arc;
+    use std::sync::Mutex as StdMutex;
+
+    struct ResetGate(std::path::PathBuf);
+    impl Drop for ResetGate {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
+            model_service::initialize_provider_phase_trace(&self.0);
+        }
+    }
+
+    fn capture() -> (Arc<StdMutex<Vec<u8>>>, tracing::subscriber::DefaultGuard) {
+        #[derive(Clone)]
+        struct Capture(Arc<StdMutex<Vec<u8>>>);
+        impl std::io::Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let captured = Arc::new(StdMutex::new(Vec::new()));
+        let writer = Capture(Arc::clone(&captured));
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        (captured, tracing::subscriber::set_default(subscriber))
+    }
+
+    async fn probe_once() {
+        // Real call path: gate off must make this clock-free and silent; gate on
+        // must emit one sample from the `open_children_error` branch.
+        let _ = AgentControl::default()
+            .direct_agent_children_are_active(ThreadId::new())
+            .await;
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+    std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+    let _reset = ResetGate(home.path().to_path_buf());
+
+    // Gate on: the event is emitted with the expected fields.
+    std::fs::write(&flag, b"1").unwrap();
+    model_service::initialize_provider_phase_trace(home.path());
+    let (captured, _guard) = capture();
+    probe_once().await;
+    let logged = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
+    assert!(
+        logged.contains("event=\"child_status_probe\""),
+        "gate on must emit the probe: {logged}"
+    );
+    assert!(logged.contains("probe_ms="), "probe_ms missing: {logged}");
+    assert!(
+        logged.contains("branch=\"open_children_error\""),
+        "real error-branch sample must carry its branch: {logged}"
+    );
+    drop(_guard);
+
+    // Gate off: nothing is emitted.
+    std::fs::remove_file(&flag).unwrap();
+    model_service::initialize_provider_phase_trace(home.path());
+    let (captured, _guard) = capture();
+    probe_once().await;
+    let logged = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
+    assert!(
+        !logged.contains("child_status_probe"),
+        "gate off must stay silent: {logged}"
+    );
+}
