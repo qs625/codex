@@ -2,6 +2,7 @@ use super::*;
 use codex_config_types::McpServerConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
 use mcp_service_api::McpConnectionRuntimeStartRequest;
+use mcp_service_api::McpIdleReleasePolicy;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewFuture;
@@ -293,6 +294,11 @@ impl Session {
         old_manager
             .shutdown(mcp_service::McpChildShutdownReason::ConfigRefresh)
             .await;
+
+        // Publish the refreshed thresholds to the live scan task.
+        let refreshed_config = self.get_config().await;
+        let policy = self.mcp_idle_release_policy_from_config(refreshed_config.as_ref());
+        *self.mcp_idle_release_policy.lock().await = policy;
     }
 
     pub(crate) async fn refresh_mcp_servers_if_requested(
@@ -347,6 +353,116 @@ impl Session {
             .lock()
             .await
             .cancel();
+    }
+
+    /// Update the live idle-release policy from `config` and, if a scan is not
+    /// already running, start one.
+    ///
+    /// Called at bootstrap and after every MCP config refresh. The scan task is
+    /// long-lived and re-reads this slot each tick, so a refresh updates the
+    /// thresholds in place instead of stopping the scan. It is spawned even
+    /// when release is disabled everywhere, so a later refresh that enables it
+    /// takes effect without restarting the session.
+    pub(crate) async fn start_mcp_idle_release_scan(self: &Arc<Self>, config: &Config) {
+        let policy = self.mcp_idle_release_policy_from_config(config);
+        let scan_interval = Duration::from_secs(config.mcp_idle_scan_sec);
+        {
+            let mut slot = self.mcp_idle_release_policy.lock().await;
+            *slot = policy.clone();
+        }
+        // Keep a single scan task for the session lifetime. If one is already
+        // running it picks up the new policy from the shared slot.
+        {
+            let slot = self.mcp_idle_scan_handle.lock().await;
+            if slot.is_some() {
+                return;
+            }
+        }
+        self.spawn_mcp_idle_release_scan(scan_interval).await;
+    }
+
+    /// Build the live idle-release policy from `config`, or `None` when release
+    /// is disabled for every server.
+    fn mcp_idle_release_policy_from_config(
+        &self,
+        config: &Config,
+    ) -> Option<(McpIdleReleasePolicy, Duration)> {
+        let policy = McpIdleReleasePolicy {
+            default_threshold: Duration::from_secs(config.mcp_idle_release_sec),
+            per_server: config
+                .mcp_idle_release_sec_by_server
+                .iter()
+                .map(|(server, secs)| (server.clone(), Duration::from_secs(*secs)))
+                .collect(),
+        };
+        let enabled = !policy.default_threshold.is_zero()
+            || policy
+                .per_server
+                .values()
+                .any(|threshold| !threshold.is_zero());
+        enabled.then(|| (policy, Duration::from_secs(config.mcp_idle_scan_sec)))
+    }
+
+    /// Spawn the periodic idle-release scan for this session's MCP children.
+    ///
+    /// One task per session. It re-reads the live policy each tick, so a config
+    /// refresh neither stops it nor leaves it on stale thresholds. It runs for
+    /// the whole session and is stopped only by aborting the handle (session
+    /// teardown), so a refresh that re-enables release always takes effect.
+    ///
+    /// It deliberately does not watch `mcp_startup_cancellation_token`: that
+    /// token is also cancelled by a plain user interrupt, which must not stop
+    /// idle release, and observing it here would need a busy-wait to tell a
+    /// momentary refresh-cancel from a permanent interrupt-cancel.
+    pub(crate) async fn spawn_mcp_idle_release_scan(
+        self: &Arc<Self>,
+        scan_interval: Duration,
+    ) {
+        let session = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            // Sleep-based loop so a refresh can change the scan interval: the
+            // next sleep uses whatever interval the live policy carries.
+            let mut interval = scan_interval;
+            loop {
+                // Skip the first interval: nothing can be idle yet. Sleeping at
+                // the top also means a refresh-cancelled token cannot busy-loop
+                // this task.
+                tokio::time::sleep(interval).await;
+                // Live policy: a refresh updates this slot in place.
+                let policy_and_interval = session
+                    .mcp_idle_release_policy
+                    .lock()
+                    .await
+                    .as_ref()
+                    .cloned();
+                let Some((policy, next_interval)) = policy_and_interval else {
+                    // Release disabled everywhere. Stay alive: the sleep at the
+                    // top of the loop prevents a busy-wait, and a later refresh
+                    // that enables release is picked up next tick.
+                    continue;
+                };
+                interval = next_interval;
+                let released = {
+                    let manager = session.services.mcp_connection_manager.read().await;
+                    manager.release_idle_servers(&policy).await
+                };
+                if !released.is_empty() {
+                    tracing::info!(
+                        thread_id = %session.conversation_id,
+                        servers = ?released,
+                        "released idle MCP server children"
+                    );
+                }
+            }
+        });
+        let previous = {
+            let mut slot = self.mcp_idle_scan_handle.lock().await;
+            slot.replace(handle)
+        };
+        if let Some(previous) = previous {
+            // One scan per session: a config reload replaces the old task.
+            previous.abort();
+        }
     }
 }
 

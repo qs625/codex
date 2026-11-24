@@ -777,6 +777,8 @@ impl Session {
                 code_mode_output_error: Mutex::new(None),
                 code_mode_output_wake: Mutex::new(None),
                 code_mode_output_wake_cancellation: tokio_util::sync::CancellationToken::new(),
+                mcp_idle_scan_handle: Mutex::new(None),
+                mcp_idle_release_policy: Mutex::new(None),
                 code_mode_output_commit: Mutex::new(Default::default()),
                 display_rollout_items: Mutex::new(if matches!(&initial_history, InitialHistory::Resumed(_)) {
                     let mut display = crate::session::display_history::DisplayRolloutItems::from_resumed(display_rollout_items);

@@ -139,6 +139,45 @@ pub(crate) struct AsyncManagedClient {
     pub(crate) child_pid: Arc<AtomicU32>,
 }
 
+/// Everything needed to (re)start one MCP server child.
+///
+/// Held by the manager so an idle release can drop the child and later restart
+/// it through the same code path used at session startup, instead of a second
+/// bespoke launch implementation.
+#[derive(Clone)]
+pub(crate) struct McpServerLaunchSpec {
+    pub(crate) server_name: String,
+    pub(crate) server: EffectiveMcpServer,
+    pub(crate) store_mode: OAuthCredentialsStoreMode,
+    pub(crate) elicitation_requests: ElicitationRequestManager,
+    pub(crate) codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
+    pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
+    pub(crate) runtime_environment: McpRuntimeEnvironment,
+    pub(crate) runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
+    pub(crate) client_elicitation_capability: ElicitationCapability,
+    pub(crate) thread_id: Option<String>,
+    pub(crate) tx_event: Sender<Event>,
+}
+
+impl McpServerLaunchSpec {
+    pub(crate) fn start(&self, cancel_token: CancellationToken) -> AsyncManagedClient {
+        AsyncManagedClient::new(
+            self.server_name.clone(),
+            self.server.clone(),
+            self.store_mode,
+            cancel_token,
+            self.tx_event.clone(),
+            self.elicitation_requests.clone(),
+            self.codex_apps_tools_cache_context.clone(),
+            Arc::clone(&self.tool_plugin_provenance),
+            self.runtime_environment.clone(),
+            self.runtime_auth_provider.clone(),
+            self.client_elicitation_capability.clone(),
+            self.thread_id.clone(),
+        )
+    }
+}
+
 impl AsyncManagedClient {
     // Keep this constructor flat so the startup inputs remain readable at the
     // single call site instead of introducing a one-off params wrapper.
@@ -242,6 +281,17 @@ impl AsyncManagedClient {
 
     pub(crate) async fn client(&self) -> Result<ManagedClient, StartupOutcomeError> {
         self.client.clone().await
+    }
+
+    /// Whether `initialize` + `tools/list` have finished.
+    ///
+    /// Before this flips, the child process exists but has not loaded its
+    /// runtime yet, so its RSS is not representative (a Node MCP server sits at
+    /// ~160KB right after `exec` and grows to hundreds of MB once V8 is up).
+    /// Diagnostics that sample RSS must wait for this to avoid recording a
+    /// startup-time snapshot as if it were steady-state memory.
+    pub(crate) fn startup_completed(&self) -> bool {
+        self.startup_complete.load(Ordering::Acquire)
     }
 
     /// Local child pid for diagnostics, available even before the client

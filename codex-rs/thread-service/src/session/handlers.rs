@@ -627,6 +627,11 @@ async fn shutdown_session_runtime(
             .shutdown(mcp_service::McpChildShutdownReason::ThreadUnload)
             .await;
     }
+    // Stop the idle-release scan so it does not keep the session (and its MCP
+    // children) alive through a task -> Arc<Session> reference.
+    if let Some(scan) = sess.mcp_idle_scan_handle.lock().await.take() {
+        scan.abort();
+    }
     sess.guardian_review_session.shutdown().await;
 
     // Preserve the shell and all pending input until every real owner has

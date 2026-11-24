@@ -39,6 +39,37 @@ pub struct AgentsToml {
     #[schemars(range(min = 1))]
     pub thread_idle_unload_sec: Option<u64>,
 
+    /// How long an MCP server child may go without serving a tool/resource
+    /// request before the session releases it. The child is restarted on the
+    /// next request, which pays the cold `initialize` + `tools/list` cost.
+    ///
+    /// Defaults to 1800 seconds (30 minutes). Installed data shows the most
+    /// expensive server (`codex_apps`) takes 2.7-4.0s to cold start, so a
+    /// shorter window would make ordinary context switching pay that cost
+    /// repeatedly.
+    ///
+    /// `0` disables idle release.
+    pub mcp_idle_release_sec: Option<u64>,
+
+    /// How often the session scans for idle MCP servers.
+    ///
+    /// Defaults to 60 seconds. This also bounds `mcp_child_idle` sample
+    /// resolution, so it should stay coarse.
+    #[schemars(range(min = 1))]
+    pub mcp_idle_scan_sec: Option<u64>,
+
+    /// Per-server override for `mcp_idle_release_sec`, keyed by MCP server
+    /// name.
+    ///
+    /// Cold-start cost differs by orders of magnitude across servers (an
+    /// in-process browser helper starts in ~5ms; a Node server that loads a
+    /// full tool catalog can take seconds), so a single global window is
+    /// either wasteful for cheap servers or too aggressive for expensive
+    /// ones. A server missing from this map uses `mcp_idle_release_sec`.
+    ///
+    /// `0` disables idle release for that server only.
+    pub mcp_idle_release_sec_by_server: Option<BTreeMap<String, u64>>,
+
     /// User-defined role declarations keyed by role name.
     ///
     /// Example:

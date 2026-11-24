@@ -101,6 +101,7 @@ use hooks_api::SharedHookRuntime;
 use hooks_api::SharedHookRuntimeFactory;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
+use mcp_service_api::McpIdleReleasePolicy;
 use mcp_service_api::McpServiceApi;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::codex_apps_tools_cache_key;
