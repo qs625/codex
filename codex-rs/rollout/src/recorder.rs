@@ -876,6 +876,11 @@ impl RolloutRecorder {
 
     /// Fully read and validate a segment as usual, but let a caller retain only
     /// its operation-local result instead of every typed history item.
+    ///
+    /// Unlike [`Self::load_rollout_snapshot`], this does not drop retired item
+    /// types (`TurnItem::Skipped`); the `fold` callback sees them. Callers that
+    /// would be confused by them must filter, as the restart-history selector
+    /// does.
     pub async fn fold_rollout_items<S>(
         path: &Path,
         mut state: S,
@@ -1547,8 +1552,14 @@ impl RolloutRecorder {
                         turn_context_dedup.shrink_if_repeated(&mut item, trimmed);
                         items.push(RolloutItem::TurnContext(item));
                     }
-                    RolloutItem::EventMsg(_ev) => {
-                        items.push(RolloutItem::EventMsg(_ev));
+                    RolloutItem::EventMsg(event) => {
+                        // A retired/unmodeled item type deserializes to
+                        // `TurnItem::Skipped`; drop the whole event so it never
+                        // reaches history, projections, or analytics.
+                        let item = RolloutItem::EventMsg(event);
+                        if !is_skipped_rollout_item(&item) {
+                            items.push(item);
+                        }
                     }
                 },
                 Err(e) => {
@@ -3593,6 +3604,21 @@ async fn write_rollout_item_if_writer(
     Ok(())
 }
 
+/// Whether `item` is the catch-all produced by reading a retired/unmodeled item
+/// type. Such items must never be written back: `TurnItem::Skipped` serializes
+/// to `{"type":"Skipped"}`, which no reader models.
+fn is_skipped_rollout_item(item: &RolloutItem) -> bool {
+    matches!(
+        item,
+        RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemCompleted(event))
+            if matches!(event.item, protocol::items::TurnItem::Skipped)
+    ) || matches!(
+        item,
+        RolloutItem::EventMsg(protocol::protocol::EventMsg::ItemStarted(event))
+            if matches!(event.item, protocol::items::TurnItem::Skipped)
+    )
+}
+
 /// Append one already-filtered rollout item to an existing rollout JSONL file.
 ///
 /// This is for metadata updates to unloaded threads. Live sessions should use
@@ -3602,6 +3628,10 @@ pub async fn append_rollout_item_to_path(
     rollout_path: &Path,
     item: &RolloutItem,
 ) -> std::io::Result<()> {
+    // A catch-all item is dropped on write; do not create a file for it.
+    if is_skipped_rollout_item(item) {
+        return Ok(());
+    }
     let rollout_path = if rollout_path.is_dir() {
         resolve_current_segment_path(rollout_path).await?
     } else {
@@ -3774,6 +3804,15 @@ struct RolloutLineRef<'a> {
 
 impl JsonlWriter {
     async fn write_rollout_item(&mut self, rollout_item: &RolloutItem) -> std::io::Result<()> {
+        // Never persist a catch-all item. `TurnItem::Skipped` is produced when
+        // reading a retired/unmodeled item type (e.g. `ConversationArtifact`);
+        // serde would serialize it as `{"type":"Skipped"}`, which is not a
+        // valid rollout item. Dropping it here keeps reads backward compatible
+        // while guaranteeing no such line is ever written (e.g. when a fork
+        // replays a history that contains one).
+        if is_skipped_rollout_item(rollout_item) {
+            return Ok(());
+        }
         // Compute the projected copy before borrowing `self` mutably for the
         // write. A repeated turn serializes identity-only; every other item is
         // written verbatim, so the borrow avoids cloning those entirely.

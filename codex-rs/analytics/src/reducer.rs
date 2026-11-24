@@ -377,7 +377,6 @@ impl TurnToolCounts {
             | ThreadItem::ClientRecovery { .. }
             | ThreadItem::ModelStreamRecovery { .. }
             | ThreadItem::CollabAgentMessage { .. }
-            | ThreadItem::ConversationArtifact { .. }
             | ThreadItem::CollabAgentStatusUpdate { .. }
             | ThreadItem::ImageView { .. }
             | ThreadItem::EnteredReviewMode { .. }
@@ -1623,7 +1622,6 @@ fn tracked_tool_item_id(item: &ThreadItem) -> Option<&str> {
         | ThreadItem::ClientRecovery { .. }
         | ThreadItem::ModelStreamRecovery { .. }
         | ThreadItem::CollabAgentMessage { .. }
-        | ThreadItem::ConversationArtifact { .. }
         | ThreadItem::CollabAgentStatusUpdate { .. }
         | ThreadItem::ImageView { .. }
         | ThreadItem::EnteredReviewMode { .. }

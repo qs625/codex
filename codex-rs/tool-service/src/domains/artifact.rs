@@ -1,6 +1,3 @@
-use protocol::items::ConversationArtifactItem;
-use protocol::items::ConversationArtifactSource;
-use protocol::items::TurnItem;
 use serde::Deserialize;
 use serde::Serialize;
 use thread_service_api::ThreadContextCapability;
@@ -53,9 +50,10 @@ pub(crate) async fn dispatch(
     let args: PublishArtifactArgs = parse_arguments(&call)?;
     let artifact = args.into_artifact()?;
     let output = publish_artifact_output(&artifact);
-    session
-        .emit_turn_item_completed(turn, TurnItem::ConversationArtifact(artifact))
-        .await;
+    // TEMPORARY BRIDGE: the `ConversationArtifact` turn item was retired from
+    // the protocol. Until the `publish_artifact` tool itself is removed, this
+    // dispatch only returns the tool output and emits no conversation item.
+    let _ = (session, turn);
 
     Ok(AnyToolResult {
         call_id: call.call_id,
@@ -108,8 +106,51 @@ struct PublishArtifactOutput {
     truncated: bool,
 }
 
+/// TEMPORARY BRIDGE: local mirror of the retired `ConversationArtifactItem`.
+/// Removed together with the `publish_artifact` tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PublishedArtifact {
+    id: String,
+    title: String,
+    source: Option<ArtifactSource>,
+    mime_type: String,
+    content: String,
+    language: Option<String>,
+    truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ArtifactSource {
+    Inline {
+        content: String,
+        mime_type: String,
+        language: Option<String>,
+        truncated: bool,
+    },
+    Url {
+        url: String,
+        mime_type: Option<String>,
+        fallback_content: Option<String>,
+    },
+}
+
+impl PublishedArtifact {
+    fn inline_source(&self) -> ArtifactSource {
+        ArtifactSource::Inline {
+            content: self.content.clone(),
+            mime_type: self.mime_type.clone(),
+            language: self.language.clone(),
+            truncated: self.truncated,
+        }
+    }
+
+    fn resolved_source(&self) -> ArtifactSource {
+        self.source.clone().unwrap_or_else(|| self.inline_source())
+    }
+}
+
 impl PublishArtifactArgs {
-    fn into_artifact(self) -> Result<ConversationArtifactItem, FunctionCallError> {
+    fn into_artifact(self) -> Result<PublishedArtifact, FunctionCallError> {
         let title = normalized_limited_required_string(self.title, "title", MAX_TITLE_CHARS)?;
         let id = format!("artifact-{}", Uuid::new_v4());
         let artifact = match self.source {
@@ -127,10 +168,10 @@ impl PublishArtifactArgs {
                     limited_optional_string(language, "source.language", MAX_LANGUAGE_CHARS)?;
                 let (content, truncated) =
                     truncate_at_char_boundary(content, MAX_INLINE_CONTENT_BYTES);
-                ConversationArtifactItem {
+                PublishedArtifact {
                     id,
                     title,
-                    source: Some(ConversationArtifactSource::Inline {
+                    source: Some(ArtifactSource::Inline {
                         content: content.clone(),
                         mime_type: mime_type.clone(),
                         language: language.clone(),
@@ -155,10 +196,10 @@ impl PublishArtifactArgs {
                     "source.fallbackContent",
                     MAX_INLINE_CONTENT_BYTES,
                 )?;
-                ConversationArtifactItem {
+                PublishedArtifact {
                     id,
                     title,
-                    source: Some(ConversationArtifactSource::Url {
+                    source: Some(ArtifactSource::Url {
                         url: url.clone(),
                         mime_type: mime_type.clone(),
                         fallback_content: fallback_content.clone(),
@@ -176,14 +217,14 @@ impl PublishArtifactArgs {
     }
 }
 
-fn artifact_source_type(artifact: &ConversationArtifactItem) -> &'static str {
+fn artifact_source_type(artifact: &PublishedArtifact) -> &'static str {
     match artifact.resolved_source() {
-        ConversationArtifactSource::Inline { .. } => "inline",
-        ConversationArtifactSource::Url { .. } => "url",
+        ArtifactSource::Inline { .. } => "inline",
+        ArtifactSource::Url { .. } => "url",
     }
 }
 
-fn publish_artifact_output(artifact: &ConversationArtifactItem) -> PublishArtifactOutput {
+fn publish_artifact_output(artifact: &PublishedArtifact) -> PublishArtifactOutput {
     PublishArtifactOutput {
         id: artifact.id.clone(),
         title: artifact.title.clone(),
@@ -392,7 +433,7 @@ mod tests {
         assert_eq!(artifact.content, "<main>Hi</main>");
         assert_eq!(
             artifact.source,
-            Some(ConversationArtifactSource::Inline {
+            Some(ArtifactSource::Inline {
                 content: "<main>Hi</main>".to_string(),
                 mime_type: "text/html".to_string(),
                 language: Some("html".to_string()),
@@ -420,7 +461,7 @@ mod tests {
         assert!(artifact.truncated);
         assert_eq!(
             artifact.source,
-            Some(ConversationArtifactSource::Inline {
+            Some(ArtifactSource::Inline {
                 content: artifact.content.clone(),
                 mime_type: "text/plain".to_string(),
                 language: None,
@@ -521,7 +562,7 @@ mod tests {
         assert_eq!(artifact.content, "Open preview");
         assert_eq!(
             artifact.source,
-            Some(ConversationArtifactSource::Url {
+            Some(ArtifactSource::Url {
                 url: "http://localhost:5173/".to_string(),
                 mime_type: Some("text/html".to_string()),
                 fallback_content: Some("Open preview".to_string()),

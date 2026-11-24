@@ -2271,7 +2271,6 @@ fn codex_thread_item_type_name(item: &app_server_protocol::ThreadItem) -> &'stat
         app_server_protocol::ThreadItem::ClientRecovery { .. } => "clientRecovery",
         app_server_protocol::ThreadItem::ModelStreamRecovery { .. } => "modelStreamRecovery",
         app_server_protocol::ThreadItem::WorkflowRunProgress { .. } => "workflowRunProgress",
-        app_server_protocol::ThreadItem::ConversationArtifact { .. } => "conversationArtifact",
         app_server_protocol::ThreadItem::EnteredReviewMode { .. } => "enteredReviewMode",
         app_server_protocol::ThreadItem::ExitedReviewMode { .. } => "exitedReviewMode",
         app_server_protocol::ThreadItem::CollabAgentToolCall { .. } => "collabAgentToolCall",

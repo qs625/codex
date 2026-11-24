@@ -283,14 +283,6 @@ impl ChatWidget {
                     /*hint*/ None,
                 );
             }
-            ThreadItem::ConversationArtifact {
-                title, mime_type, ..
-            } => {
-                self.add_info_message(
-                    format!("Conversation artifact: {title} · {mime_type}"),
-                    /*hint*/ None,
-                );
-            }
             ThreadItem::EventDrivenToolCall { .. } => {}
             ThreadItem::EventDrivenTool { .. } => {}
             ThreadItem::EventCommandCall { .. } => {}

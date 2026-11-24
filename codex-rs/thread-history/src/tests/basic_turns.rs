@@ -320,8 +320,10 @@ fn replays_client_recovery_from_limited_rollout() {
         );
     }
 
+    /// A retired/unmodeled item completion must not add anything to the built
+    /// turn.
     #[test]
-    fn maps_typed_conversation_artifact_completed_to_artifact_item() {
+    fn skipped_item_completed_adds_nothing() {
         let events = [
             EventMsg::TurnStarted(TurnStartedEvent {
                 turn_id: "turn-1".into(),
@@ -332,15 +334,7 @@ fn replays_client_recovery_from_limited_rollout() {
             EventMsg::ItemCompleted(ItemCompletedEvent {
                 thread_id: ThreadId::new(),
                 turn_id: "turn-1".into(),
-                item: CoreTurnItem::ConversationArtifact(CoreConversationArtifactItem {
-                    id: "artifact-1".into(),
-                    title: "Inline page".into(),
-                    source: None,
-                    mime_type: "text/html".into(),
-                    content: "<main>Hello</main>".into(),
-                    language: Some("html".into()),
-                    truncated: false,
-                }),
+                item: CoreTurnItem::Skipped,
                 completed_at_ms: 123,
             }),
         ];
@@ -352,23 +346,7 @@ fn replays_client_recovery_from_limited_rollout() {
         let turns = builder.finish();
 
         assert_eq!(turns.len(), 1);
-        assert_eq!(
-            turns[0].items,
-            vec![ThreadItem::ConversationArtifact {
-                id: "artifact-1".into(),
-                title: "Inline page".into(),
-                source: Some(protocol::items::ConversationArtifactSource::Inline {
-                    content: "<main>Hello</main>".into(),
-                    mime_type: "text/html".into(),
-                    language: Some("html".into()),
-                    truncated: false,
-                }),
-                mime_type: "text/html".into(),
-                content: "<main>Hello</main>".into(),
-                language: Some("html".into()),
-                truncated: false,
-            }]
-        );
+        assert!(turns[0].items.is_empty());
     }
 
     #[test]

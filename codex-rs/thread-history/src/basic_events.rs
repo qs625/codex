@@ -282,7 +282,7 @@ impl ThreadHistoryBuilder {
             | protocol::items::TurnItem::EventDrivenTool(_)
             | protocol::items::TurnItem::EventCommandEvent(_)
             | protocol::items::TurnItem::CollabAgentMessage(_)
-            | protocol::items::TurnItem::ConversationArtifact(_)
+            | protocol::items::TurnItem::Skipped
             | protocol::items::TurnItem::Reasoning(_)
             | protocol::items::TurnItem::WebSearch(_)
             | protocol::items::TurnItem::ImageView(_)
@@ -301,10 +301,12 @@ impl ThreadHistoryBuilder {
                 self.handle_projected_event_item(&EventMsg::ItemCompleted(payload.clone()));
             }
             protocol::items::TurnItem::EventDrivenTool(_)
-            | protocol::items::TurnItem::EventCommandEvent(_)
-            | protocol::items::TurnItem::ConversationArtifact(_) => {
+            | protocol::items::TurnItem::EventCommandEvent(_) => {
                 self.handle_projected_event_item(&EventMsg::ItemCompleted(payload.clone()));
             }
+            // Retired/unmodeled item types are inert: they contribute nothing
+            // to the built turn.
+            protocol::items::TurnItem::Skipped => {}
             protocol::items::TurnItem::InjectedContext(_) => {
                 if self
                     .current_turn

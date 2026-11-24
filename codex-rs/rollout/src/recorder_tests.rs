@@ -14,6 +14,7 @@ use protocol::protocol::AskForApproval;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::EventMsg;
 use protocol::protocol::RolloutItem;
+use protocol::items::TurnItem;
 use protocol::protocol::RolloutLine;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionMeta;
@@ -5552,4 +5553,112 @@ async fn last_agent_status_event_matches_full_scan() -> std::io::Result<()> {
         full_scan_last_agent_status(&path).await?
     );
     Ok(())
+}
+
+/// A rollout line with the retired `ConversationArtifact` item type must load
+/// without a parse error and must not surface the item.
+#[tokio::test]
+async fn retired_conversation_artifact_line_loads_and_is_dropped() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let ts = "2026-11-17T00:00:00Z";
+    let thread_id = "00000000-0000-4000-8000-000000000123";
+    let meta = format!(
+        r#"{{"timestamp":"{ts}","type":"session_meta","payload":{{"id":"{thread_id}","timestamp":"{ts}","cwd":"/first","originator":"fixture","cli_version":"fixture","source":"cli"}}}}"#
+    );
+    let artifact_item = format!(
+        r#"{{"timestamp":"{ts}","type":"event_msg","payload":{{"type":"item_completed","thread_id":"{thread_id}","turn_id":"turn-1","item":{{"type":"ConversationArtifact","id":"artifact-1","title":"Inline page","mimeType":"text/html","content":"<main>Hello</main>"}},"completed_at_ms":1}}}}"#
+    );
+    let user_item = format!(
+        r#"{{"timestamp":"{ts}","type":"event_msg","payload":{{"type":"item_completed","thread_id":"{thread_id}","turn_id":"turn-1","item":{{"type":"UserMessage","id":"u1","content":[]}},"completed_at_ms":2}}}}"#
+    );
+
+    let path = home.path().join("retired-artifact.jsonl");
+    fs::write(&path, [meta, artifact_item, user_item].join("\n") + "\n")?;
+
+    let (items, loaded_thread_id, parse_errors) =
+        RolloutRecorder::load_rollout_items(&path).await?;
+
+    assert_eq!(
+        parse_errors, 0,
+        "retired artifact must not count as a parse error"
+    );
+    assert_eq!(
+        loaded_thread_id.map(|id| id.to_string()),
+        Some(thread_id.to_string())
+    );
+    assert_eq!(items.len(), 2, "meta + the user item only");
+    let skipped: Vec<_> = items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                    if matches!(event.item, TurnItem::Skipped)
+            )
+        })
+        .collect();
+    assert!(
+        skipped.is_empty(),
+        "the retired artifact must not surface as a Skipped item"
+    );
+    assert!(items.iter().any(|item| matches!(
+        item,
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+            if matches!(event.item, TurnItem::UserMessage(_))
+    )));
+    Ok(())
+}
+
+/// Writing a `Skipped` item must be a no-op: no `{"type":"Skipped"}` line may
+/// ever reach the file (e.g. when a fork replays history that contains one).
+#[tokio::test]
+async fn skipped_item_is_never_written_to_rollout() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("skipped-write.jsonl");
+    let skipped = RolloutItem::EventMsg(EventMsg::ItemCompleted(
+        protocol::protocol::ItemCompletedEvent {
+            thread_id: ThreadId::new(),
+            turn_id: "turn-1".into(),
+            item: TurnItem::Skipped,
+            completed_at_ms: 1,
+        },
+    ));
+
+    append_rollout_item_to_path(&path, &skipped).await?;
+    append_rollout_item_to_path(&path, &skipped).await?;
+
+    // No file should even be created for a Skipped-only write.
+    assert!(
+        !path.exists(),
+        "a Skipped item must not create or append to a rollout file"
+    );
+    Ok(())
+}
+
+/// A compaction with a nested `Skipped` replacement must serialize without a
+/// `skipped` tag, so a fork that replays old history cannot write one back.
+#[test]
+fn compaction_with_skipped_replacement_serializes_without_skipped_tag() {
+    let compaction = protocol::items::ContextCompactionItem {
+        id: "compaction-1".into(),
+        summary: None,
+        replacement_history: vec![protocol::items::ContextCompactionReplacementItem::Skipped],
+    };
+
+    let json = serde_json::to_string(&compaction).expect("serialize compaction");
+    assert!(
+        !json.to_lowercase().contains("skipped"),
+        "nested Skipped must not serialize: {json}"
+    );
+    // The array itself must still be present (an all-filtered history becomes
+    // `replacementHistory: []`, not an omitted field).
+    let value: serde_json::Value = serde_json::from_str(&json).expect("parse back");
+    assert_eq!(
+        value
+            .get("replacementHistory")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len),
+        Some(0),
+        "replacementHistory must stay an empty array: {json}"
+    );
 }

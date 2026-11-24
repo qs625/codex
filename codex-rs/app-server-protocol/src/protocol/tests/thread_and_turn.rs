@@ -820,49 +820,45 @@ fn live_projection_preserves_ordinary_agent_json_with_operation_field() {
 }
 
 #[test]
-fn live_projection_maps_typed_conversation_artifact() {
+fn live_projection_drops_retired_conversation_artifact() {
+    // Old rollouts may still carry a `ConversationArtifact` item. It must
+    // deserialize to the inert `Skipped` variant and never project to a
+    // `ThreadItem`.
     let event =
         protocol::protocol::EventMsg::ItemCompleted(protocol::protocol::ItemCompletedEvent {
             thread_id: protocol::ThreadId::new(),
             turn_id: "turn-1".into(),
-            item: protocol::items::TurnItem::ConversationArtifact(
-                protocol::items::ConversationArtifactItem {
-                    id: "artifact-1".into(),
-                    title: "Inline chart".into(),
-                    source: None,
-                    mime_type: "image/svg+xml".into(),
-                    content: "<svg viewBox=\"0 0 10 10\"></svg>".into(),
-                    language: Some("svg".into()),
-                    truncated: false,
-                },
-            ),
+            item: protocol::items::TurnItem::Skipped,
             completed_at_ms: 1,
         });
 
-    let projected =
-        crate::protocol::event_item_projection::project_event_msg_item(&event).expect("projected");
-    let crate::protocol::event_item_projection::ProjectedEventItem::Completed { item, .. } =
-        projected
-    else {
-        panic!("expected completed item");
-    };
+    assert!(
+        crate::protocol::event_item_projection::project_event_msg_item(&event).is_none(),
+        "retired artifacts must not project to a client item"
+    );
+}
 
-    assert_eq!(
-        item,
-        ThreadItem::ConversationArtifact {
-            id: "artifact-1".into(),
-            title: "Inline chart".into(),
-            source: Some(protocol::items::ConversationArtifactSource::Inline {
-                content: "<svg viewBox=\"0 0 10 10\"></svg>".into(),
-                mime_type: "image/svg+xml".into(),
-                language: Some("svg".into()),
-                truncated: false,
-            }),
-            mime_type: "image/svg+xml".into(),
-            content: "<svg viewBox=\"0 0 10 10\"></svg>".into(),
-            language: Some("svg".into()),
-            truncated: false,
-        }
+#[test]
+fn retired_conversation_artifact_event_deserializes_and_is_dropped() {
+    let line = serde_json::json!({
+        "type": "item_completed",
+        "thread_id": "00000000-0000-4000-8000-000000000123",
+        "turn_id": "turn-1",
+        "item": {
+            "type": "ConversationArtifact",
+            "id": "artifact-1",
+            "title": "Inline chart",
+            "mimeType": "image/svg+xml",
+            "content": "<svg/>"
+        },
+        "completed_at_ms": 1
+    });
+
+    let event: protocol::protocol::EventMsg =
+        serde_json::from_value(line).expect("retired artifact event must deserialize");
+    assert!(
+        crate::protocol::event_item_projection::project_event_msg_item(&event).is_none(),
+        "retired artifact must not project to a client item"
     );
 }
 
