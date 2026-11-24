@@ -280,12 +280,12 @@
   <div class="layout">
     <aside class="index">
       <h1>Provider 模型</h1>
-      <p>目录展示 · 单一配置 · 保存与恢复</p>
+      <p>目录展示 · 单字段窗口 · 保存与恢复</p>
       <nav aria-label="设计步骤">
         <a href="#baseline">当前 baseline</a>
         <a href="#catalog">目录与手工模型</a>
         <a href="#params">参数面板</a>
-        <a href="#clamp">上限夹住提示</a>
+        <a href="#clamp">超上限提示</a>
         <a href="#draft">草稿</a>
         <a href="#save-error">保存失败</a>
         <a href="#conflict">CAS 冲突</a>
@@ -330,9 +330,9 @@
         <div class="pair">
           <figure>
             <button type="button" class="shot" data-morpheus-review-image="assets/story-catalog.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="目录模型、自定义配置与 Configured only">
-              <img src="assets/story-catalog.png" alt="完整 Providers 界面中 Models 区展示当前可见的全部目录模型、每行上下文容量和齿轮操作，DeepSeek-V4.1-Flash 带 Customized 标记并显示 max 1.2M，该行同时提供齿轮与垃圾桶，底部为 Configured only 的手工模型">
+              <img src="assets/story-catalog.png" alt="完整 Providers 界面中 Models 区展示当前可见的全部目录模型、每行只显示一个上下文容量和齿轮操作，DeepSeek-V4.1-Flash 带 Customized 标记并显示 200K context，该行同时提供齿轮与垃圾桶，底部为 Configured only 的手工模型">
             </button>
-            <figcaption>目录行按 provider + model 去重；存在自定义容量配置的模型标 Customized，没有时只显示目录值。行尾垃圾桶只暂存移除该模型的 User <code>model_options</code> 条目，可撤销，Save 才落盘。</figcaption>
+            <figcaption>目录行按 provider + model 去重；每行只显示生效的 <code>context_window</code>。存在自定义窗口配置的模型标 Customized。行尾垃圾桶只暂存移除该模型的 User <code>model_options</code> 条目，可撤销，Save 才落盘。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -354,14 +354,14 @@
 
       <section id="params" data-review-id="params" data-review-kind="story">
         <p class="eyebrow">02 · 配置</p>
-        <h2>展开一个模型，编辑三个容量参数</h2>
-        <div class="flow"><span>点击齿轮</span><span>展开参数面板</span><span>下一步：修改产生草稿</span></div>
+        <h2>展开一个模型，只设置要用的窗口</h2>
+        <div class="flow"><span>点击齿轮</span><span>展开 Context window</span><span>下一步：修改产生草稿</span></div>
         <div class="pair">
           <figure>
-            <button type="button" class="shot" data-morpheus-review-image="assets/story-params.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="参数面板：单一配置与模型默认">
-              <img src="assets/story-params.png" alt="Providers 界面展开 DeepSeek-V4.1-Flash 参数面板，Context window 显示 Modified 200,000，Max context window 显示 Modified 1,200,000，Auto compact 为 Not set">
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-params.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="参数面板：唯一可编辑的 Context window">
+              <img src="assets/story-params.png" alt="Providers 界面展开 DeepSeek-V4.1-Flash 参数面板，只有一个 Context window 输入框，显示 Modified 200,000，下方只读说明 Model limit 为 1,000,000 tokens">
             </button>
-            <figcaption>每个模型只有一份容量配置：Context window 已设为 200,000；Max context window 已改为 1,200,000；Auto compact 未设置。重置按钮清空该项并回到模型默认值。</figcaption>
+            <figcaption>每个模型只有一份窗口配置：Context window 已设为 200,000；下方只读说明模型上限 1,000,000，来自 Provider 目录，不可编辑。重置按钮清空该项并回到模型默认值。旧条目里的四个旧容量 key 不参与投影、也不阻止编辑 Context，按 contract 的旧字段规则在保存时清除。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -378,19 +378,19 @@
             </figure>
           </div>
         </div>
-        <p class="note">字段值直接就是该模型唯一的一份配置，没有额外合成层。字段下方只说明来源：Model default 或 Modified。Context window 留空时，有目录默认值就用目录默认值，否则回退到 Max context window；Auto compact 留空时由解析后的 Context window 推导。重置按钮清空该项并回到模型默认值，不把空字符串当成 0。三个值都必须为正数。</p>
+        <p class="note">用户只需回答“这个模型用多大窗口”。Context window 是该模型唯一可编辑的容量配置；字段下方只说明来源：Model default 或 Modified。留空时保留目录默认值；目录默认值也缺失时才回退到模型上限。模型上限只在输入框下方只读出现，用户没有编辑入口。重置按钮清空该项并回到模型默认值，不把空字符串当成 0。</p>
       </section>
 
       <section id="clamp" data-review-id="clamp" data-review-kind="story">
         <p class="eyebrow">03 · 上限约束</p>
-        <h2>Context window 超过上限时立即说明会被夹住</h2>
-        <div class="flow"><span>Context window 填入 1,300,000</span><span>Max context window 为 1,200,000</span><span>提示将按上限生效</span></div>
+        <h2>Context window 超过模型上限时立即说明会被夹住</h2>
+        <div class="flow"><span>Context window 填入 1,100,000</span><span>只读模型上限为 1,000,000</span><span>提示将按上限生效</span></div>
         <div class="pair">
           <figure>
-            <button type="button" class="shot" data-morpheus-review-image="assets/story-clamp.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="Context window 超出 Max context window">
-              <img src="assets/story-clamp.png" alt="Providers 参数面板中 Context window 填 1,300,000、Max context window 为 1,200,000，字段上方黄色提示写明超出上限将按 1,200,000 生效，目录行显示 1.2M context 与 max 1.2M">
+            <button type="button" class="shot" data-morpheus-review-image="assets/story-clamp.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="Context window 超出只读模型上限">
+              <img src="assets/story-clamp.png" alt="Providers 参数面板中唯一可编辑的 Context window 填 1,100,000，DeepSeek-V4.1-Flash 行显示 Unsaved 与 1M context，下方只读 Model limit 为 1,000,000 tokens，黄色提示写明超出上限将按 1,000,000 生效，底部为 Unsaved changes">
             </button>
-            <figcaption>运行时把 <code>context_window</code> 夹到 <code>min(context_window, max_context_window)</code>；提示在输入旁说明 1,300,000 将按 1,200,000 生效，不静默接受，也不篡改用户输入。</figcaption>
+            <figcaption>这是同一草稿态：运行时按只读模型上限夹住生效窗口，即 <code>min(contextWindow, maxContextWindow)</code>；提示紧跟输入框，说明 1,100,000 将按 1,000,000 生效。夹取只影响运行时解析与目录行显示，不回写输入框，所以下一步的输入仍是用户改过的值。目录行同步显示生效值 1M context 并标 Unsaved，底部为 Unsaved changes。不静默接受，不篡改输入，也不提供编辑模型上限的入口。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -406,13 +406,13 @@
       <section id="draft" data-review-id="draft" data-review-kind="story">
         <p class="eyebrow">04 · 草稿</p>
         <h2>修改参数后出现明确草稿状态</h2>
-        <div class="flow"><span>把 Max context window 改为 1,300,000</span><span>行出现 Unsaved</span><span>下一步：保存</span></div>
+        <div class="flow"><span>把 Context window 改为 1,000,000</span><span>行出现 Unsaved</span><span>下一步：保存</span></div>
         <div class="pair">
           <figure>
             <button type="button" class="shot" data-morpheus-review-image="assets/story-dirty.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="参数草稿状态">
-              <img src="assets/story-dirty.png" alt="Providers 界面中 DeepSeek-V4.1-Flash 行显示 Unsaved 标记，Max context window 已从 1,200,000 改为 1,300,000，底部出现 Unsaved changes 与 Discard/Save">
+              <img src="assets/story-dirty.png" alt="Providers 界面中 DeepSeek-V4.1-Flash 行显示 Unsaved 标记，Context window 已改为 1,000,000，行摘要同步为 1M context，底部出现 Unsaved changes 与 Discard/Save">
             </button>
-            <figcaption>草稿只属于当前 User config 编辑；切换 Provider 或 scope 前沿用现有未保存保护。</figcaption>
+            <figcaption>草稿只属于当前 User config 编辑；切换 Provider 或 scope 前沿用现有未保存保护。本步骤延续 03 的同一份旧配置草稿，因此旧字段提示仍显示，直到保存成功才清除。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -435,7 +435,7 @@
             <button type="button" class="shot" data-morpheus-review-image="assets/story-save-error.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="保存失败保留 draft">
               <img src="assets/story-save-error.png" alt="Providers 界面顶部红色提示 Could not save. Your draft is kept.，提供 Retry save 和 Copy draft，下方参数草稿仍在">
             </button>
-            <figcaption>提示与参数同屏；失败不清空输入，不改变运行中 thread，也不伪造已保存。</figcaption>
+            <figcaption>提示与参数同屏；失败不清空输入，不改变运行中 thread，也不伪造已保存。失败后仍是同一份含旧字段的草稿，旧字段提示保留到重试成功。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -458,7 +458,7 @@
             <button type="button" class="shot" data-morpheus-review-image="assets/story-conflict.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="CAS 冲突冻结写">
               <img src="assets/story-conflict.png" alt="Providers 界面顶部黄色提示 config.toml changed on disk. Save is blocked.，提供 Keep draft、Reload and discard draft、Copy draft，参数草稿保留，底部 Save 为灰色禁用">
             </button>
-            <figcaption>冲突时禁用 Save，保留草稿与磁盘版本两份事实；用户明确选择后才 reload 或继续保留。</figcaption>
+            <figcaption>冲突时禁用 Save，保留草稿与磁盘版本两份事实；用户明确选择后才 reload 或继续保留。冲突不清除草稿中的旧字段提示，也不在冲突期间做迁移写入。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -475,13 +475,13 @@
       <section id="saved" data-review-id="saved" data-review-kind="story">
         <p class="eyebrow">07 · 完成</p>
         <h2>保存成功，明确只影响新解析的 thread</h2>
-        <div class="flow"><span>Retry / Save 成功</span><span>重新展开仍为 1,300,000</span><span>完成</span></div>
+        <div class="flow"><span>Retry / Save 成功</span><span>重新展开仍为 1,000,000</span><span>完成</span></div>
         <div class="pair">
           <figure>
             <button type="button" class="shot" data-morpheus-review-image="assets/story-saved.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="保存成功反馈">
-              <img src="assets/story-saved.png" alt="Providers 界面绿色提示 Saved to User config.toml，DeepSeek-V4.1-Flash 行显示 Customized 与 max 1.3M，展开参数显示 Max context window 1,300,000">
+              <img src="assets/story-saved.png" alt="Providers 界面绿色提示 Saved to User config.toml，DeepSeek-V4.1-Flash 行显示 Customized 与 1M context，展开后唯一可编辑的 Context window 显示 1,000,000，下方只读模型上限为 1,000,000">
             </button>
-            <figcaption>成功提示写明 User <code>config.toml</code>；目录行显示保存后的 max 1.3M，同屏展开参数显示 1,300,000，证明值不是仅靠内存草稿保留；不声称运行中 thread 已变更。</figcaption>
+            <figcaption>成功提示写明 User <code>config.toml</code>；目录行显示保存后的 1M context，同屏展开 Context window 显示 1,000,000，证明值不是仅靠内存草稿保留；不声称运行中 thread 已变更。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -492,7 +492,7 @@
             </figure>
           </div>
         </div>
-        <p class="note">保存只写该模型已知的三个数值字段；不会因为展示目录而批量写 <code>model_options</code>。</p>
+        <p class="note">保存只写该模型的 <code>context_window</code>（wire 字段为 <code>contextWindow</code>）；不会因为展示目录而批量写 <code>model_options</code>，也不会写只读的模型上限。</p>
       </section>
 
       <section id="readonly" data-review-id="readonly" data-review-kind="story">
@@ -525,7 +525,7 @@
         <div class="pair">
           <figure>
             <button type="button" class="shot" data-morpheus-review-image="assets/story-load-error.png" data-source="真实 ConfigWorkspace 组件 fixture 上的设计注入" data-caption="目录读取失败降级">
-              <img src="assets/story-load-error.png" alt="Providers 界面目录计数显示不可用横线，红色提示 Model list unavailable，提供 Retry model list，说明手工模型仍可编辑，下方 Configured only 保留 example-chat">
+              <img src="assets/story-load-error.png" alt="Providers 界面 Models 标题右侧显示 Unavailable，Provider catalog 不显示计数，红色提示 Model list unavailable，提供 Retry model list，说明手工模型仍可编辑，下方 Configured only 保留 example-chat 与计数 1">
             </button>
             <figcaption>目录失败不抹掉已保存手工模型，也不阻止继续编辑与保存；Retry 只重取目录。</figcaption>
           </figure>
@@ -566,13 +566,13 @@
       <section id="narrow-params" data-review-id="narrow-params" data-review-kind="story">
         <p class="eyebrow">11 · 窄面板参数</p>
         <h2>参数在 410px 下完整可见</h2>
-        <div class="flow"><span>在窄面板点击齿轮</span><span>三个字段纵向排列</span><span>完成或重置</span></div>
+        <div class="flow"><span>在窄面板点击齿轮</span><span>Context 输入与只读上限</span><span>完成或重置</span></div>
         <div class="pair">
           <figure>
             <button type="button" class="shot" data-morpheus-review-image="assets/story-narrow-params.png" data-source="真实 ConfigWorkspace 组件 fixture · 410×957" data-caption="410px 参数面板">
-              <img src="assets/story-narrow-params.png" alt="410 宽 Providers 面板中展开 DeepSeek-V4.1-Flash 参数，Customized 徽标与 max 1.2M 可见，三个字段纵向排列，字段来源说明与 Done 可见">
+              <img src="assets/story-narrow-params.png" alt="410 宽 Providers 面板中展开 DeepSeek-V4.1-Flash 参数，顶部 Config 分区导航换行后 Application 完整可见且无横向滚动，Customized 徽标与 200K context 可见，唯一 Context window 输入框与下方只读 Model limit 1,000,000 纵向排列，字段来源说明与 Done 可见">
             </button>
-            <figcaption>Customized 徽标、模型身份、三个字段标签、单位、字段来源说明、重置按钮与 Done 同屏；输入不裁切。</figcaption>
+            <figcaption>顶部 Config 分区导航在 410px 换到第二行，Application 完整可读，无横向溢出；Customized 徽标、模型身份、Context window 输入、只读 Model limit、字段来源说明、重置按钮与 Done 同屏；没有其他容量字段，输入不裁切。</figcaption>
           </figure>
           <div class="refs">
             <figure class="ref-figure">
@@ -594,13 +594,15 @@
           <dt>身份</dt>
           <dd>目录模型以 <code>provider + model</code> 去重；同模型存在 basic <code>model_options</code> 时合并成一行。只有存在自定义容量配置时才标 Customized；没有自定义时只显示目录值。仅存在于 <code>model_options</code> 的显示在 Configured only。目录标题的条数来自当前返回集合，不写死，也不声称存在被隐藏的模型。</dd>
           <dt>移除</dt>
-          <dd>行尾垃圾桶只针对 User <code>model_options</code> 的 basic entry，不删除 Provider，也不删除目录模型本身。点击只把该条目暂存为待移除，图标变为撤销，行立即退出 Customized；Save 才从 User <code>config.toml</code> 删除整个条目（含该模型的三个容量值），Discard 或撤销恢复。Configured only 条目移除后从列表消失；目录中仍存在的模型保留为纯目录行。</dd>
+          <dd>行尾垃圾桶只针对 User <code>model_options</code> 的 basic entry，不删除 Provider，也不删除目录模型本身。点击只把该条目暂存为待移除，图标变为撤销，行立即退出 Customized；Save 才从 User <code>config.toml</code> 删除整个条目（含该模型的窗口配置），Discard 或撤销恢复。Configured only 条目移除后从列表消失；目录中仍存在的模型保留为纯目录行。</dd>
           <dt>字段</dt>
-          <dd><code>maxContextWindow</code> 是模型支持的硬上限；<code>contextWindow</code> 是实际生效窗口，必须满足 <code>contextWindow ≤ maxContextWindow</code>。保存 Context 时取 <code>min(contextWindow, maxContextWindow)</code>；只改 Max 时，<code>model/list</code> 投影也必须把保留的目录 context 夹到新 Max，不能继续返回旧值。Context 留空且未改 Max 时保留目录模型的 <code>context_window</code>；只有目录默认值也缺失时，<code>resolved_context_window()</code> 才回退到 Max context window。<code>autoCompactTokenLimit</code> 是自动 compact 阈值，留空时由解析后的 Context window 推导。每个模型只有这一份配置；重置按钮清空该项并回到模型默认值。</dd>
+          <dd>UI 只有一个可编辑容量字段 <code>contextWindow</code>，表示用户要用的窗口。保存时运行时取 <code>min(contextWindow, maxContextWindow)</code>。<code>maxContextWindow</code> 来自 Provider 目录，只在输入框下方以只读“模型上限”展示，用户不能编辑，也不写入 User <code>config.toml</code>。Context 留空时保留目录模型的 <code>context_window</code>；只有目录默认值也缺失时，<code>resolved_context_window()</code> 才回退到模型上限。重置按钮清空该项并回到模型默认值。</dd>
           <dt>读取投影</dt>
-          <dd><code>ConfigWorkspaceModelOption</code> 增加三个可选数值字段，表示该模型唯一一份自定义配置；<code>RunModel</code> 现有三个容量字段表示运行时解析后的值。UI 不做分层合成，也不显示任何“默认层 / 修改层”双数字：字段值为 <code>Some(v)</code> 时显示 v 并标 Modified；为 <code>None</code> 时留空并说明使用模型默认值。目录行有自定义配置时标 Customized。不新增纯目录 base 字段，也不扩共享 <code>Model</code> wire 类型。</dd>
+          <dd><code>ConfigWorkspaceModelOption</code> 增加可选 <code>contextWindow</code>，表示该模型唯一一份自定义窗口；<code>RunModel</code> 的 <code>maxContextWindow</code> 只作为只读上限来源。UI 不做分层合成，也不显示任何“默认层 / 修改层”双数字：<code>Some(v)</code> 时显示 v 并标 Modified；<code>None</code> 时留空并说明使用模型默认值。目录行有自定义窗口时标 Customized。不新增纯目录 base 字段，也不扩共享 <code>Model</code> wire 类型。</dd>
+          <dt>旧字段</dt>
+          <dd>已有 basic <code>model_options</code> 条目里的四个旧容量 key 属于旧版字段：旧的最大窗口、自动压缩的 token 上限与 byte 上限、以及单请求字节上限。读取时只把 wire 字段 <code>contextWindow</code> 投影到可编辑 Context（持久化 TOML 中对应 <code>context_window</code>），这些旧 key 忽略，不再覆盖只读模型上限或自动压缩推导；因此真实旧条目仍显示为 basic、可编辑，不会因这些字段被判 advanced 只读。保存该模型时在同一 CAS 写入中一并移除这四个旧 key，持久化条目只保留 TOML 的 <code>model</code>、<code>provider</code>、<code>context_window</code>；未被编辑的其他条目保持原样，不做批量迁移。若旧条目的窗口值已超出目录上限，投影与保存均按 <code>min(contextWindow, maxContextWindow)</code> 夹住，并保留超上限提示，不把旧值当作新的模型上限。四个旧 key 的精确名称只在 brief 的清除清单出现，参数面板、story 文案与验收矩阵不把它们当作可配置项。</dd>
           <dt>写入</dt>
-          <dd><code>ConfigWorkspaceModelEdit</code> 使用显式三态：字段省略 = 未编辑；<code>contextWindow</code> 等携带正数 = 设置；<code>clearContextWindow</code> / <code>clearMaxContextWindow</code> / <code>clearAutoCompactTokenLimit</code> 为 true = 移除对应 key。同一字段的设置值与清除标记互斥，后端拒绝同时出现。不要用裸 <code>Option&lt;Option&lt;i64&gt;&gt;</code> 依赖 JSON 缺失/null 区分。后端只写这三个已知字段，保留 advanced 条目只读边界。目录展示本身不触发写入。</dd>
+          <dd><code>ConfigWorkspaceModelEdit</code> 使用显式三态：字段省略 = 未编辑；<code>contextWindow</code> 携带正数 = 设置；<code>clearContextWindow</code> 为 true = 移除该 key。设置值与清除标记互斥，后端拒绝同时出现。不要用裸 <code>Option&lt;Option&lt;i64&gt;&gt;</code> 依赖 JSON 缺失/null 区分。UI 不发送 <code>maxContextWindow</code> 字段，后端写入仍只处理该模型已知字段并保留 advanced 条目只读边界。目录展示本身不触发写入。</dd>
           <dt>作用域</dt>
           <dd>参数保存到 User <code>config.toml</code>，经现有 CAS；只影响后续新解析的 thread，不改变运行中 thread。Thread scope 不提供模型参数编辑。</dd>
           <dt>失败</dt>
@@ -608,7 +610,7 @@
           <dt>目录失败</dt>
           <dd>目录请求失败只降级目录区，保留 Configured only 与保存能力；Retry 只重取目录，不清空 draft。</dd>
           <dt>响应式</dt>
-          <dd>410px 下目录与参数均单列可滚动，不产生横向溢出；Config 分区导航在窄屏换行到第二行，保持 Application 完整可读；长模型名可换行，齿轮、垃圾桶与 Done 保持可见。参数展开时滚动位置必须同时显示 Customized 徽标、模型身份、三个字段标签和 Done；目录标题与首行可同屏，Configured only 可继续向下滚动到达。</dd>
+          <dd>410px 下目录与参数均单列可滚动，不产生横向溢出；Config 分区导航在窄屏换行到第二行，保持 Application 完整可读；长模型名可换行，齿轮、垃圾桶与 Done 保持可见。参数展开时滚动位置必须同时显示 Customized 徽标、模型身份、Context window 输入、只读模型上限和 Done；目录标题与首行可同屏，Configured only 可继续向下滚动到达。</dd>
         </dl>
       </section>
 
@@ -617,15 +619,15 @@
         <h2>最小实现边界</h2>
         <dl>
           <dt>前端</dt>
-          <dd><code>ConfigWorkspace.tsx</code> 把已有 <code>props.models</code> 与 <code>snapshot.modelOptions</code> 合并成目录行；<code>snapshot.modelOptions</code> 需带三个自定义值，不能从 <code>RunModel</code> 的解析值反推。参数草稿进入现有 draft，不新增第二套保存状态。齿轮、展开面板、错误提示与窄屏样式放在现有 Providers 详情内。目录计数由当前返回集合计算；目录失败时显示不可用，不沿用上次条数。</dd>
+          <dd><code>ConfigWorkspace.tsx</code> 把已有 <code>props.models</code> 与 <code>snapshot.modelOptions</code> 合并成目录行；<code>snapshot.modelOptions</code> 只需带自定义 <code>contextWindow</code>，不能从 <code>RunModel</code> 的解析值反推。参数草稿进入现有 draft，不新增第二套保存状态。齿轮、展开面板、错误提示与窄屏样式放在现有 Providers 详情内。目录计数由当前返回集合计算；目录失败时显示不可用，不沿用上次条数。</dd>
           <dt>协议</dt>
-          <dd><code>ConfigWorkspaceModelEdit</code> 增加可选正数 <code>contextWindow</code> / <code>maxContextWindow</code> / <code>autoCompactTokenLimit</code>，以及显式 <code>clearContextWindow</code> / <code>clearMaxContextWindow</code> / <code>clearAutoCompactTokenLimit</code> 布尔标记；仅当用户编辑该模型参数时携带。保持现有 <code>index</code>、<code>model</code>、<code>provider</code>、<code>remove</code> 语义。</dd>
+          <dd><code>ConfigWorkspaceModelEdit</code> 只增加可选正数 <code>contextWindow</code> 与显式 <code>clearContextWindow</code> 布尔标记；仅当用户编辑该模型窗口时携带。只读模型上限不进入用户编辑协议。保持现有 <code>index</code>、<code>model</code>、<code>provider</code>、<code>remove</code> 语义。wire 的 <code>contextWindow</code> / <code>clearContextWindow</code> 必须映射到 User TOML 条目的 <code>context_window</code> key；不得把 camelCase wire 名写进 config.toml。</dd>
           <dt>后端</dt>
-          <dd><code>config_manager_workspace.rs</code> 对 basic 条目写入三个已知字段，值必须为正数；清除时移除对应 key。仍拒绝含未知字段的 advanced 条目。写回整个 <code>model_options</code> 时保留其他条目、原有顺序和未知字节边界，按现有 index 去重；继续复用现有 CAS 与 User scope 写入。</dd>
+          <dd><code>config_manager_workspace.rs</code> 对 basic 条目只写 TOML 的 <code>context_window</code>（由 wire <code>contextWindow</code> 映射），值必须为正数；清除时移除该 key。该条目若含旧容量 key，编辑时视为 basic 并随保存一并移除 <code>max_context_window</code>、<code>auto_compact_token_limit</code>、<code>auto_compact_byte_limit</code>、<code>max_request_bytes</code>；含其他未知字段的条目仍判 advanced 并拒绝表单写入。写回整个 <code>model_options</code> 时保留其他条目、原有顺序和未知字节边界，按现有 index 去重；继续复用现有 CAS 与 User scope 写入。</dd>
           <dt>读取</dt>
-          <dd>目录来自现有 <code>model/list</code> 投影；<code>RunModel</code> 已含三个容量值与 hidden。只需为 <code>ConfigWorkspaceModelOption</code> 增加三个自定义值；<code>RunModel</code> 和 Rust <code>Model</code> 协议均不新增纯目录 base 字段。投影层必须在 Max 变化后统一计算生效 context：即使 User 只设置了 <code>maxContextWindow</code>、没有设置 <code>contextWindow</code>，也要把保留的目录 context 夹到新 Max，不能只在 <code>contextWindow</code> 有值时夹住。UI 只显示这一份配置值与 Modified / Model default 来源，不做分层合成。目录条数由数据计算；不硬编码条数，也不声称存在 hidden 条目。保持 <code>includeHidden:false</code>，不扩大请求范围。</dd>
+          <dd>目录来自现有 <code>model/list</code> 投影；<code>RunModel</code> 已含容量值与 hidden。只需为 <code>ConfigWorkspaceModelOption</code> 增加自定义 <code>contextWindow</code>；<code>RunModel</code> 和 Rust <code>Model</code> 协议均不新增纯目录 base 字段。模型上限直接取目录/运行时值用于只读展示，不由 UI 写入；Auto compact 由运行时根据 <code>context_window</code> 推导，用户不可配置。UI 只显示这一份窗口值与 Modified / Model default 来源，不做分层合成。读取投影必须跳过旧 <code>max_context_window</code> 对目录上限的覆盖，也跳过旧 auto-compact 覆盖；只保留 <code>context_window</code>。目录条数由数据计算；不硬编码条数，也不声称存在 hidden 条目。保持 <code>includeHidden:false</code>，不扩大请求范围。</dd>
           <dt>非目标</dt>
-          <dd>不改 runtime 模型解析、不批量迁移目录、不自动保存、不把目录元数据写成 Provider 配置、不新增 hidden 展示开关。</dd>
+          <dd>不改模型目录来源、不批量迁移其他模型条目、不自动保存、不把目录元数据写成 Provider 配置、不新增 hidden 展示开关。只对用户实际保存的 basic 条目清除四个旧容量 key；其他旧条目保留到被编辑或另行迁移。</dd>
         </dl>
         <p class="note warn">以上是设计 brief，不是已实现事实。目录展示与参数写入均需 owner 按此边界实现并验证。</p>
       </section>
@@ -637,13 +639,14 @@
           <thead><tr><th>场景</th><th>通过标准</th></tr></thead>
           <tbody>
             <tr><td>目录与手工模型</td><td>展示当前 <code>model/list</code>（<code>includeHidden:false</code>）返回的全部可见模型，条数与数据源一致且由数据计算；不写死条数，不声称存在被隐藏的模型，除非数据里确实有 hidden 条目。有自定义容量配置的行标 Customized，没有时只显示目录值；Configured only 只列目录外手工模型；advanced 单独只读。垃圾桶只暂存移除该模型的 User basic entry，可撤销，目录模型与 Provider 不被删除。</td></tr>
-            <tr><td>参数编辑</td><td>每个模型只有一份容量配置；三个字段可直接设置、重置；正数校验；留空不写 0，并说明回到模型默认值。Context window 留空时，有目录默认值就用目录默认值，否则回退到 Max context window。</td></tr>
-            <tr><td>上限夹住</td><td>Context window 大于 Max context window 时，字段旁立即提示“将按 Max 生效”；目录行显示夹住后的 Context window。提示不篡改用户输入，保存后运行时取 <code>min(contextWindow, maxContextWindow)</code>。<br>只改 Max、不改 Context 时：例如目录 context 为 200,000，把 Max 改为 150,000 并保存，<code>model/list</code> 投影必须把生效 context 夹到 150,000，行摘要显示 150K context · max 150K；不得继续显示 200K。User config 不为该场景额外写入 <code>contextWindow</code>，重新打开时 Context 字段可仍为空并说明由模型默认/上限决定，但生效值必须与投影一致。</td></tr>
+            <tr><td>参数编辑</td><td>参数面板只有一个可编辑字段 Context window；可直接设置、重置；正数校验；留空不写 0，并说明回到模型默认值。Context window 留空时，有目录默认值就用目录默认值，否则回退到模型上限。模型上限以只读“模型上限”展示，来自 Provider 目录；不存在编辑模型上限的输入框、重置按钮或保存路径。参数面板没有其他容量字段。</td></tr>
+            <tr><td>超上限夹住</td><td>Context window 大于只读模型上限时，输入框下方立即提示“将按上限生效”；目录行只显示夹住后的 Context window，不显示模型上限。提示不篡改用户输入，保存后运行时取 <code>min(contextWindow, maxContextWindow)</code>。目录行在任何状态下都不并列模型上限；模型上限只在展开后的只读提示里出现。</td></tr>
             <tr><td>草稿与保存</td><td>修改只产生 draft；Save 写 User config.toml；成功提示明确只影响新 thread；运行中 thread 参数不变；保存后目录行显示保存后的值并标 Customized。</td></tr>
-            <tr><td>重新打开</td><td>保存成功后丢弃内存 draft，重新读取 workspace snapshot 并折叠再展开同一模型；三个自定义值与未设置状态保持一致。重启配置面板后仍从 User config.toml 读回，不依赖内存草稿。</td></tr>
+            <tr><td>重新打开</td><td>保存成功后丢弃内存 draft，重新读取 workspace snapshot 并折叠再展开同一模型；Context window 的自定义值与未设置状态保持一致。重启配置面板后仍从 User config.toml 的 <code>context_window</code> key 读回，不依赖内存草稿，也不接受 camelCase key。</td></tr>
+            <tr><td>旧字段兼容</td><td>构造含四个旧容量 key 的 basic 条目（如真实 <code>~/.morpheus/config.toml</code> 的 DeepSeek-V4.1-Flash）：仍显示为可编辑 Context，不判 advanced 只读；只读模型上限取目录 1,000,000，不被旧值覆盖；保存后这四个旧 key 从该条目消失，<code>context_window</code> 保留，其他模型条目字节与顺序不变；再次读取不出现旧值回填或 advanced 判定。</td></tr>
             <tr><td>失败恢复</td><td>普通失败保留 draft 与 Retry；CAS 冲突冻结写并提供保留/丢弃/复制；无静默覆盖。</td></tr>
             <tr><td>目录失败 / 只读</td><td>目录失败保留 Configured only 与保存；目录计数显示不可用，不回退为任何具体条数；advanced 条目不能进入参数表单，只能打开源文件。</td></tr>
-            <tr><td>键盘 / 窄屏</td><td>齿轮、垃圾桶与 Done 可键盘操作，焦点返回正确；410px 无横向溢出，Config 分区导航完整换行；参数态同屏显示 Customized 徽标、模型身份、字段标签与 Done；目录标题与首行可同屏，Configured only 可继续向下滚动到达。</td></tr>
+            <tr><td>键盘 / 窄屏</td><td>齿轮、垃圾桶与 Done 可键盘操作，焦点返回正确；410px 无横向溢出，Config 分区导航完整换行；参数态同屏显示 Customized 徽标、模型身份、Context window 输入、只读模型上限与 Done；目录标题与首行可同屏，Configured only 可继续向下滚动到达。</td></tr>
           </tbody>
         </table>
       </section>
@@ -651,8 +654,9 @@
       <section id="review-status" data-review-id="review-status" data-review-kind="status">
         <p class="eyebrow">Review</p>
         <h2>门禁状态</h2>
-        <p class="status" id="review-status-text">固定 <code>/self/ui_design/reviewer</code> 已于 2026-11-23 19:41 CST 对设计内容明确 <strong>PASS</strong>。审查对象为 <code>review.html</code> SHA-256 <code>55a1000bf616429c0151d60bc367974dfa2a62da317efe5304ed80a66c1f2785</code> 及同目录 15 张资产；本状态块为该哈希 PASS 后的唯一改动，设计内容未变。</p>
-        <p class="note">修订记录 2026-11-23：每个模型只保留一份容量配置；目录只标 Customized；重置改为清空并回到模型默认值；新增 Context window 超过 Max context window 时的夹住提示；目录改为展示 <code>model/list</code> 返回的全部可见集合，条数由数据计算，不声称 hidden；相关 story 图已按当前 13 条 fixture 与单一配置语义重新生成。</p>
+        <p class="status" id="review-status-text">“单字段窗口”改版已完成，固定 <code>/self/ui_design/reviewer</code> 已对 <code>review.html</code> 34f2e2f4… 与 <code>story-narrow-params.png</code> 9e988850… 明确 PASS。PASS 后仅更新本状态块，未改动任何 story 内容或资产；复审证据以 reviewer 回报与外部记录为准。</p>
+        <p class="note">修订记录 2026-11-23：每个模型只保留一份容量配置；目录只标 Customized；重置改为清空并回到模型默认值；新增超上限夹住提示；目录改为展示 <code>model/list</code> 返回的全部可见集合，条数由数据计算，不声称 hidden；相关 story 图已按当前 13 条 fixture 与单一配置语义重新生成。</p>
+        <p class="note">修订记录 2026-11-24：参数面板收缩为单一可编辑项 Context window；Max 降为只读约束，只展示 Provider 目录给出的模型上限，不再是用户配置项；Auto compact 不再是用户配置项，已从参数面板、contract 与验收矩阵移除，brief 仅保留“用户不可配置、由 <code>context_window</code> 推导”的实现说明。目录行容量标签只显示生效 <code>context_window</code>。补充旧字段规则：读取忽略旧 max/auto 覆盖，保存实际编辑的 basic 条目时清除四个旧容量 key，不做批量迁移。story 01–11 图已按单字段与 1,000,000 上限重绘。</p>
         <p class="note">产物验证为静态结构、图片路径/alt/source、键盘与窄屏实现检查；所有 story 图来自真实 ConfigWorkspace 组件 fixture 上的设计注入，不是 installed host 运行 PASS。</p>
         <p class="note">参考缺口：CAS 冲突、目录失败与 advanced 只读缺少外部参考 App 截图；“超上限夹住”沿用 DSH 容量标签参考，提示形态无直接外部参考，已如实披露。垃圾桶的暂存移除/撤销仍由 contract 与验收矩阵覆盖。</p>
       </section>
