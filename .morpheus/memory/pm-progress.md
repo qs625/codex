@@ -4002,3 +4002,36 @@ until ready.
 
 Operational note: my own probes are what put 8+ children under pid 29815. Probe
 side effects on the real install are not free; prefer temp-home isolation.
+
+### Self-audit 2026-11-24: the projection cache key collides across Sessions
+
+Reviewing my own merged code found a real defect, not a false alarm this time.
+
+`turn_projection_cache` keys on `(thread_id, revision)`. `revision` comes from
+`DisplayRolloutItems`, which is `#[derive(Default)]` with `revision: 0`, and every
+`From<Vec<RolloutItem>>` / `from_resumed` / `from_full_replay` starts from
+`default()` and bumps once — so a rebuilt Session begins at revision 1 again.
+The cache has a `remove(thread_id)` method but **no production caller**
+(`git grep 'turn_projection_cache::shared'` is empty outside the module), and no
+unload path touches it; only the 16-thread LRU ever evicts.
+
+So: thread unload → new Session → revision climbs from 1 → matches a pre-unload
+entry → stale turns.
+
+My repro attempt did **not** show wrong output: with `thread_idle_unload_sec=2`
+in a temp home, both reads returned the same 15 turns / 232 items. That is
+because the rebuilt items were identical, so the stale projection happened to be
+correct. I did not claim it was safe on that basis; the key simply does not
+encode Session identity while revision is not cross-Session monotonic.
+Unload paths do fire in production (`failed to read live thread agent status
+before idle unload` rows exist), so it is reachable.
+
+Dispatched to owner_dev with three candidate fixes and the invariant that
+same-Session repeat reads must still hit (13–85ms), real display changes must
+miss, and no cache key may leak into wire/persistence.
+
+**Lesson:** a cache keyed on a counter must prove that counter's lifetime is at
+least the cache's lifetime. I accepted "revision" without checking where it is
+initialized. When merging someone else's perf cache, the first question is what
+invalidates it and whether every invalidation edge is actually wired — a
+`remove()` that only tests call is a red flag.
