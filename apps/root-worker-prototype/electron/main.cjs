@@ -1533,6 +1533,10 @@ ipcMain.handle("codex:createThread", async (_event, payload) => {
     serviceTier: start.serviceTier ?? null,
   };
   rememberThreadRuntime(start.thread.id, runtime);
+  // Record identity from the start response directly: the thread/started
+  // notification also does, but a task tool call in between would otherwise
+  // fall back to the cwd.
+  rememberThreadIdentity(start.thread);
   return {
     thread: normalizeThread(
       name ? { ...start.thread, name } : start.thread,

@@ -436,6 +436,76 @@ class ProjectTaskStore {
     }
   }
 
+  /**
+   * Correct a task's title and/or description.
+   *
+   * Only the fields present in the call change; status, decision, and progress
+   * have their own actions. An empty description clears it, but an empty title
+   * is rejected (a task always needs a title). A call that changes nothing is
+   * an `unchanged` no-op: no version bump, no broadcast.
+   */
+  updateTask({ projectPath, taskId, title, description } = {}) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const hasTitle = title !== undefined;
+    const hasDescription = description !== undefined;
+    if (!hasTitle && !hasDescription) {
+      return taskError(
+        "nothingToUpdate",
+        "Provide a title and/or description to update.",
+      );
+    }
+    let normalizedTitle;
+    if (hasTitle) {
+      normalizedTitle = nonEmptyText(title, MAX_TITLE_CHARS);
+      if (!normalizedTitle) {
+        return taskError("invalidTitle", "A task title is required.");
+      }
+    }
+    // An explicit empty description is allowed: it clears the field.
+    const normalizedDescription = hasDescription
+      ? boundedText(description, MAX_DESCRIPTION_CHARS)
+      : undefined;
+    const task = this.getTask(project, taskId);
+    if (!task) {
+      return taskError("taskNotFound", "Task does not exist in this project.");
+    }
+    const nextTitle = hasTitle ? normalizedTitle : task.title;
+    const nextDescription = hasDescription
+      ? normalizedDescription
+      : task.description;
+    // No actual change: match setStatus's same-state no-op (no bump, no notify).
+    if (nextTitle === task.title && nextDescription === task.description) {
+      return {
+        ok: true,
+        version: this.getVersion(project),
+        task,
+        unchanged: true,
+      };
+    }
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      this.db
+        .prepare(
+          `UPDATE project_tasks
+              SET title = ?, description = ?, updated_at = ?
+            WHERE id = ? AND project_path = ?`,
+        )
+        .run(nextTitle, nextDescription, this.now(), taskId, project);
+      const version = this.bumpVersion(project);
+      this.db.exec("COMMIT");
+      return { ok: true, version, task: this.getTask(project, taskId) };
+    } catch (error) {
+      this.rollback();
+      return taskError(
+        "updateFailed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
   /** Append one progress record; history is never rewritten. */
   appendProgress({ projectPath, taskId, text, author = null } = {}) {
     const project = normalizeProjectPath(projectPath);

@@ -371,3 +371,73 @@ test("self migration skips cleanly when there is no self workspace", () => {
   assert.deepEqual(store.migrateSelfProjectPath(""), { ok: true, migrated: 0 });
   assert.deepEqual(store.migrateSelfProjectPath("/self"), { ok: true, migrated: 0 });
 });
+
+test("updateTask changes only the title and bumps the version once", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "Old", description: "keep", idempotencyKey: "k" });
+  const before = store.getSnapshot("/p");
+  const updated = store.updateTask({ projectPath: "/p", taskId: created.task.id, title: "New" });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.task.title, "New");
+  assert.equal(updated.task.description, "keep");
+  assert.equal(updated.task.status, "todo");
+  assert.equal(updated.version, before.version + 1);
+});
+
+test("updateTask can change only the description and can clear it with an empty string", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "T", description: "old desc", idempotencyKey: "k" });
+  const changed = store.updateTask({ projectPath: "/p", taskId: created.task.id, description: "new desc" });
+  assert.equal(changed.task.title, "T");
+  assert.equal(changed.task.description, "new desc");
+  const cleared = store.updateTask({ projectPath: "/p", taskId: created.task.id, description: "" });
+  assert.equal(cleared.task.description, "");
+});
+
+test("updateTask changing both fields bumps the version only once", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "A", description: "a", idempotencyKey: "k" });
+  const v = store.getVersion("/p");
+  const updated = store.updateTask({ projectPath: "/p", taskId: created.task.id, title: "B", description: "b" });
+  assert.equal(updated.task.title, "B");
+  assert.equal(updated.task.description, "b");
+  assert.equal(updated.version, v + 1);
+});
+
+test("updateTask with nothing to change is a typed error and leaves the store untouched", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "A", idempotencyKey: "k" });
+  const before = store.getSnapshot("/p");
+  const result = store.updateTask({ projectPath: "/p", taskId: created.task.id });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "nothingToUpdate");
+  assert.deepEqual(store.getSnapshot("/p"), before);
+});
+
+test("updateTask rejects an empty or whitespace title without touching the task", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "A", idempotencyKey: "k" });
+  const before = store.getSnapshot("/p");
+  for (const title of ["", "   "]) {
+    const result = store.updateTask({ projectPath: "/p", taskId: created.task.id, title });
+    assert.equal(result.error.code, "invalidTitle");
+  }
+  assert.deepEqual(store.getSnapshot("/p"), before);
+});
+
+test("updateTask with identical values is unchanged and does not bump", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "A", description: "d", idempotencyKey: "k" });
+  const v = store.getVersion("/p");
+  const result = store.updateTask({ projectPath: "/p", taskId: created.task.id, title: "A", description: "d" });
+  assert.equal(result.ok, true);
+  assert.equal(result.unchanged, true);
+  assert.equal(result.version, v);
+  assert.equal(store.getVersion("/p"), v);
+});
+
+test("updateTask on a missing task returns taskNotFound", () => {
+  const store = makeStore();
+  const result = store.updateTask({ projectPath: "/p", taskId: "ghost", title: "X" });
+  assert.equal(result.error.code, "taskNotFound");
+});

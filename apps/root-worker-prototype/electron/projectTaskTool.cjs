@@ -41,11 +41,12 @@ function projectPathFromAgentPath(agentPath) {
 }
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
   "list",
   "create",
+  "update",
   "set_status",
   "append_progress",
   "request_decision",
@@ -74,11 +75,13 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     },
     title: {
       type: "string",
-      description: "Task title. Required for create.",
+      description:
+        "Task title. Required for create; optional for update (cannot be cleared).",
     },
     description: {
       type: "string",
-      description: "Optional task description. Used by create.",
+      description:
+        "Task description. Optional for create and update; an empty string on update clears it.",
     },
     idempotencyKey: {
       type: "string",
@@ -212,6 +215,14 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           title: args.title,
           description: args.description,
           idempotencyKey: args.idempotencyKey,
+        });
+        break;
+      case "update":
+        result = store.updateTask({
+          projectPath,
+          taskId: args.taskId,
+          title: args.title,
+          description: args.description,
         });
         break;
       case "set_status":

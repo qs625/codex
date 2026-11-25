@@ -392,3 +392,81 @@ test("the broadcast project path is the agent-derived project id", () => {
   assert.deepEqual(outcome.mutatedProject, { projectPath: "/self", version: 1 });
   store.close();
 });
+
+test("update action corrects title/description and broadcasts a real change", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Wrong", description: "old", idempotencyKey: "k" },
+      { store, defaultCwd: "/p" },
+    ),
+  );
+  const outcome = executeProjectTaskTool(
+    { action: "update", taskId: created.task.id, title: "Right", description: "new" },
+    { store, defaultCwd: "/p" },
+  );
+  const updated = parse(outcome);
+  assert.equal(updated.ok, true);
+  assert.equal(updated.task.title, "Right");
+  assert.equal(updated.task.description, "new");
+  assert.deepEqual(outcome.mutatedProject, { projectPath: "/p", version: 2 });
+});
+
+test("update action on identical values is unchanged and does not broadcast", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Same", description: "same", idempotencyKey: "k" },
+      { store, defaultCwd: "/p" },
+    ),
+  );
+  const outcome = executeProjectTaskTool(
+    { action: "update", taskId: created.task.id, title: "Same", description: "same" },
+    { store, defaultCwd: "/p" },
+  );
+  assert.equal(parse(outcome).ok, true);
+  assert.equal(outcome.mutatedProject, null);
+});
+
+test("update action errors are typed and leave the board unchanged", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "A", description: "d", idempotencyKey: "k" },
+      { store, defaultCwd: "/p" },
+    ),
+  );
+  const before = store.getSnapshot("/p");
+  const nothing = parse(
+    executeProjectTaskTool({ action: "update", taskId: created.task.id }, { store, defaultCwd: "/p" }),
+  );
+  assert.equal(nothing.error.code, "nothingToUpdate");
+  const badTitle = parse(
+    executeProjectTaskTool({ action: "update", taskId: created.task.id, title: "  " }, { store, defaultCwd: "/p" }),
+  );
+  assert.equal(badTitle.error.code, "invalidTitle");
+  assert.deepEqual(store.getSnapshot("/p"), before);
+});
+
+test("update action respects agent-path scoping", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Old", idempotencyKey: "k" },
+      { store, defaultCwd: "/Users/me/dev", agentPath: "/self/owner_dev" },
+    ),
+  );
+  const outcome = executeProjectTaskTool(
+    { action: "update", taskId: created.task.id, title: "New" },
+    { store, defaultCwd: "/Users/me/dev", agentPath: "/self/owner_dev" },
+  );
+  assert.equal(parse(outcome).task.title, "New");
+  assert.equal(store.getSnapshot("/self").tasks[0].title, "New");
+  assert.equal(store.getSnapshot("/Users/me/dev").tasks.length, 0);
+});
+
+test("update is in the tool action enum and described", () => {
+  const tool = buildProjectTaskToolSpec();
+  assert.ok(tool.inputSchema.properties.action.enum.includes("update"));
+  assert.match(tool.description, /update/);
+});
