@@ -1,35 +1,31 @@
 # Project Understanding
 
-当前可复用事实与约束。历史原文与旧状态见[2026-11-11 历史](pm-progress-archive/project-understanding-history-2026-11-11.md)，
-其中旧 installed/待办状态不能覆盖本文件；其它证据从[归档索引](pm-progress-archive/index.md)查询。
+当前可复用事实与约束。历史原文见[2026-11-11 历史](pm-progress-archive/project-understanding-history-2026-11-11.md)，旧 installed/待办状态不覆盖本文件。
 
 ## 当前安装、工具链与记忆
 
-- Installed Capsule（2026-11-24）：`sha256:65cebcfb9f0be3ea11e91ad4795d819a97a486be4976f31c02277728cecafc2d`，
-  source `e4c406f7d4`，control revision 549414，`externalCurrent == selected`。含 restart-history 缓存
-  与 MCP image payload 削减；**不含** 投影缓存修复（`9ed18333a0`）与 MCP 惰性启动（未提交）。
-  PID 只是当次验收身份，非固定配置。
-- Manifest命名policy允许普通顶层bare目录名或codex前缀，semantic例外单值/utils不变；8边界测试PASS。
-  53命名诊断消除、56feature诊断保留/CI非绿；config test-support改变缺loader fallback，四crate cfg/实例仍未证。
-- Bazel生成的依赖/feature元数据不等于实际Rust cfg；本地宏只传显式crate_features，不能据query加载宣称编译或实例一致。
-  [构建边界证据](pm-progress-archive/2026-11-15-bazel-boundaries.md)保留缺包修复、严格查询与配置阻塞。
-- 已合并SDK pin：官方CLTools26.6含SDK26.5；catalog Digest对应压缩TOC SHA1，非全pkg SHA1；[认证链](pm-progress-archive/2026-11-15-sdk-acquisition.md)。
-  scratch嵌入自身编译OUT_DIR，不是后续sandbox写权限；WebRTC两独立消费者在既有hermetic模式改用本action OUT_DIR，普通Cargo不变。
-  CoreAudio/WebRTC此aarch64配置真实库构建及独立bridge字节归因PASS；最终应用链接/运行/其他架构/预编译bundle认证未证：[交付](pm-progress-archive/2026-11-15-sdk-native-delivery.md)。
-  [R302–304](pm-progress-archive/round302-304-installed.md)：metadata无生命周期覆盖权；开流复用idle预算不限制成功长流；Browser URL居中。
-  [R301](pm-progress-archive/round301-installed.md) 普通框 opacity1、新编号沿未发送集合 max；[R299](pm-progress-archive/round299-installed.md)
-  Skill/Instructions/Compact 统一无常驻字按钮、保留 title/aria；[R298](pm-progress-archive/round298-installed.md) 单个“打开文件”。
-- i18n、R290、R292、R293/R294、R296 已 installed；R295 是待用户确认的设计，未实现。
-  安装证据：[R296 integrity](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)。
+- Installed Capsule（2026-11-25）：`65cebcfb…`（source `e4c406f7d4`，control revision 549417，
+  `externalCurrent == selected`）。含 restart-history 缓存与 MCP image payload 削减；**不含** 投影缓存修复
+  （`9ed18333a0`）、usage 缓存与 MCP 惰性启动。PID 只是当次验收身份。
+- Manifest 命名 policy 允许顶层 bare 目录名或 codex 前缀，semantic 例外单值/utils 不变（8 边界测试 PASS）；53 命名诊断已消除、56 feature 诊断保留/CI 非绿。
+- Bazel 生成的依赖/feature 元数据不等于实际 Rust cfg；本地宏只传显式 crate_features，不能据 query 加载宣称编译或实例一致（[证据](pm-progress-archive/2026-11-15-bazel-boundaries.md)）。
+- 已合并 SDK pin：官方 CLTools26.6 含 SDK26.5；catalog Digest 对应压缩 TOC SHA1，非全 pkg SHA1
+  ([认证链](pm-progress-archive/2026-11-15-sdk-acquisition.md))。scratch 嵌入自身编译 OUT_DIR，不是后续
+  sandbox 写权限；WebRTC 两消费者在既有 hermetic 模式改用本 action OUT_DIR，普通 Cargo 不变。
+  CoreAudio/WebRTC 此 aarch64 配置真实库构建及独立 bridge 字节归因 PASS；最终应用链接/运行/其他架构/
+  预编译 bundle 认证未证：[交付](pm-progress-archive/2026-11-15-sdk-native-delivery.md)。
+  [R302–304](pm-progress-archive/round302-304-installed.md) metadata 无生命周期覆盖权、开流复用 idle 预算不限制成功长流；
+  [R301](pm-progress-archive/round301-installed.md)/[R299](pm-progress-archive/round299-installed.md)/[R298](pm-progress-archive/round298-installed.md) 普通框 opacity1、新编号沿未发送集合 max、无常驻字按钮但保留 title/aria、单个“打开文件”。
+- i18n、R290、R292、R293/R294、R296 已 installed；R295 待用户确认设计，未实现（[R296 证据](/Users/bytedance/.morpheus/analysis-artifacts/round296-delivery/integrity.json)）。
 - [R283–R296 installed 归档](pm-progress-archive/round283-296-installed.md)：live 仅语言切换、Config 与
   Annotate 入口有限验收；连续 Add/all-box 是 isolated fixture 证明，未向真实草稿 Add，未作真实配置写入。
 - Cargo 持久 wrapper 为 `~/.local/share/morpheus/cargo/bin/cargo`，固定 fork `v0.102.0-9`；local 与 Capsule
   构建复用同一 resolver/commandEnv（旧“Capsule 用 stock”已失效），且该 fork 忽略 build/target 目录覆盖，
   保护旧诊断输出时不得假定隔离有效；Capsule 仍用正常 pinned 链。
-- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（frequency=never 不足，此项在 GC 前返回）；
-  后续 pinned 调用显式 `--config build.gc.enabled=false`。wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入
-  最终 GC=false，其他命令未保护，不要宣称任意 alias/external 都受保护。
-- 2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary；旧哈希清单不能证明文件仍在，共享输出不得承担长期诊断归档。
+- 用户 Cargo config 已备份并仅新增 `[build.gc] enabled=false`（frequency=never 不足，此项在 GC 前返回）；后续
+  pinned 调用显式 `--config build.gc.enabled=false`，wrapper 对明确 build/metadata/test 在首个独立 `--` 前注入最终
+  GC=false，其他命令未保护。2026-11-15 pinned 构建结束自动 build.gc 删除了 guardian 原诊断 binary，旧哈希清单不能
+  证明文件仍在；共享输出不得承担长期诊断归档。
 - Shutdown 明确 ephemeral 才允许 None writer，Some writer 仍 append+flush 失败关闭；真实 owners 成功后同步
   收束 active 并保 pending，通知逐项无 await 交给现 commit owner 避免取消丢后缀。证据
   shutdown-contract-implementation-66da37f66-dev3。
@@ -298,3 +294,7 @@
   `serde_json::to_writer` 序列化每个 item 只为数字节。改这里必须先解决 key：`history_version`
   只在重写时 bump（追加/删除/标量 setter 都不 bump），需要独立的 `usage_revision`。
   缓存必须放在 `ContextManager` 的**单项字节成本**层，两条入口才能共享。
+- 冷首 `turn/start` 的 517ms ACK 里 `resume_cold_resume_thread` 占 **420ms**（Session 构建），
+  `resume_full_read` 仅 46ms、`resume_load_config` 12ms；热 `loaded_projected` turn 是 28ms。
+  MCP 不影响 ACK（有/无 MCP 两臂差 20ms 内），它影响首 token：`startup_prewarm_build_tools`
+  1.1–2.3s 被 `run_turn` 前串行 await（`tasks/regular.rs:70`）。

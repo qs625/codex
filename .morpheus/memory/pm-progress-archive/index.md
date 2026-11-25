@@ -1,5 +1,9 @@
 # PM Progress Archive Index
 
+- [2026-11-24 early attribution and corrections](2026-11-24-early-attribution.md): 16 条 11-24 早期记录，含跨进程聚合错误、projection cache 从未生效的撤回、`turn_*` 桶静默丢弃、MCP 子进程 1.7GB V8 堆。过程性结论已被后续取代，当前队列在 `../pm-progress.md`。
+
+- [2026-11-22/23 throughput and resume](2026-11-22-23-throughput-and-resume.md): 87 条，覆盖 byte guard、并行 skill 扫描、request-body guard、display-store 瘦身、resume config 去重。旧安装版本与队列不作为当前授权。
+
 - [2026-11-19 goal narrative and early batches](2026-11-19-20-goal-narrative-and-early-batches.md): verbatim former active-file body from the 2026-11-19 goal narrative through the 2026-11-20 batch records (cold-open/send baselines, listener/symbol/space recovery, 429 retry, compact guard, skills reference scan). Current queue, capsule `022da2ae` acceptance and the model-catalog attribution are in `../pm-progress.md`; consumed measurements and installed capsules here are not current authority.
 
 - [First batch and installed recovery failure](2026-11-19-first-batch-and-installed-recovery-failure.md): installed273807/df7b, consumed diagnostic capture, first recovery tests vs actual failure, catalog mismatch, normal VM evidence and retained-display investigation. Current queue is in `../pm-progress.md`; old states do not override it.
