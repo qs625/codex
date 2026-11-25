@@ -2086,6 +2086,45 @@ pub(crate) fn take_fast_shrink_hits() -> usize {
     FAST_SHRINK_HITS.with(|hits| hits.replace(0))
 }
 
+// Counts shrinks confirmed by the byte-identical-remainder shortcut instead of
+// the typed shadow comparison.
+//
+// The shortcut only ever *adds* a reason to shrink; everything it declines
+// still reaches the shadow, which stays authoritative. Items alone cannot show
+// the difference (both paths produce the same item), so this counter proves the
+// shortcut is actually being taken.
+#[cfg(test)]
+thread_local! {
+    static BYTE_SHRINK_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_byte_shrink_hits() -> usize {
+    BYTE_SHRINK_HITS.with(|hits| hits.replace(0))
+}
+
+// Test-only kill switch for the byte shortcut, so a test can prove that
+// forcing every line through the typed shadow yields identical items.
+#[cfg(test)]
+thread_local! {
+    static BYTE_SHRINK_DISABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_byte_shrink_disabled(disabled: bool) {
+    BYTE_SHRINK_DISABLED.with(|flag| flag.set(disabled));
+}
+
+#[cfg(test)]
+fn byte_shrink_disabled() -> bool {
+    BYTE_SHRINK_DISABLED.with(|flag| flag.get())
+}
+
+#[cfg(not(test))]
+fn byte_shrink_disabled() -> bool {
+    false
+}
+
 // Counts loaded-resume head lines skipped without decoding. A projection-level
 // test needs this: if the shortcut is disabled the projection still returns
 // correct facts, so only the skip count proves the fast path ran at all.
@@ -2121,6 +2160,8 @@ type SnapshotPair = (
 struct DedupBaseline {
     typed: SnapshotPair,
     raw: Option<RawSections>,
+    /// Byte-level shortcut input for the same record, when it could be located.
+    snapshot: Option<RawSnapshotBaseline>,
 }
 
 /// Raw JSON text of one record's `sections` payloads.
@@ -2130,6 +2171,94 @@ struct DedupBaseline {
 struct RawSections {
     prepared: String,
     assembly: Option<String>,
+}
+
+/// The last record whose full payload was kept, stored so a later line can be
+/// recognised by comparing bytes instead of re-parsing them.
+///
+/// `span` is the raw JSON text of that record's `init_context_snapshot` value
+/// and `shrunk_json` is that same snapshot with both `sections` arrays cleared,
+/// which is exactly the shape `shrink_if_repeated` produces. When a later line
+/// carries an identical snapshot text, the shortcut splices the shrunk form in,
+/// parses the small remainder, and gets the same item the typed path would.
+struct RawSnapshotBaseline {
+    /// Raw JSON text of the snapshot value.
+    span: Vec<u8>,
+    /// Raw bytes from the end of the snapshot value to the end of the line.
+    ///
+    /// `serde_json` writes the same trailing fields after the snapshot on every
+    /// line, so a byte-identical tail lets a later line locate the snapshot end
+    /// from the line end without scanning the 2 MB object.
+    suffix: Vec<u8>,
+    shrunk_json: Vec<u8>,
+}
+
+/// Key that introduces the snapshot value a `turn_context` payload carries.
+const SNAPSHOT_VALUE_MARKER: &[u8] = b"\"init_context_snapshot\":";
+
+/// End offset (exclusive) of the JSON object that starts at `start`.
+///
+/// Mirrors the string-aware brace scan used elsewhere in this crate: strings are
+/// skipped whole with backslash-parity escape handling, so a brace inside a
+/// string can never close the object early. Returns `None` for anything it
+/// cannot close, which callers treat as "decline the fast path".
+fn json_object_end(bytes: &[u8], start: usize) -> Option<usize> {
+    if bytes.get(start) != Some(&b'{') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut cursor = start;
+    while cursor < bytes.len() {
+        let found = memchr::memchr3(b'"', b'{', b'}', &bytes[cursor..])?;
+        let index = cursor + found;
+        match bytes[index] {
+            b'"' => {
+                let mut next = index + 1;
+                loop {
+                    let quote = memchr::memchr(b'"', &bytes[next..])?;
+                    let quote_index = next + quote;
+                    let mut backslashes = 0usize;
+                    let mut probe = quote_index;
+                    while probe > 0 && bytes[probe - 1] == b'\\' {
+                        backslashes += 1;
+                        probe -= 1;
+                    }
+                    next = quote_index + 1;
+                    if backslashes % 2 == 0 {
+                        break;
+                    }
+                }
+                cursor = next;
+            }
+            b'{' => {
+                depth += 1;
+                cursor = index + 1;
+            }
+            _ => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(index + 1);
+                }
+                cursor = index + 1;
+            }
+        }
+    }
+    None
+}
+
+/// Start offset of the `init_context_snapshot` value in a `turn_context` line.
+///
+/// Declines when the marker is missing or appears more than once: a duplicate
+/// key makes serde's result ambiguous, so the shortcut must not guess. It also
+/// requires the value to start at `{`, so a marker that only appears inside a
+/// string cannot be mistaken for the real key.
+fn locate_snapshot_start(bytes: &[u8]) -> Option<usize> {
+    let marker = memchr::memmem::find(bytes, SNAPSHOT_VALUE_MARKER)?;
+    let value_start = marker + SNAPSHOT_VALUE_MARKER.len();
+    if memchr::memmem::find(&bytes[value_start..], SNAPSHOT_VALUE_MARKER).is_some() {
+        return None;
+    }
+    (bytes.get(value_start) == Some(&b'{')).then_some(value_start)
 }
 
 /// Cheap pre-filter for the resume fast path.
@@ -2308,6 +2437,13 @@ impl TurnContextDedupState {
     /// call [`Self::shrink_if_repeated`], keeping dedup decisions identical to
     /// the baseline.
     fn try_shrink_from_raw(&self, trimmed: &str) -> Option<protocol::protocol::TurnContextItem> {
+        if !byte_shrink_disabled()
+            && let Some(item) = self.try_shrink_from_identical_bytes(trimmed)
+        {
+            #[cfg(test)]
+            BYTE_SHRINK_HITS.with(|hits| hits.set(hits.get() + 1));
+            return Some(item);
+        }
         let shadow: TurnContextLineShadow = serde_json::from_str(trimmed).ok()?;
         if shadow.kind != "turn_context" {
             return None;
@@ -2352,6 +2488,85 @@ impl TurnContextDedupState {
             && assembly_identity_matches
             && assembly_sections_match)
         {
+            return None;
+        }
+        Some(shadow.payload.into_shrunk())
+    }
+
+    /// Shrinks a line whose snapshot is byte-identical to a kept baseline.
+    ///
+    /// This is a *one-way* shortcut: identical bytes imply identical parsed
+    /// values, so the typed comparison in [`Self::shrink_if_repeated`] would
+    /// accept the record. Anything this cannot prove is declined, and the
+    /// caller then runs the authoritative shadow comparison.
+    ///
+    /// The win is that the 2 MB snapshot never reaches serde: it is replaced by
+    /// the baseline's already-shrunk snapshot before parsing, so only the small
+    /// remainder is deserialized.
+    fn try_shrink_from_identical_bytes(
+        &self,
+        trimmed: &str,
+    ) -> Option<protocol::protocol::TurnContextItem> {
+        // Nothing to match against yet (first record, or no locatable baseline):
+        // skip the marker scan entirely. This is the common case for small
+        // rollouts, where the scan would only ever fail.
+        if !self
+            .last_by_id
+            .values()
+            .any(|baseline| baseline.snapshot.is_some())
+        {
+            return None;
+        }
+        let bytes = trimmed.as_bytes();
+        let value_start = locate_snapshot_start(bytes)?;
+        // The trailing fields after the snapshot are written identically on
+        // every line, so comparing that fixed-length tail locates the snapshot
+        // end from the line end without scanning the 2 MB object.
+        let (baseline_id, snapshot_baseline) =
+            self.last_by_id.iter().find_map(|(id, baseline)| {
+                let snapshot = baseline.snapshot.as_ref()?;
+                if bytes.len() < snapshot.suffix.len() + value_start {
+                    return None;
+                }
+                let tail_start = bytes.len() - snapshot.suffix.len();
+                if bytes[tail_start..] != snapshot.suffix[..] {
+                    return None;
+                }
+                // The snapshot must be exactly the baseline's byte span.
+                if tail_start < value_start
+                    || &bytes[value_start..tail_start] != snapshot.span.as_slice()
+                {
+                    return None;
+                }
+                Some((id, snapshot))
+            })?;
+        let value_end = bytes.len() - snapshot_baseline.suffix.len();
+
+        // Replace the huge snapshot with the baseline's shrunk form, so the
+        // shadow parses only the small remainder. The resulting snapshot is
+        // exactly `snapshot_baseline` with both `sections` cleared.
+        let mut spliced =
+            Vec::with_capacity(trimmed.len() - (value_end - value_start)
+                + snapshot_baseline.shrunk_json.len());
+        spliced.extend_from_slice(&bytes[..value_start]);
+        spliced.extend_from_slice(&snapshot_baseline.shrunk_json);
+        spliced.extend_from_slice(&bytes[value_end..]);
+        let spliced = std::str::from_utf8(&spliced).ok()?;
+
+        let shadow: TurnContextLineShadow = serde_json::from_str(spliced).ok()?;
+        if shadow.kind != "turn_context" {
+            return None;
+        }
+        let prepared = shadow
+            .payload
+            .init_context_snapshot
+            .as_ref()?
+            .prepared_display_item
+            .as_ref()?;
+        // Final guard: the record must still be the one the baseline describes.
+        // A mismatch can only happen if the span was mis-located, and declining
+        // here turns that into a fallback instead of a wrong shrink.
+        if prepared.id != *baseline_id {
             return None;
         }
         Some(shadow.payload.into_shrunk())
@@ -2404,6 +2619,26 @@ impl TurnContextDedupState {
             return true;
         }
         let typed: SnapshotPair = (prepared.clone(), snapshot.assembly.clone());
+        // Snapshot baseline for the byte shortcut: the exact text of this
+        // record's snapshot plus that snapshot with both sections cleared, so a
+        // later byte-identical line can skip the 2 MB parse.
+        let snapshot_baseline = locate_snapshot_start(trimmed.as_bytes()).and_then(
+            |value_start| {
+                let value_end = json_object_end(trimmed.as_bytes(), value_start)?;
+                let mut shrunk = snapshot.clone();
+                if let Some(prepared) = shrunk.prepared_display_item.as_mut() {
+                    prepared.sections.clear();
+                }
+                if let Some(assembly) = shrunk.assembly.as_mut() {
+                    assembly.sections.clear();
+                }
+                Some(RawSnapshotBaseline {
+                    span: trimmed.as_bytes()[value_start..value_end].to_vec(),
+                    suffix: trimmed.as_bytes()[value_end..].to_vec(),
+                    shrunk_json: serde_json::to_vec(&shrunk).ok()?,
+                })
+            },
+        );
         // The raw baseline is read back from the same line that produced
         // `typed`, so the two entries always describe one record. A shadow
         // failure stores `None`, disabling the fast path for this id only.
@@ -2419,7 +2654,14 @@ impl TurnContextDedupState {
                         .map(|assembly| assembly.sections.get().to_owned()),
                 })
             });
-        self.last_by_id.insert(id, DedupBaseline { typed, raw });
+        self.last_by_id.insert(
+            id,
+            DedupBaseline {
+                typed,
+                raw,
+                snapshot: snapshot_baseline,
+            },
+        );
         false
     }
 }
