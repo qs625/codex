@@ -30,6 +30,7 @@ test("dynamic tool declaration is a well-formed function tool", () => {
   assert.equal(tool.name, PROJECT_TASK_TOOL_NAME);
   assert.equal(tool.inputSchema.type, "object");
   assert.deepEqual(tool.inputSchema.required, ["action"]);
+  assert.ok(tool.inputSchema.properties.action.enum.includes("list"));
   assert.ok(tool.inputSchema.properties.action.enum.includes("create"));
   assert.ok(tool.inputSchema.properties.action.enum.includes("resolve_decision"));
 });
@@ -316,4 +317,25 @@ test("list on an empty project returns an empty tasks array", () => {
   assert.equal(listed.projectPath, "/empty");
   assert.deepEqual(listed.tasks, []);
   store.close();
+});
+
+test("list surfaces a snapshot failure as a typed error without broadcasting", () => {
+  const failingStore = {
+    getSnapshot() {
+      return {
+        ok: false,
+        error: { code: "invalidProjectPath", message: "bad path" },
+      };
+    },
+  };
+  const outcome = executeProjectTaskTool(
+    { action: "list" },
+    { store: failingStore, defaultCwd: "/p" },
+  );
+  const listed = parse(outcome);
+
+  assert.equal(listed.ok, false);
+  assert.equal(listed.error.code, "invalidProjectPath");
+  assert.equal(listed.error.message, "bad path");
+  assert.equal(outcome.mutatedProject, null);
 });
