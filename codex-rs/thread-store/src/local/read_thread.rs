@@ -132,25 +132,20 @@ async fn read_thread_after_writer_miss(
         };
         if !params.include_history || history.is_some() {
             metadata.rollout_path = head_path;
-            let mut thread = if let Some(history) = history.as_ref() {
-                stored_thread_from_sqlite_metadata_with_forked_from_id(
-                    store,
-                    metadata,
-                    history.forked_from_id,
-                )
-                .await
-            } else {
-                stored_thread_from_sqlite_metadata(store, metadata).await
+            let mut thread = match history.as_ref() {
+                Some(history) => {
+                    stored_thread_from_sqlite_metadata_with_forked_from_id(
+                        store,
+                        metadata,
+                        history.forked_from_id,
+                    )
+                    .await
+                }
+                None => {
+                    build_metadata_only_thread(store, metadata, params.include_archived, thread_id)
+                        .await
+                }
             };
-            if !params.include_history
-                && let Some(rollout_path) = thread.rollout_path.clone()
-                && let Ok(rollout_thread) = read_thread_from_rollout_path(store, rollout_path).await
-                && rollout_thread.thread_id == thread_id
-                && (params.include_archived || rollout_thread.archived_at.is_none())
-                && !rollout_thread.preview.is_empty()
-            {
-                thread = prefer_rollout_summary_with_sqlite_metadata(thread, rollout_thread);
-            }
             if let Some(history) = history {
                 thread.history = Some(StoredThreadHistory {
                     thread_id,
@@ -178,6 +173,43 @@ async fn read_thread_after_writer_miss(
         });
     }
     Ok(thread)
+}
+
+/// Builds the metadata-only thread, reusing the rollout read's head scan.
+///
+/// The rollout read (`read_thread_from_rollout_path`) already scans the head for
+/// the `SessionMetaLine`, which is where `forked_from_id` and the rollout
+/// provider come from. Handing that value to the metadata projection drops a
+/// second, byte-identical scan of the same file. When the rollout cannot be
+/// read, the metadata projection still performs its own scan so the result
+/// matches the previous behavior exactly.
+async fn build_metadata_only_thread(
+    store: &LocalThreadStore,
+    metadata: ThreadMetadata,
+    include_archived: bool,
+    thread_id: protocol::ThreadId,
+) -> StoredThread {
+    let rollout_thread = read_thread_from_rollout_path(store, metadata.rollout_path.clone())
+        .await
+        .ok();
+    let Some(rollout_thread) = rollout_thread else {
+        return stored_thread_from_sqlite_metadata(store, metadata).await;
+    };
+    let forked_from_id = rollout_thread.forked_from_id;
+    let sqlite_thread = stored_thread_from_sqlite_metadata_with_forked_from_id(
+        store,
+        metadata,
+        forked_from_id,
+    )
+    .await;
+    let usable = rollout_thread.thread_id == thread_id
+        && (include_archived || rollout_thread.archived_at.is_none())
+        && !rollout_thread.preview.is_empty();
+    if usable {
+        prefer_rollout_summary_with_sqlite_metadata(sqlite_thread, rollout_thread)
+    } else {
+        sqlite_thread
+    }
 }
 
 /// Opt-in bucket timing for [`read_loaded_resume_thread`].
@@ -1626,6 +1658,163 @@ mod tests {
             .expect("read thread");
 
         assert_eq!(thread.name, Some("Saved title".to_string()));
+    }
+
+    /// The metadata-only read must scan the head once, not twice.
+    ///
+    /// `forked_from_id` comes from the same `SessionMetaLine` the rollout
+    /// summary already read. Comparing only the returned fields cannot detect a
+    /// regression, because both scans produce the same value; the scan counter
+    /// makes the redundant work visible.
+    #[tokio::test]
+    async fn metadata_only_read_scans_the_head_once() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(231);
+        let parent_uuid = Uuid::from_u128(232);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let parent_thread_id =
+            ThreadId::from_string(&parent_uuid.to_string()).expect("valid parent thread id");
+        let rollout_path = write_session_file_with_fork(
+            home.path(),
+            home.path().join("sessions/2025/01/03"),
+            "2025-01-03T12-02-00",
+            uuid,
+            "Forked user message",
+            Some("test-provider"),
+            Some(parent_uuid),
+        )
+        .expect("forked session file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, rollout_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        runtime
+            .upsert_thread(&builder.build(config.default_model_provider_id.as_str()))
+            .await
+            .expect("state db upsert should succeed");
+        store
+            .session_meta_line_scans
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+
+        assert_eq!(
+            thread.forked_from_id,
+            Some(parent_thread_id),
+            "reusing the summary's scan must not lose the forked-from id"
+        );
+        assert_eq!(
+            store
+                .session_meta_line_scans
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "the rollout summary's head scan already carries forked_from_id, \
+             so the metadata projection must not scan the head again"
+        );
+    }
+
+    /// The reused `forked_from_id` must survive when the summary is unusable.
+    ///
+    /// This is the branch where the metadata thread is returned as-is, so a
+    /// regression that dropped the rollout's value (or fell back to scanning)
+    /// would only show up here. The rollout has no user message, so its preview
+    /// is empty and the SQLite row wins the projection; the test also pins that
+    /// SQLite preview and that no fallback scan ran.
+    #[tokio::test]
+    async fn metadata_only_read_keeps_forked_id_when_summary_is_unusable() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(241);
+        let parent_uuid = Uuid::from_u128(242);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let parent_thread_id =
+            ThreadId::from_string(&parent_uuid.to_string()).expect("valid parent thread id");
+        let day_dir = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day_dir).expect("day dir");
+        let rollout_path = day_dir.join(format!("rollout-2025-01-03T12-03-00-{uuid}.jsonl"));
+        let meta = serde_json::json!({
+            "timestamp": "2025-01-03T12:03:00Z",
+            "type": "session_meta",
+            "payload": {
+                "id": uuid,
+                "forked_from_id": parent_uuid,
+                "timestamp": "2025-01-03T12:03:00Z",
+                "cwd": home.path(),
+                "originator": "test_originator",
+                "cli_version": "test_version",
+                "source": "cli",
+                "model_provider": "test-provider",
+            },
+        });
+        let context = serde_json::json!({
+            "timestamp": "2025-01-03T12:03:01Z",
+            "type": "turn_context",
+            "payload": {"cwd": "."},
+        });
+        std::fs::write(&rollout_path, format!("{meta}\n{context}\n")).expect("rollout file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, rollout_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.preview = Some("sqlite preview".to_string());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+        store
+            .session_meta_line_scans
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+
+        assert_eq!(
+            thread.forked_from_id,
+            Some(parent_thread_id),
+            "the unusable-summary branch must still carry the rollout's forked-from id"
+        );
+        assert_eq!(
+            thread.preview, "sqlite preview",
+            "an empty rollout preview must not replace the SQLite preview"
+        );
+        assert_eq!(
+            store
+                .session_meta_line_scans
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "the rollout read already scanned the head, so no fallback scan is needed"
+        );
     }
 
     #[tokio::test]
