@@ -192,6 +192,12 @@ app.whenReady().then(async () => {
     createBrowserPanelTab: createTab, closeBrowserPanelTab: closeTab, createWindow,
     sendBrowserPanelState: panel => context.captureBrowserWindowNavigation(panel),
     navigateBrowserMcpTab: (entry, url, signal) => localFiles.navigate(entry, url, signal),
+    // The production adapter also exposes the project-task seams. This fixture
+    // only drives Browser/persistence behavior, so these are inert stand-ins
+    // that keep the main.cjs slice constructible without a real store or map.
+    getProjectTaskStore: () => null,
+    threadCwdById: new Map(),
+    broadcastProjectTasksChanged: () => {},
   });
   for (const name of ["restoreBrowserStartupWindows", "validateBrowserRestoreThread", "restoreBrowserWindowTabs",
     "browserPanelNavigationSnapshot", "captureBrowserWindowNavigation", "freezeBrowserNavigationForQuit",

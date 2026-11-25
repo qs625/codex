@@ -162,6 +162,12 @@ app.whenReady().then(async () => {
     },
     closeBrowserPanelTab: async (_panel, tabId) => { const tab = tabs.find(item => item.id === tabId); if (tab) await closeTab(tab); },
     sendBrowserPanelState() {},
+    // The production adapter also exposes the project-task seams. The fixture
+    // only drives the Browser surface, so these are inert stand-ins that keep
+    // the slice constructible without a real store or thread map.
+    getProjectTaskStore: () => null,
+    threadCwdById: new Map(),
+    broadcastProjectTasksChanged: () => {},
   });
   server = createBrowserMcpServer({ ...tools, timeoutMs: 1000 });
   const endpoint = await server.start();

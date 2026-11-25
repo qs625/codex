@@ -2,10 +2,43 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools, pageOperation, supportedUrl, pressKey } = require("./browserMcpTools.cjs");
+const { ProjectTaskStore } = require("./projectTaskStore.cjs");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { EventEmitter } = require("node:events");
+
+// Builds the real MCP adapter with a real in-memory task store, so the tests
+// exercise the same wiring main.cjs uses (store + thread cwd + broadcast).
+function makeProjectTaskTools(overrides = {}) {
+  let counter = 0;
+  const store = new ProjectTaskStore({
+    filePath: ":memory:",
+    generateId: () => `task-${++counter}`,
+  });
+  const broadcasts = [];
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    projectTaskStore: () => store,
+    threadCwd: (threadId) => (threadId === "A" ? "/proj" : null),
+    broadcastProjectTasksChanged: (projectPath, version) =>
+      broadcasts.push([projectPath, version]),
+    ...overrides,
+  });
+  return { tools, store, broadcasts };
+}
+
+function startTaskServer(tools) {
+  const server = createBrowserMcpServer(tools);
+  return {
+    server,
+    post: async (endpoint, body) => (await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+    })).json(),
+  };
+}
 
 test("main-only restored ownership keeps UI tabs unowned and rejects cross-thread access", async () => {
   const contents = new EventEmitter();
@@ -129,7 +162,9 @@ test("HTTP lifecycle, JSON-RPC handshake, validation, cancellation and restart",
     const initialized = await (await post({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json();
     assert.equal(initialized.result.protocolVersion, "2025-06-18");
     assert.equal((await post({ method: "notifications/initialized" })).status, 202);
-    assert.equal((await (await post({ id: 2, method: "tools/list" })).json()).result.tools[0].name, "browser");
+    // tools/list echoes whatever the adapter published, untouched.
+    const listed = (await (await post({ id: 2, method: "tools/list" })).json()).result.tools;
+    assert.deepEqual(listed.map((tool) => tool.name), ["browser"]);
     assert.equal((await (await post({ id: 3, method: "tools/call", params: { name: "browser", arguments: {} } })).json()).result.structuredContent.error.code, "thread_required");
     const waiting = post({ id: 4, method: "tools/call", params: { name: "browser", _meta: { threadId: "A" } } });
     await post({ method: "notifications/cancelled", params: { requestId: 4, _meta: { threadId: "A" } } });
@@ -231,6 +266,132 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
+test("tools/list publishes both browser and manage_project_tasks", async () => {
+  const { tools, store } = makeProjectTaskTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const listed = (await post(endpoint, { id: 1, method: "tools/list" })).result.tools;
+    assert.deepEqual(listed.map((tool) => tool.name), ["browser", "manage_project_tasks"]);
+    const task = listed.find((tool) => tool.name === "manage_project_tasks");
+    assert.equal(task.inputSchema.type, "object");
+    assert.ok(task.inputSchema.properties.action.enum.includes("list"));
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("MCP create lands a task and broadcasts once", async () => {
+  const { tools, store, broadcasts } = makeProjectTaskTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "manage_project_tasks",
+        arguments: { action: "create", title: "Ship it", idempotencyKey: "k1" },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.ok, true);
+    assert.equal(reply.result.structuredContent.task.title, "Ship it");
+    assert.equal(store.getSnapshot("/proj").tasks.length, 1);
+    assert.deepEqual(broadcasts, [["/proj", 1]]);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("MCP list returns the snapshot and does not broadcast", async () => {
+  const { tools, store, broadcasts } = makeProjectTaskTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "manage_project_tasks",
+        arguments: { action: "create", title: "One", idempotencyKey: "k1" },
+        _meta: { threadId: "A" },
+      },
+    });
+    broadcasts.length = 0;
+    const listed = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: { name: "manage_project_tasks", arguments: { action: "list" }, _meta: { threadId: "A" } },
+    });
+    assert.equal(listed.result.isError, false);
+    assert.equal(listed.result.structuredContent.projectPath, "/proj");
+    assert.deepEqual(listed.result.structuredContent.tasks.map((task) => task.title), ["One"]);
+    assert.deepEqual(broadcasts, []);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("task tool errors stay typed MCP results and never break the connection", async () => {
+  const { tools, store } = makeProjectTaskTools({
+    projectTaskStore: () => {
+      throw new Error("disk on fire");
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: { name: "manage_project_tasks", arguments: { action: "list" }, _meta: { threadId: "A" } },
+    });
+    // A successful JSON-RPC envelope carrying a typed tool error, not a
+    // JSON-RPC error.
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "storeUnavailable");
+    // The listener is still alive after the error.
+    assert.equal((await post(endpoint, { id: 2, method: "ping" })).result !== undefined, true);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("task tool without thread identity returns a typed error and writes nowhere", async () => {
+  const { tools, store, broadcasts } = makeProjectTaskTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: { name: "manage_project_tasks", arguments: { action: "create", title: "X", idempotencyKey: "k" } },
+    });
+    // No thread metadata at all: the server rejects before dispatch.
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "thread_required");
+
+    // Thread present but with no known cwd: typed missingCwd, no write.
+    const noCwd = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: {
+        name: "manage_project_tasks",
+        arguments: { action: "create", title: "X", idempotencyKey: "k" },
+        _meta: { threadId: "unknown-thread" },
+      },
+    });
+    assert.equal(noCwd.result.isError, true);
+    assert.equal(noCwd.result.structuredContent.error.code, "missingCwd");
+    assert.equal(store.getSnapshot("/proj").tasks.length, 0);
+    assert.deepEqual(broadcasts, []);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
 test("HTTP rejects browser-origin and non-JSON POSTs before any tool side effects", async () => {
   let calls = 0;
   const server = createBrowserMcpServer({ tools: [], callTool: async () => { calls++; return {}; } });
@@ -277,6 +438,11 @@ test("actual main adapter uses owned, selected, then any existing host without U
       return tab;
     },
     navigateBrowserMcpTab: async () => {},
+    // The adapter now also exposes the project-task seams; the sandbox only
+    // needs them to exist because the slice references them by name.
+    getProjectTaskStore: () => null,
+    threadCwdById: new Map(),
+    broadcastProjectTasksChanged: () => {},
   });
   await adapter.open("https://example.com", "A", new AbortController().signal);
   assert.equal(created.panel.window.id, 2);

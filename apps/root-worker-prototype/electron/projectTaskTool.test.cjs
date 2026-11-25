@@ -4,9 +4,8 @@ const test = require("node:test");
 const { ProjectTaskStore } = require("./projectTaskStore.cjs");
 const {
   PROJECT_TASK_TOOL_NAME,
-  buildProjectTaskDynamicTool,
+  buildProjectTaskToolSpec,
   executeProjectTaskTool,
-  isProjectTaskToolCall,
 } = require("./projectTaskTool.cjs");
 
 function makeStore() {
@@ -25,38 +24,14 @@ function parse(outcome) {
   return JSON.parse(response.contentItems[0].text);
 }
 
-test("dynamic tool declaration is a well-formed function tool", () => {
-  const tool = buildProjectTaskDynamicTool();
+test("tool spec is a well-formed MCP tool declaration", () => {
+  const tool = buildProjectTaskToolSpec();
   assert.equal(tool.name, PROJECT_TASK_TOOL_NAME);
   assert.equal(tool.inputSchema.type, "object");
   assert.deepEqual(tool.inputSchema.required, ["action"]);
   assert.ok(tool.inputSchema.properties.action.enum.includes("list"));
   assert.ok(tool.inputSchema.properties.action.enum.includes("create"));
   assert.ok(tool.inputSchema.properties.action.enum.includes("resolve_decision"));
-});
-
-test("only the project task tool call is claimed", () => {
-  assert.equal(
-    isProjectTaskToolCall({
-      method: "item/tool/call",
-      params: { tool: PROJECT_TASK_TOOL_NAME, namespace: null },
-    }),
-    true,
-  );
-  assert.equal(
-    isProjectTaskToolCall({
-      method: "item/tool/call",
-      params: { tool: "publish_artifact", namespace: null },
-    }),
-    false,
-  );
-  assert.equal(
-    isProjectTaskToolCall({
-      method: "item/tool/call",
-      params: { tool: PROJECT_TASK_TOOL_NAME, namespace: "ns" },
-    }),
-    false,
-  );
 });
 
 test("create returns the task id and version, and replay is idempotent", () => {
