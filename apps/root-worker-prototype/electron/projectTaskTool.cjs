@@ -81,7 +81,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     description: {
       type: "string",
       description:
-        "Task description. Optional for create and update; an empty string on update clears it.",
+        "Task description. Optional for create and update; an empty or whitespace-only string on update clears it.",
     },
     idempotencyKey: {
       type: "string",

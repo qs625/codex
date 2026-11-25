@@ -392,6 +392,11 @@ test("updateTask can change only the description and can clear it with an empty 
   assert.equal(changed.task.description, "new desc");
   const cleared = store.updateTask({ projectPath: "/p", taskId: created.task.id, description: "" });
   assert.equal(cleared.task.description, "");
+  // A whitespace-only description also clears it (boundedText trims).
+  const reset = store.updateTask({ projectPath: "/p", taskId: created.task.id, description: "back" });
+  assert.equal(reset.task.description, "back");
+  const blanked = store.updateTask({ projectPath: "/p", taskId: created.task.id, description: "   " });
+  assert.equal(blanked.task.description, "");
 });
 
 test("updateTask changing both fields bumps the version only once", () => {
