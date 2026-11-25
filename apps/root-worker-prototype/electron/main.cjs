@@ -371,6 +371,27 @@ const browserMcpTools = createBrowserMcpTools({
   },
   entries: () => fatalPayloadExitRequested ? [] : Array.from(browserPanelsByWindowId.values()).flatMap((panel) =>
     panel.destroying || panel.window.isDestroyed() ? [] : panel.tabs.map((tab) => ({ panel, tab }))),
+  // The App main window's own renderer, exposed to `/self` threads as the
+  // read/write pseudo-tab `app-ui`. It is never a Browser panel tab.
+  // With several windows, drive the focused one (what the user is looking at),
+  // falling back to window insertion order.
+  appUiWebContents: () => {
+    if (fatalPayloadExitRequested) return null;
+    const live = [...windows].filter((window) => !window.isDestroyed());
+    // `BaseWindow` is only bound in the real main process; some sandboxes that
+    // run this slice inject a subset of globals.
+    const focused =
+      typeof BaseWindow !== "undefined" ? BaseWindow.getFocusedWindow?.() ?? null : null;
+    const ordered = focused && live.includes(focused)
+      ? [focused, ...live.filter((window) => window !== focused)]
+      : live;
+    for (const window of ordered) {
+      if (window.isDestroyed()) continue;
+      const contents = rootContentsForWindow(window);
+      if (contents && !contents.isDestroyed()) return contents;
+    }
+    return null;
+  },
   open: async (url, threadId, signal) => {
     if (fatalPayloadExitRequested) throw new Error("Electron Main is terminating");
     const ownedPanel = Array.from(browserPanelsByWindowId.values()).find((panel) =>

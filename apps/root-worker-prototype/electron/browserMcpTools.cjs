@@ -1,6 +1,11 @@
 "use strict";
 
 const WORLD_ID = 1007;
+// A pseudo-tab id for the Morpheus App main window's own renderer. It is not a
+// Browser panel tab: it never lives in `panel.tabs`, never gets a tab owner, and
+// only `/self` subtree threads can see or drive it.
+const APP_UI_TAB_ID = "app-ui";
+const APP_UI_TAB_TYPE = "app_ui";
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
@@ -343,6 +348,37 @@ function createBrowserMcpTools(adapter) {
   // Capability marker only: lifecycle and enumeration remain panel.tabs-owned.
   // UI-created tabs (even in the same thread) never acquire MCP ownership.
   const owners = new WeakMap();
+  // `/self` subtree threads may drive the App's own main-window renderer.
+  const isSelfThread = (threadId) => {
+    const agentPath =
+      typeof threadId === "string" ? adapter.threadAgentPath?.(threadId) : null;
+    return typeof agentPath === "string" &&
+      (agentPath === "/self" || agentPath.startsWith("/self/"));
+  };
+  // A pseudo-tab over the App root contents. It is built per call and never
+  // stored in `panel.tabs`, so close/persistence/layout code cannot see it.
+  const appUiEntry = (threadId) => {
+    if (!isSelfThread(threadId)) return null;
+    const contents =
+      typeof adapter.appUiWebContents === "function" ? adapter.appUiWebContents() : null;
+    if (!contents || contents.isDestroyed()) return null;
+    return {
+      isAppUi: true,
+      tab: {
+        id: APP_UI_TAB_ID,
+        appUi: true,
+        // Deliberately not a thread id: the App window belongs to no thread and
+        // must never be treated as an owned Browser tab.
+        state: { threadId: null, error: null },
+        view: { webContents: contents },
+      },
+    };
+  };
+  const entryStillAvailable = (entry, threadId) => {
+    if (!entry) return false;
+    if (entry.isAppUi) return Boolean(appUiEntry(threadId));
+    return ownedEntries(threadId).some((candidate) => candidate.tab === entry.tab);
+  };
   const grantOwnership = (tab, threadId) => {
     const contents = tab?.view?.webContents;
     if (!threadId || !contents || contents.isDestroyed() || tab.state.threadId !== threadId ||
@@ -363,6 +399,9 @@ function createBrowserMcpTools(adapter) {
     tabId: tab.id, url: tab.view.webContents.getURL(),
     title: tab.view.webContents.getTitle(), loading: tab.view.webContents.isLoading(),
     error: tab.state.error,
+    // Only the App pseudo-tab carries a type; ordinary Browser tabs keep their
+    // existing shape.
+    ...(tab.appUi === true ? { type: APP_UI_TAB_TYPE } : {}),
   });
   return {
     tools: [browserTool, projectTaskTool],
@@ -381,15 +420,53 @@ function createBrowserMcpTools(adapter) {
       const url = args.url === undefined ? null : supportedUrl(args.url);
       check(signal);
       const entries = ownedEntries(threadId);
-      if (name === "browser_list") return { tabs: entries.filter(({ tab }) =>
-        tab.state.threadId === threadId && !tab.view.webContents.isDestroyed()).map(({ tab }) => state(tab)) };
+      if (name === "browser_list") {
+        const appUi = appUiEntry(threadId);
+        return { tabs: [
+          ...(appUi ? [state(appUi.tab)] : []),
+          ...entries.filter(({ tab }) =>
+            tab.state.threadId === threadId && !tab.view.webContents.isDestroyed())
+            .map(({ tab }) => state(tab)),
+        ] };
+      }
       let entry;
       if (args.tabId) {
-        entry = entries.find(({ tab }) => tab.id === args.tabId && tab.state.threadId === threadId);
+        // `app-ui` is only reachable for `/self` threads; any other thread gets
+        // the same typed not-found it would get for an unknown tab.
+        if (args.tabId === APP_UI_TAB_ID) entry = appUiEntry(threadId);
+        else entry = entries.find(({ tab }) => tab.id === args.tabId && tab.state.threadId === threadId);
         if (!entry) fail("tab_not_found", "This thread does not own that Browser tab. Open a URL first.");
       } else {
         entry = entries.find(({ tab }) => tab.state.threadId === threadId &&
           (tab.view.webContents.getURL() === url || tab.mcpLocalSourceUrl === url));
+      }
+      // The App window is the user's whole client: closing or navigating it
+      // would destroy or hijack the app itself, so both are typed refusals.
+      if (entry?.isAppUi) {
+        if (name === "browser_close") {
+          // The App window cannot be destroyed, but a stuck evaluation must
+          // still be recoverable: close is a "release this thread's lock"
+          // request for app-ui, never a real teardown.
+          const stuck = busy.get(threadId);
+          // app-ui entries are rebuilt per call, so identity is the id+flavor,
+          // not the object reference.
+          if (stuck?.tab?.appUi === true && stuck.tab.id === entry.tab.id) {
+            busy.delete(threadId);
+            // Also tear down the retained debugger session; otherwise the next
+            // evaluate/press would hit `debugger_busy` with no way to recover.
+            try { stuck.release?.(); } catch { /* Release is best-effort. */ }
+            return {
+              tabId: entry.tab.id,
+              closed: false,
+              recovered: true,
+              tabs: appUiEntry(threadId) ? [state(entry.tab)] : [],
+            };
+          }
+          fail("app_ui_not_closable", "The Morpheus App window cannot be closed through the Browser tool.");
+        }
+        if (name === "browser_navigate" || (name === "open_in_browser" && url)) {
+          fail("app_ui_not_navigable", "The Morpheus App window cannot be navigated through the Browser tool.");
+        }
       }
       const lock = threadId;
       // Unknown execution blocks new code, but closing that exact owned tab
@@ -430,7 +507,7 @@ function createBrowserMcpTools(adapter) {
         }
         check(signal);
         const { tab } = entry;
-        if (!ownedEntries(threadId).some((candidate) => candidate.tab === tab)) {
+        if (!entryStillAvailable(entry, threadId)) {
           fail("tab_not_found", "This thread no longer owns that Browser tab.");
         }
         if (tab.view.webContents.isDestroyed()) fail("tab_closed", "Browser tab was closed.");
@@ -450,14 +527,17 @@ function createBrowserMcpTools(adapter) {
           const checkReady = () => {
             check(signal);
             if (contents.isDestroyed() || tab.view.webContents !== contents ||
-                !ownedEntries(threadId).some((candidate) => candidate.tab === tab)) {
+                !entryStillAvailable(entry, threadId)) {
               fail("tab_closed", "Browser tab was closed or ownership changed.");
             }
           };
           const evaluated = await evaluateBrowserPage(contents, args, {
             signal, checkReady, timeoutMs: adapter.evaluateTimeoutMs ?? 1500,
-            retainBusy: settled => {
-              const record = { tab, settled: false };
+            ...(entry.isAppUi
+              ? { recoveryHint: "Reload the Morpheus App window to recover" }
+              : {}),
+            retainBusy: (settled, release) => {
+              const record = { tab, settled: false, release };
               busy.set(lock, record);
               void settled.then(() => {
                 record.settled = true;
@@ -483,7 +563,7 @@ function createBrowserMcpTools(adapter) {
           result = await execute(name, args);
           check(signal);
           if (tab.view.webContents.isDestroyed() ||
-              !ownedEntries(threadId).some((candidate) => candidate.tab === tab)) {
+              !entryStillAvailable(entry, threadId)) {
             fail("tab_closed", "Browser tab was closed or ownership changed.");
           }
           if (result?.error) fail(result.error.code, result.error.message);
@@ -491,7 +571,7 @@ function createBrowserMcpTools(adapter) {
             await pressKey(tab.view.webContents, args.key, () => {
               check(signal);
               if (tab.view.webContents.isDestroyed() ||
-                  !ownedEntries(threadId).some((candidate) => candidate.tab === tab)) fail("tab_closed", "Browser tab was closed.");
+                  !entryStillAvailable(entry, threadId)) fail("tab_closed", "Browser tab was closed.");
             });
           }
         }

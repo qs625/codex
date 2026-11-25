@@ -28,7 +28,18 @@ async function evaluateInWorld(code, maxChars) {
   }
 }
 
-async function evaluateBrowserPage(contents, { code, maxChars = 4000 }, { signal, checkReady, timeoutMs = 1500, retainBusy = () => {} }) {
+async function evaluateBrowserPage(
+  contents,
+  { code, maxChars = 4000 },
+  {
+    signal,
+    checkReady,
+    timeoutMs = 1500,
+    retainBusy = () => {},
+    // A host that cannot be closed (the App window) needs different guidance.
+    recoveryHint = "Close this owned tab to recover",
+  },
+) {
   checkReady();
   const api = contents.debugger;
   if (api.isAttached() || contents.isDevToolsOpened()) {
@@ -47,12 +58,19 @@ async function evaluateBrowserPage(contents, { code, maxChars = 4000 }, { signal
   let executionUnknown = false;
   let settleExecution;
   const executionSettled = new Promise(resolve => { settleExecution = resolve; });
+  // For a host that cannot be destroyed (the App window), an explicit release
+  // must also tear down this debugger session; otherwise a later evaluate/press
+  // would hit `debugger_busy` forever.
+  let forceCleanup = null;
   const unknown = () => {
     if (!executionUnknown) {
       executionUnknown = true;
-      retainBusy(executionSettled);
+      retainBusy(executionSettled, () => {
+        if (forceCleanup) forceCleanup();
+        settleExecution();
+      });
     }
-    return error("execution_state_unknown", "Execution state is unknown. Close this owned tab to recover, or wait for document replacement. Do not retry code automatically.".slice(0, maxChars));
+    return error("execution_state_unknown", `Execution state is unknown. ${recoveryHint}, or wait for document replacement. Do not retry code automatically.`.slice(0, maxChars));
   };
   const boundary = new Promise((_, reject) => { rejectBoundary = reject; });
   const stop = (reason, terminate) => {
@@ -209,6 +227,16 @@ async function evaluateBrowserPage(contents, { code, maxChars = 4000 }, { signal
       try {
         if (ownSession && !contents.isDestroyed() && api.isAttached()) api.detach();
       } catch { /* Only our session is released; preserve the original error. */ }
+    };
+    // A forced release (App window, which cannot be destroyed) must drop the
+    // debugger attachment even if `ownSession` was already cleared by a
+    // detach event; otherwise the next evaluate/press is stuck on
+    // `debugger_busy` with no recovery.
+    forceCleanup = () => {
+      cleanup();
+      try {
+        if (!contents.isDestroyed() && api.isAttached()) api.detach();
+      } catch { /* Best-effort release. */ }
     };
     if (executionUnknown) void executionSettled.then(cleanup);
     else cleanup();
