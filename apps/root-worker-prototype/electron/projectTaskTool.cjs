@@ -57,15 +57,11 @@ function authorFromAgentPath(agentPath) {
 
 // Attribution for append_progress.
 //
-// A thread that HAS an agent path owns attribution: the model's value is never
-// used, even when the path is malformed and yields no name (we then record
-// "unassigned" rather than trusting a self-report). Only threads without an
-// agent path at all (chat) keep the legacy pass-through behaviour.
-function agentAuthor(agentPath, suppliedAuthor) {
-  if (typeof agentPath === "string" && agentPath.trim()) {
-    return authorFromAgentPath(agentPath);
-  }
-  return suppliedAuthor;
+// Attribution is owned by the calling thread's agent path, never by the model:
+// the path's last segment wins, and a missing or unparsable path records
+// "unassigned" instead of trusting a self-reported name.
+function agentAuthor(agentPath) {
+  return authorFromAgentPath(agentPath);
 }
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
@@ -128,7 +124,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     author: {
       type: "string",
       description:
-        "Ignored for append_progress attribution: the board records the calling agent thread's own name and shows Unassigned only for threads without an agent path.",
+        "Ignored: progress attribution always comes from the calling agent thread's path. Threads without an agent path are recorded as Unassigned.",
     },
     prompt: {
       type: "string",
@@ -270,7 +266,7 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           // the last path segment overwrites any self-reported author. Threads
           // without an agent path (chat) keep the previous behaviour and pass
           // the supplied value through unchanged.
-          author: agentAuthor(agentPath, args.author),
+          author: agentAuthor(agentPath),
         });
         break;
       case "request_decision":

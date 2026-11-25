@@ -100,11 +100,18 @@ const tasks: ProjectTask[] = [
   },
 ];
 
-type Mode = "board" | "detail-long" | "detail-single" | "detail-empty" | "empty";
+type Mode =
+  | "board"
+  | "board-sparse"
+  | "detail-long"
+  | "detail-single"
+  | "detail-empty"
+  | "empty";
 
 function readMode(): Mode {
   const value = new URLSearchParams(window.location.search).get("mode");
   if (
+    value === "board-sparse" ||
     value === "detail-long" ||
     value === "detail-single" ||
     value === "detail-empty" ||
@@ -117,6 +124,11 @@ function readMode(): Mode {
 
 function fixtureTasks(mode: Mode): ProjectTask[] {
   if (mode === "empty") return [];
+  // Only todo tasks: the doing/done columns are empty, which exercises the
+  // per-column empty copy.
+  if (mode === "board-sparse") {
+    return tasks.filter((task) => task.status === "todo");
+  }
   return tasks;
 }
 

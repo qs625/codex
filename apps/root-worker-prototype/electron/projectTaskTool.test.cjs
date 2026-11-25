@@ -433,7 +433,7 @@ test("a malformed agent path never falls back to the model-reported author", () 
   store.close();
 });
 
-test("append_progress without an agent path keeps the supplied author and never throws", () => {
+test("append_progress without an agent path records Unassigned and never throws", () => {
   const store = makeStore();
   const created = parse(
     executeProjectTaskTool(
@@ -448,9 +448,11 @@ test("append_progress without an agent path keeps the supplied author and never 
     ),
   );
   assert.equal(progressed.ok, true);
+  // The design requires a thread without an agent path to store null rather
+  // than trust the model's self-reported name.
   assert.equal(
     store.getSnapshot("/work/chat").tasks[0].progress[0].author,
-    "PM",
+    null,
   );
   store.close();
 });

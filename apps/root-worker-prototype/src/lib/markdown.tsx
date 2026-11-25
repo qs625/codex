@@ -104,7 +104,28 @@ export function MarkdownContent({
       };
     }
     if (inline) {
-      next = { ...next, p: MarkdownInlineParagraph };
+      next = {
+        ...next,
+        p: MarkdownInlineFragment,
+        h1: MarkdownInlineFragment,
+        h2: MarkdownInlineFragment,
+        h3: MarkdownInlineFragment,
+        h4: MarkdownInlineFragment,
+        h5: MarkdownInlineFragment,
+        h6: MarkdownInlineFragment,
+        blockquote: MarkdownInlineFragment,
+        ul: MarkdownInlineFragment,
+        ol: MarkdownInlineFragment,
+        li: MarkdownInlineFragment,
+        pre: MarkdownInlineFragment,
+        table: MarkdownInlineFragment,
+        thead: MarkdownInlineFragment,
+        tbody: MarkdownInlineFragment,
+        tr: MarkdownInlineFragment,
+        td: MarkdownInlineFragment,
+        th: MarkdownInlineFragment,
+        hr: MarkdownInlineEmpty,
+      };
     }
     return next;
   }, [restrictImagesToAltText, inline]);
@@ -146,8 +167,14 @@ function MarkdownTaskListCheckbox() {
   return null;
 }
 
-function MarkdownInlineParagraph({ children }: { children?: ReactNode }) {
+// Block-level Markdown is flattened to a fragment in inline mode: the result
+// must be valid phrasing content when it lives inside a heading.
+function MarkdownInlineFragment({ children }: { children?: ReactNode }) {
   return <>{children}</>;
+}
+
+function MarkdownInlineEmpty() {
+  return null;
 }
 
 function MarkdownLink({

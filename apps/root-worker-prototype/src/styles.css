@@ -10752,8 +10752,9 @@ button.input-fact-content {
 }
 
 /* At the design's 271px content width the header action collapses to a 28px
-   plus icon; the accessible name comes from aria-label. */
-@container project-task-panel (max-width: 420px) {
+   plus icon; the accessible name comes from aria-label. The threshold stays
+   below the default 31% panel width so the label is still visible there. */
+@container project-task-panel (max-width: 380px) {
   .project-task-new-task {
     width: 28px;
     height: 28px;
@@ -10928,6 +10929,25 @@ button.input-fact-content {
   font-weight: 500;
 }
 
+.project-task-column.todo .project-task-column-count {
+  color: var(--ptb-todo-fg);
+}
+
+.project-task-column.doing .project-task-column-count {
+  color: var(--ptb-doing-fg);
+}
+
+.project-task-column.done .project-task-column-count {
+  color: var(--ptb-done-fg);
+}
+
+.project-task-column-empty {
+  margin: 0;
+  padding: 2px 2px 6px;
+  color: #a8a29e;
+  font-size: 11px;
+}
+
 .project-task-column-body {
   display: flex;
   min-height: 0;
@@ -11001,7 +11021,7 @@ button.input-fact-content {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  color: #b45309;
+  color: var(--ptb-decision-fg);
   font-size: 11px;
 }
 
@@ -11154,7 +11174,7 @@ button.input-fact-content {
   content: "";
   position: absolute;
   top: 0;
-  bottom: calc(-13px - 1px);
+  bottom: calc(-13px - 4px);
   left: 4px;
   width: 1px;
   background: rgba(87, 83, 78, 0.18);

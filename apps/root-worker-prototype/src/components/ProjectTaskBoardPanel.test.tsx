@@ -160,6 +160,16 @@ test("a chat thread (no project cwd) renders the noProject empty state", () => {
   assert.doesNotMatch(html, /Loading tasks/);
 });
 
+test("a create form opened in a project thread is not shown after switching to chat", () => {
+  // Without the project gate the form survives the switch and its submit can
+  // only fail with "No project selected." — the dead control this task fixes.
+  const html = renderPanel({ cwd: null, createFormOpen: true });
+  assert.doesNotMatch(html, /Task title/);
+  assert.doesNotMatch(html, /Create task/);
+  // The header action stays disabled rather than becoming a dead entry point.
+  assert.match(html, /project-task-new-task[^>]*disabled/);
+});
+
 test("chat-compat cwd is filtered before reaching the board", () => {
   // The board itself receives null for chat threads; this pins the helper the
   // RightPanel call site uses so the internal chat directory is never a scope.
@@ -480,6 +490,13 @@ test("detail title and description render restricted Markdown without HTML, imag
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /alt text only/);
   assert.doesNotMatch(html, /<input[^>]*type="checkbox"/);
+  // Links keep working (the design defers to MarkdownContent's open rules)...
+  assert.match(html, /<a[^>]*href="https:\/\/example\.test"/);
+  // ...and raw HTML is shown as escaped text rather than silently dropped.
+  assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  // Inline mode must not nest block elements inside the <h3>.
+  const titleHtml = /<h3>(.*?)<\/h3>/s.exec(html)?.[1] ?? "";
+  assert.doesNotMatch(titleHtml, /<(div|p|h[1-6]|ul|ol|li|blockquote|table)\b/);
 });
 
 function relativeLuminance(hex: string) {
@@ -540,6 +557,8 @@ test("timeline geometry matches the spec (10px node, 1px connector, 13px gap)", 
   assert.match(timeline, /li:last-child::before\s*\{\s*display:\s*none/);
   // The newest entry draws no line above its node.
   assert.match(timeline, /li:first-child::before\s*\{\s*top:\s*14px/);
+  // The connector must reach the next node (node top = 4px), not stop short.
+  assert.match(timeline, /li::before[\s\S]*?bottom:\s*calc\(-13px - 4px\)/);
 });
 
 test("long descriptions fold at 210px by clipping height only, with a native expand button", () => {
@@ -563,6 +582,9 @@ test("long descriptions fold at 210px by clipping height only, with a native exp
   // A real <button type="button"> so Enter/Space work without extra handlers.
   assert.match(source, /<button\s+type="button"\s+className="project-task-link project-task-expand"/);
   assert.match(expand, /expandFullText/);
+  // The toggle exposes its state to assistive tech.
+  assert.match(expand, /aria-expanded=\{false\}/);
+  assert.match(expand, /aria-controls=\{bodyId\}/);
 });
 
 test("card status shows a glyph next to the label", () => {

@@ -108,11 +108,47 @@ export function projectTaskCardSummary(
     }
     paragraph.push(trimmed);
   }
-  return paragraph
-    .join(" ")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`{1,3}([^`]*)`{1,3}/g, "$1")
+  return stripInlineMarkdown(paragraph.join(" "));
+}
+
+/**
+ * Inline-only plain text for compact card fields (title, decision headline).
+ *
+ * Card titles and decision prompts are single-line previews: the full
+ * Markdown lives in the detail view, so only inline markers are removed.
+ */
+export function projectTaskInlineText(
+  text: string | null | undefined,
+): string {
+  return stripInlineMarkdown(text ?? "");
+}
+
+/** First non-empty line of a decision prompt, as inline plain text. */
+export function projectTaskDecisionHeadline(
+  prompt: string | null | undefined,
+): string {
+  const firstLine = (prompt ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  return stripInlineMarkdown(firstLine ?? "");
+}
+
+// Code spans are literal text: hide them behind placeholders so emphasis
+// stripping cannot delete characters inside `a*b*c`.
+function stripInlineMarkdown(text: string): string {
+  const codeSpans: string[] = [];
+  const withPlaceholders = text.replace(
+    /(`+)([\s\S]*?)\1/g,
+    (_match, _ticks: string, code: string) => {
+      codeSpans.push(code.trim());
+      return `\u0000${codeSpans.length - 1}\u0000`;
+    },
+  );
+  return withPlaceholders
+    .replace(/!\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*\)/g, "$1")
+    // Link targets may contain one level of balanced parentheses.
+    .replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()]*\))*\)/g, "$1")
     // Emphasis only when the delimiter is intraword-invalid, matching
     // CommonMark: `**bold**` and `*em*` strip, but `snake_case` and
     // `a * b * c` keep their characters.
@@ -122,6 +158,7 @@ export function projectTaskCardSummary(
     .replace(/(^|[^\w\\])_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "$1$2")
     .replace(/~~(.*?)~~/g, "$1")
     .replace(/\s+/g, " ")
+    .replace(/\u0000(\d+)\u0000/g, (_match, index: string) => codeSpans[Number(index)] ?? "")
     .trim();
 }
 

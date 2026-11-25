@@ -16,6 +16,8 @@ import {
   projectTaskBoardStateFromSnapshot,
   projectTaskCardSummary,
   projectTaskComposerCanSubmit,
+  projectTaskDecisionHeadline,
+  projectTaskInlineText,
   projectPathFromAgentPath,
   resolveProjectTaskScope,
   projectTaskCurrentAgent,
@@ -390,6 +392,26 @@ test("card summary strips inline Markdown and skips structural lines", () => {
   );
   assert.equal(projectTaskCardSummary("ratio 2 * 3 * 4 = 24"), "ratio 2 * 3 * 4 = 24");
   assert.equal(projectTaskCardSummary("a_b_c"), "a_b_c");
+  // Code spans are literal: their markers never become emphasis delimiters.
+  assert.equal(projectTaskCardSummary("run `a*b*c` now"), "run a*b*c now");
+  // A link target may contain balanced parentheses.
+  assert.equal(
+    projectTaskCardSummary("[spec](https://a.test/p_(q)) ok"),
+    "spec ok",
+  );
+});
+
+test("inline card text and decision headline drop Markdown without structural filtering", () => {
+  assert.equal(projectTaskInlineText("**Bold** and `code`"), "Bold and code");
+  assert.equal(projectTaskInlineText("snake_case stays"), "snake_case stays");
+  assert.equal(projectTaskInlineText(null), "");
+  // Only the first line of the decision prompt reaches the card.
+  assert.equal(
+    projectTaskDecisionHeadline("**先做哪个？**\n第二行细节\n第三行"),
+    "先做哪个？",
+  );
+  assert.equal(projectTaskDecisionHeadline("\n\n  首个非空行  \n其余"), "首个非空行");
+  assert.equal(projectTaskDecisionHeadline(null), "");
 });
 
 test("agent parts split a path into label and full path, and keep free text verbatim", () => {

@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -22,11 +23,13 @@ import {
   finishProjectTaskComposerSubmit,
   initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
-  projectTaskBadgeCount,
   projectTaskAgentParts,
+  projectTaskBadgeCount,
   projectTaskBoardStateFromSnapshot,
   projectTaskCardSummary,
   projectTaskComposerCanSubmit,
+  projectTaskDecisionHeadline,
+  projectTaskInlineText,
   projectTaskStatusGlyph,
   projectTaskTimelineEntries,
   projectTaskTotal,
@@ -343,7 +346,9 @@ export function ProjectTaskBoardPanel({
         </div>
       ) : null}
 
-      {createFormOpen ? (
+      {/* A chat thread has no project, so a form opened in a project thread
+          must not survive the switch and offer a submit that can only fail. */}
+      {createFormOpen && hasProject ? (
         <CreateTaskForm
           onCancel={onCloseCreate}
           onSubmit={handleCreateTask}
@@ -392,8 +397,9 @@ export function ProjectTaskBoardPanel({
               </header>
               <div className="project-task-column-body">
                 {column.tasks.length === 0 ? (
-                  // Explanatory copy removed per the "no explanatory text" rule.
-                  null
+                  <p className="project-task-column-empty">
+                    {t("columnEmpty")}
+                  </p>
                 ) : (
                   column.tasks.map((task) => {
                     const agent = projectTaskAgentParts(
@@ -443,7 +449,7 @@ export function ProjectTaskBoardPanel({
                         </span>
                       </span>
                       <span className="project-task-card-title">
-                        {task.title}
+                        {projectTaskInlineText(task.title)}
                       </span>
                       {task.description ? (
                         <span className="project-task-card-desc">
@@ -456,7 +462,7 @@ export function ProjectTaskBoardPanel({
                           {t("needsDecision")}
                           {task.decisionPrompt ? (
                             <span className="project-task-decision-prompt">
-                              {task.decisionPrompt}
+                              {projectTaskDecisionHeadline(task.decisionPrompt)}
                             </span>
                           ) : null}
                         </span>
@@ -624,12 +630,7 @@ export function TaskDetail({
           )}
         </span>
         <h3>
-          <MarkdownContent
-            readOnlySource
-            restrictImagesToAltText
-            inline
-            text={task.title}
-          />
+          <MarkdownContent restrictImagesToAltText inline text={task.title} />
         </h3>
         <span className="project-task-current-agent">
           {t("currentAgent")}:{" "}
@@ -782,6 +783,7 @@ const TASK_DESCRIPTION_FOLD_PX = 210;
 function TaskDescription({ text }: { text: string }) {
   const { t } = useI18n("projectTasks");
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const bodyId = useId();
   const [overflowing, setOverflowing] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
@@ -807,19 +809,18 @@ function TaskDescription({ text }: { text: string }) {
   return (
     <div className="project-task-description">
       <div
+        id={bodyId}
         ref={bodyRef}
         className={`project-task-description-body${collapsed ? " collapsed" : ""}`}
       >
-        <MarkdownContent
-          readOnlySource
-          restrictImagesToAltText
-          text={text}
-        />
+        <MarkdownContent restrictImagesToAltText text={text} />
       </div>
       {collapsed ? (
         <button
           type="button"
           className="project-task-link project-task-expand"
+          aria-expanded={false}
+          aria-controls={bodyId}
           onClick={() => setExpanded(true)}
         >
           {t("expandFullText")}
