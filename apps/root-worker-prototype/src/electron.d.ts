@@ -715,6 +715,19 @@ declare global {
       subscribeTerminalState: (
         listener: (event: TerminalPanelEvent) => void,
       ) => () => void;
+      // Client-owned project task board (own SQLite DB under userData).
+      snapshot: (payload: { cwd: string }) => Promise<
+        import("./types").ProjectTaskSnapshotResult
+      >;
+      create: (payload: {
+        cwd: string;
+        title: string;
+        description: string;
+        idempotencyKey: string;
+      }) => Promise<import("./types").ProjectTaskCreateResult>;
+      subscribeProjectTasksChanged: (
+        listener: (event: { projectPath: string; version: number }) => void,
+      ) => () => void;
       sendMessage: (payload: {
         files?: Array<{ name: string; bytes: ArrayBuffer }>;
         threadId: string;

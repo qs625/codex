@@ -106,6 +106,12 @@ const invokeChannels = {
       updateTerminalPreferredSize:updatePreferredSize terminateTerminal:terminate
     `,
   ),
+  ...invokeChannelGroup(
+    "codex:projectTasks:",
+    `
+      snapshot:snapshot create:create
+    `,
+  ),
 };
 
 contextBridge.exposeInMainWorld("codexDesktop", {
@@ -145,6 +151,11 @@ contextBridge.exposeInMainWorld("codexDesktop", {
   },
   subscribeTerminalState(listener) {
     return subscribeIpcState("codex:terminal:state", listener);
+  },
+  // Live task-board change notification. Carries only the affected project
+  // path + version; the renderer re-reads a whole snapshot.
+  subscribeProjectTasksChanged(listener) {
+    return subscribeIpcState("codex:projectTasks:changed", listener);
   },
   startLocalDirectoryWatch(target) {
     return ipcRenderer.invoke("codex:fileTree:watch", target);

@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  buildProjectTaskColumns,
+  buildProjectTaskMessage,
+  createProjectTaskIdempotencyKey,
+  createProjectTaskRefreshGate,
+  deliverProjectTaskMessage,
+  isProjectTaskSnapshotCurrent,
+  nextProjectTaskWidenWidth,
+  projectTaskBadgeCount,
+  projectTaskBoardStateFromSnapshot,
+} from "./projectTaskBoard";
+import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
+
+function makeTask(overrides: Partial<ProjectTask> = {}): ProjectTask {
+  return {
+    id: "t1",
+    title: "Task",
+    description: "",
+    status: "todo",
+    needsDecision: false,
+    decisionPrompt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: [],
+    ...overrides,
+  };
+}
+
+function snapshot(
+  tasks: ProjectTask[],
+  version = 1,
+): ProjectTaskSnapshotResult {
+  return { ok: true, version, projectPath: "/p", tasks };
+}
+
+test("columns are ordered todo/doing/done and partition tasks", () => {
+  const tasks = [
+    makeTask({ id: "a", status: "todo" }),
+    makeTask({ id: "b", status: "doing" }),
+    makeTask({ id: "c", status: "done" }),
+    makeTask({ id: "d", status: "todo" }),
+  ];
+  const columns = buildProjectTaskColumns(tasks);
+  assert.deepEqual(
+    columns.map((column) => column.status),
+    ["todo", "doing", "done"],
+  );
+  assert.equal(columns[0].tasks.length, 2);
+  assert.equal(columns[1].tasks.length, 1);
+  assert.equal(columns[2].tasks.length, 1);
+});
+
+test("snapshot with tasks is ready and carries the version", () => {
+  const state = projectTaskBoardStateFromSnapshot(snapshot([makeTask()], 3));
+  assert.equal(state.status, "ready");
+  if (state.status === "ready") {
+    assert.equal(state.version, 3);
+    assert.equal(state.tasks.length, 1);
+  }
+});
+
+test("empty project at version 0 is uninitialized, not empty", () => {
+  const state = projectTaskBoardStateFromSnapshot(snapshot([], 0));
+  assert.equal(state.status, "uninitialized");
+});
+
+test("stale (older-version) snapshots are dropped", () => {
+  const applied = projectTaskBoardStateFromSnapshot(snapshot([makeTask()], 5));
+  const stale = projectTaskBoardStateFromSnapshot(
+    snapshot([makeTask({ id: "other" })], 4),
+    applied,
+  );
+  // The older snapshot must not replace the newer board.
+  assert.equal(stale, applied);
+});
+
+test("a snapshot for a different project is accepted even at a lower version", () => {
+  // Project A is at version 3 with tasks.
+  const projectA = projectTaskBoardStateFromSnapshot({
+    ok: true,
+    version: 3,
+    projectPath: "/proj/a",
+    tasks: [makeTask({ id: "a1" })],
+  });
+  assert.equal(projectA.status, "ready");
+
+  // Switching to empty project B (version 0) must NOT be dropped as "stale":
+  // versions are per-project and not comparable across projects.
+  const projectB = projectTaskBoardStateFromSnapshot(
+    { ok: true, version: 0, projectPath: "/proj/b", tasks: [] },
+    projectA,
+  );
+  assert.equal(projectB.status, "uninitialized");
+  if (projectB.status === "uninitialized") {
+    assert.equal(projectB.projectPath, "/proj/b");
+    assert.equal(projectB.tasks.length, 0);
+  }
+
+  // A newly created task in B (version 1 < A's 3) must still appear.
+  const projectBWithTask = projectTaskBoardStateFromSnapshot(
+    {
+      ok: true,
+      version: 1,
+      projectPath: "/proj/b",
+      tasks: [makeTask({ id: "b1" })],
+    },
+    projectB,
+  );
+  assert.equal(projectBWithTask.status, "ready");
+  if (projectBWithTask.status === "ready") {
+    assert.equal(projectBWithTask.tasks[0].id, "b1");
+  }
+});
+
+test("within the same project, a lower version is still dropped", () => {
+  const applied = projectTaskBoardStateFromSnapshot({
+    ok: true,
+    version: 5,
+    projectPath: "/proj/a",
+    tasks: [makeTask()],
+  });
+  const staleSameProject = projectTaskBoardStateFromSnapshot(
+    { ok: true, version: 4, projectPath: "/proj/a", tasks: [] },
+    applied,
+  );
+  assert.equal(staleSameProject, applied);
+});
+
+test("equal-version snapshots are accepted (idempotent re-read)", () => {
+  const applied = projectTaskBoardStateFromSnapshot(snapshot([makeTask()], 5));
+  const same = projectTaskBoardStateFromSnapshot(
+    snapshot([makeTask({ title: "renamed" })], 5),
+    applied,
+  );
+  assert.equal(same.status, "ready");
+  if (same.status === "ready") {
+    assert.equal(same.tasks[0].title, "renamed");
+  }
+});
+
+test("a failed snapshot keeps the previous state", () => {
+  const applied = projectTaskBoardStateFromSnapshot(snapshot([makeTask()], 2));
+  const failed = projectTaskBoardStateFromSnapshot(
+    { ok: false, error: { code: "boom", message: "boom" } },
+    applied,
+  );
+  assert.equal(failed, applied);
+});
+
+test("badge is empty for loading/uninitialized and counts otherwise", () => {
+  assert.equal(projectTaskBadgeCount({ status: "loading" }), "");
+  assert.equal(
+    projectTaskBadgeCount(projectTaskBoardStateFromSnapshot(snapshot([], 0))),
+    "",
+  );
+  assert.equal(
+    projectTaskBadgeCount(projectTaskBoardStateFromSnapshot(snapshot([makeTask(), makeTask({ id: "b" })], 2))),
+    "2",
+  );
+});
+
+test("widen width is min(760, half the viewport)", () => {
+  assert.equal(nextProjectTaskWidenWidth(1728), 760);
+  assert.equal(nextProjectTaskWidenWidth(1440), 720);
+  assert.equal(nextProjectTaskWidenWidth(1000), 500);
+});
+
+test("auto message body is only title and description", () => {
+  assert.equal(
+    buildProjectTaskMessage({ title: "Fix login", description: "SSO path" }),
+    "Fix login\n\nSSO path",
+  );
+  assert.equal(
+    buildProjectTaskMessage({ title: "Fix login", description: "  " }),
+    "Fix login",
+  );
+});
+
+test("idempotency key is prefixed and stable per uuid", () => {
+  assert.equal(
+    createProjectTaskIdempotencyKey(() => "abc"),
+    "project-task-abc",
+  );
+});
+
+test("message delivery failure never throws and reports not-delivered", async () => {
+  const ok = await deliverProjectTaskMessage(async () => {}, "hello");
+  assert.deepEqual(ok, { delivered: true });
+
+  const failed = await deliverProjectTaskMessage(async () => {
+    throw new Error("network down");
+  }, "hello");
+  // A send failure must not roll back the already-persisted task.
+  assert.deepEqual(failed, { delivered: false });
+
+  const unavailable = await deliverProjectTaskMessage(undefined, "hello");
+  assert.deepEqual(unavailable, { delivered: false });
+});
+
+test("refresh gate fires once per active/cwd and ignores repeat renders", () => {
+  const gate = createProjectTaskRefreshGate();
+  // First activation loads.
+  assert.equal(gate.shouldRefresh(true, "/p"), true);
+  // Every subsequent render with the same inputs (state updates, new `t`)
+  // must NOT reload; this is the infinite-loop guard.
+  assert.equal(gate.shouldRefresh(true, "/p"), false);
+  assert.equal(gate.shouldRefresh(true, "/p"), false);
+  // Switching project reloads.
+  assert.equal(gate.shouldRefresh(true, "/p2"), true);
+  assert.equal(gate.shouldRefresh(true, "/p2"), false);
+  // An explicit invalidation (live update) forces exactly one more load.
+  gate.invalidate();
+  assert.equal(gate.shouldRefresh(true, "/p2"), true);
+  assert.equal(gate.shouldRefresh(true, "/p2"), false);
+});
+
+test("refresh gate never issues IPC when inactive", () => {
+  const gate = createProjectTaskRefreshGate();
+  assert.equal(gate.shouldRefresh(false, "/p"), false);
+  assert.equal(gate.shouldRefresh(false, "/p"), false);
+  // Becoming active loads.
+  assert.equal(gate.shouldRefresh(true, "/p"), true);
+});
+
+test("A -> no project -> A reloads on return (component invalidates on null)", () => {
+  // Mirrors the component's real call order. While cwd is null the component
+  // does NOT call shouldRefresh; it only resets local state and invalidates the
+  // gate. Without that invalidation, returning to A would be skipped and the
+  // board would stay on "Loading".
+  const gate = createProjectTaskRefreshGate();
+  assert.equal(gate.shouldRefresh(true, "/proj/a"), true);
+  assert.equal(gate.shouldRefresh(true, "/proj/a"), false);
+
+  // cwd becomes null: the component invalidates instead of calling the gate.
+  gate.invalidate();
+
+  // Back to A: must fetch again.
+  assert.equal(gate.shouldRefresh(true, "/proj/a"), true);
+  assert.equal(gate.shouldRefresh(true, "/proj/a"), false);
+});
+
+test("an in-flight snapshot is discarded once the project changes", () => {
+  // Request started for A while A is current: keep it.
+  assert.equal(isProjectTaskSnapshotCurrent("/proj/a", "/proj/a"), true);
+  // User switched to B before A's response arrived: drop it, or A's tasks
+  // would overwrite B's board (versions are not comparable across projects).
+  assert.equal(isProjectTaskSnapshotCurrent("/proj/a", "/proj/b"), false);
+  // User switched to a chat thread (no project): drop it too.
+  assert.equal(isProjectTaskSnapshotCurrent("/proj/a", null), false);
+  // Defensive: a response with no request cwd is never current.
+  assert.equal(isProjectTaskSnapshotCurrent(null, "/proj/a"), false);
+});

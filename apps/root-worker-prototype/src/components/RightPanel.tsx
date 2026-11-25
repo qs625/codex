@@ -24,6 +24,7 @@ import {
   PencilIcon,
   RefreshIcon,
   SaveIcon,
+  TaskBoardIcon,
   TerminalIcon,
   XIcon,
 } from "./icons";
@@ -61,6 +62,8 @@ import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
 import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
 import { resolveRightPanelTabClick } from "../lib/rightPanelView";
+import { nextProjectTaskWidenWidth } from "../lib/projectTaskBoard";
+import { ProjectTaskBoardPanel } from "./ProjectTaskBoardPanel";
 import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
 import {
   hasWorkspaceObjectDragData,
@@ -190,6 +193,7 @@ const GIT_COMMIT_FILES_STATE_HEIGHT = 34;
 const GIT_COMMIT_FILES_BLOCK_MARGIN_BOTTOM = 6;
 import { useI18n } from "../i18n/react";
 import { workspaceText } from "../i18n/catalogs/workspace";
+import { projectTasksText } from "../i18n/catalogs/projectTasks";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
 import { displayUiError } from "../lib/shared";
@@ -258,6 +262,9 @@ export function RightPanel({
   onPreviewUpdated,
   onSetActiveView,
   onSetCollapsed,
+  onSetRightPanelWidth,
+  rightPanelWidth,
+  onSendProjectTaskMessage,
   onSetFilePanelView,
   onToggleTreeDirectory,
   onCancelGoal,
@@ -336,6 +343,9 @@ export function RightPanel({
   onPreviewUpdated: (preview: FilePreview, rootId: string | null) => void;
   onSetActiveView: (value: RightPanelView) => void;
   onSetCollapsed: (value: boolean) => void;
+  onSetRightPanelWidth?: (width: number) => void;
+  rightPanelWidth?: number;
+  onSendProjectTaskMessage?: (text: string) => Promise<void>;
   onSetFilePanelView: (value: FilePanelView) => void;
   onToggleTreeDirectory: (path: string) => void;
   onCancelGoal: () => void;
@@ -389,6 +399,25 @@ export function RightPanel({
     useState(0);
   const [contextTooltipVisible, setContextTooltipVisible] = useState(false);
   const initContextScrollByThreadRef = useRef<Map<string, number>>(new Map());
+  const [projectTaskCount, setProjectTaskCount] = useState(0);
+  const [projectTaskCreateOpen, setProjectTaskCreateOpen] = useState(false);
+  const projectTaskWiden = useProjectTaskWiden({
+    active: activeView === "project-task-board" && !isCollapsed,
+    currentWidth: rightPanelWidth,
+    onSetRightPanelWidth,
+  });
+  // The board unmounts when the user switches views, so a count it reported
+  // for one project would otherwise linger on the rail badge for another
+  // thread. Clearing on deactivate keeps the badge honest; opening the board
+  // refetches and reports the real count.
+  const isProjectTaskBoardActive =
+    activeView === "project-task-board" && !isCollapsed;
+  useEffect(() => {
+    if (!isProjectTaskBoardActive) {
+      setProjectTaskCount(0);
+      setProjectTaskCreateOpen(false);
+    }
+  }, [isProjectTaskBoardActive]);
 
   const {
     clearGitDiffPreview,
@@ -577,6 +606,24 @@ export function RightPanel({
               />
             ) : activeView === "workflow" ? (
               <WorkflowPanel model={workflowPanel} />
+            ) : activeView === "project-task-board" ? (
+              <ProjectTaskBoardPanel
+                cwd={
+                  thread && !isChatCompatCwd(thread.cwd) ? thread.cwd : null
+                }
+                active={!isCollapsed}
+                isWidened={projectTaskWiden.isWidened}
+                widenHintVisible={projectTaskWiden.isWidened}
+                onToggleWiden={projectTaskWiden.toggle}
+                createFormOpen={projectTaskCreateOpen}
+                onRequestCreate={() => setProjectTaskCreateOpen(true)}
+                onCloseCreate={() => setProjectTaskCreateOpen(false)}
+                onTaskCreated={() => {
+                  setProjectTaskCreateOpen(false);
+                }}
+                onTaskCountChange={setProjectTaskCount}
+                onSendTaskMessage={onSendProjectTaskMessage}
+              />
             ) : (
               <FilePreviewPanel
                 expandedTreeDirectories={expandedTreeDirectories}
@@ -670,6 +717,12 @@ export function RightPanel({
                       ? String(workflowPanel.runs.length)
                       : "",
               },
+              {
+                view: "project-task-board",
+                label: projectTasksText()("view"),
+                icon: <TaskBoardIcon />,
+                badge: projectTaskCount > 0 ? String(projectTaskCount) : "",
+              },
             ] satisfies Array<{
               view: RightPanelView;
               label: string;
@@ -732,6 +785,69 @@ export function RightPanel({
       </div>
     </aside>
   );
+}
+
+/**
+ * Temporary widen for the project task board only.
+ *
+ * Remembers the width on first widen and restores it when the board is
+ * toggled off, the view changes, or the panel collapses. Never persisted and
+ * never global: the board is a peer of the conversation, not a workspace.
+ */
+function useProjectTaskWiden({
+  active,
+  currentWidth,
+  onSetRightPanelWidth,
+}: {
+  active: boolean;
+  currentWidth?: number;
+  onSetRightPanelWidth?: (width: number) => void;
+}) {
+  const [isWidened, setIsWidened] = useState(false);
+  const restoreWidthRef = useRef<number | null>(null);
+  // Keep the latest non-widened width so restore returns to what the user
+  // actually had, not a hard-coded default ratio.
+  const narrowWidthRef = useRef<number | null>(currentWidth ?? null);
+  if (!isWidened && currentWidth != null) {
+    narrowWidthRef.current = currentWidth;
+  }
+
+  const restore = () => {
+    setIsWidened(false);
+    const restoreWidth = restoreWidthRef.current;
+    restoreWidthRef.current = null;
+    if (restoreWidth != null && onSetRightPanelWidth) {
+      onSetRightPanelWidth(restoreWidth);
+    }
+  };
+
+  // Leaving the board or collapsing the panel restores the previous width.
+  useEffect(() => {
+    if (!active && isWidened) {
+      restore();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, isWidened]);
+
+  return {
+    isWidened,
+    toggle: () => {
+      if (!onSetRightPanelWidth) {
+        return;
+      }
+      if (isWidened) {
+        restore();
+        return;
+      }
+      const viewportWidth =
+        typeof window === "undefined" ? 1440 : window.innerWidth;
+      const currentWidth =
+        narrowWidthRef.current ?? Math.round(viewportWidth * 0.31);
+      restoreWidthRef.current = currentWidth;
+      setIsWidened(true);
+      onSetRightPanelWidth(nextProjectTaskWidenWidth(viewportWidth));
+    },
+  };
 }
 
 function WorkflowPanel({

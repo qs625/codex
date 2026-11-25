@@ -1165,7 +1165,53 @@ export type RightPanelView =
   | "browser"
   | "terminal"
   | "workflow"
-  | "context-inspector";
+  | "context-inspector"
+  | "project-task-board";
+
+export type ProjectTaskStatus = "todo" | "doing" | "done";
+
+export type ProjectTaskProgress = {
+  seq: number;
+  text: string;
+  author: string | null;
+  at: number;
+};
+
+export type ProjectTask = {
+  id: string;
+  title: string;
+  description: string;
+  status: ProjectTaskStatus;
+  needsDecision: boolean;
+  decisionPrompt: string | null;
+  createdAt: number;
+  updatedAt: number;
+  progress: ProjectTaskProgress[];
+};
+
+export type ProjectTaskSnapshotResult =
+  | {
+      ok: true;
+      version: number;
+      projectPath: string;
+      tasks: ProjectTask[];
+    }
+  | {
+      ok: false;
+      error: { code: string; message: string };
+    };
+
+export type ProjectTaskCreateResult =
+  | {
+      ok: true;
+      version: number;
+      replayed?: boolean;
+      task: ProjectTask;
+    }
+  | {
+      ok: false;
+      error: { code: string; message: string };
+    };
 
 export type FilePanelView = "preview" | "tree";
 
