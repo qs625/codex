@@ -31,10 +31,31 @@ Contains the restart-history stat cache and the MCP image-payload bounding.
 Does **not** contain the projection-cache fix (`9ed18333a0`), the usage cache,
 or MCP lazy startup.
 
-**Built but NOT installed**: Capsule `sha256:553c5d26a7…` (source `8bcb1fe6b6`),
-incoming `capsule-1795582923650-36dfd798a3fcd09f`. It carries every merge below.
-Selecting it is the next step; until then all installed-state claims still
-refer to `65cebcfb`.
+**Installed 2026-11-25 13:16**: Capsule `sha256:553c5d26a7…` (source
+`59d63ae47a`), control revision 549425, `externalCurrent == selected ==
+directChild`, app-server pid 81452. Verified clean: the asar has **zero**
+`projectTask` / `manage_project_tasks` symbols, so it contains only committed
+code. Superseded `65cebcfb`.
+
+Two capsules are **poisoned and must not be cited as evidence**:
+`9302a073` and `4c8839f7` were built at 13:07/13:08 while another owner had 746
+lines of uncommitted task-board WIP in canonical. Both claim
+`sourceCommit: 59d63ae47a`, yet their asars differ (`4c8839f7` contains
+`manage_project_tasks`, `9302a073` does not) — the same commit id produced two
+different payloads. Any measurement taken from them is void.
+
+### Installed acceptance 2026-11-25 (capsule `553c5d26`, pid 81452)
+
+| check | result |
+| --- | --- |
+| mobile WS capability token | `HTTP/1.1 101 Switching Protocols`; token file mtime still 12:14, i.e. **not rotated** by the restart |
+| MCP lazy startup | cold `thread/read` of unloaded `01a1fdcb` produced **0** `mcp_child_lifecycle start` rows for that thread while the read itself succeeded |
+| `view_ms`, 01a1e3d3 (416KB) | cold 17.7ms → warm 11.4ms |
+| `view_ms`, 01a1bede (1566KB) | cold 73.3ms → warm 56.2ms |
+| `persisted_history_ms` warm | 0.1ms on both threads |
+
+The remaining cold cost is still `auto_resume_ms` (587ms / 346ms) — i.e.
+`Session` construction, not projection or usage. That is the open lead below.
 
 ### In flight (2026-11-25, after an external termination)
 
