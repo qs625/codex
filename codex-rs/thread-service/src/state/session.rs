@@ -41,6 +41,13 @@ pub(crate) struct SessionState {
     previous_turn_settings: Option<PreviousTurnSettings>,
     /// Startup prewarmed session prepared during session initialization.
     pub(crate) startup_prewarm: Option<SessionStartupPrewarmHandle>,
+    /// Whether a startup prewarm has ever been scheduled for this session.
+    ///
+    /// `startup_prewarm` is consumed by the first turn, so it cannot answer
+    /// "was one already arranged". Without this flag every later turn would
+    /// schedule a fresh prewarm and redo tool and prompt construction for no
+    /// benefit.
+    pub(crate) startup_prewarm_scheduled: bool,
     pub(crate) active_connector_selection: HashSet<String>,
     pub(crate) thread_skills: Vec<ThreadSkill>,
     pub(crate) pending_session_start_source: Option<hooks_api::SessionStartSource>,
@@ -72,6 +79,7 @@ impl SessionState {
             mcp_dependency_prompted: HashSet::new(),
             previous_turn_settings: None,
             startup_prewarm: None,
+            startup_prewarm_scheduled: false,
             active_connector_selection: HashSet::new(),
             thread_skills: Vec::new(),
             pending_session_start_source: None,
@@ -280,6 +288,28 @@ impl SessionState {
         self.startup_prewarm.take()
     }
 
+    /// Test-only: whether a prewarm handle is currently pending.
+    #[cfg(test)]
+    pub(crate) fn has_session_startup_prewarm(&self) -> bool {
+        self.startup_prewarm.is_some()
+    }
+
+    /// Claim the one-time prewarm slot for this session.
+    ///
+    /// Returns `true` for the caller that wins the claim. Later turns get
+    /// `false` and must not schedule another prewarm.
+    pub(crate) fn claim_startup_prewarm_scheduled(&mut self) -> bool {
+        if self.startup_prewarm_scheduled {
+            return false;
+        }
+        self.startup_prewarm_scheduled = true;
+        true
+    }
+
+    /// Whether the one-time prewarm claim has already been taken.
+    pub(crate) fn has_startup_prewarm_claim(&self) -> bool {
+        self.startup_prewarm_scheduled
+    }
     // Adds connector IDs to the active set and returns the merged selection.
     pub(crate) fn merge_connector_selection<I>(&mut self, connector_ids: I) -> HashSet<String>
     where

@@ -29,6 +29,23 @@ pub(crate) struct SessionStartupPrewarmHandle {
     timeout: Duration,
 }
 
+/// Whether constructing a session should start the background turn prewarm.
+///
+/// The prewarm builds the full tool list, which is what starts MCP children and
+/// issues a provider request. A session restored only to read its history must
+/// not pay that cost, so the read path passes [`Defer`] and the first real turn
+/// builds its tools synchronously instead.
+///
+/// [`Defer`]: StartupPrewarmPolicy::Defer
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartupPrewarmPolicy {
+    /// Start the background prewarm as soon as the session is constructed.
+    Schedule,
+    /// Skip the prewarm. The first turn falls back to building tools inline,
+    /// which is the same path already taken when a prewarm is unavailable.
+    Defer,
+}
+
 pub(crate) enum SessionStartupPrewarmResolution {
     Cancelled,
     Ready(OwnedModelTurnClientApi),
@@ -187,7 +204,42 @@ impl SessionStartupPrewarmHandle {
 }
 
 impl Session {
+    /// Start the startup prewarm unless one is already pending.
+    ///
+    /// A session restored only to serve `thread/read` defers the prewarm, and
+    /// that session stays loaded. A later `turn/start` therefore joins an
+    /// already-loaded session and never re-runs session construction, so it has
+    /// to ask for the prewarm here.
+    ///
+    /// Only the first claim schedules anything. The handle itself cannot be the
+    /// guard: the first turn consumes it, so every later turn would otherwise
+    /// look unscheduled and redo tool and prompt construction.
+    pub(crate) async fn ensure_startup_prewarm_scheduled(self: &Arc<Self>) {
+        // `claim_startup_prewarm_scheduled` checks and sets the flag under the
+        // single `state` lock, so concurrent callers cannot both win. That
+        // makes the claim itself the serialization point; no extra lock is
+        // needed (and holding one across the awaits below would trip the
+        // repo's `await_holding_invalid_type` lint).
+        if !self.claim_startup_prewarm_scheduled().await {
+            return;
+        }
+        let base_instructions = self.get_base_instructions().await;
+        self.schedule_startup_prewarm(base_instructions.text).await;
+    }
+
+    /// Spawn the prewarm task and install its handle.
+    ///
+    /// The caller must already own the one-time claim: either session
+    /// construction (which happens before the session is reachable from the
+    /// turn path) or [`Self::ensure_startup_prewarm_scheduled`] (which claims
+    /// before calling). A caller that skipped the claim would start a second
+    /// prewarm and overwrite the pending handle, so the claim is asserted here
+    /// rather than silently re-taken.
     pub(crate) async fn schedule_startup_prewarm(self: &Arc<Self>, base_instructions: String) {
+        debug_assert!(
+            self.has_startup_prewarm_claim().await,
+            "schedule_startup_prewarm must run after the one-time claim"
+        );
         let session_telemetry = self.services.session_telemetry.clone();
         let websocket_connect_timeout = self.provider().await.websocket_connect_timeout();
         let started_at = Instant::now();

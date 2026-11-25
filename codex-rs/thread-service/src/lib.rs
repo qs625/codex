@@ -78,6 +78,7 @@ mod runtime_shell_detect;
 mod session_rollout_init_error;
 mod session_settings;
 mod session_startup_prewarm;
+pub use session_startup_prewarm::StartupPrewarmPolicy;
 pub mod skills;
 pub(crate) use skills::build_skill_service_input_from_config;
 pub(crate) use skills::emit_thread_skills_update;

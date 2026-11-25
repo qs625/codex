@@ -1496,6 +1496,7 @@ impl ThreadRequestProcessor {
                     // Unchanged: the projected path always supplies timings, so
                     // its existing buckets keep being reported as before.
                     Some(timings),
+                    thread_service::StartupPrewarmPolicy::Defer,
                 )
                 .await
         {
@@ -1524,7 +1525,12 @@ impl ThreadRequestProcessor {
         timings.resume_full_live_before = live_before;
         let result = finish_native_read_refresh(
             finished,
-            self.ensure_persisted_native_thread_loaded(thread_id, None, Some(&mut *timings)),
+            self.ensure_persisted_native_thread_loaded(
+                thread_id,
+                None,
+                Some(&mut *timings),
+                thread_service::StartupPrewarmPolicy::Defer,
+            ),
         )
         .await;
         timings.projected_resume_applied = projected && result.is_ok();
@@ -1536,6 +1542,7 @@ impl ThreadRequestProcessor {
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
         timings: Option<&mut ThreadReadTimings>,
+        startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
     ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
@@ -1568,6 +1575,7 @@ impl ThreadRequestProcessor {
                 stored_thread,
                 None,
                 timings,
+                startup_prewarm_policy,
             )
             .await?
         {
@@ -1583,6 +1591,7 @@ impl ThreadRequestProcessor {
         mut stored_thread: thread_store_api::StoredThread,
         expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
         mut timings: Option<&mut ThreadReadTimings>,
+        startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
     ) -> Result<NativeResumeOutcome, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
         if let Some(owner) = &expected_owner {
@@ -1863,7 +1872,7 @@ impl ThreadRequestProcessor {
         let restore_started = timings.as_ref().map(|_| std::time::Instant::now());
         let new_thread = self
             .native_thread_creation
-            .resume_thread_with_history_and_source(
+            .resume_thread_with_history_and_source_with_prewarm(
                 config,
                 thread_history,
                 session_source,
@@ -1873,6 +1882,7 @@ impl ThreadRequestProcessor {
                     .and_then(|metadata| metadata.root_thread_mode)
                     .or(stored_thread.root_thread_mode),
                 parent_trace,
+                startup_prewarm_policy,
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;
@@ -1957,6 +1967,12 @@ impl ThreadRequestProcessor {
                         thread_id,
                         /*parent_trace*/ None,
                         /*timings*/ None,
+                        // Startup subscription restore only re-attaches
+                        // listeners for threads the client is watching. It is
+                        // not a turn, so it must not start MCP children or
+                        // issue a provider request; a later `turn/start`
+                        // restores with the normal schedule policy.
+                        thread_service::StartupPrewarmPolicy::Defer,
                     )
                     .await;
                 (thread_id, result)

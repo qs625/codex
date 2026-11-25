@@ -2473,6 +2473,22 @@ impl Session {
         state.take_session_startup_prewarm()
     }
 
+    #[cfg(test)]
+    pub(crate) async fn has_session_startup_prewarm(&self) -> bool {
+        let state = self.state.lock().await;
+        state.has_session_startup_prewarm()
+    }
+
+    pub(crate) async fn claim_startup_prewarm_scheduled(&self) -> bool {
+        let mut state = self.state.lock().await;
+        state.claim_startup_prewarm_scheduled()
+    }
+
+    pub(crate) async fn has_startup_prewarm_claim(&self) -> bool {
+        let state = self.state.lock().await;
+        state.has_startup_prewarm_claim()
+    }
+
     pub(crate) async fn get_config(&self) -> std::sync::Arc<Config> {
         let state = self.state.lock().await;
         state

@@ -1107,13 +1107,13 @@ fn mcp_child_lifecycle_emits_start_and_shutdown_with_fields() {
             McpChildLifecycleAction::Start,
             "rea",
             Some("01a20b8e-5d7e-7ac0-8eca-dbe88d760e37"),
-            None,
+            McpChildLifecycleReason::Start(McpChildStartReason::Initial),
         );
         emit_mcp_child_lifecycle(
             McpChildLifecycleAction::Shutdown,
             "rea",
             None,
-            Some(McpChildShutdownReason::ThreadUnload),
+            McpChildLifecycleReason::Shutdown(McpChildShutdownReason::ThreadUnload),
         );
     });
 
@@ -1157,7 +1157,7 @@ fn mcp_child_lifecycle_is_silent_when_gate_is_off() {
             McpChildLifecycleAction::Start,
             "rea",
             Some("thread-1"),
-            None,
+            McpChildLifecycleReason::Start(McpChildStartReason::Initial),
         );
     });
 
@@ -1352,7 +1352,7 @@ fn shutdown_reason_is_recorded_per_cause() {
                 McpChildLifecycleAction::Shutdown,
                 "rea",
                 Some("thread-1"),
-                Some(reason),
+                McpChildLifecycleReason::Shutdown(reason),
             );
             assert_eq!(reason.as_str(), label);
         }
@@ -1690,6 +1690,240 @@ async fn release_keeps_catalog_and_next_request_restarts_with_same_tools() {
             .map(|tool| tool.callable_name.as_str())
             .collect::<Vec<_>>(),
         vec!["search"]
+    );
+    assert_eq!(starter.start_count(), 1);
+}
+
+/// A restart after an idle release must record a start event, labelled as a
+/// restart rather than a first launch.
+///
+/// Without this, a released-then-restarted child shows only a `shutdown` line,
+/// so `action=start` counts under-report real spawns and cannot be used to
+/// validate "a read started no child".
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn restart_after_release_emits_start_with_restart_reason() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    manager
+        .release_idle_servers(&policy_with_default(Duration::from_secs(300)))
+        .await;
+    assert!(manager.servers["rea"].live_client().is_none());
+
+    let logs = capture_trace_async(async {
+        manager.servers["rea"]
+            .ensure_client()
+            .await
+            .expect("restart succeeds");
+    })
+    .await;
+
+    assert_eq!(starter.start_count(), 1);
+    assert!(
+        logs.contains("action=\"start\""),
+        "a restart must emit a start event: {logs}"
+    );
+    assert!(
+        logs.contains("reason=\"restart\""),
+        "a restart must be distinguishable from a first launch: {logs}"
+    );
+}
+
+/// The core lazy-startup contract: constructing a manager must not fork any
+/// child, and the first MCP call must.
+///
+/// `insert_unstarted` and the production `new()` both build entries through
+/// `ServerEntry::unstarted`, so this pins the exact state a real manager
+/// installs. Without it, "construction forks nothing" would only be covered by
+/// the end-to-end test, which needs an external binary and can be skipped.
+#[tokio::test]
+async fn construction_does_not_start_servers_until_first_mcp_call() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("lazy", "echo")]);
+    manager.insert_unstarted("lazy", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    // Construction only. Nothing may have forked yet, and no child may be live.
+    assert_eq!(
+        starter.start_count(),
+        0,
+        "constructing the manager must not start the MCP child"
+    );
+    assert!(
+        manager.servers["lazy"].live_client().is_none(),
+        "an unstarted entry must have no live client before the first call"
+    );
+
+    // The first MCP call is what actually launches the child.
+    let _ = manager.list_all_tools().await;
+    assert!(
+        starter.start_count() > 0,
+        "the first MCP call must start the child"
+    );
+}
+
+/// A manager whose servers have never been launched must start them on the
+/// first `list_all_tools`, not silently return an empty catalog.
+///
+/// This is the regression guard for lazy startup: `catalog()` alone returns
+/// `None` for an unstarted entry, so without an explicit startup trigger the
+/// first turn would see no MCP tools at all.
+#[tokio::test]
+async fn list_all_tools_launches_never_started_servers() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    // Precondition that distinguishes lazy from eager construction: nothing is
+    // live before the first MCP call.
+    assert!(
+        manager.servers["rea"].live_client().is_none(),
+        "unstarted entry must not have a client yet"
+    );
+    assert_eq!(starter.start_count(), 0);
+
+    let tools = manager.list_all_tools().await;
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.callable_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["search"],
+        "the first listing must launch the server and return its tools"
+    );
+    assert_eq!(starter.start_count(), 1);
+    assert!(
+        manager.servers["rea"].live_client().is_some(),
+        "listing must leave a live client behind"
+    );
+
+    // A second listing must reuse the launch instead of forking again.
+    let _ = manager.list_all_tools().await;
+    assert_eq!(starter.start_count(), 1, "startup must run exactly once");
+}
+
+/// A resource read on a never-started manager must launch its server too.
+#[tokio::test]
+async fn read_resource_launches_never_started_server() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    assert_eq!(starter.start_count(), 0);
+    let _ = manager
+        .read_resource(
+            "rea",
+            ReadResourceRequestParams {
+                uri: "file:///tmp/x".to_string(),
+            },
+        )
+        .await;
+    assert_eq!(
+        starter.start_count(),
+        1,
+        "a resource read must launch the server"
+    );
+}
+
+/// Two concurrent first uses must share one launch.
+///
+/// The restart-lock re-check inside `launch_all_servers` is the only thing
+/// preventing a double fork when `ensure_started` and `ensure_client` race.
+/// A serial pair of calls would not catch a regression there.
+#[tokio::test]
+async fn concurrent_first_use_launches_each_server_once() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let (listing, request) = tokio::join!(manager.list_all_tools(), async {
+        manager
+            .read_resource(
+                "rea",
+                ReadResourceRequestParams {
+                    uri: "file:///tmp/x".to_string(),
+                },
+            )
+            .await
+    });
+    assert_eq!(listing.len(), 1);
+    let _ = request;
+    assert_eq!(
+        starter.start_count(),
+        1,
+        "concurrent first use must fork the child exactly once"
+    );
+}
+
+/// A first launch that is cancelled mid-flight must leave the manager able to
+/// launch for real on the next call.
+///
+/// Turn assembly awaits `list_all_tools` under `or_cancel`, so a cancelled
+/// first launch is a real case. If "already attempted" were treated as
+/// "finished", every later turn would see an empty catalog forever.
+#[tokio::test]
+async fn cancelled_first_launch_is_retried_on_next_use() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    // Park the launch inside `launch_all_servers` by holding the per-entry
+    // restart lock it must take before starting the child.
+    let restart = Arc::clone(&manager.servers["rea"].restart);
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let holder = tokio::spawn(async move {
+        let held = restart.lock().await;
+        let _ = release_rx.await;
+        drop(held);
+    });
+    // Give the holder the lock before racing it.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let cancelled =
+        tokio::time::timeout(Duration::from_millis(50), manager.list_all_tools()).await;
+    assert!(cancelled.is_err(), "first launch must still be in flight");
+    assert_eq!(starter.start_count(), 0, "the parked launch never forked");
+
+    // Releasing the lock and calling again must complete the launch rather than
+    // short-circuit on a stale "already attempted" flag.
+    let _ = release_tx.send(());
+    holder.await.expect("lock holder exits");
+    let tools = tokio::time::timeout(Duration::from_secs(5), manager.list_all_tools())
+        .await
+        .expect("a retried launch must not hang");
+    assert_eq!(
+        tools
+            .iter()
+            .map(|tool| tool.callable_name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["search"],
+        "the retried launch must return the server's tools"
     );
     assert_eq!(starter.start_count(), 1);
 }

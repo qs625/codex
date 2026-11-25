@@ -4980,3 +4980,158 @@ async fn resume_reclaims_stale_thread_entry_before_spawning_again() -> anyhow::R
     );
     Ok(())
 }
+
+/// The prewarm policy must follow the caller, not be hard-coded in the restore
+/// implementation.
+///
+/// `thread/read` restores a thread only to read its history and must not start
+/// MCP children or issue a provider request, so it passes `Defer`. `turn/start`
+/// passes `Schedule` because a turn is about to run and should not pay tool
+/// construction on its critical path. A hard-coded `Defer` inside the restore
+/// path would make the `Schedule` half of this test fail, which is exactly the
+/// regression this guards.
+#[tokio::test]
+async fn resume_prewarm_policy_follows_the_caller() -> anyhow::Result<()> {
+    let config = test_config().await;
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        thread_store_from_config(&config, None),
+        None,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    let source = manager.start_thread(config.clone()).await?;
+    source.thread.ensure_rollout_materialized().await;
+    source.thread.flush_rollout().await?;
+    let rollout_path = source
+        .thread
+        .rollout_path()
+        .expect("source rollout path should exist");
+    source.thread.shutdown_and_wait().await?;
+    let _ = manager.remove_thread(&source.thread_id).await;
+
+    let deferred = manager
+        .resume_thread_from_rollout_with_prewarm_policy_for_tests(
+            config.clone(),
+            rollout_path.clone(),
+            crate::StartupPrewarmPolicy::Defer,
+        )
+        .await?;
+    assert!(
+        deferred
+            .thread
+            .codex
+            .session
+            .take_session_startup_prewarm()
+            .await
+            .is_none(),
+        "a read-only restore must not schedule a prewarm"
+    );
+    deferred.thread.shutdown_and_wait().await?;
+    let _ = manager.remove_thread(&deferred.thread_id).await;
+
+    let scheduled = manager
+        .resume_thread_from_rollout_with_prewarm_policy_for_tests(
+            config,
+            rollout_path,
+            crate::StartupPrewarmPolicy::Schedule,
+        )
+        .await?;
+    assert!(
+        scheduled
+            .thread
+            .codex
+            .session
+            .take_session_startup_prewarm()
+            .await
+            .is_some(),
+        "a turn-path restore must schedule a prewarm"
+    );
+    scheduled.thread.shutdown_and_wait().await?;
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+    Ok(())
+}
+
+/// A thread restored only to serve `thread/read` stays loaded without a
+/// prewarm. A later turn must be able to request one, otherwise the first
+/// message after a read silently builds tools on its critical path.
+///
+/// This is the regression test for the app-server `joined_loaded` branch: a
+/// hard-coded `Defer` (or a missing reschedule) leaves the handle absent and
+/// fails here.
+#[tokio::test]
+async fn deferred_read_restore_is_rescheduled_before_the_first_turn() -> anyhow::Result<()> {
+    let config = test_config().await;
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        thread_store_from_config(&config, None),
+        None,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    let source = manager.start_thread(config.clone()).await?;
+    source.thread.ensure_rollout_materialized().await;
+    source.thread.flush_rollout().await?;
+    let rollout_path = source
+        .thread
+        .rollout_path()
+        .expect("source rollout path should exist");
+    source.thread.shutdown_and_wait().await?;
+    let _ = manager.remove_thread(&source.thread_id).await;
+
+    // `thread/read` restore: deferred, so no prewarm is scheduled.
+    let read_loaded = manager
+        .resume_thread_from_rollout_with_prewarm_policy_for_tests(
+            config,
+            rollout_path,
+            crate::StartupPrewarmPolicy::Defer,
+        )
+        .await?;
+    let thread_id = read_loaded.thread_id;
+    assert!(
+        !read_loaded
+            .thread
+            .codex
+            .session
+            .has_session_startup_prewarm()
+            .await,
+        "a read-only restore must not have a prewarm"
+    );
+
+    // `turn/start` on the already-loaded thread requests the prewarm.
+    thread_service_api::LiveThreadTurnRuntime::ensure_live_thread_startup_prewarm(
+        &manager, thread_id,
+    )
+    .await?;
+    assert!(
+        manager
+            .get_thread(thread_id)
+            .await?
+            .codex
+            .session
+            .has_session_startup_prewarm()
+            .await,
+        "the first turn after a read must schedule a prewarm"
+    );
+
+    // Idempotent: asking again must not replace the pending handle.
+    thread_service_api::LiveThreadTurnRuntime::ensure_live_thread_startup_prewarm(
+        &manager, thread_id,
+    )
+    .await?;
+    assert!(
+        manager
+            .get_thread(thread_id)
+            .await?
+            .codex
+            .session
+            .has_session_startup_prewarm()
+            .await,
+        "repeated requests must keep a single prewarm"
+    );
+
+    manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
+    Ok(())
+}
