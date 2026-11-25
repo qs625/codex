@@ -80,6 +80,15 @@ pub(super) async fn stored_thread_from_sqlite_metadata(
     store: &LocalThreadStore,
     metadata: ThreadMetadata,
 ) -> StoredThread {
+    // Counts the head scan this function performs. The counter lives here, not
+    // at a call site, because the scan is this function's own work: every
+    // caller that reaches it pays that scan, and the metadata-only read avoids
+    // it only by passing a `forked_from_id` it already has. Counting the scan
+    // at its source is what lets a test fail when the redundant scan returns.
+    #[cfg(test)]
+    store
+        .session_meta_line_scans
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let forked_from_id = read_session_meta_line(metadata.rollout_path.as_path())
         .await
         .ok()

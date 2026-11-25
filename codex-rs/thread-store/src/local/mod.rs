@@ -78,6 +78,10 @@ pub struct LocalThreadStore {
     projected_resume_sqlite_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     pub(crate) subscription_rollout_scans: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-store count of head `SessionMetaLine` scans performed by the
+    /// metadata-only projection; zero means it reused the rollout read's scan.
+    #[cfg(test)]
+    pub(crate) session_meta_line_scans: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     pub(crate) provider_facts_bytes_read: Arc<std::sync::atomic::AtomicUsize>,
     state_db: Option<StateDbHandle>,
@@ -130,6 +134,8 @@ impl LocalThreadStore {
             projected_resume_sqlite_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             subscription_rollout_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            session_meta_line_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             provider_facts_bytes_read: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             state_db,
