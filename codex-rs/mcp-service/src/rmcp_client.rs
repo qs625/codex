@@ -322,57 +322,6 @@ impl AsyncManagedClient {
     }
 
     pub(crate) async fn listed_tools(&self) -> Option<Vec<ToolInfo>> {
-        let annotate_tools = |tools: Vec<ToolInfo>| {
-            let mut tools = tools;
-            for tool in &mut tools {
-                if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
-                    tool.tool = tool_with_model_visible_input_schema(&tool.tool);
-                }
-
-                let plugin_names = match tool.connector_id.as_deref() {
-                    Some(connector_id) => self
-                        .tool_plugin_provenance
-                        .plugin_display_names_for_connector_id(connector_id),
-                    None => self
-                        .tool_plugin_provenance
-                        .plugin_display_names_for_mcp_server_name(tool.server_name.as_str()),
-                };
-                tool.plugin_display_names = plugin_names.to_vec();
-
-                if plugin_names.is_empty() {
-                    continue;
-                }
-
-                let plugin_source_note = if plugin_names.len() == 1 {
-                    format!("This tool is part of plugin `{}`.", plugin_names[0])
-                } else {
-                    format!(
-                        "This tool is part of plugins {}.",
-                        plugin_names
-                            .iter()
-                            .map(|plugin_name| format!("`{plugin_name}`"))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    )
-                };
-                let description = tool
-                    .tool
-                    .description
-                    .as_deref()
-                    .map(str::trim)
-                    .unwrap_or("");
-                let annotated_description = if description.is_empty() {
-                    plugin_source_note
-                } else if matches!(description.chars().last(), Some('.' | '!' | '?')) {
-                    format!("{description} {plugin_source_note}")
-                } else {
-                    format!("{description}. {plugin_source_note}")
-                };
-                tool.tool.description = Some(annotated_description);
-            }
-            tools
-        };
-
         // Keep cache payloads raw; plugin provenance is resolved per-session at read time.
         let tools = if let Some(startup_tools) = self.startup_snapshot_while_initializing() {
             Some(startup_tools)
@@ -382,8 +331,65 @@ impl AsyncManagedClient {
                 Err(_) => self.startup_snapshot.clone(),
             }
         };
-        tools.map(annotate_tools)
+        tools.map(|tools| annotate_listed_tools(tools, &self.tool_plugin_provenance))
     }
+}
+
+/// Apply model-visible schema masking and plugin provenance to a raw catalog.
+fn annotate_listed_tools(
+    mut tools: Vec<ToolInfo>,
+    provenance: &ToolPluginProvenance,
+) -> Vec<ToolInfo> {
+    for tool in &mut tools {
+        if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
+            // Most app tools declare no file params, and masking then returns
+            // the tool unchanged. Only clone when masking will actually rewrite
+            // the schema; turn assembly lists this catalog on every turn.
+            if !mcp_types::declared_openai_file_input_param_names(tool.tool.meta.as_ref())
+                .is_empty()
+            {
+                tool.tool = tool_with_model_visible_input_schema(&tool.tool);
+            }
+        }
+
+        let plugin_names = match tool.connector_id.as_deref() {
+            Some(connector_id) => provenance.plugin_display_names_for_connector_id(connector_id),
+            None => provenance.plugin_display_names_for_mcp_server_name(tool.server_name.as_str()),
+        };
+        tool.plugin_display_names = plugin_names.to_vec();
+
+        if plugin_names.is_empty() {
+            continue;
+        }
+
+        let plugin_source_note = if plugin_names.len() == 1 {
+            format!("This tool is part of plugin `{}`.", plugin_names[0])
+        } else {
+            format!(
+                "This tool is part of plugins {}.",
+                plugin_names
+                    .iter()
+                    .map(|plugin_name| format!("`{plugin_name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        let description = tool
+            .tool
+            .description
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("");
+        let annotated_description = if description.is_empty() {
+            plugin_source_note
+        } else if matches!(description.chars().last(), Some('.' | '!' | '?')) {
+            format!("{description} {plugin_source_note}")
+        } else {
+            format!("{description}. {plugin_source_note}")
+        };
+        tool.tool.description = Some(annotated_description);
+    }
+    tools
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -1023,6 +1029,140 @@ mod tests {
         assert!(weak.upgrade().is_some());
         drop(second);
         assert!(weak.upgrade().is_none(), "last reference releases catalog");
+    }
+
+    #[test]
+    fn annotate_listed_tools_masks_only_apps_tools_that_declare_file_params() {
+        let mut masked = catalog_tools(1, 64, 1).remove(0);
+        masked.server_name = CODEX_APPS_MCP_SERVER_NAME.into();
+        masked.tool.input_schema = serde_json::json!({
+            "type": "object",
+            "properties": {"file": {"type": "object", "description": "payload"}}
+        });
+        masked.tool.meta = Some(
+            serde_json::json!({"openai/fileParams": ["file"]})
+                .as_object()
+                .expect("object")
+                .clone(),
+        );
+
+        let mut untouched = catalog_tools(1, 64, 1).remove(0);
+        untouched.server_name = CODEX_APPS_MCP_SERVER_NAME.into();
+        untouched.callable_name = "plain_tool".into();
+        untouched.tool.name = "plain_tool".into();
+        let untouched_schema_ptr = schema_payload_ptr(&untouched.tool.input_schema);
+        let untouched_schema = untouched.tool.input_schema.clone();
+
+        let annotated = annotate_listed_tools(
+            vec![masked, untouched],
+            &ToolPluginProvenance::default(),
+        );
+
+        let masked_tool = annotated
+            .iter()
+            .find(|tool| tool.callable_name == "tool_0")
+            .expect("masked tool");
+        assert_eq!(
+            masked_tool.tool.input_schema["properties"]["file"]["type"],
+            serde_json::json!("string"),
+            "apps tool declaring a file param must still be masked"
+        );
+
+        let untouched_tool = annotated
+            .iter()
+            .find(|tool| tool.callable_name == "plain_tool")
+            .expect("untouched tool");
+        assert_eq!(
+            schema_payload_ptr(&untouched_tool.tool.input_schema),
+            untouched_schema_ptr,
+            "apps tool without file params must reuse the catalog schema, not a clone"
+        );
+        assert_eq!(untouched_tool.tool.input_schema, untouched_schema);
+    }
+
+    /// Same-method A/B of the exact work this change removes.
+    ///
+    /// Both loops run the apps-tool masking step over the same catalog and
+    /// discard the result; only the guard differs. `mask_all` is the pre-change
+    /// behaviour (clone every apps tool), `mask_needed` is the new behaviour
+    /// (clone only tools declaring file params). Plugin provenance is identical
+    /// in both and is excluded from the timer. `catalog_copy` is a full deep
+    /// copy of the same catalog, i.e. the boundary clone turn assembly already
+    /// pays, so the ratio shows how much of a turn pass this step is.
+    ///
+    /// The two mask loops below replicate the guard in `annotate_listed_tools`
+    /// so plugin provenance stays outside the timer; keep them in sync with it.
+    #[test]
+    #[ignore = "bounded local apps catalog annotation measurement"]
+    fn apps_catalog_annotation_measurement() {
+        fn with_file_params(mut tool: ToolInfo) -> ToolInfo {
+            tool.tool.input_schema = serde_json::json!({
+                "type": "object",
+                "properties": {"file": {"type": "object", "description": "payload"}}
+            });
+            tool.tool.meta = Some(
+                serde_json::json!({"openai/fileParams": ["file"]})
+                    .as_object()
+                    .expect("object")
+                    .clone(),
+            );
+            tool
+        }
+
+        // Mirror the production cache: 214 apps tools, 7 with file params,
+        // the rest schema-heavy.
+        let mut catalog = catalog_tools(214, 4096, 4);
+        for tool in &mut catalog {
+            tool.server_name = CODEX_APPS_MCP_SERVER_NAME.into();
+        }
+        for tool in catalog.iter_mut().take(7) {
+            *tool = with_file_params(tool.clone());
+        }
+
+        let mut mask_all_ns = Vec::new();
+        let mut mask_needed_ns = Vec::new();
+        let mut catalog_copy_ns = Vec::new();
+        let mut reused = 0usize;
+        for _ in 0..100 {
+            let input = catalog.clone();
+            let start = Instant::now();
+            let mut out = std::hint::black_box(input);
+            for tool in &mut out {
+                tool.tool = tool_with_model_visible_input_schema(&tool.tool);
+            }
+            mask_all_ns.push(start.elapsed().as_nanos());
+            assert_eq!(out.len(), 214);
+
+            let input = catalog.clone();
+            let input_ptr = schema_payload_ptr(&input[100].tool.input_schema);
+            let start = Instant::now();
+            let mut out = std::hint::black_box(input);
+            for tool in &mut out {
+                if !mcp_types::declared_openai_file_input_param_names(tool.tool.meta.as_ref())
+                    .is_empty()
+                {
+                    tool.tool = tool_with_model_visible_input_schema(&tool.tool);
+                }
+            }
+            mask_needed_ns.push(start.elapsed().as_nanos());
+            if schema_payload_ptr(&out[100].tool.input_schema) == input_ptr {
+                reused += 1;
+            }
+            assert_eq!(out.len(), 214);
+
+            let input = catalog.clone();
+            let start = Instant::now();
+            let copy = std::hint::black_box(input.clone());
+            catalog_copy_ns.push(start.elapsed().as_nanos());
+            assert_eq!(copy.len(), 214);
+        }
+        mask_all_ns.sort_unstable();
+        mask_needed_ns.sort_unstable();
+        catalog_copy_ns.sort_unstable();
+        println!(
+            "apps mask mask_all_p50_ns={} mask_needed_p50_ns={} catalog_copy_p50_ns={} reused_no_file_schema={}/100",
+            mask_all_ns[50], mask_needed_ns[50], catalog_copy_ns[50], reused
+        );
     }
 
     #[tokio::test]
