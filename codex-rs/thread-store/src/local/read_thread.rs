@@ -799,10 +799,13 @@ fn subscriptions_from_owned_history(
         .then(|| latest_subscriptions_from_rollout_items(items))
 }
 
-pub(super) async fn latest_thread_subscriptions_from_rollout_path(
+/// Scan one rollout file for its latest subscription snapshot, counting the
+/// scan against `store`'s test-only counter.
+pub(super) async fn latest_thread_subscriptions_from_rollout_path_tracked(
+    store: &LocalThreadStore,
     path: &std::path::Path,
 ) -> ThreadStoreResult<Option<Vec<PersistedSubscription>>> {
-    latest_thread_subscriptions_from_rollout_path_inner(None, path).await
+    latest_thread_subscriptions_from_rollout_path_inner(Some(store), path).await
 }
 
 async fn latest_thread_subscriptions_from_rollout_path_inner(
