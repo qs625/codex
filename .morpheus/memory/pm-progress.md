@@ -25,11 +25,16 @@ output gap remain unproved.
 
 ### Installed baseline (2026-11-25, authoritative)
 
-Capsule `sha256:65cebcfb…` (source `e4c406f7d4`), control revision 549417,
-`externalCurrent == selected`, directChild pid 6984 / app-server 6992.
+Installed: Capsule `sha256:65cebcfb…` (source `e4c406f7d4`), control revision
+549417, `externalCurrent == selected`, directChild pid 6984 / app-server 6992.
 Contains the restart-history stat cache and the MCP image-payload bounding.
 Does **not** contain the projection-cache fix (`9ed18333a0`), the usage cache,
 or MCP lazy startup.
+
+**Built but NOT installed**: Capsule `sha256:553c5d26a7…` (source `8bcb1fe6b6`),
+incoming `capsule-1795582923650-36dfd798a3fcd09f`. It carries every merge below.
+Selecting it is the next step; until then all installed-state claims still
+refer to `65cebcfb`.
 
 ### In flight (2026-11-25, after an external termination)
 
@@ -39,9 +44,62 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 
 | owner | branch | state |
 | --- | --- | --- |
-| `owner_dev_2` | `perf/context-usage-cache` | 9 files, ~927 lines; fixing the real unused import + missing key-field invalidation tests |
-| `owner_dev_3` | `refactor/client-side-artifact-tool` | 22 files; core contract verified from `fixed-*.json`; fixing cfg gating and two evidence-free E2E assertions |
-| `owner_dev` | `fix/mobile-ws-token-stability` | supervisor merged as `b70b29c4ce`; now making the mobile WS token stable across launches/restarts |
+| `owner_dev` | free | all three tranches merged; next assignment is the project task board |
+| `owner_dev_2` | free | `perf/context-usage-cache` merged as `7e640d78c5` |
+| `owner_dev_3` | free | `perf/mcp-lazy-startup` merged as `9824a89252` |
+| `owner_compact_retry` (temp, dev-4) | `fix/compact-summary-retry` | in progress: one-shot retry + warning + stop projecting the placeholder |
+
+### Merged 2026-11-25 (all four, verified on canonical)
+
+| merge | what |
+| --- | --- |
+| `b70b29c4ce` | app-server exit supervision (bounded restart, Host escalation) |
+| `0fd08f4937` | mobile WS token reused across launches instead of rotated |
+| `9824a89252` | MCP lazy startup: cold `thread/read` forks no child |
+| `7e640d78c5` | context-usage byte-cost cache shared by read and turn |
+| `8bcb1fe6b6` | my own fix: both tranches added a same-named test helper |
+
+Independent verification I actually ran:
+- `node --test appServerSupervisor* appServerClient appLifecycle` → 125 passed
+- `cargo test -p mcp-service --lib` → 178 passed
+- `cargo test -p app-server --lib -- thread_read` → 75 passed
+- `cargo test -p codex-context-usage --lib` → 12 passed
+- `cargo test -p codex-context-manager --lib -- history::tests` → 94 passed
+- MCP lazy startup re-measured on canonical with a real child process:
+  `spawnedByRead=false`, `childrenAfterRead` 1→1, `spawnedByTurn=true`,
+  `hasMcpTool=true` in both runs.
+
+Two failures are **pre-existing on canonical**, confirmed by running them
+there: `session::tests::thread_context_usage_recomputes_after_resume_without_persisted_snapshot`
+and `session::tests::interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted`.
+Also `cargo clippy -p protocol -- -D warnings` is already red on canonical, so
+"whole-repo `-D warnings` must be green" is not a usable gate; I check that a
+tranche adds no *new* warnings instead.
+
+### Decision 2026-11-25: the project task board is client-owned
+
+The design at `.morpheus/design/project-task-board/review.html` (reviewer PASS,
+15 assets) assumed a backend task service. The user rejected that twice:
+"客户端提供的功能是独立的功能不要和后端耦合在一起" and "客户端的持久化和
+后端持久化用独立的数据库吧". So the authority moves to the client:
+
+- Storage: the Electron main process owns its own SQLite file under
+  `app.getPath("userData")`, via `node:sqlite` (verified available in the
+  installed Electron 37.10.3 / Node 22.21.1, no flag needed).
+- Model writes: reuse the existing client-declared dynamic-tool channel
+  (`publish_artifact` in `electron/artifactTool.cjs` → `threadConfig.cjs`
+  `dynamicTools` → `main.cjs` `handleArtifactToolCall`). No backend service,
+  no `state/migrations`, no app-server protocol change.
+- Renderer: only reads a full snapshot per cwd and posts create intents; it
+  never keeps a task ledger or applies optimistic writes (unchanged from the
+  design's read-only boundary).
+
+**Process failure to not repeat:** I dispatched this at 03:30 with a backend
+service, the user corrected the architecture at 03:34, and I then let the topic
+move to a server-crash question and re-assigned the checkout without
+re-dispatching. Same failure mode as the 11-24 `followup_task` argument error:
+a dispatch is only complete when the target acknowledges it *and* the user's
+latest constraint is in the brief.
 
 ### Merged 2026-11-25: app-server exit supervision (`b70b29c4ce`)
 
