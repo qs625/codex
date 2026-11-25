@@ -227,3 +227,28 @@ test("unknown status remains neutral and bounded fallback does not claim origina
   assert.match(markup, /Original completeness unknown/);
   assert.doesNotMatch(markup, /· complete</);
 });
+
+test("the tool inspector stays off the first-paint bundle", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  // It only mounts after the user opens a tool result, so a static import would
+  // pull ~18KB back onto the critical path.
+  assert.doesNotMatch(
+    appSource,
+    /import\s*\{[^}]*\bToolInspectorPanel\b[^}]*\}\s*from\s*"\.\/components\/ToolInspector"/,
+  );
+  assert.match(
+    appSource,
+    /const ToolInspectorPanel = lazy\(async \(\) => \{\s*const module = await import\("\.\/components\/ToolInspector"\);\s*return \{ default: module\.ToolInspectorPanel \};/,
+  );
+  // Slice the inspector overlay exactly: it must be wrapped in its own
+  // Suspense with a fixed-size fallback, so the panel cannot collapse while
+  // the chunk loads.
+  const start = appSource.indexOf(
+    "isToolInspectorOpen && selectedToolInspectorItem ? (",
+  );
+  assert.ok(start !== -1, "tool inspector render site not found");
+  const end = appSource.indexOf(") : null}", start);
+  const overlay = appSource.slice(start, end);
+  assert.match(overlay, /<Suspense\b[\s\S]*?tool-inspector-loading[\s\S]*?<ToolInspectorPanel\b/);
+  assert.match(overlay, /role="status"/);
+});
