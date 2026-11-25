@@ -22,6 +22,28 @@ const {
 } = require("./appServerClient.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
 
+function makeRunningChild({ pid = 1000 } = {}) {
+  const { PassThrough } = require("node:stream");
+  const child = new EventEmitter();
+  child.pid = pid;
+  child.exitCode = null;
+  child.signalCode = null;
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  return child;
+}
+
+function makeClientSpawning(child) {
+  const client = new AppServerClient({
+    autoStart: false,
+    spawnProcess: () => child,
+  });
+  client.initialize = async () => {};
+  client.startMobileConnectionRefresh = () => {};
+  return client;
+}
+
 test("diagnostic launch rejects command wrappers and incomplete pins", async () => {
   await assert.rejects(resolveAppServerLaunch({
     APP_SERVER_CMD: "launcher --app-server",
@@ -1287,6 +1309,33 @@ test("app-server client treats signal-exited children as stopped", async () => {
   assert.equal(client.child, null);
 });
 
+test("a failed stop does not make a later crash of the same child look expected", async () => {
+  const child = makeRunningChild({ pid: 11 });
+  // Every kill attempt fails, so the stop can never prove the child exited.
+  child.kill = () => false;
+  const client = makeClientSpawning(child);
+  const exits = [];
+  client.on("exit", (facts) => exits.push(facts));
+  await client.start();
+
+  const stopped = await client.stopChildProcess({
+    reason: "unit test",
+    pendingMessage: "stopping",
+    timeoutMs: 1,
+    forceKill: false,
+  });
+  assert.equal(stopped.ok, false);
+  // The stop intent must not linger on a still-running child.
+  assert.equal(client.expectedExits.has(child), false);
+
+  // The same child now crashes on its own.
+  child.exitCode = 1;
+  child.emit("exit", 1, null);
+
+  assert.equal(exits.length, 1);
+  assert.equal(exits[0].expected, false);
+});
+
 test("app-server client force kills owned child when graceful stop times out", async () => {
   const child = new EventEmitter();
   child.pid = 11;
@@ -1317,6 +1366,121 @@ test("app-server client force kills owned child when graceful stop times out", a
   assert.deepEqual(result, { ok: true, forced: true });
   assert.equal(client.child, null);
   assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+});
+
+test("unexpected app-server exit emits typed exit facts for Host supervision", async () => {
+  const child = makeRunningChild({ pid: 4242 });
+  const client = makeClientSpawning(child);
+  const exits = [];
+  const statuses = [];
+  client.on("exit", (facts) => exits.push(facts));
+  client.on("status", (status) => statuses.push(status));
+
+  await client.start();
+  child.exitCode = 137;
+  child.emit("exit", 137, null);
+
+  assert.equal(exits.length, 1);
+  assert.deepEqual(
+    {
+      code: exits[0].code,
+      signal: exits[0].signal,
+      pid: exits[0].pid,
+      expected: exits[0].expected,
+    },
+    { code: 137, signal: null, pid: 4242, expected: false },
+  );
+  assert.match(exits[0].reason, /app-server exited \(137 \/ null\)/);
+  assert.equal(statuses.at(-1).connected, false);
+  assert.equal(client.status.lastExit.expected, false);
+});
+
+test("host-initiated stop marks the exit as expected", async () => {
+  const child = makeRunningChild({ pid: 77 });
+  child.kill = () => {
+    child.exitCode = 0;
+    queueMicrotask(() => child.emit("exit", 0, null));
+    return true;
+  };
+  const client = makeClientSpawning(child);
+  const exits = [];
+  client.on("exit", (facts) => exits.push(facts));
+  await client.start();
+
+  await client.stop("application quit");
+
+  assert.equal(exits.length, 1);
+  assert.equal(exits[0].expected, true);
+});
+
+test("a later crash of a replacement child is not mislabelled as expected", async () => {
+  const first = makeRunningChild({ pid: 11 });
+  first.kill = () => {
+    first.exitCode = 0;
+    queueMicrotask(() => first.emit("exit", 0, null));
+    return true;
+  };
+  const second = makeRunningChild({ pid: 22 });
+  const children = [first, second];
+  const client = new AppServerClient({
+    autoStart: false,
+    spawnProcess: () => children.shift(),
+  });
+  client.initialize = async () => {};
+  client.startMobileConnectionRefresh = () => {};
+  const exits = [];
+  client.on("exit", (facts) => exits.push(facts));
+  await client.start();
+  await client.stop("runtime restart");
+
+  // A fresh child starts, then crashes on its own.
+  await client.start();
+  second.exitCode = 1;
+  second.emit("exit", 1, null);
+
+  assert.equal(exits.length, 2);
+  assert.equal(exits[0].expected, true);
+  assert.equal(exits[1].expected, false);
+});
+
+test("restarting after a crash does not mark the dead child or the next crash as expected", async () => {
+  // This is the supervision recovery path: restart() -> stop() sees an
+  // already-exited child (stop() early-returns before recording intent), then
+  // start() spawns a replacement whose own crash must stay "unexpected".
+  const crashed = makeRunningChild({ pid: 11 });
+  const replacement = makeRunningChild({ pid: 22 });
+  const children = [crashed, replacement];
+  const client = new AppServerClient({
+    autoStart: false,
+    spawnProcess: () => children.shift(),
+  });
+  // restart() awaits ready(), so the stub resolves it like a real
+  // initialize + client/lifecycle/register handshake would.
+  client.initialize = async () => {
+    client.readyResolve();
+  };
+  client.startMobileConnectionRefresh = () => {};
+  const exits = [];
+  client.on("exit", (facts) => exits.push(facts));
+
+  await client.start();
+  // Crash the first child on its own, before any Host stop() is involved.
+  crashed.exitCode = 1;
+  crashed.emit("exit", 1, null);
+  assert.equal(exits.at(-1).expected, false);
+
+  // Host supervision now restarts: stop() is a no-op for the dead child.
+  const restart = await client.restart("app-server crashed");
+  assert.equal(restart.ok, true);
+  assert.equal(client.child, replacement);
+  // Only the crash exit was emitted; restarting added no expected exit.
+  assert.equal(exits.length, 1);
+
+  // The replacement crashing on its own is still classified unexpected.
+  replacement.exitCode = 2;
+  replacement.emit("exit", 2, null);
+  assert.equal(exits.length, 2);
+  assert.equal(exits[1].expected, false);
 });
 
 test("app-server client restart rejects ready when start fails", async () => {

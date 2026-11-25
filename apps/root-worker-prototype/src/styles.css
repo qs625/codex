@@ -104,6 +104,12 @@ a,
   color: #b42318;
 }
 
+.error-banner.app-server-recovering {
+  border-color: rgba(217, 119, 6, 0.2);
+  background: rgba(255, 251, 235, 0.9);
+  color: #92400e;
+}
+
 .sidebar,
 .conversation-panel,
 .right-panel,

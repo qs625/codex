@@ -60,6 +60,8 @@ class AppServerClient extends EventEmitter {
     this.environmentOptions = { ...(options.environmentOptions ?? {}) };
     this.child = null;
     this.childStop = null;
+    this.lastExit = null;
+    this.expectedExits = new WeakMap();
     this.pending = new Map();
     this.nextRequestId = 1;
     this.hostInstanceId = options.hostInstanceId ?? crypto.randomUUID();
@@ -260,6 +262,10 @@ class AppServerClient extends EventEmitter {
     if (this.childStop?.child === child) {
       return this.childStop.promise;
     }
+    // Record the intent on this exact child so supervision can tell a
+    // Host-initiated quit/restart apart from an unexpected crash, and so a
+    // failed stop cannot mislabel a later crash of a different child.
+    this.expectedExits.set(child, reason);
     const promise = Promise.resolve().then(() => new Promise((resolve) => {
       let settled = false;
       let forced = false;
@@ -338,6 +344,12 @@ class AppServerClient extends EventEmitter {
       }
     })).finally(() => {
       if (this.childStop?.promise === promise) this.childStop = null;
+      // If the stop never proved the child exited, the child is still alive and
+      // may crash later. Drop the intent so that crash is not misread as a
+      // Host-requested exit.
+      if (isAppServerChildRunning(child)) {
+        this.expectedExits.delete(child);
+      }
     });
     this.childStop = { child, promise };
     return promise;
@@ -385,6 +397,9 @@ class AppServerClient extends EventEmitter {
       connected: isAppServerChildRunning(this.child),
       pid: this.child?.pid ?? null,
       mobileConnection: this.mobileConnection,
+      ...(!isAppServerChildRunning(this.child) && this.lastExit
+        ? { lastExit: this.lastExit }
+        : {}),
     };
   }
 
@@ -448,6 +463,17 @@ class AppServerClient extends EventEmitter {
       const reason = `app-server exited (${code ?? "null"} / ${signal ?? "null"})`;
       const error = new Error(reason);
       this.rejectPendingRequests(error);
+      // Typed exit facts let the Host supervision layer decide whether this
+      // was expected (quit/restart) or a crash worth recovering from.
+      this.lastExit = {
+        code: typeof code === "number" ? code : null,
+        signal: typeof signal === "string" ? signal : null,
+        pid: typeof child.pid === "number" ? child.pid : null,
+        at: Date.now(),
+        expected: this.expectedExits.has(child),
+      };
+      this.expectedExits.delete(child);
+      this.emit("exit", { ...this.lastExit, reason });
       this.emit("status", { connected: false, reason });
     });
 
