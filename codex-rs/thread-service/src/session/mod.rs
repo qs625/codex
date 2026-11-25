@@ -523,10 +523,13 @@ fn plugin_config_changed_since_last_load(
 /// the last recorded one.
 ///
 /// The skills cache key is derived per turn from freshly recomputed roots plus
-/// the `[skills]` rules and allowlist, so an unchanged skill config means the
-/// cache is still valid and clearing it would only force a full skill scan on
-/// every turn. A `None` record (first load) counts as changed so the first
-/// admission keeps today's behavior.
+/// the `[skills]` rules, so an unchanged skill config means the cache is still
+/// valid and clearing it would only force a full skill scan on every turn. The
+/// allowlist is applied to the cached scan rather than being part of the key, so
+/// a role-only allowlist change does not invalidate it; any change to the skill
+/// config version (which includes role-derived `SessionFlags` layers) still
+/// clears the cache. A `None` record (first load) counts as changed so the
+/// first admission keeps today's behavior.
 ///
 /// The version is the effective config of the skill layer stack, so it also
 /// moves when unrelated config changes; that only over-clears (a safe, bounded
@@ -2380,9 +2383,10 @@ impl Session {
             thread_service_api::LiveThreadHooksPolicy::Rebuild => {
                 let started = Instant::now();
                 // The skill cache is keyed per turn by freshly recomputed roots
-                // plus the `[skills]` rules and allowlist. Clearing it when the
-                // skill config version is unchanged only throws away a valid
-                // cache and forces a full skill scan on every turn. Local
+                // plus the `[skills]` rules (the allowlist is applied after the
+                // scan, not keyed). Clearing it when the skill config version is
+                // unchanged only throws away a valid cache and forces a full
+                // skill scan on every turn. Local
                 // app-server threads observe disk edits through `SkillsWatcher`
                 // (remote environments keep the per-turn clear in the turn
                 // build, since they register no watch paths), and plugin

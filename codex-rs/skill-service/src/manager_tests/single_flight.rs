@@ -79,12 +79,17 @@ async fn concurrent_same_key_cold_load_runs_once() {
     );
 }
 
+/// Two callers that differ only by allowlist now share one scan, so a
+/// concurrent pair must coalesce into a single load instead of each scanning.
+///
+/// This pins the new cache-key contract: the allowlist narrows the result but
+/// does not select a different scan.
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-async fn different_keys_load_independently() {
+async fn different_allowlists_share_a_concurrent_load() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let cwd = tempfile::tempdir().expect("tempdir");
     write_user_skill(&codex_home, "a", "skill-a", "from a");
-    // Distinct allowlist patterns yield distinct cache keys over the same roots.
+    write_user_skill(&codex_home, "b", "skill-b", "from b");
     let (service, input_a) = service_and_input(&codex_home, &cwd, Some(vec!["skill-a".to_string()]));
     let input_b = {
         let config_layer_stack = config_stack(&codex_home, "");
@@ -119,8 +124,83 @@ async fn different_keys_load_independently() {
     settle().await;
     assert_eq!(
         service.config_load_count(),
+        1,
+        "callers that differ only by allowlist must share one scan"
+    );
+
+    open_gate(gate);
+    let outcome_a = a.await.expect("a joins");
+    let outcome_b = b.await.expect("b joins");
+    assert_eq!(service.config_load_count(), 1);
+    // Each caller still gets its own filtered view from the shared scan.
+    assert_eq!(
+        outcome_a
+            .allowed_skills_for_implicit_invocation()
+            .iter()
+            .map(|skill| skill.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["skill-a"]
+    );
+    assert_eq!(
+        outcome_b
+            .allowed_skills_for_implicit_invocation()
+            .iter()
+            .map(|skill| skill.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["skill-b"]
+    );
+}
+
+/// Distinct scan keys (here: distinct roots) must load independently and must
+/// not coalesce. `SingleFlight`'s per-key isolation is what makes the allowlist
+/// split safe, so it needs its own concurrent coverage.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn different_roots_load_independently() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    write_repo_skill(&project_a, "project-a");
+    write_repo_skill(&project_b, "project-b");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let service = Arc::new(SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    ));
+    let input_for = |project: &TempDir| {
+        SkillsLoadInput::new(
+            project.path().abs(),
+            Vec::new(),
+            skill_stack(&config_layer_stack),
+            bundled_skills_enabled_from_config_stack(&config_layer_stack),
+        )
+    };
+    let input_a = input_for(&project_a);
+    let input_b = input_for(&project_b);
+    let gate = service.install_test_load_gate();
+
+    let a = {
+        let service = Arc::clone(&service);
+        let input = input_a.clone();
+        tokio::spawn(async move {
+            service
+                .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                .await
+        })
+    };
+    let b = {
+        let service = Arc::clone(&service);
+        let input = input_b.clone();
+        tokio::spawn(async move {
+            service
+                .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                .await
+        })
+    };
+    settle().await;
+    assert_eq!(
+        service.config_load_count(),
         2,
-        "two distinct keys must each run their own load"
+        "distinct roots must each run their own load"
     );
 
     open_gate(gate);
