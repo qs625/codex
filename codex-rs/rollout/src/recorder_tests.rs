@@ -4197,6 +4197,454 @@ fn assert_dedup_equivalent(snapshot: &RolloutSnapshot, original: &[TurnContextIt
     }
 }
 
+/// The byte shortcut must never change an outcome: forcing it off has to
+/// produce the identical item list, on the same file.
+#[tokio::test]
+async fn byte_shortcut_disabled_produces_identical_items() -> std::io::Result<()> {
+    let mut contexts = Vec::new();
+    for turn in 0..6 {
+        contexts.push(dedup_context(
+            &format!("turn-{turn}"),
+            Some(dedup_prepared("prepared-1", "v9", 9)),
+            Some(dedup_assembly("prepared-1", 9, "v9")),
+            Vec::new(),
+        ));
+    }
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-10-00", Uuid::from_u128(7788))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        for context in &contexts {
+            let line = RolloutLine {
+                timestamp: "2025-01-03T13:10:01Z".to_string(),
+                item: RolloutItem::TurnContext(context.clone()),
+            };
+            writeln!(file, "{}", serde_json::to_string(&line)?)?;
+        }
+    }
+
+    set_byte_shrink_disabled(false);
+    take_byte_shrink_hits();
+    let with_shortcut = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    let shortcut_hits = take_byte_shrink_hits();
+
+    set_byte_shrink_disabled(true);
+    take_byte_shrink_hits();
+    let without_shortcut = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    let disabled_hits = take_byte_shrink_hits();
+    set_byte_shrink_disabled(false);
+
+    assert!(
+        shortcut_hits > 0,
+        "the fixture must actually take the shortcut, otherwise this proves nothing"
+    );
+    assert_eq!(disabled_hits, 0, "the kill switch must disable the shortcut");
+    assert_eq!(
+        serde_json::to_value(&with_shortcut.items).unwrap(),
+        serde_json::to_value(&without_shortcut.items).unwrap(),
+        "the shortcut must not change any item"
+    );
+    assert_eq!(with_shortcut.parse_errors, without_shortcut.parse_errors);
+    Ok(())
+}
+
+/// Equivalent content with different bytes must still shrink, and the shortcut
+/// may only claim the cases it can prove.
+///
+/// Whitespace outside the snapshot leaves both the snapshot span and the tail
+/// byte-identical, so the shortcut may take it. An escape *inside* the snapshot
+/// changes the span, so the shortcut must decline and let the typed comparison
+/// decide. Either way the resulting item must match the typed path.
+#[tokio::test]
+async fn byte_shortcut_declines_equivalent_but_differently_encoded_content(
+) -> std::io::Result<()> {
+    let base = dedup_context(
+        "turn-a",
+        Some(dedup_prepared("prepared-1", "v9", 3)),
+        Some(dedup_assembly("prepared-1", 3, "v9")),
+        Vec::new(),
+    );
+    let mut second = base.clone();
+    second.turn_id = Some("turn-b".to_string());
+    let second_line = RolloutLine {
+        timestamp: "2025-01-03T13:11:01Z".to_string(),
+        item: RolloutItem::TurnContext(second),
+    };
+    let canonical = serde_json::to_string(&second_line)?;
+    // Whitespace before the payload object: outside the snapshot span.
+    let outside = canonical.replacen("{\"timestamp\"", "{ \"timestamp\"", 1);
+    // Escape inside a section text value: inside the snapshot span.
+    let inside = canonical.replace("\"v9-0\"", "\"v9-\\u0030\"");
+
+    for variant in [&outside, &inside] {
+        let reparsed = serde_json::from_str::<RolloutLine>(variant)?;
+        assert_eq!(
+            serde_json::to_value(reparsed.item)?,
+            serde_json::to_value(second_line.item.clone())?,
+            "the re-encoding must describe the same value"
+        );
+        assert_ne!(variant.as_str(), canonical.as_str(), "must differ byte-wise");
+    }
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-11-00", Uuid::from_u128(7799))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        writeln!(
+            file,
+            "{}",
+            serde_json::to_string(&RolloutLine {
+                timestamp: "2025-01-03T13:11:00Z".to_string(),
+                item: RolloutItem::TurnContext(base.clone()),
+            })?
+        )?;
+        writeln!(file, "{inside}")?;
+    }
+
+    take_byte_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    assert_eq!(
+        take_byte_shrink_hits(),
+        0,
+        "an escape inside the snapshot changes its bytes, so the shortcut must decline"
+    );
+    let contexts: Vec<&TurnContextItem> = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(contexts.len(), 2);
+    assert!(
+        contexts[1]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .is_some_and(|prepared| prepared.sections.is_empty()),
+        "the typed comparison must still shrink equivalent content"
+    );
+
+    // The whitespace-only variant leaves the span and tail identical, so the
+    // shortcut may claim it; the outcome must still equal the typed path.
+    let path2 = write_session_file(home.path(), "2025-01-03T13-11-30", Uuid::from_u128(7801))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path2)?;
+        writeln!(
+            file,
+            "{}",
+            serde_json::to_string(&RolloutLine {
+                timestamp: "2025-01-03T13:11:30Z".to_string(),
+                item: RolloutItem::TurnContext(base.clone()),
+            })?
+        )?;
+        writeln!(file, "{outside}")?;
+    }
+    take_byte_shrink_hits();
+    let with_shortcut = RolloutRecorder::load_rollout_snapshot(path2.as_path()).await?;
+    let shortcut_hits = take_byte_shrink_hits();
+    set_byte_shrink_disabled(true);
+    let typed_only = RolloutRecorder::load_rollout_snapshot(path2.as_path()).await?;
+    set_byte_shrink_disabled(false);
+    assert!(
+        shortcut_hits > 0,
+        "a whitespace-only difference must still be claimable"
+    );
+    assert_eq!(
+        serde_json::to_value(&with_shortcut.items)?,
+        serde_json::to_value(&typed_only.items)?,
+        "the shortcut must agree with the typed comparison"
+    );
+    Ok(())
+}
+
+/// A `}`/`]`/`sections` inside a string must not move the snapshot boundary.
+#[tokio::test]
+async fn byte_shortcut_ignores_braces_and_marker_text_inside_strings(
+) -> std::io::Result<()> {
+    let mut first = dedup_context(
+        "turn-a",
+        Some(dedup_prepared("prepared-1", "v9", 2)),
+        Some(dedup_assembly("prepared-1", 2, "v9")),
+        Vec::new(),
+    );
+    if let Some(snapshot) = first.init_context_snapshot.as_mut()
+        && let Some(prepared) = snapshot.prepared_display_item.as_mut()
+    {
+        prepared.sections[0].text =
+            "brace } bracket ] quote \\\" marker \"sections\":[ tail".to_string();
+    }
+    let mut second = first.clone();
+    second.turn_id = Some("turn-b".to_string());
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-12-00", Uuid::from_u128(7800))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        for (ts, context) in [("2025-01-03T13:12:00Z", &first), ("2025-01-03T13:12:01Z", &second)] {
+            writeln!(
+                file,
+                "{}",
+                serde_json::to_string(&RolloutLine {
+                    timestamp: ts.to_string(),
+                    item: RolloutItem::TurnContext((*context).clone()),
+                })?
+            )?;
+        }
+    }
+
+    take_byte_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    assert!(
+        take_byte_shrink_hits() > 0,
+        "the identical second line must take the shortcut"
+    );
+    assert_dedup_equivalent(&snapshot, &[first, second]);
+    Ok(())
+}
+
+/// A malformed marker must never be spliced into a wrong shrink.
+///
+/// Canonical JSON escapes quotes inside a string, so this shape can only arise
+/// in a hand-edited line. What matters is that the shortcut cannot turn it into
+/// a valid-looking record: it must decline and the line must behave exactly as
+/// it did before, i.e. count as one parse error and produce no item.
+///
+/// This does not (and cannot) isolate the `{` guard: the spliced text is
+/// already invalid JSON, so removing the guard would still end in a fallback.
+/// The property under test is the end-to-end one.
+#[tokio::test]
+async fn byte_shortcut_never_turns_a_malformed_marker_into_a_shrink() -> std::io::Result<()> {
+    let first = dedup_context(
+        "turn-a",
+        Some(dedup_prepared("prepared-1", "v9", 2)),
+        Some(dedup_assembly("prepared-1", 2, "v9")),
+        Vec::new(),
+    );
+    let good_line = serde_json::to_string(&RolloutLine {
+        timestamp: "2025-01-03T13:14:00Z".to_string(),
+        item: RolloutItem::TurnContext(first.clone()),
+    })?;
+    // Replace the real key with a string that merely mentions it, which leaves
+    // the line malformed rather than merely differently encoded.
+    let broken_line = good_line.replace(
+        "\"init_context_snapshot\":{",
+        "\"user_instructions\":\"init_context_snapshot\":{",
+    );
+    assert_ne!(broken_line, good_line, "the fixture must be modified");
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-14-00", Uuid::from_u128(7802))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        writeln!(file, "{good_line}")?;
+        writeln!(file, "{broken_line}")?;
+    }
+
+    take_byte_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    assert_eq!(
+        take_byte_shrink_hits(),
+        0,
+        "a malformed marker must never be claimed by the shortcut"
+    );
+    assert_eq!(
+        snapshot.parse_errors, 1,
+        "the malformed line must still be a parse error, exactly as before"
+    );
+    Ok(())
+}
+
+/// A changed field after the snapshot must not be claimed by the shortcut.
+///
+/// The shortcut locates the snapshot end from a byte-identical tail. When the
+/// trailing fields differ, the tail differs, so it declines; the typed path
+/// still shrinks the unchanged snapshot and keeps the current line's tail.
+#[tokio::test]
+async fn byte_shortcut_declines_when_the_trailing_fields_change() -> std::io::Result<()> {
+    let first = dedup_context(
+        "turn-a",
+        Some(dedup_prepared("prepared-1", "v9", 2)),
+        Some(dedup_assembly("prepared-1", 2, "v9")),
+        Vec::new(),
+    );
+    let mut second = first.clone();
+    second.turn_id = Some("turn-b".to_string());
+    second.truncation_policy = Some(protocol::protocol::TruncationPolicy::Tokens(4321));
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-15-00", Uuid::from_u128(7803))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        for (ts, context) in [
+            ("2025-01-03T13:15:00Z", &first),
+            ("2025-01-03T13:15:01Z", &second),
+        ] {
+            writeln!(
+                file,
+                "{}",
+                serde_json::to_string(&RolloutLine {
+                    timestamp: ts.to_string(),
+                    item: RolloutItem::TurnContext((*context).clone()),
+                })?
+            )?;
+        }
+    }
+
+    take_byte_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    assert_eq!(
+        take_byte_shrink_hits(),
+        0,
+        "a differing tail must make the shortcut decline"
+    );
+    let contexts: Vec<&TurnContextItem> = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(contexts.len(), 2);
+    assert!(
+        contexts[1]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .is_some_and(|prepared| prepared.sections.is_empty()),
+        "the typed path must still shrink the unchanged snapshot"
+    );
+    assert_eq!(
+        contexts[1].truncation_policy,
+        Some(protocol::protocol::TruncationPolicy::Tokens(4321)),
+        "the current line's trailing field must survive"
+    );
+    Ok(())
+}
+
+/// Degenerate shapes must decline instead of panicking.
+#[tokio::test]
+async fn byte_shortcut_declines_degenerate_snapshots() -> std::io::Result<()> {
+    let cases: Vec<(&str, String)> = vec![
+        (
+            "null snapshot",
+            r#"{"timestamp":"2025-01-03T13:13:00Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"/tmp","approval_policy":"never","sandbox_policy":{"type":"danger-full-access"},"model":"m","summary":"auto","init_context_snapshot":null}}"#.to_string(),
+        ),
+        (
+            "missing snapshot",
+            r#"{"timestamp":"2025-01-03T13:13:01Z","type":"turn_context","payload":{"turn_id":"t2","cwd":"/tmp","approval_policy":"never","sandbox_policy":{"type":"danger-full-access"},"model":"m","summary":"auto"}}"#.to_string(),
+        ),
+        (
+            "empty sections",
+            r#"{"timestamp":"2025-01-03T13:13:02Z","type":"turn_context","payload":{"turn_id":"t3","cwd":"/tmp","approval_policy":"never","sandbox_policy":{"type":"danger-full-access"},"model":"m","summary":"auto","init_context_snapshot":{"prepared_display_item":{"id":"p1","title":"t","preview":"p","sections":[]}}}}"#.to_string(),
+        ),
+        (
+            "truncated line",
+            r#"{"timestamp":"2025-01-03T13:13:03Z","type":"turn_context","payload":{"turn_id":"t4","cwd":"/tmp","init_context_snapshot":{"prepared_display_item":{"id":"p1""#.to_string(),
+        ),
+    ];
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-13-00", Uuid::from_u128(7811))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        for (_, line) in &cases {
+            writeln!(file, "{line}")?;
+        }
+    }
+    take_byte_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    assert_eq!(take_byte_shrink_hits(), 0, "degenerate input never takes the shortcut");
+    // The truncated line is the only parse error; the other three parse fine.
+    assert_eq!(snapshot.parse_errors, 1);
+    Ok(())
+}
+
+/// An empty-sections record after a real baseline must not hijack the baseline.
+///
+/// `shrink_if_repeated` refuses to record an identity-only record, because that
+/// would replace the last full baseline and silently disable the shortcut. The
+/// shortcut must not do it either: a later full record must still be recognised
+/// against the real baseline.
+#[tokio::test]
+async fn byte_shortcut_keeps_the_full_baseline_past_an_empty_record(
+) -> std::io::Result<()> {
+    let full = dedup_context(
+        "turn-a",
+        Some(dedup_prepared("prepared-1", "v9", 2)),
+        Some(dedup_assembly("prepared-1", 2, "v9")),
+        Vec::new(),
+    );
+    let mut empty = full.clone();
+    empty.turn_id = Some("turn-b".to_string());
+    if let Some(snapshot) = empty.init_context_snapshot.as_mut()
+        && let Some(prepared) = snapshot.prepared_display_item.as_mut()
+    {
+        prepared.sections.clear();
+    }
+    if let Some(snapshot) = empty.init_context_snapshot.as_mut()
+        && let Some(assembly) = snapshot.assembly.as_mut()
+    {
+        assembly.sections.clear();
+    }
+    let mut repeat = full.clone();
+    repeat.turn_id = Some("turn-c".to_string());
+
+    let home = TempDir::new().expect("temp dir");
+    let path = write_session_file(home.path(), "2025-01-03T13-16-00", Uuid::from_u128(7804))?;
+    {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
+        for (ts, context) in [
+            ("2025-01-03T13:16:00Z", &full),
+            ("2025-01-03T13:16:01Z", &empty),
+            ("2025-01-03T13:16:02Z", &repeat),
+        ] {
+            writeln!(
+                file,
+                "{}",
+                serde_json::to_string(&RolloutLine {
+                    timestamp: ts.to_string(),
+                    item: RolloutItem::TurnContext((*context).clone()),
+                })?
+            )?;
+        }
+    }
+
+    take_byte_shrink_hits();
+    let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
+    assert!(
+        take_byte_shrink_hits() > 0,
+        "the later full record must still be claimed against the real baseline"
+    );
+    let contexts: Vec<&TurnContextItem> = snapshot
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::TurnContext(context) => Some(context),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(contexts.len(), 3);
+    assert!(
+        contexts[0]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .is_some_and(|prepared| !prepared.sections.is_empty()),
+        "the first full record must stay full"
+    );
+    assert!(
+        contexts[2]
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .is_some_and(|prepared| prepared.sections.is_empty()),
+        "the repeat must be shrunk"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn turn_context_dedup_shrinks_long_runs_and_stays_equivalent() -> std::io::Result<()> {
     // Mirrors the measured 167MB session: a long run of one variant, then a
