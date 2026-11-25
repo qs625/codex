@@ -57,7 +57,6 @@ import {
   SelfCommandDialog,
 } from "./components/SelfCommandDialog";
 import { TerminalPanel } from "./components/TerminalPanel";
-import { ToolInspectorPanel } from "./components/ToolInspector";
 import { AnnotationInputInspector } from "./components/AnnotationInputInspector";
 import type { ConfigWorkspaceHandle } from "./components/ConfigWorkspace";
 import {
@@ -304,6 +303,13 @@ const RightPanel = lazyRightPanelComponent("RightPanel");
 const ConfigWorkspace = lazy(async () => {
   const module = await import("./components/ConfigWorkspace");
   return { default: module.ConfigWorkspace };
+});
+
+// The tool inspector only mounts after the user opens a specific tool result,
+// so it must not be part of the first-paint chunk.
+const ToolInspectorPanel = lazy(async () => {
+  const module = await import("./components/ToolInspector");
+  return { default: module.ToolInspectorPanel };
 });
 
 
@@ -4642,10 +4648,18 @@ function App() {
         </Suspense>
         {isToolInspectorOpen && selectedToolInspectorItem ? (
           <div className="tool-inspector-layer">
-            <ToolInspectorPanel
-              item={selectedToolInspectorItem}
-              onClose={closeToolInspector}
-            />
+            <Suspense
+              fallback={
+                <div className="tool-inspector-loading" role="status">
+                  Loading tool details...
+                </div>
+              }
+            >
+              <ToolInspectorPanel
+                item={selectedToolInspectorItem}
+                onClose={closeToolInspector}
+              />
+            </Suspense>
           </div>
         ) : null}
         {selectedAnnotationInspectorEntry ? (
