@@ -689,7 +689,6 @@ function App() {
     beginResize,
     isRightPanelResizing,
     rightPanelWidth,
-    setRightPanelWidth,
     sidebarWidth,
   } = usePanelResizeController();
   const selectedThreadWorkspaceTabId = selectedThread
@@ -4580,8 +4579,6 @@ function App() {
             previewRootId={selectedTreeRootId}
             onSetActiveView={handleSetRightPanelView}
             onSetCollapsed={setIsRightPanelCollapsed}
-            onSetRightPanelWidth={setRightPanelWidth}
-            rightPanelWidth={rightPanelWidth}
             onSendProjectTaskMessage={sendProjectTaskMessage}
             onSetFilePanelView={handleSetFilePanelView}
             onToggleTreeDirectory={handleToggleTreeDirectory}

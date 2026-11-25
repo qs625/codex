@@ -21,9 +21,6 @@ function renderPanel(overrides: Partial<Parameters<typeof ProjectTaskBoardPanel>
     <ProjectTaskBoardPanel
       cwd="/work/project"
       active={false}
-      isWidened={false}
-      widenHintVisible={false}
-      onToggleWiden={() => {}}
       onRequestCreate={() => {}}
       createFormOpen={false}
       onCloseCreate={() => {}}
@@ -34,21 +31,46 @@ function renderPanel(overrides: Partial<Parameters<typeof ProjectTaskBoardPanel>
   );
 }
 
-test("board renders the header, project scope, and both actions", () => {
+test("board header keeps the new-task action but no widen action", () => {
   const html = renderPanel();
   // Title and scope come from the projectTasks catalog.
   assert.match(html, /Project tasks/);
   assert.match(html, /\/work\/project/);
+  // The header's create entry stays; the temporary widen control is gone.
   assert.match(html, /New task/);
-  assert.match(html, /Temporarily widen task board/);
+  assert.doesNotMatch(html, /Temporarily widen task board/);
+  assert.doesNotMatch(html, /Restore task board width/);
+  // No widen toggle (which carried aria-pressed) in the header.
+  const headerBlock = html.slice(
+    html.indexOf("project-task-header-actions"),
+    html.indexOf("</header>"),
+  );
+  assert.doesNotMatch(headerBlock, /aria-pressed/);
 });
 
-test("widen action exposes the restore label and pressed state when widened", () => {
-  const html = renderPanel({ isWidened: true, widenHintVisible: true });
-  assert.match(html, /Restore task board width/);
-  assert.match(html, /aria-pressed="true"/);
-  // The widen hint is announced, not color-only.
-  assert.match(html, /role="status"/);
+test("the uninitialized empty state no longer offers a create button", () => {
+  // renderToStaticMarkup with no bridge renders "loading"; drive the empty
+  // branch by pinning the source contract: the uninitialized/empty block must
+  // not render a create button, while the header still does.
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const formStart = source.indexOf("function CreateTaskForm");
+  // Anchor on the last empty-state container before the form: that is the
+  // uninitialized/empty branch, not the loading or no-project ones.
+  const emptyStart = source.lastIndexOf("project-task-empty", formStart);
+  const emptyBlock = source.slice(emptyStart, formStart);
+  assert.doesNotMatch(emptyBlock, /onRequestCreate/);
+  // The empty branch still renders its title/body; only the button is gone.
+  assert.match(emptyBlock, /uninitializedTitle/);
+  assert.doesNotMatch(emptyBlock, /t\("newTask"\)/);
+  // Header still wires the create entry.
+  const headerBlock = source.slice(
+    source.indexOf("project-task-header-actions"),
+    source.indexOf("</header>"),
+  );
+  assert.match(headerBlock, /onClick=\{onRequestCreate\}/);
 });
 
 test("create form renders title and optional description fields", () => {
@@ -175,4 +197,61 @@ test("the no-project branch invalidates the refresh gate", () => {
     source.indexOf("setHasProject(true);"),
   );
   assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
+});
+
+test("detail view exposes a message composer above the read-only note", () => {
+  const task: ProjectTask = {
+    id: "t3",
+    title: "Refine scope",
+    description: "",
+    status: "doing",
+    needsDecision: false,
+    decisionPrompt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: [],
+  };
+  const html = renderToStaticMarkup(
+    <TaskDetail task={task} onBack={() => {}} onSendTaskMessage={async () => {}} />,
+  );
+  // The composer is a real form with a labelled textarea and a submit button.
+  assert.match(html, /Message the model/);
+  assert.match(html, /<textarea/);
+  assert.match(html, /Ask or tell the model about this task/);
+  assert.match(html, /<button[^>]*type="submit"/);
+  // Empty composer: submit starts disabled.
+  assert.match(html, /<button[^>]*disabled[^>]*>Send<\/button>/);
+  // Composer sits above the read-only note, which now describes messaging.
+  assert.ok(html.indexOf("project-task-composer") < html.indexOf("project-task-readonly"));
+  assert.match(html, /delivered to the model as a message/);
+});
+
+test("read-only note no longer claims the board alone is read-only", () => {
+  const task: ProjectTask = {
+    id: "t4",
+    title: "x",
+    description: "",
+    status: "todo",
+    needsDecision: false,
+    decisionPrompt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: [],
+  };
+  const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
+  assert.match(html, /board data is read-only/);
+  assert.doesNotMatch(html, /This board is read-only\./);
+});
+
+test("detail composer ignores Enter that confirms an IME candidate", () => {
+  // Pin the convention shared with the main composer (Panels.tsx): Enter during
+  // composition must not send, or pinyin/Japanese input would fire early.
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /onKeyDown=\{\(event\) => \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
+  );
 });

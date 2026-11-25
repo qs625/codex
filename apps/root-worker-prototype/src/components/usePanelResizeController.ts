@@ -198,10 +198,6 @@ export function usePanelResizeController() {
     beginResize: lifecycle.beginResize,
     isRightPanelResizing,
     rightPanelWidth,
-    // Controlled width write used by panels that need a temporary widened
-    // state (e.g. the project task board). Always clamped like a drag.
-    setRightPanelWidth: (width: number) =>
-      setRightPanelWidth(clampPanelWidth(width, viewportWidthRef.current, "right")),
     sidebarWidth,
   };
 }
