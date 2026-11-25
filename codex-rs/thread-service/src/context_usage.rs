@@ -80,7 +80,9 @@ pub fn context_usage_from_rollout(items: &[protocol::protocol::RolloutItem]) -> 
     )
 }
 
-pub(crate) fn build_thread_context_usage(
+/// Builds the turn's context usage from the history's per-item byte costs, so
+/// the turn path reuses work the `thread/read` snapshot already did.
+pub(crate) fn build_thread_context_usage_with_byte_costs(
     history: &ContextManager,
     turn_context: &TurnContext,
     thread_skills: &[ThreadSkill],
@@ -92,7 +94,7 @@ pub(crate) fn build_thread_context_usage(
         .skills_with_enabled()
         .filter(|(_, enabled)| *enabled)
         .count();
-    codex_context_usage::build_thread_context_usage_with_compact_replacement_history(
+    codex_context_usage::build_thread_context_usage_with_byte_costs(
         history,
         thread_skills,
         Some(ContextUsageSkillDetection {
@@ -102,6 +104,7 @@ pub(crate) fn build_thread_context_usage(
         }),
         crate::compact::is_summary_message,
         compact_replacement_history_len,
+        history.item_byte_costs(),
     )
 }
 
@@ -116,6 +119,22 @@ pub(crate) fn build_thread_context_usage_from_history(
         None,
         crate::compact::is_summary_message,
         compact_replacement_history_len,
+    )
+}
+
+/// [`build_thread_context_usage_from_history`] with cached per-item byte costs.
+pub(crate) fn build_thread_context_usage_from_history_with_byte_costs(
+    history: &ContextManager,
+    thread_skills: &[ThreadSkill],
+    compact_replacement_history_len: Option<usize>,
+) -> ThreadContextUsage {
+    codex_context_usage::build_thread_context_usage_with_byte_costs(
+        history,
+        thread_skills,
+        None,
+        crate::compact::is_summary_message,
+        compact_replacement_history_len,
+        history.item_byte_costs(),
     )
 }
 

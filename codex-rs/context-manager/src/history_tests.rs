@@ -2954,3 +2954,219 @@ fn prepare_then_record_preserves_input_order() {
         .unwrap();
     assert!(call_idx < output_idx);
 }
+
+/// `usage_revision` must move on *every* mutation of a usage-projection input,
+/// including the ones `history_version` deliberately ignores (appends, single
+/// removals, scalar setters). A cached projection keyed on it must never serve
+/// stale data.
+#[test]
+fn usage_revision_covers_every_projection_input() {
+    let mut history = ContextManager::new();
+    let mut previous = history.usage_revision();
+    let mut assert_bumped = |history: &ContextManager, label: &str| {
+        let current = history.usage_revision();
+        assert_ne!(current, previous, "{label} must bump usage_revision");
+        previous = current;
+    };
+
+    // Appends: `history_version` intentionally does not move here.
+    let version_before = history.history_version();
+    history.record_items(&[user_msg("append one")], TruncationPolicy::Tokens(10_000));
+    assert_eq!(
+        history.history_version(),
+        version_before,
+        "this test is only meaningful while appends keep history_version stable"
+    );
+    assert_bumped(&history, "record_items");
+
+    history.record_prepared(vec![user_msg("append two")]);
+    assert_bumped(&history, "record_prepared");
+
+    history.set_registered_tool_metadata_bytes(Some(7));
+    assert_bumped(&history, "set_registered_tool_metadata_bytes");
+
+    history.set_reasoning_content_replay(true);
+    assert_bumped(&history, "set_reasoning_content_replay");
+
+    history.set_token_info(None);
+    assert_bumped(&history, "set_token_info");
+
+    history.set_recomputed_token_info(TokenUsageInfo::full_context_window(1_000));
+    assert_bumped(&history, "set_recomputed_token_info");
+
+    history.update_token_info(
+        &TokenUsage {
+            total_tokens: 11,
+            ..Default::default()
+        },
+        Some(1_000),
+    );
+    assert_bumped(&history, "update_token_info");
+
+    history.set_token_usage_full(2_000);
+    assert_bumped(&history, "set_token_usage_full");
+
+    history.remove_first_item();
+    assert_bumped(&history, "remove_first_item");
+
+    assert!(history.remove_last_item());
+    assert_bumped(&history, "remove_last_item");
+
+    history.replace(vec![user_msg("replaced")]);
+    assert_bumped(&history, "replace");
+
+    // In-place image rewrite: same length, same version-less shape.
+    history.replace(vec![ResponseItem::FunctionCallOutput {
+        call_id: "call-1".to_string(),
+        output: FunctionCallOutputPayload::from_content_items(vec![
+            FunctionCallOutputContentItem::InputImage {
+                image_url: "data:image/png;base64,AAAA".to_string(),
+                detail: None,
+            },
+        ]),
+    }]);
+    assert_bumped(&history, "replace before image rewrite");
+    assert!(history.replace_last_turn_images("[image omitted]"));
+    assert_bumped(&history, "replace_last_turn_images");
+
+    // `drop_last_n_user_turns` goes through `replace`, which bumps.
+    history.replace(vec![user_msg("a"), user_msg("b")]);
+    assert_bumped(&history, "replace before drop");
+    history.drop_last_n_user_turns(1);
+    assert_bumped(&history, "drop_last_n_user_turns");
+
+    // A read must not bump: revision only tracks mutations.
+    let stable = history.usage_revision();
+    let _ = history.token_usage_estimate(false);
+    let _ = history.token_usage_estimate_for_model_input_with_coverage(None, false);
+    assert_eq!(
+        history.usage_revision(),
+        stable,
+        "reads must never bump usage_revision"
+    );
+}
+
+/// Two managers built by the same sequence of mutations must expose the same
+/// revision, so a cache keyed on it is comparable across equivalent states.
+#[test]
+fn usage_revision_is_deterministic_for_equal_mutation_sequences() {
+    let build = || {
+        let mut history = ContextManager::new();
+        history.record_items(&[user_msg("x")], TruncationPolicy::Tokens(10_000));
+        history.set_registered_tool_metadata_bytes(Some(3));
+        history
+    };
+    let a = build();
+    let b = build();
+    assert_eq!(a.usage_revision(), b.usage_revision());
+    assert_eq!(a.raw_items(), b.raw_items());
+}
+
+/// `remove_corresponding_for` can drop a counterpart from the middle of the
+/// list, so a byte-cost table maintained by only trimming the head/tail would
+/// silently shift every later entry. This asserts the table always matches a
+/// full recomputation after a paired removal.
+#[test]
+fn byte_costs_stay_aligned_when_a_paired_item_is_removed_from_the_middle() {
+    fn call(call_id: &str) -> ResponseItem {
+        ResponseItem::FunctionCall {
+            id: None,
+            namespace: None,
+            name: "shell".to_string(),
+            arguments: format!("{{\"cmd\":\"echo {call_id}\"}}"),
+            call_id: call_id.to_string(),
+        }
+    }
+
+    fn output(call_id: &str) -> ResponseItem {
+        ResponseItem::FunctionCallOutput {
+            call_id: call_id.to_string(),
+            output: FunctionCallOutputPayload::from_content_items(vec![
+                FunctionCallOutputContentItem::InputText {
+                    text: format!("output for {call_id}"),
+                },
+            ]),
+        }
+    }
+
+    let build = || {
+        let mut history = ContextManager::new();
+        history.replace(vec![call("a"), output("a"), user_msg("middle message")]);
+        history
+    };
+
+    // Expected table: a fresh manager holding only the surviving item.
+    let mut expected = ContextManager::new();
+    expected.replace(vec![user_msg("middle message")]);
+    expected.ensure_item_byte_costs();
+    let expected_costs = expected.item_byte_costs().to_vec();
+
+    let mut history = build();
+    history.ensure_item_byte_costs();
+    assert_eq!(history.item_byte_costs().len(), 3, "all three are measured");
+
+    history.remove_first_item();
+    assert_eq!(
+        history.raw_items(),
+        expected.raw_items(),
+        "the paired output must be removed from the middle"
+    );
+    // The table may legitimately be reset (unmeasured) after a middle removal;
+    // what must hold is that measuring it again yields the correct costs for the
+    // surviving items, with no shifted entries carried over.
+    history.ensure_item_byte_costs();
+    assert_eq!(
+        history.item_byte_costs(),
+        expected_costs.as_slice(),
+        "the cost table must describe the surviving items after a middle removal"
+    );
+
+    // Tail variant: removing the last item also deletes its call from the
+    // middle, so the remaining entries must be reset rather than shifted.
+    let mut history = build();
+    history.ensure_item_byte_costs();
+    assert!(history.remove_last_item());
+    assert_eq!(
+        history.raw_items(),
+        &[call("a"), output("a")],
+        "only the trailing message is removed here"
+    );
+    assert_eq!(
+        history.item_byte_costs(),
+        &[None, None],
+        "the table must be reset rather than shifted"
+    );
+}
+
+/// The in-place image rewrite invalidates exactly the rewritten item's cost,
+/// and the new cost is the smaller post-replacement value.
+#[test]
+fn image_rewrite_reduces_that_items_cached_byte_cost() {
+    let image_item = ResponseItem::FunctionCallOutput {
+        call_id: "call-image".to_string(),
+        output: FunctionCallOutputPayload::from_content_items(vec![
+            FunctionCallOutputContentItem::InputImage {
+                image_url: format!("data:image/png;base64,{}", "A".repeat(4_000)),
+                detail: None,
+            },
+        ]),
+    };
+    let mut history = ContextManager::new();
+    history.replace(vec![image_item]);
+    history.ensure_item_byte_costs();
+    let before = history.item_byte_costs()[0].expect("measured");
+
+    assert!(history.replace_last_turn_images("[image omitted]"));
+    assert_eq!(
+        history.item_byte_costs()[0],
+        None,
+        "the rewritten item's cached cost must be invalidated, not shifted"
+    );
+
+    history.ensure_item_byte_costs();
+    let remeasured = history.item_byte_costs()[0].expect("remeasured");
+    assert!(
+        remeasured < before,
+        "replacing the base64 payload with a placeholder must shrink the cost: {before} -> {remeasured}"
+    );
+}

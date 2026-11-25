@@ -8127,6 +8127,236 @@ async fn usage_snapshot_copies_token_and_conditionally_builds_context_under_one_
     );
 }
 
+/// Reads the cache hit counter for the current session state.
+async fn context_usage_cache_hits(session: &Session) -> u64 {
+    session
+        .state
+        .lock()
+        .await
+        .context_usage_cache
+        .as_ref()
+        .map(|entry| entry.hits)
+        .unwrap_or(0)
+}
+
+/// Two reads of an unchanged state must be identical, and only the first may
+/// build. The hit counter is the test-only proof that the second read reused
+/// the entry instead of recomputing it.
+#[tokio::test]
+async fn context_usage_is_reused_for_an_unchanged_state() {
+    let (session, turn_context) = make_session_and_context().await;
+    let item = user_message("cache equivalence message");
+    session
+        .record_into_history(std::slice::from_ref(&item), &turn_context)
+        .await;
+
+    let first = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await;
+    assert_eq!(
+        context_usage_cache_hits(&session).await,
+        0,
+        "first read builds"
+    );
+
+    let second = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await;
+    assert_eq!(
+        context_usage_cache_hits(&session).await,
+        1,
+        "second read of an unchanged state must reuse the entry"
+    );
+    assert_eq!(first.token_usage, second.token_usage);
+    assert_eq!(
+        first.context_usage, second.context_usage,
+        "a cache hit must be field-for-field identical"
+    );
+}
+
+/// Every mutation that can change a projection input must invalidate the entry.
+/// Each case asserts both "did not reuse the stale entry" and "result is right".
+#[tokio::test]
+async fn context_usage_cache_invalidates_on_every_projection_input() {
+    use protocol::protocol::ThreadSkill;
+    use protocol::protocol::ThreadSkillKind;
+
+    let (session, turn_context) = make_session_and_context().await;
+    let item = user_message("invalidation matrix seed");
+    session
+        .record_into_history(std::slice::from_ref(&item), &turn_context)
+        .await;
+
+    // Warm the cache and record the baseline.
+    let baseline = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert!(baseline.categories.user_messages > 0);
+
+    // A rebuild always publishes a fresh entry whose hit counter is 0, so
+    // "0 hits" after a mutation is exactly the proof that it rebuilt.
+    async fn assert_rebuilt(
+        session: &Session,
+        label: &str,
+    ) -> protocol::protocol::ThreadContextUsage {
+        let after = session
+            .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+            .await
+            .context_usage
+            .expect("context usage");
+        assert_eq!(
+            context_usage_cache_hits(session).await,
+            0,
+            "{label}: a mutation must invalidate the cache entry"
+        );
+        after
+    }
+
+    // 1. Append (`record_prepared` does not bump `history_version`).
+    let extra = user_message("appended message that must invalidate");
+    session
+        .record_into_history(std::slice::from_ref(&extra), &turn_context)
+        .await;
+    let appended = assert_rebuilt(&session, "append").await;
+    assert!(
+        appended.categories.user_messages > baseline.categories.user_messages,
+        "appended content must be reflected"
+    );
+
+    // 2. `replace`
+    {
+        let mut state = session.state.lock().await;
+        let replacement = vec![user_message("replacement history")];
+        state.history.replace(replacement);
+    }
+    let replaced = assert_rebuilt(&session, "replace").await;
+    assert!(replaced.categories.user_messages > 0);
+    assert!(
+        replaced.categories.user_messages < appended.categories.user_messages,
+        "replacement dropped the accumulated messages"
+    );
+
+    // 3. `remove_last_item`
+    {
+        let mut state = session.state.lock().await;
+        let with_extra = vec![user_message("first"), user_message("second")];
+        state.history.replace(with_extra);
+        assert!(state.history.remove_last_item());
+    }
+    let removed = assert_rebuilt(&session, "remove_last_item").await;
+    assert!(removed.categories.user_messages > 0);
+
+    // 4. `replace_last_turn_images` (in-place rewrite of the last turn).
+    {
+        let mut state = session.state.lock().await;
+        let image_item = ResponseItem::FunctionCallOutput {
+            call_id: "call-image".to_string(),
+            output: protocol::models::FunctionCallOutputPayload::from_content_items(vec![
+                protocol::models::FunctionCallOutputContentItem::InputImage {
+                    image_url: "data:image/png;base64,AAAA".to_string(),
+                    detail: None,
+                },
+            ]),
+        };
+        state
+            .history
+            .replace(vec![user_message("with image"), image_item]);
+        assert!(
+            state.history.replace_last_turn_images("[image omitted]"),
+            "the fixture must actually contain a replaceable image"
+        );
+    }
+    let _ = assert_rebuilt(&session, "replace_last_turn_images").await;
+
+    // 5. token info (`update_token_info` / `set_token_info`).
+    {
+        let mut state = session.state.lock().await;
+        state.history.set_token_info(Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 4_242,
+                ..Default::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 424,
+                ..Default::default()
+            },
+            model_context_window: Some(10_000),
+        }));
+    }
+    let token_updated = assert_rebuilt(&session, "token info").await;
+    // The budget observation is the coverage-aware estimate, not the raw
+    // `total_token_usage`; it must agree with a direct estimate of this state.
+    let expected_estimate = {
+        let state = session.state.lock().await;
+        state.compact_token_usage_estimate(true)
+    };
+    assert_eq!(
+        token_updated.budget_tokens,
+        Some(expected_estimate.total_tokens),
+        "the budget observation comes from the new token info"
+    );
+    assert!(
+        token_updated.budget_tokens != baseline.budget_tokens,
+        "the new token info must change the observation"
+    );
+    assert_eq!(token_updated.budget_context_window, Some(10_000));
+
+    // 6. thread skills
+    {
+        let mut state = session.state.lock().await;
+        state.set_thread_skills(vec![ThreadSkill {
+            name: "cache-matrix-skill".to_string(),
+            path: "/skills/cache-matrix".to_string(),
+            kind: ThreadSkillKind::Explicit,
+        }]);
+    }
+    let _ = assert_rebuilt(&session, "thread skills").await;
+
+    // 7. registered tool metadata bytes
+    {
+        let mut state = session.state.lock().await;
+        state
+            .history
+            .set_registered_tool_metadata_bytes(Some(12_345));
+    }
+    let tools_updated = assert_rebuilt(&session, "registered tool metadata").await;
+    assert_eq!(tools_updated.categories.tools_metadata, 12_345);
+
+    // 8. reasoning replay flip (changes how reasoning bytes are estimated).
+    {
+        let mut state = session.state.lock().await;
+        state.history.set_reasoning_content_replay(true);
+    }
+    let _ = assert_rebuilt(&session, "reasoning replay").await;
+
+    // 9. `compact_window_start` (part of the cache key, not of the history).
+    {
+        let mut state = session.state.lock().await;
+        state.set_compact_window_start_for_test(Some(0));
+    }
+    let _ = assert_rebuilt(&session, "compact window start").await;
+
+    // 10. `server_reasoning_included` (part of the cache key, not of the history).
+    {
+        let mut state = session.state.lock().await;
+        state.set_server_reasoning_coverage(Some(true));
+    }
+    let _ = assert_rebuilt(&session, "server reasoning included").await;
+
+    // A final read with no mutation must hit again.
+    let before_hit = context_usage_cache_hits(&session).await;
+    let _ = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await;
+    assert_eq!(
+        context_usage_cache_hits(&session).await,
+        before_hit + 1,
+        "an unchanged state must still hit after the matrix"
+    );
+}
+
 #[tokio::test]
 async fn thread_context_usage_counts_compaction_summary_as_compact() {
     let (session, turn_context) = make_session_and_context().await;
@@ -8947,5 +9177,188 @@ async fn sampling_request_retry_budget_survives_transport_switch_reset() {
         fallback_activations, 1,
         "the transport switch must actually happen, otherwise this test is \
          equivalent to the no-switch case"
+    );
+}
+
+/// The shared per-item byte table must not change a single field: projecting
+/// with cached costs and projecting from scratch must be byte-identical, for
+/// both the category breakdown and the token estimate.
+#[tokio::test]
+async fn byte_cost_reuse_is_byte_identical_to_recomputation() {
+    use protocol::protocol::ThreadSkill;
+    use protocol::protocol::ThreadSkillKind;
+
+    let (session, turn_context) = make_session_and_context().await;
+    let items = vec![
+        user_message("first user message"),
+        user_message("second user message with more text"),
+    ];
+    session.record_into_history(&items, &turn_context).await;
+    {
+        let mut state = session.state.lock().await;
+        state.set_thread_skills(vec![ThreadSkill {
+            name: "identity-skill".to_string(),
+            path: "/skills/identity".to_string(),
+            kind: ThreadSkillKind::Explicit,
+        }]);
+        state
+            .history
+            .set_registered_tool_metadata_bytes(Some(4_321));
+        state.history.set_reasoning_content_replay(true);
+    }
+
+    let (cached_usage, cached_estimate, scratch_usage, scratch_estimate) = {
+        let mut state = session.state.lock().await;
+        state.history.ensure_item_byte_costs();
+        let cached_usage =
+            crate::context_usage::build_thread_context_usage_from_history_with_byte_costs(
+                &state.history,
+                &state.thread_skills(),
+                state.compact_replacement_history_len(),
+            );
+        let cached_estimate = state.history.token_usage_estimate_with_byte_costs(
+            state.server_reasoning_coverage(),
+            true,
+            Some(state.history.item_byte_costs()),
+        );
+        let scratch_usage = crate::context_usage::build_thread_context_usage_from_history(
+            &state.history,
+            &state.thread_skills(),
+            state.compact_replacement_history_len(),
+        );
+        let scratch_estimate = state
+            .history
+            .token_usage_estimate_for_model_input_with_coverage(
+                state.server_reasoning_coverage(),
+                true,
+            );
+        (
+            cached_usage,
+            cached_estimate,
+            scratch_usage,
+            scratch_estimate,
+        )
+    };
+
+    assert_eq!(
+        serde_json::to_value(&cached_usage).unwrap(),
+        serde_json::to_value(&scratch_usage).unwrap(),
+        "cached byte costs must not change the usage projection"
+    );
+    assert_eq!(cached_estimate, scratch_estimate);
+}
+
+/// Both context-usage entry points must share the same per-item byte table:
+/// a read followed by a turn event (and vice versa) must not re-measure.
+#[tokio::test]
+async fn read_and_turn_share_the_byte_cost_table() {
+    let (session, turn_context) = make_session_and_context().await;
+    session
+        .record_into_history(
+            &[
+                user_message("shared table one"),
+                user_message("shared table two"),
+            ],
+            &turn_context,
+        )
+        .await;
+
+    // 1. Read path warms the table.
+    let read_usage = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    let measured_after_read = {
+        let state = session.state.lock().await;
+        state.history.item_byte_costs().to_vec()
+    };
+    assert!(
+        measured_after_read.iter().all(Option::is_some),
+        "the read must measure every item"
+    );
+
+    // 2. Turn path must reuse it: costs stay identical (no re-measure changes
+    // nothing observable, so assert the table object is unchanged and the
+    // resulting usage still agrees with a from-scratch projection).
+    session.send_thread_context_usage_event(&turn_context).await;
+    let after_turn = {
+        let state = session.state.lock().await;
+        state.history.item_byte_costs().to_vec()
+    };
+    assert_eq!(
+        measured_after_read, after_turn,
+        "the turn path must reuse the same per-item costs"
+    );
+
+    // 3. Reverse order: a fresh session warms via the turn path, then a read
+    // must hit the same table.
+    let (session2, turn_context2) = make_session_and_context().await;
+    session2
+        .record_into_history(&[user_message("reverse order message")], &turn_context2)
+        .await;
+    session2
+        .send_thread_context_usage_event(&turn_context2)
+        .await;
+    let after_turn_first = {
+        let state = session2.state.lock().await;
+        state.history.item_byte_costs().to_vec()
+    };
+    let reverse_read = session2
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    let after_read_second = {
+        let state = session2.state.lock().await;
+        state.history.item_byte_costs().to_vec()
+    };
+    assert_eq!(
+        after_turn_first, after_read_second,
+        "the read must reuse the table the turn path warmed"
+    );
+    assert!(reverse_read.total_bytes > 0);
+    assert!(read_usage.total_bytes > 0);
+}
+
+/// `set_reasoning_content_replay` (which the turn path writes before
+/// projecting) must force a rebuild rather than reuse the previous result.
+#[tokio::test]
+async fn reasoning_replay_change_invalidates_the_usage_cache() {
+    let (session, turn_context) = make_session_and_context().await;
+    session
+        .record_into_history(&[user_message("reasoning replay message")], &turn_context)
+        .await;
+
+    let first = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert_eq!(context_usage_cache_hits(&session).await, 0);
+
+    {
+        let mut state = session.state.lock().await;
+        state.history.set_reasoning_content_replay(true);
+    }
+    let after = session
+        .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
+        .await
+        .context_usage
+        .expect("context usage");
+    assert_eq!(
+        context_usage_cache_hits(&session).await,
+        0,
+        "a reasoning-replay write must invalidate the cache"
+    );
+    assert_eq!(
+        first.reasoning_bytes_known,
+        Some(false),
+        "without a replay flag the reasoning bytes are unknown"
+    );
+    assert_eq!(
+        after.reasoning_bytes_known,
+        Some(true),
+        "the replay flag makes reasoning bytes known; a stale cache would keep reporting false"
     );
 }
