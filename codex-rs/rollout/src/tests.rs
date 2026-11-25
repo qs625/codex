@@ -2391,3 +2391,221 @@ async fn head_summary_response_item_before_session_meta_sets_timestamp() {
     // Without a session meta the response item must be decoded for the `created_at` fallback.
     assert_eq!(opaque, 0);
 }
+
+/// Summary-irrelevant `event_msg` lines must be skipped without changing facts.
+///
+/// `classify_head_line` cannot skip these: only the payload reveals the
+/// discriminator. The `resume_head_line_is_inert` shortcut can, and this test
+/// proves both halves — the skips happen (`skips > 0`), and every summary field
+/// matches the force-typed-path run.
+#[tokio::test]
+async fn head_summary_skips_inert_event_msgs_and_matches_typed_path() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let inert = |kind: &str, padding: usize| {
+        format!(
+            r#"{{"timestamp":"2025-01-03T12:00:03Z","type":"event_msg","payload":{{"type":"{kind}","padding":"{}"}}}}"#,
+            "p".repeat(padding)
+        )
+    };
+    write_head_summary_fixture(
+        &path,
+        summary_meta(Uuid::from_u128(901)),
+        &[
+            inert("item_completed", 40_000),
+            inert("token_count", 40_000),
+            inert("exec_command_end", 40_000),
+            user_message_event("the head message"),
+            inert("turn_context", 0),
+        ],
+    );
+
+    crate::list::take_head_summary_skips();
+    let optimized = crate::list::read_head_summary_accumulator(&path)
+        .await
+        .expect("optimized head");
+    let skips = crate::list::take_head_summary_skips();
+    let optimized = optimized.into_summary();
+
+    crate::list::set_head_summary_skip_disabled(true);
+    let typed = crate::list::read_head_summary(&path)
+        .await
+        .expect("typed head");
+    crate::list::set_head_summary_skip_disabled(false);
+
+    assert!(skips > 0, "the shortcut must actually be taken");
+    assert_eq!(
+        optimized, typed,
+        "skipping inert lines must not change any summary field"
+    );
+}
+
+/// A later `user_message` substring must force the typed path.
+///
+/// The guard is deliberately conservative: it declines any line that mentions a
+/// preview discriminator anywhere, not just where a duplicate top-level key
+/// would really change the typed result. This proves the conservative side is
+/// live (a nested mention is enough to keep the line on the typed path), so the
+/// shortcut can never trade the byte scan for a wrong skip.
+#[tokio::test]
+async fn head_summary_does_not_skip_lines_with_a_later_preview_discriminator() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // Inert first discriminator, then a `"type":"user_message"` later in the
+    // same payload. The guard rejects the line purely on the byte search.
+    let sneaky = r#"{"timestamp":"2025-01-03T12:00:04Z","type":"event_msg","payload":{"type":"token_count","note":"x","extra":{"type":"user_message","message":"hidden head message"}}}"#;
+    write_head_summary_fixture(
+        &path,
+        summary_meta(Uuid::from_u128(902)),
+        &[sneaky.to_string()],
+    );
+
+    crate::list::take_head_summary_skips();
+    let optimized = crate::list::read_head_summary_accumulator(&path)
+        .await
+        .expect("optimized head");
+    let skips = crate::list::take_head_summary_skips();
+    let optimized = optimized.into_summary();
+    crate::list::set_head_summary_skip_disabled(true);
+    let typed = crate::list::read_head_summary(&path)
+        .await
+        .expect("typed head");
+    crate::list::set_head_summary_skip_disabled(false);
+
+    assert_eq!(
+        skips, 0,
+        "a line carrying a preview discriminator must not be skipped"
+    );
+    assert_eq!(optimized, typed);
+}
+
+/// An unknown `event_msg` discriminator must keep the typed parser's behaviour.
+#[tokio::test]
+async fn head_summary_does_not_skip_unknown_event_discriminators() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let unknown = r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"some_future_event","data":1}}"#;
+    write_head_summary_fixture(
+        &path,
+        summary_meta(Uuid::from_u128(903)),
+        &[unknown.to_string()],
+    );
+
+    crate::list::take_head_summary_skips();
+    let optimized = crate::list::read_head_summary_accumulator(&path)
+        .await
+        .expect("optimized head");
+    let skips = crate::list::take_head_summary_skips();
+    let optimized = optimized.into_summary();
+    crate::list::set_head_summary_skip_disabled(true);
+    let typed = crate::list::read_head_summary(&path)
+        .await
+        .expect("typed head");
+    crate::list::set_head_summary_skip_disabled(false);
+
+    assert_eq!(
+        skips, 0,
+        "an unknown discriminator must fall back to the typed parser"
+    );
+    assert_eq!(optimized, typed);
+}
+
+/// Non-canonical envelopes must keep the typed parser's behaviour.
+#[tokio::test]
+async fn head_summary_does_not_skip_non_canonical_envelopes() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let lines = vec![
+        // Extra top-level key after `payload`.
+        r#"{"timestamp":"2025-01-03T12:00:06Z","type":"event_msg","payload":{"type":"token_count"},"extra":1}"#.to_string(),
+        // Pretty-printed (leading whitespace inside the object).
+        r#"{ "timestamp":"2025-01-03T12:00:07Z","type":"event_msg","payload":{"type":"token_count"}}"#.to_string(),
+    ];
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(904)), &lines);
+
+    crate::list::take_head_summary_skips();
+    let optimized = crate::list::read_head_summary_accumulator(&path)
+        .await
+        .expect("optimized head");
+    let skips = crate::list::take_head_summary_skips();
+    let optimized = optimized.into_summary();
+    crate::list::set_head_summary_skip_disabled(true);
+    let typed = crate::list::read_head_summary(&path)
+        .await
+        .expect("typed head");
+    crate::list::set_head_summary_skip_disabled(false);
+
+    assert_eq!(skips, 0, "non-canonical envelopes must fall back");
+    assert_eq!(optimized, typed);
+}
+
+/// CRLF endings and a final line with no newline must behave identically.
+#[tokio::test]
+async fn head_summary_skip_handles_crlf_and_missing_final_newline() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let meta = format!(
+        r#"{{"timestamp":"2025-01-03T12:00:00Z","type":"session_meta","payload":{}}}"#,
+        summary_meta(Uuid::from_u128(905))
+    );
+    let inert = r#"{"timestamp":"2025-01-03T12:00:08Z","type":"event_msg","payload":{"type":"token_count","n":1}}"#;
+    let user = user_message_event("crlf head message");
+    // CRLF everywhere, and the last line has no trailing newline.
+    let body = format!("{meta}\r\n{inert}\r\n{user}");
+    std::fs::write(&path, body).unwrap();
+
+    crate::list::take_head_summary_skips();
+    let optimized = crate::list::read_head_summary_accumulator(&path)
+        .await
+        .expect("optimized head");
+    let skips = crate::list::take_head_summary_skips();
+    let optimized = optimized.into_summary();
+    crate::list::set_head_summary_skip_disabled(true);
+    let typed = crate::list::read_head_summary(&path)
+        .await
+        .expect("typed head");
+    crate::list::set_head_summary_skip_disabled(false);
+
+    assert_eq!(
+        optimized, typed,
+        "CRLF and a missing final newline must not matter"
+    );
+    assert!(skips > 0, "the inert line must still be skipped");
+}
+
+/// An empty file must keep returning the same (default) summary.
+#[tokio::test]
+async fn head_summary_skip_preserves_empty_file_summary() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("empty.jsonl");
+    std::fs::write(&path, "").unwrap();
+
+    crate::list::set_head_summary_skip_disabled(true);
+    let typed = crate::list::read_head_summary(&path).await;
+    crate::list::set_head_summary_skip_disabled(false);
+    let optimized = crate::list::read_head_summary(&path).await;
+
+    assert_eq!(
+        typed.map(|s| format!("{s:?}")).map_err(|e| e.kind()),
+        optimized.map(|s| format!("{s:?}")).map_err(|e| e.kind()),
+        "an empty file must behave identically with and without the skip"
+    );
+}
+
+/// Every discriminator `event_msg_preview` can turn into a preview must be one
+/// the head fast path never skips.
+///
+/// `resume_head_line_is_inert` skips known `event_msg` discriminators that are
+/// not in `RESUME_HEAD_EVENT_DISCRIMINATORS`. If a preview source were missing
+/// from that list, its lines would be silently dropped and no other test would
+/// notice. This test pins the coupling structurally.
+#[test]
+fn preview_sources_are_never_skipped_by_the_head_fast_path() {
+    for source in crate::list::EVENT_MSG_PREVIEW_DISCRIMINATORS {
+        assert!(
+            crate::list::RESUME_HEAD_EVENT_DISCRIMINATORS.contains(&source),
+            "{source:?} can produce a preview but is not in RESUME_HEAD_EVENT_DISCRIMINATORS, \
+             so the head fast path could skip it"
+        );
+    }
+}
