@@ -173,8 +173,15 @@ function createClientRelaunchRequestHandler({
 function createRuntimeRestartRequestController({
   execute,
 } = {}) {
+  // Lets Host supervision tell a controlled restart (whose app-server exit is
+  // expected) apart from an unexpected crash.
+  let inFlightCount = 0;
   return {
+    isInFlight() {
+      return inFlightCount > 0;
+    },
     async handle(request) {
+      inFlightCount += 1;
       let settleHandoff;
       let settled = false;
       const handoff = new Promise((resolve) => {
@@ -208,7 +215,9 @@ function createRuntimeRestartRequestController({
             restarting: false,
             reason: error instanceof Error ? error.message : String(error),
           }),
-      );
+      ).finally(() => {
+        inFlightCount = Math.max(0, inFlightCount - 1);
+      });
       return { ok: true, handoff };
     },
   };

@@ -223,6 +223,7 @@ const {
   observeClientRelaunchResult,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
+const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
 const {
   removeInstalledArtifactTree,
   resolveInstalledArtifactUpdatePlanInWorker,
@@ -511,6 +512,52 @@ const handleClientRelaunchRequest = createClientRelaunchRequestHandler({
   respond: (id, result) => appServerClient.respondToServerRequest(id, result),
   reject: (id, message, code) =>
     appServerClient.rejectServerRequest(id, message, code),
+});
+// Host supervision for the owned app-server child. An unexpected exit is
+// restarted with bounded backoff; exhausting the budget (or a fatal native
+// fault) escalates to a full Host exit so the Launcher rebuilds the tree.
+const appServerSupervisor = createAppServerSupervisor({
+  restart: async ({ attempt, maxAttempts, lastExit }) =>
+    appServerClient.restart(
+      `app-server crashed (attempt ${attempt}/${maxAttempts}, exit ${lastExit?.code ?? "null"} / ${lastExit?.signal ?? "null"})`,
+    ),
+  escalate: async (facts) => {
+    console.error(
+      "[prototype] app-server supervision escalating to Host relaunch",
+      JSON.stringify({ reason: facts?.reason ?? null, attempts: facts?.attempts ?? 0 }),
+    );
+    const relaunch = await appRelaunch.requestRelaunch(
+      facts?.reason ?? "app-server supervision failed",
+    );
+    if (relaunch?.ok === true) {
+      return relaunch;
+    }
+    // Without Launcher relaunch support (for example a dev `electron .` run)
+    // the Host still has to exit so an outer supervisor can rebuild the tree.
+    console.error(
+      "[prototype] app-server supervision relaunch unavailable; exiting Host",
+      JSON.stringify({ reason: relaunch?.reason ?? null }),
+    );
+    await exitPayloadAfterOwnedChildrenStopped(
+      1,
+      "app-server supervision failed",
+    );
+    return { ok: true, exited: true, reason: relaunch?.reason ?? null };
+  },
+  shouldSuppress: () => {
+    if (fatalPayloadExitRequested) {
+      return "fatal payload exit requested";
+    }
+    if (quittingAfterAppServerStop) {
+      return "application quit in progress";
+    }
+    if (runtimeRestartController?.isInFlight?.()) {
+      return "controlled runtime restart in progress";
+    }
+    return null;
+  },
+  broadcastStatus: broadcastRuntimeStatus,
+  logger: console,
 });
 const windows = new Set();
 const rendererRecoveryByWindowId = new Map();
@@ -1174,6 +1221,10 @@ appServerClient.on("status", (status) => {
     }
   }
   broadcastRuntimeStatus(status);
+});
+
+appServerClient.on("exit", (facts) => {
+  void appServerSupervisor.handleExit(facts);
 });
 
 function registerAppServerRequestHandler(channel, method, buildParams) {
@@ -2346,6 +2397,7 @@ app.on("before-quit", (event) => {
   if (computerUseQuitInFlight) {
     return;
   }
+  appServerSupervisor.dispose();
   bootstrapRuntimeRecovery?.dispose?.();
   freezeBrowserNavigationForQuit();
   quittingAfterAppServerStop = true;

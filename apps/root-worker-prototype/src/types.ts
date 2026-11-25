@@ -791,6 +791,19 @@ export type NotificationEnvelope = {
     connected: boolean;
     pid?: number | null;
     reason?: string;
+    /** Host is recovering the owned app-server child after an unexpected exit. */
+    restarting?: boolean;
+    /** The most recent recovery attempt succeeded and the backend is usable. */
+    recovered?: boolean;
+    /** Typed facts about the last app-server exit, for supervision diagnostics. */
+    lastExit?: {
+      code?: number | null;
+      signal?: string | null;
+      pid?: number | null;
+      at?: number;
+      expected?: boolean;
+      reason?: string | null;
+    } | null;
     relaunch?: {
       ok: boolean;
       relaunching: boolean;

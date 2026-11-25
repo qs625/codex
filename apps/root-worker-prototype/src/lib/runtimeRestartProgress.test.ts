@@ -1,10 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { runtimeRestartPresentation, runtimeRestartProgressFromStatus } from "./runtimeRestartProgress";
+import {
+  isAppServerRecovering,
+  runtimeRestartPresentation,
+  runtimeRestartProgressFromStatus,
+} from "./runtimeRestartProgress";
 import { localeStore, assertCatalogParity } from "../i18n";
 import { en, zhCN } from "../i18n/catalogs/runtime";
 import type { NotificationEnvelope } from "../types";
+
+test("app-server recovery is distinct from a disconnected backend", () => {
+  // Host supervision is actively recovering the child.
+  assert.equal(isAppServerRecovering({ connected: false, restarting: true }), true);
+  // A plain disconnect (or a successful recovery) must not show "recovering".
+  assert.equal(isAppServerRecovering({ connected: false }), false);
+  assert.equal(isAppServerRecovering({ connected: false, restarting: false }), false);
+  assert.equal(isAppServerRecovering({ connected: true, restarting: true }), false);
+  assert.equal(isAppServerRecovering(undefined), false);
+});
 
 test("cached restart facts reproject language without changing raw reasons or identities", () => {
   assertCatalogParity(en, zhCN);

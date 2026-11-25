@@ -128,9 +128,11 @@ import {
   type WorkspaceObjectDragPayload,
 } from "./lib/workspaceObjectDrag";
 import {
+  isAppServerRecovering,
   runtimeRestartProgressFromStatus,
   type RuntimeRestartProgress,
 } from "./lib/runtimeRestartProgress";
+import { runtimeText } from "./i18n/catalogs/runtime";
 import {
   applyRunConfigSelectionToThread,
   type ThreadRunConfigSelection,
@@ -536,6 +538,7 @@ function App() {
   const storedWorkspaceTabOrderRef = useRef(readStoredWorkspaceTabOrder());
   const [runtimeRestartProgress, setRuntimeRestartProgress] =
     useState<RuntimeRestartProgress | null>(null);
+  const [isAppServerRestarting, setIsAppServerRestarting] = useState(false);
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
     disposition: "new-tab";
@@ -2668,6 +2671,7 @@ function App() {
         setRuntimeRestartProgress((current) =>
           runtimeRestartProgressFromStatus(payload.status, current),
         );
+        setIsAppServerRestarting(isAppServerRecovering(payload.status));
         const lifecycleFailure = clientLifecycleFailureReason(payload.status);
         if (lifecycleFailure) {
           setError(payload.status.lifecycle?.reason?.trim() ? lifecycleFailure : { messageKey: "runtimeFailed" });
@@ -4027,6 +4031,11 @@ function App() {
 
   return (
     <div className="app-shell" onPointerDown={dismissTreeMenu}>
+      {isAppServerRestarting ? (
+        <div className="error-banner app-server-recovering" role="status">
+          {runtimeText()("appServerRestarting")}
+        </div>
+      ) : null}
       {error ? <div className="error-banner">{error}</div> : null}
 
       <main
