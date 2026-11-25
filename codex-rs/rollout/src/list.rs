@@ -1327,6 +1327,42 @@ fn head_summary_skip_disabled() -> bool {
     false
 }
 
+// Counts `canonical_head_envelope` calls so a test can prove the head scan
+// computes the envelope once per line rather than once per predicate.
+#[cfg(test)]
+thread_local! {
+    static CANONICAL_HEAD_ENVELOPE_CALLS: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_canonical_head_envelope_calls() -> usize {
+    CANONICAL_HEAD_ENVELOPE_CALLS.with(|calls| calls.replace(0))
+}
+
+// Test-only switch that forces the pre-optimization path: recompute the
+// envelope separately inside each predicate, i.e. two scans per line.
+#[cfg(test)]
+thread_local! {
+    static HEAD_SUMMARY_DOUBLE_ENVELOPE_SCAN: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_head_summary_double_envelope_scan(enabled: bool) {
+    HEAD_SUMMARY_DOUBLE_ENVELOPE_SCAN.with(|flag| flag.set(enabled));
+}
+
+#[cfg(test)]
+fn head_summary_double_envelope_scan() -> bool {
+    HEAD_SUMMARY_DOUBLE_ENVELOPE_SCAN.with(|flag| flag.get())
+}
+
+#[cfg(not(test))]
+fn head_summary_double_envelope_scan() -> bool {
+    false
+}
+
 pub(crate) async fn read_head_summary_accumulator(
     path: &Path,
 ) -> io::Result<HeadSummaryAccumulator> {
@@ -1346,7 +1382,22 @@ pub(crate) async fn read_head_summary_accumulator(
         if trimmed.is_empty() {
             continue;
         }
-        match classify_head_line(trimmed, !accumulator.needs_response_item_timestamp()) {
+        // The envelope scan is the expensive part of both predicates (it walks
+        // the whole payload on large lines). Compute it once per line instead
+        // of once per predicate; the predicates themselves are pure. The test
+        // switch recomputes it inside each predicate to exercise the old path.
+        let double_scan = head_summary_double_envelope_scan();
+        let envelope = if double_scan {
+            None
+        } else {
+            canonical_head_envelope(trimmed)
+        };
+        let class = if double_scan {
+            classify_head_line(trimmed, !accumulator.needs_response_item_timestamp())
+        } else {
+            classify_head_envelope(envelope, !accumulator.needs_response_item_timestamp())
+        };
+        match class {
             HeadLineClass::Ignorable => accumulator.observe_opaque_line(),
             HeadLineClass::Full => {
                 // A full-class line that `resume_head_line_is_inert` proves
@@ -1355,7 +1406,12 @@ pub(crate) async fn read_head_summary_accumulator(
                 // (`item_completed`, `token_count`, `exec_command_end`, ...),
                 // which `classify_head_line` cannot rule out because only the
                 // payload reveals the discriminator.
-                if !head_summary_skip_disabled() && resume_head_line_is_inert(trimmed) {
+                let inert = if double_scan {
+                    resume_head_line_is_inert(trimmed)
+                } else {
+                    resume_head_envelope_is_inert(envelope, trimmed)
+                };
+                if !head_summary_skip_disabled() && inert {
                     #[cfg(test)]
                     HEAD_SUMMARY_SKIPS.with(|skips| skips.set(skips.get() + 1));
                     accumulator.observe_opaque_line();
@@ -1426,7 +1482,15 @@ enum HeadLineClass {
 /// key. Anything else falls back to the typed parser, so duplicate keys, unusual whitespace,
 /// escapes and legacy shapes keep their old semantics.
 fn classify_head_line(trimmed: &str, created_at_set: bool) -> HeadLineClass {
-    let Some((item_type, _payload)) = canonical_head_envelope(trimmed) else {
+    classify_head_envelope(canonical_head_envelope(trimmed), created_at_set)
+}
+
+/// [`classify_head_line`] with the envelope already computed.
+fn classify_head_envelope(
+    envelope: Option<(&[u8], &[u8])>,
+    created_at_set: bool,
+) -> HeadLineClass {
+    let Some((item_type, _payload)) = envelope else {
         return HeadLineClass::Full;
     };
 
@@ -1491,7 +1555,16 @@ pub(crate) const RESUME_HEAD_EVENT_DISCRIMINATORS: [&str; 3] = [
 /// config, while the head also needs the summary preview, so a
 /// `user_message`/`thread_goal_updated` line is skippable there and not here.
 pub(crate) fn resume_head_line_is_inert(trimmed: &str) -> bool {
-    let Some((item_type, payload)) = canonical_head_envelope(trimmed) else {
+    resume_head_envelope_is_inert(canonical_head_envelope(trimmed), trimmed)
+}
+
+/// [`resume_head_line_is_inert`] with the envelope already computed.
+///
+/// `trimmed` is still needed for the conservative "a head-observable
+/// discriminator appears anywhere in the line" guard, which scans the whole
+/// line rather than only the payload.
+fn resume_head_envelope_is_inert(envelope: Option<(&[u8], &[u8])>, trimmed: &str) -> bool {
+    let Some((item_type, payload)) = envelope else {
         return false;
     };
     match item_type {
@@ -1531,6 +1604,8 @@ pub(crate) fn resume_head_line_is_inert(trimmed: &str) -> bool {
 /// is one the callers would have dropped anyway: `read_head_summary` discards parse errors, and
 /// `read_head_for_summary` never keeps `turn_context`/`compacted` lines.
 fn canonical_head_envelope(trimmed: &str) -> Option<(&[u8], &[u8])> {
+    #[cfg(test)]
+    CANONICAL_HEAD_ENVELOPE_CALLS.with(|calls| calls.set(calls.get() + 1));
     let text = trimmed.as_bytes();
     let Some(rest) = text.strip_prefix(b"{\"timestamp\":\"") else {
         return None;
