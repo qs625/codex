@@ -65,7 +65,7 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 
 | owner | branch | state |
 | --- | --- | --- |
-| `owner_dev` | free | all three tranches merged; next assignment is the project task board |
+| `owner_dev` | free | task board `7567d10612`; `list` action merged as `2fc7940d15` |
 | `owner_dev_2` | free | `perf/context-usage-cache` merged as `7e640d78c5` |
 | `owner_dev_3` | free | `perf/mcp-lazy-startup` merged as `9824a89252` |
 | `owner_compact_retry` (temp, dev-4) | `fix/compact-summary-retry` | in progress: one-shot retry + warning + stop projecting the placeholder |
@@ -78,6 +78,23 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 | `0fd08f4937` | mobile WS token reused across launches instead of rotated |
 | `9824a89252` | MCP lazy startup: cold `thread/read` forks no child |
 | `7e640d78c5` | context-usage byte-cost cache shared by read and turn |
+| `7567d10612` | client-owned project task board (`11a869a4f9`, zero `codex-rs` change) |
+| `2fc7940d15` | read-only `list` action on `manage_project_tasks` (`353d18fc2d`) |
+
+### Delivered 2026-11-25: project task board capsule
+
+`capsule-1795586884395-71001885c7f8467e` / `sha256:a13968475a38…`,
+`sourceCommit 7567d10612`, installed and active (app-server pid 4583).
+Verified in the installed asar: `electron/projectTaskStore.cjs`,
+`electron/projectTaskTool.cjs`, `src/components/ProjectTaskBoardPanel.tsx`.
+Task authority is `app.getPath("userData")/project-tasks.sqlite` under
+`~/Library/Application Support/@my-codex/root-worker-prototype`; the file is
+created lazily on first tool/IPC use, so absence before first use is expected.
+
+Owner process failure to not repeat: `owner_dev` implemented the whole board in
+canonical instead of `-dev` and produced two capsules from uncommitted WIP. Its
+installed-state evidence (incl. `4c8839f7`) is void. The merge itself is clean
+and canonical had no leftover diff.
 | `8bcb1fe6b6` | my own fix: both tranches added a same-named test helper |
 
 Independent verification I actually ran:
