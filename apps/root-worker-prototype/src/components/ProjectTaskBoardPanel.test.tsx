@@ -125,11 +125,12 @@ test("a task with a decision prompt renders the warning text, not just color", (
   assert.match(html, /In progress/);
   // Progress is newest-first.
   assert.ok(html.indexOf("chose option B") < html.indexOf("reviewed options"));
-  // Read-only note is present.
-  assert.match(html, /read-only/);
+  // The detail head shows the current agent from the latest progress author.
+  assert.match(html, /Current agent/);
+  assert.match(html, /agent/);
 });
 
-test("detail view shows an explicit empty-progress message", () => {
+test("detail view with no progress shows no body copy and an unassigned agent", () => {
   const task: ProjectTask = {
     id: "t2",
     title: "Nothing yet",
@@ -142,8 +143,11 @@ test("detail view shows an explicit empty-progress message", () => {
     progress: [],
   };
   const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
-  assert.match(html, /No progress recorded yet\./);
   assert.match(html, /No description\./);
+  // Explanatory "no progress" copy was removed; the unassigned placeholder
+  // stands in for a missing agent.
+  assert.doesNotMatch(html, /No progress recorded yet\./);
+  assert.match(html, /Unassigned/);
   // No decision block when the overlay is clear.
   assert.doesNotMatch(html, /Needs your decision/);
 });
@@ -199,7 +203,7 @@ test("the no-project branch invalidates the refresh gate", () => {
   assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
 });
 
-test("detail view exposes a message composer above the read-only note", () => {
+test("detail view exposes a message composer", () => {
   const task: ProjectTask = {
     id: "t3",
     title: "Refine scope",
@@ -221,12 +225,12 @@ test("detail view exposes a message composer above the read-only note", () => {
   assert.match(html, /<button[^>]*type="submit"/);
   // Empty composer: submit starts disabled.
   assert.match(html, /<button[^>]*disabled[^>]*>Send<\/button>/);
-  // Composer sits above the read-only note, which now describes messaging.
-  assert.ok(html.indexOf("project-task-composer") < html.indexOf("project-task-readonly"));
-  assert.match(html, /delivered to the model as a message/);
+  // The explanatory read-only note is gone.
+  assert.doesNotMatch(html, /project-task-readonly/);
+  assert.doesNotMatch(html, /read-only/i);
 });
 
-test("read-only note no longer claims the board alone is read-only", () => {
+test("explanatory copy is removed from the detail view", () => {
   const task: ProjectTask = {
     id: "t4",
     title: "x",
@@ -239,8 +243,9 @@ test("read-only note no longer claims the board alone is read-only", () => {
     progress: [],
   };
   const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
-  assert.match(html, /board data is read-only/);
-  assert.doesNotMatch(html, /This board is read-only\./);
+  // No explanatory read-only paragraph and no "no progress" body copy.
+  assert.doesNotMatch(html, /read-only/i);
+  assert.doesNotMatch(html, /No progress recorded yet\./);
 });
 
 test("detail composer ignores Enter that confirms an IME candidate", () => {
@@ -254,4 +259,44 @@ test("detail composer ignores Enter that confirms an IME candidate", () => {
     source,
     /onKeyDown=\{\(event\) => \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
   );
+});
+
+test("header scope shows only the project path, no authority copy", () => {
+  const html = renderPanel();
+  const headerBlock = html.slice(html.indexOf("project-task-scope"), html.indexOf("</header>"));
+  assert.match(headerBlock, /\/work\/project/);
+  // The "client-owned store · live snapshot" explanatory suffix is gone.
+  assert.doesNotMatch(html, /Client-owned store/);
+  assert.doesNotMatch(html, /live snapshot/);
+});
+
+test("detail badge carries a decorative status glyph and the current agent", () => {
+  const task: ProjectTask = {
+    id: "t-glyph",
+    title: "Working",
+    description: "",
+    status: "doing",
+    needsDecision: false,
+    decisionPrompt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: [{ seq: 1, text: "started", author: "owner_dev", at: 1 }],
+  };
+  const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
+  // Glyph is decorative and the label still carries the meaning.
+  assert.match(html, /aria-hidden="true"[^>]*class="project-task-status-glyph"|class="project-task-status-glyph"[^>]*aria-hidden="true"/);
+  assert.match(html, /◐/);
+  assert.match(html, /In progress/);
+  assert.match(html, /owner_dev/);
+});
+
+test("card status shows a glyph next to the label", () => {
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  // Both the column header and the card render the glyph with aria-hidden.
+  const glyphUses = source.match(/projectTaskStatusGlyph\(/g) ?? [];
+  assert.ok(glyphUses.length >= 3, `expected glyphs in column/card/detail, saw ${glyphUses.length}`);
+  assert.match(source, /project-task-card-agent/);
 });

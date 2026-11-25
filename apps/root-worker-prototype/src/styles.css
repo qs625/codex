@@ -10753,12 +10753,36 @@ button.input-fact-content {
 }
 
 .project-task-link {
+  align-self: flex-start;
   padding: 0;
   border: 0;
   background: transparent;
   color: #b45309;
   font-size: 12px;
   cursor: pointer;
+}
+
+.project-task-status-glyph {
+  margin-right: 4px;
+  color: #78716c;
+}
+
+.project-task-card-status {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: #78716c;
+  font-size: 10px;
+}
+
+.project-task-card-agent {
+  color: #a8a29e;
+  font-size: 10px;
+}
+
+.project-task-current-agent {
+  color: #78716c;
+  font-size: 11px;
 }
 
 .project-task-note {
@@ -10997,12 +11021,6 @@ button.input-fact-content {
 
 .project-task-meta {
   color: #78716c;
-}
-
-.project-task-readonly {
-  margin: 0;
-  color: #a8a29e;
-  font-size: 11px;
 }
 
 .project-task-composer {

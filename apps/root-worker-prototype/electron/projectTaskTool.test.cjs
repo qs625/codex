@@ -314,3 +314,10 @@ test("list surfaces a snapshot failure as a typed error without broadcasting", (
   assert.equal(listed.error.message, "bad path");
   assert.equal(outcome.mutatedProject, null);
 });
+
+test("tool description and author field require an author on append_progress", () => {
+  const tool = buildProjectTaskToolSpec();
+  assert.match(tool.description, /author/i);
+  assert.match(tool.description, /append_progress/);
+  assert.match(tool.inputSchema.properties.author.description, /Required for append_progress/);
+});

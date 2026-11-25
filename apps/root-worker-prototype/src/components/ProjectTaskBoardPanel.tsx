@@ -24,6 +24,8 @@ import {
   projectTaskBadgeCount,
   projectTaskBoardStateFromSnapshot,
   projectTaskComposerCanSubmit,
+  projectTaskCurrentAgent,
+  projectTaskStatusGlyph,
   projectTaskTotal,
   updateProjectTaskComposerText,
   type ProjectTaskBoardState,
@@ -281,7 +283,7 @@ export function ProjectTaskBoardPanel({
         <div className="panel-content-copy">
           <h2>{t("title")}</h2>
           <span className="project-task-scope" title={cwd ?? undefined}>
-            {cwd ?? t("scope")} · {t("authority")}
+            {cwd ?? t("scope")}
           </span>
         </div>
         <div className="project-task-header-actions">
@@ -340,7 +342,6 @@ export function ProjectTaskBoardPanel({
       {!hasProject ? (
         <div className="project-task-empty">
           <h3>{t("noProjectTitle")}</h3>
-          <p>{t("noProjectBody")}</p>
         </div>
       ) : state.status === "loading" ? (
         <div className="project-task-empty">{t("loading")}</div>
@@ -365,16 +366,21 @@ export function ProjectTaskBoardPanel({
           {columns.map((column) => (
             <section key={column.status} className="project-task-column">
               <header className="project-task-column-header">
-                <span>{t(column.titleKey)}</span>
+                <span>
+                  <span aria-hidden="true" className="project-task-status-glyph">
+                    {projectTaskStatusGlyph(column.status)}
+                  </span>
+                  {t(column.titleKey)}
+                </span>
                 <span className="project-task-column-count">
                   {column.tasks.length}
                 </span>
               </header>
               <div className="project-task-column-body">
                 {column.tasks.length === 0 ? (
-                  <p className="project-task-column-empty">
-                    {t("emptyColumn")}
-                  </p>
+                  // Explanatory copy removed per the "no explanatory text" rule;
+                  // the empty column speaks for itself.
+                  <p className="project-task-column-empty" aria-hidden="true" />
                 ) : (
                   column.tasks.map((task) => (
                     <button
@@ -387,6 +393,18 @@ export function ProjectTaskBoardPanel({
                         setSelectedTaskId(task.id);
                       }}
                     >
+                      <span className="project-task-card-status">
+                        <span aria-hidden="true" className="project-task-status-glyph">
+                          {projectTaskStatusGlyph(task.status)}
+                        </span>
+                        {t(
+                          task.status === "todo"
+                            ? "columnTodo"
+                            : task.status === "doing"
+                              ? "columnDoing"
+                              : "columnDone",
+                        )}
+                      </span>
                       <span className="project-task-card-title">
                         {task.title}
                       </span>
@@ -406,6 +424,9 @@ export function ProjectTaskBoardPanel({
                           ) : null}
                         </span>
                       ) : null}
+                      <span className="project-task-card-agent">
+                        {projectTaskCurrentAgent(task) ?? t("noAgent")}
+                      </span>
                     </button>
                   ))
                 )}
@@ -420,11 +441,6 @@ export function ProjectTaskBoardPanel({
               ? t("uninitializedTitle")
               : t("emptyTitle")}
           </h3>
-          <p>
-            {state.status === "uninitialized"
-              ? t("uninitializedBody")
-              : t("emptyBody")}
-          </p>
         </div>
       )}
     </div>
@@ -558,6 +574,9 @@ export function TaskDetail({
       </button>
       <div className="project-task-detail-head">
         <span className={`project-task-status ${task.status}`}>
+          <span aria-hidden="true" className="project-task-status-glyph">
+            {projectTaskStatusGlyph(task.status)}
+          </span>
           {t(
             task.status === "todo"
               ? "columnTodo"
@@ -567,6 +586,9 @@ export function TaskDetail({
           )}
         </span>
         <h3>{task.title}</h3>
+        <span className="project-task-current-agent">
+          {t("currentAgent")}: {projectTaskCurrentAgent(task) ?? t("noAgent")}
+        </span>
       </div>
       <section>
         <h4>{t("description")}</h4>
@@ -583,9 +605,7 @@ export function TaskDetail({
       ) : null}
       <section>
         <h4>{t("currentProgress")}</h4>
-        {task.progress.length === 0 ? (
-          <p>{t("noProgress")}</p>
-        ) : (
+        {task.progress.length === 0 ? null : (
           <ol className="project-task-progress">
             {task.progress.map((entry) => (
               <li key={entry.seq}>
@@ -654,7 +674,6 @@ export function TaskDetail({
           </p>
         ) : null}
       </form>
-      <p className="project-task-readonly">{t("readOnlyNote")}</p>
     </div>
   );
 }
