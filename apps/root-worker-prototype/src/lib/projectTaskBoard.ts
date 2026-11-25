@@ -1,5 +1,6 @@
 import type {
   ProjectTask,
+  ProjectTaskProgress,
   ProjectTaskSnapshotResult,
   ProjectTaskStatus,
 } from "../types";
@@ -79,6 +80,47 @@ export function buildProjectTaskColumns(tasks: ProjectTask[]) {
 }
 
 /**
+ * Plain-text card summary for a task description.
+ *
+ * The card is a dense preview: it shows the first prose paragraph with inline
+ * Markdown markers removed, so `**bold**` or a fenced block never leaks raw
+ * syntax into the board. The full Markdown stays in the detail view.
+ */
+export function projectTaskCardSummary(
+  description: string | null | undefined,
+): string {
+  const lines = (description ?? "").split(/\r?\n/);
+  const paragraph: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (paragraph.length > 0) break;
+      continue;
+    }
+    // Structural lines are not summary prose.
+    if (
+      /^(#{1,6}\s|>|\||```|~~~)/.test(trimmed) ||
+      /^([-*+]|\d+[.)])\s/.test(trimmed) ||
+      /^!\[/.test(trimmed)
+    ) {
+      if (paragraph.length > 0) break;
+      continue;
+    }
+    paragraph.push(trimmed);
+  }
+  return paragraph
+    .join(" ")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`{1,3}([^`]*)`{1,3}/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * Project a raw snapshot IPC result into board state.
  *
  * `version` is monotonic per project. A snapshot whose version is older than
@@ -145,6 +187,45 @@ export function projectTaskCurrentAgent(
 ): string | null {
   const author = task.progress?.[0]?.author;
   return typeof author === "string" && author.trim() ? author.trim() : null;
+}
+
+/**
+ * Split a stored progress author into the label shown in the card/status row
+ * and, when the stored value is itself an absolute agent path, the full path.
+ *
+ * New writes store only the agent path's last segment (e.g. `reviewer`), so
+ * the full path is normally unavailable. Historical rows may hold free text
+ * (`PM`) or a full path; both are displayed verbatim, never re-derived from
+ * the current thread.
+ */
+export function projectTaskAgentParts(author: string | null | undefined): {
+  label: string | null;
+  path: string | null;
+} {
+  const trimmed = typeof author === "string" ? author.trim() : "";
+  if (!trimmed) {
+    return { label: null, path: null };
+  }
+  if (!trimmed.startsWith("/")) {
+    return { label: trimmed, path: null };
+  }
+  const segments = trimmed.split("/").filter(Boolean);
+  return {
+    label: segments.length > 0 ? segments[segments.length - 1] : trimmed,
+    path: trimmed,
+  };
+}
+
+/**
+ * Progress entries in the order the timeline renders them: newest `seq` first.
+ *
+ * Sorting is by server `seq`, never by the client clock, so entries written in
+ * the same second keep the order the backend assigned.
+ */
+export function projectTaskTimelineEntries(
+  task: Pick<ProjectTask, "progress">,
+): ProjectTaskProgress[] {
+  return [...(task.progress ?? [])].sort((a, b) => b.seq - a.seq);
 }
 
 export function projectTaskBadgeCount(state: ProjectTaskBoardState): string {

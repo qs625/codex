@@ -10710,11 +10710,64 @@ button.input-fact-content {
 
 /* Project task board (right panel, view 8). */
 .project-task-panel {
+  /* Status colours are auxiliary: glyph + label + count always carry the
+     meaning too. Light values are the design's verified pairs (todo 6.99:1,
+     doing 6.07:1, done 5.73:1, decision 5.59:1); dark values are reserved
+     tokens for a future theme and are not activated here. */
+  --ptb-todo-fg: #57534e;
+  --ptb-todo-bg: #f5f5f4;
+  --ptb-doing-fg: #2f5f8a;
+  --ptb-doing-bg: #eef4fa;
+  --ptb-done-fg: #2f6b4f;
+  --ptb-done-bg: #eff6f0;
+  --ptb-decision-fg: #8a5a12;
+  --ptb-decision-bg: #fdf8ee;
+  --ptb-todo-fg-dark: #d6d3d1;
+  --ptb-todo-bg-dark: #2a2724;
+  --ptb-doing-fg-dark: #a8c8e8;
+  --ptb-doing-bg-dark: #1b2633;
+  --ptb-done-fg-dark: #9fd0b2;
+  --ptb-done-bg-dark: #17251c;
+  --ptb-decision-fg-dark: #e8c58a;
+  --ptb-decision-bg-dark: #2a2216;
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+  container-type: inline-size;
+  container-name: project-task-panel;
+}
+
+.project-task-new-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.project-task-new-task-icon {
+  display: none;
+  font-size: 15px;
+  line-height: 1;
+}
+
+/* At the design's 271px content width the header action collapses to a 28px
+   plus icon; the accessible name comes from aria-label. */
+@container project-task-panel (max-width: 420px) {
+  .project-task-new-task {
+    width: 28px;
+    height: 28px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .project-task-new-task-label {
+    display: none;
+  }
+
+  .project-task-new-task-icon {
+    display: inline;
+  }
 }
 
 .project-task-header {
@@ -10764,20 +10817,31 @@ button.input-fact-content {
 
 .project-task-status-glyph {
   margin-right: 4px;
-  color: #78716c;
 }
 
 .project-task-card-status {
   display: flex;
   align-items: center;
   gap: 2px;
-  color: #78716c;
   font-size: 10px;
 }
 
 .project-task-card-agent {
-  color: #a8a29e;
+  max-width: 112px;
+  overflow: hidden;
   font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-task-agent-unassigned {
+  font-style: italic;
+}
+
+.project-task-agent-path {
+  color: #78716c;
+  font-size: 10px;
+  overflow-wrap: anywhere;
 }
 
 .project-task-current-agent {
@@ -10821,6 +10885,34 @@ button.input-fact-content {
   background: rgba(28, 25, 23, 0.03);
 }
 
+/* 2px left edge tinted per status: auxiliary to the glyph and label. */
+.project-task-column.todo {
+  border-left: 2px solid var(--ptb-todo-fg);
+}
+
+.project-task-column.doing {
+  border-left: 2px solid var(--ptb-doing-fg);
+}
+
+.project-task-column.done {
+  border-left: 2px solid var(--ptb-done-fg);
+}
+
+.project-task-column.todo .project-task-column-label,
+.project-task-column.todo .project-task-status-glyph {
+  color: var(--ptb-todo-fg);
+}
+
+.project-task-column.doing .project-task-column-label,
+.project-task-column.doing .project-task-status-glyph {
+  color: var(--ptb-doing-fg);
+}
+
+.project-task-column.done .project-task-column-label,
+.project-task-column.done .project-task-status-glyph {
+  color: var(--ptb-done-fg);
+}
+
 .project-task-column-header {
   display: flex;
   align-items: center;
@@ -10856,6 +10948,41 @@ button.input-fact-content {
   background: rgba(255, 255, 255, 0.75);
   text-align: left;
   cursor: pointer;
+}
+
+.project-task-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.project-task-card.todo .project-task-card-status {
+  color: var(--ptb-todo-fg);
+}
+
+.project-task-card.doing .project-task-card-status {
+  color: var(--ptb-doing-fg);
+}
+
+.project-task-card.done .project-task-card-status {
+  color: var(--ptb-done-fg);
+}
+
+.project-task-card.todo .project-task-status-glyph {
+  color: var(--ptb-todo-fg);
+}
+
+.project-task-card.doing .project-task-status-glyph {
+  color: var(--ptb-doing-fg);
+}
+
+.project-task-card.done .project-task-status-glyph {
+  color: var(--ptb-done-fg);
+}
+
+.project-task-card-agent {
+  color: #78716c;
 }
 
 .project-task-card-title {
@@ -10969,48 +11096,166 @@ button.input-fact-content {
 }
 
 .project-task-status.todo {
-  background: #f5f5f4;
-  color: #57534e;
+  background: var(--ptb-todo-bg);
+  color: var(--ptb-todo-fg);
 }
 
 .project-task-status.doing {
-  background: #efebe9;
-  color: #44403c;
+  background: var(--ptb-doing-bg);
+  color: var(--ptb-doing-fg);
 }
 
 .project-task-status.done {
-  background: #f3f4f6;
-  color: #4b5563;
+  background: var(--ptb-done-bg);
+  color: var(--ptb-done-fg);
+}
+
+.project-task-status.todo .project-task-status-glyph {
+  color: var(--ptb-todo-fg);
+}
+
+.project-task-status.doing .project-task-status-glyph {
+  color: var(--ptb-doing-fg);
+}
+
+.project-task-status.done .project-task-status-glyph {
+  color: var(--ptb-done-fg);
 }
 
 .project-task-decision-block {
   padding: 8px 10px;
-  border: 1px solid rgba(217, 119, 6, 0.22);
+  border: 1px solid var(--ptb-decision-fg);
   border-radius: 10px;
-  background: rgba(255, 251, 235, 0.7);
-  color: #92400e;
+  background: var(--ptb-decision-bg);
+  color: var(--ptb-decision-fg);
 }
 
-.project-task-progress {
+/* Vertical progress timeline: newest first, 10px nodes, 1px connector, 13px
+   gaps. The connector is drawn by the item's ::before/::after so a single
+   entry renders no dangling line in either direction. */
+.project-task-timeline {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 13px;
   margin: 0;
   padding: 0;
+  padding-left: 3px;
   list-style: none;
 }
 
-.project-task-progress li {
+.project-task-timeline li {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 8px;
-  border-left: 2px solid rgba(16, 24, 40, 0.08);
+  gap: 10px;
+  padding-left: 16px;
 }
 
-.project-task-progress time {
+.project-task-timeline li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: calc(-13px - 1px);
+  left: 4px;
+  width: 1px;
+  background: rgba(87, 83, 78, 0.18);
+}
+
+.project-task-timeline li:last-child::before {
+  display: none;
+}
+
+.project-task-timeline-node {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #d6d3d1;
+  border-radius: 999px;
+  background: #fff;
+}
+
+.project-task-timeline-node.latest {
+  border-color: var(--ptb-doing-fg);
+  background: var(--ptb-doing-fg);
+}
+
+.project-task-timeline-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.project-task-timeline-text {
+  overflow-wrap: anywhere;
+}
+
+.project-task-timeline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.project-task-timeline-actor {
+  color: #78716c;
+  font-size: 10px;
+}
+
+.project-task-timeline time {
   color: #a8a29e;
   font-size: 10px;
+}
+
+.project-task-timeline-empty {
+  margin: 0;
+  color: #78716c;
+  font-size: 11px;
+}
+
+/* Long descriptions fold at ~210px by clipping height only: the full text
+   stays in the DOM and the accessible tree. */
+.project-task-description-body.collapsed {
+  max-height: 210px;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 78%, transparent);
+}
+
+.project-task-expand {
+  margin-top: 6px;
+}
+
+.project-task-description .markdown-content {
+  font-size: 12px;
+}
+
+.project-task-description .markdown-code-block {
+  overflow-x: auto;
+}
+
+.project-task-description table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.project-task-description th,
+.project-task-description td {
+  padding: 4px 6px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+
+.project-task-description th {
+  background: #f7f6f4;
+  font-weight: 650;
+}
+
+.markdown-image-alt-text {
+  color: #78716c;
+  font-style: italic;
 }
 
 .project-task-meta {

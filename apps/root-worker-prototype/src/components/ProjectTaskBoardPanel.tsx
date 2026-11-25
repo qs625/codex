@@ -11,6 +11,7 @@ import { useI18n } from "../i18n/react";
 // Side-effect import: registers the `projectTasks` namespace. It must stay a
 // bare import so a bundler cannot elide it when no value from it is used here.
 import { projectTasksText } from "../i18n/catalogs/projectTasks";
+import { MarkdownContent } from "../lib/markdown";
 import {
   buildProjectTaskColumns,
   buildProjectTaskMessage,
@@ -22,10 +23,12 @@ import {
   initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
   projectTaskBadgeCount,
+  projectTaskAgentParts,
   projectTaskBoardStateFromSnapshot,
+  projectTaskCardSummary,
   projectTaskComposerCanSubmit,
-  projectTaskCurrentAgent,
   projectTaskStatusGlyph,
+  projectTaskTimelineEntries,
   projectTaskTotal,
   updateProjectTaskComposerText,
   type ProjectTaskBoardState,
@@ -289,10 +292,18 @@ export function ProjectTaskBoardPanel({
         <div className="project-task-header-actions">
           <button
             type="button"
-            className="project-task-action"
+            className="project-task-action project-task-new-task"
+            // A chat thread has no project, so create would fail with
+            // "No project selected." Hide the dead control instead of
+            // letting it open a form that can never submit.
+            disabled={!hasProject}
+            aria-label={t("newTask")}
             onClick={onRequestCreate}
           >
-            {t("newTask")}
+            <span aria-hidden="true" className="project-task-new-task-icon">
+              +
+            </span>
+            <span className="project-task-new-task-label">{t("newTask")}</span>
           </button>
         </div>
       </header>
@@ -364,9 +375,12 @@ export function ProjectTaskBoardPanel({
           }}
         >
           {columns.map((column) => (
-            <section key={column.status} className="project-task-column">
+            <section
+              key={column.status}
+              className={`project-task-column ${column.status}`}
+            >
               <header className="project-task-column-header">
-                <span>
+                <span className="project-task-column-label">
                   <span aria-hidden="true" className="project-task-status-glyph">
                     {projectTaskStatusGlyph(column.status)}
                   </span>
@@ -381,35 +395,59 @@ export function ProjectTaskBoardPanel({
                   // Explanatory copy removed per the "no explanatory text" rule.
                   null
                 ) : (
-                  column.tasks.map((task) => (
+                  column.tasks.map((task) => {
+                    const agent = projectTaskAgentParts(
+                      task.progress?.[0]?.author,
+                    );
+                    return (
                     <button
                       key={task.id}
                       type="button"
-                      className="project-task-card"
+                      data-task-id={task.id}
+                      className={`project-task-card ${task.status}`}
                       onClick={() => {
                         boardScrollRef.current =
                           boardScrollRef.current ?? 0;
                         setSelectedTaskId(task.id);
                       }}
                     >
-                      <span className="project-task-card-status">
-                        <span aria-hidden="true" className="project-task-status-glyph">
-                          {projectTaskStatusGlyph(task.status)}
+                      <span className="project-task-card-head">
+                        <span className="project-task-card-status">
+                          <span
+                            aria-hidden="true"
+                            className="project-task-status-glyph"
+                          >
+                            {projectTaskStatusGlyph(task.status)}
+                          </span>
+                          {t(
+                            task.status === "todo"
+                              ? "columnTodo"
+                              : task.status === "doing"
+                                ? "columnDoing"
+                                : "columnDone",
+                          )}
                         </span>
-                        {t(
-                          task.status === "todo"
-                            ? "columnTodo"
-                            : task.status === "doing"
-                              ? "columnDoing"
-                              : "columnDone",
-                        )}
+                        <span
+                          className="project-task-card-agent"
+                          title={agent.path ?? undefined}
+                        >
+                          {task.status === "done" ? (
+                            t("taskCompleted")
+                          ) : agent.label ? (
+                            agent.label
+                          ) : (
+                            <em className="project-task-agent-unassigned">
+                              {t("noAgent")}
+                            </em>
+                          )}
+                        </span>
                       </span>
                       <span className="project-task-card-title">
                         {task.title}
                       </span>
                       {task.description ? (
                         <span className="project-task-card-desc">
-                          {task.description}
+                          {projectTaskCardSummary(task.description)}
                         </span>
                       ) : null}
                       {task.needsDecision ? (
@@ -423,11 +461,9 @@ export function ProjectTaskBoardPanel({
                           ) : null}
                         </span>
                       ) : null}
-                      <span className="project-task-card-agent">
-                        {projectTaskCurrentAgent(task) ?? t("noAgent")}
-                      </span>
                     </button>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </section>
@@ -566,6 +602,9 @@ export function TaskDetail({
     }
   }, [composer, onSendTaskMessage]);
 
+  const agent = projectTaskAgentParts(task.progress?.[0]?.author);
+  const timeline = projectTaskTimelineEntries(task);
+
   return (
     <div className="project-task-detail">
       <button type="button" className="project-task-link" onClick={onBack}>
@@ -584,14 +623,33 @@ export function TaskDetail({
                 : "columnDone",
           )}
         </span>
-        <h3>{task.title}</h3>
+        <h3>
+          <MarkdownContent
+            readOnlySource
+            restrictImagesToAltText
+            inline
+            text={task.title}
+          />
+        </h3>
         <span className="project-task-current-agent">
-          {t("currentAgent")}: {projectTaskCurrentAgent(task) ?? t("noAgent")}
+          {t("currentAgent")}:{" "}
+          {agent.label ? (
+            agent.label
+          ) : (
+            <em className="project-task-agent-unassigned">{t("noAgent")}</em>
+          )}
         </span>
+        {agent.path ? (
+          <span className="project-task-agent-path">{agent.path}</span>
+        ) : null}
       </div>
       <section>
         <h4>{t("description")}</h4>
-        <p>{task.description || t("noDescription")}</p>
+        {task.description ? (
+          <TaskDescription text={task.description} />
+        ) : (
+          <p>{t("noDescription")}</p>
+        )}
       </section>
       {task.needsDecision ? (
         <section className="project-task-decision-block" role="status">
@@ -604,14 +662,42 @@ export function TaskDetail({
       ) : null}
       <section>
         <h4>{t("currentProgress")}</h4>
-        {task.progress.length === 0 ? null : (
-          <ol className="project-task-progress">
-            {task.progress.map((entry) => (
-              <li key={entry.seq}>
-                <span>{entry.text}</span>
-                <time>{formatTimestamp(entry.at)}</time>
-              </li>
-            ))}
+        {timeline.length === 0 ? (
+          <p className="project-task-timeline-empty">
+            {t("noProgress")}
+          </p>
+        ) : (
+          <ol className="project-task-timeline">
+            {timeline.map((entry, index) => {
+              const entryAgent = projectTaskAgentParts(entry.author);
+              return (
+                <li key={entry.seq}>
+                  <span
+                    aria-hidden="true"
+                    className={`project-task-timeline-node${
+                      index === 0 ? " latest" : ""
+                    }`}
+                  />
+                  <div className="project-task-timeline-body">
+                    <span className="project-task-timeline-text">
+                      {entry.text}
+                    </span>
+                    <span className="project-task-timeline-meta">
+                      {entryAgent.label ? (
+                        <span className="project-task-timeline-actor">
+                          {entryAgent.label}
+                        </span>
+                      ) : (
+                        <span className="project-task-timeline-actor project-task-agent-unassigned">
+                          {t("noAgent")}
+                        </span>
+                      )}
+                      <time>{formatTimestamp(entry.at)}</time>
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>
@@ -686,6 +772,61 @@ function formatTimestamp(value: number) {
   } catch {
     return "";
   }
+}
+
+// Rendered height at which a long description collapses. Matches the design's
+// 210px fold: only the visible height is clipped, never the DOM, so assistive
+// technology still reads the whole text while collapsed.
+const TASK_DESCRIPTION_FOLD_PX = 210;
+
+function TaskDescription({ text }: { text: string }) {
+  const { t } = useI18n("projectTasks");
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  useLayoutEffect(() => {
+    const node = bodyRef.current;
+    if (!node) {
+      return;
+    }
+    const measure = () => {
+      setOverflowing(node.scrollHeight > TASK_DESCRIPTION_FOLD_PX + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text]);
+
+  const collapsed = overflowing && !expanded;
+
+  return (
+    <div className="project-task-description">
+      <div
+        ref={bodyRef}
+        className={`project-task-description-body${collapsed ? " collapsed" : ""}`}
+      >
+        <MarkdownContent
+          readOnlySource
+          restrictImagesToAltText
+          text={text}
+        />
+      </div>
+      {collapsed ? (
+        <button
+          type="button"
+          className="project-task-link project-task-expand"
+          onClick={() => setExpanded(true)}
+        >
+          {t("expandFullText")}
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function projectTaskMessageForCreate(task: ProjectTask) {

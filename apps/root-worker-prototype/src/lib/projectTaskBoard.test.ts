@@ -12,12 +12,15 @@ import {
   initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
   projectTaskBadgeCount,
+  projectTaskAgentParts,
   projectTaskBoardStateFromSnapshot,
+  projectTaskCardSummary,
   projectTaskComposerCanSubmit,
   projectPathFromAgentPath,
   resolveProjectTaskScope,
   projectTaskCurrentAgent,
   projectTaskStatusGlyph,
+  projectTaskTimelineEntries,
   updateProjectTaskComposerText,
 } from "./projectTaskBoard";
 import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
@@ -363,6 +366,58 @@ test("status glyphs are distinct and decorative", () => {
     ).size,
     3,
   );
+});
+
+test("card summary strips inline Markdown and skips structural lines", () => {
+  assert.equal(
+    projectTaskCardSummary("客户端只消费后端快照，不维护本地任务账本。"),
+    "客户端只消费后端快照，不维护本地任务账本。",
+  );
+  assert.equal(
+    projectTaskCardSummary("**粗体** 与 `code` 和 [链接](https://x.test)"),
+    "粗体 与 code 和 链接",
+  );
+  // A leading heading/list/fence is not summary prose; fall through to text.
+  assert.equal(projectTaskCardSummary("## 标题\n\n第一段正文。\n\n第二段。"), "第一段正文。");
+  assert.equal(projectTaskCardSummary("- 列表项\n\n正文段落。"), "正文段落。");
+  assert.equal(projectTaskCardSummary(""), "");
+  assert.equal(projectTaskCardSummary(null), "");
+});
+
+test("agent parts split a path into label and full path, and keep free text verbatim", () => {
+  assert.deepEqual(projectTaskAgentParts("/self/owner_dev/reviewer"), {
+    label: "reviewer",
+    path: "/self/owner_dev/reviewer",
+  });
+  assert.deepEqual(projectTaskAgentParts("/self"), { label: "self", path: "/self" });
+  // Last-segment-only writes have no recoverable full path.
+  assert.deepEqual(projectTaskAgentParts("owner_dev"), {
+    label: "owner_dev",
+    path: null,
+  });
+  // Historical free text is shown as-is, never treated as a path.
+  assert.deepEqual(projectTaskAgentParts("PM"), { label: "PM", path: null });
+  assert.deepEqual(projectTaskAgentParts(null), { label: null, path: null });
+  assert.deepEqual(projectTaskAgentParts("  "), { label: null, path: null });
+});
+
+test("timeline entries sort by seq descending without touching the input array", () => {
+  const progress = [
+    { seq: 1, text: "one", author: null, at: 1 },
+    { seq: 3, text: "three", author: null, at: 3 },
+    { seq: 2, text: "two", author: null, at: 2 },
+  ];
+  const ordered = projectTaskTimelineEntries({ progress });
+  assert.deepEqual(
+    ordered.map((entry) => entry.seq),
+    [3, 2, 1],
+  );
+  // Input order is unchanged (pure projection, no in-place mutation).
+  assert.deepEqual(
+    progress.map((entry) => entry.seq),
+    [1, 3, 2],
+  );
+  assert.deepEqual(projectTaskTimelineEntries({ progress: [] }), []);
 });
 
 test("current agent comes from the newest progress author", () => {

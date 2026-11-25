@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -65,6 +66,8 @@ export function MarkdownContent({
   linkTabIndex,
   onOpenLocalFile,
   onOpenUserLink,
+  restrictImagesToAltText = false,
+  inline = false,
   text,
 }: {
   readOnlySource?: boolean;
@@ -72,28 +75,79 @@ export function MarkdownContent({
   linkTabIndex?: number;
   onOpenLocalFile?: (target: string) => void;
   onOpenUserLink?: OpenUserLink;
+  /**
+   * Render every image as its alt text instead of loading it. Used by the task
+   * detail view, where model-authored content must never trigger a remote
+   * request or resize the narrow panel.
+   */
+  restrictImagesToAltText?: boolean;
+  /**
+   * Render without a block wrapper, for content that must live inside a
+   * heading or other phrasing context. Paragraphs become fragments so the
+   * result is valid inline markup.
+   */
+  inline?: boolean;
   text: string;
 }) {
   const contextImageBasePath = useContext(MarkdownImageBasePathContext);
   const resolvedImageBasePath = imageBasePath ?? contextImageBasePath;
+  const components = useMemo(() => {
+    let next = markdownComponents;
+    if (restrictImagesToAltText) {
+      next = {
+        ...next,
+        img: MarkdownImageAltText,
+        // GFM renders task-list items with a checkbox <input>. The task
+        // detail is read-only, so drop the control and keep the text as an
+        // ordinary list item.
+        input: MarkdownTaskListCheckbox,
+      };
+    }
+    if (inline) {
+      next = { ...next, p: MarkdownInlineParagraph };
+    }
+    return next;
+  }, [restrictImagesToAltText, inline]);
+
+  const body = (
+    <ReactMarkdown
+      skipHtml={readOnlySource}
+      remarkPlugins={[remarkGfm]}
+      components={components}
+    >
+      {text}
+    </ReactMarkdown>
+  );
 
   return (
     <MarkdownImageBasePathContext.Provider value={resolvedImageBasePath}>
       <MarkdownLinkContext.Provider
         value={{ readOnlySource, linkTabIndex, onOpenLocalFile, onOpenUserLink }}
       >
-        <div className="markdown-content">
-          <ReactMarkdown
-            skipHtml={readOnlySource}
-            remarkPlugins={[remarkGfm]}
-            components={markdownComponents}
-          >
-            {text}
-          </ReactMarkdown>
-        </div>
+        {inline ? (
+          <span className="markdown-content markdown-content-inline">
+            {body}
+          </span>
+        ) : (
+          <div className="markdown-content">{body}</div>
+        )}
       </MarkdownLinkContext.Provider>
     </MarkdownImageBasePathContext.Provider>
   );
+}
+
+// Image replacement for restricted rendering: the alt text is the only thing
+// shown, and no <img> is emitted, so nothing is fetched.
+function MarkdownImageAltText({ alt }: { alt?: string }) {
+  return <span className="markdown-image-alt-text">{alt ?? ""}</span>;
+}
+
+function MarkdownTaskListCheckbox() {
+  return null;
+}
+
+function MarkdownInlineParagraph({ children }: { children?: ReactNode }) {
+  return <>{children}</>;
 }
 
 function MarkdownLink({

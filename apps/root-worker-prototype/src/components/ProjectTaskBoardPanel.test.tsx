@@ -302,6 +302,267 @@ test("detail badge carries a decorative status glyph and the current agent", () 
   assert.match(html, /owner_dev/);
 });
 
+function makeTask(overrides: Partial<ProjectTask> = {}): ProjectTask {
+  return {
+    id: "t",
+    title: "Title",
+    description: "",
+    status: "todo",
+    needsDecision: false,
+    decisionPrompt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    progress: [],
+    ...overrides,
+  };
+}
+
+test("chat thread with no project disables the header create button", () => {
+  const html = renderPanel({ cwd: null });
+  const headerBlock = html.slice(
+    html.indexOf("project-task-header-actions"),
+    html.indexOf("</header>"),
+  );
+  // The dead control must be disabled so it can no longer open a form that
+  // fails with "No project selected."
+  assert.match(headerBlock, /<button[^>]*disabled[^>]*>/);
+  assert.match(headerBlock, /aria-label="New task"/);
+  assert.match(headerBlock, /project-task-new-task-label[^>]*>New task</);
+});
+
+test("project thread keeps the header create button enabled", () => {
+  const html = renderPanel({ cwd: "/work/project" });
+  const headerBlock = html.slice(
+    html.indexOf("project-task-header-actions"),
+    html.indexOf("</header>"),
+  );
+  assert.match(headerBlock, /project-task-new-task-label[^>]*>New task</);
+  assert.doesNotMatch(headerBlock, /<button[^>]*disabled/);
+});
+
+test("detail timeline is newest-first, carries actor and time, and marks the latest node", () => {
+  const task = makeTask({
+    status: "doing",
+    progress: [
+      { seq: 1, text: "first", author: "owner_dev", at: 1_700_000_000_000 },
+      { seq: 3, text: "third", author: "reviewer", at: 1_700_000_300_000 },
+      { seq: 2, text: "second", author: "PM", at: 1_700_000_100_000 },
+    ],
+  });
+  const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
+  assert.match(html, /class="project-task-timeline"/);
+  // Newest seq first, independent of array order.
+  assert.ok(html.indexOf("third") < html.indexOf("second"));
+  assert.ok(html.indexOf("second") < html.indexOf("first"));
+  // Every entry shows its actor and a time.
+  assert.match(html, /reviewer/);
+  assert.match(html, /owner_dev/);
+  assert.match(html, /<time>/);
+  // The latest node is the accented one.
+  const firstNode = html.slice(html.indexOf("project-task-timeline-node"));
+  assert.match(firstNode, /project-task-timeline-node latest/);
+});
+
+test("detail timeline with a single entry draws no dangling connector", () => {
+  const task = makeTask({
+    progress: [{ seq: 1, text: "only", author: "owner_dev", at: 1 }],
+  });
+  const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
+  assert.match(html, /class="project-task-timeline"/);
+  // A single <li> is both first and last; CSS suppresses the connector via
+  // :last-child, which the source must guarantee by rendering one li.
+  const listItems = html.match(/<li>/g) ?? [];
+  assert.equal(listItems.length, 1);
+});
+
+test("detail timeline with no progress shows only the empty copy, no list", () => {
+  const html = renderToStaticMarkup(
+    <TaskDetail task={makeTask({ progress: [] })} onBack={() => {}} />,
+  );
+  assert.match(html, /project-task-timeline-empty/);
+  assert.match(html, /No progress yet\./);
+  assert.doesNotMatch(html, /class="project-task-timeline"/);
+});
+
+test("done card shows the completed label instead of an actor", () => {
+  const task = makeTask({
+    status: "done",
+    progress: [{ seq: 1, text: "finished", author: "owner_dev", at: 1 }],
+  });
+  const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
+  assert.match(html, /Done/);
+});
+
+test("detail shows the current agent label, full path, and an unassigned placeholder", () => {
+  const withPath = renderToStaticMarkup(
+    <TaskDetail
+      task={makeTask({
+        status: "doing",
+        progress: [
+          {
+            seq: 1,
+            text: "x",
+            author: "/self/owner_dev/reviewer",
+            at: 1,
+          },
+        ],
+      })}
+      onBack={() => {}}
+    />,
+  );
+  assert.match(withPath, /project-task-agent-path[^>]*>\/self\/owner_dev\/reviewer/);
+  assert.match(withPath, /Current agent/);
+
+  const unassigned = renderToStaticMarkup(
+    <TaskDetail task={makeTask()} onBack={() => {}} />,
+  );
+  assert.match(unassigned, /project-task-agent-unassigned/);
+  assert.match(unassigned, /Unassigned/);
+});
+
+test("history free-text author (PM) renders verbatim", () => {
+  const html = renderToStaticMarkup(
+    <TaskDetail
+      task={makeTask({
+        progress: [{ seq: 1, text: "created", author: "PM", at: 1 }],
+      })}
+      onBack={() => {}}
+    />,
+  );
+  assert.match(html, /project-task-timeline-actor[^>]*>PM/);
+});
+
+test("detail title and description render restricted Markdown without HTML, images, or task boxes", () => {
+  const html = renderToStaticMarkup(
+    <TaskDetail
+      task={makeTask({
+        title: "**Bold** and `code`",
+        description: [
+          "**bold** *italic* ~~gone~~ `inline`",
+          "",
+          "- one",
+          "- two",
+          "",
+          "> quoted",
+          "",
+          "```ts",
+          "const x = 1;",
+          "```",
+          "",
+          "| A | B |",
+          "| - | - |",
+          "| 1 | 2 |",
+          "",
+          "[link](https://example.test)",
+          "",
+          "![alt text only](https://example.test/x.png)",
+          "",
+          "<script>alert(1)</script>",
+          "",
+          "- [ ] unchecked task",
+        ].join("\n"),
+      })}
+      onBack={() => {}}
+    />,
+  );
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.match(html, /<em>italic<\/em>/);
+  assert.match(html, /<del>gone<\/del>/);
+  assert.match(html, /<code>inline<\/code>/);
+  assert.match(html, /<ul>/);
+  assert.match(html, /<blockquote>/);
+  assert.match(html, /<table>/);
+  assert.match(html, /markdown-code-block/);
+  // Title Markdown is rendered too: no raw ** or backticks leak through.
+  assert.match(html, /<strong>Bold<\/strong>/);
+  // No HTML execution, no image loading, no interactive task list.
+  assert.doesNotMatch(html, /<script/);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /alt text only/);
+  assert.doesNotMatch(html, /<input[^>]*type="checkbox"/);
+});
+
+function relativeLuminance(hex: string) {
+  const value = hex.replace("#", "");
+  const channels = [0, 2, 4].map((offset) => {
+    const raw = parseInt(value.slice(offset, offset + 2), 16) / 255;
+    return raw <= 0.03928 ? raw / 12.92 : ((raw + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foreground: string, background: string) {
+  const a = relativeLuminance(foreground);
+  const b = relativeLuminance(background);
+  const [light, dark] = a > b ? [a, b] : [b, a];
+  return (light + 0.05) / (dark + 0.05);
+}
+
+test("status colour tokens match the design pairs and clear 4.5:1 in both themes", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const token = (name: string) => {
+    const match = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`));
+    assert.ok(match, `missing token --${name}`);
+    return match[1].toLowerCase();
+  };
+  const pairs = [
+    { name: "todo", ratio: 6.99 },
+    { name: "doing", ratio: 6.07 },
+    { name: "done", ratio: 5.73 },
+    { name: "decision", ratio: 5.59 },
+  ];
+  for (const { name, ratio } of pairs) {
+    const light = contrastRatio(token(`ptb-${name}-fg`), token(`ptb-${name}-bg`));
+    // Values come straight from the design table, so the ratio must match it.
+    assert.ok(
+      Math.abs(light - ratio) < 0.06,
+      `${name} light ratio ${light.toFixed(2)} != ${ratio}`,
+    );
+    const dark = contrastRatio(
+      token(`ptb-${name}-fg-dark`),
+      token(`ptb-${name}-bg-dark`),
+    );
+    assert.ok(dark >= 4.5, `${name} dark ratio ${dark.toFixed(2)} < 4.5`);
+  }
+  // Decision amber must be a distinct token from the doing blue.
+  assert.notEqual(token("ptb-decision-fg"), token("ptb-doing-fg"));
+});
+
+test("timeline geometry matches the spec (10px node, 1px connector, 13px gap)", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const timeline = css.slice(
+    css.indexOf(".project-task-timeline {"),
+    css.indexOf(".project-task-meta"),
+  );
+  assert.match(timeline, /gap:\s*13px/);
+  assert.match(timeline, /\.project-task-timeline-node[\s\S]*?width:\s*10px[\s\S]*?height:\s*10px/);
+  assert.match(timeline, /\.project-task-timeline li::before[\s\S]*?width:\s*1px/);
+  assert.match(timeline, /li:last-child::before\s*\{\s*display:\s*none/);
+});
+
+test("long descriptions fold at 210px by clipping height only, with a native expand button", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const fold = css.slice(
+    css.indexOf(".project-task-description-body.collapsed"),
+    css.indexOf(".project-task-meta"),
+  );
+  assert.match(fold, /max-height:\s*210px/);
+  assert.match(fold, /overflow:\s*hidden/);
+  // Clipping height only: no truncation of the text content.
+  assert.doesNotMatch(fold, /text-overflow|white-space:\s*nowrap/);
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const expand = source.slice(
+    source.indexOf("project-task-expand"),
+    source.indexOf("</button>", source.indexOf("project-task-expand")),
+  );
+  // A real <button type="button"> so Enter/Space work without extra handlers.
+  assert.match(source, /<button\s+type="button"\s+className="project-task-link project-task-expand"/);
+  assert.match(expand, /expandFullText/);
+});
+
 test("card status shows a glyph next to the label", () => {
   const source = readFileSync(
     new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),

@@ -20,6 +20,47 @@ test("source preview preserves Markdown text without activating links, images or
   assert.doesNotMatch(markup, /<a\b|<img\b|<script\b|href=|src=/);
 });
 
+test("restricted rendering drops HTML, images and task checkboxes but keeps Markdown structure", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      readOnlySource
+      restrictImagesToAltText
+      text={[
+        "**bold** *italic* ~~gone~~ `inline`",
+        "",
+        "- item",
+        "",
+        "> quote",
+        "",
+        "```ts",
+        "const ok = true;",
+        "```",
+        "",
+        "| A | B |",
+        "| - | - |",
+        "| 1 | 2 |",
+        "",
+        "![only alt](https://example.test/x.png)",
+        "",
+        "<script>alert(1)</script>",
+        "",
+        "- [ ] pending item",
+      ].join("\n")}
+    />,
+  );
+  assert.match(markup, /<strong>bold<\/strong>/);
+  assert.match(markup, /<em>italic<\/em>/);
+  assert.match(markup, /<del>gone<\/del>/);
+  assert.match(markup, /<blockquote>/);
+  assert.match(markup, /<table>/);
+  assert.match(markup, /markdown-code-block/);
+  assert.match(markup, /markdown-image-alt-text[^>]*>only alt/);
+  assert.match(markup, /pending item/);
+  assert.doesNotMatch(markup, /<img/);
+  assert.doesNotMatch(markup, /<script/);
+  assert.doesNotMatch(markup, /<input/);
+});
+
 test("classifies remote, local, and unsupported Markdown image targets", () => {
   assert.equal(markdownImageTargetKind("https://example.com/plot.png"), "remote");
   assert.equal(markdownImageTargetKind("http://example.com/plot.png"), "remote");

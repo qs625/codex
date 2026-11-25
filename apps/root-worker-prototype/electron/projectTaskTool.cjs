@@ -40,8 +40,23 @@ function projectPathFromAgentPath(agentPath) {
   return `/${firstSegment}`;
 }
 
+// Last segment of an agent path: the agent doing the work.
+// `/self` -> `self`, `/self/owner_dev` -> `owner_dev`,
+// `/self/owner_dev/reviewer` -> `reviewer`. Non-absolute/empty -> null.
+function authorFromAgentPath(agentPath) {
+  if (typeof agentPath !== "string") {
+    return null;
+  }
+  const trimmed = agentPath.trim();
+  if (!trimmed.startsWith("/")) {
+    return null;
+  }
+  const segments = trimmed.split("/").filter(Boolean);
+  return segments.length > 0 ? segments[segments.length - 1] : null;
+}
+
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Pass author on every append_progress: the UI shows the latest progress author as the agent currently handling the task, so name the agent doing the work (for example owner_dev); without it the board shows Unassigned. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned only for threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
   "list",
@@ -100,7 +115,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     author: {
       type: "string",
       description:
-        "The name of the agent doing the work (for example owner_dev). Pass it on append_progress: the board shows the latest progress author as the task's current agent, and shows Unassigned when omitted.",
+        "Ignored for append_progress attribution: the board records the calling agent thread's own name and shows Unassigned only for threads without an agent path.",
     },
     prompt: {
       type: "string",
@@ -238,7 +253,11 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           projectPath,
           taskId: args.taskId,
           text: args.text,
-          author: args.author,
+          // Attribution is owned by the calling agent thread, not the model:
+          // the last path segment overwrites any self-reported author. Threads
+          // without an agent path (chat) keep the previous behaviour and pass
+          // the supplied value through unchanged.
+          author: authorFromAgentPath(agentPath) ?? args.author,
         });
         break;
       case "request_decision":
