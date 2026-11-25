@@ -8,17 +8,19 @@
 // SQLite store. There is no app-server protocol change and no backend task
 // service — project tasks are a client-owned feature.
 //
-// Reads never go through this tool. The renderer reads whole snapshots over
-// IPC; this tool only performs writes.
+// The renderer reads whole snapshots over IPC. The model can also read the
+// same snapshot through the read-only `list` action; every other action
+// performs a write.
 
 const PROJECT_TASK_TOOL_NAME = "manage_project_tasks";
 
 const { normalizeProjectPath } = require("./projectTaskStore.cjs");
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use create to add a task, set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
+  "list",
   "create",
   "set_status",
   "append_progress",
@@ -34,7 +36,8 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     action: {
       type: "string",
       enum: PROJECT_TASK_ACTIONS,
-      description: "Which task-board mutation to perform.",
+      description:
+        "Which task-board operation to perform. list is read-only; every other action mutates.",
     },
     cwd: {
       type: "string",
@@ -153,6 +156,27 @@ function runProjectTaskTool(args, { store, defaultCwd = null }) {
         "missingCwd",
         "manage_project_tasks needs a project cwd.",
       );
+    }
+
+    // `list` is read-only: it returns the same snapshot the renderer reads,
+    // touches no rows, and therefore never broadcasts a change notification.
+    if (action === "list") {
+      const snapshot = store.getSnapshot(cwd);
+      if (!snapshot || snapshot.ok !== true) {
+        const error = snapshot?.error ?? {
+          code: "unknown",
+          message: "Could not read project tasks.",
+        };
+        return failure(error.code, error.message);
+      }
+      return {
+        response: toolSuccessResponse({
+          version: snapshot.version,
+          projectPath: snapshot.projectPath,
+          tasks: snapshot.tasks,
+        }),
+        mutatedProject: null,
+      };
     }
 
     let result;
