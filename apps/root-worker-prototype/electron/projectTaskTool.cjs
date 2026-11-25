@@ -12,10 +12,33 @@
 // The renderer reads whole snapshots over IPC. The model can also read the
 // same snapshot through the read-only `list` action; every other action
 // performs a write.
+//
+// Project identity comes from the agent path, not the cwd: a sub-agent runs in
+// its own dev checkout but belongs to its parent project. `/self/owner_dev`
+// therefore shares the `/self` board, while the cwd would have split it.
 
 const PROJECT_TASK_TOOL_NAME = "manage_project_tasks";
 
 const { normalizeProjectPath } = require("./projectTaskStore.cjs");
+
+// Map an agent path to its project id: the first path segment.
+// `/self`, `/self/owner_dev`, `/self/owner_dev/reviewer` -> `/self`.
+// `/psm_analysis/x` -> `/psm_analysis`. Anything that is not an absolute,
+// non-empty path yields null so the caller can fall back to the cwd.
+function projectPathFromAgentPath(agentPath) {
+  if (typeof agentPath !== "string") {
+    return null;
+  }
+  const trimmed = agentPath.trim();
+  if (!trimmed.startsWith("/")) {
+    return null;
+  }
+  const [firstSegment] = trimmed.slice(1).split("/");
+  if (!firstSegment) {
+    return null;
+  }
+  return `/${firstSegment}`;
+}
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
   "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Statuses only move forward; a decision is not a fourth status.";
@@ -117,12 +140,15 @@ function toolSuccessResponse(payload) {
 // the response with no timeout, so every failure path must produce a typed
 // result. `mutatedProject` is `{ projectPath, version }` when a write landed,
 // so the Host can broadcast a change notification; it is null otherwise.
-function executeProjectTaskTool(args, { store, defaultCwd = null } = {}) {
-  const outcome = runProjectTaskTool(args, { store, defaultCwd });
+function executeProjectTaskTool(
+  args,
+  { store, defaultCwd = null, agentPath = null } = {},
+) {
+  const outcome = runProjectTaskTool(args, { store, defaultCwd, agentPath });
   return outcome;
 }
 
-function runProjectTaskTool(args, { store, defaultCwd = null }) {
+function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }) {
   try {
     if (!store) {
       return failure(
@@ -143,18 +169,24 @@ function runProjectTaskTool(args, { store, defaultCwd = null }) {
         `action must be one of ${PROJECT_TASK_ACTIONS.join(", ")}.`,
       );
     }
-    const cwd = resolveCwd(args.cwd, defaultCwd);
-    if (!cwd) {
+    // An explicit cwd still wins (a caller may target another project), then the
+    // agent path's project id, then the session cwd for threads without an
+    // agent path (e.g. chat threads).
+    const projectPath =
+      resolveCwd(args.cwd, null) ??
+      projectPathFromAgentPath(agentPath) ??
+      resolveCwd(null, defaultCwd);
+    if (!projectPath) {
       return failure(
         "missingCwd",
-        "manage_project_tasks needs a project cwd.",
+        "manage_project_tasks needs a project or agent path.",
       );
     }
 
     // `list` is read-only: it returns the same snapshot the renderer reads,
     // touches no rows, and therefore never broadcasts a change notification.
     if (action === "list") {
-      const snapshot = store.getSnapshot(cwd);
+      const snapshot = store.getSnapshot(projectPath);
       if (!snapshot || snapshot.ok !== true) {
         const error = snapshot?.error ?? {
           code: "unknown",
@@ -176,7 +208,7 @@ function runProjectTaskTool(args, { store, defaultCwd = null }) {
     switch (action) {
       case "create":
         result = store.createTask({
-          projectPath: cwd,
+          projectPath,
           title: args.title,
           description: args.description,
           idempotencyKey: args.idempotencyKey,
@@ -184,14 +216,14 @@ function runProjectTaskTool(args, { store, defaultCwd = null }) {
         break;
       case "set_status":
         result = store.setStatus({
-          projectPath: cwd,
+          projectPath,
           taskId: args.taskId,
           status: args.status,
         });
         break;
       case "append_progress":
         result = store.appendProgress({
-          projectPath: cwd,
+          projectPath,
           taskId: args.taskId,
           text: args.text,
           author: args.author,
@@ -199,14 +231,14 @@ function runProjectTaskTool(args, { store, defaultCwd = null }) {
         break;
       case "request_decision":
         result = store.requestDecision({
-          projectPath: cwd,
+          projectPath,
           taskId: args.taskId,
           prompt: args.prompt,
         });
         break;
       case "resolve_decision":
         result = store.resolveDecision({
-          projectPath: cwd,
+          projectPath,
           taskId: args.taskId,
         });
         break;
@@ -236,7 +268,7 @@ function runProjectTaskTool(args, { store, defaultCwd = null }) {
         // Broadcast the same normalized path the snapshot returns, or the
         // renderer's per-project filter would drop this update for a cwd that
         // differs only by a trailing separator.
-        : { projectPath: normalizeProjectPath(cwd) ?? cwd, version: result.version },
+        : { projectPath: normalizeProjectPath(projectPath) ?? projectPath, version: result.version },
     };
   } catch (error) {
     // The model must always receive a typed response, even on an unexpected
@@ -267,4 +299,5 @@ module.exports = {
   PROJECT_TASK_TOOL_NAME,
   buildProjectTaskToolSpec,
   executeProjectTaskTool,
+  projectPathFromAgentPath,
 };

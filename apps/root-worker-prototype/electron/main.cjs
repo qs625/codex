@@ -193,6 +193,7 @@ const {
 } = require("./threadList.cjs");
 const {
   ensureSelfProjectSync,
+  readSelfProjectWorkspaceSync,
   recordSystemSelfThreadIdSync,
 } = require("./selfProject.cjs");
 const {
@@ -401,6 +402,7 @@ const browserMcpTools = createBrowserMcpTools({
   // them, so the model never sees thread identity or touches SQLite directly.
   projectTaskStore: () => getProjectTaskStore(),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
+  threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
 });
 const browserMcpServer = createBrowserMcpServer(browserMcpTools);
@@ -589,6 +591,9 @@ const threadRuntimeById = new Map();
 // threadId -> cwd, so client-owned tools can scope writes to the thread's
 // project. Dynamic tool calls carry only threadId, not cwd.
 const threadCwdById = new Map();
+// threadId -> agent path, so client-owned tools scope tasks by project
+// membership (`/self/owner_dev` -> `/self`) instead of the dev checkout cwd.
+const threadAgentPathById = new Map();
 // Lazily opened client-owned project task store (its own SQLite file under
 // userData; never app-server state).
 let projectTaskStore = null;
@@ -900,6 +905,7 @@ async function validateBrowserRestoreThread(threadId) {
         const page = await appServerClient.request("thread/list", {
           ...buildThreadListParams(cursor), archived,
         });
+        rememberThreadIdentities(page.data);
         for (const thread of page.data) threads.set(thread.id, { thread, archived });
         cursor = page.nextCursor ?? null;
         if (cursor && seen.has(cursor)) throw new Error("Repeated thread cursor");
@@ -1152,7 +1158,7 @@ function broadcast(channel, payload) {
 appServerClient.on("notification", (notification) => {
   if (notification.method === "thread/started") {
     const thread = notification.params?.thread ?? null;
-    rememberThreadCwd(thread?.id, normalizePathValue(thread?.cwd));
+    rememberThreadIdentity(thread);
     console.error(
       "[prototype] thread/started",
       JSON.stringify({
@@ -1231,6 +1237,18 @@ function getProjectTaskStore() {
     projectTaskStore = new ProjectTaskStore({
       filePath: projectTaskDatabasePath(),
     });
+    // One-time move of the `/self` board from the old cwd identity to the
+    // agent-path project id. Never blocks opening the store; failures are
+    // logged and the original data is kept.
+    try {
+      const selfWorkspace = readSelfProjectWorkspaceSync(process.env);
+      projectTaskStore.migrateSelfProjectPath(selfWorkspace);
+    } catch (error) {
+      console.warn(
+        "[prototype] project task self-path migration skipped",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
   }
   return projectTaskStore;
 }
@@ -1252,6 +1270,30 @@ function broadcastProjectTasksChanged(projectPath, version) {
 function rememberThreadCwd(threadId, cwd) {
   if (typeof threadId === "string" && threadId && typeof cwd === "string" && cwd) {
     threadCwdById.set(threadId, cwd);
+  }
+}
+
+function rememberThreadAgentPath(threadId, agentPath) {
+  if (
+    typeof threadId === "string" &&
+    threadId &&
+    typeof agentPath === "string" &&
+    agentPath
+  ) {
+    threadAgentPathById.set(threadId, agentPath);
+  }
+}
+
+// Record both the cwd and agent path from a listed thread, so the task tool can
+// resolve a project id for a thread the client has listed but not yet opened.
+function rememberThreadIdentity(thread) {
+  rememberThreadCwd(thread?.id, normalizePathValue(thread?.cwd));
+  rememberThreadAgentPath(thread?.id, thread?.agentPath);
+}
+
+function rememberThreadIdentities(threads) {
+  for (const thread of threads ?? []) {
+    rememberThreadIdentity(thread);
   }
 }
 
@@ -1509,6 +1551,8 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
   if (!project) {
     throw new Error("Self project is only available from a packaged app.");
   }
+  const threads = await listAllThreads(appServerClient, normalizeThread);
+  rememberThreadIdentities(threads);
   const result = await sendSelfCommandToThread({
     appServerClient,
     buildTurnInput,
@@ -1520,7 +1564,7 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
     rememberThreadRuntime,
     startThreadTurn,
     text: payload?.text,
-    threads: await listAllThreads(appServerClient, normalizeThread),
+    threads,
   });
   return {
     project,
@@ -4853,6 +4897,7 @@ async function listThreads() {
   const threads = await listAllThreads(appServerClient, normalizeThread, {
     includeRestartRecovery: true,
   });
+  rememberThreadIdentities(threads);
   recordBootstrapRecovery(bootstrapRecoveryLogger, "selfProject", "begin");
   try {
     const project = await ensureSelfProjectForCurrentApp();
@@ -4904,7 +4949,7 @@ async function readThread(threadId, includeTurns, runtime = null) {
     threadId,
     includeTurns,
   });
-  rememberThreadCwd(threadId, normalizePathValue(response?.thread?.cwd));
+  rememberThreadIdentity({ ...response?.thread, id: threadId });
   return normalizeThreadReadResponse(
     response,
     normalizeThread,
@@ -5550,6 +5595,7 @@ async function readLocalFileTarget(target, options = {}) {
 
 async function persistedLocalHtmlContext(threadId) {
   const threads = await listAllThreads(appServerClient, normalizeThread);
+  rememberThreadIdentities(threads);
   return persistedProjectRoot(threads, threadId);
 }
 

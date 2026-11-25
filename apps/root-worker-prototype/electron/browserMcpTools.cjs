@@ -79,8 +79,9 @@ function projectTaskCallResult(outcome) {
   };
 }
 
-// Run one `manage_project_tasks` call from MCP. `defaultCwd` comes from the
-// main process's thread -> cwd map, so the model never supplies thread identity.
+// Run one `manage_project_tasks` call from MCP. The agent path and default cwd
+// come from the main process's thread maps, so the model never supplies thread
+// identity; the tool scopes by agent path (project membership) first.
 // Every path returns a typed tool result; nothing may throw into the MCP
 // transport, where an uncaught throw would fail the whole call.
 function callProjectTaskTool(input, { threadId, adapter }) {
@@ -96,7 +97,11 @@ function callProjectTaskTool(input, { threadId, adapter }) {
     typeof threadId === "string" && threadId
       ? (adapter.threadCwd?.(threadId) ?? null)
       : null;
-  const outcome = executeProjectTaskTool(input, { store, defaultCwd });
+  const agentPath =
+    typeof threadId === "string" && threadId
+      ? (adapter.threadAgentPath?.(threadId) ?? null)
+      : null;
+  const outcome = executeProjectTaskTool(input, { store, defaultCwd, agentPath });
   // Notify before returning the typed result. `broadcast` is a fire-and-forget
   // `webContents.send`, so a renderer refresh cannot delay the tool response.
   if (outcome?.mutatedProject) {

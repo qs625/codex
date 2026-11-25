@@ -57,6 +57,7 @@ import {
 import { useFilePreviewDefinitionController } from "./useFilePreviewDefinitionController";
 import { countActiveCommandItemsWithProcess } from "../lib/activeCommands";
 import { isChatCompatCwd } from "../lib/chatCompat";
+import { resolveProjectTaskScope } from "../lib/projectTaskBoard";
 import { getContextUsageCategoryColor } from "../lib/contextUsage";
 import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
@@ -599,7 +600,11 @@ export function RightPanel({
             ) : activeView === "project-task-board" ? (
               <ProjectTaskBoardPanel
                 cwd={
-                  thread && !isChatCompatCwd(thread.cwd) ? thread.cwd : null
+                  // Scope by agent path first so a sub-agent shares its parent
+                  // project's board; chat threads fall back to null.
+                  thread && !isChatCompatCwd(thread.cwd)
+                    ? resolveProjectTaskScope(thread.agentPath, thread.cwd)
+                    : null
                 }
                 active={!isCollapsed}
                 createFormOpen={projectTaskCreateOpen}

@@ -6,6 +6,7 @@ const {
   PROJECT_TASK_TOOL_NAME,
   buildProjectTaskToolSpec,
   executeProjectTaskTool,
+  projectPathFromAgentPath,
 } = require("./projectTaskTool.cjs");
 
 function makeStore() {
@@ -313,4 +314,81 @@ test("list surfaces a snapshot failure as a typed error without broadcasting", (
   assert.equal(listed.error.code, "invalidProjectPath");
   assert.equal(listed.error.message, "bad path");
   assert.equal(outcome.mutatedProject, null);
+});
+
+test("projectPathFromAgentPath maps any sub-agent to its first path segment", () => {
+  assert.equal(projectPathFromAgentPath("/self"), "/self");
+  assert.equal(projectPathFromAgentPath("/self/owner_dev"), "/self");
+  assert.equal(projectPathFromAgentPath("/self/owner_dev/reviewer"), "/self");
+  assert.equal(projectPathFromAgentPath("/psm_analysis/x"), "/psm_analysis");
+  assert.equal(projectPathFromAgentPath("/self/"), "/self");
+  // Invalid / empty values yield null so the caller can fall back to cwd.
+  assert.equal(projectPathFromAgentPath(""), null);
+  assert.equal(projectPathFromAgentPath("   "), null);
+  assert.equal(projectPathFromAgentPath("relative/path"), null);
+  assert.equal(projectPathFromAgentPath("/"), null);
+  assert.equal(projectPathFromAgentPath(null), null);
+  assert.equal(projectPathFromAgentPath(undefined), null);
+  assert.equal(projectPathFromAgentPath(42), null);
+});
+
+test("a sub-agent writes to the parent project board, not its dev checkout cwd", () => {
+  const store = makeStore();
+  // owner_dev runs in a dev checkout cwd but belongs to /self.
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Shared", idempotencyKey: "k" },
+      { store, defaultCwd: "/Users/me/source_workspace-dev", agentPath: "/self/owner_dev" },
+    ),
+  );
+  assert.equal(created.ok, true);
+  // The board is keyed by the agent path's project id.
+  assert.equal(store.getSnapshot("/self").tasks.length, 1);
+  // Nothing leaked into the cwd-scoped board.
+  assert.equal(store.getSnapshot("/Users/me/source_workspace-dev").tasks.length, 0);
+
+  // append_progress from the same sub-agent lands on the shared board.
+  const progressed = parse(
+    executeProjectTaskTool(
+      { action: "append_progress", taskId: created.task.id, text: "done", author: "owner_dev" },
+      { store, defaultCwd: "/Users/me/source_workspace-dev", agentPath: "/self/owner_dev" },
+    ),
+  );
+  assert.equal(progressed.ok, true);
+  assert.equal(store.getSnapshot("/self").tasks[0].progress[0].author, "owner_dev");
+});
+
+test("without an agent path the tool falls back to the session cwd", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Chat or plain", idempotencyKey: "k" },
+      { store, defaultCwd: "/work/plain", agentPath: null },
+    ),
+  );
+  assert.equal(created.ok, true);
+  assert.equal(store.getSnapshot("/work/plain").tasks.length, 1);
+});
+
+test("an explicit cwd still overrides the agent path", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Explicit", idempotencyKey: "k", cwd: "/explicit" },
+      { store, defaultCwd: "/work/plain", agentPath: "/self/owner_dev" },
+    ),
+  );
+  assert.equal(created.ok, true);
+  assert.equal(store.getSnapshot("/explicit").tasks.length, 1);
+  assert.equal(store.getSnapshot("/self").tasks.length, 0);
+});
+
+test("the broadcast project path is the agent-derived project id", () => {
+  const store = makeStore();
+  const outcome = executeProjectTaskTool(
+    { action: "create", title: "B", idempotencyKey: "k" },
+    { store, defaultCwd: "/Users/me/source_workspace-dev", agentPath: "/self/owner_dev" },
+  );
+  assert.deepEqual(outcome.mutatedProject, { projectPath: "/self", version: 1 });
+  store.close();
 });

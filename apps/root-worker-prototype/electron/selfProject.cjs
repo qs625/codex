@@ -53,6 +53,22 @@ function readExistingSelfProject(projectPath, options = {}) {
   }
 }
 
+// Read the managed self project's workspace synchronously. Returns null when
+// there is no self-project file or it is not the managed `/self` project, so
+// callers can skip self-scoped work (e.g. the task-board path migration).
+function readSelfProjectWorkspaceSync(env = process.env, options = {}) {
+  const project = readExistingSelfProject(selfProjectPath(env), options);
+  if (
+    project.id !== SELF_PROJECT_ID ||
+    project.path !== SELF_PROJECT_ID ||
+    typeof project.workspace !== "string" ||
+    !project.workspace.trim()
+  ) {
+    return null;
+  }
+  return project.workspace.trim();
+}
+
 function removeSelfProjectIfManagedSync(env = process.env, options = {}) {
   const projectPath = selfProjectPath(env);
   const project = readExistingSelfProject(projectPath, options);
@@ -93,6 +109,7 @@ function recordSystemSelfThreadIdSync(env = process.env, threadId, options = {})
 module.exports = {
   SELF_PROJECT_ID,
   ensureSelfProjectSync,
+  readSelfProjectWorkspaceSync,
   recordSystemSelfThreadIdSync,
   removeSelfProjectIfManagedSync,
   selfProjectPath,

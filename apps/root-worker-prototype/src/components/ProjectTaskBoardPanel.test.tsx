@@ -255,3 +255,15 @@ test("detail composer ignores Enter that confirms an IME candidate", () => {
     /onKeyDown=\{\(event\) => \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
   );
 });
+
+test("RightPanel scopes the task board by agent path, not the dev cwd", () => {
+  // Pin the call site: a sub-agent's cwd is its dev checkout, but its board is
+  // its parent project. A regression to raw thread.cwd would split the board.
+  const source = readFileSync(
+    new URL("./RightPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const boardStart = source.indexOf("<ProjectTaskBoardPanel");
+  const boardBlock = source.slice(boardStart, boardStart + 500);
+  assert.match(boardBlock, /resolveProjectTaskScope\(thread\.agentPath, thread\.cwd\)/);
+});

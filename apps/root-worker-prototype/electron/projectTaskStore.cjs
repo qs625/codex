@@ -19,6 +19,10 @@ const path = require("node:path");
 
 const PROJECT_TASK_STATUSES = ["todo", "doing", "done"];
 
+// Project id for the managed `/self` project. Project identity is the first
+// agent-path segment, so `/self` and every `/self/*` sub-agent share this id.
+const SELF_PROJECT_ID = "/self";
+
 const MAX_TITLE_CHARS = 200;
 const MAX_DESCRIPTION_CHARS = 4000;
 const MAX_PROGRESS_TEXT_CHARS = 2000;
@@ -117,6 +121,83 @@ class ProjectTaskStore {
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec("PRAGMA foreign_keys = ON;");
     this.db.exec(SCHEMA);
+  }
+
+  /**
+   * One-time, idempotent migration of tasks created before project identity
+   * moved from cwd to agent path.
+   *
+   * Older clients scoped the `/self` board by the self workspace's absolute
+   * path. Now `/self` is the project id, so any task whose `project_path` is
+   * that absolute workspace is moved to `/self`. Only `project_path` changes:
+   * task ids, progress, and the per-project version are untouched. A failure
+   * must never prevent the store from opening, so it is logged and skipped.
+   *
+   * @param {string | null} selfWorkspace Absolute self workspace, or null when
+   *   there is no managed self project (then nothing is migrated).
+   * @returns {{ ok: boolean, migrated: number }}
+   */
+  migrateSelfProjectPath(selfWorkspace) {
+    const source = normalizeProjectPath(selfWorkspace);
+    if (!source || source === SELF_PROJECT_ID) {
+      return { ok: true, migrated: 0 };
+    }
+    try {
+      this.db.exec("BEGIN");
+      const tasks = this.db
+        .prepare(
+          "UPDATE project_tasks SET project_path = ? WHERE project_path = ?",
+        )
+        .run(SELF_PROJECT_ID, source);
+      const migrated = Number(tasks.changes ?? 0);
+      // Idempotency rows are keyed by (project_path, key); copy with OR IGNORE
+      // so a target row with the same key wins, then drop the source rows.
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO project_task_idempotency
+             (project_path, idempotency_key, task_id)
+           SELECT ?, idempotency_key, task_id
+             FROM project_task_idempotency
+            WHERE project_path = ?`,
+        )
+        .run(SELF_PROJECT_ID, source);
+      this.db
+        .prepare("DELETE FROM project_task_idempotency WHERE project_path = ?")
+        .run(source);
+      // Keep the version monotonic: the target keeps whichever version is
+      // higher, so a board already at `/self` never rolls back.
+      const sourceVersion = this.db
+        .prepare(
+          "SELECT version FROM project_task_versions WHERE project_path = ?",
+        )
+        .get(source);
+      if (sourceVersion) {
+        this.db
+          .prepare(
+            `INSERT INTO project_task_versions (project_path, version)
+             VALUES (?, ?)
+             ON CONFLICT (project_path) DO UPDATE
+               SET version = MAX(version, excluded.version)`,
+          )
+          .run(SELF_PROJECT_ID, Number(sourceVersion.version));
+        this.db
+          .prepare("DELETE FROM project_task_versions WHERE project_path = ?")
+          .run(source);
+      }
+      this.db.exec("COMMIT");
+      return { ok: true, migrated };
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // A failed rollback must not mask the original migration failure.
+      }
+      console.warn(
+        "[project-tasks] self project path migration skipped:",
+        error instanceof Error ? error.message : String(error),
+      );
+      return { ok: false, migrated: 0 };
+    }
   }
 
   close() {
@@ -515,5 +596,6 @@ module.exports = {
   MAX_TITLE_CHARS,
   PROJECT_TASK_STATUSES,
   ProjectTaskStore,
+  SELF_PROJECT_ID,
   normalizeProjectPath,
 };

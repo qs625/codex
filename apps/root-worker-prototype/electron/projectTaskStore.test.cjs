@@ -303,3 +303,71 @@ test("invalid project paths are rejected", () => {
   );
   store.close();
 });
+
+test("self workspace tasks migrate to /self once, keeping ids and version", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "project-task-migrate-"));
+  const filePath = path.join(dir, "tasks.sqlite");
+  const selfWorkspace = "/Users/me/.morpheus/source_workspace";
+  try {
+    let store = new ProjectTaskStore({ filePath, generateId: () => "task-1" });
+    // Seed a task under the OLD cwd identity, then close before migrating.
+    const seeded = store.createTask({
+      projectPath: selfWorkspace,
+      title: "Old board task",
+      idempotencyKey: "k1",
+    });
+    assert.equal(seeded.ok, true);
+    const oldVersion = store.getVersion(selfWorkspace);
+    store.close();
+
+    // First open runs the migration.
+    store = new ProjectTaskStore({ filePath });
+    const migrated = store.migrateSelfProjectPath(selfWorkspace);
+    assert.deepEqual(migrated, { ok: true, migrated: 1 });
+    const snapshot = store.getSnapshot("/self");
+    assert.equal(snapshot.tasks.length, 1);
+    assert.equal(snapshot.tasks[0].id, "task-1");
+    // Version is carried over, not bumped.
+    assert.equal(snapshot.version, oldVersion);
+    // The old cwd board is now empty.
+    assert.equal(store.getSnapshot(selfWorkspace).tasks.length, 0);
+
+    // Re-running is idempotent: nothing left to move, no throw.
+    assert.deepEqual(store.migrateSelfProjectPath(selfWorkspace), { ok: true, migrated: 0 });
+    assert.equal(store.getSnapshot("/self").tasks.length, 1);
+
+    // A fresh open must also be a no-op (migration already applied).
+    store.close();
+    store = new ProjectTaskStore({ filePath });
+    assert.deepEqual(store.migrateSelfProjectPath(selfWorkspace), { ok: true, migrated: 0 });
+    assert.equal(store.getSnapshot("/self").tasks.length, 1);
+    store.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("self migration keeps the higher version when /self already exists", () => {
+  const store = makeStore();
+  const selfWorkspace = "/Users/me/.morpheus/source_workspace";
+  // /self already has two mutations (version 2)...
+  store.createTask({ projectPath: "/self", title: "Existing", idempotencyKey: "a" });
+  store.createTask({ projectPath: "/self", title: "Existing 2", idempotencyKey: "b" });
+  // ...while the old cwd board has one (version 1).
+  store.createTask({ projectPath: selfWorkspace, title: "Old", idempotencyKey: "c" });
+  assert.equal(store.getVersion("/self"), 2);
+  assert.equal(store.getVersion(selfWorkspace), 1);
+
+  store.migrateSelfProjectPath(selfWorkspace);
+  assert.equal(store.getSnapshot("/self").tasks.length, 3);
+  // Never rolls the target version backwards.
+  assert.equal(store.getVersion("/self"), 2);
+  assert.equal(store.getVersion(selfWorkspace), 0);
+});
+
+test("self migration skips cleanly when there is no self workspace", () => {
+  const store = makeStore();
+  assert.deepEqual(store.migrateSelfProjectPath(null), { ok: true, migrated: 0 });
+  assert.deepEqual(store.migrateSelfProjectPath(""), { ok: true, migrated: 0 });
+  assert.deepEqual(store.migrateSelfProjectPath("/self"), { ok: true, migrated: 0 });
+});

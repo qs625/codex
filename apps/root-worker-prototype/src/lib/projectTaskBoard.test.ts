@@ -14,9 +14,37 @@ import {
   projectTaskBadgeCount,
   projectTaskBoardStateFromSnapshot,
   projectTaskComposerCanSubmit,
+  projectPathFromAgentPath,
+  resolveProjectTaskScope,
   updateProjectTaskComposerText,
 } from "./projectTaskBoard";
 import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
+
+test("projectPathFromAgentPath maps sub-agents to their first path segment", () => {
+  assert.equal(projectPathFromAgentPath("/self"), "/self");
+  assert.equal(projectPathFromAgentPath("/self/owner_dev"), "/self");
+  assert.equal(projectPathFromAgentPath("/self/owner_dev/reviewer"), "/self");
+  assert.equal(projectPathFromAgentPath("/psm_analysis/x"), "/psm_analysis");
+  assert.equal(projectPathFromAgentPath(""), null);
+  assert.equal(projectPathFromAgentPath("relative"), null);
+  assert.equal(projectPathFromAgentPath("/"), null);
+  assert.equal(projectPathFromAgentPath(null), null);
+  assert.equal(projectPathFromAgentPath(undefined), null);
+});
+
+test("resolveProjectTaskScope prefers the agent path and falls back to cwd", () => {
+  // Sub-agent: agent path wins over its dev checkout cwd.
+  assert.equal(
+    resolveProjectTaskScope("/self/owner_dev", "/Users/me/source_workspace-dev"),
+    "/self",
+  );
+  // No agent path (chat / plain thread): use cwd.
+  assert.equal(resolveProjectTaskScope(null, "/work/plain"), "/work/plain");
+  assert.equal(resolveProjectTaskScope(undefined, "/work/plain"), "/work/plain");
+  // Neither: null (caller renders the no-project state).
+  assert.equal(resolveProjectTaskScope(null, null), null);
+  assert.equal(resolveProjectTaskScope("relative", "  "), null);
+});
 
 function makeTask(overrides: Partial<ProjectTask> = {}): ProjectTask {
   return {

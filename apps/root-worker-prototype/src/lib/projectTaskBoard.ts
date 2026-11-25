@@ -13,6 +13,43 @@ export const PROJECT_TASK_COLUMNS: Array<{
   { status: "done", titleKey: "columnDone" },
 ];
 
+/**
+ * Project id from an agent path: the first path segment.
+ * `/self`, `/self/owner_dev`, `/self/owner_dev/reviewer` -> `/self`.
+ * `/psm_analysis/x` -> `/psm_analysis`. Non-absolute or empty -> null.
+ */
+export function projectPathFromAgentPath(
+  agentPath: string | null | undefined,
+): string | null {
+  if (typeof agentPath !== "string") {
+    return null;
+  }
+  const trimmed = agentPath.trim();
+  if (!trimmed.startsWith("/")) {
+    return null;
+  }
+  const [firstSegment] = trimmed.slice(1).split("/");
+  return firstSegment ? `/${firstSegment}` : null;
+}
+
+/**
+ * Resolve the project id a thread's task board belongs to.
+ *
+ * The agent path wins because it expresses project membership (a sub-agent runs
+ * in its own checkout but shares its parent's board). Threads without an agent
+ * path — chat threads, plain project threads — fall back to their cwd.
+ */
+export function resolveProjectTaskScope(
+  agentPath: string | null | undefined,
+  cwd: string | null | undefined,
+): string | null {
+  const fromAgent = projectPathFromAgentPath(agentPath);
+  if (fromAgent) {
+    return fromAgent;
+  }
+  return typeof cwd === "string" && cwd.trim() ? cwd.trim() : null;
+}
+
 export type ProjectTaskBoardState =
   | { status: "loading" }
   | {
