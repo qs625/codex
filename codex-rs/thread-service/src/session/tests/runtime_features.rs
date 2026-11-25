@@ -4196,8 +4196,16 @@ async fn skill_config_version_skips_cache_clear_only_when_unchanged() {
     let last_version = std::sync::Mutex::new(None);
 
     assert!(
-        crate::session::skill_config_changed_since_last_load(&last_version, &first_stack),
-        "the first load must invalidate so the cache starts from real content"
+        !crate::session::skill_config_changed_since_last_load(&last_version, &first_stack),
+        "the first observation must record the baseline without clearing: the \
+         shared cache may already hold a valid scan for this version"
+    );
+    let recorded = config_service::version_for_toml(&first_stack.effective_config());
+    let last_version_now = last_version.lock().unwrap().clone();
+    assert_eq!(
+        last_version_now.as_deref(),
+        Some(recorded.as_str()),
+        "the first observation must record the version so later changes are detected"
     );
     assert!(
         !crate::session::skill_config_changed_since_last_load(&last_version, &first_stack),
@@ -4319,8 +4327,15 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
             })
     }
 
-    // First admission records the version and clears the cache (matching the
-    // previous first-turn behavior); the following load repopulates it.
+    // Warm the shared cache before the first admission, as a prior session in
+    // the same process would. Then edit the body; the first admission must
+    // record the version but NOT clear, so the warm scan survives.
+    assert_eq!(
+        load_description(&session, &skills_input, &canonical_skill_path).await,
+        "first"
+    );
+    write_skill("edited-before-admission");
+
     session
         .apply_persisted_resume_metadata(
             config.clone(),
@@ -4333,7 +4348,8 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
         .expect("first admission applies");
     assert_eq!(
         load_description(&session, &skills_input, &canonical_skill_path).await,
-        "first"
+        "first",
+        "the first admission must not clear a still-valid shared scan"
     );
 
     // Second admission with an unchanged skill config must keep the cache.

@@ -519,17 +519,22 @@ fn plugin_config_changed_since_last_load(
     }
 }
 
-/// Record the skill-relevant config version and report whether it differs from
-/// the last recorded one.
+/// Record the skill-relevant config version and report whether it changed since
+/// the last recorded one, so the caller can decide whether to clear the cache.
 ///
 /// The skills cache key is derived per turn from freshly recomputed roots plus
 /// the `[skills]` rules, so an unchanged skill config means the cache is still
 /// valid and clearing it would only force a full skill scan on every turn. The
 /// allowlist is applied to the cached scan rather than being part of the key, so
-/// a role-only allowlist change does not invalidate it; any change to the skill
-/// config version (which includes role-derived `SessionFlags` layers) still
-/// clears the cache. A `None` record (first load) counts as changed so the
-/// first admission keeps today's behavior.
+/// a role-only allowlist change does not invalidate it; a change from a
+/// previously recorded skill config version (which includes role-derived
+/// `SessionFlags` layers) still clears the cache.
+///
+/// The first observation records the baseline and reports "unchanged": the
+/// process-wide cache may already hold a valid scan for this exact version
+/// (another session warmed it), so a fresh session's first turn must not wipe
+/// it. Recording the baseline is still required, otherwise the next version
+/// change would be misread as a first observation.
 ///
 /// The version is the effective config of the skill layer stack, so it also
 /// moves when unrelated config changes; that only over-clears (a safe, bounded
@@ -545,11 +550,20 @@ fn skill_config_changed_since_last_load(
     let mut last_version = last_version
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if last_version.as_deref() == Some(version.as_str()) {
-        false
-    } else {
-        *last_version = Some(version);
-        true
+    match last_version.as_deref() {
+        // Same version as last time: nothing to clear.
+        Some(previous) if previous == version => false,
+        // A real change (previous version existed and differs): clear.
+        Some(_) => {
+            *last_version = Some(version);
+            true
+        }
+        // First observation: record the baseline but do not clear. The shared
+        // cache may already hold a valid scan for this version.
+        None => {
+            *last_version = Some(version);
+            false
+        }
     }
 }
 
