@@ -67,7 +67,7 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 | --- | --- | --- |
 | `owner_dev` | free | task board `7567d10612`; `list` action merged as `2fc7940d15` |
 | `owner_dev_2` | free | `perf/context-usage-cache` merged as `7e640d78c5` |
-| `owner_dev_3` | free | `perf/mcp-lazy-startup` merged as `9824a89252` |
+| `owner_dev_3` | free | `perf/skill-scan-dedup` merged; B2 (version gate) still open |
 | `owner_compact_retry` (temp, dev-4) | `fix/compact-summary-retry` | in progress: one-shot retry + warning + stop projecting the placeholder |
 
 ### Merged 2026-11-25 (all four, verified on canonical)
@@ -80,6 +80,8 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 | `7e640d78c5` | context-usage byte-cost cache shared by read and turn |
 | `7567d10612` | client-owned project task board (`11a869a4f9`, zero `codex-rs` change) |
 | `2fc7940d15` | read-only `list` action on `manage_project_tasks` (`353d18fc2d`) |
+| `6d3e0a5001` | `list` schema/test follow-up (`b562e7c6d0`) |
+| `perf/skill-scan-dedup` | one skill scan shared across allowlists (`364a03aaa7`) |
 
 ### Delivered 2026-11-25: project task board capsule
 
