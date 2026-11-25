@@ -82,6 +82,29 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 | `2fc7940d15` | read-only `list` action on `manage_project_tasks` (`353d18fc2d`) |
 | `6d3e0a5001` | `list` schema/test follow-up (`b562e7c6d0`) |
 | `perf/skill-scan-dedup` | one skill scan shared across allowlists (`364a03aaa7`) |
+| `fdbf82310a` | skill cache kept on first config observation (`ae8f009d91`) |
+| `0dfb71666e` | `manage_project_tasks` served via the `morpheus_browser` MCP server (`cff3bf10c8`) |
+
+### Delivered 2026-11-25: task tool moved to MCP + skill cold-clear fix
+
+Capsule `sha256:27625e42b3d1…`, `sourceCommit 0dfb71666e`, installed (pid 25070,
+app-server 25082). Installed-state checks I ran myself:
+
+- asar `threadConfig.cjs`: `dynamicTools` is `[buildArtifactDynamicTool()]` only.
+- Live `tools/list` on `http://127.0.0.1:55268/mcp` → 2 tools: `browser`,
+  `manage_project_tasks`; `serverInfo.name` is `morpheus-client`.
+- Live `tools/call` `list` with this thread's id → `ok:true`,
+  `projectPath /Users/bytedance/.morpheus/source_workspace`, `tasks: []`.
+
+**Owner's reported risk 1 is void.** `manage_project_tasks` was never persisted
+as a dynamic tool: `state_5.sqlite` has 72 threads and **0** rows in
+`thread_dynamic_tools`, and no `session_meta` in `~/.morpheus/sessions` carries
+`dynamic_tools`. So there is no stale frozen spec to migrate away.
+
+Known behavior: `threadCwdById` is filled by `thread/started` or `readThread`.
+A tool call for a thread the client has not loaded in this process returns a
+typed `missingCwd` error (verified with an unopened thread id). In practice the
+model only calls during its own turn in a loaded thread, where cwd is present.
 
 ### Delivered 2026-11-25: project task board capsule
 
