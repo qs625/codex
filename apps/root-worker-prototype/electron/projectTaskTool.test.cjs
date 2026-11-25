@@ -453,6 +453,38 @@ test("a chat thread's /chat_<id> path records Unassigned, not the chat id", () =
   store.close();
 });
 
+test("a project directory named chat_* keeps normal agent attribution", () => {
+  const store = makeStore();
+  const cases = [
+    // Not 32 hex digits: an ordinary project root, not a generated chat id.
+    { agentPath: "/chat_tools", expected: "chat_tools" },
+    { agentPath: "/chat_tools/owner_dev", expected: "owner_dev" },
+    { agentPath: "/chat_bot_project/reviewer", expected: "reviewer" },
+    // Exactly 32 hex digits but with a suffix is not the root chat path.
+    { agentPath: "/chat_0123456789abcdef0123456789abcdef/owner_dev", expected: "owner_dev" },
+  ];
+  for (const [index, { agentPath, expected }] of cases.entries()) {
+    const created = parse(
+      executeProjectTaskTool(
+        { action: "create", title: `T${index}`, idempotencyKey: `k${index}` },
+        { store, defaultCwd: "/self", agentPath },
+      ),
+    );
+    parse(
+      executeProjectTaskTool(
+        { action: "append_progress", taskId: created.task.id, text: "x", author: "fake" },
+        { store, defaultCwd: "/self", agentPath },
+      ),
+    );
+    const projectPath = `/${agentPath.split("/").filter(Boolean)[0]}`;
+    const task = store
+      .getSnapshot(projectPath)
+      .tasks.find((t) => t.id === created.task.id);
+    assert.equal(task.progress[0].author, expected, agentPath);
+  }
+  store.close();
+});
+
 test("append_progress without an agent path records Unassigned and never throws", () => {
   const store = makeStore();
   const created = parse(

@@ -150,3 +150,31 @@ test("renders a bounded accessible loading state for local Markdown images", () 
   assert.match(markup, />Project chart<\/span>/);
   assert.doesNotMatch(markup, /app\.asar/);
 });
+
+test("a blanked unsafe protocol degrades to text instead of an empty anchor", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      text={[
+        "[script](javascript:alert(1))",
+        "",
+        "[data](data:text/html,<b>x</b>)",
+        "",
+        "[file](file:///etc/passwd)",
+        "",
+        "[empty]()",
+        "",
+        "[ok](https://example.test)",
+      ].join("\n")}
+    />,
+  );
+
+  // react-markdown blanks unsafe protocols; an <a href=""> would still be
+  // navigable by middle click, so those links must render as plain text.
+  assert.doesNotMatch(markup, /href=""/);
+  assert.match(markup, /<span>script<\/span>/);
+  assert.match(markup, /<span>data<\/span>/);
+  assert.match(markup, /<span>file<\/span>/);
+  assert.match(markup, /<span>empty<\/span>/);
+  // Safe links keep working.
+  assert.match(markup, /<a href="https:\/\/example\.test">ok<\/a>/);
+});

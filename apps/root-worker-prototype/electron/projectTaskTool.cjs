@@ -65,13 +65,19 @@ function authorFromAgentPath(agentPath) {
 // thread is not an agent doing project work: the design records those writes as
 // unassigned rather than showing an opaque chat id as the current agent.
 function agentAuthor(agentPath) {
-  if (typeof agentPath === "string") {
-    const segments = agentPath.trim().split("/").filter(Boolean);
-    if (segments.length > 0 && segments[0].startsWith("chat_")) {
-      return null;
-    }
+  if (typeof agentPath === "string" && isGeneratedChatAgentPath(agentPath.trim())) {
+    return null;
   }
   return authorFromAgentPath(agentPath);
+}
+
+// Mirror of the protocol's `is_generated_chat_root_agent_path`
+// (codex-rs/protocol/src/agent_path.rs): only `/chat_` + exactly 32 hex digits
+// is a generated chat root. A project whose directory is named `chat_tools`
+// yields `/chat_tools`, which must keep normal attribution.
+function isGeneratedChatAgentPath(agentPath) {
+  const match = /^\/chat_([0-9a-fA-F]{32})$/.exec(agentPath);
+  return match !== null;
 }
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
@@ -134,7 +140,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     author: {
       type: "string",
       description:
-        "Ignored: progress attribution always comes from the calling agent thread's path. Threads without an agent path are recorded as Unassigned.",
+        "Ignored: progress attribution always comes from the calling agent thread's path. Chat threads and threads without an agent path are recorded as Unassigned.",
     },
     prompt: {
       type: "string",
