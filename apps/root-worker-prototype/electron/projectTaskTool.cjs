@@ -46,7 +46,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     },
     taskId: {
       type: "string",
-      description: "Target task id. Required except for create.",
+      description: "Target task id. Required except for create and list.",
     },
     title: {
       type: "string",
