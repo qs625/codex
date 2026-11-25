@@ -219,3 +219,101 @@ test("a same-state set_status is a no-op that does not broadcast", () => {
   assert.equal(parse(same).version, 1);
   store.close();
 });
+
+test("list returns the project snapshot without mutating", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Ship it", description: "ctx", idempotencyKey: "k" },
+      { store, defaultCwd: "/p" },
+    ),
+  );
+  executeProjectTaskTool(
+    { action: "request_decision", taskId: created.task.id, prompt: "Which way?" },
+    { store, defaultCwd: "/p" },
+  );
+  const before = store.getSnapshot("/p");
+
+  const outcome = executeProjectTaskTool(
+    { action: "list" },
+    { store, defaultCwd: "/p" },
+  );
+  const listed = parse(outcome);
+
+  assert.equal(listed.ok, true);
+  assert.equal(listed.version, before.version);
+  assert.equal(listed.projectPath, before.projectPath);
+  assert.deepEqual(listed.tasks, before.tasks);
+  assert.equal(listed.tasks[0].title, "Ship it");
+  assert.equal(listed.tasks[0].needsDecision, true);
+  assert.deepEqual(store.getSnapshot("/p"), before);
+  store.close();
+});
+
+test("list does not bump the version or broadcast", () => {
+  const store = makeStore();
+  executeProjectTaskTool(
+    { action: "create", title: "A", idempotencyKey: "k" },
+    { store, defaultCwd: "/p" },
+  );
+  const versionBefore = store.getVersion("/p");
+
+  const outcome = executeProjectTaskTool(
+    { action: "list" },
+    { store, defaultCwd: "/p" },
+  );
+
+  assert.equal(parse(outcome).version, versionBefore);
+  assert.equal(outcome.mutatedProject, null);
+  assert.equal(store.getVersion("/p"), versionBefore);
+  store.close();
+});
+
+test("list is scoped to the requested cwd", () => {
+  const store = makeStore();
+  executeProjectTaskTool(
+    { action: "create", title: "On A", idempotencyKey: "a" },
+    { store, defaultCwd: "/a" },
+  );
+  executeProjectTaskTool(
+    { action: "create", title: "On B", idempotencyKey: "b" },
+    { store, defaultCwd: "/b" },
+  );
+
+  const listed = parse(
+    executeProjectTaskTool(
+      { action: "list", cwd: "/a" },
+      { store, defaultCwd: "/b" },
+    ),
+  );
+  assert.equal(listed.projectPath, "/a");
+  assert.deepEqual(
+    listed.tasks.map((task) => task.title),
+    ["On A"],
+  );
+  store.close();
+});
+
+test("list without a cwd returns a typed error", () => {
+  const store = makeStore();
+  const outcome = executeProjectTaskTool({ action: "list" }, { store });
+  const listed = parse(outcome);
+
+  assert.equal(listed.ok, false);
+  assert.equal(listed.error.code, "missingCwd");
+  assert.equal(outcome.mutatedProject, null);
+  store.close();
+});
+
+test("list on an empty project returns an empty tasks array", () => {
+  const store = makeStore();
+  const listed = parse(
+    executeProjectTaskTool({ action: "list" }, { store, defaultCwd: "/empty" }),
+  );
+
+  assert.equal(listed.ok, true);
+  assert.equal(listed.version, 0);
+  assert.equal(listed.projectPath, "/empty");
+  assert.deepEqual(listed.tasks, []);
+  store.close();
+});
