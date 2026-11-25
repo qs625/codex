@@ -59,6 +59,7 @@ import {
 import { TerminalPanel } from "./components/TerminalPanel";
 import { ToolInspectorPanel } from "./components/ToolInspector";
 import { AnnotationInputInspector } from "./components/AnnotationInputInspector";
+import type { ConfigWorkspaceHandle } from "./components/ConfigWorkspace";
 import {
   BrowserIcon,
   PlusIcon,
@@ -296,7 +297,14 @@ function lazyRightPanelComponent(exportName: LazyRightPanelExport) {
 const FilePreviewPanel = lazyRightPanelComponent("FilePreviewPanel");
 const GitDiffPreviewPanel = lazyRightPanelComponent("GitDiffPreviewPanel");
 const RightPanel = lazyRightPanelComponent("RightPanel");
-import { ConfigWorkspace, type ConfigWorkspaceHandle } from "./components/ConfigWorkspace";
+
+// The config workspace (and its QR-code dependency) is only mounted when the
+// user opens the Config tab, so it must not sit on the first-paint critical
+// path. It stays a dynamic import like the right panel above.
+const ConfigWorkspace = lazy(async () => {
+  const module = await import("./components/ConfigWorkspace");
+  return { default: module.ConfigWorkspace };
+});
 
 
 function conversationWorkspaceTabId(threadId: string) {
@@ -3758,9 +3766,17 @@ function App() {
       return;
     }
     const closingTab = currentTabs[closingIndex];
-    if (closingTab?.kind === "config" && !options.configCloseApproved) {
+    // The workspace is lazy-loaded, so the ref can still be null while its
+    // chunk is in flight. An unmounted editor has no unsaved draft, so fall
+    // through to the normal close path instead of dropping the click; that
+    // path also activates the fallback tab from the still-current state.
+    if (
+      closingTab?.kind === "config" &&
+      !options.configCloseApproved &&
+      configWorkspaceRef.current
+    ) {
       setActiveWorkspaceTabId(closingTab.id);
-      configWorkspaceRef.current?.requestClose();
+      configWorkspaceRef.current.requestClose();
       return;
     }
     const currentVisibleWorkspaceTabId = resolveActiveWorkspaceTabId(
@@ -4280,19 +4296,27 @@ function App() {
               className="workspace-tab-panel"
               hidden={activeWorkspaceTab?.kind !== "config"}
             >
-              <ConfigWorkspace
-                ref={configWorkspaceRef}
-                models={runModels}
-                modelsLoading={runModelsLoading}
-                modelsError={runModelsError}
-                onSaved={refreshRunModels}
-                selectedThreadId={selectedThreadId}
-                isActive={activeWorkspaceTab?.kind === "config"}
-                onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
-                onOpenFile={(path) => void openFilePathInWorkspace(path)}
-                onShowThread={selectThread}
-                onBusyChange={() => {}}
-              />
+              <Suspense
+                fallback={
+                  <div className="preview-panel preview-empty">
+                    Loading config...
+                  </div>
+                }
+              >
+                <ConfigWorkspace
+                  ref={configWorkspaceRef}
+                  models={runModels}
+                  modelsLoading={runModelsLoading}
+                  modelsError={runModelsError}
+                  onSaved={refreshRunModels}
+                  selectedThreadId={selectedThreadId}
+                  isActive={activeWorkspaceTab?.kind === "config"}
+                  onCloseApproved={() => closeWorkspaceTab("config", { configCloseApproved: true })}
+                  onOpenFile={(path) => void openFilePathInWorkspace(path)}
+                  onShowThread={selectThread}
+                  onBusyChange={() => {}}
+                />
+              </Suspense>
             </div>}
             <div
               className="workspace-tab-panel"

@@ -1682,3 +1682,47 @@ test("SidebarPanel keeps chat as a flat list outside tree collapse", () => {
   assert.match(selectedChat, /data-thread-id="chat-1"/);
   assert.doesNotMatch(selectedChat, /tree-node-copy"><strong>General Q&amp;A/);
 });
+
+test("the config workspace stays off the first-paint bundle", () => {
+  const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  // The config workspace pulls in SettingsPanel and the qrcode dependency, but
+  // it only renders after the user opens the Config tab. A static import would
+  // put all of that on the first-paint critical path again.
+  assert.doesNotMatch(
+    source,
+    /import\s*\{[^}]*\bConfigWorkspace\b[^}]*\}\s*from\s*"\.\/components\/ConfigWorkspace"/,
+  );
+  assert.doesNotMatch(
+    source,
+    /import\s+ConfigWorkspace\s+from\s*"\.\/components\/ConfigWorkspace"/,
+  );
+  assert.match(
+    source,
+    /const ConfigWorkspace = lazy\(async \(\) => \{\s*const module = await import\("\.\/components\/ConfigWorkspace"\);\s*return \{ default: module\.ConfigWorkspace \};/,
+  );
+  // Slice exactly the config panel: from its hidden= guard to the next panel
+  // boundary, so a removed Suspense cannot borrow the neighbouring one.
+  const panelStart = source.indexOf('hidden={activeWorkspaceTab?.kind !== "config"}');
+  assert.ok(panelStart !== -1, "config panel not found");
+  const nextPanel = source.indexOf(
+    'className="workspace-tab-panel"',
+    panelStart,
+  );
+  const configPanel = source.slice(
+    panelStart,
+    nextPanel === -1 ? undefined : nextPanel,
+  );
+  // The lazy component must sit directly inside its own Suspense.
+  assert.match(
+    configPanel,
+    /<Suspense\b[\s\S]*?>\s*<ConfigWorkspace\b/,
+  );
+  // The close path must not gate on a ref that is null while the chunk loads:
+  // the config branch requires the ref, so an unmounted editor falls through
+  // to the normal close (which also activates the fallback tab).
+  assert.match(
+    source,
+    /closingTab\?\.kind === "config" &&\s*!options\.configCloseApproved &&\s*configWorkspaceRef\.current/,
+  );
+  assert.doesNotMatch(source, /configWorkspaceRef\.current\?\.requestClose\(\)/);
+});
