@@ -174,6 +174,23 @@ async fn skills_for_config_with_stack(
     config_layer_stack: &ConfigLayerStack,
     effective_skill_roots: &[AbsolutePathBuf],
 ) -> SkillLoadOutcome {
+    skills_for_config_with_allowlist(
+        skill_service,
+        cwd,
+        config_layer_stack,
+        effective_skill_roots,
+        None,
+    )
+    .await
+}
+
+async fn skills_for_config_with_allowlist(
+    skill_service: &SkillService,
+    cwd: &TempDir,
+    config_layer_stack: &ConfigLayerStack,
+    effective_skill_roots: &[AbsolutePathBuf],
+    allowlist_patterns: Option<Vec<String>>,
+) -> SkillLoadOutcome {
     let skills_input = SkillsLoadInput::new(
         cwd.path().abs(),
         effective_skill_roots
@@ -186,7 +203,8 @@ async fn skills_for_config_with_stack(
             .collect(),
         skill_stack(config_layer_stack),
         bundled_skills_enabled_from_config_stack(config_layer_stack),
-    );
+    )
+    .with_allowlist_patterns(allowlist_patterns);
     skill_service
         .skills_for_config(&skills_input, Some(Arc::clone(&LOCAL_FS)))
         .await
@@ -382,6 +400,372 @@ async fn skills_for_config_applies_allowlist_patterns() {
             .disabled_paths
             .iter()
             .any(|path| path.ends_with("code-review/SKILL.md"))
+    );
+}
+
+/// The allowlist must not force a rescan: two callers that differ only by
+/// allowlist share one filesystem walk but each still gets its own filtered
+/// view.
+///
+/// This is the regression guard for the cold-open cost: role/session layers
+/// recompute `agent_skill_patterns`, so keying the scan cache on the allowlist
+/// made one process re-walk every skill root per role even though the tree was
+/// identical.
+#[tokio::test]
+async fn different_allowlists_share_one_scan_but_keep_their_own_filter() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_user_skill(&codex_home, "alpha", "alpha-skill", "alpha");
+    write_user_skill(&codex_home, "beta", "beta-skill", "beta");
+
+    let only_alpha = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        Some(vec!["alpha-*".to_string()]),
+    )
+    .await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        1,
+        "the first load is a real scan"
+    );
+
+    let only_beta = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        Some(vec!["beta-*".to_string()]),
+    )
+    .await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        1,
+        "a different allowlist must reuse the scan instead of re-walking the roots"
+    );
+
+    // Both callers still see the scan, but each is filtered by its own
+    // allowlist: no leakage, no missing skills.
+    let alpha_skills = only_alpha.allowed_skills_for_implicit_invocation();
+    let alpha_allowed: Vec<&str> = alpha_skills
+        .iter()
+        .map(|skill| skill.name.as_str())
+        .collect();
+    let beta_skills = only_beta.allowed_skills_for_implicit_invocation();
+    let beta_allowed: Vec<&str> = beta_skills
+        .iter()
+        .map(|skill| skill.name.as_str())
+        .collect();
+    assert_eq!(alpha_allowed, vec!["alpha-skill"]);
+    assert_eq!(beta_allowed, vec!["beta-skill"]);
+    // Both callers still see the full discovered catalog; the allowlist only
+    // moves the non-matching skills into `disabled_paths`.
+    assert!(only_alpha.skills.iter().any(|s| s.name == "beta-skill"));
+    assert!(only_beta.skills.iter().any(|s| s.name == "alpha-skill"));
+    let beta_path = only_alpha
+        .skills
+        .iter()
+        .find(|s| s.name == "beta-skill")
+        .expect("beta-skill discovered")
+        .path_to_skills_md
+        .clone();
+    let alpha_path = only_beta
+        .skills
+        .iter()
+        .find(|s| s.name == "alpha-skill")
+        .expect("alpha-skill discovered")
+        .path_to_skills_md
+        .clone();
+    assert!(
+        only_alpha.disabled_paths.contains(&beta_path),
+        "alpha's view must disable beta"
+    );
+    assert!(
+        only_beta.disabled_paths.contains(&alpha_path),
+        "beta's view must disable alpha"
+    );
+}
+
+/// Same allowlist twice must still hit the cache (no regression from the split).
+#[tokio::test]
+async fn same_allowlist_hits_the_cache_on_the_second_call() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_user_skill(&codex_home, "alpha", "alpha-skill", "alpha");
+
+    let allowlist = Some(vec!["alpha-*".to_string()]);
+    let first = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        allowlist.clone(),
+    )
+    .await;
+    let second = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        allowlist,
+    )
+    .await;
+
+    assert_eq!(
+        skill_service.config_load_count(),
+        1,
+        "the second identical load must be a cache hit"
+    );
+    assert_eq!(first.disabled_paths, second.disabled_paths);
+    assert_eq!(
+        first.allowed_skills_for_implicit_invocation(),
+        second.allowed_skills_for_implicit_invocation()
+    );
+}
+
+/// `[skills]` config rules still decide enabled/disabled, so changing them must
+/// force a rescan even when roots and allowlist are unchanged.
+#[tokio::test]
+async fn changed_skill_config_rules_still_miss() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_user_skill(&codex_home, "alpha", "alpha-skill", "alpha");
+
+    let enabled_stack = config_stack(&codex_home, "");
+    let _ = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &enabled_stack,
+        &[],
+        Some(vec!["alpha-*".to_string()]),
+    )
+    .await;
+    assert_eq!(skill_service.config_load_count(), 1);
+
+    let disabled_stack = config_stack(
+        &codex_home,
+        &name_toggle_config("alpha-skill", /*enabled*/ false),
+    );
+    let outcome = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &disabled_stack,
+        &[],
+        Some(vec!["alpha-*".to_string()]),
+    )
+    .await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        2,
+        "a changed [skills] rule must force a rescan"
+    );
+    let alpha_path = outcome
+        .skills
+        .iter()
+        .find(|skill| skill.name == "alpha-skill")
+        .expect("alpha-skill discovered")
+        .path_to_skills_md
+        .clone();
+    assert!(
+        outcome.disabled_paths.contains(&alpha_path),
+        "the disabled rule must still take effect"
+    );
+}
+
+/// Roots still decide the scan, so a different project root must miss.
+#[tokio::test]
+async fn changed_roots_still_miss() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_repo_skill(&project_a, "project-a");
+    write_repo_skill(&project_b, "project-b");
+    let allowlist = Some(vec!["project-*".to_string()]);
+
+    let _ = skills_for_config_with_allowlist(
+        &skill_service,
+        &project_a,
+        &config_layer_stack,
+        &[],
+        allowlist.clone(),
+    )
+    .await;
+    let _ = skills_for_config_with_allowlist(
+        &skill_service,
+        &project_b,
+        &config_layer_stack,
+        &[],
+        allowlist,
+    )
+    .await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        2,
+        "distinct roots must each scan"
+    );
+}
+
+/// The `None` (no filter) and `Some(...)` paths must not leak into each other
+/// through the shared scan cache.
+///
+/// `apply_allowlist` returns the cached value untouched for `None`, so if the
+/// cache ever held a filtered value an unfiltered caller would silently inherit
+/// it. This pins both orders: `None` first then `Some`, and `Some` first then
+/// `None` (the order that would expose a cache holding a filtered value).
+#[tokio::test]
+async fn unfiltered_and_filtered_callers_do_not_leak_through_the_cache() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_user_skill(&codex_home, "alpha", "alpha-skill", "alpha");
+    write_user_skill(&codex_home, "beta", "beta-skill", "beta");
+
+    // None first: everything stays allowed.
+    let unfiltered = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(skill_service.config_load_count(), 1);
+    assert!(unfiltered.disabled_paths.is_empty());
+
+    // Then Some(alpha): reuses the scan but must now filter beta out.
+    let filtered = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        Some(vec!["alpha-*".to_string()]),
+    )
+    .await;
+    assert_eq!(
+        skill_service.config_load_count(),
+        1,
+        "a later allowlist must reuse the scan"
+    );
+    let beta_path = filtered
+        .skills
+        .iter()
+        .find(|skill| skill.name == "beta-skill")
+        .expect("beta-skill discovered")
+        .path_to_skills_md
+        .clone();
+    assert!(
+        filtered.disabled_paths.contains(&beta_path),
+        "the filtered caller must disable beta even though None ran first"
+    );
+    assert_eq!(
+        filtered
+            .allowed_skills_for_implicit_invocation()
+            .iter()
+            .map(|skill| skill.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["alpha-skill"]
+    );
+
+    // Reverse order on a fresh service: Some first writes the scan, then a
+    // None caller must still see everything allowed (no leaked filter).
+    let codex_home2 = tempfile::tempdir().expect("tempdir");
+    let cwd2 = tempfile::tempdir().expect("tempdir");
+    let stack2 = config_stack(&codex_home2, "");
+    let service2 = SkillService::new(
+        codex_home2.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_user_skill(&codex_home2, "alpha", "alpha-skill", "alpha");
+    write_user_skill(&codex_home2, "beta", "beta-skill", "beta");
+    let filtered_first = skills_for_config_with_allowlist(
+        &service2,
+        &cwd2,
+        &stack2,
+        &[],
+        Some(vec!["alpha-*".to_string()]),
+    )
+    .await;
+    assert_eq!(service2.config_load_count(), 1);
+    assert!(!filtered_first.disabled_paths.is_empty());
+
+    let unfiltered_after = skills_for_config_with_allowlist(
+        &service2,
+        &cwd2,
+        &stack2,
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(
+        service2.config_load_count(),
+        1,
+        "the unfiltered caller must reuse the scan"
+    );
+    assert!(
+        unfiltered_after.disabled_paths.is_empty(),
+        "an unfiltered caller must not inherit a previous caller's allowlist filter"
+    );
+    assert!(
+        unfiltered_after
+            .allowed_skills_for_implicit_invocation()
+            .iter()
+            .any(|skill| skill.name == "beta-skill"),
+        "beta must be allowed again for the unfiltered caller"
+    );
+}
+
+/// An empty allowlist disables every skill, unlike `None` which filters nothing.
+#[tokio::test]
+async fn empty_allowlist_disables_all_skills() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let cwd = tempfile::tempdir().expect("tempdir");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    write_user_skill(&codex_home, "alpha", "alpha-skill", "alpha");
+
+    let outcome = skills_for_config_with_allowlist(
+        &skill_service,
+        &cwd,
+        &config_layer_stack,
+        &[],
+        Some(Vec::new()),
+    )
+    .await;
+    assert!(
+        outcome.allowed_skills_for_implicit_invocation().is_empty(),
+        "an empty allowlist must allow nothing"
+    );
+    assert!(
+        !outcome.disabled_paths.is_empty(),
+        "an empty allowlist must disable the discovered skills"
     );
 }
 

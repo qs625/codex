@@ -164,11 +164,11 @@ pub struct Session {
     /// Turn admission used to clear the skills cache unconditionally, which
     /// forced a full skill scan every turn. This records the effective
     /// skill-config version so an unchanged config can keep the cache. The
-    /// cache key still varies per turn with the recomputed roots and allowlist,
-    /// so cwd and plugin-root changes do not rely on this value. Disk edits are
-    /// covered by `SkillsWatcher` on local app-server threads (remote
-    /// environments clear per turn in the turn build instead), and explicit
-    /// invalidation paths clear the cache directly.
+    /// cache key still varies per turn with the recomputed roots (the allowlist
+    /// is applied after the scan, not keyed), so cwd and plugin-root changes do
+    /// not rely on this value. Disk edits are covered by `SkillsWatcher` on
+    /// local app-server threads (remote environments clear per turn in the turn
+    /// build instead), and explicit invalidation paths clear the cache directly.
     pub(super) skill_cache_config_version: std::sync::Mutex<Option<String>>,
 }
 

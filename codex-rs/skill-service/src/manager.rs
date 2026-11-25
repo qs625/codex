@@ -190,19 +190,25 @@ impl SkillService {
         phases.mark(SkillsForConfigPhase::SkillRootsForConfig);
         let skill_config_rules = skill_config_rules_from_stack(&input.discovery_layer_stack());
         phases.mark(SkillsForConfigPhase::SkillConfigRules);
-        let cache_key =
-            config_skills_cache_key(&roots, &skill_config_rules, &input.allowlist_patterns);
+        // The scan key covers only what decides which files are traversed:
+        // roots and the `[skills]` config rules. The allowlist narrows which
+        // skills are usable but does not change what the walk finds, so it is
+        // applied to the cached scan result afterwards (see `apply_allowlist`).
+        // Keeping it out of the key lets a role/session with a different
+        // allowlist reuse the same scan instead of re-walking every root.
+        let cache_key = config_skills_cache_key(&roots, &skill_config_rules);
         phases.mark(SkillsForConfigPhase::CacheKey);
         if let Some(outcome) = self.cached_outcome_for_config(&cache_key) {
             phases.finish(/*cache_hit*/ true);
-            return outcome;
+            return apply_allowlist(outcome, input.allowlist_patterns.as_deref());
         }
         phases.mark(SkillsForConfigPhase::CacheMissLookup);
 
         // Coalesce concurrent cold loads for the same key so parallel first-time
         // readers run the full scan once. The cache write happens inside the
         // leader before it publishes, so a waiter always observes the same
-        // result the cache will hold.
+        // result the cache will hold. The shared value is the *unfiltered*
+        // scan; each caller narrows it with its own allowlist below.
         let loaded = self
             .in_flight_config_loads
             .run(cache_key.clone(), || async {
@@ -211,7 +217,6 @@ impl SkillService {
                         cache_key,
                         roots,
                         &skill_config_rules,
-                        input.allowlist_patterns.as_deref(),
                     )
                     .await,
                 )
@@ -220,16 +225,19 @@ impl SkillService {
         phases.finish(/*cache_hit*/ false);
         // `load_config_outcome` embeds per-skill errors in the outcome and never
         // returns `Err`, so the `E = ()` result is always `Ok`.
-        (*loaded.expect("config skill load never returns Err")).clone()
+        let scanned = Arc::unwrap_or_clone(loaded.expect("config skill load never returns Err"));
+        apply_allowlist(scanned, input.allowlist_patterns.as_deref())
     }
 
-    /// Run one real cold config-keyed load and publish it into the cache.
+    /// Run one real cold config-keyed scan and publish it into the cache.
+    ///
+    /// The result is *not* narrowed by any allowlist; callers apply that
+    /// separately so the scan can be shared across allowlists.
     async fn load_config_outcome(
         &self,
         cache_key: ConfigSkillsCacheKey,
         roots: Vec<SkillRoot>,
         skill_config_rules: &SkillConfigRules,
-        allowlist_patterns: Option<&[String]>,
     ) -> SkillLoadOutcome {
         #[cfg(any(test, feature = "test-support"))]
         self.load_config_outcome_count
@@ -247,7 +255,7 @@ impl SkillService {
             }
         }
         let outcome = self
-            .build_skill_outcome(roots, skill_config_rules, allowlist_patterns)
+            .scan_skill_outcome(roots, skill_config_rules)
             .await;
         let mut cache = self
             .cache_by_config
@@ -293,7 +301,9 @@ impl SkillService {
             && !force_reload
             && let Some(outcome) = self.cached_outcome_for_cwd(&input.cwd)
         {
-            return outcome;
+            // The cwd cache holds the unfiltered scan, so the caller's own
+            // allowlist still has to be applied on a hit.
+            return apply_allowlist(outcome, input.allowlist_patterns.as_deref());
         }
 
         let stack = input.discovery_layer_stack();
@@ -313,12 +323,8 @@ impl SkillService {
         // otherwise a newly added SKILL.md would stay invisible.
         let scanned_roots = roots.iter().map(|root| root.path.clone()).collect();
         let skill_config_rules = skill_config_rules_from_stack(&stack);
-        let outcome = self
-            .build_skill_outcome(
-                roots,
-                &skill_config_rules,
-                input.allowlist_patterns.as_deref(),
-            )
+        let scanned = self
+            .scan_skill_outcome(roots, &skill_config_rules)
             .await;
         if use_cwd_cache {
             let mut cache = self
@@ -328,38 +334,32 @@ impl SkillService {
             cache.insert(
                 input.cwd.clone(),
                 CachedCwdOutcome {
-                    outcome: outcome.clone(),
+                    // Cache the unfiltered scan so a different allowlist can
+                    // reuse it; filter below for this caller.
+                    outcome: scanned.clone(),
                     scanned_roots,
                 },
             );
         }
-        outcome
+        apply_allowlist(scanned, input.allowlist_patterns.as_deref())
     }
 
-    async fn build_skill_outcome(
+    /// Walk `roots` once and apply the config rules.
+    ///
+    /// This is the expensive part (a filesystem traversal per root) and the
+    /// only thing that depends on the roots and `[skills]` rules. The allowlist
+    /// is deliberately not applied here so the result can be cached and shared
+    /// across callers that only differ by allowlist; see [`apply_allowlist`].
+    async fn scan_skill_outcome(
         &self,
         roots: Vec<SkillRoot>,
         skill_config_rules: &SkillConfigRules,
-        allowlist_patterns: Option<&[String]>,
     ) -> SkillLoadOutcome {
         let outcome = crate::filter_skill_load_outcome_for_product(
             load_skills_from_roots(roots).await,
             self.restriction_product,
         );
-        let mut disabled_paths = resolve_disabled_skill_paths(&outcome.skills, skill_config_rules);
-        if let Some(allowlist_patterns) = allowlist_patterns {
-            disabled_paths.extend(
-                outcome
-                    .skills
-                    .iter()
-                    .filter(|skill| {
-                        !allowlist_patterns
-                            .iter()
-                            .any(|pattern| skill_matches_pattern(skill, pattern))
-                    })
-                    .map(|skill| skill.path_to_skills_md.clone()),
-            );
-        }
+        let disabled_paths = resolve_disabled_skill_paths(&outcome.skills, skill_config_rules);
         finalize_skill_outcome(outcome, disabled_paths)
     }
 
@@ -487,13 +487,11 @@ impl SkillService {
 struct ConfigSkillsCacheKey {
     roots: Vec<(AbsolutePathBuf, u8, Option<String>)>,
     skill_config_rules: SkillConfigRules,
-    allowlist_patterns: Option<Vec<String>>,
 }
 
 fn config_skills_cache_key(
     roots: &[SkillRoot],
     skill_config_rules: &SkillConfigRules,
-    allowlist_patterns: &Option<Vec<String>>,
 ) -> ConfigSkillsCacheKey {
     ConfigSkillsCacheKey {
         roots: roots
@@ -509,7 +507,6 @@ fn config_skills_cache_key(
             })
             .collect(),
         skill_config_rules: skill_config_rules.clone(),
-        allowlist_patterns: allowlist_patterns.clone(),
     }
 }
 
@@ -558,6 +555,36 @@ fn finalize_skill_outcome(
         build_implicit_skill_path_indexes(outcome.allowed_skills_for_implicit_invocation());
     outcome.set_implicit_skill_indexes(by_scripts_dir, by_doc_path, by_root_dir);
     outcome
+}
+
+/// Narrow a scanned outcome to the skills an allowlist permits.
+///
+/// This is the cheap, per-caller half of the load: it only adds allowlist
+/// misses to `disabled_paths` and rebuilds the implicit-invocation indexes. It
+/// must run on every caller's own allowlist, including on cache hits, because
+/// the cached value is the shared, unfiltered scan.
+///
+/// Returns the outcome unchanged (no extra work) when no allowlist is set.
+fn apply_allowlist(
+    outcome: SkillLoadOutcome,
+    allowlist_patterns: Option<&[String]>,
+) -> SkillLoadOutcome {
+    let Some(allowlist_patterns) = allowlist_patterns else {
+        return outcome;
+    };
+    let mut disabled_paths = outcome.disabled_paths.clone();
+    disabled_paths.extend(
+        outcome
+            .skills
+            .iter()
+            .filter(|skill| {
+                !allowlist_patterns
+                    .iter()
+                    .any(|pattern| skill_matches_pattern(skill, pattern))
+            })
+            .map(|skill| skill.path_to_skills_md.clone()),
+    );
+    finalize_skill_outcome(outcome, disabled_paths)
 }
 
 impl SkillServiceApi for SkillService {
