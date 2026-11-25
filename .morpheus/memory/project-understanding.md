@@ -217,3 +217,14 @@ Electron main 起本地 HTTP listener（`browserMcpServer.cjs`，路径 `/mcp`�
 - 新的性能方向一律并入该任务，不单开。
 - 原则：先测量再改；只做有证据的高杠杆项；不做无测量依据的优化。
 - 每轮流程：采基线 → 选 1 个可独立归因目标 → owner 实现 + 固定 reviewer → 合并 → 安装态复测确认真的变快 → 下一轮。
+
+### 13.1 磁盘与共享 target 的操作禁忌（已踩过）
+
+- `~/.cargo/targets/shared-deps` 是**跨项目共享**的依赖产物，删除其中 `release/build/*` 会让后续 release 构建报
+  `extern location for libc does not exist` 或 `No such file or directory (os error 2)`（写 fingerprint 时）。
+  `~/.morpheus/bin/disk-cleanup.sh` 会清理它，因此**不要在 Capsule release 构建前后跑该脚本**，也不要手工 prune shared-deps。
+- 需要腾空间时只处理 workspace 自有 target（`~/.cargo/targets/source_workspace-*`）与可再生的
+  `dist-seed-capsule` / `dist-capsule-payload` / 已安装候选，绝不动 `shared-deps`。
+- 多个 cargo 同时抢 `codex-rs/target/release/.cargo-lock` 会互相阻塞成死等；构建前先确认
+  `pgrep -f 'cargo build'` 为空，串行执行 Capsule 构建。
+- 构建被中途 kill 后若已产生 `Blocking waiting for file lock`，需确认无残留 cargo/rustc 与清理脚本进程再重跑。
