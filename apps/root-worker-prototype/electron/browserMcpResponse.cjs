@@ -22,6 +22,9 @@ function formatBrowserResponse(data) {
   if (Array.isArray(data.tabs)) section("Open tabs", data.tabs.length ? data.tabs.map(tab =>
     `- ${quoted(tab.tabId)}: ${quoted(tab.title)} (URL: ${quoted(tab.url)})${tab.loading ? " [loading]" : ""}`) : ["No open tabs."]);
   if (data.closed) section("Result", [`- Closed tab: ${quoted(data.tabId)}`]);
+  if (data.recovered) section("Result", [
+    `- Released the stuck Browser operation on ${quoted(data.tabId)}; the page was not closed.`,
+  ]);
   if (data.performed) section("Action", [
     "Completed.",
     ...(data.observation === "snapshot_required" ? ["Previous snapshot refs are invalid. Take a fresh snapshot before interacting."] : []),

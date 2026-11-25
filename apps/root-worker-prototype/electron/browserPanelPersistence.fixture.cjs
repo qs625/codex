@@ -197,6 +197,9 @@ app.whenReady().then(async () => {
     // that keep the main.cjs slice constructible without a real store or map.
     getProjectTaskStore: () => null,
     threadCwdById: new Map(),
+    // The production adapter slice reads this map when deciding `/self` app-ui
+    // visibility; an empty map keeps every fixture thread non-self.
+    threadAgentPathById: new Map(),
     broadcastProjectTasksChanged: () => {},
   });
   for (const name of ["restoreBrowserStartupWindows", "validateBrowserRestoreThread", "restoreBrowserWindowTabs",

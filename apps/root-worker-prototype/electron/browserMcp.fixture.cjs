@@ -111,7 +111,10 @@ app.whenReady().then(async () => {
   windows.add(panel.window);
   rendererThreadContextByWindowId.set(panel.window.id, "telebot-selected");
   panel.window.on("focus", () => { focusEvents++; });
-  await composition.rootContents.loadURL("data:text/html,<title>Host UI</title><h1>telebot-selected</h1>");
+  await composition.rootContents.loadURL(
+    "data:text/html,<title>Host UI</title><h1>telebot-selected</h1>" +
+    "<nav aria-label='Projects'><button>Project Alpha</button></nav>",
+  );
   const manual = new WebContentsView({ webPreferences: { sandbox: true } });
   composition.observeFocus(manual.webContents);
   await settledLoad(manual.webContents, `http://127.0.0.1:${pages.address().port}/`);
@@ -135,6 +138,7 @@ app.whenReady().then(async () => {
     browserPanelForTab: () => panel,
     captureBrowserWindowNavigation() {},
     createBrowserMcpTools, windows, rendererThreadContextByWindowId,
+    rootContentsForWindow: (window) => (window === panel.window ? composition.rootContents : null),
     browserPanelsByWindowId: new Map([[panel.window.id, panel]]),
     browserPanelForWindow: window => { if (window !== panel.window) throw new Error("Unexpected host"); return panel; },
     createBrowserPanelTab: async (hostPanel, { activate, threadId }) => {
@@ -168,11 +172,17 @@ app.whenReady().then(async () => {
     getProjectTaskStore: () => null,
     threadCwdById: new Map(),
     broadcastProjectTasksChanged: () => {},
+    // Exercise the production `/self` app-ui seam against the real root
+    // renderer. thread-A/thread-B are not `/self` threads, so they must never
+    // see it; the dedicated self thread does.
+    appUiWebContents: () => composition.rootContents,
+    threadAgentPathById: new Map([["self-thread", "/self/owner_dev"]]),
   });
   server = createBrowserMcpServer({ ...tools, timeoutMs: 1000 });
   const endpoint = await server.start();
   console.log(JSON.stringify({ endpoint, pageUrl: `http://127.0.0.1:${pages.address().port}/`,
-    localPath, localUrl: pathToFileURL(localPath).href, secondPath, unsupportedPath, localRoot, host: hostState() }));
+    localPath, localUrl: pathToFileURL(localPath).href, secondPath, unsupportedPath, localRoot, host: hostState(),
+    selfThread: "self-thread" }));
   const input = readline.createInterface({ input: process.stdin });
   input.on("line", async (line) => {
     if (line === "host") console.log(JSON.stringify({ host: hostState() }));

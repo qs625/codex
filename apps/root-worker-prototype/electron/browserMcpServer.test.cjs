@@ -442,6 +442,9 @@ test("actual main adapter uses owned, selected, then any existing host without U
     // needs them to exist because the slice references them by name.
     getProjectTaskStore: () => null,
     threadCwdById: new Map(),
+    // Referenced by the production slice when it resolves `/self` app-ui
+    // visibility; an empty map keeps every thread non-self here.
+    threadAgentPathById: new Map(),
     broadcastProjectTasksChanged: () => {},
   });
   await adapter.open("https://example.com", "A", new AbortController().signal);
