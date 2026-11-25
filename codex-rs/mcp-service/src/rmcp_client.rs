@@ -1166,6 +1166,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(codex_apps_tools_cache_memo)]
     async fn shared_catalog_real_fetch_cache_reload_and_failure_leave_startup_unchanged() {
         let (mut fixture, transport) = catalog_client(catalog_tools(1, 64, 1)).await;
         let mut managed = fixture.client().await.unwrap();

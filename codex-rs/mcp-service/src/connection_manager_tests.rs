@@ -2,7 +2,10 @@ use super::*;
 use crate::codex_apps::CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION;
 use crate::codex_apps::CodexAppsToolsCacheContext;
 use crate::codex_apps::load_startup_cached_codex_apps_tools_snapshot;
+use crate::codex_apps::parse_count;
 use crate::codex_apps::read_cached_codex_apps_tools;
+use crate::codex_apps::reset_cache_memo;
+use crate::codex_apps::reset_parse_count;
 use crate::codex_apps::write_cached_codex_apps_tools;
 use crate::declared_openai_file_input_param_names;
 use crate::elicitation::ElicitationRequestManager;
@@ -583,6 +586,191 @@ fn filter_tools_applies_per_server_filters() {
 }
 
 #[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
+fn codex_apps_tools_cache_memo_avoids_reparsing_unchanged_file() {
+    reset_cache_memo();
+    reset_parse_count();
+    let codex_home = tempdir().expect("tempdir");
+    let cache_context = create_codex_apps_tools_cache_context(
+        codex_home.path().to_path_buf(),
+        Some("account-memo"),
+        Some("user-memo"),
+    );
+    write_cached_codex_apps_tools(
+        &cache_context,
+        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")],
+    );
+    reset_parse_count();
+
+    let first = read_cached_codex_apps_tools(&cache_context).expect("first load");
+    assert_eq!(first[0].callable_name, "one");
+    assert_eq!(parse_count(), 1, "first load must parse the file once");
+
+    let second = read_cached_codex_apps_tools(&cache_context).expect("second load");
+    assert_eq!(second[0].callable_name, "one");
+    assert_eq!(
+        parse_count(),
+        1,
+        "a memo hit must not re-deserialize the file"
+    );
+}
+
+#[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
+fn codex_apps_tools_cache_memo_is_invalidated_by_write() {
+    reset_cache_memo();
+    let codex_home = tempdir().expect("tempdir");
+    let cache_context = create_codex_apps_tools_cache_context(
+        codex_home.path().to_path_buf(),
+        Some("account-write"),
+        Some("user-write"),
+    );
+    write_cached_codex_apps_tools(
+        &cache_context,
+        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "old")],
+    );
+    assert_eq!(
+        read_cached_codex_apps_tools(&cache_context).expect("initial load")[0].callable_name,
+        "old"
+    );
+
+    write_cached_codex_apps_tools(
+        &cache_context,
+        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "new")],
+    );
+    assert_eq!(
+        read_cached_codex_apps_tools(&cache_context).expect("post-write load")[0].callable_name,
+        "new",
+        "a write must not be masked by a stale memo entry"
+    );
+}
+
+#[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
+fn codex_apps_tools_cache_memo_is_scoped_per_path() {
+    reset_cache_memo();
+    let codex_home = tempdir().expect("tempdir");
+    let user_1 = create_codex_apps_tools_cache_context(
+        codex_home.path().to_path_buf(),
+        Some("account-a"),
+        Some("user-a"),
+    );
+    let user_2 = create_codex_apps_tools_cache_context(
+        codex_home.path().to_path_buf(),
+        Some("account-b"),
+        Some("user-b"),
+    );
+    write_cached_codex_apps_tools(
+        &user_1,
+        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")],
+    );
+    write_cached_codex_apps_tools(
+        &user_2,
+        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "two")],
+    );
+
+    assert_eq!(
+        read_cached_codex_apps_tools(&user_1).expect("user one")[0].callable_name,
+        "one"
+    );
+    assert_eq!(
+        read_cached_codex_apps_tools(&user_2).expect("user two")[0].callable_name,
+        "two",
+        "a different cache path must not reuse another user's memo entry"
+    );
+    assert_eq!(
+        read_cached_codex_apps_tools(&user_1).expect("user one again")[0].callable_name,
+        "one"
+    );
+}
+
+#[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
+fn codex_apps_tools_cache_memo_detects_external_rewrite() {
+    reset_cache_memo();
+    let codex_home = tempdir().expect("tempdir");
+    let cache_context = create_codex_apps_tools_cache_context(
+        codex_home.path().to_path_buf(),
+        Some("account-ext"),
+        Some("user-ext"),
+    );
+    write_cached_codex_apps_tools(
+        &cache_context,
+        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "before")],
+    );
+    assert_eq!(
+        read_cached_codex_apps_tools(&cache_context).expect("first load")[0].callable_name,
+        "before"
+    );
+
+    // Simulate another process rewriting the file: different bytes and length,
+    // bypassing `write_cached_codex_apps_tools` so the memo is not invalidated
+    // explicitly and the length+mtime signature must catch it.
+    let cache_path = cache_context.cache_path();
+    let rewritten = serde_json::to_vec_pretty(&serde_json::json!({
+        "schema_version": CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION,
+        "tools": [create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "after_external_rewrite")],
+    }))
+    .expect("serialize");
+    std::fs::write(&cache_path, rewritten).expect("external write");
+
+    assert_eq!(
+        read_cached_codex_apps_tools(&cache_context).expect("post-rewrite load")[0].callable_name,
+        "after_external_rewrite",
+        "an out-of-band rewrite must be detected via length+mtime"
+    );
+}
+
+#[test]
+#[ignore = "bounded local apps tools cache memo measurement"]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
+fn codex_apps_tools_cache_memo_measurement() {
+    reset_cache_memo();
+    let codex_home = tempdir().expect("tempdir");
+    let cache_context = create_codex_apps_tools_cache_context(
+        codex_home.path().to_path_buf(),
+        Some("account-measure"),
+        Some("user-measure"),
+    );
+    // 214 tools with ~4KB schemas mirrors the production cache shape (1MB+).
+    let tools: Vec<ToolInfo> = (0..214)
+        .map(|index| {
+            let mut tool = create_test_tool(CODEX_APPS_MCP_SERVER_NAME, &format!("tool_{index}"));
+            tool.tool.input_schema = serde_json::json!({
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "x".repeat(4096)}}
+            });
+            tool
+        })
+        .collect();
+    write_cached_codex_apps_tools(&cache_context, &tools);
+    let cache_path = cache_context.cache_path();
+    let file_bytes = std::fs::metadata(&cache_path).expect("metadata").len();
+
+    reset_cache_memo();
+    let start = Instant::now();
+    let cold = read_cached_codex_apps_tools(&cache_context).expect("cold load");
+    let cold_us = start.elapsed().as_micros();
+    assert_eq!(cold.len(), 214);
+
+    let mut warm_us = Vec::new();
+    for _ in 0..20 {
+        let start = Instant::now();
+        let warm = read_cached_codex_apps_tools(&cache_context).expect("warm load");
+        warm_us.push(start.elapsed().as_micros());
+        assert_eq!(warm.len(), 214);
+    }
+    warm_us.sort_unstable();
+    let warm_p50 = warm_us[(warm_us.len() - 1) / 2];
+    let warm_p95 = warm_us[(warm_us.len() - 1) * 95 / 100];
+    println!(
+        "apps cache memo file_bytes={file_bytes} tools=214 cold_parse_us={cold_us} warm_p50_us={} warm_p95_us={}",
+        warm_p50, warm_p95
+    );
+}
+
+#[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
 fn codex_apps_tools_cache_is_overwritten_by_last_write() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -605,6 +793,7 @@ fn codex_apps_tools_cache_is_overwritten_by_last_write() {
 }
 
 #[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
 fn codex_apps_tools_cache_is_scoped_per_user() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context_user_1 = create_codex_apps_tools_cache_context(
@@ -638,6 +827,7 @@ fn codex_apps_tools_cache_is_scoped_per_user() {
 }
 
 #[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
 fn codex_apps_tools_cache_filters_disallowed_connectors() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -669,6 +859,7 @@ fn codex_apps_tools_cache_filters_disallowed_connectors() {
 }
 
 #[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
 fn codex_apps_tools_cache_is_ignored_when_schema_version_mismatches() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -691,6 +882,7 @@ fn codex_apps_tools_cache_is_ignored_when_schema_version_mismatches() {
 }
 
 #[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
 fn codex_apps_tools_cache_is_ignored_when_json_is_invalid() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -708,6 +900,7 @@ fn codex_apps_tools_cache_is_ignored_when_json_is_invalid() {
 }
 
 #[test]
+#[serial_test::serial(codex_apps_tools_cache_memo)]
 fn startup_cached_codex_apps_tools_loads_from_disk_cache() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
