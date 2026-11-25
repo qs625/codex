@@ -84,6 +84,17 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 | `perf/skill-scan-dedup` | one skill scan shared across allowlists (`364a03aaa7`) |
 | `fdbf82310a` | skill cache kept on first config observation (`ae8f009d91`) |
 | `0dfb71666e` | `manage_project_tasks` served via the `morpheus_browser` MCP server (`cff3bf10c8`) |
+| `dc052e65a3` | task panel: empty-state create button removed, widen removed, detail composer added (`2e8dc4c3a1`) |
+
+### Delivered 2026-11-25: task panel UI polish
+
+Capsule `sha256:4de29261d65a…`, `sourceCommit dc052e65a3`, installed (pid 27797,
+app-server 27807). Verified in the installed asar:
+
+- empty-state block no longer renders a `newTask` button; header keeps one.
+- no `widen` / `isWidened` / `nextProjectTaskWidenWidth` anywhere in `src`.
+- `project-task-composer` exists in the detail view, with an IME guard
+  (`event.nativeEvent.isComposing`) before the Enter-to-send branch.
 
 ### Delivered 2026-11-25: task tool moved to MCP + skill cold-clear fix
 
