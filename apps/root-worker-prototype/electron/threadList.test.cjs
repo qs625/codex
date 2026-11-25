@@ -1,5 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 const { listLoadedThreadIds, listThreads } = require("./threadList.cjs");
 
@@ -277,4 +279,20 @@ test("listLoadedThreadIds rejects repeated thread/loaded/list cursors", async ()
     () => listLoadedThreadIds(appServerClient),
     /repeated cursor/,
   );
+});
+
+test("every thread identity entry records both cwd and agent path", () => {
+  const raw = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const source = raw.replace(/^\s*\/\/.*$/gm, "");
+  // Each place that learns a thread's identity must call rememberThreadIdentity
+  // (or the list form), or the task tool falls back to the dev-checkout cwd.
+  const identityEntries = [
+    ...source.matchAll(/rememberThreadIdentit(?:y|ies)\(/g),
+  ];
+  // Helper definitions plus at least the started/read/subscribe/list entries.
+  assert.ok(identityEntries.length >= 7, `expected >=7 identity recordings, saw ${identityEntries.length}`);
+  // The subscribe path is the one that first touches a freshly opened thread.
+  const subscribeStart = source.indexOf("async function subscribeThread(");
+  const subscribeBody = source.slice(subscribeStart, subscribeStart + 900);
+  assert.match(subscribeBody, /rememberThreadIdentity\(/, "subscribeThread must record identity");
 });

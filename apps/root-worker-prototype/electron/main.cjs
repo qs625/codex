@@ -4974,6 +4974,10 @@ async function subscribeThread(threadId) {
     Boolean(response.runConfig),
   );
   rememberThreadRuntime(threadId, runtime);
+  // Subscribe is often the first thing that touches a thread, so record its
+  // identity here too; otherwise a task tool call before any list/read would
+  // fall back to the dev-checkout cwd and write to the wrong board.
+  rememberThreadIdentity({ ...persistedThread, id: threadId });
   return {
     thread: response.thread
       ? applyPersistedRunConfig(
