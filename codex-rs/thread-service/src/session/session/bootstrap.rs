@@ -88,6 +88,7 @@ impl Session {
         approval_service: Arc<dyn ApprovalServiceApi>,
         goal_service: Arc<dyn GoalServiceApi>,
         tool_service: Arc<crate::ToolServiceApi>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
         // Out-param so the three concurrent legs can be reported on the existing
         // `session_spawn_phases` event without changing any call site's shape.
         mut init_timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
@@ -860,8 +861,13 @@ impl Session {
                 tx_event.clone(),
             )
             .await?;
-            sess.schedule_startup_prewarm(session_configuration.base_instructions.clone())
-                .await;
+            if startup_prewarm_policy == crate::StartupPrewarmPolicy::Schedule {
+                // Claim before spawning so the turn path never schedules a
+                // second prewarm for this session.
+                let _ = sess.claim_startup_prewarm_scheduled().await;
+                sess.schedule_startup_prewarm(session_configuration.base_instructions.clone())
+                    .await;
+            }
             let session_start_source = match &initial_history {
                 InitialHistory::Resumed(_) => hooks_api::SessionStartSource::Resume,
                 InitialHistory::New | InitialHistory::Forked(_) => {

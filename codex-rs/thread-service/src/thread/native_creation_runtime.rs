@@ -52,6 +52,24 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         parent_trace: Option<W3cTraceContext>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
 
+    /// Same as [`resume_thread_with_history_and_source`], but lets the caller
+    /// defer the background turn prewarm.
+    ///
+    /// A restore performed only to read history passes
+    /// [`StartupPrewarmPolicy::Defer`] so it neither starts MCP children nor
+    /// issues a provider request; the first real turn builds its tools inline.
+    #[allow(clippy::too_many_arguments)]
+    fn resume_thread_with_history_and_source_with_prewarm<'a>(
+        &'a self,
+        config: Config,
+        initial_history: InitialHistory,
+        session_source: SessionSource,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+        parent_trace: Option<W3cTraceContext>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
+    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
+
     fn fork_thread_from_history<'a>(
         &'a self,
         snapshot: ForkSnapshot,
@@ -130,6 +148,30 @@ impl NativeThreadCreationRuntime for ThreadService {
                 agent_metadata,
                 root_thread_mode,
                 parent_trace,
+            ),
+        )
+    }
+
+    fn resume_thread_with_history_and_source_with_prewarm<'a>(
+        &'a self,
+        config: Config,
+        initial_history: InitialHistory,
+        session_source: SessionSource,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+        parent_trace: Option<W3cTraceContext>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
+    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
+        Box::pin(
+            ThreadService::resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm(
+                self,
+                config,
+                initial_history,
+                session_source,
+                agent_metadata,
+                root_thread_mode,
+                parent_trace,
+                startup_prewarm_policy,
             ),
         )
     }

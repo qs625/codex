@@ -945,6 +945,10 @@ impl TurnRequestProcessor {
                 thread_id,
                 self.request_trace_context(&request_id).await,
                 phases,
+                // A turn is about to run: schedule the background prewarm so
+                // the first model request does not pay tool construction on
+                // its critical path.
+                thread_service::StartupPrewarmPolicy::Schedule,
             )
             .await
             .inspect_err(|error| {
@@ -955,6 +959,25 @@ impl TurnRequestProcessor {
                 return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
             }
             *turn_path = "joined_loaded";
+        }
+        // A turn is about to run. Cover both resume shapes here:
+        //
+        // - A cold restore scheduled the prewarm during session construction.
+        // - A thread restored by `thread/read` was loaded with `Defer` and then
+        //   took the live path above, where no session construction runs at
+        //   all. Nothing else would schedule the prewarm for it.
+        //
+        // The helper is idempotent, so the cold path's prewarm is left intact.
+        // A failure here is not fatal: the turn still builds its own tools.
+        if let Err(err) = self
+            .live_thread_turn
+            .ensure_live_thread_startup_prewarm(thread_id)
+            .await
+        {
+            tracing::warn!(
+                thread_id = %thread_id,
+                "failed to schedule MCP prewarm for turn: {err}"
+            );
         }
         mark(&mut phases.lap, &mut phases.resume_load);
         self.set_app_server_client_info(
@@ -1271,6 +1294,7 @@ impl TurnRequestProcessor {
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
         phases: &mut TurnStartPhases,
+        startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
     ) -> Result<&'static str, JSONRPCErrorError> {
         phases.resume.begin(phases.enabled);
         if self
@@ -1304,6 +1328,7 @@ impl TurnRequestProcessor {
                     stored_thread,
                     Some(owner.clone()),
                     phases,
+                    startup_prewarm_policy,
                 )
                 .await;
             mark(&mut phases.resume.lap, &mut phases.resume.projected_repair);
@@ -1330,7 +1355,14 @@ impl TurnRequestProcessor {
             .map_err(thread_store_resume_read_error)?;
         mark(&mut phases.resume.lap, &mut phases.resume.full_read);
         let repaired_loaded = self
-            .repair_or_resume_native_thread(thread_id, parent_trace, stored_thread, None, phases)
+            .repair_or_resume_native_thread(
+                thread_id,
+                parent_trace,
+                stored_thread,
+                None,
+                phases,
+                startup_prewarm_policy,
+            )
             .await?;
         mark(&mut phases.resume.lap, &mut phases.resume.full_repair);
         Ok(if repaired_loaded { "loaded_full" } else { "cold_full" })
@@ -1343,6 +1375,7 @@ impl TurnRequestProcessor {
         mut stored_thread: thread_store_api::StoredThread,
         expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
         phases: &mut TurnStartPhases,
+        startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
     ) -> Result<bool, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
         if self.pending_thread_unloads.lock().await.contains(&thread_id) {
@@ -1529,7 +1562,7 @@ impl TurnRequestProcessor {
         mark(&mut cold_lap, &mut phases.resume.cold_display_input);
         let new_thread = self
             .native_thread_creation
-            .resume_thread_with_history_and_source(
+            .resume_thread_with_history_and_source_with_prewarm(
                 config,
                 thread_history,
                 session_source,
@@ -1539,6 +1572,7 @@ impl TurnRequestProcessor {
                     .and_then(|metadata| metadata.root_thread_mode)
                     .or(stored_thread.root_thread_mode),
                 parent_trace,
+                startup_prewarm_policy,
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;

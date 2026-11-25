@@ -1296,6 +1296,20 @@ impl ThreadService {
         options: StartThreadOptions,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     ) -> CodexResult<NewThread> {
+        self.start_thread_with_options_root_mode_and_prewarm(
+            options,
+            root_thread_mode,
+            crate::StartupPrewarmPolicy::Schedule,
+        )
+        .await
+    }
+
+    async fn start_thread_with_options_root_mode_and_prewarm(
+        &self,
+        options: StartThreadOptions,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
+    ) -> CodexResult<NewThread> {
         if let Some(new_thread) = self
             .state
             .resume_live_thread_if_running(&options.initial_history)
@@ -1369,6 +1383,7 @@ impl ThreadService {
             options.parent_trace,
             options.environments,
             /*user_shell_override*/ None,
+            startup_prewarm_policy,
         ))
         .await?;
         let mut agent_metadata = agent_metadata;
@@ -1568,12 +1583,35 @@ impl ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
     ) -> CodexResult<NewThread> {
+        self.resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm(
+            config,
+            initial_history,
+            session_source,
+            agent_metadata,
+            root_thread_mode,
+            parent_trace,
+            crate::StartupPrewarmPolicy::Schedule,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm(
+        &self,
+        config: Config,
+        initial_history: InitialHistory,
+        session_source: SessionSource,
+        agent_metadata: Option<AgentMetadata>,
+        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+        parent_trace: Option<W3cTraceContext>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
+    ) -> CodexResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
         let thread_source = initial_history.get_resumed_thread_source();
-        Box::pin(self.start_thread_with_options_and_root_mode(
+        Box::pin(self.start_thread_with_options_root_mode_and_prewarm(
             StartThreadOptions {
                 config,
                 initial_history,
@@ -1587,6 +1625,7 @@ impl ThreadService {
                 environments,
             },
             root_thread_mode,
+            startup_prewarm_policy,
         ))
         .await
     }
@@ -1612,6 +1651,7 @@ impl ThreadService {
             /*parent_trace*/ None,
             environments,
             /*user_shell_override*/ Some(user_shell_override),
+            crate::StartupPrewarmPolicy::Schedule,
         ))
         .await
     }
@@ -1622,6 +1662,39 @@ impl ThreadService {
         config: Config,
         rollout_path: PathBuf,
         user_shell_override: crate::runtime_shell_model::Shell,
+    ) -> CodexResult<NewThread> {
+        self.resume_thread_from_rollout_with_policy_inner(
+            config,
+            rollout_path,
+            Some(user_shell_override),
+            crate::StartupPrewarmPolicy::Schedule,
+        )
+        .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn resume_thread_from_rollout_with_prewarm_policy_for_tests(
+        &self,
+        config: Config,
+        rollout_path: PathBuf,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
+    ) -> CodexResult<NewThread> {
+        self.resume_thread_from_rollout_with_policy_inner(
+            config,
+            rollout_path,
+            /*user_shell_override*/ None,
+            startup_prewarm_policy,
+        )
+        .await
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    async fn resume_thread_from_rollout_with_policy_inner(
+        &self,
+        config: Config,
+        rollout_path: PathBuf,
+        user_shell_override: Option<crate::runtime_shell_model::Shell>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
     ) -> CodexResult<NewThread> {
         let initial_history = self.initial_history_from_rollout_path(rollout_path).await?;
         let environments = default_thread_environment_selections(
@@ -1639,7 +1712,8 @@ impl ThreadService {
             /*metrics_service_name*/ None,
             /*parent_trace*/ None,
             environments,
-            /*user_shell_override*/ Some(user_shell_override),
+            user_shell_override,
+            startup_prewarm_policy,
         ))
         .await
     }
@@ -3392,6 +3466,7 @@ impl ThreadServiceState {
             /*parent_trace*/ None,
             environments,
             /*user_shell_override*/ None,
+            crate::StartupPrewarmPolicy::Schedule,
         ))
         .await
     }
@@ -3427,6 +3502,7 @@ impl ThreadServiceState {
             /*parent_trace*/ None,
             environments,
             /*user_shell_override*/ None,
+            crate::StartupPrewarmPolicy::Schedule,
         ))
         .await
     }
@@ -3446,6 +3522,7 @@ impl ThreadServiceState {
         parent_trace: Option<W3cTraceContext>,
         environments: Vec<TurnEnvironmentSelection>,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
     ) -> CodexResult<NewThread> {
         Box::pin(self.spawn_thread_with_source(
             config,
@@ -3463,6 +3540,7 @@ impl ThreadServiceState {
             parent_trace,
             environments,
             user_shell_override,
+            startup_prewarm_policy,
         ))
         .await
     }
@@ -3485,6 +3563,7 @@ impl ThreadServiceState {
         parent_trace: Option<W3cTraceContext>,
         environments: Vec<TurnEnvironmentSelection>,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
+        startup_prewarm_policy: crate::StartupPrewarmPolicy,
     ) -> CodexResult<NewThread> {
         let _restart_permit = self.acquire_runtime_restart_permit().await?;
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
@@ -3553,6 +3632,7 @@ impl ThreadServiceState {
             approval_service: Arc::clone(&self.approval_service),
             goal_service: Arc::clone(&self.goal_service),
             tool_service: Arc::clone(&self.tool_service),
+            startup_prewarm_policy,
         })
         .await?;
         let new_thread = self
@@ -4021,6 +4101,33 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
             })
         })
     }
+
+    fn ensure_live_thread_startup_prewarm<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+        Box::pin(async move {
+            // The prewarm is an optimization. A thread that vanished between
+            // the caller's liveness check and here must not fail the turn: the
+            // turn's own tool build is still correct, just slower.
+            let thread = match self.get_thread(thread_id).await {
+                Ok(thread) => thread,
+                Err(err) => {
+                    warn!(
+                        thread_id = %thread_id,
+                        "skipping MCP prewarm: {err}"
+                    );
+                    return Ok(());
+                }
+            };
+            thread
+                .codex
+                .session
+                .ensure_startup_prewarm_scheduled()
+                .await;
+            Ok(())
+        })
+    }
 }
 
 impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
@@ -4469,6 +4576,10 @@ delegate_thread_service_state_runtime! {
             root_agent_path: Option<String>,
             root_agent_role: Option<String>,
             hooks_policy: thread_service_api::LiveThreadHooksPolicy,
+        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+
+        fn ensure_live_thread_startup_prewarm(
+            thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
     }
 }

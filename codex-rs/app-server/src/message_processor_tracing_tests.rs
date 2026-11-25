@@ -64,6 +64,19 @@ struct TestTracing {
     provider: SdkTracerProvider,
 }
 
+/// Collects a tracing event's fields as raw strings for assertions.
+#[derive(Default)]
+struct EventFields(BTreeMap<String, String>);
+
+impl tracing::field::Visit for EventFields {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        self.0.insert(field.name().into(), format!("{value:?}"));
+    }
+    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+        self.0.insert(field.name().into(), value.into());
+    }
+}
+
 struct TurnAckCapture;
 
 static TURN_ACK_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
@@ -72,6 +85,29 @@ static THREAD_READ_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
     std::sync::Mutex::new(Vec::new());
 static THREAD_REQUEST_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
     std::sync::Mutex::new(Vec::new());
+/// `codex.startup_phase` events, keyed by their raw fields.
+///
+/// The startup prewarm is a background task with no parent span, so the
+/// OpenTelemetry layer drops it. Capturing the raw event is the only way a
+/// routing-level test can observe that a prewarm actually ran.
+static STARTUP_PHASE_EVENTS: std::sync::Mutex<Vec<BTreeMap<String, String>>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn clear_startup_phase_events() {
+    STARTUP_PHASE_EVENTS.lock().unwrap().clear();
+}
+
+fn startup_phases_for(conversation_id: &str, phase: &str) -> usize {
+    STARTUP_PHASE_EVENTS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|fields| {
+            fields.get("conversation.id").map(String::as_str) == Some(conversation_id)
+                && fields.get("startup.phase").map(String::as_str) == Some(phase)
+        })
+        .count()
+}
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
     fn on_event(
@@ -79,20 +115,22 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TurnAckCapture {
         event: &tracing::Event<'_>,
         _ctx: tracing_subscriber::layer::Context<'_, S>,
     ) {
-        if event.metadata().target() != "app_server.performance" {
+        let target = event.metadata().target();
+        if target == "codex_otel.trace_safe" {
+            if event.metadata().level() != &tracing::Level::INFO {
+                return;
+            }
+            let mut fields = EventFields::default();
+            event.record(&mut fields);
+            if fields.0.get("event.name").map(String::as_str) == Some("codex.startup_phase") {
+                STARTUP_PHASE_EVENTS.lock().unwrap().push(fields.0);
+            }
             return;
         }
-        #[derive(Default)]
-        struct Fields(BTreeMap<String, String>);
-        impl tracing::field::Visit for Fields {
-            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                self.0.insert(field.name().into(), format!("{value:?}"));
-            }
-            fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
-                self.0.insert(field.name().into(), value.into());
-            }
+        if target != "app_server.performance" {
+            return;
         }
-        let mut fields = Fields::default();
+        let mut fields = EventFields::default();
         event.record(&mut fields);
         let event_name = fields.0.get("event").cloned();
         if event_name.as_deref() == Some("turn_start_completed") {
@@ -1403,6 +1441,53 @@ async fn read_thread_started_notification(
     }
 }
 
+/// Drain notifications until the given turn reports completion.
+///
+/// A second `turn/start` on the same thread is rejected while a turn is still
+/// active, so tests that send two turns must observe the first one finish.
+async fn wait_for_turn_completed(
+    outgoing_rx: &mut mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
+    thread_id: &str,
+    turn_id: &str,
+) {
+    let deadline = std::time::Instant::now() + TRACING_TEST_MESSAGE_TIMEOUT;
+    while std::time::Instant::now() < deadline {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let Ok(envelope) = tokio::time::timeout(remaining, outgoing_rx.recv()).await else {
+            panic!("timed out waiting for turn {turn_id} to complete");
+        };
+        let Some(envelope) = envelope else {
+            panic!("outgoing channel closed before turn {turn_id} completed");
+        };
+        let notification = match envelope {
+            crate::outgoing_message::OutgoingEnvelope::ToConnection {
+                connection_id,
+                message,
+                ..
+            } if connection_id == TEST_CONNECTION_ID => match message {
+                crate::outgoing_message::OutgoingMessage::AppServerNotification(notification) => {
+                    notification
+                }
+                _ => continue,
+            },
+            crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => match message {
+                crate::outgoing_message::OutgoingMessage::AppServerNotification(notification) => {
+                    notification
+                }
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if let app_server_protocol::ServerNotification::TurnCompleted(completed) = notification
+            && completed.thread_id == thread_id
+            && completed.turn.id == turn_id
+        {
+            return;
+        }
+    }
+    panic!("timed out waiting for turn {turn_id} to complete");
+}
+
 async fn wait_for_exported_spans<F>(tracing: &TestTracing, predicate: F) -> Vec<SpanData>
 where
     F: Fn(&[SpanData]) -> bool,
@@ -2385,6 +2470,122 @@ fn routine_thread_list_info_is_budgeted_but_failed_requests_stay_warn() -> Resul
             assert_eq!(
                 failed_warn, 1,
                 "a failed request must stay WARN after the INFO budget is spent"
+            );
+
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+#[test]
+#[serial(app_server_tracing)]
+fn turn_after_read_schedules_the_startup_prewarm() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "turn_after_read_schedules_the_startup_prewarm",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            clear_startup_phase_events();
+
+            // A rollout on disk means the read has to restore the thread, which
+            // is the path that defers the prewarm.
+            let thread_id = create_fake_rollout_with_text_elements(
+                harness._codex_home.path(),
+                "2026-01-07T09-00-00",
+                "2026-01-07T09:00:00Z",
+                "prewarm routing fixture",
+                Vec::new(),
+                Some("mock_provider"),
+                None,
+            )?;
+
+            let _: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(55_000),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: true,
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            // The restore stays loaded with `Defer`, so nothing has run yet.
+            assert_eq!(
+                startup_phases_for(&thread_id, "startup_prewarm_total"),
+                0,
+                "a read-only restore must not run the startup prewarm"
+            );
+
+            // This turn joins the thread the read loaded. No session
+            // construction happens on that path, so the prewarm can only come
+            // from the turn admission hook that requests it explicitly.
+            let first_turn: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(55_001),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            input: vec![UserInput::Text {
+                                text: "hello".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            wait_for_turn_completed(
+                &mut harness.outgoing_rx,
+                &thread_id,
+                &first_turn.turn.id,
+            )
+            .await;
+
+            let mut prewarms = 0;
+            for _ in 0..200 {
+                prewarms = startup_phases_for(&thread_id, "startup_prewarm_total");
+                if prewarms > 0 {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            assert_eq!(
+                prewarms, 1,
+                "the first turn after a deferred read must schedule exactly one prewarm"
+            );
+
+            // The handle is consumed by that turn, so the scheduling flag has
+            // to remember it. Otherwise every later turn rebuilds tools.
+            let second_turn: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(55_002),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            input: vec![UserInput::Text {
+                                text: "again".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            wait_for_turn_completed(
+                &mut harness.outgoing_rx,
+                &thread_id,
+                &second_turn.turn.id,
+            )
+            .await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert_eq!(
+                startup_phases_for(&thread_id, "startup_prewarm_total"),
+                1,
+                "a later turn must not schedule a second prewarm"
             );
 
             harness.shutdown().await;

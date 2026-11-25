@@ -447,6 +447,17 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         root_agent_role: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+
+    /// Schedule the background turn prewarm for an already-loaded thread.
+    ///
+    /// A thread restored only to serve `thread/read` defers its prewarm but
+    /// stays loaded, so the later `turn/start` joins it and never rebuilds the
+    /// session. This gives that path a way to request the prewarm before the
+    /// first turn runs. Implementations must be idempotent.
+    fn ensure_live_thread_startup_prewarm<'a>(
+        &'a self,
+        thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
 }
 
 /// Read-only inspection surface for live threads without exposing concrete handles.

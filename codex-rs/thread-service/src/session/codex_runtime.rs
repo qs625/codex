@@ -424,6 +424,7 @@ pub(crate) struct CodexSpawnArgs {
     pub(crate) approval_service: Arc<dyn ApprovalServiceApi>,
     pub(crate) goal_service: Arc<dyn goal_service_api::GoalServiceApi>,
     pub(crate) tool_service: Arc<crate::ToolServiceApi>,
+    pub(crate) startup_prewarm_policy: crate::StartupPrewarmPolicy,
 }
 
 pub(crate) const INITIAL_SUBMIT_ID: &str = "";
@@ -575,6 +576,7 @@ impl Codex {
             goal_service,
             tool_service,
             memory_tool_developer_instructions_provider,
+            startup_prewarm_policy,
         } = args;
         let (tx_sub, rx_sub) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
         let (tx_event, rx_event) = async_channel::unbounded();
@@ -861,6 +863,7 @@ impl Codex {
             approval_service,
             goal_service,
             tool_service,
+            startup_prewarm_policy,
             session_init_timings.as_mut(),
         )
         .await;
