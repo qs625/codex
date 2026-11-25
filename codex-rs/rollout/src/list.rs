@@ -98,7 +98,7 @@ pub type ConversationItem = ThreadItem;
 pub type ConversationsPage = ThreadsPage;
 
 #[derive(Default, Debug, PartialEq, Eq)]
-struct HeadTailSummary {
+pub(crate) struct HeadTailSummary {
     saw_session_meta: bool,
     thread_id: Option<ThreadId>,
     first_user_message: Option<String>,
@@ -222,7 +222,7 @@ impl HeadSummaryAccumulator {
         self.opaque_lines
     }
 
-    fn into_summary(self) -> HeadTailSummary {
+    pub(crate) fn into_summary(self) -> HeadTailSummary {
         self.summary
     }
 
@@ -1284,11 +1284,52 @@ impl<'a> ProviderMatcher<'a> {
     }
 }
 
-async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary> {
+pub(crate) async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary> {
     Ok(read_head_summary_accumulator(path).await?.into_summary())
 }
 
-async fn read_head_summary_accumulator(path: &Path) -> io::Result<HeadSummaryAccumulator> {
+// Counts head-summary lines skipped without decoding because
+// `resume_head_line_is_inert` proved they cannot change any summary field.
+//
+// The skip is invisible in the output (it yields the same summary), so a test
+// that only compares summaries cannot tell whether the fast path ran. This
+// counter is what makes a silently disabled fast path fail loudly.
+#[cfg(test)]
+thread_local! {
+    static HEAD_SUMMARY_SKIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_head_summary_skips() -> usize {
+    HEAD_SUMMARY_SKIPS.with(|skips| skips.replace(0))
+}
+
+// Test-only kill switch, so a test can force every line through the typed
+// parser and assert the summary is unchanged.
+#[cfg(test)]
+thread_local! {
+    static HEAD_SUMMARY_SKIP_DISABLED: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_head_summary_skip_disabled(disabled: bool) {
+    HEAD_SUMMARY_SKIP_DISABLED.with(|flag| flag.set(disabled));
+}
+
+#[cfg(test)]
+fn head_summary_skip_disabled() -> bool {
+    HEAD_SUMMARY_SKIP_DISABLED.with(|flag| flag.get())
+}
+
+#[cfg(not(test))]
+fn head_summary_skip_disabled() -> bool {
+    false
+}
+
+pub(crate) async fn read_head_summary_accumulator(
+    path: &Path,
+) -> io::Result<HeadSummaryAccumulator> {
     use tokio::io::AsyncBufReadExt;
 
     let file = tokio::fs::File::open(path).await?;
@@ -1308,6 +1349,18 @@ async fn read_head_summary_accumulator(path: &Path) -> io::Result<HeadSummaryAcc
         match classify_head_line(trimmed, !accumulator.needs_response_item_timestamp()) {
             HeadLineClass::Ignorable => accumulator.observe_opaque_line(),
             HeadLineClass::Full => {
+                // A full-class line that `resume_head_line_is_inert` proves
+                // cannot contribute any summary field is counted without
+                // decoding. That covers the bulk of `event_msg` lines
+                // (`item_completed`, `token_count`, `exec_command_end`, ...),
+                // which `classify_head_line` cannot rule out because only the
+                // payload reveals the discriminator.
+                if !head_summary_skip_disabled() && resume_head_line_is_inert(trimmed) {
+                    #[cfg(test)]
+                    HEAD_SUMMARY_SKIPS.with(|skips| skips.set(skips.get() + 1));
+                    accumulator.observe_opaque_line();
+                    continue;
+                }
                 let rollout_line = serde_json::from_str::<RolloutLine>(trimmed).ok();
                 accumulator.observe_nonempty_line(rollout_line.as_ref());
             }
@@ -1388,9 +1441,20 @@ fn classify_head_line(trimmed: &str, created_at_set: bool) -> HeadLineClass {
     }
 }
 
-/// The three `event_msg` discriminators the loaded-resume head can still
-/// observe: the two preview sources and the retained run config.
-const RESUME_HEAD_EVENT_DISCRIMINATORS: [&str; 3] = [
+/// The `event_msg` discriminators [`event_msg_preview`] can turn into a
+/// `preview` / `first_user_message` fact.
+///
+/// Kept in sync with [`event_msg_preview`] by construction: every preview arm
+/// routes through [`preview_source`], which debug-asserts its discriminator is
+/// listed here, and `preview_sources_are_never_skipped_by_the_head_fast_path`
+/// asserts this list stays a subset of [`RESUME_HEAD_EVENT_DISCRIMINATORS`].
+pub(crate) const EVENT_MSG_PREVIEW_DISCRIMINATORS: [&str; 2] =
+    ["user_message", "thread_goal_updated"];
+
+/// The `event_msg` discriminators the loaded-resume head can still observe: the
+/// preview sources plus the retained run config (which the head does not need,
+/// so listing it only makes the fast path skip less, never more).
+pub(crate) const RESUME_HEAD_EVENT_DISCRIMINATORS: [&str; 3] = [
     "user_message",
     "thread_goal_updated",
     "thread_run_config_updated",
@@ -1686,26 +1750,47 @@ fn strip_user_message_prefix(text: &str) -> &str {
     }
 }
 
+/// Returns `preview` after asserting that `discriminator` is registered as a
+/// preview source in [`EVENT_MSG_PREVIEW_DISCRIMINATORS`].
+///
+/// The head fast path skips every `event_msg` discriminator that is *not* in
+/// that list (plus the retained run config), so a preview arm that produced a
+/// value without registering would let its lines be dropped. Routing every arm
+/// through this helper turns that omission into a failing assertion instead of
+/// a silent preview loss.
+fn preview_source(discriminator: &'static str, preview: Option<String>) -> Option<String> {
+    if preview.is_some() {
+        debug_assert!(
+            EVENT_MSG_PREVIEW_DISCRIMINATORS.contains(&discriminator),
+            "event_msg_preview produced a preview for {discriminator:?}, which is missing from \
+             EVENT_MSG_PREVIEW_DISCRIMINATORS; add it so the head fast path never skips it"
+        );
+    }
+    preview
+}
+
 fn event_msg_preview(event: &EventMsg) -> Option<String> {
     match event {
         EventMsg::UserMessage(user) => {
             let message = strip_user_message_prefix(user.message.as_str());
-            if !message.is_empty() {
-                return Some(message.to_string());
-            }
-            if user
+            let preview = if !message.is_empty() {
+                Some(message.to_string())
+            } else if user
                 .images
                 .as_ref()
                 .is_some_and(|images| !images.is_empty())
                 || !user.local_images.is_empty()
             {
-                return Some("[Image]".to_string());
-            }
-            None
+                Some("[Image]".to_string())
+            } else {
+                None
+            };
+            preview_source("user_message", preview)
         }
         EventMsg::ThreadGoalUpdated(event) => {
             let objective = event.goal.objective.trim();
-            (!objective.is_empty()).then(|| objective.to_string())
+            let preview = (!objective.is_empty()).then(|| objective.to_string());
+            preview_source("thread_goal_updated", preview)
         }
         _ => None,
     }
