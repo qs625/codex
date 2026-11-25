@@ -12,12 +12,17 @@ import {
   initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
   projectTaskBadgeCount,
+  projectTaskAgentParts,
   projectTaskBoardStateFromSnapshot,
+  projectTaskCardSummary,
   projectTaskComposerCanSubmit,
+  projectTaskDecisionHeadline,
+  projectTaskInlineText,
   projectPathFromAgentPath,
   resolveProjectTaskScope,
   projectTaskCurrentAgent,
   projectTaskStatusGlyph,
+  projectTaskTimelineEntries,
   updateProjectTaskComposerText,
 } from "./projectTaskBoard";
 import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
@@ -363,6 +368,86 @@ test("status glyphs are distinct and decorative", () => {
     ).size,
     3,
   );
+});
+
+test("card summary strips inline Markdown and skips structural lines", () => {
+  assert.equal(
+    projectTaskCardSummary("客户端只消费后端快照，不维护本地任务账本。"),
+    "客户端只消费后端快照，不维护本地任务账本。",
+  );
+  assert.equal(
+    projectTaskCardSummary("**粗体** 与 `code` 和 [链接](https://x.test)"),
+    "粗体 与 code 和 链接",
+  );
+  // A leading heading/list/fence is not summary prose; fall through to text.
+  assert.equal(projectTaskCardSummary("## 标题\n\n第一段正文。\n\n第二段。"), "第一段正文。");
+  assert.equal(projectTaskCardSummary("- 列表项\n\n正文段落。"), "正文段落。");
+  assert.equal(projectTaskCardSummary(""), "");
+  assert.equal(projectTaskCardSummary(null), "");
+  // Emphasis delimiters that are not real emphasis must not eat characters.
+  assert.equal(projectTaskCardSummary("a * b * c"), "a * b * c");
+  assert.equal(
+    projectTaskCardSummary("use snake_case and my_var here"),
+    "use snake_case and my_var here",
+  );
+  assert.equal(projectTaskCardSummary("ratio 2 * 3 * 4 = 24"), "ratio 2 * 3 * 4 = 24");
+  assert.equal(projectTaskCardSummary("a_b_c"), "a_b_c");
+  // Code spans are literal: their markers never become emphasis delimiters.
+  assert.equal(projectTaskCardSummary("run `a*b*c` now"), "run a*b*c now");
+  // A link target may contain balanced parentheses.
+  assert.equal(
+    projectTaskCardSummary("[spec](https://a.test/p_(q)) ok"),
+    "spec ok",
+  );
+});
+
+test("inline card text and decision headline drop Markdown without structural filtering", () => {
+  assert.equal(projectTaskInlineText("**Bold** and `code`"), "Bold and code");
+  assert.equal(projectTaskInlineText("snake_case stays"), "snake_case stays");
+  assert.equal(projectTaskInlineText(null), "");
+  // Only the first line of the decision prompt reaches the card.
+  assert.equal(
+    projectTaskDecisionHeadline("**先做哪个？**\n第二行细节\n第三行"),
+    "先做哪个？",
+  );
+  assert.equal(projectTaskDecisionHeadline("\n\n  首个非空行  \n其余"), "首个非空行");
+  assert.equal(projectTaskDecisionHeadline(null), "");
+});
+
+test("agent parts split a path into label and full path, and keep free text verbatim", () => {
+  assert.deepEqual(projectTaskAgentParts("/self/owner_dev/reviewer"), {
+    label: "reviewer",
+    path: "/self/owner_dev/reviewer",
+  });
+  assert.deepEqual(projectTaskAgentParts("/self"), { label: "self", path: "/self" });
+  // Last-segment-only writes have no recoverable full path.
+  assert.deepEqual(projectTaskAgentParts("owner_dev"), {
+    label: "owner_dev",
+    path: null,
+  });
+  // Historical free text is shown as-is, never treated as a path.
+  assert.deepEqual(projectTaskAgentParts("PM"), { label: "PM", path: null });
+  assert.deepEqual(projectTaskAgentParts(null), { label: null, path: null });
+  assert.deepEqual(projectTaskAgentParts("  "), { label: null, path: null });
+});
+
+test("timeline entries sort by seq descending without touching the input array", () => {
+  const progress = [
+    { seq: 1, text: "one", author: null, at: 1 },
+    { seq: 3, text: "three", author: null, at: 3 },
+    { seq: 2, text: "two", author: null, at: 2 },
+  ];
+  const ordered = projectTaskTimelineEntries({ progress });
+  assert.deepEqual(
+    ordered.map((entry) => entry.seq),
+    [3, 2, 1],
+  );
+  // Input order is unchanged (pure projection, no in-place mutation).
+  assert.deepEqual(
+    progress.map((entry) => entry.seq),
+    [1, 3, 2],
+  );
+  assert.deepEqual(projectTaskTimelineEntries({ progress: [] }), []);
 });
 
 test("current agent comes from the newest progress author", () => {

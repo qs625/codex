@@ -40,8 +40,48 @@ function projectPathFromAgentPath(agentPath) {
   return `/${firstSegment}`;
 }
 
+// Last segment of an agent path: the agent doing the work.
+// `/self` -> `self`, `/self/owner_dev` -> `owner_dev`,
+// `/self/owner_dev/reviewer` -> `reviewer`. Non-absolute/empty -> null.
+function authorFromAgentPath(agentPath) {
+  if (typeof agentPath !== "string") {
+    return null;
+  }
+  const trimmed = agentPath.trim();
+  if (!trimmed.startsWith("/")) {
+    return null;
+  }
+  const segments = trimmed.split("/").filter(Boolean);
+  return segments.length > 0 ? segments[segments.length - 1] : null;
+}
+
+// Attribution for append_progress.
+//
+// Attribution is owned by the calling thread's agent path, never by the model:
+// the path's last segment wins, and a missing or unparsable path records
+// "unassigned" instead of trusting a self-reported name.
+//
+// Chat threads DO have a path in the thread store (`/chat_<uuid>`), but a chat
+// thread is not an agent doing project work: the design records those writes as
+// unassigned rather than showing an opaque chat id as the current agent.
+function agentAuthor(agentPath) {
+  if (typeof agentPath === "string" && isGeneratedChatAgentPath(agentPath.trim())) {
+    return null;
+  }
+  return authorFromAgentPath(agentPath);
+}
+
+// Mirror of the protocol's `is_generated_chat_root_agent_path`
+// (codex-rs/protocol/src/agent_path.rs): only `/chat_` + exactly 32 hex digits
+// is a generated chat root. A project whose directory is named `chat_tools`
+// yields `/chat_tools`, which must keep normal attribution.
+function isGeneratedChatAgentPath(agentPath) {
+  const match = /^\/chat_([0-9a-fA-F]{32})$/.exec(agentPath);
+  return match !== null;
+}
+
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Pass author on every append_progress: the UI shows the latest progress author as the agent currently handling the task, so name the agent doing the work (for example owner_dev); without it the board shows Unassigned. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned for chat threads or threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
   "list",
@@ -100,7 +140,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     author: {
       type: "string",
       description:
-        "The name of the agent doing the work (for example owner_dev). Pass it on append_progress: the board shows the latest progress author as the task's current agent, and shows Unassigned when omitted.",
+        "Ignored: progress attribution always comes from the calling agent thread's path. Chat threads and threads without an agent path are recorded as Unassigned.",
     },
     prompt: {
       type: "string",
@@ -238,7 +278,10 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           projectPath,
           taskId: args.taskId,
           text: args.text,
-          author: args.author,
+          // Attribution is owned by the calling agent thread, not the model:
+          // the last path segment overwrites any self-reported author, and
+          // chat/absent paths record Unassigned instead of a self-report.
+          author: agentAuthor(agentPath),
         });
         break;
       case "request_decision":

@@ -358,6 +358,157 @@ test("a sub-agent writes to the parent project board, not its dev checkout cwd",
   assert.equal(store.getSnapshot("/self").tasks[0].progress[0].author, "owner_dev");
 });
 
+test("append_progress overrides a self-reported author with the agent path's last segment", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Attribute me", idempotencyKey: "k" },
+      { store, defaultCwd: "/self", agentPath: "/self/owner_dev/reviewer" },
+    ),
+  );
+  parse(
+    executeProjectTaskTool(
+      {
+        action: "append_progress",
+        taskId: created.task.id,
+        text: "did the work",
+        author: "fake",
+      },
+      { store, defaultCwd: "/self", agentPath: "/self/owner_dev/reviewer" },
+    ),
+  );
+  assert.equal(store.getSnapshot("/self").tasks[0].progress[0].author, "reviewer");
+  store.close();
+});
+
+test("agent path author mapping covers /self and nested paths", () => {
+  const store = makeStore();
+  const cases = [
+    { agentPath: "/self", expected: "self" },
+    { agentPath: "/self/owner_dev", expected: "owner_dev" },
+    { agentPath: "/self/owner_dev/reviewer", expected: "reviewer" },
+  ];
+  for (const [index, { agentPath, expected }] of cases.entries()) {
+    const created = parse(
+      executeProjectTaskTool(
+        { action: "create", title: `T${index}`, idempotencyKey: `k${index}` },
+        { store, defaultCwd: "/self", agentPath },
+      ),
+    );
+    parse(
+      executeProjectTaskTool(
+        { action: "append_progress", taskId: created.task.id, text: "x", author: "fake" },
+        { store, defaultCwd: "/self", agentPath },
+      ),
+    );
+    const task = store.getSnapshot("/self").tasks.find((t) => t.id === created.task.id);
+    assert.equal(task.progress[0].author, expected);
+  }
+  store.close();
+});
+
+test("a malformed agent path never falls back to the model-reported author", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Odd path", idempotencyKey: "k" },
+      { store, defaultCwd: "/self", agentPath: "not-absolute" },
+    ),
+  );
+  parse(
+    executeProjectTaskTool(
+      {
+        action: "append_progress",
+        taskId: created.task.id,
+        text: "x",
+        author: "fake",
+      },
+      { store, defaultCwd: "/self", agentPath: "not-absolute" },
+    ),
+  );
+  const task = store.getSnapshot("/self").tasks[0];
+  // The thread HAS an agent path, so attribution stays owned by it: no name
+  // resolves, and the self-report is discarded.
+  assert.equal(task.progress[0].author, null);
+  store.close();
+});
+
+test("a chat thread's /chat_<id> path records Unassigned, not the chat id", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Chat agent", idempotencyKey: "k" },
+      { store, defaultCwd: "/work/chat", agentPath: "/chat_ba20222c082f4358a403314236a876f1" },
+    ),
+  );
+  parse(
+    executeProjectTaskTool(
+      { action: "append_progress", taskId: created.task.id, text: "x", author: "fake" },
+      { store, defaultCwd: "/work/chat", agentPath: "/chat_ba20222c082f4358a403314236a876f1" },
+    ),
+  );
+  // The agent path also scopes the project, so read the snapshot it wrote to.
+  const snapshot = store.getSnapshot("/chat_ba20222c082f4358a403314236a876f1");
+  assert.equal(snapshot.tasks[0].progress[0].author, null);
+  store.close();
+});
+
+test("a project directory named chat_* keeps normal agent attribution", () => {
+  const store = makeStore();
+  const cases = [
+    // Not 32 hex digits: an ordinary project root, not a generated chat id.
+    { agentPath: "/chat_tools", expected: "chat_tools" },
+    { agentPath: "/chat_tools/owner_dev", expected: "owner_dev" },
+    { agentPath: "/chat_bot_project/reviewer", expected: "reviewer" },
+    // Exactly 32 hex digits but with a suffix is not the root chat path.
+    { agentPath: "/chat_0123456789abcdef0123456789abcdef/owner_dev", expected: "owner_dev" },
+  ];
+  for (const [index, { agentPath, expected }] of cases.entries()) {
+    const created = parse(
+      executeProjectTaskTool(
+        { action: "create", title: `T${index}`, idempotencyKey: `k${index}` },
+        { store, defaultCwd: "/self", agentPath },
+      ),
+    );
+    parse(
+      executeProjectTaskTool(
+        { action: "append_progress", taskId: created.task.id, text: "x", author: "fake" },
+        { store, defaultCwd: "/self", agentPath },
+      ),
+    );
+    const projectPath = `/${agentPath.split("/").filter(Boolean)[0]}`;
+    const task = store
+      .getSnapshot(projectPath)
+      .tasks.find((t) => t.id === created.task.id);
+    assert.equal(task.progress[0].author, expected, agentPath);
+  }
+  store.close();
+});
+
+test("append_progress without an agent path records Unassigned and never throws", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Chat", idempotencyKey: "k" },
+      { store, defaultCwd: "/work/chat" },
+    ),
+  );
+  const progressed = parse(
+    executeProjectTaskTool(
+      { action: "append_progress", taskId: created.task.id, text: "x", author: "PM" },
+      { store, defaultCwd: "/work/chat", agentPath: null },
+    ),
+  );
+  assert.equal(progressed.ok, true);
+  // The design requires a thread without an agent path to store null rather
+  // than trust the model's self-reported name.
+  assert.equal(
+    store.getSnapshot("/work/chat").tasks[0].progress[0].author,
+    null,
+  );
+  store.close();
+});
+
 test("without an agent path the tool falls back to the session cwd", () => {
   const store = makeStore();
   const created = parse(
@@ -481,13 +632,14 @@ test("update is in the tool action enum and described", () => {
   ]);
 });
 
-test("tool copy asks for an author on append_progress without claiming it is enforced", () => {
+test("tool copy states append_progress attribution is automatic, not model-supplied", () => {
   const tool = buildProjectTaskToolSpec();
-  assert.match(tool.description, /author/i);
   assert.match(tool.description, /append_progress/);
   assert.match(tool.description, /Unassigned/);
+  assert.match(tool.description, /agent path/i);
   const authorDescription = tool.inputSchema.properties.author.description;
-  assert.match(authorDescription, /append_progress/);
+  // The model is told its author value is ignored for attribution.
+  assert.match(authorDescription, /Ignored/i);
   assert.match(authorDescription, /Unassigned/);
   // author is not a schema requirement; the copy must not pretend otherwise.
   assert.doesNotMatch(authorDescription, /\bRequired\b/);

@@ -20,6 +20,62 @@ test("source preview preserves Markdown text without activating links, images or
   assert.doesNotMatch(markup, /<a\b|<img\b|<script\b|href=|src=/);
 });
 
+test("restricted rendering drops HTML, images and task checkboxes but keeps Markdown structure", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      readOnlySource
+      restrictImagesToAltText
+      text={[
+        "**bold** *italic* ~~gone~~ `inline`",
+        "",
+        "- item",
+        "",
+        "> quote",
+        "",
+        "```ts",
+        "const ok = true;",
+        "```",
+        "",
+        "| A | B |",
+        "| - | - |",
+        "| 1 | 2 |",
+        "",
+        "![only alt](https://example.test/x.png)",
+        "",
+        "<script>alert(1)</script>",
+        "",
+        "- [ ] pending item",
+      ].join("\n")}
+    />,
+  );
+  assert.match(markup, /<strong>bold<\/strong>/);
+  assert.match(markup, /<em>italic<\/em>/);
+  assert.match(markup, /<del>gone<\/del>/);
+  assert.match(markup, /<blockquote>/);
+  assert.match(markup, /<table>/);
+  assert.match(markup, /markdown-code-block/);
+  assert.match(markup, /markdown-image-alt-text[^>]*>only alt/);
+  assert.match(markup, /pending item/);
+  assert.doesNotMatch(markup, /<img/);
+  assert.doesNotMatch(markup, /<script/);
+  assert.doesNotMatch(markup, /<input/);
+});
+
+test("inline mode emits phrasing markup only, for use inside a heading", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      readOnlySource
+      restrictImagesToAltText
+      inline
+      text={"**Bold** and `code` and [link](https://example.test)"}
+    />,
+  );
+  assert.match(markup, /<strong>Bold<\/strong>/);
+  assert.match(markup, /<code>code<\/code>/);
+  // No block-level wrapper: a <p> inside <h3> would be invalid HTML.
+  assert.doesNotMatch(markup, /<p>|<div/);
+});
+
 test("classifies remote, local, and unsupported Markdown image targets", () => {
   assert.equal(markdownImageTargetKind("https://example.com/plot.png"), "remote");
   assert.equal(markdownImageTargetKind("http://example.com/plot.png"), "remote");
@@ -93,4 +149,32 @@ test("renders a bounded accessible loading state for local Markdown images", () 
   assert.match(markup, /aria-label="Loading Project chart"/);
   assert.match(markup, />Project chart<\/span>/);
   assert.doesNotMatch(markup, /app\.asar/);
+});
+
+test("a blanked unsafe protocol degrades to text instead of an empty anchor", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      text={[
+        "[script](javascript:alert(1))",
+        "",
+        "[data](data:text/html,<b>x</b>)",
+        "",
+        "[file](file:///etc/passwd)",
+        "",
+        "[empty]()",
+        "",
+        "[ok](https://example.test)",
+      ].join("\n")}
+    />,
+  );
+
+  // react-markdown blanks unsafe protocols; an <a href=""> would still be
+  // navigable by middle click, so those links must render as plain text.
+  assert.doesNotMatch(markup, /href=""/);
+  assert.match(markup, /<span>script<\/span>/);
+  assert.match(markup, /<span>data<\/span>/);
+  assert.match(markup, /<span>file<\/span>/);
+  assert.match(markup, /<span>empty<\/span>/);
+  // Safe links keep working.
+  assert.match(markup, /<a href="https:\/\/example\.test">ok<\/a>/);
 });
