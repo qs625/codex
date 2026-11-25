@@ -378,9 +378,8 @@ export function ProjectTaskBoardPanel({
               </header>
               <div className="project-task-column-body">
                 {column.tasks.length === 0 ? (
-                  // Explanatory copy removed per the "no explanatory text" rule;
-                  // the empty column speaks for itself.
-                  <p className="project-task-column-empty" aria-hidden="true" />
+                  // Explanatory copy removed per the "no explanatory text" rule.
+                  null
                 ) : (
                   column.tasks.map((task) => (
                     <button

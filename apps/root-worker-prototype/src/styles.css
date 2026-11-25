@@ -10845,12 +10845,6 @@ button.input-fact-content {
   padding: 0 8px 10px;
 }
 
-.project-task-column-empty {
-  margin: 0;
-  color: #a8a29e;
-  font-size: 11px;
-}
-
 .project-task-card {
   display: flex;
   width: 100%;

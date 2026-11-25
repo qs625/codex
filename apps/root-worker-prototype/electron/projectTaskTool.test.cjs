@@ -315,9 +315,15 @@ test("list surfaces a snapshot failure as a typed error without broadcasting", (
   assert.equal(outcome.mutatedProject, null);
 });
 
-test("tool description and author field require an author on append_progress", () => {
+test("tool copy asks for an author on append_progress without claiming it is enforced", () => {
   const tool = buildProjectTaskToolSpec();
   assert.match(tool.description, /author/i);
   assert.match(tool.description, /append_progress/);
-  assert.match(tool.inputSchema.properties.author.description, /Required for append_progress/);
+  assert.match(tool.description, /Unassigned/);
+  const authorDescription = tool.inputSchema.properties.author.description;
+  assert.match(authorDescription, /append_progress/);
+  assert.match(authorDescription, /Unassigned/);
+  // author is not a schema requirement; the copy must not pretend otherwise.
+  assert.doesNotMatch(authorDescription, /\bRequired\b/);
+  assert.deepEqual(tool.inputSchema.required, ["action"]);
 });

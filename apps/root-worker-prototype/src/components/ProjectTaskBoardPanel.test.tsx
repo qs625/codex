@@ -299,4 +299,11 @@ test("card status shows a glyph next to the label", () => {
   const glyphUses = source.match(/projectTaskStatusGlyph\(/g) ?? [];
   assert.ok(glyphUses.length >= 3, `expected glyphs in column/card/detail, saw ${glyphUses.length}`);
   assert.match(source, /project-task-card-agent/);
+  // The card's own glyph span must be aria-hidden, not just present.
+  const cardBlock = source.slice(
+    source.indexOf("project-task-card-status"),
+    source.indexOf("project-task-card-title"),
+  );
+  assert.match(cardBlock, /aria-hidden="true"/);
+  assert.match(cardBlock, /projectTaskStatusGlyph\(task\.status\)/);
 });
