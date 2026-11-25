@@ -5559,7 +5559,10 @@ impl Session {
             state.history.set_reasoning_content_replay(
                 turn_context.prepared_model_provider_request.capabilities.replay_reasoning_content,
             );
-            let mut usage = build_thread_context_usage(
+            // Shares the per-item byte table with `usage_snapshot`, so a turn
+            // that follows a read (or vice versa) does not re-serialize history.
+            state.history.ensure_item_byte_costs();
+            let mut usage = crate::context_usage::build_thread_context_usage_with_byte_costs(
                 &state.history,
                 turn_context,
                 &state.thread_skills(),
@@ -5569,7 +5572,11 @@ impl Session {
                 turn_context.provider.info().wire_api,
                 model_service_api::WireApi::Responses
             );
-            let estimate = state.compact_token_usage_estimate(retain_reasoning);
+            let estimate = state.history.token_usage_estimate_with_byte_costs(
+                state.server_reasoning_coverage(),
+                retain_reasoning,
+                Some(state.history.item_byte_costs()),
+            );
             crate::context_usage::set_compact_budget_observation(
                 &mut usage, estimate.total_tokens, turn_context.model_context_window(),
             );

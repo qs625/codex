@@ -35,6 +35,22 @@ pub struct ContextManager {
     items: Vec<ResponseItem>,
     /// Bumped whenever history is rewritten, such as compaction or rollback.
     history_version: u64,
+    /// Model-visible byte cost of each item, indexed like `items`.
+    ///
+    /// `estimate_response_item_model_visible_bytes` serializes the whole item
+    /// through `serde_json` just to count bytes, and both context-usage callers
+    /// walk every item. The cost only depends on the item's own payload, so it
+    /// is computed once per item and reused across projections and reads.
+    /// `None` means "not measured yet"; entries are recomputed lazily.
+    item_byte_costs: Vec<Option<i64>>,
+    /// Bumped by **every** mutation that can change a usage projection.
+    ///
+    /// `history_version` only tracks rewrites, so appends, single-item removals
+    /// and scalar setters leave it unchanged. Consumers that cache a projection
+    /// of the whole history must key on this value instead; every `&mut self`
+    /// method that touches a projection input calls
+    /// [`ContextManager::bump_usage_revision`].
+    usage_revision: u64,
     token_info: Option<TokenUsageInfo>,
     /// Latest logical tool definitions prepared at the sampling boundary.
     /// Persisted only through the existing typed context-usage snapshot.
@@ -142,6 +158,8 @@ impl ContextManager {
         Self {
             items: Vec::new(),
             history_version: 0,
+            item_byte_costs: Vec::new(),
+            usage_revision: 0,
             token_info: TokenUsageInfo::new_or_append(
                 &None, &None, /*model_context_window*/ None,
             ),
@@ -165,24 +183,70 @@ impl ContextManager {
         self.reasoning_content_replay
     }
 
+    /// Monotonic counter that changes on every mutation of a usage projection
+    /// input: history items (append, rewrite, removal, in-place image rewrite),
+    /// token info, registered tool metadata, reasoning replay and the
+    /// last-usage boundary flags.
+    ///
+    /// Unlike [`Self::history_version`] this also moves for appends, so a cached
+    /// projection keyed on it can never serve a stale result.
+    pub fn usage_revision(&self) -> u64 {
+        self.usage_revision
+    }
+
+    fn bump_usage_revision(&mut self) {
+        self.usage_revision = self.usage_revision.wrapping_add(1);
+    }
+
+    /// Mark one item's cached byte cost as stale.
+    fn invalidate_item_byte_cost(&mut self, index: usize) {
+        if let Some(slot) = self.item_byte_costs.get_mut(index) {
+            *slot = None;
+        }
+    }
+
+    /// Measure and store the model-visible byte cost of every unmeasured item.
+    ///
+    /// Idempotent: items whose cost is already known are skipped, so a second
+    /// call after an append only measures the new tail.
+    pub fn ensure_item_byte_costs(&mut self) {
+        self.item_byte_costs.resize(self.items.len(), None);
+        for index in 0..self.items.len() {
+            if self.item_byte_costs[index].is_none() {
+                self.item_byte_costs[index] = Some(estimate_response_item_model_visible_bytes(
+                    &self.items[index],
+                ));
+            }
+        }
+    }
+
+    /// Read-only view of the per-item cost table, aligned with `raw_items()`.
+    pub fn item_byte_costs(&self) -> &[Option<i64>] {
+        &self.item_byte_costs
+    }
+
     pub fn set_reasoning_content_replay(&mut self, replay: bool) {
         self.reasoning_content_replay = Some(replay);
+        self.bump_usage_revision();
     }
 
     pub fn set_registered_tool_metadata_bytes(&mut self, bytes: Option<i64>) {
         self.registered_tool_metadata_bytes = bytes.map(|bytes| bytes.max(0));
+        self.bump_usage_revision();
     }
 
     pub fn set_token_info(&mut self, info: Option<TokenUsageInfo>) {
         self.last_usage_is_local_projection = false;
         self.last_token_usage_history_len = None;
         self.token_info = info;
+        self.bump_usage_revision();
     }
 
     pub fn set_recomputed_token_info(&mut self, info: TokenUsageInfo) {
         self.last_usage_is_local_projection = true;
         self.last_token_usage_history_len = Some(self.items.len());
         self.token_info = Some(info);
+        self.bump_usage_revision();
     }
 
     pub fn set_reference_context_item(&mut self, item: Option<TurnContextItem>) {
@@ -202,6 +266,7 @@ impl ContextManager {
             }
         }
         self.last_token_usage_history_len = Some(self.items.len());
+        self.bump_usage_revision();
     }
 
     /// `items` is ordered from oldest to newest.
@@ -246,6 +311,10 @@ impl ContextManager {
         I: IntoIterator<Item = ResponseItem>,
     {
         self.items.extend(prepared);
+        // Only the appended tail is unmeasured; earlier costs stay valid.
+        self.item_byte_costs.resize(self.items.len(), None);
+        debug_assert_eq!(self.item_byte_costs.len(), self.items.len());
+        self.bump_usage_revision();
     }
 
     /// Returns the history prepared for sending to the model. This applies a proper
@@ -418,6 +487,12 @@ impl ContextManager {
             // its corresponding counterpart to keep the invariants intact without
             // running a full normalization pass.
             normalize::remove_corresponding_for(&mut self.items, &removed);
+            // The counterpart removal can drop an item anywhere in the middle,
+            // which would leave every later cost pointing at the wrong item.
+            // This is a rare (rollback-shaped) path, so reset the table instead
+            // of maintaining index alignment.
+            self.item_byte_costs = vec![None; self.items.len()];
+            self.bump_usage_revision();
         }
     }
 
@@ -425,7 +500,12 @@ impl ContextManager {
         if let Some(removed) = self.items.pop() {
             self.last_token_usage_history_len = None;
             normalize::remove_corresponding_for(&mut self.items, &removed);
+            // Same reasoning as `remove_first_item`: the counterpart may be
+            // removed from the middle, so indices cannot be kept aligned
+            // incrementally.
+            self.item_byte_costs = vec![None; self.items.len()];
             self.history_version = self.history_version.saturating_add(1);
+            self.bump_usage_revision();
             true
         } else {
             false
@@ -434,10 +514,12 @@ impl ContextManager {
 
     pub fn replace(&mut self, items: Vec<ResponseItem>) {
         self.items = items;
+        self.item_byte_costs = vec![None; self.items.len()];
         self.registered_tool_metadata_bytes = None;
         self.reasoning_content_replay = None;
         self.last_token_usage_history_len = None;
         self.history_version = self.history_version.saturating_add(1);
+        self.bump_usage_revision();
     }
 
     /// Replace image content in the last turn if it originated from a tool output.
@@ -461,6 +543,8 @@ impl ContextManager {
                 if replaced {
                     self.last_token_usage_history_len = None;
                     self.history_version = self.history_version.saturating_add(1);
+                    self.invalidate_item_byte_cost(index);
+                    self.bump_usage_revision();
                 }
                 replaced
             }
@@ -481,6 +565,8 @@ impl ContextManager {
                 if replaced {
                     self.last_token_usage_history_len = None;
                     self.history_version = self.history_version.saturating_add(1);
+                    self.invalidate_item_byte_cost(index);
+                    self.bump_usage_revision();
                 }
                 replaced
             }
@@ -548,6 +634,7 @@ impl ContextManager {
             model_context_window,
         );
         self.last_token_usage_history_len = Some(self.items.len());
+        self.bump_usage_revision();
     }
 
     // These are local items added after the most recent model-emitted item.
@@ -598,6 +685,20 @@ impl ContextManager {
         reasoning_coverage: Option<bool>,
         retain_reasoning: bool,
     ) -> TokenUsageEstimate {
+        self.token_usage_estimate_with_byte_costs(reasoning_coverage, retain_reasoning, None)
+    }
+
+    /// [`Self::token_usage_estimate_for_model_input_with_coverage`] reusing
+    /// per-item byte costs the caller already measured.
+    ///
+    /// `item_byte_costs` must be aligned with `raw_items()`; `None` entries fall
+    /// back to measuring. The result is identical either way.
+    pub fn token_usage_estimate_with_byte_costs(
+        &self,
+        reasoning_coverage: Option<bool>,
+        retain_reasoning: bool,
+        item_byte_costs: Option<&[Option<i64>]>,
+    ) -> TokenUsageEstimate {
         let server_reasoning_included = reasoning_coverage == Some(true);
         let last_api_usage = self
             .token_info
@@ -606,13 +707,26 @@ impl ContextManager {
         let last_tokens = last_api_usage.as_ref().map_or(0, |usage| usage.total_tokens);
         let start = self.token_usage_history_boundary();
         let projected_items = self.projected_model_input_items();
+        let cached_cost = |index: usize| -> Option<i64> {
+            item_byte_costs
+                .and_then(|costs| costs.get(index))
+                .copied()
+                .flatten()
+        };
         // Measure model-visible bytes once per item and derive the per-item
         // token estimate from that same number. Serializing twice here would
         // double the cost of every compaction check on a large history.
         let mut items_after_last_model_generated_tokens = 0i64;
         let mut total_bytes = 0i64;
         for (index, item) in &projected_items {
-            let item_bytes = estimate_response_item_model_visible_bytes(item.as_ref());
+            // A quarantined item is projected as a rewritten notice whose byte
+            // cost differs from the raw item, so the cached cost only applies
+            // when the projection borrows the stored item unchanged.
+            let item_bytes = match item {
+                Cow::Borrowed(_) => cached_cost(*index),
+                Cow::Owned(_) => None,
+            }
+            .unwrap_or_else(|| estimate_response_item_model_visible_bytes(item.as_ref()));
             total_bytes = total_bytes.saturating_add(item_bytes);
             let counts_toward_tokens = *index >= start
                 && (retain_reasoning || !matches!(item.as_ref(), ResponseItem::Reasoning { .. }));

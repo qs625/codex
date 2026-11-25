@@ -24,8 +24,6 @@ use crate::agent::status::child_lifecycle_status_from_agent_status;
 use crate::agent::status::is_final;
 use crate::build_skill_service_input_from_config;
 use crate::compact;
-use crate::context_usage::build_thread_context_usage;
-use crate::context_usage::build_thread_context_usage_from_history;
 use crate::environment_selection::ResolvedTurnEnvironments;
 use crate::event_mapping::completed_display_event_from_model_item;
 #[cfg(test)]
@@ -1701,20 +1699,50 @@ impl Session {
             }
         };
         let context_usage = include_context_usage.then(|| {
-            let mut usage = build_thread_context_usage_from_history(
-                &state.history,
-                &state.thread_skills(),
-                state.compact_replacement_history_len(),
-            );
+            // The projection walks the whole history and serializes every item
+            // twice, so recomputing it on each read dominates `view_ms` for
+            // large threads — and it all happens under the state lock. The
+            // inputs are fully covered by the cache key, so an unchanged state
+            // reuses the previous result.
             let retain_reasoning = matches!(
                 state.session_configuration.provider.wire_api,
                 model_service_api::WireApi::Responses
             );
-            let estimate = state.compact_token_usage_estimate(retain_reasoning);
+            let key = state.context_usage_cache_key(retain_reasoning);
+            if let Some(entry) = state.context_usage_cache.as_mut()
+                && entry.key == key
+            {
+                #[cfg(test)]
+                {
+                    entry.hits += 1;
+                }
+                return entry.usage.clone();
+            }
+            // Warm the shared per-item byte table once, then reuse it for both
+            // the category breakdown and the token estimate. This is the same
+            // table the turn's context-usage event uses.
+            state.history.ensure_item_byte_costs();
+            let mut usage =
+                crate::context_usage::build_thread_context_usage_from_history_with_byte_costs(
+                    &state.history,
+                    &state.thread_skills(),
+                    state.compact_replacement_history_len(),
+                );
+            let estimate = state.history.token_usage_estimate_with_byte_costs(
+                state.server_reasoning_coverage(),
+                retain_reasoning,
+                Some(state.history.item_byte_costs()),
+            );
             crate::context_usage::set_compact_budget_observation(
                 &mut usage, estimate.total_tokens,
                 token_usage.as_ref().and_then(|info| info.model_context_window),
             );
+            state.context_usage_cache = Some(crate::state::ContextUsageCacheEntry {
+                key,
+                usage: usage.clone(),
+                #[cfg(test)]
+                hits: 0,
+            });
             usage
         });
         let snapshot = thread_service_api::LiveThreadUsageSnapshot {

@@ -164,6 +164,7 @@ pub fn build_thread_context_usage(
         skill_detection,
         is_summary_message,
         None,
+        None,
     )
 }
 
@@ -172,7 +173,7 @@ pub fn build_thread_context_usage_from_history(
     thread_skills: &[ThreadSkill],
     is_summary_message: fn(&str) -> bool,
 ) -> ThreadContextUsage {
-    build_thread_context_usage_inner(history, thread_skills, None, is_summary_message, None)
+    build_thread_context_usage_inner(history, thread_skills, None, is_summary_message, None, None)
 }
 
 pub fn build_thread_context_usage_with_compact_replacement_history(
@@ -188,6 +189,32 @@ pub fn build_thread_context_usage_with_compact_replacement_history(
         skill_detection,
         is_summary_message,
         compact_replacement_history_len,
+        None,
+    )
+}
+
+/// Same as [`build_thread_context_usage_with_compact_replacement_history`], but
+/// reuses model-visible byte costs the caller already measured (see
+/// [`ContextManager::item_byte_costs`]).
+///
+/// Entries must be aligned with `history.raw_items()`; a `None` entry (or a
+/// missing table) means "measure this item". Results are identical either way —
+/// only the `serde_json` counting is skipped.
+pub fn build_thread_context_usage_with_byte_costs(
+    history: &ContextManager,
+    thread_skills: &[ThreadSkill],
+    skill_detection: Option<ContextUsageSkillDetection<'_>>,
+    is_summary_message: fn(&str) -> bool,
+    compact_replacement_history_len: Option<usize>,
+    item_byte_costs: &[Option<i64>],
+) -> ThreadContextUsage {
+    build_thread_context_usage_inner(
+        history,
+        thread_skills,
+        skill_detection,
+        is_summary_message,
+        compact_replacement_history_len,
+        Some(item_byte_costs),
     )
 }
 
@@ -197,6 +224,7 @@ fn build_thread_context_usage_inner(
     skill_detection: Option<ContextUsageSkillDetection<'_>>,
     is_summary_message: fn(&str) -> bool,
     compact_replacement_history_len: Option<usize>,
+    item_byte_costs: Option<&[Option<i64>]>,
 ) -> ThreadContextUsage {
     let mut categories = ThreadContextUsageCategoryBreakdown {
         compact: 0,
@@ -214,13 +242,29 @@ fn build_thread_context_usage_inner(
     let mut tool_breakdown = ToolBreakdownAccumulator::default();
     skills.seed(thread_skills);
 
+    let cached_cost = |index: usize| -> Option<i64> {
+        item_byte_costs
+            .and_then(|costs| costs.get(index))
+            .copied()
+            .flatten()
+    };
     for (index, item) in history.projected_model_input_items() {
         let counts_current_loaded_skills =
             compact_replacement_history_len.is_none_or(|len| index >= len);
+        // A quarantined item is projected as a rewritten notice whose byte cost
+        // differs from the raw item, so the caller's cached cost only applies
+        // when the projection borrows the stored item unchanged.
+        let reusable_cost = match &item {
+            std::borrow::Cow::Borrowed(_) => cached_cost(index),
+            std::borrow::Cow::Owned(_) => None,
+        };
         let item = item.as_ref();
+        // Measure once per item; the caller may already have the cost.
+        let measure =
+            || reusable_cost.unwrap_or_else(|| estimate_response_item_model_visible_bytes(item));
         match item {
             ResponseItem::Message { role, content, .. } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 match role.as_str() {
                     "user" => {
                         let injected_skills = parse_explicit_skill_injections(content);
@@ -291,16 +335,14 @@ fn build_thread_context_usage_inner(
                 }
             }
             ResponseItem::Compaction { .. } | ResponseItem::ContextCompaction { .. } => {
-                categories.compact = categories
-                    .compact
-                    .saturating_add(estimate_response_item_model_visible_bytes(item));
+                categories.compact = categories.compact.saturating_add(measure());
             }
             ResponseItem::LocalShellCall {
                 call_id,
                 action: LocalShellAction::Exec(action),
                 ..
             } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 let bucket = classify_shell_command(action.command.as_slice());
                 tool_breakdown.add_input(bucket, item_bytes);
@@ -329,7 +371,7 @@ fn build_thread_context_usage_inner(
                 arguments,
                 ..
             } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 let bucket = classify_function_call(name.as_str(), arguments.as_str());
                 tool_breakdown.add_input(bucket, item_bytes);
@@ -367,9 +409,7 @@ fn build_thread_context_usage_inner(
                         skill.kind = merge_skill_kind(skill.kind, ThreadSkillKind::Implicit);
                     }
                 } else {
-                    categories.tool_calls = categories
-                        .tool_calls
-                        .saturating_add(estimate_response_item_model_visible_bytes(item));
+                    categories.tool_calls = categories.tool_calls.saturating_add(measure());
                 }
             }
             ResponseItem::CustomToolCall {
@@ -378,7 +418,7 @@ fn build_thread_context_usage_inner(
                 input,
                 ..
             } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 let bucket = classify_tool_name(name.as_str(), Some(input.as_str()));
                 tool_breakdown.add_input(bucket, item_bytes);
@@ -389,7 +429,7 @@ fn build_thread_context_usage_inner(
                 name,
                 output,
             } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 let bucket = name
                     .as_deref()
@@ -398,7 +438,7 @@ fn build_thread_context_usage_inner(
                 tool_breakdown.add_output(bucket, function_call_output_bytes(output));
             }
             ResponseItem::ToolSearchCall { call_id, .. } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 tool_breakdown.add_input(ToolBreakdownBucketId::SearchMedia, item_bytes);
                 if let Some(call_id) = call_id.as_ref() {
@@ -407,7 +447,7 @@ fn build_thread_context_usage_inner(
                 }
             }
             ResponseItem::ToolSearchOutput { call_id, tools, .. } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 let bucket = call_id
                     .as_deref()
@@ -419,7 +459,7 @@ fn build_thread_context_usage_inner(
                 tool_breakdown.add_output(bucket, output_bytes);
             }
             ResponseItem::WebSearchCall { .. } | ResponseItem::ImageGenerationCall { .. } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories.tool_calls.saturating_add(item_bytes);
                 tool_breakdown.add_input(ToolBreakdownBucketId::SearchMedia, item_bytes);
             }
@@ -431,14 +471,14 @@ fn build_thread_context_usage_inner(
             | ResponseItem::EventCommandEvent { .. }
             | ResponseItem::EventDrivenTool { .. }
             | ResponseItem::ThreadGoalUpdate { .. } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.tool_calls = categories
                     .tool_calls
                     .saturating_add(item_bytes);
                 tool_breakdown.add_output(ToolBreakdownBucketId::OtherTools, item_bytes);
             }
             ResponseItem::InterAgentCommunication { .. } => {
-                let item_bytes = estimate_response_item_model_visible_bytes(item);
+                let item_bytes = measure();
                 categories.llm_messages = categories.llm_messages.saturating_add(item_bytes);
                 tool_breakdown.add_output(ToolBreakdownBucketId::InterAgent, item_bytes);
             }

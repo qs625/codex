@@ -11,10 +11,37 @@ use crate::session::session::SessionConfiguration;
 use crate::session_startup_prewarm::SessionStartupPrewarmHandle;
 use codex_context_manager::ContextManager;
 use protocol::protocol::RateLimitSnapshot;
+use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadSkill;
 use protocol::protocol::TokenUsage;
 use protocol::protocol::TokenUsageInfo;
 use protocol::protocol::TurnContextItem;
+
+/// Inputs that decide the result of a context-usage projection.
+///
+/// The history's own [`codex_context_manager::ContextManager::usage_revision`]
+/// covers every history mutation (append, rewrite, removal, in-place image
+/// rewrite, token info, registered tool metadata, reasoning replay). Everything
+/// else here is session-owned and has no revision of its own, so it is compared
+/// by value.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ContextUsageCacheKey {
+    usage_revision: u64,
+    compact_window_start: Option<usize>,
+    thread_skills: Vec<ThreadSkill>,
+    server_reasoning_included: Option<bool>,
+    retain_reasoning: bool,
+}
+
+/// Last computed context usage, valid only while `key` still matches.
+pub(crate) struct ContextUsageCacheEntry {
+    pub(crate) key: ContextUsageCacheKey,
+    pub(crate) usage: ThreadContextUsage,
+    /// Number of times this entry has been reused. Test-only evidence that the
+    /// cache actually served a read.
+    #[cfg(test)]
+    pub(crate) hits: u64,
+}
 
 /// Persistent, session-scoped state previously stored directly on `Session`.
 pub(crate) struct SessionState {
@@ -53,6 +80,11 @@ pub(crate) struct SessionState {
     pub(crate) pending_session_start_source: Option<hooks_api::SessionStartSource>,
     granted_permissions: Option<AdditionalPermissionProfile>,
     next_turn_is_first: bool,
+    /// Cached context-usage projection for `usage_snapshot`.
+    ///
+    /// Cleared implicitly by the key comparison: every input that can change
+    /// the result is part of [`ContextUsageCacheKey`].
+    pub(crate) context_usage_cache: Option<ContextUsageCacheEntry>,
 }
 
 #[derive(Clone)]
@@ -85,6 +117,7 @@ impl SessionState {
             pending_session_start_source: None,
             granted_permissions: None,
             next_turn_is_first: true,
+            context_usage_cache: None,
         }
     }
 
@@ -196,6 +229,13 @@ impl SessionState {
         self.compact_window_start
     }
 
+    /// Test-only: move the compact window without touching the history, so a
+    /// test can prove the cache key tracks this session-owned input on its own.
+    #[cfg(test)]
+    pub(crate) fn set_compact_window_start_for_test(&mut self, start: Option<usize>) {
+        self.compact_window_start = start;
+    }
+
     // Token/rate limit helpers
     pub(crate) fn update_token_info_from_usage(
         &mut self,
@@ -250,6 +290,18 @@ impl SessionState {
         self.history.token_usage_estimate_for_model_input_with_coverage(
             self.server_reasoning_coverage(), retain_reasoning,
         )
+    }
+
+    /// The cache key for the current state, plus whether it matches the entry
+    /// we already hold.
+    pub(crate) fn context_usage_cache_key(&self, retain_reasoning: bool) -> ContextUsageCacheKey {
+        ContextUsageCacheKey {
+            usage_revision: self.history.usage_revision(),
+            compact_window_start: self.compact_window_start,
+            thread_skills: self.thread_skills.clone(),
+            server_reasoning_included: self.server_reasoning_included,
+            retain_reasoning,
+        }
     }
 
     pub(crate) fn server_reasoning_included(&self) -> bool {
