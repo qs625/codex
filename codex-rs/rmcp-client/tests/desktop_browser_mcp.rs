@@ -108,8 +108,15 @@ async fn real_backend_http_two_thread_browser_isolation() {
     let b = client(endpoint).await;
     let a_parallel = client(endpoint).await;
     let catalog = a.list_tools(None, Some(Duration::from_secs(5))).await.unwrap();
-    assert_eq!(catalog.tools.len(), 1);
-    assert_eq!(catalog.tools[0].name, "browser");
+    // The client publishes Browser and project-task tools from one server;
+    // assert by name so tool order or extra tools never break this check.
+    assert_eq!(catalog.tools.len(), 2);
+    let tool_names: Vec<&str> = catalog.tools.iter().map(|tool| tool.name.as_ref()).collect();
+    assert!(tool_names.contains(&"browser"), "missing browser tool: {tool_names:?}");
+    assert!(
+        tool_names.contains(&"manage_project_tasks"),
+        "missing manage_project_tasks tool: {tool_names:?}"
+    );
     assert_eq!(data(call(&a, "thread-A", json!({"action":"list"})).await)["tabs"], json!([]));
     assert_eq!(call(&a, "thread-A", json!({"action":"close","tabId":"ui-tab"})).await.structured_content.unwrap()["error"]["code"], "tab_not_found");
     let (a_open, b_open) = tokio::join!(

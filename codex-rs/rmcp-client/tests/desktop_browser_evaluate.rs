@@ -82,8 +82,21 @@ async fn real_owned_evaluate_bounds_termination_and_isolation() {
     let b = client(endpoint).await;
     let a2 = client(endpoint).await;
     let catalog = a.list_tools(None, Some(Duration::from_secs(5))).await.unwrap();
-    assert_eq!(catalog.tools.len(), 1);
-    let tool = serde_json::to_value(&catalog.tools[0]).unwrap();
+    // One server publishes both tools; select Browser by name rather than
+    // position so ordering or extra tools never break this assertion.
+    assert_eq!(catalog.tools.len(), 2);
+    let tool_names: Vec<&str> = catalog.tools.iter().map(|tool| tool.name.as_ref()).collect();
+    assert!(tool_names.contains(&"browser"), "missing browser tool: {tool_names:?}");
+    assert!(
+        tool_names.contains(&"manage_project_tasks"),
+        "missing manage_project_tasks tool: {tool_names:?}"
+    );
+    let browser_tool = catalog
+        .tools
+        .iter()
+        .find(|tool| tool.name == "browser")
+        .expect("browser tool is listed");
+    let tool = serde_json::to_value(browser_tool).unwrap();
     assert_eq!(tool["name"], "browser");
     assert!(tool["inputSchema"]["properties"]["action"]["enum"].as_array().unwrap().contains(&json!("evaluate")));
     assert_eq!(tool["inputSchema"]["properties"]["code"]["maxLength"], 16384);

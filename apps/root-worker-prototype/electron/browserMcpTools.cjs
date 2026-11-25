@@ -97,8 +97,8 @@ function callProjectTaskTool(input, { threadId, adapter }) {
       ? (adapter.threadCwd?.(threadId) ?? null)
       : null;
   const outcome = executeProjectTaskTool(input, { store, defaultCwd });
-  // Notify only after the model has its typed reply, matching the old dynamic
-  // tool path so a renderer refresh can never delay the response.
+  // Notify before returning the typed result. `broadcast` is a fire-and-forget
+  // `webContents.send`, so a renderer refresh cannot delay the tool response.
   if (outcome?.mutatedProject) {
     try {
       adapter.broadcastProjectTasksChanged?.(
