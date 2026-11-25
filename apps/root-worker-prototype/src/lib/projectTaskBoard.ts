@@ -113,8 +113,13 @@ export function projectTaskCardSummary(
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/`{1,3}([^`]*)`{1,3}/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
+    // Emphasis only when the delimiter is intraword-invalid, matching
+    // CommonMark: `**bold**` and `*em*` strip, but `snake_case` and
+    // `a * b * c` keep their characters.
+    .replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, "$1")
+    .replace(/(^|[^\w\\])__(?=\S)(.+?)(?<=\S)__(?!\w)/g, "$1$2")
+    .replace(/\*(?=\S)(.+?)(?<=\S)\*/g, "$1")
+    .replace(/(^|[^\w\\])_(?=\S)(.+?)(?<=\S)_(?!\w)/g, "$1$2")
     .replace(/~~(.*?)~~/g, "$1")
     .replace(/\s+/g, " ")
     .trim();

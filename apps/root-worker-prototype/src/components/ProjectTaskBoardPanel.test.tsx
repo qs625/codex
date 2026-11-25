@@ -538,6 +538,8 @@ test("timeline geometry matches the spec (10px node, 1px connector, 13px gap)", 
   assert.match(timeline, /\.project-task-timeline-node[\s\S]*?width:\s*10px[\s\S]*?height:\s*10px/);
   assert.match(timeline, /\.project-task-timeline li::before[\s\S]*?width:\s*1px/);
   assert.match(timeline, /li:last-child::before\s*\{\s*display:\s*none/);
+  // The newest entry draws no line above its node.
+  assert.match(timeline, /li:first-child::before\s*\{\s*top:\s*14px/);
 });
 
 test("long descriptions fold at 210px by clipping height only, with a native expand button", () => {

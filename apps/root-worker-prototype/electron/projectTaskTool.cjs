@@ -55,6 +55,19 @@ function authorFromAgentPath(agentPath) {
   return segments.length > 0 ? segments[segments.length - 1] : null;
 }
 
+// Attribution for append_progress.
+//
+// A thread that HAS an agent path owns attribution: the model's value is never
+// used, even when the path is malformed and yields no name (we then record
+// "unassigned" rather than trusting a self-report). Only threads without an
+// agent path at all (chat) keep the legacy pass-through behaviour.
+function agentAuthor(agentPath, suppliedAuthor) {
+  if (typeof agentPath === "string" && agentPath.trim()) {
+    return authorFromAgentPath(agentPath);
+  }
+  return suppliedAuthor;
+}
+
 const PROJECT_TASK_TOOL_DESCRIPTION =
   "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned only for threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
 
@@ -257,7 +270,7 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           // the last path segment overwrites any self-reported author. Threads
           // without an agent path (chat) keep the previous behaviour and pass
           // the supplied value through unchanged.
-          author: authorFromAgentPath(agentPath) ?? args.author,
+          author: agentAuthor(agentPath, args.author),
         });
         break;
       case "request_decision":

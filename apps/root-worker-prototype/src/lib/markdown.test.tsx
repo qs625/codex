@@ -61,6 +61,21 @@ test("restricted rendering drops HTML, images and task checkboxes but keeps Mark
   assert.doesNotMatch(markup, /<input/);
 });
 
+test("inline mode emits phrasing markup only, for use inside a heading", () => {
+  const markup = renderToStaticMarkup(
+    <MarkdownContent
+      readOnlySource
+      restrictImagesToAltText
+      inline
+      text={"**Bold** and `code` and [link](https://example.test)"}
+    />,
+  );
+  assert.match(markup, /<strong>Bold<\/strong>/);
+  assert.match(markup, /<code>code<\/code>/);
+  // No block-level wrapper: a <p> inside <h3> would be invalid HTML.
+  assert.doesNotMatch(markup, /<p>|<div/);
+});
+
 test("classifies remote, local, and unsupported Markdown image targets", () => {
   assert.equal(markdownImageTargetKind("https://example.com/plot.png"), "remote");
   assert.equal(markdownImageTargetKind("http://example.com/plot.png"), "remote");

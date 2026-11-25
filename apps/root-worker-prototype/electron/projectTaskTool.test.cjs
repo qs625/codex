@@ -407,6 +407,32 @@ test("agent path author mapping covers /self and nested paths", () => {
   store.close();
 });
 
+test("a malformed agent path never falls back to the model-reported author", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Odd path", idempotencyKey: "k" },
+      { store, defaultCwd: "/self", agentPath: "not-absolute" },
+    ),
+  );
+  parse(
+    executeProjectTaskTool(
+      {
+        action: "append_progress",
+        taskId: created.task.id,
+        text: "x",
+        author: "fake",
+      },
+      { store, defaultCwd: "/self", agentPath: "not-absolute" },
+    ),
+  );
+  const task = store.getSnapshot("/self").tasks[0];
+  // The thread HAS an agent path, so attribution stays owned by it: no name
+  // resolves, and the self-report is discarded.
+  assert.equal(task.progress[0].author, null);
+  store.close();
+});
+
 test("append_progress without an agent path keeps the supplied author and never throws", () => {
   const store = makeStore();
   const created = parse(

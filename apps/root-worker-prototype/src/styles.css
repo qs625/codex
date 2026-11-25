@@ -11160,6 +11160,12 @@ button.input-fact-content {
   background: rgba(87, 83, 78, 0.18);
 }
 
+/* The newest entry is first: its connector starts below its node so nothing
+   is drawn above the latest point. */
+.project-task-timeline li:first-child::before {
+  top: 14px;
+}
+
 .project-task-timeline li:last-child::before {
   display: none;
 }

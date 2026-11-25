@@ -382,6 +382,14 @@ test("card summary strips inline Markdown and skips structural lines", () => {
   assert.equal(projectTaskCardSummary("- 列表项\n\n正文段落。"), "正文段落。");
   assert.equal(projectTaskCardSummary(""), "");
   assert.equal(projectTaskCardSummary(null), "");
+  // Emphasis delimiters that are not real emphasis must not eat characters.
+  assert.equal(projectTaskCardSummary("a * b * c"), "a * b * c");
+  assert.equal(
+    projectTaskCardSummary("use snake_case and my_var here"),
+    "use snake_case and my_var here",
+  );
+  assert.equal(projectTaskCardSummary("ratio 2 * 3 * 4 = 24"), "ratio 2 * 3 * 4 = 24");
+  assert.equal(projectTaskCardSummary("a_b_c"), "a_b_c");
 });
 
 test("agent parts split a path into label and full path, and keep free text verbatim", () => {
