@@ -16,6 +16,8 @@ import {
   projectTaskComposerCanSubmit,
   projectPathFromAgentPath,
   resolveProjectTaskScope,
+  projectTaskCurrentAgent,
+  projectTaskStatusGlyph,
   updateProjectTaskComposerText,
 } from "./projectTaskBoard";
 import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
@@ -346,4 +348,35 @@ test("editing after a failure clears the failed flag", () => {
   const edited = updateProjectTaskComposerText(failed, "keep going");
   assert.equal(edited.failed, false);
   assert.equal(edited.text, "keep going");
+});
+
+test("status glyphs are distinct and decorative", () => {
+  assert.equal(projectTaskStatusGlyph("todo"), "○");
+  assert.equal(projectTaskStatusGlyph("doing"), "◐");
+  assert.equal(projectTaskStatusGlyph("done"), "✓");
+  // All three differ, so the glyph is never the sole carrier of meaning.
+  assert.equal(
+    new Set(
+      (["todo", "doing", "done"] as const).map((status) =>
+        projectTaskStatusGlyph(status),
+      ),
+    ).size,
+    3,
+  );
+});
+
+test("current agent comes from the newest progress author", () => {
+  assert.equal(
+    projectTaskCurrentAgent({
+      progress: [
+        { seq: 2, text: "newest", author: "owner_dev", at: 2 },
+        { seq: 1, text: "older", author: "reviewer", at: 1 },
+      ],
+    }),
+    "owner_dev",
+  );
+  // No progress, or a blank/missing author, means no known agent.
+  assert.equal(projectTaskCurrentAgent({ progress: [] }), null);
+  assert.equal(projectTaskCurrentAgent({ progress: [{ seq: 1, text: "x", author: null, at: 1 }] }), null);
+  assert.equal(projectTaskCurrentAgent({ progress: [{ seq: 1, text: "x", author: "  ", at: 1 }] }), null);
 });

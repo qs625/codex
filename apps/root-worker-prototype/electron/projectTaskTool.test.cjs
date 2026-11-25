@@ -480,3 +480,16 @@ test("update is in the tool action enum and described", () => {
     "resolve_decision",
   ]);
 });
+
+test("tool copy asks for an author on append_progress without claiming it is enforced", () => {
+  const tool = buildProjectTaskToolSpec();
+  assert.match(tool.description, /author/i);
+  assert.match(tool.description, /append_progress/);
+  assert.match(tool.description, /Unassigned/);
+  const authorDescription = tool.inputSchema.properties.author.description;
+  assert.match(authorDescription, /append_progress/);
+  assert.match(authorDescription, /Unassigned/);
+  // author is not a schema requirement; the copy must not pretend otherwise.
+  assert.doesNotMatch(authorDescription, /\bRequired\b/);
+  assert.deepEqual(tool.inputSchema.required, ["action"]);
+});

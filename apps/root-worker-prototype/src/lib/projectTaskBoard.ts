@@ -126,6 +126,27 @@ export function projectTaskTotal(tasks: ProjectTask[]) {
   return tasks.length;
 }
 
+/**
+ * Glyph for a status column/badge. The glyph is decorative only: the adjacent
+ * localized label carries the meaning, so callers must mark it aria-hidden.
+ * todo = open circle, doing = half-filled, done = check.
+ */
+export function projectTaskStatusGlyph(status: ProjectTaskStatus): string {
+  return status === "doing" ? "◐" : status === "done" ? "✓" : "○";
+}
+
+/**
+ * The agent currently handling a task, derived from the newest progress entry
+ * (`progress` is newest-first). No schema field is added: the author of the
+ * latest progress note is the working agent. Returns null when unknown.
+ */
+export function projectTaskCurrentAgent(
+  task: Pick<ProjectTask, "progress">,
+): string | null {
+  const author = task.progress?.[0]?.author;
+  return typeof author === "string" && author.trim() ? author.trim() : null;
+}
+
 export function projectTaskBadgeCount(state: ProjectTaskBoardState): string {
   if (state.status === "loading" || state.status === "uninitialized") {
     return "";

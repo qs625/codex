@@ -41,7 +41,7 @@ function projectPathFromAgentPath(agentPath) {
 }
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. Pass author on every append_progress: the UI shows the latest progress author as the agent currently handling the task, so name the agent doing the work (for example owner_dev); without it the board shows Unassigned. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
   "list",
@@ -99,7 +99,8 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     },
     author: {
       type: "string",
-      description: "Optional author label for append_progress.",
+      description:
+        "The name of the agent doing the work (for example owner_dev). Pass it on append_progress: the board shows the latest progress author as the task's current agent, and shows Unassigned when omitted.",
     },
     prompt: {
       type: "string",
