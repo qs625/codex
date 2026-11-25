@@ -441,3 +441,18 @@ test("updateTask on a missing task returns taskNotFound", () => {
   const result = store.updateTask({ projectPath: "/p", taskId: "ghost", title: "X" });
   assert.equal(result.error.code, "taskNotFound");
 });
+
+test("updateTask treats null title/description as not provided", () => {
+  const store = makeStore();
+  const created = store.createTask({ projectPath: "/p", title: "A", description: "keep", idempotencyKey: "k" });
+  // null description must NOT clear the field.
+  const withNull = store.updateTask({ projectPath: "/p", taskId: created.task.id, description: null });
+  assert.equal(withNull.ok, false);
+  assert.equal(withNull.error.code, "nothingToUpdate");
+  assert.equal(store.getSnapshot("/p").tasks[0].description, "keep");
+  // null title alongside a real description edit only changes the description.
+  const mixed = store.updateTask({ projectPath: "/p", taskId: created.task.id, title: null, description: "new" });
+  assert.equal(mixed.ok, true);
+  assert.equal(mixed.task.title, "A");
+  assert.equal(mixed.task.description, "new");
+});

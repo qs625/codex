@@ -469,4 +469,14 @@ test("update is in the tool action enum and described", () => {
   const tool = buildProjectTaskToolSpec();
   assert.ok(tool.inputSchema.properties.action.enum.includes("update"));
   assert.match(tool.description, /update/);
+  // Pin the full action set so an accidental removal of any action fails.
+  assert.deepEqual(tool.inputSchema.properties.action.enum, [
+    "list",
+    "create",
+    "update",
+    "set_status",
+    "append_progress",
+    "request_decision",
+    "resolve_decision",
+  ]);
 });

@@ -449,8 +449,10 @@ class ProjectTaskStore {
     if (!project) {
       return taskError("invalidProjectPath", "A project path is required.");
     }
-    const hasTitle = title !== undefined;
-    const hasDescription = description !== undefined;
+    // `null` means "not provided", same as an absent key: a stray JSON null
+    // must never silently clear a description.
+    const hasTitle = title !== undefined && title !== null;
+    const hasDescription = description !== undefined && description !== null;
     if (!hasTitle && !hasDescription) {
       return taskError(
         "nothingToUpdate",
@@ -464,7 +466,8 @@ class ProjectTaskStore {
         return taskError("invalidTitle", "A task title is required.");
       }
     }
-    // An explicit empty description is allowed: it clears the field.
+    // An explicit empty (or whitespace-only) description is allowed: it clears
+    // the field. Any other text is trimmed and bounded.
     const normalizedDescription = hasDescription
       ? boundedText(description, MAX_DESCRIPTION_CHARS)
       : undefined;
@@ -487,13 +490,18 @@ class ProjectTaskStore {
     }
     try {
       this.db.exec("BEGIN IMMEDIATE");
-      this.db
+      const updated = this.db
         .prepare(
           `UPDATE project_tasks
               SET title = ?, description = ?, updated_at = ?
             WHERE id = ? AND project_path = ?`,
         )
         .run(nextTitle, nextDescription, this.now(), taskId, project);
+      if (!updated.changes) {
+        // The task vanished between read and write; treat it as not found.
+        this.rollback();
+        return taskError("taskNotFound", "Task does not exist in this project.");
+      }
       const version = this.bumpVersion(project);
       this.db.exec("COMMIT");
       return { ok: true, version, task: this.getTask(project, taskId) };
