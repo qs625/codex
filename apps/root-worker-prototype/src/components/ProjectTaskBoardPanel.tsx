@@ -532,16 +532,23 @@ export function TaskDetail({
     }
     submittingRef.current = true;
     setComposer(begun.state);
-    const { delivered } = await deliverProjectTaskMessage(
-      onSendTaskMessage,
-      begun.text,
-    );
-    // Success clears the box; failure keeps the exact text plus a one-line
-    // status so the user can retry without retyping.
-    setComposer((current) =>
-      finishProjectTaskComposerSubmit(current, delivered),
-    );
-    submittingRef.current = false;
+    let delivered = false;
+    try {
+      // `deliverProjectTaskMessage` never throws today, but treat an
+      // unexpected throw as a failed send so the text is kept for retry.
+      ({ delivered } = await deliverProjectTaskMessage(
+        onSendTaskMessage,
+        begun.text,
+      ));
+    } finally {
+      // Success clears the box; failure keeps the exact text plus a one-line
+      // status so the user can retry without retyping.
+      setComposer((current) =>
+        finishProjectTaskComposerSubmit(current, delivered),
+      );
+      // Always release the guard so the composer can never wedge in "pending".
+      submittingRef.current = false;
+    }
   }, [composer, onSendTaskMessage]);
 
   return (
@@ -619,6 +626,11 @@ export function TaskDetail({
               );
             }}
             onKeyDown={(event) => {
+              // Enter confirms an IME candidate mid-composition; never treat
+              // that as a send, matching the main composer's convention.
+              if (event.nativeEvent.isComposing) {
+                return;
+              }
               // Enter sends; Shift+Enter inserts a newline.
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();

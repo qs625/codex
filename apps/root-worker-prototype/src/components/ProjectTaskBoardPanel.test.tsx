@@ -40,7 +40,12 @@ test("board header keeps the new-task action but no widen action", () => {
   assert.match(html, /New task/);
   assert.doesNotMatch(html, /Temporarily widen task board/);
   assert.doesNotMatch(html, /Restore task board width/);
-  assert.doesNotMatch(html, /aria-pressed/);
+  // No widen toggle (which carried aria-pressed) in the header.
+  const headerBlock = html.slice(
+    html.indexOf("project-task-header-actions"),
+    html.indexOf("</header>"),
+  );
+  assert.doesNotMatch(headerBlock, /aria-pressed/);
 });
 
 test("the uninitialized empty state no longer offers a create button", () => {
@@ -51,11 +56,15 @@ test("the uninitialized empty state no longer offers a create button", () => {
     new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
     "utf8",
   );
-  const emptyBlock = source.slice(
-    source.indexOf('state.status === "uninitialized"'),
-    source.indexOf("function CreateTaskForm"),
-  );
+  const formStart = source.indexOf("function CreateTaskForm");
+  // Anchor on the last empty-state container before the form: that is the
+  // uninitialized/empty branch, not the loading or no-project ones.
+  const emptyStart = source.lastIndexOf("project-task-empty", formStart);
+  const emptyBlock = source.slice(emptyStart, formStart);
   assert.doesNotMatch(emptyBlock, /onRequestCreate/);
+  // The empty branch still renders its title/body; only the button is gone.
+  assert.match(emptyBlock, /uninitializedTitle/);
+  assert.doesNotMatch(emptyBlock, /t\("newTask"\)/);
   // Header still wires the create entry.
   const headerBlock = source.slice(
     source.indexOf("project-task-header-actions"),
@@ -232,4 +241,17 @@ test("read-only note no longer claims the board alone is read-only", () => {
   const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
   assert.match(html, /board data is read-only/);
   assert.doesNotMatch(html, /This board is read-only\./);
+});
+
+test("detail composer ignores Enter that confirms an IME candidate", () => {
+  // Pin the convention shared with the main composer (Panels.tsx): Enter during
+  // composition must not send, or pinyin/Japanese input would fire early.
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /onKeyDown=\{\(event\) => \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
+  );
 });
