@@ -1859,34 +1859,6 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
     })
 }
 
-/// Drains outgoing traffic until the given turn reports completion.
-///
-/// Reads must happen against a settled display sequence: a turn that is still
-/// appending items legitimately advances the revision and should miss the
-/// cache.
-async fn wait_for_turn_completed(
-    outgoing_rx: &mut mpsc::Receiver<crate::outgoing_message::OutgoingEnvelope>,
-    turn_id: &str,
-) {
-    loop {
-        let envelope = tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, outgoing_rx.recv())
-            .await
-            .expect("timed out waiting for turn/completed")
-            .expect("outgoing channel closed");
-        let message = match envelope {
-            crate::outgoing_message::OutgoingEnvelope::ToConnection { message, .. } => message,
-            crate::outgoing_message::OutgoingEnvelope::Broadcast { message } => message,
-        };
-        if let crate::outgoing_message::OutgoingMessage::AppServerNotification(notification) =
-            message
-            && let app_server_protocol::ServerNotification::TurnCompleted(completed) = notification
-            && completed.turn.id == turn_id
-        {
-            return;
-        }
-    }
-}
-
 /// A real `thread/read` must reach the turn projection cache.
 ///
 /// The projection helper's own tests pass a revision explicitly, so they stay
@@ -1924,7 +1896,12 @@ fn thread_read_populates_and_hits_the_turn_projection_cache() -> Result<()> {
                     /*trace*/ None,
                 )
                 .await;
-            wait_for_turn_completed(&mut harness.outgoing_rx, &started_turn.turn.id).await;
+            wait_for_turn_completed(
+                &mut harness.outgoing_rx,
+                &thread_id,
+                &started_turn.turn.id,
+            )
+            .await;
 
             let counts_before =
                 crate::request_processors::turn_projection_cache_test_counts(thread_uuid);
