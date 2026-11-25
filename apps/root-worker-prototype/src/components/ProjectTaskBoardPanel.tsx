@@ -14,14 +14,20 @@ import { projectTasksText } from "../i18n/catalogs/projectTasks";
 import {
   buildProjectTaskColumns,
   buildProjectTaskMessage,
+  beginProjectTaskComposerSubmit,
   createProjectTaskIdempotencyKey,
   createProjectTaskRefreshGate,
   deliverProjectTaskMessage,
+  finishProjectTaskComposerSubmit,
+  initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
   projectTaskBadgeCount,
   projectTaskBoardStateFromSnapshot,
+  projectTaskComposerCanSubmit,
   projectTaskTotal,
+  updateProjectTaskComposerText,
   type ProjectTaskBoardState,
+  type ProjectTaskComposerState,
 } from "../lib/projectTaskBoard";
 import type { ProjectTask } from "../types";
 
@@ -29,9 +35,6 @@ type ProjectTaskBoardPanelProps = {
   cwd: string | null;
   /** Whether this panel is the active right-panel view. */
   active: boolean;
-  isWidened: boolean;
-  widenHintVisible: boolean;
-  onToggleWiden: () => void;
   onRequestCreate: () => void;
   createFormOpen: boolean;
   onCloseCreate: () => void;
@@ -74,9 +77,6 @@ function getSnapshotClient(): SnapshotClient | null {
 export function ProjectTaskBoardPanel({
   cwd,
   active,
-  isWidened,
-  widenHintVisible,
-  onToggleWiden,
   onRequestCreate,
   createFormOpen,
   onCloseCreate,
@@ -292,23 +292,9 @@ export function ProjectTaskBoardPanel({
           >
             {t("newTask")}
           </button>
-          <button
-            type="button"
-            className="project-task-action"
-            aria-pressed={isWidened}
-            aria-label={isWidened ? t("restoreWidth") : t("widen")}
-            onClick={onToggleWiden}
-          >
-            {isWidened ? t("restoreWidth") : t("widen")}
-          </button>
         </div>
       </header>
 
-      {isWidened && widenHintVisible ? (
-        <div className="project-task-note" role="status">
-          {t("widenHint")}
-        </div>
-      ) : null}
       {undeliveredMessage ? (
         <div className="project-task-note project-task-note-warn" role="status">
           <span>{t("messageFailed")}</span>
@@ -362,10 +348,11 @@ export function ProjectTaskBoardPanel({
         <TaskDetail
           task={selectedTask}
           onBack={() => setSelectedTaskId(null)}
+          onSendTaskMessage={onSendTaskMessage}
         />
       ) : state.status === "ready" ? (
         <div
-          className={`project-task-board${isWidened ? " widened" : ""}`}
+          className="project-task-board"
           ref={(node) => {
             if (node) {
               node.scrollLeft = boardScrollRef.current;
@@ -438,9 +425,6 @@ export function ProjectTaskBoardPanel({
               ? t("uninitializedBody")
               : t("emptyBody")}
           </p>
-          <button type="button" className="project-task-action" onClick={onRequestCreate}>
-            {t("newTask")}
-          </button>
         </div>
       )}
     </div>
@@ -523,11 +507,43 @@ function CreateTaskForm({
 export function TaskDetail({
   task,
   onBack,
+  onSendTaskMessage,
 }: {
   task: ProjectTask;
   onBack: () => void;
+  onSendTaskMessage?: (text: string) => Promise<void>;
 }) {
   const { t } = useI18n("projectTasks");
+  const [composer, setComposer] = useState<ProjectTaskComposerState>(
+    initialProjectTaskComposerState,
+  );
+  // Guards against a second submit that fires before React commits the
+  // pending state (e.g. a fast double Enter), independent of render timing.
+  const submittingRef = useRef(false);
+  const canSubmit = projectTaskComposerCanSubmit(composer);
+
+  const submit = useCallback(async () => {
+    if (submittingRef.current) {
+      return;
+    }
+    const begun = beginProjectTaskComposerSubmit(composer);
+    if (!begun) {
+      return;
+    }
+    submittingRef.current = true;
+    setComposer(begun.state);
+    const { delivered } = await deliverProjectTaskMessage(
+      onSendTaskMessage,
+      begun.text,
+    );
+    // Success clears the box; failure keeps the exact text plus a one-line
+    // status so the user can retry without retyping.
+    setComposer((current) =>
+      finishProjectTaskComposerSubmit(current, delivered),
+    );
+    submittingRef.current = false;
+  }, [composer, onSendTaskMessage]);
+
   return (
     <div className="project-task-detail">
       <button type="button" className="project-task-link" onClick={onBack}>
@@ -582,6 +598,50 @@ export function TaskDetail({
           {t("updated")}: {formatTimestamp(task.updatedAt)}
         </p>
       </section>
+      <form
+        className="project-task-composer"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <label className="project-task-field">
+          <span>{t("messageLabel")}</span>
+          <textarea
+            value={composer.text}
+            rows={2}
+            disabled={composer.pending}
+            placeholder={t("messagePlaceholder")}
+            onChange={(event) => {
+              const value = event.target.value;
+              setComposer((current) =>
+                updateProjectTaskComposerText(current, value),
+              );
+            }}
+            onKeyDown={(event) => {
+              // Enter sends; Shift+Enter inserts a newline.
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+          />
+        </label>
+        <div className="project-task-composer-actions">
+          <button
+            type="submit"
+            className="project-task-action"
+            disabled={!canSubmit}
+          >
+            {composer.pending ? t("messageSending") : t("messageSend")}
+          </button>
+        </div>
+        {composer.failed ? (
+          <p className="project-task-form-error" role="status">
+            {t("messageSendFailed")}
+          </p>
+        ) : null}
+      </form>
       <p className="project-task-readonly">{t("readOnlyNote")}</p>
     </div>
   );

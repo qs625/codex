@@ -97,9 +97,61 @@ export function projectTaskBadgeCount(state: ProjectTaskBoardState): string {
   return total > 0 ? String(total) : "";
 }
 
-export function nextProjectTaskWidenWidth(viewportWidth: number) {
-  // Widen to 760px, but never past the right panel's 50% cap.
-  return Math.min(760, Math.round(viewportWidth * 0.5));
+/**
+ * Detail-view message composer state.
+ *
+ * The composer only sends a plain user message to the current thread; it never
+ * writes tasks, status, or decisions. Keeping the transitions pure lets the
+ * component render the same rules the tests assert (empty = disabled, no
+ * double submit while pending, clear on success, retain on failure).
+ */
+export type ProjectTaskComposerState = {
+  text: string;
+  pending: boolean;
+  failed: boolean;
+};
+
+export function initialProjectTaskComposerState(): ProjectTaskComposerState {
+  return { text: "", pending: false, failed: false };
+}
+
+export function projectTaskComposerCanSubmit(
+  state: ProjectTaskComposerState,
+): boolean {
+  return !state.pending && state.text.trim().length > 0;
+}
+
+/**
+ * Begin a submit. Returns null when the composer is not submittable, which is
+ * what prevents a second send while one is already in flight.
+ */
+export function beginProjectTaskComposerSubmit(
+  state: ProjectTaskComposerState,
+): { state: ProjectTaskComposerState; text: string } | null {
+  if (!projectTaskComposerCanSubmit(state)) {
+    return null;
+  }
+  return {
+    state: { ...state, pending: true, failed: false },
+    text: state.text.trim(),
+  };
+}
+
+/** Resolve a submit: success clears the text; failure keeps it for retry. */
+export function finishProjectTaskComposerSubmit(
+  state: ProjectTaskComposerState,
+  delivered: boolean,
+): ProjectTaskComposerState {
+  return delivered
+    ? { text: "", pending: false, failed: false }
+    : { ...state, pending: false, failed: true };
+}
+
+export function updateProjectTaskComposerText(
+  state: ProjectTaskComposerState,
+  text: string,
+): ProjectTaskComposerState {
+  return { ...state, text, failed: false };
 }
 
 /**

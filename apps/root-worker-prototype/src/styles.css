@@ -10788,11 +10788,6 @@ button.input-fact-content {
   padding: 10px 12px;
 }
 
-.project-task-board.widened {
-  grid-auto-columns: minmax(0, 1fr);
-  overflow-x: hidden;
-}
-
 .project-task-column {
   display: flex;
   min-width: 0;
@@ -11008,4 +11003,17 @@ button.input-fact-content {
   margin: 0;
   color: #a8a29e;
   font-size: 11px;
+}
+
+.project-task-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(16, 24, 40, 0.08);
+}
+
+.project-task-composer-actions {
+  display: flex;
+  justify-content: flex-end;
 }

@@ -2,15 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  beginProjectTaskComposerSubmit,
   buildProjectTaskColumns,
   buildProjectTaskMessage,
   createProjectTaskIdempotencyKey,
   createProjectTaskRefreshGate,
   deliverProjectTaskMessage,
+  finishProjectTaskComposerSubmit,
+  initialProjectTaskComposerState,
   isProjectTaskSnapshotCurrent,
-  nextProjectTaskWidenWidth,
   projectTaskBadgeCount,
   projectTaskBoardStateFromSnapshot,
+  projectTaskComposerCanSubmit,
+  updateProjectTaskComposerText,
 } from "./projectTaskBoard";
 import type { ProjectTask, ProjectTaskSnapshotResult } from "../types";
 
@@ -162,12 +166,6 @@ test("badge is empty for loading/uninitialized and counts otherwise", () => {
   );
 });
 
-test("widen width is min(760, half the viewport)", () => {
-  assert.equal(nextProjectTaskWidenWidth(1728), 760);
-  assert.equal(nextProjectTaskWidenWidth(1440), 720);
-  assert.equal(nextProjectTaskWidenWidth(1000), 500);
-});
-
 test("auto message body is only title and description", () => {
   assert.equal(
     buildProjectTaskMessage({ title: "Fix login", description: "SSO path" }),
@@ -252,4 +250,72 @@ test("an in-flight snapshot is discarded once the project changes", () => {
   assert.equal(isProjectTaskSnapshotCurrent("/proj/a", null), false);
   // Defensive: a response with no request cwd is never current.
   assert.equal(isProjectTaskSnapshotCurrent(null, "/proj/a"), false);
+});
+
+test("composer submit is disabled for empty and whitespace-only text", () => {
+  assert.equal(
+    projectTaskComposerCanSubmit(initialProjectTaskComposerState()),
+    false,
+  );
+  assert.equal(
+    projectTaskComposerCanSubmit(
+      updateProjectTaskComposerText(initialProjectTaskComposerState(), "   "),
+    ),
+    false,
+  );
+  assert.equal(
+    projectTaskComposerCanSubmit(
+      updateProjectTaskComposerText(initialProjectTaskComposerState(), "hello"),
+    ),
+    true,
+  );
+});
+
+test("composer begin trims the text and blocks a second submit while pending", () => {
+  const typed = updateProjectTaskComposerText(
+    initialProjectTaskComposerState(),
+    "  please refine  ",
+  );
+  const begun = beginProjectTaskComposerSubmit(typed);
+  assert.ok(begun);
+  assert.equal(begun.text, "please refine");
+  assert.equal(begun.state.pending, true);
+  // A second submit while pending is dropped, so the message is not sent twice.
+  assert.equal(beginProjectTaskComposerSubmit(begun.state), null);
+});
+
+test("composer begin refuses empty text", () => {
+  assert.equal(
+    beginProjectTaskComposerSubmit(initialProjectTaskComposerState()),
+    null,
+  );
+});
+
+test("composer success clears the text; failure keeps it for retry", () => {
+  const begun = beginProjectTaskComposerSubmit(
+    updateProjectTaskComposerText(initialProjectTaskComposerState(), "do it"),
+  );
+  assert.ok(begun);
+
+  const cleared = finishProjectTaskComposerSubmit(begun.state, true);
+  assert.equal(cleared.text, "");
+  assert.equal(cleared.pending, false);
+  assert.equal(cleared.failed, false);
+
+  const failed = finishProjectTaskComposerSubmit(begun.state, false);
+  assert.equal(failed.text, "do it");
+  assert.equal(failed.pending, false);
+  assert.equal(failed.failed, true);
+  // Retrying is possible again once the failed submit settled.
+  assert.equal(projectTaskComposerCanSubmit(failed), true);
+});
+
+test("editing after a failure clears the failed flag", () => {
+  const failed = finishProjectTaskComposerSubmit(
+    { text: "keep", pending: true, failed: false },
+    false,
+  );
+  const edited = updateProjectTaskComposerText(failed, "keep going");
+  assert.equal(edited.failed, false);
+  assert.equal(edited.text, "keep going");
 });
