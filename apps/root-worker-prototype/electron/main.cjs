@@ -17,10 +17,6 @@ const {
   normalizeArtifactArguments,
 } = require("./artifactTool.cjs");
 const {
-  executeProjectTaskTool,
-  isProjectTaskToolCall,
-} = require("./projectTaskTool.cjs");
-const {
   ProjectTaskStore,
   normalizeProjectPath,
 } = require("./projectTaskStore.cjs");
@@ -400,6 +396,12 @@ const browserMcpTools = createBrowserMcpTools({
     await closeBrowserPanelTab(panel, tab.id);
     sendBrowserPanelState(panel);
   },
+  // Project tasks ride the same MCP server. The main process stays the sole
+  // owner of the store and the thread -> cwd map; the adapter only exposes
+  // them, so the model never sees thread identity or touches SQLite directly.
+  projectTaskStore: () => getProjectTaskStore(),
+  threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
+  broadcastProjectTasksChanged,
 });
 const browserMcpServer = createBrowserMcpServer(browserMcpTools);
 async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
@@ -1179,10 +1181,6 @@ appServerClient.on("request", (request) => {
     void handleArtifactToolCall(request);
     return;
   }
-  if (isProjectTaskToolCall(request)) {
-    void handleProjectTaskToolCall(request);
-    return;
-  }
   if (!isApprovalServerRequest(request)) {
     void appServerClient.rejectServerRequest(
       request.id,
@@ -1254,51 +1252,6 @@ function broadcastProjectTasksChanged(projectPath, version) {
 function rememberThreadCwd(threadId, cwd) {
   if (typeof threadId === "string" && threadId && typeof cwd === "string" && cwd) {
     threadCwdById.set(threadId, cwd);
-  }
-}
-
-// Run one client-side `manage_project_tasks` call. Writes land in the
-// client-owned SQLite store; reads never come through here.
-async function handleProjectTaskToolCall(request) {
-  const params = request?.params ?? {};
-  let response;
-  let mutatedProject = null;
-  try {
-    // The caller awaits this response with no timeout, so every failure path
-    // must still produce a typed tool response.
-    const store = getProjectTaskStore();
-    const result = executeProjectTaskTool(params.arguments, {
-      store,
-      defaultCwd: threadCwdById.get(params.threadId) ?? null,
-    });
-    response = result.response;
-    mutatedProject = result.mutatedProject;
-  } catch (error) {
-    response = {
-      success: false,
-      contentItems: [
-        {
-          type: "inputText",
-          text: JSON.stringify({
-            ok: false,
-            error: {
-              code: "internalError",
-              message: error instanceof Error ? error.message : String(error),
-            },
-          }),
-        },
-      ],
-    };
-  }
-  try {
-    await appServerClient.respondToServerRequest(request.id, response);
-  } catch (error) {
-    console.warn("[prototype] failed to answer manage_project_tasks call", error);
-  }
-  // Notify after the model has its reply so a renderer refresh can never delay
-  // the tool response.
-  if (mutatedProject) {
-    broadcastProjectTasksChanged(mutatedProject.projectPath, mutatedProject.version);
   }
 }
 
@@ -2309,7 +2262,8 @@ registerIpcHandler("codex:readGitCommitFileDiff", readGitCommitFileDiff);
 registerIpcHandler("codex:readGitFileDiff", readGitFileDiff);
 
 // Client-owned project task board. The renderer reads whole snapshots and
-// submits create intents; model-driven writes go through the dynamic tool.
+// submits create intents; model-driven reads and writes go through the
+// `manage_project_tasks` tool on the morpheus_browser MCP server.
 registerIpcHandler("codex:projectTasks:snapshot", (payload) => {
   try {
     return getProjectTaskStore().getSnapshot(payload?.cwd);

@@ -1,6 +1,5 @@
 const path = require("node:path");
 const { buildArtifactDynamicTool } = require("./artifactTool.cjs");
-const { buildProjectTaskDynamicTool } = require("./projectTaskTool.cjs");
 
 const CHAT_COMPAT_CWD_BASENAME = ".my-codex-root-worker-chat-cwd";
 // Only the native provider accepts dynamic tools; app-server rejects a
@@ -75,16 +74,15 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
       ? { permissions: ":read-only" }
       : { sandbox: "danger-full-access" }),
     threadSource: "user",
-    // Artifacts and project tasks are client-owned features, so their tools
-    // are declared here instead of being server-side builtins. External CLI
-    // root threads must omit them: app-server rejects dynamic tools on that
-    // path.
+    // Artifacts are a client-owned feature, so the tool is declared here
+    // instead of being a server-side builtin. Project tasks are NOT declared
+    // here: they ship through the `morpheus_browser` MCP server, whose
+    // `tools/list` is refreshed on app-server restart so schema changes reach
+    // existing threads. External CLI root threads must omit dynamic tools:
+    // app-server rejects them on that path.
     ...(supportsDynamicTools
       ? {
-          dynamicTools: [
-            buildArtifactDynamicTool(),
-            buildProjectTaskDynamicTool(),
-          ],
+          dynamicTools: [buildArtifactDynamicTool()],
         }
       : {}),
   });

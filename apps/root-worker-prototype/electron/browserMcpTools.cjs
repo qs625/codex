@@ -5,6 +5,11 @@ const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { fileURLToPath, pathToFileURL } = require("node:url");
 const { evaluateBrowserPage } = require("./browserMcpEvaluate.cjs");
+const {
+  PROJECT_TASK_TOOL_NAME,
+  buildProjectTaskToolSpec,
+  executeProjectTaskTool,
+} = require("./projectTaskTool.cjs");
 const string = { type: "string" };
 const schema = (properties, required) => ({
   type: "object", properties, required, additionalProperties: false,
@@ -35,6 +40,77 @@ const browserTool = {
 };
 browserTool.description += " Responses show Page, Result and DOM-derived YAML Snapshot sections from the same structured data; this is not a complete Playwright accessibility tree. Fill invalidates prior snapshot refs and returns snapshot_required without re-reading the page. Close destroys the owned tab; later operations on its old ID return tab_not_found. Screenshots are native MCP images, not disk links.";
 browserTool.description += " open/navigate also accept absolute local paths or file:// URLs for HTML/HTM preview without a server. Relative assets within that file's directory are supported. Other local file types return unsupported_local_file. Page URL is an opaque preview capability; do not reuse it as a caller-supplied URL.";
+
+// Published from the same MCP server as `browser` so a schema change reaches
+// existing threads after an app-server restart. The spec itself lives in
+// `projectTaskTool.cjs`; this file only wires it into `tools/list` and
+// `tools/call`.
+const projectTaskTool = buildProjectTaskToolSpec();
+
+// Render a `manage_project_tasks` outcome as a complete MCP CallToolResult.
+// The task tool's own envelope already carries `{ ok, error }`, so it is a
+// typed tool error (isError) rather than a JSON-RPC error, and never throws
+// past the store.
+function projectTaskCallResult(outcome) {
+  const text =
+    outcome?.response?.contentItems?.[0]?.text ??
+    JSON.stringify({
+      ok: false,
+      error: { code: "internalError", message: "Empty tool response." },
+    });
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    payload = {
+      ok: false,
+      error: { code: "internalError", message: "Malformed tool response." },
+    };
+  }
+  // `mcpResult` signals `browserMcpServer.cjs` to pass this complete
+  // CallToolResult through as-is instead of re-formatting it as a Browser
+  // response.
+  return {
+    mcpResult: {
+      content: [{ type: "text", text }],
+      structuredContent: payload,
+      isError: payload.ok !== true,
+    },
+  };
+}
+
+// Run one `manage_project_tasks` call from MCP. `defaultCwd` comes from the
+// main process's thread -> cwd map, so the model never supplies thread identity.
+// Every path returns a typed tool result; nothing may throw into the MCP
+// transport, where an uncaught throw would fail the whole call.
+function callProjectTaskTool(input, { threadId, adapter }) {
+  let store = null;
+  try {
+    store = adapter.projectTaskStore?.() ?? null;
+  } catch {
+    // A failing store getter degrades to the same typed `storeUnavailable`
+    // result the tool already produces for a null store.
+    store = null;
+  }
+  const defaultCwd =
+    typeof threadId === "string" && threadId
+      ? (adapter.threadCwd?.(threadId) ?? null)
+      : null;
+  const outcome = executeProjectTaskTool(input, { store, defaultCwd });
+  // Notify only after the model has its typed reply, matching the old dynamic
+  // tool path so a renderer refresh can never delay the response.
+  if (outcome?.mutatedProject) {
+    try {
+      adapter.broadcastProjectTasksChanged?.(
+        outcome.mutatedProject.projectPath,
+        outcome.mutatedProject.version,
+      );
+    } catch {
+      // A renderer refresh must never turn a landed write into a tool error.
+    }
+  }
+  return projectTaskCallResult(outcome);
+}
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
@@ -284,11 +360,14 @@ function createBrowserMcpTools(adapter) {
     error: tab.state.error,
   });
   return {
-    tools: [browserTool],
+    tools: [browserTool, projectTaskTool],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
     async callTool(toolName, input, { threadId, signal }) {
+      if (toolName === PROJECT_TASK_TOOL_NAME) {
+        return callProjectTaskTool(input, { threadId, adapter });
+      }
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");
       const { action, ...args } = input ?? {};
       const name = Object.hasOwn(actions, action) ? actions[action] : null;

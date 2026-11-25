@@ -1,12 +1,13 @@
 "use strict";
 
-// Client-side `manage_project_tasks` dynamic tool.
+// Client-side `manage_project_tasks` tool.
 //
-// This rides the existing client-owned dynamic tool channel (the same one
-// `publish_artifact` uses): the client declares it on `thread/start`, the model
-// calls it, and the Electron main process answers synchronously from its own
-// SQLite store. There is no app-server protocol change and no backend task
-// service — project tasks are a client-owned feature.
+// The tool spec is published by the in-process `morpheus_browser` MCP server
+// (`browserMcpTools.cjs`), so a schema change reaches existing threads after
+// the app-server restarts and re-runs `tools/list` — unlike a dynamic tool,
+// which is frozen into thread state at `thread/start`. Execution still lands in
+// this module: it calls the Electron main process's own SQLite store, with no
+// backend task service. Project tasks are a client-owned feature.
 //
 // The renderer reads whole snapshots over IPC. The model can also read the
 // same snapshot through the read-only `list` action; every other action
@@ -81,20 +82,12 @@ const PROJECT_TASK_INPUT_SCHEMA = {
   },
 };
 
-function buildProjectTaskDynamicTool() {
+function buildProjectTaskToolSpec() {
   return {
     name: PROJECT_TASK_TOOL_NAME,
     description: PROJECT_TASK_TOOL_DESCRIPTION,
     inputSchema: PROJECT_TASK_INPUT_SCHEMA,
   };
-}
-
-function isProjectTaskToolCall(request) {
-  return (
-    request?.method === "item/tool/call" &&
-    request?.params?.tool === PROJECT_TASK_TOOL_NAME &&
-    (request?.params?.namespace ?? null) === null
-  );
 }
 
 function toolErrorResponse(code, message) {
@@ -272,7 +265,6 @@ function resolveCwd(explicitCwd, defaultCwd) {
 module.exports = {
   PROJECT_TASK_ACTIONS,
   PROJECT_TASK_TOOL_NAME,
-  buildProjectTaskDynamicTool,
+  buildProjectTaskToolSpec,
   executeProjectTaskTool,
-  isProjectTaskToolCall,
 };
