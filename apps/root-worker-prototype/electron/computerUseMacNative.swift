@@ -1278,8 +1278,33 @@ func applicationInventory(_ object: [String: Any]) -> [String: Any] {
   ]
 }
 
+func mcpKernelProcessStartedAtMs(pid: pid_t) -> Int64? {
+  var info = proc_bsdinfo()
+  let expectedBytes = Int32(MemoryLayout<proc_bsdinfo>.size)
+  let readBytes = proc_pidinfo(
+    pid,
+    PROC_PIDTBSDINFO,
+    0,
+    &info,
+    expectedBytes
+  )
+  guard readBytes == expectedBytes else {
+    return nil
+  }
+  let milliseconds = Int64(info.pbi_start_tvsec) * 1_000 +
+    Int64(info.pbi_start_tvusec) / 1_000
+  return milliseconds > 0 ? milliseconds : nil
+}
+
 func mcpProcessStartedAtMs(_ app: NSRunningApplication) -> Int64? {
-  app.launchDate.map { Int64(($0.timeIntervalSince1970 * 1_000).rounded()) }
+  if let launchDate = app.launchDate {
+    return Int64((launchDate.timeIntervalSince1970 * 1_000).rounded())
+  }
+  // NSRunningApplication.launchDate is nil for processes spawned directly by
+  // another process (for example the Runtime Capsule launched by Morpheus),
+  // so fall back to the kernel start time to keep a stable per-instance
+  // identity for pid-reuse detection.
+  return mcpKernelProcessStartedAtMs(pid: app.processIdentifier)
 }
 
 func mcpWindowServerWindows(pid: pid_t) -> [[String: Any]] {

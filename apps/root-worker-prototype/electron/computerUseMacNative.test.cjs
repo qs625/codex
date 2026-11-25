@@ -5217,6 +5217,51 @@ function encodeTargetRef(payload) {
   ).toString("base64url")}`;
 }
 
+test("Swift process identity falls back to kernel start time when launchDate is nil", (t) => {
+  const swiftc = findSwiftc();
+  if (!swiftc) return t.skip("swiftc is not available");
+  const source = fs.readFileSync(nativeSourcePath, "utf8");
+  const start = source.indexOf("func mcpKernelProcessStartedAtMs(");
+  const end = source.indexOf("\nfunc mcpWindowServerWindows(", start);
+  assert.ok(start >= 0 && end > start);
+  const body = source.slice(start, end);
+  assert.match(body, /PROC_PIDTBSDINFO/);
+  assert.match(body, /guard readBytes == expectedBytes else/);
+  assert.match(body, /if let launchDate = app\.launchDate/);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "computer-use-start-identity-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const input = path.join(root, "fixture.swift");
+  const output = path.join(root, "fixture");
+  fs.writeFileSync(input, `
+import Darwin
+import Foundation
+struct NSRunningApplication {
+  var launchDate: Date?
+  var processIdentifier: pid_t
+}
+${body}
+let selfPid = getpid()
+let nilLaunch = NSRunningApplication(launchDate: nil, processIdentifier: selfPid)
+guard let first = mcpProcessStartedAtMs(nilLaunch) else {
+  fatalError("kernel start time fallback returned nil for a live pid")
+}
+guard let second = mcpProcessStartedAtMs(nilLaunch) else {
+  fatalError("kernel start time fallback returned nil on repeat call")
+}
+precondition(first > 0)
+precondition(first == second)
+let launchDate = Date(timeIntervalSince1970: 1_700_000_000.1234)
+let withLaunchDate = NSRunningApplication(launchDate: launchDate, processIdentifier: selfPid)
+precondition(mcpProcessStartedAtMs(withLaunchDate) == Int64((1_700_000_000.1234 * 1_000).rounded()))
+let bogus = NSRunningApplication(launchDate: nil, processIdentifier: -1)
+precondition(mcpProcessStartedAtMs(bogus) == nil)
+`);
+  const compiled = spawnSync(swiftc, [input, "-o", output], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(compiled.status, 0, compiled.stderr);
+  const result = spawnSync(output, [], { encoding: "utf8", timeout: 5_000 });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("Swift MCP target descriptors are cross-process, expiring, and freshly revalidated", () => {
   const helperSource = fs.readFileSync(nativeSourcePath, "utf8");
   assert.match(
