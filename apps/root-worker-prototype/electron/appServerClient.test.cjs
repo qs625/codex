@@ -18,6 +18,7 @@ const {
   resolveAppServerCommand,
   resolveAppServerLaunch,
   resolveLanEndpoint,
+  readTokenFile,
   writeTokenFile,
 } = require("./appServerClient.cjs");
 const { ensureMorpheusHomeDefaults } = require("./homeDefaults.cjs");
@@ -1672,6 +1673,136 @@ test("mobile websocket token file permissions are tightened on rewrite", () => {
 
   assert.equal(fs.readFileSync(tokenFile, "utf8"), "new-token\n");
   assert.equal(fs.statSync(tokenFile).mode & 0o777, 0o600);
+});
+
+test("mobile websocket token is reused across launches so restarts keep clients connected", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-reuse-"));
+  const tokenFile = path.join(dir, "root-worker-mobile-ws-token");
+  let generated = 0;
+  const options = {
+    morpheusHome: dir,
+    tokenFile,
+    writeTokenFile,
+    checkListenAvailable: async () => true,
+    randomToken: () => `generated-${++generated}`,
+  };
+  const env = { ROOT_WORKER_MOBILE_LISTEN: "ws://0.0.0.0:8910" };
+
+  const first = await buildMobileConnectionLaunch(env, options);
+  const firstContents = fs.readFileSync(tokenFile, "utf8");
+  // A second launch models either a second Host instance or a supervisor
+  // restart against the same shared token file.
+  const second = await buildMobileConnectionLaunch(env, options);
+
+  assert.equal(first.enabled, true);
+  assert.equal(first.token, "generated-1");
+  assert.equal(second.token, first.token);
+  assert.equal(generated, 1, "existing token must not trigger regeneration");
+  assert.equal(fs.readFileSync(tokenFile, "utf8"), firstContents);
+  assert.equal(fs.statSync(tokenFile).mode & 0o777, 0o600);
+});
+
+test("mobile websocket token is generated and persisted when the file is missing", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-missing-"));
+  const tokenFile = path.join(dir, "root-worker-mobile-ws-token");
+
+  const launch = await buildMobileConnectionLaunch(
+    { ROOT_WORKER_MOBILE_LISTEN: "ws://0.0.0.0:8910" },
+    {
+      morpheusHome: dir,
+      tokenFile,
+      writeTokenFile,
+      checkListenAvailable: async () => true,
+      randomToken: () => "fresh-token",
+    },
+  );
+
+  assert.equal(launch.enabled, true);
+  assert.equal(launch.token, "fresh-token");
+  assert.equal(fs.readFileSync(tokenFile, "utf8"), "fresh-token\n");
+});
+
+test("mobile websocket token regenerates when the file is empty or whitespace", async () => {
+  for (const contents of ["", "   \n\t\n"]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-blank-"));
+    const tokenFile = path.join(dir, "root-worker-mobile-ws-token");
+    fs.writeFileSync(tokenFile, contents, { mode: 0o600 });
+
+    const launch = await buildMobileConnectionLaunch(
+      { ROOT_WORKER_MOBILE_LISTEN: "ws://0.0.0.0:8910" },
+      {
+        morpheusHome: dir,
+        tokenFile,
+        writeTokenFile,
+        checkListenAvailable: async () => true,
+        randomToken: () => "regenerated",
+      },
+    );
+
+    assert.equal(launch.token, "regenerated");
+    assert.equal(fs.readFileSync(tokenFile, "utf8"), "regenerated\n");
+  }
+});
+
+test("ROOT_WORKER_MOBILE_TOKEN overrides the persisted file and rewrites it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-env-"));
+  const tokenFile = path.join(dir, "root-worker-mobile-ws-token");
+  fs.writeFileSync(tokenFile, "persisted-token\n", { mode: 0o600 });
+
+  const launch = await buildMobileConnectionLaunch(
+    {
+      ROOT_WORKER_MOBILE_LISTEN: "ws://0.0.0.0:8910",
+      ROOT_WORKER_MOBILE_TOKEN: "env-token",
+    },
+    {
+      morpheusHome: dir,
+      tokenFile,
+      writeTokenFile,
+      checkListenAvailable: async () => true,
+      randomToken: () => "should-not-be-used",
+    },
+  );
+
+  assert.equal(launch.token, "env-token");
+  assert.equal(fs.readFileSync(tokenFile, "utf8"), "env-token\n");
+});
+
+test("writeTokenFile leaves unchanged contents untouched and still enforces 0600", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-unchanged-"));
+  const tokenFile = path.join(dir, "token");
+  fs.writeFileSync(tokenFile, "stable-token\n", { mode: 0o644 });
+  const before = fs.statSync(tokenFile);
+
+  writeTokenFile(tokenFile, "stable-token");
+
+  const after = fs.statSync(tokenFile);
+  assert.equal(fs.readFileSync(tokenFile, "utf8"), "stable-token\n");
+  // No rewrite: the inode's mtime must not advance.
+  assert.equal(after.mtimeMs, before.mtimeMs);
+  assert.equal(after.mode & 0o777, 0o600);
+});
+
+test("readTokenFile treats a missing file as absent and trims whitespace", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-read-"));
+  const missing = path.join(dir, "missing");
+  assert.equal(readTokenFile(missing), null);
+
+  const present = path.join(dir, "present");
+  fs.writeFileSync(present, "  spaced-token  \n");
+  assert.equal(readTokenFile(present), "spaced-token");
+});
+
+test("writeTokenFile replaces atomically and leaves no temp residue", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "root-worker-token-atomic-"));
+  const tokenFile = path.join(dir, "token");
+  fs.writeFileSync(tokenFile, "old-token\n", { mode: 0o600 });
+
+  writeTokenFile(tokenFile, "rotated-token");
+
+  assert.equal(fs.readFileSync(tokenFile, "utf8"), "rotated-token\n");
+  assert.equal(fs.statSync(tokenFile).mode & 0o777, 0o600);
+  // Only the token file remains; the sibling temp file was renamed away.
+  assert.deepEqual(fs.readdirSync(dir), ["token"]);
 });
 
 test("mobile websocket endpoint resolves wildcard binds to a reachable host", () => {

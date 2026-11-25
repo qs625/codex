@@ -624,6 +624,7 @@ module.exports = {
   findPackagedComputerUseHelper,
   materializeCurrentComputerUseHelperApp,
   prepareAppServerWorkspace,
+  readTokenFile,
   resolveDefaultAppServerBinary,
   resolveAppServerCommand,
   resolveAppServerLaunch,
@@ -977,7 +978,20 @@ async function buildMobileConnectionLaunch(baseEnv = process.env, options = {}) 
       },
     };
   }
-  const token = baseEnv.ROOT_WORKER_MOBILE_TOKEN ?? options.randomToken?.();
+  const morpheusHome = options.morpheusHome ?? resolvePrototypeMorpheusHome(baseEnv);
+  const tokenFile =
+    options.tokenFile ??
+    path.join(morpheusHome, "root-worker-mobile-ws-token");
+  // Reuse the persisted token when no explicit override is configured.
+  // app-server reads this file once at startup, so rotating it on every
+  // launch/restart silently invalidates every connected mobile client and
+  // any second Host instance sharing the same file.
+  const envToken = baseEnv.ROOT_WORKER_MOBILE_TOKEN;
+  const persistedToken =
+    envToken == null
+      ? (options.readTokenFile ?? readTokenFile)(tokenFile)
+      : null;
+  const token = envToken ?? persistedToken ?? options.randomToken?.();
   if (!token) {
     return {
       enabled: false,
@@ -987,10 +1001,6 @@ async function buildMobileConnectionLaunch(baseEnv = process.env, options = {}) 
       },
     };
   }
-  const morpheusHome = options.morpheusHome ?? resolvePrototypeMorpheusHome(baseEnv);
-  const tokenFile =
-    options.tokenFile ??
-    path.join(morpheusHome, "root-worker-mobile-ws-token");
   options.writeTokenFile?.(tokenFile, token);
   const endpoint = resolveLanEndpoint(chosenListenUrl, baseEnv, options);
   return {
@@ -1111,9 +1121,44 @@ function mobileConnectionInfoEqual(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
+function readTokenFile(tokenFile) {
+  try {
+    const existing = fs.readFileSync(tokenFile, "utf8").trim();
+    return existing || null;
+  } catch {
+    // Missing or unreadable file: the caller generates a fresh token.
+    return null;
+  }
+}
+
 function writeTokenFile(tokenFile, token) {
+  const nextContents = `${token}\n`;
+  // Only touch the file when the token actually changes, so repeated launches
+  // (including supervisor restarts) do not churn mtime or risk a torn read.
+  try {
+    if (fs.readFileSync(tokenFile, "utf8") === nextContents) {
+      fs.chmodSync(tokenFile, 0o600);
+      return;
+    }
+  } catch {
+    // Fall through and write.
+  }
   fs.mkdirSync(path.dirname(tokenFile), { recursive: true });
-  fs.writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 });
+  // Write to a sibling temp file and rename, so a concurrent reader (another
+  // Host instance reusing the same token file) never observes a partial token.
+  const tempFile = `${tokenFile}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tempFile, nextContents, { mode: 0o600 });
+    fs.chmodSync(tempFile, 0o600);
+    fs.renameSync(tempFile, tokenFile);
+  } catch (error) {
+    try {
+      fs.unlinkSync(tempFile);
+    } catch {
+      // Best effort cleanup; the original error is what matters.
+    }
+    throw error;
+  }
   fs.chmodSync(tokenFile, 0o600);
 }
 
