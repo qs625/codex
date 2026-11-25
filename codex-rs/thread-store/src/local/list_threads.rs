@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use protocol::ThreadId;
+use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutConfig;
 use rollout::RolloutRecorder;
 use rollout::StateDbHandle;
@@ -178,21 +180,31 @@ pub(super) async fn list_thread_ids_with_active_subscriptions(
         )
         .await?;
 
-        for thread in page.items {
-            if authoritative_subscription_ids.contains(&thread.thread_id) {
-                continue;
-            }
-            let Some(rollout_path) = thread.rollout_path.as_deref() else {
-                continue;
-            };
-            let subscriptions =
-                read_thread::latest_thread_subscriptions_from_rollout_path(rollout_path).await?;
+        // Only threads SQLite has no snapshot for reach the rollout scan; a
+        // NULL `subscriptions` column means "no authoritative snapshot", not
+        // "no subscriptions", so those files must still be read.
+        let candidates = page
+            .items
+            .iter()
+            .filter(|thread| !authoritative_subscription_ids.contains(&thread.thread_id))
+            .filter_map(|thread| {
+                thread
+                    .rollout_path
+                    .as_deref()
+                    .map(|path| (thread.thread_id, path.to_path_buf()))
+            })
+            .collect::<Vec<_>>();
+        // Each scan is a whole-file read; running them serially leaves the
+        // blocking pool idle one file at a time. Bounded concurrency keeps the
+        // same work and the same result order while overlapping the reads.
+        let scanned = scan_rollout_subscriptions_bounded(store, candidates).await?;
+        for (thread_id, subscriptions) in scanned {
             if subscriptions
                 .as_ref()
                 .is_some_and(|subscriptions| !subscriptions.is_empty())
-                && seen.insert(thread.thread_id)
+                && seen.insert(thread_id)
             {
-                thread_ids.push(thread.thread_id);
+                thread_ids.push(thread_id);
             }
         }
 
@@ -204,6 +216,86 @@ pub(super) async fn list_thread_ids_with_active_subscriptions(
     }
 
     Ok(thread_ids)
+}
+
+/// How many rollout files the startup subscription enumeration reads at once.
+///
+/// Each scan is a full-file read whose cost is per-line buffer bookkeeping, not
+/// disk latency, so overlapping a few reads is what removes the stall; beyond
+/// this the win flattens. Kept equal to `STARTUP_SUBSCRIPTION_RESTORE_CONCURRENCY`
+/// in app-server, which bounds the restore work this feeds; the two are
+/// separate constants in separate crates, so keep them in sync by hand.
+const SUBSCRIPTION_SCAN_CONCURRENCY: usize = 8;
+
+// A zero width would make the scan loop spawn nothing and silently return no
+// subscriptions. Assert it at compile time so it also holds in release, where a
+// `debug_assert!` would be compiled out.
+const _: () = assert!(SUBSCRIPTION_SCAN_CONCURRENCY > 0);
+
+/// Scans `candidates` with a bounded sliding window, returning results in input
+/// order so the caller's thread-id ordering stays identical to a serial scan.
+///
+/// The window is kept full (a finished scan is replaced immediately) rather
+/// than processed in fixed chunks: the per-line buffer/`contains` work is CPU
+/// bound, and chunking lets the tail of each chunk run under-filled.
+///
+/// Two visible differences from a serial scan, both only on failure: the
+/// reported error is the first *completed* failure rather than the first in
+/// page order (still a `ThreadStoreError::Internal`), and a panicking scan
+/// surfaces as `Internal` instead of unwinding the caller.
+async fn scan_rollout_subscriptions_bounded(
+    store: &LocalThreadStore,
+    candidates: Vec<(ThreadId, PathBuf)>,
+) -> ThreadStoreResult<Vec<(ThreadId, Option<Vec<PersistedSubscription>>)>> {
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut remaining = candidates.into_iter().enumerate();
+    // `LocalThreadStore` is a cheap clone (shared Arcs); each task needs its own
+    // handle because `JoinSet::spawn` requires `'static`.
+    let store = store.clone();
+    for _ in 0..SUBSCRIPTION_SCAN_CONCURRENCY {
+        let Some((offset, (thread_id, path))) = remaining.next() else {
+            break;
+        };
+        tasks.spawn(scan_one_subscription_rollout(
+            store.clone(),
+            offset,
+            thread_id,
+            path,
+        ));
+    }
+    // Completion order is not input order, so collect by offset and sort once.
+    let mut scanned = Vec::new();
+    while let Some(joined) = tasks.join_next().await {
+        let joined = joined.map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to join rollout subscription scan: {err}"),
+        })?;
+        scanned.push(joined?);
+        if let Some((offset, (thread_id, path))) = remaining.next() {
+            tasks.spawn(scan_one_subscription_rollout(
+                store.clone(),
+                offset,
+                thread_id,
+                path,
+            ));
+        }
+    }
+    scanned.sort_by_key(|(offset, _, _)| *offset);
+    Ok(scanned
+        .into_iter()
+        .map(|(_, thread_id, subscriptions)| (thread_id, subscriptions))
+        .collect())
+}
+
+async fn scan_one_subscription_rollout(
+    store: LocalThreadStore,
+    offset: usize,
+    thread_id: ThreadId,
+    path: PathBuf,
+) -> ThreadStoreResult<(usize, ThreadId, Option<Vec<PersistedSubscription>>)> {
+    let subscriptions =
+        read_thread::latest_thread_subscriptions_from_rollout_path_tracked(&store, path.as_path())
+            .await?;
+    Ok((offset, thread_id, subscriptions))
 }
 
 async fn list_rollout_threads(
@@ -856,5 +948,81 @@ mod tests {
             .expect_err("invalid cursor should fail");
 
         assert!(matches!(err, ThreadStoreError::InvalidRequest { .. }));
+    }
+
+    /// The bounded scan must report results in input order even though tasks
+    /// finish out of order, because the caller pushes ids in that order.
+    ///
+    /// Candidate 0 is the largest file (slowest scan) and candidate 1 is the
+    /// smallest, so completion order is 1, 2, 0 — the opposite of input order
+    /// in the first two slots. A missing `sort_by_key(offset)` would surface as
+    /// a permuted result here.
+    #[tokio::test]
+    async fn scan_rollout_subscriptions_bounded_preserves_input_order() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+
+        let subscriptions = vec![PersistedSubscription::Schedule {
+            subscription_id: "ordered".to_string(),
+            schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }];
+        let mut candidates = Vec::new();
+        for (uuid, ts, padding) in [
+            (Uuid::from_u128(351), "2025-01-03T23-00-00", 400_000usize),
+            (Uuid::from_u128(352), "2025-01-03T23-10-00", 0),
+            (Uuid::from_u128(353), "2025-01-03T23-20-00", 100_000),
+        ] {
+            let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+            let path = write_session_file(home.path(), ts, uuid).expect("session file");
+            if padding > 0 {
+                use std::io::Write as _;
+                let filler = format!(
+                    r#"{{"timestamp":"{ts}","type":"event_msg","payload":{{"type":"token_count","padding":"{}"}}}}"#,
+                    "p".repeat(padding)
+                );
+                let mut file = std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(path.as_path())
+                    .expect("open session file");
+                writeln!(file, "{filler}").expect("append filler");
+            }
+            let mut meta = rollout::read_session_meta_line(path.as_path())
+                .await
+                .expect("session metadata");
+            assert_eq!(meta.meta.id, thread_id);
+            meta.meta.subscriptions = Some(subscriptions.clone());
+            rollout::append_rollout_item_to_path(
+                path.as_path(),
+                &protocol::protocol::RolloutItem::SessionMeta(meta),
+            )
+            .await
+            .expect("snapshot should be written");
+            candidates.push((thread_id, path));
+        }
+
+        let scanned = scan_rollout_subscriptions_bounded(&store, candidates.clone())
+            .await
+            .expect("bounded scan should succeed");
+        let ids = scanned
+            .iter()
+            .map(|(thread_id, _)| *thread_id)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            candidates
+                .iter()
+                .map(|(thread_id, _)| *thread_id)
+                .collect::<Vec<_>>(),
+            "results must stay in input order"
+        );
+        assert!(
+            scanned
+                .iter()
+                .all(|(_, subscriptions)| subscriptions.as_ref().is_some_and(|s| !s.is_empty()))
+        );
     }
 }

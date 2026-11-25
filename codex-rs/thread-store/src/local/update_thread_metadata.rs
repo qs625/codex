@@ -1488,6 +1488,195 @@ mod tests {
         );
     }
 
+    /// A SQLite row whose `subscriptions` column is NULL still needs the
+    /// rollout scan: NULL means "no authoritative snapshot", not "no
+    /// subscriptions", and the rollout may hold a snapshot SQLite never saw.
+    ///
+    /// The scan count is asserted so a future "NULL means skip" shortcut fails
+    /// here instead of silently dropping a restored subscription.
+    #[tokio::test]
+    async fn active_subscription_listing_scans_null_rows_and_keeps_rollout_snapshots() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+
+        let subscriptions = vec![PersistedSubscription::Schedule {
+            subscription_id: "legacy_only".to_string(),
+            schedule: ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }];
+
+        // Two threads with an explicit NULL `subscriptions` column: one whose
+        // rollout carries a snapshot, one whose rollout does not.
+        let mut expected_ids = Vec::new();
+        for (uuid, snapshot) in [
+            (Uuid::from_u128(331), Some(subscriptions.clone())),
+            (Uuid::from_u128(332), None),
+        ] {
+            let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+            let path =
+                write_session_file(home.path(), "2025-01-03T21-00-00", uuid).expect("session file");
+            if let Some(snapshot) = snapshot {
+                apply_thread_subscriptions_to_rollout(
+                    path.as_path(),
+                    thread_id,
+                    snapshot.as_slice(),
+                )
+                .await
+                .expect("legacy snapshot should be written");
+                expected_ids.push(thread_id);
+            }
+            let mut builder =
+                ThreadMetadataBuilder::new(thread_id, path, Utc::now(), SessionSource::Cli);
+            builder.model_provider = Some(config.default_model_provider_id.clone());
+            builder.cwd = home.path().to_path_buf();
+            builder.cli_version = Some("test_version".to_string());
+            let mut metadata = builder.build(config.default_model_provider_id.as_str());
+            metadata.subscriptions = None;
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("NULL subscription row should persist");
+            assert_eq!(
+                runtime
+                    .get_thread_subscriptions(thread_id)
+                    .await
+                    .expect("subscriptions should be readable"),
+                None,
+                "the row must really be NULL, not an empty snapshot"
+            );
+        }
+
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        store.subscription_rollout_scans.store(0, ordering);
+        let listed = store
+            .list_thread_ids_with_active_subscriptions()
+            .await
+            .expect("active subscription threads should list");
+        assert_eq!(listed, expected_ids);
+        assert_eq!(
+            store.subscription_rollout_scans.load(ordering),
+            2,
+            "both NULL rows must still be scanned"
+        );
+    }
+
+    /// A thread with no SQLite row at all is a pure legacy rollout and must
+    /// keep being discovered by the scan.
+    #[tokio::test]
+    async fn active_subscription_listing_scans_threads_without_sqlite_rows() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(333);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path =
+            write_session_file(home.path(), "2025-01-03T21-10-00", uuid).expect("session file");
+        let subscriptions = vec![PersistedSubscription::Schedule {
+            subscription_id: "rowless".to_string(),
+            schedule: ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }];
+        apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, subscriptions.as_slice())
+            .await
+            .expect("legacy snapshot should be written");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config, Some(runtime.clone()));
+        assert!(
+            runtime
+                .get_thread(thread_id)
+                .await
+                .expect("thread lookup should work")
+                .is_none(),
+            "the thread must have no SQLite row for this test"
+        );
+
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        store.subscription_rollout_scans.store(0, ordering);
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("active subscription threads should list"),
+            vec![thread_id]
+        );
+        assert_eq!(store.subscription_rollout_scans.load(ordering), 1);
+    }
+
+    /// An explicit empty array is an authoritative "cleared" snapshot: the
+    /// thread is not listed and the rollout is never scanned.
+    #[tokio::test]
+    async fn active_subscription_listing_skips_explicit_empty_snapshot_without_scanning() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(334);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let path =
+            write_session_file(home.path(), "2025-01-03T21-20-00", uuid).expect("session file");
+        // The rollout still carries an old active snapshot; the cleared SQLite
+        // snapshot must win and the scan must not even run.
+        let stale = vec![PersistedSubscription::Schedule {
+            subscription_id: "stale".to_string(),
+            schedule: ScheduleSpec::EveryInterval {
+                interval_ms: 60_000,
+            },
+            label: None,
+            message: None,
+        }];
+        apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, stale.as_slice())
+            .await
+            .expect("stale snapshot should be written");
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.subscriptions = Some(Vec::new());
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("cleared snapshot should persist");
+        let store = LocalThreadStore::new(config, Some(runtime));
+
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        store.subscription_rollout_scans.store(0, ordering);
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("active subscription threads should list"),
+            Vec::new()
+        );
+        assert_eq!(
+            store.subscription_rollout_scans.load(ordering),
+            0,
+            "an authoritative empty snapshot must not trigger a rollout scan"
+        );
+    }
+
     #[tokio::test]
     async fn update_thread_metadata_preserves_memory_mode_when_updating_git_info() {
         let home = TempDir::new().expect("temp dir");
