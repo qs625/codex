@@ -77,6 +77,12 @@ li{margin:4px 0}
   <a href="#step-empty">7 · 空项目</a>
   <a href="#step-notool">8 · 尚未初始化</a>
   <a href="#step-narrow">9 · 最小宽度</a>
+  <div class="nav-group">增量修订</div>
+  <a href="#step-status-color">10 · 状态色语义</a>
+  <a href="#step-markdown">11 · Markdown 标题与描述</a>
+  <a href="#step-timeline">12 · 进展时间线</a>
+  <a href="#step-actor">13 · 处理者归属</a>
+  <a href="#step-narrow-increment">14 · 窄面板复核</a>
   <div class="nav-group">实现</div>
   <a href="#contract">交互 contract</a>
   <a href="#ownership">Typed ownership</a>
@@ -110,6 +116,20 @@ li{margin:4px 0}
     </button>
     <figcaption><b>入口。</b>任务板默认收起，不改变全局默认视图；rail 底部新增第 8 个图标，徽标显示当前项目任务总数（此基线 5 个）。点击后展开到现有 <code>rightPanelWidth</code>。</figcaption>
   </figure>
+  <div class="pair" style="margin-top:14px">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-board-current.png" data-source="真实 ProjectTaskBoardPanel 组件 + 固定 fixture 快照 / 2026-11-25" data-caption="当前实现：三态只有灰阶，卡片只显示作者字符串">
+        <img src="assets/baseline-board-current.png" alt="真实当前任务板实现：待处理、处理中、处理完三列都用相近灰阶，卡片底部显示作者字符串">
+      </button>
+      <figcaption><b>当前实现 baseline。</b>用真实 <code>ProjectTaskBoardPanel</code> 与固定快照渲染，不是设计稿。三态只有灰阶差异，卡片显示 <code>progress[0].author</code> 原文，最长显示 <code>/self/owner_dev/reviewer</code>。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-detail-current.png" data-source="真实 TaskDetail 组件 + 固定 fixture 快照 / 2026-11-25" data-caption="当前实现：标题描述纯文本，进度为普通列表">
+        <img src="assets/baseline-detail-current.png" alt="真实当前任务详情实现：标题与描述为纯文本，进展是普通编号列表，每行只有时间没有处理者">
+      </button>
+      <figcaption><b>当前详情 baseline。</b>标题与描述不解析 Markdown；进展是普通 <code>ol</code>，每条只有文本和时间，没有 actor，也不是时间线。</figcaption>
+    </figure>
+  </div>
 </section>
 
 <section id="decision" data-review-section="decision">
@@ -223,13 +243,13 @@ li{margin:4px 0}
 
 <section id="step-detail" data-review-section="storyboard" data-review-step="6">
   <h2>6 · 任务详情</h2>
-  <p>点击任意卡片，右侧面板内从看板切到详情，带“返回看板”；不弹模态、不全屏。详情固定信息架构：返回看板 + 状态 + 标题 + 描述 + 决策块 + 当前进展 + 元信息 + 只读说明。</p>
+  <p>点击任意卡片，右侧面板内从看板切到详情，带“返回看板”；不弹模态、不全屏。详情固定信息架构：返回看板 + 状态 + 当前处理者 + 标题 + 描述 + 决策块 + 当前进展 + 元信息。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-detail.png" data-source="生成设计 / 真实安装态 shell" data-caption="任务详情：返回、状态、标题、描述、决策块、进展时间线、元信息与只读说明">
-        <img src="assets/state-detail.png" alt="完整 Morpheus 界面：右侧任务详情含返回看板、状态、标题、描述、需要你决策的具体问题、按时间倒序的当前进展时间线、任务元信息与只读说明">
+      <button type="button" data-morpheus-review-image="assets/design-shell-detail.png" data-source="生成设计 / 真实安装态 shell + 真实 MarkdownContent 渲染" data-caption="任务详情：返回、状态、Markdown 标题与描述、决策块、进展时间线、元信息">
+        <img src="assets/design-shell-detail.png" alt="完整 Morpheus 界面：右侧任务详情含返回看板、蓝色处理中状态、带行内代码的标题、Markdown 描述、需要你决策的问题、带 actor 与时间的进展时间线">
       </button>
-      <figcaption><b>动作后。</b>标题下先显示任务描述；“需要你决策”用文字 + 警示图标给出具体问题；“当前进展”是最新在上的时间线，每条带时间；末尾只读说明。返回看板后恢复原滚动位置。</figcaption>
+      <figcaption><b>动作后。</b>标题与描述走受限 Markdown；决策块用文字 + 警示图标；“当前进展”是最新在上的时间线，每条带 actor 与时间。返回看板后恢复原滚动位置。</figcaption>
     </figure>
     <figure>
       <button type="button" data-morpheus-review-image="assets/reference-jira-issue-detail.png" data-source="https://www.atlassian.com/software/jira/features · 2026-11-24" data-caption="Jira 官方任务详情：标题、描述、活动流与右侧属性栏">
@@ -281,19 +301,196 @@ li{margin:4px 0}
 
 <section id="step-narrow" data-review-section="storyboard" data-review-step="9">
   <h2>9 · 右栏最小宽度</h2>
-  <p>面板拖到最窄时看板不压缩三栏：每栏保底 210px、横向滚动。最小宽度是视口的 22%（1440 视口约 317px），由 <code>clampPanelWidth</code> 决定；这里用 1440 视口的 317px 验证，包含创建后的 6 个任务与“需要你决策”提示。</p>
+  <p>面板拖到最窄时看板不压缩三栏：每栏保底 210px、横向滚动。最小宽度是视口的 22%，1440 视口下面板 317px、内容区 271px，由 <code>clampPanelWidth</code> 决定；这里用真实组件测量的最窄内容区验证。</p>
   <div class="pair">
     <figure>
-      <button type="button" data-morpheus-review-image="assets/state-narrowmin.png" data-source="生成设计 / 真实安装态 shell" data-caption="右栏 317px 最小宽度下的任务板">
-        <img src="assets/state-narrowmin.png" alt="完整 Morpheus 界面：1440 视口下右侧面板 317 像素，任务看板横向滚动，第一栏完整并含需要你决策提示">
+      <button type="button" data-morpheus-review-image="assets/design-shell-narrow.png" data-source="生成设计 / 真实安装态 shell + 真实组件测量" data-caption="右栏 22% 最小宽度下的任务板（内容区 271px）">
+        <img src="assets/design-shell-narrow.png" alt="完整 Morpheus 界面：1440 视口下右侧面板最窄，任务看板横向滚动，第一栏完整可读，新建按钮收为加号图标">
       </button>
-      <figcaption><b>动作后。</b>横向滚动是唯一降级方式；rail 仍固定 46px。决策提示在窄卡片里换行但不被裁切，标题与摘要不省略。</figcaption>
+      <figcaption><b>动作后。</b>横向滚动是唯一降级方式；rail 仍固定 46px。头部新建收为 28px 加号按钮，状态文字与 actor 仍完整，标题与摘要不省略。</figcaption>
     </figure>
     <figure>
       <button type="button" data-morpheus-review-image="assets/reference-notion-board.png" data-source="https://www.notion.com/help/views-filters-and-sorts · 2026-11-24" data-caption="Notion 官方 Board 页面局部">
         <img src="assets/reference-notion-board.png" alt="Notion 官方 Board 页面局部的三列横向排列">
       </button>
       <figcaption><b>采用：</b>状态列横向排列，不折叠成下拉选择器。<b>拒绝：</b>把列压缩到不可读。<b>证据限制：</b>该图不是窄容器截图；210px 最小列宽来自本设计约束。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="step-status-color" data-review-section="storyboard" data-review-step="10">
+  <h2>10 · 三态与决策的颜色语义</h2>
+  <p>颜色只做辅助：<code>○ 待处理</code> 保持中性灰，<code>◐ 处理中</code> 用克制的蓝，<code>✓ 处理完</code> 用低饱和绿；决策继续用琥珀，但与 doing 分开。三态文字、glyph 与列计数都保留，色盲用户不依赖色相也能读。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-board.png" data-source="生成设计 / 真实安装态 shell + 真实组件结构" data-caption="修订后看板：三态颜色可区分，决策用独立琥珀">
+        <img src="assets/design-shell-board.png" alt="完整 Morpheus 界面：任务看板三列分别用中性灰、克制蓝、低饱和绿区分，处理中卡片上的决策提示为独立琥珀色，并保留图标和文字">
+      </button>
+      <figcaption><b>动作后。</b>列左侧 2px 细条、状态 pill 与 glyph 使用同一色系；decision 不改变任务三态，只叠加琥珀块。颜色克制，不与 rail 橙色 active 条抢主次。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-jira-kanban-board.png" data-source="https://www.atlassian.com/software/jira/features/kanban-boards · 2026-11-24" data-caption="Jira 官方 Kanban 截图：列头与状态标记">
+        <img src="assets/reference-jira-kanban-board.png" alt="Jira 官方 Kanban 看板真实截图：TO DO、IN PROGRESS、IN QA、DONE 四列，列头文字与完成列绿色勾选标记">
+      </button>
+      <figcaption><b>采用：</b>列头同时有状态文字和完成勾，颜色不是唯一信息。<b>拒绝：</b>Jira 高饱和的彩色任务类型图标与优先级箭头——Morpheus 卡片保持单一状态语义。<b>证据限制：</b>该图是亮色主题，不能证明深色 token。</figcaption>
+    </figure>
+  </div>
+  <h3>Token 与对比度</h3>
+  <p class="note">以下对比度为前景文字/图标与自身背景的实际计算结果，按 WCAG 2.1 相对亮度公式得出；正文与 10–11px 状态文字均要求 ≥4.5:1，三者与 decision 都通过。</p>
+  <table>
+    <thead><tr><th>语义</th><th>浅色前景 / 背景</th><th>浅色对比度</th><th>深色前景 / 背景</th><th>深色对比度</th></tr></thead>
+    <tbody>
+      <tr><td>待处理 todo</td><td><code>#57534e</code> / <code>#f5f5f4</code></td><td>6.99:1</td><td><code>#d6d3d1</code> / <code>#2a2724</code></td><td>9.97:1</td></tr>
+      <tr><td>处理中 doing</td><td><code>#2f5f8a</code> / <code>#eef4fa</code></td><td>6.07:1</td><td><code>#a8c8e8</code> / <code>#1b2633</code></td><td>8.82:1</td></tr>
+      <tr><td>处理完 done</td><td><code>#2f6b4f</code> / <code>#eff6f0</code></td><td>5.73:1</td><td><code>#9fd0b2</code> / <code>#17251c</code></td><td>9.21:1</td></tr>
+      <tr><td>需要决策</td><td><code>#8a5a12</code> / <code>#fdf8ee</code></td><td>5.59:1</td><td><code>#e8c58a</code> / <code>#2a2216</code></td><td>9.55:1</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Morpheus 当前只有浅色主题，深色值作为 token 预留，不在本轮伪造深色界面截图。深色值需在主题落地时用真实主题背景复测，不能直接沿用本表。</p>
+</section>
+
+<section id="step-markdown" data-review-section="storyboard" data-review-step="11">
+  <h2>11 · 标题与描述的受限 Markdown</h2>
+  <p>任务标题和描述允许少量 Markdown：粗体、斜体、行内代码、链接、列表、引用、代码块与 GFM 表格；禁止原始 HTML、图片、视频、iframe 与任意脚本。超长描述默认折叠到约 210px，以渐隐提示“展开全文”，展开后完整渲染。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-detail-long-collapsed.png" data-source="生成设计 / 真实 MarkdownContent + remark-gfm" data-caption="长描述默认折叠：保留标题、列表、表格与代码块首部">
+        <img src="assets/design-shell-detail-long-collapsed.png" alt="完整 Morpheus 界面：任务详情的长 Markdown 描述默认折叠，显示标题、嵌套列表、引用和表格，底部渐隐并有展开全文按钮">
+      </button>
+      <figcaption><b>默认态。</b>折叠只裁可视高度，不截断 DOM 或丢失内容；展开按钮是原生 button，可用键盘触发。标题行内代码按同一受限规则渲染。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-detail-long-expanded.png" data-source="生成设计 / 真实 MarkdownContent + remark-gfm" data-caption="展开后完整渲染：列表、表格、代码块与链接">
+        <img src="assets/design-shell-detail-long-expanded.png" alt="完整 Morpheus 界面：任务详情展开后的长 Markdown 描述，包含二级标题、嵌套列表、引用、两列表格、TypeScript 代码块和链接">
+      </button>
+      <figcaption><b>展开后。</b>表格有边框与表头底色，代码块横向滚动而不撑破面板；链接沿用现有打开规则。图片语法显示为 alt 文本，不加载远程资源。</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-github-issue-markdown.png" data-source="https://github.com/facebook/react/issues/29000 · 2026-11-25" data-caption="GitHub Issue 真实 Markdown 渲染">
+        <img src="assets/reference-github-issue-markdown.png" alt="GitHub Issue 真实截图：Markdown 标题、行内代码、有序列表、代码块与链接的排版">
+      </button>
+      <figcaption><b>采用：</b>标题层级、行内代码浅底、列表缩进与代码块独立背景。<b>拒绝：</b>GitHub 的任务列表勾选框、@ 提及自动链接、图片直接加载——任务详情只读且不引入额外交互。<b>证据限制：</b>该图未包含表格，表格样式来自本设计。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-detail-current.png" data-source="真实 TaskDetail 组件 + 固定 fixture 快照 / 2026-11-25" data-caption="当前实现：同样的描述不解析 Markdown">
+        <img src="assets/baseline-detail-current.png" alt="真实当前任务详情：标题与描述为纯文本，Markdown 语法不会被渲染">
+      </button>
+      <figcaption><b>对比。</b>当前实现把 <code>**粗体**</code>、反引号与列表都当纯文本；修订后只对标题和描述启用受限渲染，进展文本仍保持纯文本。</figcaption>
+    </figure>
+  </div>
+  <table>
+    <thead><tr><th>Markdown 项</th><th>规则</th><th>理由</th></tr></thead>
+    <tbody>
+      <tr><td>粗体 / 斜体 / 删除线</td><td>允许</td><td>纯排版，无外部资源与交互。</td></tr>
+      <tr><td>行内代码 / 代码块</td><td>允许，代码块可横向滚动</td><td>任务描述常含路径与命令；不执行、不引入语法高亮依赖。</td></tr>
+      <tr><td>有序 / 无序 / 嵌套列表</td><td>允许</td><td>复现步骤与验收清单的主要结构。</td></tr>
+      <tr><td>引用块</td><td>允许</td><td>表达约束或注意事项，使用中性左边线。</td></tr>
+      <tr><td>链接</td><td>允许，沿用现有 <code>MarkdownContent</code> 链接打开规则</td><td>不新开浏览器窗口逻辑，不绕过 Host 的链接策略。</td></tr>
+      <tr><td>GFM 表格</td><td>允许，紧凑边框</td><td>对比项与参数表比长段落更易扫读。</td></tr>
+      <tr><td>原始 HTML / script / iframe</td><td>禁止，按纯文本转义</td><td>任务内容由模型写入，不能成为注入面。</td></tr>
+      <tr><td>图片 / 视频</td><td>禁止加载，图片只显示 alt 文本</td><td>避免远程请求、隐私泄露与未知尺寸撑破窄面板。</td></tr>
+      <tr><td>任务列表勾选框</td><td>不启用交互，按普通列表显示</td><td>任务状态只能由后端工具推进，详情内不出现可点的第二套状态。</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><b>实现约束：</b>复用 <code>MarkdownContent</code> 的 <code>remarkGfm</code> 与链接处理，但传入受限组件映射：图片渲染为 alt 文本，禁用原始 HTML（<code>skipHtml</code>），不启用任务列表插件。超长阈值按渲染高度而非字符数，折叠状态不改变可访问树中的完整文本。</p>
+</section>
+
+<section id="step-timeline" data-review-section="storyboard" data-review-step="12">
+  <h2>12 · 当前进展时间线</h2>
+  <p>“当前进展”改为纵向时间线，最新一条在最上；节点与连线表达先后，最新节点用 doing 蓝强调。每条显示文本、actor 与时间。只有一条时不画上下延伸线；零条时显示“还没有进展”而不是空线。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-detail.png" data-source="生成设计 / 真实安装态 shell + 真实组件结构" data-caption="多条进展：最新在上，节点与连线连续">
+        <img src="assets/design-shell-detail.png" alt="完整 Morpheus 界面：任务详情当前进展为纵向时间线，三条记录从上到下由新到旧，最新节点为蓝色实心，每条带 actor 与时间">
+      </button>
+      <figcaption><b>多条。</b>最新在上，首节点蓝色实心，其余为中性空心点；连线 1px 中性色，最后一条不再向下延伸。文本换行时节点保持与首行对齐。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-detail-single.png" data-source="生成设计 / 真实安装态 shell + 真实组件结构" data-caption="单条进展：节点兼作首尾，不画多余连线">
+        <img src="assets/design-shell-detail-single.png" alt="完整 Morpheus 界面：任务详情只有一条进展，时间线不画上下延伸线，节点同时表示首尾，仍显示 actor 与时间；界面正文没有额外说明文字">
+      </button>
+      <figcaption><b>单条。</b>不画上下延伸线，节点兼作首尾，避免出现“悬空线”。零条时该区域只显示一句空文案，不渲染 <code>ol</code>。</figcaption>
+    </figure>
+  </div>
+  <figure style="margin-top:14px">
+    <button type="button" data-morpheus-review-image="assets/design-shell-detail-empty-progress.png" data-source="生成设计 / 真实安装态 shell + 真实组件结构" data-caption="零条进展：只显示空文案，不渲染 ol 与节点">
+      <img src="assets/design-shell-detail-empty-progress.png" alt="完整 Morpheus 界面：任务详情的当前进展区域只有“还没有进展。”一句空文案，没有节点、连线或列表，详情其余结构保持完整">
+    </button>
+    <figcaption><b>零条。</b>不渲染 <code>ol</code>、节点或连线，只保留一句空文案；描述、决策块与元信息不塌陷。空文案是普通文本，不是可点击入口。</figcaption>
+  </figure>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-jira-issue-detail.png" data-source="https://www.atlassian.com/software/jira/features · 2026-11-24" data-caption="Jira 官方任务详情：Activity 流的作者与时间">
+        <img src="assets/reference-jira-issue-detail.png" alt="Jira 官方任务详情截图：Activity 区每条评论左侧有作者头像，作者名旁是相对时间，下面是正文">
+      </button>
+      <figcaption><b>采用：</b>每条进展把作者与时间放在正文下方同一行，形成稳定的阅读顺序。<b>拒绝：</b>头像、相对时间（“1 day ago”）与评论编辑动作——本设计用绝对时间且只读。<b>证据限制：</b>Jira 是平铺 Activity 列表，没有节点与连线，不能证明时间线样式。</figcaption>
+    </figure>
+  </div>
+  <p class="note"><b>规格：</b>时间线左边距 3px，节点 10px（含 2px 背景描边），连线 1px；条目间距 13px。窄面板不改变方向和节点尺寸，只让文本与 actor 换行。排序使用快照中的 <code>seq</code> 倒序，不按客户端时钟重排；同一秒内仍保持服务端顺序。</p>
+</section>
+
+<section id="step-actor" data-review-section="storyboard" data-review-step="13">
+  <h2>13 · 当前处理者与 actor 归属</h2>
+  <p>卡片右上和详情状态行显示“当前由哪个 child agent 处理”；时间线每条显示 actor。归属由客户端在调用 <code>manage_project_tasks</code> 时按线程 <code>agentPath</code> 末段写入 <code>progress.author</code>，不信任模型自报，也不新增数据库字段。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-board.png" data-source="生成设计 / 真实安装态 shell + 真实组件结构" data-caption="卡片：状态在左，当前处理者在右">
+        <img src="assets/design-shell-board.png" alt="完整 Morpheus 界面：任务卡片右上显示当前处理者 agent 名，未指派任务显示未指派，处理完卡片显示已完成">
+      </button>
+      <figcaption><b>卡片。</b>只显示末段名（<code>reviewer</code>、<code>owner_dev</code>、<code>self</code>），超过 112px 省略；完整路径放 <code>title</code> 与详情。无 actor 时显示斜体“未指派”，不猜测。<code>done</code> 卡片不再显示 actor，改为“已完成”。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-detail.png" data-source="生成设计 / 真实安装态 shell + 真实组件结构" data-caption="详情：当前处理者与完整 agentPath">
+        <img src="assets/design-shell-detail.png" alt="完整 Morpheus 界面：任务详情状态行显示当前处理者 reviewer，并在下一行给出完整路径 /self/owner_dev/reviewer">
+      </button>
+      <figcaption><b>详情。</b>状态行显示末段名，下一行给完整 <code>/self/owner_dev/reviewer</code>，窄宽自动换行。时间线每条 actor 使用同一末段规则，历史自由文本原样显示但去掉绿色在线点。</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-jira-issue-detail.png" data-source="https://www.atlassian.com/software/jira/features · 2026-11-24" data-caption="Jira 官方任务详情：Assignee 单一当前负责人">
+        <img src="assets/reference-jira-issue-detail.png" alt="Jira 官方任务详情截图：右侧 Details 栏的 Assignee 字段只显示一个当前负责人，并带 Assign to me 操作">
+      </button>
+      <figcaption><b>采用：</b>“当前处理者”是单值字段，放在状态旁边，不铺开历史。<b>拒绝：</b><code>Assign to me</code> 与 Assignee 下拉——本设计只读，归属由客户端按 <code>agentPath</code> 写入。<b>证据限制：</b>Jira 的负责人是用户账号，没有 child agent 路径概念；路径展示为本设计自有。</figcaption>
+    </figure>
+  </div>
+  <table>
+    <thead><tr><th>输入 <code>agentPath</code></th><th>写入 <code>progress.author</code></th><th>显示</th></tr></thead>
+    <tbody>
+      <tr><td><code>/self/owner_dev</code></td><td><code>owner_dev</code></td><td>末段名，完整路径在详情</td></tr>
+      <tr><td><code>/self</code></td><td><code>self</code></td><td><code>self</code></td></tr>
+      <tr><td><code>/self/owner_dev/reviewer</code></td><td><code>reviewer</code></td><td><code>reviewer</code>，完整路径在详情</td></tr>
+      <tr><td>历史值 <code>PM</code> 等自由文本</td><td>保持原值</td><td>原样显示，不加在线点，不当成可解析路径</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><b>写入边界：</b>客户端在工具调用入口解析当前线程 <code>agentPath</code>，覆盖模型传入的 <code>author</code>；无 <code>agentPath</code> 时写 <code>null</code> 并显示“未指派”。历史记录不回填、不改写。当前 agent 仍取最新一条 <code>progress[0]</code>，不做额外推导。</p>
+</section>
+
+<section id="step-narrow-increment" data-review-section="storyboard" data-review-step="14">
+  <h2>14 · 窄面板下的修订复核</h2>
+  <p>右栏最窄时内容区实测 271px（1440 视口 22%）。头部“新建”收为 28px 加号按钮，状态、actor 与决策块保持文字完整；三栏仍横向滚动，不压缩列宽。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-narrow.png" data-source="生成设计 / 真实安装态 shell + 真实组件测量" data-caption="271px 内容区：看板与决策块">
+        <img src="assets/design-shell-narrow.png" alt="完整 Morpheus 界面：右侧最窄面板中的任务看板，新建按钮为加号，第一列卡片完整，处理中列露出边缘，滚动后可看到决策块">
+      </button>
+      <figcaption><b>看板。</b>状态 pill、glyph 与 actor 不被裁切；决策块换行不横向溢出。横向滚动条宽度实测 666px，滚动后第三列可完整到达。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/design-shell-narrow-detail.png" data-source="生成设计 / 真实安装态 shell + 真实组件测量" data-caption="271px 内容区：详情与时间线">
+        <img src="assets/design-shell-narrow-detail.png" alt="完整 Morpheus 界面：右侧最窄面板中的任务详情，完整 agentPath 自动换行，时间线每条 actor 与时间换行显示">
+      </button>
+      <figcaption><b>详情。</b>完整路径与 actor 行可换行，节点仍与首行对齐；Markdown 表格在窄宽内收缩或横向滚动，不撑破面板。</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-jira-kanban-board.png" data-source="https://www.atlassian.com/software/jira/features/kanban-boards · 2026-11-24" data-caption="Jira 官方 Kanban：窄容器仍保留横向列">
+        <img src="assets/reference-jira-kanban-board.png" alt="Jira 官方 Kanban 看板截图：多列横向排列，列宽固定，超出视口时横向滚动">
+      </button>
+      <figcaption><b>采用：</b>容器变窄时保留列宽与横向滚动，不把三列压成不可读的窄列。<b>拒绝：</b>列头筛选、WIP 限制与拖拽。<b>证据限制：</b>该图不是 271px 容器截图；“每栏 ≥210px、内容区 271px”来自本设计的真实组件测量，不是这张参考图。</figcaption>
     </figure>
   </div>
 </section>
@@ -305,13 +502,16 @@ li{margin:4px 0}
     <li><b>加宽：</b>头部按钮切换任务板专用宽度。首次加宽时记录 <code>rightPanelWidth</code>，通过新增的受控 <code>onSetRightPanelWidth</code> 写回 App。再次点击、切走视图、折叠或卸载都恢复记录值；不持久化、不提供全屏。</li>
     <li><b>用户创建：</b>头部“新建”和空态按钮打开同一个面板级表单（标题必填、描述可选）。提交时客户端只发创建意图（含幂等键），不插本地卡片；后端成功返回后整份重取快照，新任务排在“待处理”顶部。新卡片只用普通卡片样式，不加“刚刚创建”徽标或绿色描边。</li>
     <li><b>自动消息：</b>创建成功后，向<b>当前 thread</b>追加一条普通 user message，正文只有任务标题与描述；不新增消息类型、不加“自动”标记、不加“新建任务：”前缀。发送失败不回滚任务，只在面板顶部保留一行“任务已创建，但消息未发送 · 重试”。</li>
-    <li><b>详情：</b>点击卡片在面板内切到详情（不弹模态、不全屏），带“返回看板”。固定信息架构：返回看板 + 状态 + 标题 + 描述 + 决策块 + 当前进展 + 元信息 + 只读说明。返回后恢复看板滚动位置。</li>
+    <li><b>详情：</b>点击卡片在面板内切到详情（不弹模态、不全屏），带“返回看板”。固定信息架构：返回看板 + 状态 + 当前处理者 + 标题 + 描述 + 决策块 + 当前进展 + 元信息。返回后恢复看板滚动位置。</li>
+    <li><b>三态颜色：</b>todo 中性灰、doing 克制蓝、done 低饱和绿；颜色只作辅助，<code>○ ◐ ✓</code>、状态文字与列计数始终保留。decision 用独立琥珀，不复用 doing 色。浅色与深色 token 都需满足 ≥4.5:1；深色仅预留，不在本轮伪造界面。</li>
     <li><b>需要决策：</b>不是第四种状态。三态仍是 <code>todo</code> / <code>doing</code> / <code>done</code>；决策是叠加标记 <code>needs_decision</code> + <code>decision_prompt</code>。卡片显示“需要你决策”文字与具体问题首行；详情完整展示问题。一个 <code>doing</code> 任务同样可以需要决策。</li>
-    <li><b>进展：</b>详情展示后端写入的进展记录，按时间倒序、最新在上，每条含一句描述与时间。客户端不根据对话或消息流推导进展。</li>
+    <li><b>Markdown：</b>仅任务标题与描述渲染受限 Markdown：粗体、斜体、删除线、行内代码、代码块、列表、引用、链接与 GFM 表格。禁止原始 HTML、图片/视频加载、iframe 与任务列表交互；图片语法显示 alt 文本。超长描述按渲染高度折叠到约 210px，可“展开全文”，折叠不丢失可访问文本。进展文本仍是纯文本。</li>
+    <li><b>进展：</b>详情展示后端写入的进展记录，按 <code>seq</code> 倒序、最新在上，纵向时间线每条含文本、actor 与时间。单条不画上下延伸线，零条显示空文案。客户端不根据对话或消息流推导进展，也不按本地时钟重排。</li>
+    <li><b>处理者：</b>卡片右上与详情状态行显示当前处理者，取最新一条 <code>progress[0].author</code>。actor 由客户端在工具调用入口按当前线程 <code>agentPath</code> 末段写入 <code>progress.author</code>，覆盖模型自报；无 <code>agentPath</code> 写 <code>null</code>。历史自由文本原样显示但不加在线点；<code>done</code> 卡片显示“已完成”。</li>
     <li><b>只读边界：</b>看板内无拖拽、无状态下拉、无本地任务缓存、无乐观写入。创建、状态推进、进展追加、决策请求全部走后端任务工具。</li>
     <li><b>最小失败反馈：</b>任何写操作失败只给一行面板级提示 + 可重试动作，保留上一次确认快照；不做整页错误页，也不把失败显示成空态。</li>
     <li><b>键盘与可访问名称：</b>rail、新建、加宽/恢复、返回看板、重试均可用 Tab 到达并以 Enter/Space 触发，焦点环可见。名称分别为“任务看板”“新建任务”“临时加宽任务看板 / 恢复任务看板宽度”“返回任务看板”“重试发送任务消息”。状态提示使用 <code>role="status"</code>，不抢焦点。</li>
-    <li><b>响应式：</b>列最小 210px，放不下时横向滚动；加宽后三栏等分。右栏最小宽度为视口 22%（1440 视口约 317px），rail 固定 46px，卡片文字与决策提示换行不裁切，不出现页面级横向溢出。</li>
+    <li><b>响应式：</b>列最小 210px，放不下时横向滚动；加宽后三栏等分。右栏最小宽度为视口 22%，1440 视口实测内容区 271px（面板 317px，含 rail 46px）；rail 固定 46px。头部新建收为 28px 图标按钮，卡片文字、actor、决策提示与完整 agentPath 换行不裁切，不出现页面级横向溢出。</li>
   </ul>
 </section>
 
@@ -323,11 +523,12 @@ li{margin:4px 0}
     <tbody>
       <tr><td>后端任务服务（待实现）</td><td>任务 ID、标题、描述、三态、创建/更新时间、所属项目路径、版本号、进展记录、<code>needs_decision</code> 与 <code>decision_prompt</code></td><td>面板宽度、选中视图、客户端动画</td></tr>
       <tr><td>客户端订阅层</td><td>最近一次完整快照、快照版本、重连重取、请求去重</td><td>乐观状态、本地任务账本、增量补丁、消费标记、手动排序、本地进展推导</td></tr>
-      <tr><td>任务板视图</td><td>三栏投影、创建表单、详情视图、一行失败提示、临时加宽</td><td>任务写操作、状态推断、决策判断、空态即成功</td></tr>
+      <tr><td>任务板视图</td><td>三栏投影、三态颜色 token、创建表单、详情视图、受限 Markdown 渲染、时间线、actor 展示、一行失败提示、临时加宽</td><td>任务写操作、状态推断、决策判断、空态即成功、Markdown 之外的 HTML/媒体执行</td></tr>
+      <tr><td>工具调用入口</td><td>读取当前线程 <code>agentPath</code>，把末段写入 <code>progress.author</code>，覆盖模型传入值</td><td>根据模型文字或消息内容猜测 actor；新增 actor 数据库字段</td></tr>
       <tr><td>对话</td><td>创建成功后追加的普通 user message；消息失败重试</td><td>替代任务快照作为看板事实来源；从消息推导任务状态或进展</td></tr>
     </tbody>
   </table>
-  <p class="note"><b>用户意图 → 后端工具 → 快照：</b>客户端提交创建意图（标题、描述、cwd、幂等键），后端创建并返回任务与版本号，客户端整份重取快照后渲染。客户端不生成任务 ID、不先插卡片、不把表单内容当成任务事实。</p>
+  <p class="note"><b>用户意图 → 后端工具 → 快照：</b>客户端提交创建意图（标题、描述、cwd、幂等键），后端创建并返回任务与版本号，客户端整份重取快照后渲染。客户端不生成任务 ID、不先插卡片、不把表单内容当成任务事实。进展与状态写入同样由后端工具拥有；客户端只补 <code>author</code> 归属，不改文本、时间或 <code>seq</code>。</p>
 </section>
 
 <section id="task-tool" data-review-section="contract">
@@ -339,7 +540,7 @@ li{margin:4px 0}
       <tr><td>范围</td><td>按项目 cwd 隔离；任务归属规范化项目路径，跨项目不混用。当前会话 cwd 决定读取哪个项目。</td></tr>
       <tr><td>创建</td><td>用户创建入口调用后端 <code>createTask</code>：输入 cwd、标题、可选描述、幂等键；输出任务 ID、初始状态 <code>todo</code>、版本号。同一幂等键重放返回同一任务，不重复创建。</td></tr>
       <tr><td>状态</td><td>只允许 <code>todo</code> / <code>doing</code> / <code>done</code>。状态推进由模型工具完成；用户创建只产生 <code>todo</code>。</td></tr>
-      <tr><td>进展</td><td><code>appendProgress</code> 写入一条进展记录（文本、时间、作者），返回新版本号。记录只追加，不覆盖历史。</td></tr>
+      <tr><td>进展</td><td><code>appendProgress</code> 写入一条进展记录（文本、时间、<code>author</code>），返回新版本号。记录只追加，不覆盖历史。<code>author</code> 由客户端工具调用入口按当前线程 <code>agentPath</code> 末段提供，模型自报值被覆盖；不新增数据库字段。</td></tr>
       <tr><td>决策</td><td><code>requestDecision</code> 设置 <code>needs_decision=true</code> 与一句具体 <code>decision_prompt</code>；<code>resolveDecision</code> 清除标记。二者都不改变三态。</td></tr>
       <tr><td>快照</td><td>只读接口返回整个项目任务列表 + 单调递增版本号 + 服务端排序，每项含进展数组与决策字段；客户端整份替换，不做本地合并。</td></tr>
       <tr><td>消息</td><td>创建成功后由客户端向当前 thread 发送一条普通 user message。任务与消息不是同一事务：消息失败不回滚任务，任务存在、消息可重试。</td></tr>
@@ -360,7 +561,15 @@ li{margin:4px 0}
   <h3>自动消息</h3>
   <p>创建成功后调用现有发送消息入口，向当前 thread 追加 user message，正文为任务标题与描述。消息与任务分两步：任务成功后立即渲染；消息失败只记录 <code>messageDelivery: "failed"</code> 并显示重试，不删除任务、不重复创建。</p>
   <h3>详情</h3>
-  <p>选中任务用 <code>selectedTaskId</code> 表示，面板内渲染详情并隐藏看板；返回时清空选择并恢复滚动位置。详情按固定顺序渲染：返回看板 + 状态标签 + 标题 + 描述、决策块（仅 <code>needs_decision</code> 时）、当前进展时间线、元信息、只读说明。不提供改状态或删除按钮。</p>
+  <p>选中任务用 <code>selectedTaskId</code> 表示，面板内渲染详情并隐藏看板；返回时清空选择并恢复滚动位置。详情按固定顺序渲染：返回看板 + 状态标签 + 当前处理者 + 标题 + 描述、决策块（仅 <code>needs_decision</code> 时）、当前进展时间线、元信息。不提供改状态或删除按钮。</p>
+  <h3>状态色 token</h3>
+  <p>在 <code>styles.css</code> 的 <code>.project-task-*</code> 段定义语义变量：<code>--ptb-todo-*</code>、<code>--ptb-doing-*</code>、<code>--ptb-done-*</code>、<code>--ptb-decision-*</code>。状态 pill、glyph、列左侧细条与列计数共用对应变量；decision 不继承 doing。浅色值见第 10 节；深色值先作为预留 token，不在没有真实主题时启用。状态不能只靠颜色，保留 <code>○ ◐ ✓</code> 与文字。</p>
+  <h3>Markdown 渲染</h3>
+  <p>标题与描述复用 <code>src/lib/markdown.tsx</code> 的 <code>MarkdownContent</code> 与 <code>remarkGfm</code>，但传入任务详情专用组件映射：<code>img</code> 渲染为 <code>&lt;span&gt;{alt}&lt;/span&gt;</code>，<code>skipHtml</code> 禁用原始 HTML，不加载任务列表插件，链接沿用现有打开规则。描述容器按渲染高度折叠到 210px，用 <code>aria-expanded</code> 的原生按钮切换；折叠态保留完整 DOM 与可访问文本。进展文本不经过 Markdown。</p>
+  <h3>进展时间线</h3>
+  <p>把详情中的普通 <code>ol</code> 改为带连线的 <code>ol.project-task-timeline</code>，按 <code>seq</code> 倒序渲染。每项结构为节点 + 文本 + meta（actor、<code>time</code>）。单条时去掉首尾延伸线，零条时渲染空文案。节点 10px、连线 1px、间距 13px；最新节点使用 doing 色。</p>
+  <h3>处理者归属</h3>
+  <p>在 <code>manage_project_tasks</code> 的工具调用入口读取当前线程 <code>agentPath</code>，用末段覆盖 <code>progress.author</code>：<code>/self/owner_dev/reviewer</code> → <code>reviewer</code>，<code>/self</code> → <code>self</code>；无路径写 <code>null</code>。历史 <code>PM</code> 等自由文本原样保留，不解析、不回填。卡片右上与详情状态行都取 <code>progress[0]?.author</code>；<code>done</code> 卡片显示“已完成”。</p>
   <h3>数据与状态</h3>
   <p>只读订阅 hook 返回 <code>{ status: "loading" | "ready" | "empty" | "uninitialized", tasks, version, lastSyncedAt, retry }</code>。任务按 <code>status</code> 投影到三栏；排序使用服务端顺序。任何写操作成功后只重取整份快照，不改本地数组、不做增量 patch。</p>
   <h3>宽度</h3>
@@ -380,16 +589,21 @@ li{margin:4px 0}
       <tr><td>创建幂等</td><td>重复提交同一幂等键只产生一个任务；失败后重试不产生重复卡片。</td></tr>
       <tr><td>自动消息</td><td>创建成功后当前 thread 出现一条普通 user message，正文只有标题与描述；样式与手打消息一致，无前缀、无额外标记。</td></tr>
       <tr><td>消息失败</td><td>消息发送失败时任务保留、计数不变、对话不出现伪消息；面板顶部显示一行提示与重试，重试不重复创建任务。</td></tr>
-      <tr><td>详情</td><td>点击卡片在面板内切到详情，不出现模态/全屏；返回后恢复看板与滚动位置；详情含返回、状态、标题、描述、决策、进展、元信息与只读说明。</td></tr>
-      <tr><td>当前进展</td><td>时间线按时间倒序，最新在最上；每条含描述与时间；无进展时有明确空文案。</td></tr>
+      <tr><td>详情</td><td>点击卡片在面板内切到详情，不出现模态/全屏；返回后恢复看板与滚动位置；详情含返回、状态、当前处理者、标题、描述、决策、进展与元信息。</td></tr>
+      <tr><td>当前进展</td><td>时间线按 <code>seq</code> 倒序，最新在最上；每条含文本、actor 与时间；单条不画上下延伸线；无进展时有明确空文案。</td></tr>
+      <tr><td>状态颜色</td><td>todo / doing / done 三列在浅色下可区分；状态文字、glyph 与列计数始终存在；decision 使用独立琥珀，不与 doing 混淆；四种 token 浅色与深色对比度均 ≥4.5:1，表格数值与实现变量一致。</td></tr>
+      <tr><td>Markdown 标题</td><td>标题中的行内代码与粗体被渲染，不出现裸 <code>**</code> 或反引号；标题不撑破窄面板。</td></tr>
+      <tr><td>Markdown 描述</td><td>粗体、列表、引用、表格、代码块与链接正常渲染；代码块横向滚动；原始 HTML 按文本显示；图片语法只显示 alt 文本且不发网络请求；任务列表勾选框不可交互。</td></tr>
+      <tr><td>超长描述</td><td>超过约 210px 时出现渐隐与“展开全文”；展开后完整显示且按钮消失；折叠与展开都不丢失可访问文本；键盘可触发。</td></tr>
+      <tr><td>时间线</td><td>最新在上，节点与连线连续；单条不画上下延伸线；零条显示空文案；每条显示文本、actor 与时间；窄面板节点仍与首行对齐。</td></tr>
+      <tr><td>处理者归属</td><td>卡片与详情显示最新 <code>progress[0].author</code> 的末段名；完整路径在详情可读；无 actor 显示“未指派”；历史 <code>PM</code> 原样显示且不加在线点；done 卡片显示“已完成”；模型自报 author 被 <code>agentPath</code> 覆盖。</td></tr>
       <tr><td>需要决策</td><td>卡片有“需要你决策”文字 + 图标 + 具体问题；详情完整展示问题；决策不改变三态，一个 doing 任务可同时需要决策。</td></tr>
       <tr><td>只读约束</td><td>看板内无拖拽、无状态下拉、无删除；刷新后以服务端快照为准。</td></tr>
       <tr><td>加宽</td><td>仅任务板生效；进入时记录宽度，退出恢复；不持久化；不提供全屏入口。</td></tr>
-      <tr><td>窄面板</td><td>右栏 22% 最小值（1440 约 317px）时每栏 ≥210px；<code>scrollWidth &gt; clientWidth</code> 且滚动后第三列可完整到达；决策提示换行不裁切；无页面级横向溢出。</td></tr>
+      <tr><td>窄面板</td><td>右栏 22% 最小值（1440 内容区 271px）时每栏 ≥210px；<code>scrollWidth &gt; clientWidth</code> 且滚动后第三列可完整到达；新建收为 28px 图标按钮；状态、actor、决策提示与完整 agentPath 换行不裁切；无页面级横向溢出。</td></tr>
       <tr><td>空态区分</td><td>空项目与未初始化文案、图标不同；两者都提供新建入口。</td></tr>
       <tr><td>最小失败反馈</td><td>创建或消息失败只出现一行提示 + 重试，不出现整页错误；任务不被回滚。</td></tr>
       <tr><td>键盘与读屏</td><td>rail、新建、加宽、返回、重试均可 Tab 到达并用 Enter/Space 触发；焦点环可见；决策提示不只靠颜色。</td></tr>
-      <tr><td>动效偏好</td><td><code>prefers-reduced-motion</code> 下无过渡动画，文字状态仍完整。</td></tr>
       <tr><td>计数连续性</td><td>基线 5 个任务（3/1/1）；用户创建后 6 个（4/1/1）；空项目 0 个且无徽标。</td></tr>
       <tr><td>工具 contract</td><td>实现前存在 cwd 范围、创建幂等、进展追加、决策设置/解除、整份快照与失效重取 contract；客户端无增量 patch。</td></tr>
     </tbody>
@@ -399,19 +613,20 @@ li{margin:4px 0}
 <section id="evidence" data-review-section="evidence">
   <h2>证据与缺口</h2>
   <ul>
-    <li><b>Baseline：</b>安装态 <code>c5e79994</code> 的完整 shell 与右侧面板实采；当前确无任务板、无加宽/全屏能力。</li>
-    <li><b>参考：</b>Notion 官方 Board views 帮助页、Jira 官方 Kanban 功能页，以及 Jira 官方功能页中的任务详情截图（标题、描述、活动流、右侧属性栏），均为真实产品截图；每步标注采用点与拒绝点。</li>
-    <li><b>状态图：</b>以真实安装态 shell 为底图生成，保持左侧项目列表、中间对话、右侧 rail 与 composer；每张图只表达一个状态。</li>
-    <li><b>缺口：</b>尚未在安装态验证真实任务工具的创建、进展、决策与消息事件；静态图不作为 runtime 行为证明，实现后需按 storyboard 重放。</li>
+    <li><b>Baseline：</b>安装态 <code>c5e79994</code> 的完整 shell 与右侧面板实采；当前确无任务板、无加宽/全屏能力。增量修订另用真实 <code>ProjectTaskBoardPanel</code> / <code>TaskDetail</code> 与固定快照渲染了看板、详情、窄宽三张当前实现图。</li>
+    <li><b>参考：</b>Notion 官方 Board views 帮助页、Jira 官方 Kanban 功能页、Jira 官方功能页中的任务详情截图，以及 GitHub Issue 的真实 Markdown 渲染，均为真实产品截图；每步标注采用点与拒绝点。GitHub 页面未提供可用的状态徽标截图，因此状态色参考只采用 Jira 列头与完成勾。</li>
+    <li><b>状态图：</b>以真实安装态 shell 为底图，按真实内容区宽度（716px / 271px）合成修订面板，保持左侧项目列表、中间对话、右侧 rail 与 composer；Markdown 由真实 <code>MarkdownContent</code> + <code>remarkGfm</code> 渲染后截图，不是手绘 mock。</li>
+    <li><b>验证范围：</b>已静态核对图片存在、marker 与 <code>img src</code> 一致、内容图 alt 非空、无外部脚本/CDN、单 dialog；已实测 271px 下无页面级横向溢出、看板 <code>scrollWidth 666 &gt; clientWidth 270</code>。这些是设计产物与布局证据，不是 runtime 行为 PASS。</li>
+    <li><b>缺口：</b>尚未在安装态验证真实任务工具的创建、进展、决策、消息事件与 <code>agentPath</code> 写入；深色主题当前不存在，深色 token 未在真实主题中复测；静态图不作为 runtime 行为证明，实现后需按 storyboard 重放。</li>
   </ul>
-  <p class="status" data-review-status="pass">review_passed · 固定 reviewer <code>/self/ui_design/reviewer</code> 于 2026-11-24 对 sha256 <code>0e7faee657b0e20017fd61dc98073a9e33ba20ef9ca9938992c55d2dc631d6ae</code> 明确 PASS；覆盖自动消息去前缀、详情描述与只读说明、Jira 详情参考替换、T-104 普通卡片化。PASS 仅代表设计产物通过，不代表 runtime 行为已验证。内容图片均无空 alt；共享 lightbox 的动态占位图在打开时由 JS 填充原图 alt。</p>
+  <p class="status" data-review-status="passed">review_passed · 2026-11-25 固定 reviewer <code>/self/ui_design/reviewer</code> 已对修订版明确 PASS，审查对象 sha256 <code>38d1beccbe00e031d112792ca1eb0aa91cad3364264ac348abc394b443ea8173</code>。2 个 P1 与 1 个 P2 均已闭合：单条时间线移除界面内规格句、删除无实现依据的 reduced-motion 验收、补齐零进展状态图。本轮 PASS 覆盖三态颜色、受限 Markdown、时间线、actor 归属与 271px 窄面板修订；仍只代表静态设计与视觉审查，不代表 runtime 行为已验证。</p>
 </section>
 </main>
 
 <dialog class="review-lightbox" aria-label="图片预览" aria-describedby="preview-caption">
   <div class="review-lightbox__dialog">
     <button class="review-lightbox__close" type="button">关闭</button>
-    <img class="review-lightbox__image" alt="">
+    <img class="review-lightbox__image" alt="图片预览">
     <p id="preview-caption" class="review-lightbox__caption"></p>
   </div>
 </dialog>
