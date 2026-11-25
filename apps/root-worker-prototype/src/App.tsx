@@ -689,6 +689,7 @@ function App() {
     beginResize,
     isRightPanelResizing,
     rightPanelWidth,
+    setRightPanelWidth,
     sidebarWidth,
   } = usePanelResizeController();
   const selectedThreadWorkspaceTabId = selectedThread
@@ -2256,6 +2257,37 @@ function App() {
       accepted: true,
       completion,
     } as const;
+  }
+
+  // Send a plain user message without touching the user's composer draft.
+  // Used after a project task is created; failure is surfaced by the caller
+  // (the board keeps the task and offers a retry).
+  async function sendProjectTaskMessage(text: string) {
+    const threadId = selectedThreadIdRef.current;
+    if (!threadId) {
+      throw new UiError(appEnglish.relatedThread, () => appText()("relatedThread"));
+    }
+    const targetThread =
+      threadsRef.current.find((thread) => thread.id === threadId) ?? null;
+    if (!targetThread) {
+      throw new UiError(appEnglish.relatedThread, () => appText()("relatedThread"));
+    }
+    if (isRunConfigUpdatePending(threadId)) {
+      throw new UiError(appEnglish.configUpdating, () => appText()("configUpdating"));
+    }
+    await ensureThreadSubscribed(threadId);
+    const draft: ComposerDraft = { text, skills: [], images: [] };
+    const submission = submitComposerDraftToThread({
+      draft,
+      thread: targetThread,
+      threadId,
+      // This draft was never in the composer, so there is nothing to consume.
+      consumeDraft: () => {},
+    });
+    if (!submission.accepted) {
+      throw new UiError(appEnglish.alreadySending, () => appText()("alreadySending"));
+    }
+    await submission.completion;
   }
 
   function addAnnotationToPrompt(annotation: ConversationAnnotationDraft) {
@@ -4548,6 +4580,9 @@ function App() {
             previewRootId={selectedTreeRootId}
             onSetActiveView={handleSetRightPanelView}
             onSetCollapsed={setIsRightPanelCollapsed}
+            onSetRightPanelWidth={setRightPanelWidth}
+            rightPanelWidth={rightPanelWidth}
+            onSendProjectTaskMessage={sendProjectTaskMessage}
             onSetFilePanelView={handleSetFilePanelView}
             onToggleTreeDirectory={handleToggleTreeDirectory}
             preview={filePreview}

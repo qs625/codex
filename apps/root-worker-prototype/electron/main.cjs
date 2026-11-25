@@ -16,6 +16,14 @@ const {
   isArtifactToolCall,
   normalizeArtifactArguments,
 } = require("./artifactTool.cjs");
+const {
+  executeProjectTaskTool,
+  isProjectTaskToolCall,
+} = require("./projectTaskTool.cjs");
+const {
+  ProjectTaskStore,
+  normalizeProjectPath,
+} = require("./projectTaskStore.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
@@ -576,6 +584,12 @@ let browserStartupRestorePromise = null;
 let browserRestoreThreadsPromise = null;
 
 const threadRuntimeById = new Map();
+// threadId -> cwd, so client-owned tools can scope writes to the thread's
+// project. Dynamic tool calls carry only threadId, not cwd.
+const threadCwdById = new Map();
+// Lazily opened client-owned project task store (its own SQLite file under
+// userData; never app-server state).
+let projectTaskStore = null;
 const localFilePreviewTargetsByToken = new Map();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
   protocolName: FILE_PREVIEW_PROTOCOL,
@@ -1136,6 +1150,7 @@ function broadcast(channel, payload) {
 appServerClient.on("notification", (notification) => {
   if (notification.method === "thread/started") {
     const thread = notification.params?.thread ?? null;
+    rememberThreadCwd(thread?.id, normalizePathValue(thread?.cwd));
     console.error(
       "[prototype] thread/started",
       JSON.stringify({
@@ -1162,6 +1177,10 @@ appServerClient.on("request", (request) => {
   }
   if (isArtifactToolCall(request)) {
     void handleArtifactToolCall(request);
+    return;
+  }
+  if (isProjectTaskToolCall(request)) {
+    void handleProjectTaskToolCall(request);
     return;
   }
   if (!isApprovalServerRequest(request)) {
@@ -1206,6 +1225,80 @@ async function handleArtifactToolCall(request) {
     await appServerClient.respondToServerRequest(request.id, response);
   } catch (error) {
     console.warn("[prototype] failed to answer publish_artifact call", error);
+  }
+}
+
+function getProjectTaskStore() {
+  if (!projectTaskStore) {
+    projectTaskStore = new ProjectTaskStore({
+      filePath: projectTaskDatabasePath(),
+    });
+  }
+  return projectTaskStore;
+}
+
+function projectTaskDatabasePath() {
+  return path.join(app.getPath("userData"), "project-tasks.sqlite");
+}
+
+// Tell renderers that a project's task board changed. The payload carries the
+// project path and new version only; the board re-reads a whole snapshot, so
+// there is no incremental patch to trust.
+function broadcastProjectTasksChanged(projectPath, version) {
+  if (typeof projectPath !== "string" || !projectPath) {
+    return;
+  }
+  broadcast("codex:projectTasks:changed", { projectPath, version });
+}
+
+function rememberThreadCwd(threadId, cwd) {
+  if (typeof threadId === "string" && threadId && typeof cwd === "string" && cwd) {
+    threadCwdById.set(threadId, cwd);
+  }
+}
+
+// Run one client-side `manage_project_tasks` call. Writes land in the
+// client-owned SQLite store; reads never come through here.
+async function handleProjectTaskToolCall(request) {
+  const params = request?.params ?? {};
+  let response;
+  let mutatedProject = null;
+  try {
+    // The caller awaits this response with no timeout, so every failure path
+    // must still produce a typed tool response.
+    const store = getProjectTaskStore();
+    const result = executeProjectTaskTool(params.arguments, {
+      store,
+      defaultCwd: threadCwdById.get(params.threadId) ?? null,
+    });
+    response = result.response;
+    mutatedProject = result.mutatedProject;
+  } catch (error) {
+    response = {
+      success: false,
+      contentItems: [
+        {
+          type: "inputText",
+          text: JSON.stringify({
+            ok: false,
+            error: {
+              code: "internalError",
+              message: error instanceof Error ? error.message : String(error),
+            },
+          }),
+        },
+      ],
+    };
+  }
+  try {
+    await appServerClient.respondToServerRequest(request.id, response);
+  } catch (error) {
+    console.warn("[prototype] failed to answer manage_project_tasks call", error);
+  }
+  // Notify after the model has its reply so a renderer refresh can never delay
+  // the tool response.
+  if (mutatedProject) {
+    broadcastProjectTasksChanged(mutatedProject.projectPath, mutatedProject.version);
   }
 }
 
@@ -2214,6 +2307,50 @@ registerIpcHandler("codex:readGitSnapshot", readGitSnapshot);
 registerIpcHandler("codex:readGitCommitFiles", readGitCommitFiles);
 registerIpcHandler("codex:readGitCommitFileDiff", readGitCommitFileDiff);
 registerIpcHandler("codex:readGitFileDiff", readGitFileDiff);
+
+// Client-owned project task board. The renderer reads whole snapshots and
+// submits create intents; model-driven writes go through the dynamic tool.
+registerIpcHandler("codex:projectTasks:snapshot", (payload) => {
+  try {
+    return getProjectTaskStore().getSnapshot(payload?.cwd);
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "snapshotFailed",
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+});
+registerIpcHandler("codex:projectTasks:create", (payload) => {
+  let result;
+  try {
+    result = getProjectTaskStore().createTask({
+      projectPath: payload?.cwd,
+      title: payload?.title,
+      description: payload?.description,
+      idempotencyKey: payload?.idempotencyKey,
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "createFailed",
+        message: error instanceof Error ? error.message : String(error),
+      },
+    };
+  }
+  // Notify other renderers of the new task. The creator refetches on its own,
+  // but a second window showing the same project must also update.
+  if (result?.ok && !result.replayed) {
+    broadcastProjectTasksChanged(
+      normalizeProjectPath(payload?.cwd) ?? payload?.cwd,
+      result.version,
+    );
+  }
+  return result;
+});
 registerIpcHandler("codex:lspDefinition", (payload) =>
   lspManager.definition({
     filePath: payload.path,
@@ -2389,7 +2526,16 @@ app.on("window-all-closed", () => {
 
 let computerUseQuitReady = false;
 let computerUseQuitInFlight = null;
+
+// Close the client-owned task DB exactly once, on any quit path, so WAL state
+// is checkpointed. Idempotent: close() swallows a second call.
+function closeProjectTaskStoreForQuit() {
+  projectTaskStore?.close();
+  projectTaskStore = null;
+}
+
 app.on("before-quit", (event) => {
+  closeProjectTaskStoreForQuit();
   if (computerUseQuitReady) {
     return;
   }
@@ -4804,6 +4950,7 @@ async function readThread(threadId, includeTurns, runtime = null) {
     threadId,
     includeTurns,
   });
+  rememberThreadCwd(threadId, normalizePathValue(response?.thread?.cwd));
   return normalizeThreadReadResponse(
     response,
     normalizeThread,

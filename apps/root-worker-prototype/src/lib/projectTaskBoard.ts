@@ -1,0 +1,199 @@
+import type {
+  ProjectTask,
+  ProjectTaskSnapshotResult,
+  ProjectTaskStatus,
+} from "../types";
+
+export const PROJECT_TASK_COLUMNS: Array<{
+  status: ProjectTaskStatus;
+  titleKey: "columnTodo" | "columnDoing" | "columnDone";
+}> = [
+  { status: "todo", titleKey: "columnTodo" },
+  { status: "doing", titleKey: "columnDoing" },
+  { status: "done", titleKey: "columnDone" },
+];
+
+export type ProjectTaskBoardState =
+  | { status: "loading" }
+  | {
+      status: "ready";
+      tasks: ProjectTask[];
+      version: number;
+      projectPath: string;
+    }
+  | {
+      status: "empty";
+      tasks: ProjectTask[];
+      version: number;
+      projectPath: string;
+    }
+  | {
+      status: "uninitialized";
+      tasks: ProjectTask[];
+      version: number;
+      projectPath: string;
+    };
+
+export function buildProjectTaskColumns(tasks: ProjectTask[]) {
+  return PROJECT_TASK_COLUMNS.map((column) => ({
+    ...column,
+    tasks: tasks.filter((task) => task.status === column.status),
+  }));
+}
+
+/**
+ * Project a raw snapshot IPC result into board state.
+ *
+ * `version` is monotonic per project. A snapshot whose version is older than
+ * the one already applied is a stale response and must be dropped so an
+ * out-of-order reply cannot roll the board backwards.
+ *
+ * Versions are NOT comparable across projects: project A may be at version 3
+ * while project B is still at 0. A snapshot for a different project is always
+ * accepted, otherwise switching threads would keep showing the old project's
+ * tasks and newly created tasks in the new project would never appear.
+ */
+export function projectTaskBoardStateFromSnapshot(
+  result: ProjectTaskSnapshotResult,
+  previous: ProjectTaskBoardState = { status: "loading" },
+): ProjectTaskBoardState {
+  if (!result || result.ok !== true) {
+    return previous;
+  }
+  const sameProject =
+    previous.status !== "loading" &&
+    previous.projectPath === result.projectPath;
+  const previousVersion =
+    previous.status === "loading" ? -1 : previous.version;
+  if (sameProject && result.version < previousVersion) {
+    return previous;
+  }
+  const base = {
+    tasks: result.tasks,
+    version: result.version,
+    projectPath: result.projectPath,
+  };
+  if (result.tasks.length > 0) {
+    return { status: "ready", ...base };
+  }
+  // Zero tasks with version 0 means the store has never written this project:
+  // "uninitialized". The board has no delete, so an empty-but-written project
+  // is only reachable in unusual data states; treat it as "empty".
+  if (result.version === 0) {
+    return { status: "uninitialized", ...base };
+  }
+  return { status: "empty", ...base };
+}
+
+export function projectTaskTotal(tasks: ProjectTask[]) {
+  return tasks.length;
+}
+
+export function projectTaskBadgeCount(state: ProjectTaskBoardState): string {
+  if (state.status === "loading" || state.status === "uninitialized") {
+    return "";
+  }
+  const total = projectTaskTotal(state.tasks);
+  return total > 0 ? String(total) : "";
+}
+
+export function nextProjectTaskWidenWidth(viewportWidth: number) {
+  // Widen to 760px, but never past the right panel's 50% cap.
+  return Math.min(760, Math.round(viewportWidth * 0.5));
+}
+
+/**
+ * Build the plain user message body sent after a task is created.
+ *
+ * It is deliberately just the title and description: no prefix, no "auto"
+ * marker, so it is indistinguishable from a hand-typed message.
+ */
+export function buildProjectTaskMessage(task: {
+  title: string;
+  description?: string | null;
+}) {
+  const title = task.title.trim();
+  const description = (task.description ?? "").trim();
+  return description ? `${title}\n\n${description}` : title;
+}
+
+export function createProjectTaskIdempotencyKey(
+  randomUuid: () => string = defaultRandomUuid,
+) {
+  return `project-task-${randomUuid()}`;
+}
+
+/**
+ * Deliver the "new task" user message, never throwing.
+ *
+ * Task and message are deliberately not one transaction: the task is already
+ * persisted, so a send failure must not roll it back. Returns whether the
+ * message went out so the caller can show a one-line retry.
+ */
+export async function deliverProjectTaskMessage(
+  send: ((text: string) => Promise<void>) | undefined,
+  text: string,
+): Promise<{ delivered: boolean }> {
+  if (!send) {
+    return { delivered: false };
+  }
+  try {
+    await send(text);
+    return { delivered: true };
+  } catch {
+    return { delivered: false };
+  }
+}
+
+/**
+ * Decide whether a board render should (re)load a snapshot.
+ *
+ * The panel re-renders on every state change, so the refresh trigger must be
+ * driven by stable inputs only. Calling this with the same active/cwd pair
+ * repeatedly must not request another load; a language change or a state
+ * update must not either. Only a change in active/cwd (or an explicit force,
+ * e.g. a live-update notification) requests a reload.
+ */
+export function createProjectTaskRefreshGate() {
+  let lastKey: string | null = null;
+  return {
+    /**
+     * @returns true when the caller should fetch a snapshot now.
+     */
+    shouldRefresh(active: boolean, cwd: string | null): boolean {
+      const key = active && cwd ? `${active}:${cwd}` : null;
+      if (key === lastKey) {
+        return false;
+      }
+      lastKey = key;
+      return key != null;
+    },
+    /** Force the next shouldRefresh for the same inputs to return true. */
+    invalidate() {
+      lastKey = null;
+    },
+  };
+}
+
+/**
+ * Decide whether a completed snapshot request is still current.
+ *
+ * A request started for project A can resolve after the user has switched to
+ * project B. Because project B's state was reset to `loading`, the snapshot's
+ * per-project version can no longer tell us it is stale, so the request must
+ * be validated against the cwd that is current *now*. Any mismatch (or a
+ * switch to no project) discards the response.
+ */
+export function isProjectTaskSnapshotCurrent(
+  requestCwd: string | null,
+  currentCwd: string | null,
+): boolean {
+  return requestCwd != null && currentCwd != null && requestCwd === currentCwd;
+}
+
+function defaultRandomUuid() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}

@@ -165,15 +165,18 @@ test("buildCreateThreadStartParams declares the artifact dynamic tool for native
     threadMode: "project",
     cwd: "/work/project",
   });
-  assert.equal(params.dynamicTools.length, 1);
-  assert.equal(params.dynamicTools[0].name, "publish_artifact");
+  // Artifacts and project tasks are both client-owned dynamic tools.
+  assert.deepEqual(
+    params.dynamicTools.map((tool) => tool.name),
+    ["publish_artifact", "manage_project_tasks"],
+  );
 
   const explicitNative = buildCreateThreadStartParams({
     threadMode: "project",
     cwd: "/work/project",
     threadProvider: "native",
   });
-  assert.equal(explicitNative.dynamicTools.length, 1);
+  assert.equal(explicitNative.dynamicTools.length, 2);
 });
 
 // app-server rejects a non-empty `dynamicTools` list for external CLI root

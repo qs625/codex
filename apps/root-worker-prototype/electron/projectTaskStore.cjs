@@ -1,0 +1,519 @@
+"use strict";
+
+// Client-owned project task store.
+//
+// Project tasks belong to the desktop client, not to app-server: the user
+// rejected coupling this feature to backend persistence. This store owns its
+// own SQLite file under the Electron `userData` directory and never touches
+// app-server state, rollouts, or `state_5.sqlite`.
+//
+// Authority rules (from the approved design):
+// - Tasks are scoped by normalized project path; cwds never see each other.
+// - Creates are idempotent per (project_path, idempotency_key).
+// - Status is exactly todo | doing | done.
+// - Progress records are append-only.
+// - `needs_decision` + `decision_prompt` are an overlay, never a 4th status.
+// - Every mutation bumps a per-project monotonic version.
+
+const path = require("node:path");
+
+const PROJECT_TASK_STATUSES = ["todo", "doing", "done"];
+
+const MAX_TITLE_CHARS = 200;
+const MAX_DESCRIPTION_CHARS = 4000;
+const MAX_PROGRESS_TEXT_CHARS = 2000;
+const MAX_DECISION_PROMPT_CHARS = 1000;
+const MAX_AUTHOR_CHARS = 80;
+const MAX_IDEMPOTENCY_KEY_CHARS = 200;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS project_tasks (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_path TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'todo'
+    CHECK (status IN ('todo', 'doing', 'done')),
+  needs_decision INTEGER NOT NULL DEFAULT 0,
+  decision_prompt TEXT,
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS project_tasks_project_path
+  ON project_tasks (project_path, status, position, created_at);
+CREATE TABLE IF NOT EXISTS project_task_idempotency (
+  project_path TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  task_id TEXT NOT NULL REFERENCES project_tasks (id) ON DELETE CASCADE,
+  PRIMARY KEY (project_path, idempotency_key)
+);
+CREATE TABLE IF NOT EXISTS project_task_progress (
+  task_id TEXT NOT NULL REFERENCES project_tasks (id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  text TEXT NOT NULL,
+  author TEXT,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (task_id, seq)
+);
+CREATE TABLE IF NOT EXISTS project_task_versions (
+  project_path TEXT PRIMARY KEY NOT NULL,
+  version INTEGER NOT NULL
+);
+`;
+
+function normalizeProjectPath(projectPath) {
+  if (typeof projectPath !== "string" || !projectPath.trim()) {
+    return null;
+  }
+  // Normalize separators and drop a trailing separator so `/a/b` and `/a/b/`
+  // are the same project. Do not resolve symlinks: the cwd the client reports
+  // is the identity the user sees.
+  let normalized = path.normalize(projectPath.trim());
+  if (normalized.length > 1 && normalized.endsWith(path.sep)) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized || null;
+}
+
+function boundedText(value, maxChars) {
+  if (typeof value !== "string") {
+    return "";
+  }
+  const trimmed = value.trim();
+  return trimmed.length > maxChars ? trimmed.slice(0, maxChars) : trimmed;
+}
+
+function nonEmptyText(value, maxChars) {
+  const text = boundedText(value, maxChars);
+  return text.length > 0 ? text : null;
+}
+
+function taskError(code, message) {
+  return { ok: false, error: { code, message } };
+}
+
+class ProjectTaskStore {
+  /**
+   * @param {object} options
+   * @param {string} options.filePath Absolute path to the client-owned DB.
+   * @param {() => number} [options.now] Injectable clock for tests.
+   * @param {() => string} [options.generateId] Injectable id source for tests.
+   * @param {typeof import("node:sqlite").DatabaseSync} [options.DatabaseSync]
+   */
+  constructor({ filePath, now = Date.now, generateId, DatabaseSync } = {}) {
+    if (typeof filePath !== "string" || !filePath) {
+      throw new Error("ProjectTaskStore requires a filePath");
+    }
+    const Database =
+      DatabaseSync ?? require("node:sqlite").DatabaseSync;
+    this.filePath = filePath;
+    this.now = now;
+    this.generateId = generateId ?? defaultGenerateId;
+    if (filePath !== ":memory:") {
+      require("node:fs").mkdirSync(path.dirname(filePath), { recursive: true });
+    }
+    this.db = new Database(filePath);
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db.exec("PRAGMA foreign_keys = ON;");
+    this.db.exec(SCHEMA);
+  }
+
+  close() {
+    try {
+      this.db.close();
+    } catch {
+      // Closing twice, or after an aborted init, must not throw at shutdown.
+    }
+  }
+
+  /** Monotonic per-project version, starting at 1 after the first mutation. */
+  getVersion(projectPath) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return 0;
+    }
+    const row = this.db
+      .prepare("SELECT version FROM project_task_versions WHERE project_path = ?")
+      .get(project);
+    return row ? Number(row.version) : 0;
+  }
+
+  bumpVersion(project) {
+    const row = this.db
+      .prepare(
+        `INSERT INTO project_task_versions (project_path, version)
+         VALUES (?, 1)
+         ON CONFLICT (project_path) DO UPDATE SET version = version + 1
+         RETURNING version`,
+      )
+      .get(project);
+    return Number(row.version);
+  }
+
+  /** Whole-project snapshot in server order, plus the current version. */
+  getSnapshot(projectPath) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT id, title, description, status, needs_decision, decision_prompt,
+                position, created_at, updated_at
+           FROM project_tasks
+          WHERE project_path = ?
+          ORDER BY position ASC, created_at ASC, id ASC`,
+      )
+      .all(project);
+    const progressStmt = this.db.prepare(
+      `SELECT seq, text, author, at
+         FROM project_task_progress
+        WHERE task_id = ?
+        ORDER BY seq DESC`,
+    );
+    const tasks = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: row.description ?? "",
+      status: row.status,
+      needsDecision: Number(row.needs_decision) === 1,
+      decisionPrompt: row.decision_prompt ?? null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      progress: progressStmt.all(row.id).map((entry) => ({
+        seq: Number(entry.seq),
+        text: entry.text,
+        author: entry.author ?? null,
+        at: Number(entry.at),
+      })),
+    }));
+    return {
+      ok: true,
+      version: this.getVersion(project),
+      projectPath: project,
+      tasks,
+    };
+  }
+
+  /**
+   * Create a task. Replaying the same idempotency key returns the same task
+   * without inserting anything new.
+   */
+  createTask({
+    projectPath,
+    title,
+    description = "",
+    idempotencyKey,
+  } = {}) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const normalizedTitle = nonEmptyText(title, MAX_TITLE_CHARS);
+    if (!normalizedTitle) {
+      return taskError("invalidTitle", "A task title is required.");
+    }
+    const key = nonEmptyText(idempotencyKey, MAX_IDEMPOTENCY_KEY_CHARS);
+    if (!key) {
+      return taskError(
+        "invalidIdempotencyKey",
+        "Creating a task requires an idempotency key.",
+      );
+    }
+    const normalizedDescription = boundedText(
+      description,
+      MAX_DESCRIPTION_CHARS,
+    );
+
+    const existing = this.db
+      .prepare(
+        `SELECT task_id FROM project_task_idempotency
+          WHERE project_path = ? AND idempotency_key = ?`,
+      )
+      .get(project, key);
+    if (existing) {
+      return {
+        ok: true,
+        replayed: true,
+        version: this.getVersion(project),
+        task: this.getTask(project, existing.task_id),
+      };
+    }
+
+    const id = this.generateId();
+    const now = this.now();
+    // New tasks sort to the top of "todo": positions are per project and
+    // descending insertion keeps the newest first without renumbering.
+    const minPositionRow = this.db
+      .prepare(
+        "SELECT MIN(position) AS minPosition FROM project_tasks WHERE project_path = ?",
+      )
+      .get(project);
+    const position =
+      minPositionRow?.minPosition == null
+        ? 0
+        : Number(minPositionRow.minPosition) - 1;
+
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      this.db
+        .prepare(
+          `INSERT INTO project_tasks
+             (id, project_path, title, description, status, needs_decision,
+              decision_prompt, position, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'todo', 0, NULL, ?, ?, ?)`,
+        )
+        .run(id, project, normalizedTitle, normalizedDescription, position, now, now);
+      this.db
+        .prepare(
+          `INSERT INTO project_task_idempotency
+             (project_path, idempotency_key, task_id)
+           VALUES (?, ?, ?)`,
+        )
+        .run(project, key, id);
+      const version = this.bumpVersion(project);
+      this.db.exec("COMMIT");
+      return {
+        ok: true,
+        replayed: false,
+        version,
+        task: this.getTask(project, id),
+      };
+    } catch (error) {
+      this.rollback();
+      // A concurrent create with the same key wins the unique index; replay it
+      // instead of surfacing a constraint error to the model.
+      const winner = this.db
+        .prepare(
+          `SELECT task_id FROM project_task_idempotency
+            WHERE project_path = ? AND idempotency_key = ?`,
+        )
+        .get(project, key);
+      if (winner) {
+        return {
+          ok: true,
+          replayed: true,
+          version: this.getVersion(project),
+          task: this.getTask(project, winner.task_id),
+        };
+      }
+      return taskError(
+        "createFailed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /** Advance a task through todo -> doing -> done. Illegal moves are rejected. */
+  setStatus({ projectPath, taskId, status } = {}) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    if (!PROJECT_TASK_STATUSES.includes(status)) {
+      return taskError(
+        "invalidStatus",
+        `Status must be one of ${PROJECT_TASK_STATUSES.join(", ")}.`,
+      );
+    }
+    const task = this.getTask(project, taskId);
+    if (!task) {
+      return taskError("taskNotFound", "Task does not exist in this project.");
+    }
+    const fromIndex = PROJECT_TASK_STATUSES.indexOf(task.status);
+    const toIndex = PROJECT_TASK_STATUSES.indexOf(status);
+    // Re-asserting the current status is a no-op, not an error: a model retry
+    // must not fail on an already-satisfied write.
+    if (toIndex === fromIndex) {
+      return { ok: true, version: this.getVersion(project), task, unchanged: true };
+    }
+    if (toIndex <= fromIndex) {
+      return taskError(
+        "invalidStatusTransition",
+        `Cannot move a task from ${task.status} to ${status}.`,
+      );
+    }
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      this.db
+        .prepare(
+          `UPDATE project_tasks
+              SET status = ?, updated_at = ?
+            WHERE id = ? AND project_path = ?`,
+        )
+        .run(status, this.now(), taskId, project);
+      const version = this.bumpVersion(project);
+      this.db.exec("COMMIT");
+      return { ok: true, version, task: this.getTask(project, taskId) };
+    } catch (error) {
+      this.rollback();
+      return taskError(
+        "setStatusFailed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /** Append one progress record; history is never rewritten. */
+  appendProgress({ projectPath, taskId, text, author = null } = {}) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const task = this.getTask(project, taskId);
+    if (!task) {
+      return taskError("taskNotFound", "Task does not exist in this project.");
+    }
+    const normalizedText = nonEmptyText(text, MAX_PROGRESS_TEXT_CHARS);
+    if (!normalizedText) {
+      return taskError("invalidProgress", "Progress text is required.");
+    }
+    const normalizedAuthor = nonEmptyText(author, MAX_AUTHOR_CHARS);
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      const seqRow = this.db
+        .prepare(
+          "SELECT COALESCE(MAX(seq), 0) AS seq FROM project_task_progress WHERE task_id = ?",
+        )
+        .get(taskId);
+      this.db
+        .prepare(
+          `INSERT INTO project_task_progress (task_id, seq, text, author, at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(taskId, Number(seqRow.seq) + 1, normalizedText, normalizedAuthor, this.now());
+      this.db
+        .prepare("UPDATE project_tasks SET updated_at = ? WHERE id = ?")
+        .run(this.now(), taskId);
+      const version = this.bumpVersion(project);
+      this.db.exec("COMMIT");
+      return { ok: true, version, task: this.getTask(project, taskId) };
+    } catch (error) {
+      this.rollback();
+      return taskError(
+        "appendProgressFailed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /** Set the decision overlay. Does not change the three-state status. */
+  requestDecision({ projectPath, taskId, prompt } = {}) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const task = this.getTask(project, taskId);
+    if (!task) {
+      return taskError("taskNotFound", "Task does not exist in this project.");
+    }
+    const normalizedPrompt = nonEmptyText(prompt, MAX_DECISION_PROMPT_CHARS);
+    if (!normalizedPrompt) {
+      return taskError(
+        "invalidDecisionPrompt",
+        "A decision prompt is required.",
+      );
+    }
+    return this.writeDecision(project, taskId, true, normalizedPrompt);
+  }
+
+  /** Clear the decision overlay. Does not change the three-state status. */
+  resolveDecision({ projectPath, taskId } = {}) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const task = this.getTask(project, taskId);
+    if (!task) {
+      return taskError("taskNotFound", "Task does not exist in this project.");
+    }
+    return this.writeDecision(project, taskId, false, null);
+  }
+
+  writeDecision(project, taskId, needsDecision, prompt) {
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      this.db
+        .prepare(
+          `UPDATE project_tasks
+              SET needs_decision = ?, decision_prompt = ?, updated_at = ?
+            WHERE id = ? AND project_path = ?`,
+        )
+        .run(needsDecision ? 1 : 0, prompt, this.now(), taskId, project);
+      const version = this.bumpVersion(project);
+      this.db.exec("COMMIT");
+      return { ok: true, version, task: this.getTask(project, taskId) };
+    } catch (error) {
+      this.rollback();
+      return taskError(
+        "decisionFailed",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  getTask(project, taskId) {
+    if (typeof taskId !== "string" || !taskId) {
+      return null;
+    }
+    const row = this.db
+      .prepare(
+        `SELECT id, title, description, status, needs_decision, decision_prompt,
+                created_at, updated_at
+           FROM project_tasks
+          WHERE id = ? AND project_path = ?`,
+      )
+      .get(taskId, project);
+    if (!row) {
+      return null;
+    }
+    const progress = this.db
+      .prepare(
+        `SELECT seq, text, author, at
+           FROM project_task_progress
+          WHERE task_id = ?
+          ORDER BY seq DESC`,
+      )
+      .all(row.id)
+      .map((entry) => ({
+        seq: Number(entry.seq),
+        text: entry.text,
+        author: entry.author ?? null,
+        at: Number(entry.at),
+      }));
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description ?? "",
+      status: row.status,
+      needsDecision: Number(row.needs_decision) === 1,
+      decisionPrompt: row.decision_prompt ?? null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      progress,
+    };
+  }
+
+  rollback() {
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      // No transaction was open; nothing to undo.
+    }
+  }
+}
+
+function defaultGenerateId() {
+  return require("node:crypto").randomUUID();
+}
+
+module.exports = {
+  MAX_DECISION_PROMPT_CHARS,
+  MAX_DESCRIPTION_CHARS,
+  MAX_PROGRESS_TEXT_CHARS,
+  MAX_TITLE_CHARS,
+  PROJECT_TASK_STATUSES,
+  ProjectTaskStore,
+  normalizeProjectPath,
+};

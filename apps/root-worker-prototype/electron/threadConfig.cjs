@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { buildArtifactDynamicTool } = require("./artifactTool.cjs");
+const { buildProjectTaskDynamicTool } = require("./projectTaskTool.cjs");
 
 const CHAT_COMPAT_CWD_BASENAME = ".my-codex-root-worker-chat-cwd";
 // Only the native provider accepts dynamic tools; app-server rejects a
@@ -74,11 +75,17 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
       ? { permissions: ":read-only" }
       : { sandbox: "danger-full-access" }),
     threadSource: "user",
-    // Artifacts are rendered by the client, so the tool is declared here
-    // instead of being a server-side builtin. External CLI root threads must
-    // omit it: app-server rejects dynamic tools on that path.
+    // Artifacts and project tasks are client-owned features, so their tools
+    // are declared here instead of being server-side builtins. External CLI
+    // root threads must omit them: app-server rejects dynamic tools on that
+    // path.
     ...(supportsDynamicTools
-      ? { dynamicTools: [buildArtifactDynamicTool()] }
+      ? {
+          dynamicTools: [
+            buildArtifactDynamicTool(),
+            buildProjectTaskDynamicTool(),
+          ],
+        }
       : {}),
   });
 }

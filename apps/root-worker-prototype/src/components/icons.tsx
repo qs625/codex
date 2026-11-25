@@ -238,3 +238,15 @@ export function GridIcon() {
     </svg>
   );
 }
+
+// Project task board: three stacked status lanes, distinct from GridIcon's
+// four-quadrant workflow glyph at the same 17px rail size.
+export function TaskBoardIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="4" y="5" width="16" height="4" rx="1.5" />
+      <rect x="4" y="10.5" width="11" height="4" rx="1.5" />
+      <rect x="4" y="16" width="7" height="4" rx="1.5" />
+    </svg>
+  );
+}
