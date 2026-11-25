@@ -39,9 +39,68 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 
 | owner | branch | state |
 | --- | --- | --- |
-| `owner_dev_2` | `perf/context-usage-cache` | 9 files, ~1038 lines; `item_byte_costs` misalignment bug fixed after my review; awaiting tests + 2 mutation checks + release-mode numbers |
-| `owner_dev_3` | `refactor/client-side-artifact-tool` | 21 files; B1 route already correct (reviewer saw a stale copy); N1 real defect — prewarm re-scheduled every turn |
-| `owner_dev` | `perf/cold-first-turn-attribution` | attribution merged as `e4fd46cbc4`; now splitting `cold_resume_thread` (186ms), read-only |
+| `owner_dev_2` | `perf/context-usage-cache` | 9 files, ~927 lines; fixing the real unused import + missing key-field invalidation tests |
+| `owner_dev_3` | `refactor/client-side-artifact-tool` | 22 files; core contract verified from `fixed-*.json`; fixing cfg gating and two evidence-free E2E assertions |
+| `owner_dev` | `fix/mobile-ws-token-stability` | supervisor merged as `b70b29c4ce`; now making the mobile WS token stable across launches/restarts |
+
+### Merged 2026-11-25: app-server exit supervision (`b70b29c4ce`)
+
+`85fd616863` → merge `b70b29c4ce`. The 11-24 uncontrolled exit had a real
+consequence I could not fix from the Launcher side: `AppServerClient.restart()`
+had **zero callers**, so an app-server exit left the client on `connected:false`
+forever.
+
+What landed: a typed `exit` event carrying `{code,signal,pid,at,expected}`, a
+per-child `expectedExits` WeakMap so a Host stop is not misread as a crash, and
+a pure policy module (`electron/appServerSupervisor.cjs`) that classifies
+expected/fatal/unexpected, retries up to 3 times with 500ms→5s backoff, resets
+the budget only after 60s of healthy uptime, and escalates once (relaunch, then
+Host exit) when the budget is gone. `shouldSuppress` reuses the existing
+`fatalPayloadExitRequested` / `quittingAfterAppServerStop` /
+`runtimeRestartController.isInFlight()` facts instead of inventing a new
+quitting flag. Renderer shows a `role="status"` recovering banner.
+
+Independently verified on canonical: `node --test appServerSupervisor*.test.cjs
+appServerClient.test.cjs appLifecycle.test.cjs` → 125 passed, including 4 guard
+mutation tests that go red when quit-suppression, fatal classification, the
+attempt cap, or the `.finally` intent cleanup are removed.
+
+### Found 2026-11-25: the mobile WS token is rotated on every launch
+
+`appServerClient.cjs` generated a **fresh random** capability token on every
+`start()` and overwrote `~/.morpheus/root-worker-mobile-ws-token`, but the
+running app-server reads that file exactly once at startup
+(`app-server-transport/src/transport/auth.rs` → `policy_from_settings`).
+
+Observed: pid 6992 started 11:06:47, the token file was rewritten at 12:04:46
+and again at 12:14:46, and the server then rejected the current file token:
+`rejecting websocket client during upgrade ... invalid websocket bearer token`.
+I confirmed directly with `Authorization: Bearer $(cat token file)` → 401. So
+the installed mobile channel is currently broken.
+
+Two triggers, one of them created by my own merge: (1) a second Host instance
+(`main.cjs` has no `requestSingleInstanceLock`) fails to bind 8910, moves to
+another port, and still overwrites the shared token file; (2) the new
+supervisor restarts the child, and each restart would rotate the token and kick
+every connected client. Dispatched as `fix/mobile-ws-token-stability`: reuse a
+non-empty persisted token, only write when the content changes, atomic rename.
+
+### Found 2026-11-25: compaction silently discards the handoff summary
+
+Across all 160 `compacted` records in `~/.morpheus/sessions`, **5** stored the
+placeholder `Memory-backed checkpoint recorded.` with a 2-item
+`replacement_history` (only the developer + user init context). In 4 of them the
+model emitted a tool-call-shaped reply (`<｜｜DSML｜｜ calls> ...`) instead of a
+summary; `compact_summary_is_usable` correctly rejects it, and the fallback then
+persists the placeholder — so the thread loses **all** handoff context with no
+error surfaced. One (11-20) had a good summary in the transcript but still
+stored the placeholder, which suggests the usable text was not selected on that
+path.
+
+The UI makes it look like a successful summary: `${id}:summary` is projected as
+an ordinary assistant message, so the placeholder renders as a chat bubble.
+Planned: retry compaction once with a corrective instruction when the summary is
+unusable, and stop projecting the placeholder as a summary message.
 
 ### Verified 2026-11-25: cold first turn is resume-bound, not MCP-bound
 
