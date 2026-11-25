@@ -6,7 +6,11 @@
 //! connector/tool metadata into model-visible MCP callable names.
 
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::LazyLock;
+use std::sync::Mutex as StdMutex;
 use std::time::Instant;
+use std::time::SystemTime;
 
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::runtime::emit_duration;
@@ -42,6 +46,88 @@ pub(crate) enum CachedCodexAppsToolsLoad {
     Hit(Vec<ToolInfo>),
     Missing,
     Invalid,
+}
+
+/// In-process memo of the last successfully parsed disk cache.
+///
+/// The disk file stays the single persistence authority: this only avoids
+/// re-running `serde_json::from_slice` on a 1MB+ payload on every turn. The
+/// entry is keyed by path + file length + mtime, so a rewrite (including one
+/// from another process) is detected. Writes also invalidate explicitly so we
+/// do not rely on mtime granularity.
+struct MemoEntry {
+    path: PathBuf,
+    len: u64,
+    modified: Option<SystemTime>,
+    /// Raw parsed tools, BEFORE connector allow-list filtering.
+    ///
+    /// Filtering depends on `originator()`, which is not provably stable within
+    /// a process (it can be set after the first read), so the filter is applied
+    /// per call rather than memoized.
+    tools: Arc<Vec<ToolInfo>>,
+}
+
+static CACHE_MEMO: LazyLock<StdMutex<Option<MemoEntry>>> = LazyLock::new(|| StdMutex::new(None));
+
+#[cfg(test)]
+static PARSE_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Number of times the disk cache has actually been deserialized.
+#[cfg(test)]
+pub(crate) fn parse_count() -> usize {
+    PARSE_COUNT.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_parse_count() {
+    PARSE_COUNT.store(0, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Clear the process-wide memo so a test starts from a known state.
+#[cfg(test)]
+pub(crate) fn reset_cache_memo() {
+    if let Ok(mut guard) = CACHE_MEMO.lock() {
+        *guard = None;
+    }
+}
+
+fn memo_lookup(
+    path: &std::path::Path,
+    len: u64,
+    modified: Option<SystemTime>,
+) -> Option<Arc<Vec<ToolInfo>>> {
+    let guard = CACHE_MEMO.lock().ok()?;
+    let entry = guard.as_ref()?;
+    if entry.path.as_path() == path && entry.len == len && entry.modified == modified {
+        Some(Arc::clone(&entry.tools))
+    } else {
+        None
+    }
+}
+
+fn memo_store(path: PathBuf, len: u64, modified: Option<SystemTime>, tools: Arc<Vec<ToolInfo>>) {
+    if let Ok(mut guard) = CACHE_MEMO.lock() {
+        *guard = Some(MemoEntry {
+            path,
+            len,
+            modified,
+            tools,
+        });
+    }
+}
+
+/// Drop the memo entry if it belongs to `path`.
+///
+/// A stale entry for a different path is left alone: a later read for that path
+/// is still validated by its own length + mtime.
+fn memo_invalidate(path: &std::path::Path) {
+    if let Ok(mut guard) = CACHE_MEMO.lock()
+        && guard
+            .as_ref()
+            .is_some_and(|entry| entry.path.as_path() == path)
+    {
+        *guard = None;
+    }
 }
 
 pub(crate) fn normalize_codex_apps_tool_title(
@@ -168,21 +254,54 @@ pub(crate) fn load_cached_codex_apps_tools(
     cache_context: &CodexAppsToolsCacheContext,
 ) -> CachedCodexAppsToolsLoad {
     let cache_path = cache_context.cache_path();
-    let bytes = match std::fs::read(cache_path) {
-        Ok(bytes) => bytes,
+    // Stat first: a matching length + mtime means the bytes we parsed last time
+    // are still what is on disk, so we can skip both the read and the parse.
+    let metadata = match std::fs::metadata(&cache_path) {
+        Ok(metadata) => metadata,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             return CachedCodexAppsToolsLoad::Missing;
         }
         Err(_) => return CachedCodexAppsToolsLoad::Invalid,
     };
-    let cache: CodexAppsToolsDiskCache = match serde_json::from_slice(&bytes) {
-        Ok(cache) => cache,
-        Err(_) => return CachedCodexAppsToolsLoad::Invalid,
+    let len = metadata.len();
+    let modified = metadata.modified().ok();
+    // Without an mtime we cannot prove the bytes are unchanged, so fall back to
+    // reading and parsing every time rather than risking a stale catalog.
+    let memoizable = modified.is_some();
+    let memoized = if memoizable {
+        memo_lookup(&cache_path, len, modified)
+    } else {
+        None
     };
-    if cache.schema_version != CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION {
-        return CachedCodexAppsToolsLoad::Invalid;
-    }
-    CachedCodexAppsToolsLoad::Hit(filter_disallowed_codex_apps_tools(cache.tools))
+    let tools = match memoized {
+        Some(tools) => tools,
+        None => {
+            let bytes = match std::fs::read(&cache_path) {
+                Ok(bytes) => bytes,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return CachedCodexAppsToolsLoad::Missing;
+                }
+                Err(_) => return CachedCodexAppsToolsLoad::Invalid,
+            };
+            let cache: CodexAppsToolsDiskCache = match serde_json::from_slice(&bytes) {
+                Ok(cache) => cache,
+                Err(_) => return CachedCodexAppsToolsLoad::Invalid,
+            };
+            if cache.schema_version != CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION {
+                return CachedCodexAppsToolsLoad::Invalid;
+            }
+            #[cfg(test)]
+            PARSE_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let tools = Arc::new(cache.tools);
+            if memoizable {
+                memo_store(cache_path, len, modified, Arc::clone(&tools));
+            }
+            tools
+        }
+    };
+    // Allow-list filtering stays per call: it depends on `originator()`, which
+    // can change after the first read in the same process.
+    CachedCodexAppsToolsLoad::Hit(filter_disallowed_codex_apps_tools(tools.as_ref().clone()))
 }
 
 pub(crate) fn write_cached_codex_apps_tools(
@@ -202,7 +321,10 @@ pub(crate) fn write_cached_codex_apps_tools(
     }) else {
         return;
     };
-    let _ = std::fs::write(cache_path, bytes);
+    if std::fs::write(&cache_path, bytes).is_ok() {
+        // Do not rely on mtime granularity to notice our own rewrite.
+        memo_invalidate(&cache_path);
+    }
 }
 
 pub(crate) fn filter_disallowed_codex_apps_tools(tools: Vec<ToolInfo>) -> Vec<ToolInfo> {
