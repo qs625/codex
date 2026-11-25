@@ -2573,6 +2573,157 @@ async fn head_summary_skip_handles_crlf_and_missing_final_newline() {
     assert!(skips > 0, "the inert line must still be skipped");
 }
 
+/// Computing the envelope once must match computing it twice for every line shape.
+///
+/// The head scan used to run `canonical_head_envelope` separately inside
+/// `classify_head_line` and `resume_head_line_is_inert`. This drives both the
+/// new single-scan path and the old two-scan path over a corpus that covers
+/// every branch (canonical turn_context/compacted/events, non-canonical shapes,
+/// unknown discriminators, a later preview discriminator, CRLF, no trailing
+/// newline) and asserts the resulting summaries are identical.
+#[tokio::test]
+async fn head_summary_single_envelope_scan_matches_double_scan() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let inert_event = |kind: &str, padding: usize| {
+        format!(
+            r#"{{"timestamp":"2025-01-03T12:00:03Z","type":"event_msg","payload":{{"type":"{kind}","padding":"{}"}}}}"#,
+            "p".repeat(padding)
+        )
+    };
+    // `wants_more()` stops once `session_meta`, a preview, and a first
+    // `user_message` are all present, so the sole `user_message` line goes
+    // last: every other shape below is then actually scanned on both paths.
+    let lines = vec![
+        // Canonical ignorable types.
+        big_turn_context("t1", 20_000),
+        compacted_line("2025-01-03T12:00:04Z"),
+        // Canonical event_msg, inert and head-observable.
+        inert_event("item_completed", 20_000),
+        inert_event("token_count", 0),
+        r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"thread_goal_updated","goal":{"goal_id":"g1","objective":"ship it","status":"active","tokens_used":1,"time_used_seconds":2,"created_at":"2025-01-03T12:00:05Z","updated_at":"2025-01-03T12:00:05Z"}}}"#.to_string(),
+        // Unknown discriminator must stay on the typed path.
+        r#"{"timestamp":"2025-01-03T12:00:06Z","type":"event_msg","payload":{"type":"some_future_event","data":1}}"#.to_string(),
+        // A later preview discriminator forces the conservative fallback.
+        r#"{"timestamp":"2025-01-03T12:00:07Z","type":"event_msg","payload":{"type":"token_count","note":"x","extra":{"type":"user_message","message":"hidden"}}}"#.to_string(),
+        // Non-canonical shapes.
+        r#"{"timestamp":"2025-01-03T12:00:08Z","type":"event_msg","payload":{"type":"token_count"},"extra":1}"#.to_string(),
+        r#"{ "timestamp":"2025-01-03T12:00:09Z","type":"event_msg","payload":{"type":"token_count"}}"#.to_string(),
+        // Response item (created_at fallback source).
+        response_item_message("2025-01-03T12:00:10Z", "user", "hello"),
+        // Last: the first user_message that lets `wants_more()` stop.
+        user_message_event("the head message"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(920)), &lines);
+
+    crate::list::set_head_summary_double_envelope_scan(false);
+    crate::list::take_canonical_head_envelope_calls();
+    let single = crate::list::read_head_summary(&path)
+        .await
+        .expect("single-scan head");
+    // Guard the corpus against silent truncation: `wants_more()` stops at the
+    // first `user_message`, so if a future edit moves it earlier, the shapes
+    // after it would become dead data. Exactly one scan per non-empty line
+    // proves every line below was actually visited.
+    assert_eq!(
+        crate::list::take_canonical_head_envelope_calls(),
+        lines.len() + 1,
+        "every corpus line must be scanned on the single-scan path"
+    );
+    crate::list::set_head_summary_double_envelope_scan(true);
+    let double = crate::list::read_head_summary(&path)
+        .await
+        .expect("double-scan head");
+    crate::list::set_head_summary_double_envelope_scan(false);
+
+    assert_eq!(
+        single, double,
+        "single-scan and two-scan paths must produce identical summaries"
+    );
+
+    // The same equivalence must hold for a CRLF file with no trailing newline.
+    let crlf_path = temp.path().join("crlf.jsonl");
+    let meta = format!(
+        r#"{{"timestamp":"2025-01-03T12:00:00Z","type":"session_meta","payload":{}}}"#,
+        summary_meta(Uuid::from_u128(921))
+    );
+    let body = format!(
+        "{meta}\r\n{}\r\n{}",
+        inert_event("token_count", 0),
+        user_message_event("crlf head message")
+    );
+    std::fs::write(&crlf_path, body).unwrap();
+
+    crate::list::set_head_summary_double_envelope_scan(false);
+    let single_crlf = crate::list::read_head_summary(&crlf_path)
+        .await
+        .expect("single-scan crlf");
+    crate::list::set_head_summary_double_envelope_scan(true);
+    let double_crlf = crate::list::read_head_summary(&crlf_path)
+        .await
+        .expect("double-scan crlf");
+    crate::list::set_head_summary_double_envelope_scan(false);
+
+    assert_eq!(single_crlf, double_crlf);
+}
+
+/// The head scan must compute the canonical envelope exactly once per line.
+///
+/// A correct-but-useless refactor would still call it twice per line, so this
+/// asserts the single-scan count is exactly equal to the number of non-empty
+/// lines (and the old path calls it more).
+#[tokio::test]
+async fn head_summary_computes_canonical_envelope_once_per_line() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let inert = |kind: &str| {
+        format!(
+            r#"{{"timestamp":"2025-01-03T12:00:03Z","type":"event_msg","payload":{{"type":"{kind}"}}}}"#
+        )
+    };
+    // `user_message` goes last so `wants_more()` does not cut the scan short:
+    // every line below must actually be visited for the count to mean anything.
+    let lines = vec![
+        big_turn_context("t1", 10_000),
+        inert("item_completed"),
+        inert("token_count"),
+        compacted_line("2025-01-03T12:00:04Z"),
+        response_item_message("2025-01-03T12:00:10Z", "user", "hello"),
+        user_message_event("head message"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(922)), &lines);
+    let nonempty_lines = lines.len() + 1; // + the session_meta header
+
+    crate::list::set_head_summary_double_envelope_scan(false);
+    crate::list::take_canonical_head_envelope_calls();
+    let _ = crate::list::read_head_summary(&path)
+        .await
+        .expect("single-scan head");
+    let single_calls = crate::list::take_canonical_head_envelope_calls();
+
+    crate::list::set_head_summary_double_envelope_scan(true);
+    crate::list::take_canonical_head_envelope_calls();
+    let _ = crate::list::read_head_summary(&path)
+        .await
+        .expect("double-scan head");
+    let double_calls = crate::list::take_canonical_head_envelope_calls();
+    crate::list::set_head_summary_double_envelope_scan(false);
+
+    // Every line is visited, so the single-scan path calls the envelope scan
+    // exactly once per line. That exact equality is what proves the scan
+    // actually ran over the whole corpus rather than exiting early.
+    assert_eq!(
+        single_calls, nonempty_lines,
+        "single-scan path must call canonical_head_envelope exactly once per line"
+    );
+    // The old path scanned again inside each predicate, so it must call the
+    // scan more often than the single-scan path on the same lines.
+    assert!(
+        double_calls > single_calls,
+        "the optimization must reduce envelope scans: single={single_calls} double={double_calls}"
+    );
+}
+
 /// An empty file must keep returning the same (default) summary.
 #[tokio::test]
 async fn head_summary_skip_preserves_empty_file_summary() {
