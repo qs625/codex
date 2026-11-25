@@ -448,6 +448,8 @@ test("detail title and description render restricted Markdown without HTML, imag
       task={makeTask({
         title: "**Bold** and `code`",
         description: [
+          "[unsafe](javascript:alert(1))",
+          "",
           "**bold** *italic* ~~gone~~ `inline`",
           "",
           "- one",
@@ -492,6 +494,8 @@ test("detail title and description render restricted Markdown without HTML, imag
   assert.doesNotMatch(html, /<input[^>]*type="checkbox"/);
   // Links keep working (the design defers to MarkdownContent's open rules)...
   assert.match(html, /<a[^>]*href="https:\/\/example\.test"/);
+  // ...while a stripped protocol must not leave a navigable href behind.
+  assert.doesNotMatch(html, /href=""/);
   // ...and raw HTML is shown as escaped text rather than silently dropped.
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   // Inline mode must not nest block elements inside the <h3>.
@@ -603,4 +607,37 @@ test("card status shows a glyph next to the label", () => {
   );
   assert.match(cardBlock, /aria-hidden="true"/);
   assert.match(cardBlock, /projectTaskStatusGlyph\(task\.status\)/);
+});
+
+test("an empty column renders its own copy instead of nothing", () => {
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const emptyBranch = source.slice(
+    source.indexOf("column.tasks.length === 0"),
+    source.indexOf("column.tasks.map"),
+  );
+  // The design requires every column to carry its own empty copy, not a
+  // silently blank body.
+  assert.match(emptyBranch, /project-task-column-empty/);
+  assert.match(emptyBranch, /t\("columnEmpty"\)/);
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const rule = css.slice(
+    css.indexOf(".project-task-column-empty {"),
+    css.indexOf("}", css.indexOf(".project-task-column-empty {")),
+  );
+  // 11px secondary text still has to clear 4.5:1 on the panel background.
+  assert.match(rule, /color:\s*#78716c/);
+});
+
+test("the header collapses to the plus icon only below the default panel width", () => {
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  const query = /@container project-task-panel \(max-width: (\d+)px\)/.exec(css);
+  assert.ok(query, "missing container query for the narrow header action");
+  const threshold = Number(query[1]);
+  // 1440 viewport at the default 31% panel leaves ~400px of content, so the
+  // label must survive there and only collapse at the 271px minimum.
+  assert.ok(threshold < 400, `threshold ${threshold}px would hide the label at the default width`);
+  assert.ok(threshold > 271, `threshold ${threshold}px would not collapse at the 271px minimum`);
 });

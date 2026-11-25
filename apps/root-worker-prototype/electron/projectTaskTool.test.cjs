@@ -433,6 +433,26 @@ test("a malformed agent path never falls back to the model-reported author", () 
   store.close();
 });
 
+test("a chat thread's /chat_<id> path records Unassigned, not the chat id", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Chat agent", idempotencyKey: "k" },
+      { store, defaultCwd: "/work/chat", agentPath: "/chat_ba20222c082f4358a403314236a876f1" },
+    ),
+  );
+  parse(
+    executeProjectTaskTool(
+      { action: "append_progress", taskId: created.task.id, text: "x", author: "fake" },
+      { store, defaultCwd: "/work/chat", agentPath: "/chat_ba20222c082f4358a403314236a876f1" },
+    ),
+  );
+  // The agent path also scopes the project, so read the snapshot it wrote to.
+  const snapshot = store.getSnapshot("/chat_ba20222c082f4358a403314236a876f1");
+  assert.equal(snapshot.tasks[0].progress[0].author, null);
+  store.close();
+});
+
 test("append_progress without an agent path records Unassigned and never throws", () => {
   const store = makeStore();
   const created = parse(

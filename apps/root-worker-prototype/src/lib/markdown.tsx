@@ -187,6 +187,10 @@ function MarkdownLink({
     useContext(MarkdownLinkContext);
   if (readOnlySource) return <span>{children}</span>;
   const target = href ?? "";
+  // react-markdown blanks unsafe protocols (`javascript:`, `data:`, `file:`)
+  // to "". Rendering an empty href would still let a middle click or the
+  // context menu navigate the current document, so drop the anchor entirely.
+  if (!target) return <span>{children}</span>;
   const fallbackHref = isLocalMarkdownLinkTarget(target) ? "#" : target;
   const isImageOnlyLink =
     node?.children.length === 1 &&

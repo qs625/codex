@@ -60,12 +60,22 @@ function authorFromAgentPath(agentPath) {
 // Attribution is owned by the calling thread's agent path, never by the model:
 // the path's last segment wins, and a missing or unparsable path records
 // "unassigned" instead of trusting a self-reported name.
+//
+// Chat threads DO have a path in the thread store (`/chat_<uuid>`), but a chat
+// thread is not an agent doing project work: the design records those writes as
+// unassigned rather than showing an opaque chat id as the current agent.
 function agentAuthor(agentPath) {
+  if (typeof agentPath === "string") {
+    const segments = agentPath.trim().split("/").filter(Boolean);
+    if (segments.length > 0 && segments[0].startsWith("chat_")) {
+      return null;
+    }
+  }
   return authorFromAgentPath(agentPath);
 }
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned only for threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned for chat threads or threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
   "list",
@@ -263,9 +273,8 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
           taskId: args.taskId,
           text: args.text,
           // Attribution is owned by the calling agent thread, not the model:
-          // the last path segment overwrites any self-reported author. Threads
-          // without an agent path (chat) keep the previous behaviour and pass
-          // the supplied value through unchanged.
+          // the last path segment overwrites any self-reported author, and
+          // chat/absent paths record Unassigned instead of a self-report.
           author: agentAuthor(agentPath),
         });
         break;
