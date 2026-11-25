@@ -85,6 +85,35 @@ report, `CoreServicesUIAgent` re-launched the app). Work is resumed, not lost.
 | `fdbf82310a` | skill cache kept on first config observation (`ae8f009d91`) |
 | `0dfb71666e` | `manage_project_tasks` served via the `morpheus_browser` MCP server (`cff3bf10c8`) |
 | `dc052e65a3` | task panel: empty-state create button removed, widen removed, detail composer added (`2e8dc4c3a1`) |
+| `aa7878eb57` | project tasks scoped by agent-path first segment + self-board migration + `update` action |
+
+### Delivered 2026-11-25: project tasks keyed by agent path
+
+Capsule `sha256:a756d4858104…`, `sourceCommit aa7878eb57`, installed (pid 37199,
+app-server 37209). PM verified independently, not only via the owner's report.
+
+- Migration on a copy of the production DB (10 tasks, version 37): all rows moved
+  to `/self`, version preserved at 37, old cwd board empty, re-run `migrated=0`,
+  reopen clean. Closed-DB failure returns a typed `ok:false` instead of throwing.
+- Installed DB after restart: `project_tasks` holds only `/self` (10 rows),
+  `project_task_versions` = 39, idempotency rows also all `/self`.
+- Live `manage_project_tasks list` in this thread → `projectPath /self`, 10 tasks.
+- A spawned sub-agent (`/self/verify_shared_board`, cwd `/tmp`) got the same
+  `/self` board and the same 10 tasks: the split-by-cwd bug is gone.
+- Live `update`: description edit bumped 39→40, restore bumped to 41, and a
+  same-value call returned `unchanged` with no bump.
+- asar of the installed capsule contains `resolveProjectTaskScope(thread.agentPath, thread.cwd)`
+  and the 7-action `PROJECT_TASK_ACTIONS` including `update`.
+- Backend 74 tests (store/tool/preload/browserMcp/threadConfig/threadList) and
+  frontend 37 tests pass; `pnpm build` passes. The 4 `tsc` errors in
+  `App.renderer-output.test.tsx` and `clientPerformance.test.ts` already exist on
+  canonical and are unrelated.
+
+Known residual (owner-reported, no data loss): migrated `position` mixes two
+ordering schemes so relative order can shift slightly; migration uses `BEGIN`
+rather than `BEGIN IMMEDIATE` (single-process, no practical difference); an
+older `self-project.json` whose `path` is a real path makes the migration skip
+silently and log.
 
 ### Delivered 2026-11-25: task panel UI polish
 
