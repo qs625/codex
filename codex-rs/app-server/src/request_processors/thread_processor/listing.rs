@@ -78,6 +78,10 @@ pub(super) struct ThreadListTimings {
     pub(super) store: Option<std::time::Duration>,
     pub(super) project: Option<std::time::Duration>,
     pub(super) git_info: Option<std::time::Duration>,
+    /// Whole restart-recovery pass: marker scan, per-thread watch-lock wait,
+    /// native veto checks, and the on-disk boundary scan (not scan time alone).
+    pub(super) restart_recovery: Option<std::time::Duration>,
+    pub(super) restart_recovery_scanned_threads: usize,
 }
 
 impl ThreadListTimings {
@@ -286,6 +290,8 @@ impl ThreadRequestProcessor {
             .await;
         timings.project = project_started.map(|started| started.elapsed());
         let restart_recovery_thread_ids = if include_restart_recovery == Some(true) {
+            let restart_recovery_started = timings.trace_enabled.then(std::time::Instant::now);
+            let mut scanned_threads = 0usize;
             let marker_count = data.iter().filter(|thread| {
                 thread.agent_path.as_deref() == Some("/self")
                     || thread.name.as_deref() == Some("/self")
@@ -328,6 +334,7 @@ impl ThreadRequestProcessor {
                     // The transition guard serializes watch publication,
                     // lifecycle persistence and watch removal for this row.
                     // Bound disk lookup/scan time while holding it.
+                    scanned_threads += 1;
                     match tokio::time::timeout(
                         std::time::Duration::from_millis(250),
                         self.thread_store.latest_turn_was_interrupted_for_runtime_restart(thread_id),
@@ -365,6 +372,8 @@ impl ThreadRequestProcessor {
             if marker_count > 1 {
                 tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
             }
+            timings.restart_recovery = restart_recovery_started.map(|started| started.elapsed());
+            timings.restart_recovery_scanned_threads = scanned_threads;
             Some(ids)
         } else {
             None
@@ -2040,6 +2049,16 @@ mod tests {
     use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
+
+    #[test]
+    fn restart_recovery_timings_default_to_unset() {
+        // A fresh timings struct has no restart-recovery duration and a zero
+        // scanned-thread count. (The handler always writes the count; the
+        // duration is only recorded when the phase gate is on.)
+        let timings = ThreadListTimings::default();
+        assert!(timings.restart_recovery.is_none());
+        assert_eq!(timings.restart_recovery_scanned_threads, 0);
+    }
 
     #[test]
     fn projection_revision_is_cached_only_when_items_match_it() {
