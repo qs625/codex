@@ -285,10 +285,31 @@ impl<'de> Deserialize<'de> for HooksFileLenient {
 /// type`) means each distinct skip is reported once for the lifetime of the
 /// process, while a genuinely new one still surfaces on first sight.
 pub fn warn_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> String) -> bool {
+    log_once_at(tracing::Level::WARN, key, message)
+}
+
+/// Like [`warn_skipped_hook_handler_once`], but emits at INFO.
+///
+/// Use this for expected, no-user-action diagnostics (for example a plugin
+/// author's over-long `interface.defaultPrompt` or an out-of-root marketplace
+/// path) where a WARN would only add noise. Deduplication is shared with the
+/// WARN variant, so a given key is still reported at most once per process.
+pub fn info_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> String) -> bool {
+    log_once_at(tracing::Level::INFO, key, message)
+}
+
+fn log_once_at(level: tracing::Level, key: &str, message: impl FnOnce() -> String) -> bool {
     if !skipped_hook_warning_is_new(key) {
         return false;
     }
-    tracing::warn!("{}", message());
+    let message = message();
+    match level {
+        tracing::Level::ERROR => tracing::error!("{message}"),
+        tracing::Level::WARN => tracing::warn!("{message}"),
+        tracing::Level::INFO => tracing::info!("{message}"),
+        tracing::Level::DEBUG => tracing::debug!("{message}"),
+        tracing::Level::TRACE => tracing::trace!("{message}"),
+    }
     true
 }
 

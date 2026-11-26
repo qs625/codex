@@ -2886,6 +2886,79 @@ mod tests {
     use protocol::permissions::FileSystemSandboxPolicy;
     use protocol::permissions::NetworkSandboxPolicy;
 
+    /// A completed tool item that never got a `started` notification is a real
+    /// analytics loss; it must stay at WARN (the missing-context demotion only
+    /// covers tolerable reordering).
+    #[tokio::test]
+    async fn missing_item_started_notification_stays_warn() {
+        use codex_utils_absolute_path::test_support::PathBufExt;
+        use codex_utils_absolute_path::test_support::test_path_buf;
+        use tracing::Level;
+        use tracing_subscriber::fmt::format::FmtSpan;
+        use tracing_test::internal::MockWriter;
+
+        let mut reducer = AnalyticsReducer::default();
+        // Seed turn state so the code reaches the started-notification check
+        // instead of the earlier "missing turn state" branch.
+        reducer.turns.insert(
+            "turn-warn-test".to_string(),
+            TurnState {
+                connection_id: None,
+                thread_id: Some("thread-warn-test".to_string()),
+                num_input_images: None,
+                resolved_config: None,
+                started_at: None,
+                token_usage: None,
+                completed: None,
+                latest_diff: None,
+                steer_count: 0,
+                tool_counts: TurnToolCounts::default(),
+            },
+        );
+
+        let notification =
+            ServerNotification::ItemCompleted(app_server_protocol::ItemCompletedNotification {
+                item: ThreadItem::CommandExecution {
+                    id: "item-warn-test".to_string(),
+                    command: "echo hi".to_string(),
+                    cwd: test_path_buf("/tmp").abs(),
+                    process_id: None,
+                    source: CommandExecutionSource::Agent,
+                    status: CommandExecutionStatus::Completed,
+                    initial_wait_ms: None,
+                    notify_on: None,
+                    command_actions: Vec::new(),
+                    aggregated_output: None,
+                    exit_code: Some(0),
+                    duration_ms: Some(1),
+                },
+                thread_id: "thread-warn-test".to_string(),
+                turn_id: "turn-warn-test".to_string(),
+                completed_at_ms: 1,
+            });
+
+        let buffer: &'static std::sync::Mutex<Vec<u8>> =
+            Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+        let subscriber = tracing_subscriber::fmt()
+            .with_level(true)
+            .with_ansi(false)
+            .with_max_level(Level::WARN)
+            .with_span_events(FmtSpan::NONE)
+            .with_writer(MockWriter::new(buffer))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let mut out = Vec::new();
+        reducer.ingest_notification(notification, &mut out).await;
+
+        let logs =
+            String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs");
+        assert!(
+            logs.contains("WARN") && logs.contains("missing item started notification"),
+            "true-loss path must stay WARN: {logs}"
+        );
+    }
+
     /// Repeated missing-context drops for the same (thread, reason, event) must
     /// be reported once; a different thread/reason/event is still reported.
     #[test]

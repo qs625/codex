@@ -2126,6 +2126,8 @@ dependencies = [
  "sha1",
  "tokio",
  "tracing",
+ "tracing-subscriber",
+ "tracing-test",
 ]
 
 [[package]]

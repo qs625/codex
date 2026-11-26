@@ -400,7 +400,9 @@ plugins = true
     let subscriber = tracing_subscriber::fmt()
         .with_level(true)
         .with_ansi(false)
-        .with_max_level(Level::WARN)
+        // INFO so the (now INFO-level) per-manifest defaultPrompt diagnostics
+        // are captured; the assertions below count them per manifest path.
+        .with_max_level(Level::INFO)
         .with_span_events(FmtSpan::NONE)
         .with_writer(MockWriter::new(buffer))
         .finish();

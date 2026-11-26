@@ -545,7 +545,7 @@ fn warn_invalid_default_prompt(plugin_root: &Path, field: &str, message: &str) {
     let key = format!("defaultPrompt|{path_key}|{field}|{message}");
     let field = field.to_string();
     let message = message.to_string();
-    codex_config_types::warn_skipped_hook_handler_once(&key, || match &path_display {
+    codex_config_types::info_skipped_hook_handler_once(&key, || match &path_display {
         Some(manifest_path) => format!(
             "ignoring {field}: {message} (path: {})",
             manifest_path.display()
@@ -910,7 +910,9 @@ mod tests {
         let subscriber = tracing_subscriber::fmt()
             .with_level(true)
             .with_ansi(false)
-            .with_max_level(Level::WARN)
+            // INFO so the demoted diagnostic is still captured; a WARN-only
+            // subscriber would hide the regression this test guards against.
+            .with_max_level(Level::INFO)
             .with_span_events(FmtSpan::NONE)
             .with_writer(MockWriter::new(buffer))
             .finish();
@@ -923,10 +925,16 @@ mod tests {
 
         let logs =
             String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs");
+        // The line must carry the INFO level, proving the demotion took effect
+        // (a WARN line here would also match the text).
+        assert!(
+            logs.contains("INFO") && logs.contains("ignoring interface.defaultPrompt"),
+            "defaultPrompt diagnostic must be logged at INFO: {logs}"
+        );
         let count = logs.matches("ignoring interface.defaultPrompt").count();
         assert_eq!(
             count, 1,
-            "the same defaultPrompt issue must warn exactly once per process, got {count}:\n{logs}"
+            "the same defaultPrompt issue must be reported exactly once per process, got {count}:\n{logs}"
         );
     }
 

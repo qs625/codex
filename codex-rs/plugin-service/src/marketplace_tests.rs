@@ -51,6 +51,61 @@ fn local_source_path_spec_errors_are_classified() {
     assert!(!io.is_local_source_path_spec());
 }
 
+/// An out-of-root local source path must be reported at INFO (not WARN), once
+/// per process, while the plugin is simply skipped. A WARN-only subscriber would
+/// miss it; a WARN line would fail the INFO assertion.
+#[test]
+fn escaping_local_source_path_is_logged_at_info_once() {
+    use tracing::Level;
+    use tracing_subscriber::fmt::format::FmtSpan;
+    use tracing_test::internal::MockWriter;
+
+    let tmp = tempdir().unwrap();
+    let repo_root = tmp.path().join("repo");
+    fs::create_dir_all(repo_root.join(".git")).unwrap();
+    let marketplace_path = write_alternate_marketplace(
+        &repo_root,
+        r#"{
+  "name": "escape-marketplace",
+  "plugins": [
+    {
+      "name": "escape-plugin",
+      "source": { "source": "local", "path": "../../outside/plugin" }
+    }
+  ]
+}"#,
+    );
+
+    let buffer: &'static std::sync::Mutex<Vec<u8>> =
+        Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+    let subscriber = tracing_subscriber::fmt()
+        .with_level(true)
+        .with_ansi(false)
+        .with_max_level(Level::INFO)
+        .with_span_events(FmtSpan::NONE)
+        .with_writer(MockWriter::new(buffer))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    // The plugin is skipped, but loading the marketplace twice must emit the
+    // path-spec diagnostic exactly once.
+    for _ in 0..2 {
+        let marketplace = load_marketplace(&marketplace_path).expect("marketplace loads");
+        assert!(marketplace.plugins.is_empty(), "escaping plugin is skipped");
+    }
+
+    let logs = String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs");
+    assert!(
+        logs.contains("INFO") && logs.contains("failed to resolve"),
+        "path-spec diagnostic must be logged at INFO: {logs}"
+    );
+    assert_eq!(
+        logs.matches("failed to resolve").count(),
+        1,
+        "the path-spec diagnostic must be reported once per process: {logs}"
+    );
+}
+
 #[test]
 fn find_marketplace_plugin_finds_repo_marketplace_plugin() {
     let tmp = tempdir().unwrap();

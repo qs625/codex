@@ -481,7 +481,7 @@ fn resolve_supported_plugin_source(
                     );
                     let path = marketplace_path.display();
                     let error = err.to_string();
-                    codex_config_types::warn_skipped_hook_handler_once(&key, || {
+                    codex_config_types::info_skipped_hook_handler_once(&key, || {
                         format!(
                             "skipping marketplace plugin that failed to resolve (path: {path}, plugin: {plugin_name}): {error}"
                         )
