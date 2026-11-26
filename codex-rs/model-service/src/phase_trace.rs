@@ -4,6 +4,21 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// The diagnostic gate. In production this is exactly the process-wide marker
+/// flag; tests may additionally enable it per-thread so they do not race on the
+/// global flag.
+fn gate_enabled() -> bool {
+    let global = ENABLED.load(Ordering::Relaxed);
+    #[cfg(test)]
+    {
+        global || TEST_DELIVERY_ENABLED.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        global
+    }
+}
 static DELIVERY_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 #[cfg(test)]
@@ -22,12 +37,12 @@ pub(crate) struct WireRoute {
 }
 
 pub(crate) fn wire_route(url: &str, headers: &http::HeaderMap) -> Option<WireRoute> {
-    if !ENABLED.load(Ordering::Relaxed) { return None; }
+    if !gate_enabled() { return None; }
     sanitize_wire_route(url, headers)
 }
 
 pub(crate) fn wire_diagnostics_enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    gate_enabled()
 }
 
 fn sanitize_wire_route(url: &str, headers: &http::HeaderMap) -> Option<WireRoute> {
@@ -71,7 +86,7 @@ pub(crate) fn wire_facts(
     context: model_service_api::ProviderAttemptContext,
     transport: &'static str,
 ) {
-    if !ENABLED.load(Ordering::Relaxed) { return; }
+    if !gate_enabled() { return; }
     let model = body.and_then(|b| b.get("model")).and_then(|v| v.as_str())
         .filter(|s| !s.is_empty() && s.len() <= 96
             && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)))
@@ -80,7 +95,7 @@ pub(crate) fn wire_facts(
         &["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]);
     let tier = closed_value(body.and_then(|b| b.get("service_tier")),
         &["auto", "default", "flex", "priority", "scale"]);
-    tracing::warn!(
+    tracing::info!(
         target: "codex_otel.trace_safe.phase",
         event = "provider_wire_facts", transport,
         logical_request_id = context.logical_request_id, send_ordinal = context.send_ordinal,
@@ -96,7 +111,7 @@ pub(crate) fn http_wire_facts(
     request: &transport_client_types::Request,
     context: model_service_api::ProviderAttemptContext,
 ) {
-    if !ENABLED.load(Ordering::Relaxed) { return; }
+    if !gate_enabled() { return; }
     let route = wire_route(&request.url, &request.headers);
     wire_facts(route.as_ref(), request.body.as_ref().and_then(|b| b.json()), context, "http");
 }
@@ -105,8 +120,8 @@ pub(crate) fn completed_tier(
     tier: &'static str,
     context: Option<model_service_api::ProviderAttemptContext>,
 ) {
-    if !ENABLED.load(Ordering::Relaxed) { return; }
-    tracing::warn!(
+    if !gate_enabled() { return; }
+    tracing::info!(
         target: "codex_otel.trace_safe.phase",
         event = "provider_completed_tier", returned_tier = tier,
         context_missing = context.is_none(),
@@ -116,7 +131,7 @@ pub(crate) fn completed_tier(
 }
 
 pub(crate) fn completed_tier_projection(response: Option<&serde_json::Value>) -> &'static str {
-    if !ENABLED.load(Ordering::Relaxed) { return "missing"; }
+    if !gate_enabled() { return "missing"; }
     sanitize_completed_tier(response)
 }
 
@@ -252,7 +267,7 @@ pub struct ProviderPhase {
 impl ProviderPhase {
     /// Shares the existing exact-marker gate with payload-free compact diagnostics.
     pub fn enabled() -> bool {
-        ENABLED.load(Ordering::Relaxed)
+        gate_enabled()
     }
 
     pub(crate) fn failure(
@@ -261,7 +276,7 @@ impl ProviderPhase {
         class: PhaseFailure,
         status: Option<http::StatusCode>,
     ) {
-        if ENABLED.load(Ordering::Relaxed) {
+        if gate_enabled() {
             tracing::warn!(
                 target: "codex_otel.trace_safe.phase",
                 event = "provider_phase_failure",
@@ -277,7 +292,7 @@ impl ProviderPhase {
     }
 
     pub(crate) fn task_span() -> tracing::Span {
-        if ENABLED.load(Ordering::Relaxed) {
+        if gate_enabled() {
             // The SQLite layer filters out INFO/TRACE spans. A spawned task
             // entering only such a span has no enabled span on its stack,
             // even when that span has a WARN request ancestor.
@@ -295,20 +310,29 @@ impl ProviderPhase {
         outcome: &'static str,
         context: model_service_api::ProviderAttemptContext,
     ) {
-        if ENABLED.load(Ordering::Relaxed) {
-            tracing::warn!(
-                target: "codex_otel.trace_safe.phase",
-                event = "provider_phase",
-                phase,
-                boundary = outcome,
-                logical_request_id = context.logical_request_id,
-                send_ordinal = context.send_ordinal,
-            );
+        if gate_enabled() {
+            macro_rules! attempt_event {
+                ($level:ident) => {
+                    tracing::$level!(
+                        target: "codex_otel.trace_safe.phase",
+                        event = "provider_phase",
+                        phase,
+                        boundary = outcome,
+                        logical_request_id = context.logical_request_id,
+                        send_ordinal = context.send_ordinal,
+                    )
+                };
+            }
+            if is_failure_boundary(outcome) {
+                attempt_event!(warn)
+            } else {
+                attempt_event!(info)
+            }
         }
     }
 
     pub fn request_span(thread_id: &str, turn_id: &str) -> tracing::Span {
-        if ENABLED.load(Ordering::Relaxed) {
+        if gate_enabled() {
             tracing::warn_span!(
                 target: "codex_otel.trace_safe.phase",
                 "provider_request_phase",
@@ -325,7 +349,7 @@ impl ProviderPhase {
             phase,
             started: Instant::now(),
             outcome: "dropped",
-            enabled: ENABLED.load(Ordering::Relaxed),
+            enabled: gate_enabled(),
             span: tracing::Span::current(),
             attempt: None,
             connection_reused: None,
@@ -343,7 +367,7 @@ impl ProviderPhase {
             phase,
             started: Instant::now(),
             outcome: "dropped",
-            enabled: ENABLED.load(Ordering::Relaxed),
+            enabled: gate_enabled(),
             span: tracing::Span::current(),
             attempt: Some(context),
             connection_reused: Some(connection_reused),
@@ -359,19 +383,43 @@ impl ProviderPhase {
     fn emit(&self, boundary: &'static str) {
         if self.enabled {
             self.span.in_scope(|| {
-                tracing::warn!(
-                    target: "codex_otel.trace_safe.phase",
-                    event = "provider_phase",
-                    phase = self.phase,
-                    boundary,
-                    elapsed_ms = self.started.elapsed().as_millis() as u64,
-                    logical_request_id = self.attempt.map(|context| context.logical_request_id),
-                    send_ordinal = self.attempt.map(|context| context.send_ordinal),
-                    connection_reused = self.connection_reused,
-                );
+                macro_rules! phase_event {
+                    ($level:ident) => {
+                        tracing::$level!(
+                            target: "codex_otel.trace_safe.phase",
+                            event = "provider_phase",
+                            phase = self.phase,
+                            boundary,
+                            elapsed_ms = self.started.elapsed().as_millis() as u64,
+                            logical_request_id = self.attempt.map(|context| context.logical_request_id),
+                            send_ordinal = self.attempt.map(|context| context.send_ordinal),
+                            connection_reused = self.connection_reused,
+                        )
+                    };
+                }
+                // A boundary that means the attempt did not succeed is an
+                // abnormal terminal state and stays on the WARN channel. Every
+                // other boundary is routine opt-in observation.
+                if is_failure_boundary(boundary) {
+                    phase_event!(warn)
+                } else {
+                    phase_event!(info)
+                }
             });
         }
     }
+}
+
+/// Boundaries that report a non-success outcome for the attempt or stream.
+///
+/// These stay at WARN so real failures are not demoted along with the routine
+/// per-phase observation. `start`/`end`/`opened`/`invoked`/`completed`/
+/// `acquired`/`first_business_event`/`dropped` are normal observation.
+fn is_failure_boundary(boundary: &str) -> bool {
+    matches!(
+        boundary,
+        "failed" | "timedOut" | "eof" | "provider_failure" | "provider_eof" | "caller_cancelled"
+    )
 }
 
 #[cfg(test)]
@@ -414,6 +462,100 @@ mod tests {
         std::fs::create_dir(&flag).unwrap();
         assert!(!marker_enabled(home.path()));
     }
+
+    /// Records `(target, level)` for every event so a test can assert which
+    /// channel the opt-in diagnostics use.
+    #[derive(Clone, Default)]
+    struct LevelCapture(std::sync::Arc<std::sync::Mutex<Vec<tracing::Level>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LevelCapture {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            self.0.lock().unwrap().push(*event.metadata().level());
+        }
+    }
+
+    fn capture_levels(run: impl FnOnce()) -> Vec<tracing::Level> {
+        use tracing_subscriber::layer::SubscriberExt;
+        let capture = LevelCapture::default();
+        let subscriber = tracing_subscriber::registry().with(capture.clone());
+        // Enable the gate for this thread only so the tests do not race on the
+        // process-wide diagnostic flag.
+        TEST_DELIVERY_ENABLED.with(|flag| flag.set(true));
+        tracing::subscriber::with_default(subscriber, run);
+        TEST_DELIVERY_ENABLED.with(|flag| flag.set(false));
+        let levels = capture.0.lock().unwrap().clone();
+        levels
+    }
+
+    #[test]
+    fn normal_phase_diagnostics_do_not_use_warn() {
+        let context = model_service_api::ProviderAttemptContext {
+            logical_request_id: 7,
+            send_ordinal: 1,
+        };
+        let levels = capture_levels(|| {
+            ProviderPhase::attempt_event("http_transport_open", "start", context);
+            ProviderPhase::attempt_event("http_transport_open", "opened", context);
+            let mut phase = ProviderPhase::start_attempt("http_transport", context, false);
+            phase.enabled = true;
+            phase.finish("end");
+            completed_tier("priority", Some(context));
+            wire_facts(None, Some(&serde_json::json!({"model": "fixture"})), context, "http");
+        });
+        assert!(
+            !levels.is_empty(),
+            "diagnostics should still be emitted"
+        );
+        assert!(
+            levels.iter().all(|level| *level == tracing::Level::INFO),
+            "normal phase diagnostics must be INFO, got {levels:?}"
+        );
+    }
+
+    #[test]
+    fn failure_phase_diagnostics_stay_on_warn() {
+        let context = model_service_api::ProviderAttemptContext {
+            logical_request_id: 9,
+            send_ordinal: 2,
+        };
+        let levels = capture_levels(|| {
+            ProviderPhase::attempt_event("stream_terminal", "provider_failure", context);
+            ProviderPhase::attempt_event("http_transport_open", "failed", context);
+            let mut phase = ProviderPhase::start_attempt("http_transport", context, false);
+            phase.enabled = true;
+            phase.finish("timedOut");
+            ProviderPhase::failure(
+                "http_attempt",
+                context,
+                PhaseFailure::HttpRetryLimit,
+                None,
+            );
+        });
+        // `start_attempt` emits a routine `start` boundary (INFO) before the
+        // failure paths run, so only the failure boundaries are expected on
+        // WARN: two `attempt_event`s, the `timedOut` terminal, and `failure`.
+        let warn_count = levels
+            .iter()
+            .filter(|level| **level == tracing::Level::WARN)
+            .count();
+        let info_count = levels
+            .iter()
+            .filter(|level| **level == tracing::Level::INFO)
+            .count();
+        assert_eq!(
+            warn_count, 4,
+            "failure boundaries must stay WARN, got {levels:?}"
+        );
+        assert_eq!(
+            info_count, 1,
+            "only the routine start boundary may be INFO, got {levels:?}"
+        );
+        assert_eq!(levels.len(), 5, "every failure event should be emitted");
+    }
 }
 
 impl Drop for ProviderPhase {
@@ -454,9 +596,7 @@ pub(crate) struct ResponseDeliveryTrace {
 
 impl ResponseDeliveryTrace {
     pub(crate) fn new(layer: &'static str, context: Option<model_service_api::ProviderAttemptContext>) -> Self {
-        let enabled = ENABLED.load(Ordering::Relaxed);
-        #[cfg(test)]
-        let enabled = enabled || TEST_DELIVERY_ENABLED.with(std::cell::Cell::get);
+        let enabled = gate_enabled();
         Self {
             enabled, layer, context, span: if enabled { tracing::Span::current() } else { tracing::Span::none() },
             started_us: enabled.then(delivery_clock_us),
@@ -543,7 +683,7 @@ impl Drop for ResponseDeliveryTrace {
     fn drop(&mut self) {
         if !self.enabled { return; }
         self.finish_send();
-        self.span.in_scope(|| tracing::warn!(
+        self.span.in_scope(|| tracing::info!(
             target: "codex_otel.trace_safe.phase",
             event = "response_delivery_summary", layer = self.layer,
             logical_request_id = self.context.map(|c| c.logical_request_id),
@@ -570,14 +710,14 @@ impl Drop for ResponseDeliveryTrace {
 
 /// One marker at the first actual visible text enqueue in a sampling attempt.
 pub fn trace_first_visible_text(thread_id: &impl std::fmt::Display, turn_id: &str, item_id: &str, first: &mut bool) {
-    if !*first || !ENABLED.load(Ordering::Relaxed) { return; }
+    if !*first || !gate_enabled() { return; }
     emit_visible_text_marker(thread_id, turn_id, item_id, first);
 }
 
 fn emit_visible_text_marker(thread_id: &impl std::fmt::Display, turn_id: &str, item_id: &str, first: &mut bool) {
     if !*first { return; }
     *first = false;
-    tracing::warn!(
+    tracing::info!(
         target: "codex_otel.trace_safe.phase",
         event = "response_first_visible_text_emit", thread_id = %thread_id, turn_id, item_id,
         monotonic_us = delivery_clock_us(),
@@ -591,8 +731,8 @@ fn emit_visible_text_marker(thread_id: &impl std::fmt::Display, turn_id: &str, i
 /// Shares `delivery_clock_us` with `response_first_visible_text_emit` so the two
 /// can be subtracted without mixing clocks.
 pub fn trace_subagent_turn_start(thread_id: &impl std::fmt::Display, turn_id: &str) {
-    if !ENABLED.load(Ordering::Relaxed) { return; }
-    tracing::warn!(
+    if !gate_enabled() { return; }
+    tracing::info!(
         target: "codex_otel.trace_safe.phase",
         event = "subagent_turn_start_emit", thread_id = %thread_id, turn_id,
         monotonic_us = delivery_clock_us(),
@@ -604,7 +744,7 @@ pub fn trace_first_visible_item(
     thread_id: &impl std::fmt::Display, turn_id: &str,
     item: &protocol::items::TurnItem, first: &mut bool,
 ) {
-    if !*first || !ENABLED.load(Ordering::Relaxed) { return; }
+    if !*first || !gate_enabled() { return; }
     if let Some(id) = visible_text_item_id(item) {
         trace_first_visible_text(thread_id, turn_id, id, first);
     }

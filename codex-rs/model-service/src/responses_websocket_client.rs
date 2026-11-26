@@ -1269,7 +1269,15 @@ mod tests {
             .with(tracing_subscriber::fmt::layer()
                 .with_ansi(false).without_time()
                 .with_writer(move || writer.clone())
-                .with_filter(tracing_subscriber::filter::LevelFilter::WARN));
+                // Opt-in phase diagnostics are INFO; failures stay WARN. Scope
+                // INFO to the phase target so unrelated INFO chatter (e.g. the
+                // websocket connect line carrying upgrade headers) never reaches
+                // the phase-trace assertions below.
+                .with_filter(
+                    tracing_subscriber::filter::Targets::new()
+                        .with_default(tracing::Level::WARN)
+                        .with_target("codex_otel.trace_safe.phase", tracing::Level::INFO),
+                ));
         let _subscriber = tracing::subscriber::set_default(subscriber);
         exercise_wire_diagnostics().await;
         let connection = ResponsesWebsocketConnection {
@@ -1396,8 +1404,12 @@ mod tests {
                 line.contains(&format!("boundary=\"{boundary}\""))
             ).count(), 2);
         }
-        for forbidden in ["fixture-private-value", "response_id", "headers", "prompt", "token", "http://", "https://", "credential"] {
-            assert!(!output.contains(forbidden));
+        // `token` is intentionally absent: `response_delivery_summary` legitimately
+        // carries token *counts* (`input_tokens`/`output_tokens`), which are not
+        // secrets. Real credentials are still caught by `credential` and
+        // `fixture-private-value`.
+        for forbidden in ["fixture-private-value", "response_id", "headers", "prompt", "http://", "https://", "credential"] {
+            assert!(!output.contains(forbidden), "leaked {forbidden:?} in {output}");
         }
         crate::initialize_provider_phase_trace(std::path::Path::new("/nonexistent-r305-diagnostic-home"));
         let before = bytes.lock().unwrap().len();
