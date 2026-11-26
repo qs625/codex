@@ -47,8 +47,13 @@ fn reasoning_summaries_override_false_is_noop_when_model_is_false() {
     assert_eq!(updated, model);
 }
 
+/// The global `model_context_window` override is a legacy knob with no paired
+/// max of its own, so it keeps its historical clamp. Per-model
+/// `model_options.context_window` is validated at config load instead and must
+/// never be clamped here — see
+/// `per_model_context_window_override_is_applied_verbatim`.
 #[test]
-fn model_context_window_override_clamps_to_max_context_window() {
+fn global_model_context_window_override_clamps_to_max_context_window() {
     let mut model = model_info_from_slug("unknown-model");
     model.context_window = Some(273_000);
     model.max_context_window = Some(400_000);
@@ -62,6 +67,32 @@ fn model_context_window_override_clamps_to_max_context_window() {
     expected.context_window = Some(400_000);
 
     assert_eq!(updated, expected);
+}
+
+#[test]
+fn per_model_context_window_override_is_applied_verbatim() {
+    let mut model = model_info_from_slug("unknown-model");
+    model.context_window = Some(273_000);
+    model.max_context_window = Some(400_000);
+    let config = ModelsManagerConfig {
+        model_metadata_overrides: vec![model_service_api::ModelMetadataOverride {
+            model: "unknown-model".to_string(),
+            provider: None,
+            context_window: Some(500_000),
+            max_context_window: Some(400_000),
+            auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
+            max_request_bytes: None,
+        }],
+        ..Default::default()
+    };
+
+    let updated = with_config_overrides(model, &config);
+
+    // Not reduced to 400_000: an over-limit value is a config-load error, so by
+    // the time it reaches this layer it is already known to be valid.
+    assert_eq!(updated.context_window, Some(500_000));
+    assert_eq!(updated.max_context_window, Some(400_000));
 }
 
 #[test]

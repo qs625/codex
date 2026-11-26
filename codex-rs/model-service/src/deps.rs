@@ -184,6 +184,7 @@ impl ModelService {
         models_manager_config_from(
             self.deps.model_metadata_overrides.clone(),
             self.deps.model_supports_reasoning_summaries,
+            Some(self.deps.model_catalog_provider_id.clone()),
         )
     }
 
@@ -250,10 +251,12 @@ impl ModelService {
 fn models_manager_config_from(
     model_metadata_overrides: Vec<ModelMetadataOverride>,
     model_supports_reasoning_summaries: Option<bool>,
+    model_provider_id: Option<String>,
 ) -> ModelsManagerConfig {
     ModelsManagerConfig {
         model_metadata_overrides,
         model_supports_reasoning_summaries,
+        model_provider_id,
         ..Default::default()
     }
 }
@@ -348,8 +351,9 @@ mod tests {
 
     #[test]
     fn models_manager_config_keeps_reasoning_summary_override() {
-        let config = models_manager_config_from(Vec::new(), Some(true));
+        let config = models_manager_config_from(Vec::new(), Some(true), Some("mock".into()));
 
         assert_eq!(config.model_supports_reasoning_summaries, Some(true));
+        assert_eq!(config.model_provider_id.as_deref(), Some("mock"));
     }
 }

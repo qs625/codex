@@ -389,6 +389,11 @@ pub(crate) fn configured_fallback_models(
         let mut model = crate::model_info::model_info_stub(&model_override.model);
         model.used_fallback_model_metadata = false;
         model.visibility = ModelVisibility::List;
+        // The stub's limit is a placeholder for an unknown model, and this
+        // fallback may be served before `/models` lands. Only a real source
+        // (sparse defaults or an explicit TOML max) may supply the limit;
+        // otherwise it stays unknown so it never rejects a configured window.
+        model.max_context_window = None;
         if let Some(defaults) = defaults {
             model.default_reasoning_level = Some(defaults.default_reasoning_level);
             model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();
@@ -404,11 +409,9 @@ pub(crate) fn configured_fallback_models(
             model.max_context_window = Some(max_context_window);
         }
         if let Some(context_window) = model_override.context_window {
-            model.context_window = Some(
-                model
-                    .max_context_window
-                    .map_or(context_window, |max| context_window.min(max)),
-            );
+            // Verbatim: config validation rejects an over-limit value instead of
+            // quietly shrinking it to the model's max.
+            model.context_window = Some(context_window);
         }
         if let Some(auto_compact_token_limit) = model_override.auto_compact_token_limit {
             model.auto_compact_token_limit = Some(auto_compact_token_limit);
@@ -1182,6 +1185,27 @@ mod tests {
         assert_eq!(catalog.models, Vec::new());
     }
 
+    /// An over-limit per-model window is rejected when the config loads, so the
+    /// fallback catalog must carry it unchanged instead of clamping it to max.
+    #[test]
+    fn configured_fallback_models_keep_context_window_verbatim() {
+        let defaults = sparse_model_defaults(DEEPSEEK_PROVIDER_ID).expect("deepseek defaults");
+        let overrides = vec![model_service_api::ModelMetadataOverride {
+            model: "deepseek-flash".to_string(),
+            provider: Some(DEEPSEEK_PROVIDER_ID.to_string()),
+            context_window: Some(2_000_000),
+            max_context_window: Some(1_048_576),
+            auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
+            max_request_bytes: None,
+        }];
+
+        let models = configured_fallback_models(DEEPSEEK_PROVIDER_ID, Some(&defaults), &overrides);
+
+        assert_eq!(models[0].context_window, Some(2_000_000));
+        assert_eq!(models[0].max_context_window, Some(1_048_576));
+    }
+
     #[test]
     fn configured_fallback_models_use_sparse_defaults_and_config_overrides() {
         let defaults = sparse_model_defaults(TRAEX_PROVIDER_ID).expect("traex sparse defaults");
@@ -1247,6 +1271,29 @@ mod tests {
         // instead of collapsing to the generic 272K fallback.
         assert_eq!(models[0].context_window, Some(500_000));
         assert_eq!(models[0].max_context_window, Some(1_048_576));
+    }
+
+    /// A provider with no sparse defaults has no source for a model's limit, so
+    /// the fallback entry must report no limit instead of the stub's 272K
+    /// placeholder — otherwise a configured window would be judged against a
+    /// number that is not the model's real limit.
+    #[test]
+    fn configured_fallback_models_without_defaults_leave_limit_unknown() {
+        let overrides = vec![model_service_api::ModelMetadataOverride {
+            model: "ark-unknown".to_string(),
+            provider: Some("ark".to_string()),
+            context_window: Some(500_000),
+            max_context_window: None,
+            auto_compact_token_limit: None,
+            auto_compact_byte_limit: None,
+            max_request_bytes: None,
+        }];
+
+        let models = configured_fallback_models("ark", /*defaults*/ None, &overrides);
+
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].context_window, Some(500_000));
+        assert_eq!(models[0].max_context_window, None);
     }
 
     /// A configured fallback is the first turn's only `model_info`, so it must

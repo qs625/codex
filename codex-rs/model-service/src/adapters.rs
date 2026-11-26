@@ -146,6 +146,9 @@ impl ModelClientApi for LegacyModelClientAdapter {
         let models_manager = self.models_manager.clone();
         let config = ModelsManagerConfig {
             model_metadata_overrides: self.model_metadata_overrides.clone(),
+            // Scope the override lookup to this client's provider: the same slug
+            // can be configured under several providers with different windows.
+            model_provider_id: self.descriptor.provider.clone(),
             ..Default::default()
         };
         let session_telemetry = self.session_telemetry.clone();
@@ -254,6 +257,9 @@ impl ModelClientApi for LegacyModelClientAdapter {
         let models_manager = self.models_manager.clone();
         let config = ModelsManagerConfig {
             model_metadata_overrides: self.model_metadata_overrides.clone(),
+            // Scope the override lookup to this client's provider: the same slug
+            // can be configured under several providers with different windows.
+            model_provider_id: self.descriptor.provider.clone(),
             ..Default::default()
         };
         let session_telemetry = self.session_telemetry.clone();
@@ -303,6 +309,9 @@ impl ModelClientApi for LegacyModelClientAdapter {
         let models_manager = self.models_manager.clone();
         let config = ModelsManagerConfig {
             model_metadata_overrides: self.model_metadata_overrides.clone(),
+            // Scope the override lookup to this client's provider: the same slug
+            // can be configured under several providers with different windows.
+            model_provider_id: self.descriptor.provider.clone(),
             ..Default::default()
         };
         let session_telemetry = self.session_telemetry.clone();

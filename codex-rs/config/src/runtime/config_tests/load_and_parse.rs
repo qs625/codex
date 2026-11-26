@@ -1384,3 +1384,83 @@ async fn permissions_profiles_network_disabled_by_default_does_not_start_proxy()
     assert!(config.permissions.network.is_none());
     Ok(())
 }
+
+/// A per-model `context_window` above `max_context_window` must be rejected
+/// with both numbers in the message, not silently shrunk to the maximum.
+#[tokio::test]
+async fn load_config_rejects_context_window_above_max_context_window() -> std::io::Result<()> {
+    let codex_home = tempdir()?;
+    let cfg: ConfigToml = toml::from_str(
+        r#"
+[[model_options]]
+model = "custom-model"
+provider = "custom-provider"
+context_window = 2000000
+max_context_window = 1048576
+"#,
+    )
+    .expect("TOML deserialization should succeed");
+
+    let err = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await
+    .expect_err("an over-limit context window should fail config load");
+
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    let message = err.to_string();
+    assert!(
+        message.contains("context_window 2000000 exceeds max_context_window 1048576"),
+        "unexpected error: {message}"
+    );
+    Ok(())
+}
+
+/// Exactly at the limit, below it, or with only one of the two fields set must
+/// all keep working: the new check only fires when both are present and the
+/// configured window is strictly larger.
+#[tokio::test]
+async fn load_config_accepts_context_window_within_max_context_window() -> std::io::Result<()> {
+    for (context_window, max_context_window) in [
+        (Some(1_048_576_i64), Some(1_048_576_i64)),
+        (Some(500_000), Some(1_048_576)),
+        (None, Some(1_048_576)),
+        (Some(500_000), None),
+        (None, None),
+    ] {
+        let codex_home = tempdir()?;
+        let mut option = toml::map::Map::new();
+        option.insert("model".to_string(), toml::Value::String("custom-model".into()));
+        option.insert(
+            "provider".to_string(),
+            toml::Value::String("custom-provider".into()),
+        );
+        if let Some(value) = context_window {
+            option.insert("context_window".to_string(), toml::Value::Integer(value));
+        }
+        if let Some(value) = max_context_window {
+            option.insert(
+                "max_context_window".to_string(),
+                toml::Value::Integer(value),
+            );
+        }
+        let cfg: ConfigToml = toml::from_str(&format!(
+            "[[model_options]]\n{}",
+            toml::to_string(&option).expect("inline table serialization")
+        ))
+        .expect("TOML deserialization should succeed");
+
+        Config::load_from_base_config_with_overrides(
+            cfg,
+            ConfigOverrides::default(),
+            codex_home.abs(),
+        )
+        .await
+        .unwrap_or_else(|error| {
+            panic!("context_window={context_window:?} max={max_context_window:?} should load: {error}")
+        });
+    }
+    Ok(())
+}

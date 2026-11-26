@@ -15,6 +15,7 @@ use app_test_support::McpProcess;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
 use app_test_support::write_models_cache;
+use app_test_support::write_models_cache_with_models;
 use config_service::types::AuthCredentialsStoreMode;
 use model_service::OPENAI_MODEL_CATALOG_COMPATIBILITY_VERSION;
 use pretty_assertions::assert_eq;
@@ -139,6 +140,119 @@ async fn list_models(
         })
         .await?;
     read_response(mcp, request_id).await
+}
+
+async fn list_models_error(mcp: &mut McpProcess) -> Result<JSONRPCError> {
+    let request_id = mcp
+        .send_list_models_request(ModelListParams {
+            limit: Some(100),
+            cursor: None,
+            include_hidden: None,
+        })
+        .await?;
+    timeout(
+        DEFAULT_TIMEOUT,
+        mcp.read_stream_until_error_message(RequestId::Integer(request_id)),
+    )
+    .await?
+}
+
+/// A provider with no catalog (`ark`, `modelhub`) has no authoritative limit
+/// for a configured model, so a `context_window` above the fallback placeholder
+/// must still list instead of failing the whole `model/list` call.
+#[tokio::test]
+async fn list_models_accepts_configured_window_for_model_without_catalog() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    // Seed the shared OpenAI cache so listing does not reach the network; the
+    // `ark` provider has no catalog either way.
+    write_models_cache(codex_home.path())?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        r#"
+model = "ark-model"
+model_provider = "ark"
+
+[model_providers.ark]
+name = "Ark"
+base_url = "https://example.invalid/v1"
+experimental_bearer_token = "test-token"
+
+[[model_options]]
+model = "ark-model"
+provider = "ark"
+context_window = 500000
+"#,
+    )?;
+    let mut mcp = initialized_mcp(codex_home.path()).await?;
+
+    let ModelListResponse { data: items, .. } =
+        list_models(&mut mcp, Some(100), None, None).await?;
+
+    let configured = items
+        .iter()
+        .find(|item| item.id == "configured:ark:ark-model")
+        .expect("configured model on a catalog-less provider is listed");
+    assert_eq!(configured.context_window, Some(500_000));
+    assert_eq!(
+        configured.max_context_window, None,
+        "an unknown limit must not be reported as the 272K placeholder"
+    );
+    Ok(())
+}
+
+/// When the catalog does know the model, its real limit is enforced and an
+/// over-limit configured window fails `model/list` with a typed error.
+#[tokio::test]
+async fn list_models_rejects_configured_window_above_catalog_limit() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    let catalog_model: ModelInfo = serde_json::from_value(json!({
+        "slug": "limited-model",
+        "display_name": "Limited Model",
+        "description": "catalog model",
+        "default_reasoning_level": "medium",
+        "supported_reasoning_levels": [{"effort": "medium", "description": "medium"}],
+        "shell_type": "shell_command",
+        "visibility": "list",
+        "supported_in_api": true,
+        "priority": 0,
+        "upgrade": null,
+        "base_instructions": "base instructions",
+        "supports_reasoning_summaries": false,
+        "support_verbosity": false,
+        "default_verbosity": null,
+        "apply_patch_tool_type": null,
+        "truncation_policy": {"mode": "bytes", "limit": 10_000},
+        "supports_parallel_tool_calls": false,
+        "supports_image_detail_original": false,
+        "context_window": 272_000,
+        "max_context_window": 272_000,
+        "experimental_supported_tools": [],
+    }))?;
+    write_models_cache_with_models(codex_home.path(), vec![catalog_model])?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        r#"
+model = "limited-model"
+model_provider = "openai"
+
+[[model_options]]
+model = "limited-model"
+provider = "openai"
+context_window = 500000
+"#,
+    )?;
+    let mut mcp = initialized_mcp(codex_home.path()).await?;
+
+    let error = list_models_error(&mut mcp).await?;
+    assert!(
+        error
+            .error
+            .message
+            .contains("context_window 500000 exceeds max_context_window 272000"),
+        "unexpected error: {:?}",
+        error.error
+    );
+    Ok(())
 }
 
 #[tokio::test]
