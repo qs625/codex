@@ -45,6 +45,7 @@ pub use hooks::HooksToml;
 pub use hooks::ManagedHooksRequirementsToml;
 pub use hooks::MatcherGroup;
 pub use hooks::SkippedHookHandler;
+pub use hooks::warn_skipped_hook_handler_once;
 pub use mcp::AppToolApproval;
 pub use mcp::McpServerConfig;
 pub use mcp::McpServerDisabledReason;

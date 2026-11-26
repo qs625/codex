@@ -108,6 +108,76 @@ fn lenient_parse_rejects_non_object_document() {
     assert!(HooksFileLenient::parse("{ not json").is_err());
 }
 
+/// A non-string `matcher` must not panic; the offending group is dropped with a
+/// recorded reason while the rest of the document is kept.
+#[test]
+fn lenient_parse_non_string_matcher_does_not_panic() {
+    let parsed = HooksFileLenient::parse(
+        r#"{
+  "hooks": {
+    "Stop": [
+      { "matcher": 5, "hooks": [ { "type": "command", "command": "x" } ] },
+      { "matcher": "^ok$", "hooks": [ { "type": "command", "command": "y" } ] }
+    ]
+  }
+}"#,
+    )
+    .expect("valid JSON must not panic on a bad matcher");
+
+    // The malformed group is dropped and reported.
+    assert_eq!(parsed.skipped.len(), 1);
+    assert_eq!(parsed.skipped[0].event, "Stop");
+    // The well-formed group survives.
+    assert_eq!(parsed.file.hooks.stop.len(), 1);
+    assert_eq!(parsed.file.hooks.stop[0].matcher.as_deref(), Some("^ok$"));
+    assert_eq!(parsed.file.hooks.stop[0].hooks.len(), 1);
+}
+
+/// A completely legal document containing an empty matcher group must parse to
+/// the same value as the strict parser, so positional hook keys do not shift.
+#[test]
+fn lenient_parse_preserves_empty_group_like_strict() {
+    let contents = r#"{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "^Empty$", "hooks": [] },
+      { "matcher": "^Bash$", "hooks": [ { "type": "command", "command": "pre" } ] }
+    ]
+  }
+}"#;
+    let lenient = HooksFileLenient::parse(contents).expect("valid JSON");
+    let strict: HooksFile = serde_json::from_str(contents).expect("strict parse");
+
+    assert!(lenient.skipped.is_empty());
+    // Group count and order must match strict exactly.
+    assert_eq!(lenient.file.hooks.pre_tool_use.len(), 2);
+    assert_eq!(lenient.file, strict);
+    // The second group's positional index must still be 1.
+    assert_eq!(lenient.file.hooks.pre_tool_use[0].hooks.len(), 0);
+    assert_eq!(lenient.file.hooks.pre_tool_use[1].hooks.len(), 1);
+}
+
+/// A structurally malformed group (no `hooks` array) is recorded rather than
+/// silently dropped.
+#[test]
+fn lenient_parse_records_malformed_group() {
+    let parsed = HooksFileLenient::parse(
+        r#"{
+  "hooks": {
+    "Stop": [
+      { "matcher": "^x$" },
+      { "hooks": [ { "type": "command", "command": "y" } ] }
+    ]
+  }
+}"#,
+    )
+    .expect("valid JSON");
+
+    assert_eq!(parsed.skipped.len(), 1);
+    assert_eq!(parsed.skipped[0].event, "Stop");
+    assert_eq!(parsed.file.hooks.stop.len(), 1);
+}
+
 #[test]
 fn hooks_file_deserializes_existing_json_shape() {
     let parsed: HooksFile = serde_json::from_str(

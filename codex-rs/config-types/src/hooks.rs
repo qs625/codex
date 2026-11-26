@@ -157,21 +157,38 @@ impl HooksFileLenient {
     /// Build from an already-parsed JSON value.
     ///
     /// Infallible: a non-object value yields an empty file, mirroring how an
-    /// empty `hooks` object deserializes.
+    /// empty `hooks` object deserializes. Groups that cannot deserialize (for
+    /// example a non-string `matcher`) are dropped with a `skipped` entry rather
+    /// than panicking.
     pub fn from_value(value: JsonValue) -> Self {
         let mut skipped = Vec::new();
         let mut cleaned = serde_json::Map::new();
         if let Some(hooks) = value.get("hooks").and_then(JsonValue::as_object) {
             for (event, groups) in hooks {
                 let Some(groups) = groups.as_array() else {
+                    skipped.push(SkippedHookHandler {
+                        event: event.clone(),
+                        handler_type: "<event>".to_string(),
+                        reason: "event value is not an array of matcher groups".to_string(),
+                    });
                     continue;
                 };
                 let mut cleaned_groups = Vec::new();
                 for group in groups {
                     let Some(group) = group.as_object() else {
+                        skipped.push(SkippedHookHandler {
+                            event: event.clone(),
+                            handler_type: "<matcher group>".to_string(),
+                            reason: "matcher group is not an object".to_string(),
+                        });
                         continue;
                     };
                     let Some(handlers) = group.get("hooks").and_then(JsonValue::as_array) else {
+                        skipped.push(SkippedHookHandler {
+                            event: event.clone(),
+                            handler_type: "<matcher group>".to_string(),
+                            reason: "matcher group has no `hooks` array".to_string(),
+                        });
                         continue;
                     };
                     let mut kept = Vec::new();
@@ -189,25 +206,46 @@ impl HooksFileLenient {
                             }),
                         }
                     }
-                    if kept.is_empty() {
+                    // Clone the whole group and only replace `hooks`, so any
+                    // other field on `MatcherGroup` is preserved (forward
+                    // compatible) and the group count stays identical to the
+                    // strict parser even when every handler was skipped (an
+                    // empty group must not shift positional hook keys).
+                    let mut cleaned_group = group.clone();
+                    cleaned_group.insert("hooks".to_string(), JsonValue::Array(kept));
+                    // Validate the group as a whole (e.g. a non-string
+                    // `matcher`) so a malformed field drops just this group
+                    // instead of panicking on the final document parse.
+                    if let Err(err) = serde_json::from_value::<MatcherGroup>(JsonValue::Object(
+                        cleaned_group.clone(),
+                    )) {
+                        skipped.push(SkippedHookHandler {
+                            event: event.clone(),
+                            handler_type: "<matcher group>".to_string(),
+                            reason: err.to_string(),
+                        });
                         continue;
                     }
-                    let mut cleaned_group = serde_json::Map::new();
-                    if let Some(matcher) = group.get("matcher") {
-                        cleaned_group.insert("matcher".to_string(), matcher.clone());
-                    }
-                    cleaned_group.insert("hooks".to_string(), JsonValue::Array(kept));
                     cleaned_groups.push(JsonValue::Object(cleaned_group));
                 }
-                if !cleaned_groups.is_empty() {
-                    cleaned.insert(event.clone(), JsonValue::Array(cleaned_groups));
-                }
+                cleaned.insert(event.clone(), JsonValue::Array(cleaned_groups));
             }
         }
         let cleaned_value = serde_json::json!({ "hooks": cleaned });
-        // Every surviving handler already deserialized, so this cannot fail.
-        let file = serde_json::from_value::<HooksFile>(cleaned_value)
-            .expect("lenient hooks document with only supported handlers must deserialize");
+        // Every surviving group already deserialized on its own, so this should
+        // not fail; if it somehow does, degrade to an empty file with a recorded
+        // reason rather than panicking on untrusted input.
+        let file = match serde_json::from_value::<HooksFile>(cleaned_value) {
+            Ok(file) => file,
+            Err(err) => {
+                skipped.push(SkippedHookHandler {
+                    event: "<document>".to_string(),
+                    handler_type: "<document>".to_string(),
+                    reason: err.to_string(),
+                });
+                HooksFile::default()
+            }
+        };
         Self { file, skipped }
     }
 }
@@ -227,6 +265,37 @@ impl<'de> Deserialize<'de> for HooksFileLenient {
         }
         Ok(Self::from_value(value))
     }
+}
+
+/// Emit one warning per distinct skipped-handler key, deduplicated process-wide.
+///
+/// Hooks documents are re-parsed many times per process (a plugin manifest is
+/// re-read on every plugin load, and a load runs on several hot paths), so an
+/// un-deduplicated warning floods the log. Keying on a caller-chosen string
+/// (for example `manifest path + event + handler type`, or `file path + event +
+/// type`) means each distinct skip is reported once for the lifetime of the
+/// process, while a genuinely new one still surfaces on first sight.
+pub fn warn_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> String) -> bool {
+    if !skipped_hook_warning_is_new(key) {
+        return false;
+    }
+    tracing::warn!("{}", message());
+    true
+}
+
+/// Returns `true` the first time `key` is seen in this process, `false` after.
+fn skipped_hook_warning_is_new(key: &str) -> bool {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::OnceLock;
+    use std::sync::PoisonError;
+
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let mut seen = SEEN
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    seen.insert(key.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

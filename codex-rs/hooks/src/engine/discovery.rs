@@ -314,13 +314,26 @@ fn load_hooks_json(
         }
     };
     for skipped in &parsed.skipped {
-        warnings.push(format!(
-            "skipping unsupported hook handler {} in {} (event {}): {}",
-            skipped.handler_type,
+        // Deduplicate process-wide: this file is re-read on every hook
+        // discovery, and a per-session warning would repeat for every session.
+        let key = format!(
+            "{}|{}|{}",
             source_path.display(),
             skipped.event,
-            skipped.reason
-        ));
+            skipped.handler_type
+        );
+        let message = || {
+            format!(
+                "skipping unsupported hook handler {} in {} (event {}): {}",
+                skipped.handler_type,
+                source_path.display(),
+                skipped.event,
+                skipped.reason
+            )
+        };
+        if codex_config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
+            warnings.push(message());
+        }
     }
     let parsed = parsed.file;
 

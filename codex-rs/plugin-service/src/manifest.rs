@@ -416,18 +416,19 @@ fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
             handler.event,
             handler.handler_type
         );
-        if !skipped_hook_warning_is_new(&key) {
-            continue;
-        }
+        let path = manifest_path.display();
+        let event = &handler.event;
+        let handler_type = &handler.handler_type;
+        let reason = &handler.reason;
+        let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
+            format!(
+                "skipping unsupported hook handler {handler_type} (event {event}) in {path}: {reason}; other handlers are kept"
+            )
+        });
         #[cfg(test)]
-        record_skipped_hook_warning(&key);
-        tracing::warn!(
-            path = %manifest_path.display(),
-            event = %handler.event,
-            handler_type = %handler.handler_type,
-            reason = %handler.reason,
-            "skipping unsupported hook handler in plugin manifest; other handlers are kept"
-        );
+        if emitted {
+            record_skipped_hook_warning(&key);
+        }
     }
 }
 
@@ -447,21 +448,6 @@ fn record_skipped_hook_warning(key: &str) {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push(key.to_string());
-}
-
-/// Returns `true` the first time `key` is seen in this process, `false` after.
-fn skipped_hook_warning_is_new(key: &str) -> bool {
-    use std::collections::HashSet;
-    use std::sync::Mutex;
-    use std::sync::OnceLock;
-    use std::sync::PoisonError;
-
-    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    let mut seen = SEEN
-        .get_or_init(|| Mutex::new(HashSet::new()))
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    seen.insert(key.to_string())
 }
 
 fn resolve_interface_asset_path(
@@ -762,7 +748,10 @@ mod tests {
         let Some(PluginManifestHooks::Inline(files)) = manifest.paths.hooks else {
             panic!("hooks must be parsed inline, not dropped as invalid");
         };
-        assert!(files[0].hooks.is_empty());
+        // The group is preserved (as an empty group) so positional hook keys
+        // stay aligned with the strict parser; only the handler is gone.
+        assert_eq!(files[0].hooks.stop.len(), 1);
+        assert!(files[0].hooks.stop[0].hooks.is_empty());
     }
 
     /// Re-parsing the same manifest must warn about a skipped handler only once

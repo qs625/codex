@@ -1039,13 +1039,27 @@ async fn append_plugin_hook_file(
         }
     };
     for skipped in &parsed.skipped {
-        warnings.push(format!(
-            "skipping unsupported hook handler {} in {} (event {}): {}",
-            skipped.handler_type,
+        // Deduplicate process-wide: the same plugin hooks file is re-read on
+        // every plugin load, and a per-session warning here would repeat for
+        // every session that loads the plugin.
+        let key = format!(
+            "{}|{}|{}",
             path.display(),
             skipped.event,
-            skipped.reason
-        ));
+            skipped.handler_type
+        );
+        let message = || {
+            format!(
+                "skipping unsupported hook handler {} in {} (event {}): {}",
+                skipped.handler_type,
+                path.display(),
+                skipped.event,
+                skipped.reason
+            )
+        };
+        if codex_config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
+            warnings.push(message());
+        }
     }
     let parsed = parsed.file;
     if parsed.hooks.is_empty() {
