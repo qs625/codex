@@ -45,6 +45,22 @@ use serde::Deserialize;
 const MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
 const MODELS_ENDPOINT: &str = "/models";
 
+/// Per-attempt HTTP timeout for a `/models` refresh.
+///
+/// This bounds a single request (connect + send + read body) so a hung socket
+/// fails fast. It is deliberately smaller than [`MODELS_REFRESH_TIMEOUT`] so a
+/// retry still fits inside the overall budget.
+const MODELS_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Backoff schedule for a `/models` refresh.
+///
+/// The refresh runs under [`MODELS_REFRESH_TIMEOUT`], which is far shorter than
+/// the provider request retry default (`30s` base). Reusing that default would
+/// make the first retryable error (5xx/429/transport) sleep past the budget, so
+/// the retry never runs and a transient error is reported as a timeout. A tight
+/// base keeps one retry inside the budget; a single fast success never waits.
+const MODELS_REFRESH_RETRY_BASE_DELAY: Duration = Duration::from_millis(250);
+
 /// Provider-owned OpenAI-compatible `/models` endpoint.
 #[derive(Debug)]
 pub(crate) struct OpenAiModelsEndpoint {
@@ -155,8 +171,33 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
             ),
         )
         .await
-        .map_err(|_| CodexErr::Timeout)?
-        .map_err(map_api_error)
+        // The refresh budget is not the CLI's child-process timeout; report the
+        // real cause instead of a misleading `timeout waiting for child process`.
+        .map_err(|_| {
+            CodexErr::Stream(
+                format!(
+                    "model catalog refresh exceeded the {}s budget",
+                    MODELS_REFRESH_TIMEOUT.as_secs()
+                ),
+                None,
+            )
+        })?
+        // A per-attempt timeout is a provider request timeout, not the CLI's
+        // child-process timeout. Map it to an explicit message instead of the
+        // misleading `timeout waiting for child process to exit` that
+        // `map_api_error` would otherwise produce.
+        .map_err(|error| match error {
+            model_service_api::ApiError::Transport(TransportError::Timeout) => {
+                CodexErr::Stream(
+                    format!(
+                        "model catalog request timed out after {}s",
+                        MODELS_ATTEMPT_TIMEOUT.as_secs()
+                    ),
+                    None,
+                )
+            }
+            other => map_api_error(other),
+        })
     }
 }
 
@@ -169,14 +210,29 @@ async fn list_models_request(
     request_telemetry: Option<Arc<dyn RequestTelemetry>>,
     sparse_model_defaults: Option<&SparseModelDefaults>,
 ) -> Result<(Vec<ModelInfo>, Option<String>), model_service_api::ApiError> {
+    // Bound the retry loop to the refresh budget instead of the provider's
+    // request retry default: the default 30s backoff base would consume the
+    // whole 5s budget on the first retryable error, so the retry would never
+    // run and a transient 5xx/429 would be misreported as a timeout.
+    let mut retry_policy = provider.retry_policy();
+    retry_policy.base_delay = MODELS_REFRESH_RETRY_BASE_DELAY;
+    retry_policy.max_delay = Some(MODELS_REFRESH_RETRY_BASE_DELAY);
+    retry_policy.rate_limit_max_delay = Some(MODELS_REFRESH_RETRY_BASE_DELAY);
+    retry_policy.rate_limit_backoff_floor = Some(MODELS_REFRESH_RETRY_BASE_DELAY);
+    // One retry is enough for a transient blip inside this short budget; a
+    // persistent failure falls back to cache/stub instead of stalling startup.
+    retry_policy.max_attempts = Some(1);
+
     let response = run_with_retry(
-        provider.retry_policy(),
+        retry_policy,
         || {
             let mut request = provider.build_request(Method::GET, "models");
             request.headers.extend(extra_headers.clone());
             if let Some(client_version) = client_version {
                 append_client_version_query(&mut request, client_version);
             }
+            // Bound each attempt so a hung socket cannot eat the whole budget.
+            request.timeout = Some(MODELS_ATTEMPT_TIMEOUT);
             request
         },
         |request, attempt| {
@@ -583,6 +639,154 @@ mod tests {
 
     use super::*;
     use protocol::config_types::ModelProviderAuthInfo;
+
+    fn provider_for(base_url: String) -> ModelProviderInfo {
+        ModelProviderInfo {
+            base_url: Some(base_url),
+            ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
+        }
+    }
+
+    fn models_body() -> Vec<u8> {
+        br#"{"data":[{"id":"m1","context_window":1000}]}"#.to_vec()
+    }
+
+    /// A retryable first-attempt failure (503) that recovers on retry must
+    /// succeed *inside* the refresh budget. Before the fix the outer 5s timeout
+    /// wrapped the retry loop whose 30s backoff base never ran the retry, so a
+    /// transient blip was reported as a timeout.
+    #[tokio::test]
+    async fn refresh_retry_after_transient_error_succeeds_within_budget() {
+        use std::time::Instant;
+        use wiremock::matchers::method;
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_raw(models_body(), "application/json"),
+            )
+            .mount(&server)
+            .await;
+
+        let endpoint = OpenAiModelsEndpoint::new(
+            provider_for(format!("{}/v1", server.uri())),
+            None,
+            None,
+        );
+
+        let start = Instant::now();
+        let result = endpoint.list_models(None).await;
+        let elapsed = start.elapsed();
+
+        assert!(
+            result.is_ok(),
+            "a transient 503 followed by success must not fail: {:?}",
+            result.err().map(|e| e.to_string())
+        );
+        assert!(
+            elapsed < MODELS_REFRESH_TIMEOUT,
+            "retry must complete inside the {MODELS_REFRESH_TIMEOUT:?} budget, took {elapsed:?}"
+        );
+    }
+
+    /// A persistent retryable failure must return the *real* status error
+    /// quickly, not the misleading 5s "timeout waiting for child process".
+    #[tokio::test]
+    async fn refresh_persistent_failure_reports_status_not_timeout() {
+        use std::time::Instant;
+        use wiremock::matchers::method;
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server)
+            .await;
+
+        let endpoint = OpenAiModelsEndpoint::new(
+            provider_for(format!("{}/v1", server.uri())),
+            None,
+            None,
+        );
+
+        let start = Instant::now();
+        let result = endpoint.list_models(None).await;
+        let elapsed = start.elapsed();
+
+        let message = result
+            .expect_err("persistent 503 must fail")
+            .to_string();
+        assert!(
+            message.contains("503"),
+            "the real HTTP status must be reported, got: {message}"
+        );
+        assert!(
+            !message.contains("timeout waiting for child process"),
+            "the misleading child-process timeout must not be used: {message}"
+        );
+        assert!(
+            elapsed < MODELS_REFRESH_TIMEOUT,
+            "a bounded retry must fail fast inside the budget, took {elapsed:?}"
+        );
+    }
+
+    /// When every attempt times out at the per-attempt limit, the error must
+    /// describe a provider request timeout, not the misleading CLI child-process
+    /// timeout text that `map_api_error` produces for `TransportError::Timeout`.
+    #[tokio::test]
+    async fn refresh_attempt_timeout_reports_provider_message_not_child_process() {
+        use wiremock::matchers::method;
+        use wiremock::matchers::path;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        // Delay longer than the per-attempt timeout so every attempt times out.
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_raw(models_body(), "application/json")
+                    .set_delay(MODELS_ATTEMPT_TIMEOUT + Duration::from_secs(1)),
+            )
+            .mount(&server)
+            .await;
+
+        let endpoint = OpenAiModelsEndpoint::new(
+            provider_for(format!("{}/v1", server.uri())),
+            None,
+            None,
+        );
+
+        let message = endpoint
+            .list_models(None)
+            .await
+            .expect_err("a hanging endpoint must fail")
+            .to_string();
+        // The key contract is "no misleading child-process text". Either the
+        // per-attempt timeout message or the outer budget message is accurate;
+        // tolerate both so a loaded CI that pushes past 5s does not flake.
+        assert!(
+            message.contains("model catalog request timed out")
+                || message.contains("model catalog refresh exceeded"),
+            "a hung socket must report a provider timeout, got: {message}"
+        );
+        assert!(
+            !message.contains("timeout waiting for child process"),
+            "the misleading child-process timeout must not appear: {message}"
+        );
+    }
 
     fn provider_info_with_command_auth() -> ModelProviderInfo {
         ModelProviderInfo {
