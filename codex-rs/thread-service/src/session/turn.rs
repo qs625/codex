@@ -55,7 +55,6 @@ use crate::stream_events_utils::record_completed_response_item_with_finalized_fa
 use crate::stream_events_utils::scoped_model_stream_item_id;
 use crate::turn_plugin_injection::build_plugin_injections;
 use crate::turn_timing::record_turn_ttft_metric;
-use crate::util::backoff;
 use crate::util::error_or_panic;
 use codex_analytics_api::AppInvocation;
 use codex_analytics_api::CompactionPhase;
@@ -2803,8 +2802,14 @@ fn switch_retry_transport_if_ready(
 
 fn retry_delay(error: &CodexErr, retries: u64) -> std::time::Duration {
     match error {
-        CodexErr::Stream(_, Some(requested_delay)) => *requested_delay,
-        _ => backoff(retries.min(8)),
+        CodexErr::Stream(_, Some(requested_delay)) => {
+            (*requested_delay).min(codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY)
+        }
+        _ => crate::util::capped_backoff(
+            codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY,
+            retries.min(8),
+            codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY,
+        ),
     }
 }
 
@@ -2821,23 +2826,31 @@ fn retry_budget_exceeded(status: Option<http::StatusCode>) -> CodexErr {
 /// The per-loop `retries` counter is reset whenever a transport switch
 /// succeeds, so it cannot terminate a loop that keeps switching transports.
 /// This budget is only ever decremented and therefore always terminates.
+///
+/// `remaining: None` is the unlimited budget: `try_consume` always succeeds and
+/// the loop can only end via a non-retryable error or caller cancellation.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RetryBudget {
-    remaining: u64,
+    remaining: Option<u64>,
 }
 
 impl RetryBudget {
-    pub(crate) fn new(limit: u64) -> Self {
+    pub(crate) fn new(limit: Option<u64>) -> Self {
         Self { remaining: limit }
     }
 
     /// Consume one retry. Returns `false` when the budget is exhausted.
     pub(crate) fn try_consume(&mut self) -> bool {
-        if self.remaining == 0 {
-            return false;
+        match self.remaining.as_mut() {
+            None => true,
+            Some(remaining) => {
+                if *remaining == 0 {
+                    return false;
+                }
+                *remaining -= 1;
+                true
+            }
         }
-        self.remaining -= 1;
-        true
     }
 }
 

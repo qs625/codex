@@ -7,13 +7,15 @@ use transport_client_types::Request;
 use transport_client_types::RetryPolicy;
 use transport_client_types::TransportError;
 
-const MAX_RATE_LIMIT_DELAY: Duration = Duration::from_secs(120);
-const RATE_LIMIT_BASE_DELAY: Duration = Duration::from_secs(10);
+pub use transport_client_types::DEFAULT_RETRY_BASE_DELAY;
+pub use transport_client_types::DEFAULT_RETRY_MAX_DELAY;
+const MAX_RATE_LIMIT_DELAY: Duration = DEFAULT_RETRY_MAX_DELAY;
+const RATE_LIMIT_BASE_DELAY: Duration = DEFAULT_RETRY_BASE_DELAY;
 
 fn rate_limit_backoff(attempt: u64, base_delay: Duration, max_delay: Duration) -> Duration {
     // Bound the exponent for the supported provider schedules, including
     // very large retry budgets.
-    backoff(base_delay, attempt.min(8)).min(max_delay)
+    backoff(base_delay, attempt.min(8), Some(max_delay))
 }
 
 fn permanent_quota_error(err: &TransportError) -> bool {
@@ -80,15 +82,25 @@ fn rate_limit_delay(
     Some(delay.min(max_delay))
 }
 
-pub fn backoff(base: Duration, attempt: u64) -> Duration {
-    if attempt == 0 {
-        return base;
-    }
-    let exp = 2u64.saturating_pow(attempt as u32 - 1);
-    let millis = base.as_millis() as u64;
-    let raw = millis.saturating_mul(exp);
+/// Exponential backoff with +/-10% jitter, capped at `max_delay`.
+///
+/// The cap is applied after jitter so an uncapped schedule can never overshoot
+/// the ceiling. The exponent is bounded so huge attempt counts stay cheap and
+/// saturating.
+pub fn backoff(base: Duration, attempt: u64, max_delay: Option<Duration>) -> Duration {
+    let raw = if attempt == 0 {
+        base
+    } else {
+        let exp = 2u64.saturating_pow(attempt.min(32) as u32 - 1);
+        let millis = base.as_millis() as u64;
+        Duration::from_millis(millis.saturating_mul(exp))
+    };
     let jitter: f64 = rand::rng().random_range(0.9..1.1);
-    Duration::from_millis((raw as f64 * jitter) as u64)
+    let jittered = Duration::from_millis((raw.as_millis() as f64 * jitter) as u64);
+    match max_delay {
+        Some(max_delay) => jittered.min(max_delay),
+        None => jittered,
+    }
 }
 
 pub async fn run_with_retry<T, F, Fut>(
@@ -101,14 +113,13 @@ where
     Fut: Future<Output = Result<T, TransportError>>,
 {
     let rate_limit_max_delay = policy.rate_limit_max_delay.unwrap_or(MAX_RATE_LIMIT_DELAY);
-    for attempt in 0..=policy.max_attempts {
+    let mut attempt: u64 = 0;
+    loop {
         let req = make_req();
         match op(req, attempt).await {
             Ok(resp) => return Ok(resp),
             Err(err)
-                if policy
-                    .retry_on
-                    .should_retry(&err, attempt, policy.max_attempts)
+                if policy.retry_on.should_retry(&err, attempt, policy.max_attempts)
                     && !(policy.retry_on.retry_429 && permanent_quota_error(&err)) =>
             {
                 let delay = if policy.retry_on.retry_429
@@ -129,14 +140,14 @@ where
                         })
                     }
                 } else {
-                    backoff(policy.base_delay, attempt + 1)
+                    backoff(policy.base_delay, attempt + 1, policy.max_delay)
                 };
                 sleep(delay).await;
+                attempt = attempt.saturating_add(1);
             }
             Err(err) => return Err(err),
         }
     }
-    Err(TransportError::RetryLimit)
 }
 
 #[cfg(test)]
@@ -149,10 +160,11 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use transport_client_types::RetryOn;
 
-    fn policy(enabled: bool, retries: u64) -> RetryPolicy {
+    fn policy(enabled: bool, retries: Option<u64>) -> RetryPolicy {
         RetryPolicy {
             max_attempts: retries,
             base_delay: Duration::from_millis(200),
+            max_delay: None,
             rate_limit_max_delay: None,
             rate_limit_backoff_floor: None,
             retry_on: RetryOn {
@@ -241,7 +253,7 @@ mod tests {
     async fn temporary_429_retries_then_returns_only_success() {
         let calls = AtomicUsize::new(0);
         let started = tokio::time::Instant::now();
-        let result = run_with_retry(policy(true, 2), request, |req, attempt| {
+        let result = run_with_retry(policy(true, Some(2)), request, |req, attempt| {
             assert_eq!(req.url, "https://example.test/chat");
             assert_eq!(attempt as usize, calls.fetch_add(1, Ordering::SeqCst));
             async move {
@@ -262,7 +274,7 @@ mod tests {
     async fn repeated_429_exhausts_cap_and_preserves_last_http_error() {
         let calls = AtomicUsize::new(0);
         let started = tokio::time::Instant::now();
-        let result: Result<(), _> = run_with_retry(policy(true, 2), request, |_, attempt| {
+        let result: Result<(), _> = run_with_retry(policy(true, Some(2)), request, |_, attempt| {
             calls.fetch_add(1, Ordering::SeqCst);
             async move {
                 Err(error(
@@ -284,7 +296,7 @@ mod tests {
     async fn zero_retry_budget_returns_first_429_without_waiting() {
         let calls = AtomicUsize::new(0);
         let started = tokio::time::Instant::now();
-        let result: Result<(), _> = run_with_retry(policy(true, 0), request, |_, _| {
+        let result: Result<(), _> = run_with_retry(policy(true, Some(0)), request, |_, _| {
             calls.fetch_add(1, Ordering::SeqCst);
             async { Err(error(StatusCode::TOO_MANY_REQUESTS, Some("60"), "first")) }
         })
@@ -301,7 +313,7 @@ mod tests {
         for header in [None, Some("invalid")] {
             let calls = AtomicUsize::new(0);
             let started = tokio::time::Instant::now();
-            let result: Result<(), _> = run_with_retry(policy(true, 4), request, |_, _| {
+            let result: Result<(), _> = run_with_retry(policy(true, Some(4)), request, |_, _| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 async move { Err(error(StatusCode::TOO_MANY_REQUESTS, header, "temporary")) }
             })
@@ -314,16 +326,17 @@ mod tests {
                 })
             ));
             assert_eq!(calls.load(Ordering::SeqCst), 5);
+            // Waits are ~30 + 60 + 120 + 240 = 450s (+/-10% jitter).
             assert!(
-                (Duration::from_secs(135)..=Duration::from_secs(165)).contains(&started.elapsed())
+                (Duration::from_secs(405)..=Duration::from_secs(495)).contains(&started.elapsed())
             );
         }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn default_429_schedule_is_ten_twenty_forty_eighty_one_twenty() {
+    async fn default_429_schedule_starts_at_thirty_and_caps_at_ten_minutes() {
         let sends = std::cell::RefCell::new(Vec::new());
-        let result: Result<(), _> = run_with_retry(policy(true, 6), request, |_, _| {
+        let result: Result<(), _> = run_with_retry(policy(true, Some(6)), request, |_, _| {
             sends.borrow_mut().push(tokio::time::Instant::now());
             async { Err(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
         })
@@ -342,7 +355,8 @@ mod tests {
             .map(|pair| pair[1] - pair[0])
             .collect::<Vec<_>>();
         assert_eq!(waits.len(), 6);
-        for (index, nominal_secs) in [10, 20, 40, 80].into_iter().enumerate() {
+        // 30s, 60s, 120s, 240s, 480s, then 960s capped to 600s.
+        for (index, nominal_secs) in [30, 60, 120, 240, 480].into_iter().enumerate() {
             let nominal = Duration::from_secs(nominal_secs);
             let lower = nominal.mul_f64(0.9);
             let upper = nominal.mul_f64(1.1) + Duration::from_millis(1);
@@ -352,9 +366,8 @@ mod tests {
                 waits[index]
             );
         }
-        assert_eq!(waits[4], MAX_RATE_LIMIT_DELAY);
         assert_eq!(waits[5], MAX_RATE_LIMIT_DELAY);
-        assert_eq!(MAX_RATE_LIMIT_DELAY, Duration::from_secs(120));
+        assert_eq!(MAX_RATE_LIMIT_DELAY, Duration::from_secs(600));
     }
 
     #[test]
@@ -362,7 +375,9 @@ mod tests {
         for attempt in [5, 6, 7, 100, u32::MAX as u64 + 1, u64::MAX] {
             let delay = rate_limit_backoff(attempt, RATE_LIMIT_BASE_DELAY, MAX_RATE_LIMIT_DELAY);
             assert!(delay <= MAX_RATE_LIMIT_DELAY);
-            if attempt >= 5 {
+            // 30s base doubling: attempt 5 is 480s, attempt 6 would be 960s and
+            // is clamped to the 600s ceiling.
+            if attempt >= 6 {
                 assert_eq!(delay, MAX_RATE_LIMIT_DELAY);
             }
         }
@@ -407,7 +422,7 @@ mod tests {
                 Some("Fri, 01 Jan 2100 00:00:00 GMT"),
                 Some("Thu, 01 Jan 1970 00:00:00 GMT"),
             ] {
-                let mut policy = policy(true, retries);
+                let mut policy = policy(true, Some(retries));
                 policy.rate_limit_max_delay = Some(Duration::from_secs(480));
                 policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
                 let sends = std::cell::RefCell::new(Vec::new());
@@ -451,7 +466,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn seven_retry_budget_exhausts_with_bounded_fallback_waits() {
         let sends = std::cell::RefCell::new(Vec::new());
-        let result: Result<(), _> = run_with_retry(policy(true, 7), request, |_, _| {
+        let result: Result<(), _> = run_with_retry(policy(true, Some(7)), request, |_, _| {
             sends.borrow_mut().push(tokio::time::Instant::now());
             async { Err(error(StatusCode::TOO_MANY_REQUESTS, None, "temporary")) }
         })
@@ -469,11 +484,12 @@ mod tests {
             assert!(pair[1] - pair[0] <= MAX_RATE_LIMIT_DELAY);
         }
         assert_eq!(sends[7] - sends[6], MAX_RATE_LIMIT_DELAY);
-        // Waits are 10s, 20s, 40s, 80s, then three capped 120s waits.
-        // The first four jitter by +/-10%; the last three are exact caps.
-        // Worst case is 9 + 18 + 36 + 72 + 120 + 120 + 120 = 495s.
+        // Waits are 30s, 60s, 120s, 240s, 480s, then two capped 600s waits.
+        // The first five jitter by +/-10%; the last two are exact caps.
+        // Range is 27 + 54 + 108 + 216 + 432 + 600 + 600 = 2037s at the low
+        // end to 33 + 66 + 132 + 264 + 528 + 600 + 600 = 2223s at the high end.
         assert!(
-            (Duration::from_millis(495_000)..=Duration::from_millis(525_010))
+            (Duration::from_millis(2_037_000)..=Duration::from_millis(2_223_010))
                 .contains(&(sends[7] - sends[0]))
         );
     }
@@ -490,7 +506,7 @@ mod tests {
             ] {
                 let body = serde_json::json!({"error": {(field): code}}).to_string();
                 let calls = AtomicUsize::new(0);
-                let mut retry_policy = policy(true, 5);
+                let mut retry_policy = policy(true, Some(5));
                 retry_policy.rate_limit_max_delay = Some(Duration::from_secs(480));
                 retry_policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
                 let result: Result<(), _> = run_with_retry(retry_policy, request, |_, _| {
@@ -511,7 +527,7 @@ mod tests {
             StatusCode::UNAUTHORIZED,
         ] {
             let calls = AtomicUsize::new(0);
-            let result: Result<(), _> = run_with_retry(policy(false, 2), request, |_, _| {
+            let result: Result<(), _> = run_with_retry(policy(false, Some(2)), request, |_, _| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 async move { Err(error(status, Some("60"), "unchanged")) }
             })
@@ -526,7 +542,7 @@ mod tests {
         for enabled in [false, true] {
             let started = tokio::time::Instant::now();
             let calls = AtomicUsize::new(0);
-            let mut retry_policy = policy(enabled, 1);
+            let mut retry_policy = policy(enabled, Some(1));
             retry_policy.rate_limit_max_delay = Some(Duration::from_secs(480));
             retry_policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
             let result = run_with_retry(retry_policy, request, |_, attempt| {
@@ -554,7 +570,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = Arc::clone(&calls);
         let task = tokio::spawn(async move {
-            let mut retry_policy = policy(true, 5);
+            let mut retry_policy = policy(true, Some(5));
             retry_policy.rate_limit_max_delay = Some(Duration::from_secs(480));
             retry_policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
             run_with_retry(retry_policy, request, |_, _| {
@@ -575,5 +591,78 @@ mod tests {
         assert!(task.await.unwrap_err().is_cancelled());
         tokio::time::advance(Duration::from_secs(480)).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn generic_backoff_caps_at_max_delay_after_jitter() {
+        let base = Duration::from_secs(30);
+        let cap = Duration::from_secs(600);
+        for attempt in [1u64, 2, 5, 6, 100, u64::MAX] {
+            let delay = backoff(base, attempt, Some(cap));
+            assert!(delay <= cap, "attempt {attempt} -> {delay:?}");
+        }
+        // First two attempts center on 30s and 60s.
+        let first = backoff(base, 1, Some(cap));
+        assert!((Duration::from_millis(27_000)..=Duration::from_millis(33_001)).contains(&first));
+        let second = backoff(base, 2, Some(cap));
+        assert!((Duration::from_millis(54_000)..=Duration::from_millis(66_001)).contains(&second));
+        // Uncapped leaves the raw exponential schedule intact.
+        assert!(backoff(base, 6, None) > cap);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlimited_budget_retries_until_success_or_non_retryable() {
+        // Unlimited budget keeps retrying transient 5xx errors and only stops on
+        // success, here after many attempts.
+        let calls = AtomicUsize::new(0);
+        let result = run_with_retry(policy(false, None), request, |_, attempt| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if attempt < 50 {
+                    Err(error(StatusCode::BAD_GATEWAY, None, "transient"))
+                } else {
+                    Ok("eventual success")
+                }
+            }
+        })
+        .await;
+        assert_eq!(result.unwrap(), "eventual success");
+        assert_eq!(calls.load(Ordering::SeqCst), 51);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlimited_budget_still_stops_on_non_retryable_error() {
+        let calls = AtomicUsize::new(0);
+        let result: Result<(), _> = run_with_retry(policy(true, None), request, |_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async { Err(error(StatusCode::BAD_REQUEST, None, "permanent")) }
+        })
+        .await;
+        assert!(matches!(
+            result,
+            Err(TransportError::Http {
+                status: StatusCode::BAD_REQUEST,
+                ..
+            })
+        ));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_after_beyond_cap_is_clamped_to_max_delay() {
+        let mut retry_policy = policy(true, Some(1));
+        retry_policy.rate_limit_max_delay = Some(Duration::from_secs(600));
+        let started = tokio::time::Instant::now();
+        let result = run_with_retry(retry_policy, request, |_, attempt| async move {
+            if attempt == 0 {
+                Err(error(StatusCode::TOO_MANY_REQUESTS, Some("3600"), "temporary"))
+            } else {
+                Ok(())
+            }
+        })
+        .await;
+        assert!(result.is_ok());
+        // Server asked for 3600s but the wait is clamped to the 600s ceiling.
+        assert_eq!(started.elapsed(), Duration::from_secs(600));
     }
 }

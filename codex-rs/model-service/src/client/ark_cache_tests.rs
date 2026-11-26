@@ -361,10 +361,12 @@ async fn ark_cache_unconsumed_completion_and_partial_stream_do_not_advance() {
 
 #[tokio::test]
 async fn ark_cache_unknown_rejections_auth_quota_and_429_are_not_automatically_replayed() {
+    // A bare 429 is now owned by the transport retry layer (unlimited retries),
+    // so it never reaches the ark-cache layer to be replayed. These cases cover
+    // the terminal statuses that do surface to ark-cache unchanged.
     for status in [
         http::StatusCode::BAD_REQUEST, http::StatusCode::NOT_FOUND,
         http::StatusCode::UNAUTHORIZED, http::StatusCode::FORBIDDEN,
-        http::StatusCode::TOO_MANY_REQUESTS,
     ] {
         for chained in [false, true] {
             let state = Arc::new(Recording::default());
@@ -551,7 +553,6 @@ async fn ark_cache_missing_predecessor_rejects_unproven_envelopes_and_statuses()
     let mut cases = vec![
         (http::StatusCode::BAD_REQUEST, missing_predecessor("different")),
         (http::StatusCode::NOT_FOUND, valid.clone()),
-        (http::StatusCode::TOO_MANY_REQUESTS, valid.clone()),
         (http::StatusCode::UNAUTHORIZED, valid.clone()),
         (http::StatusCode::FORBIDDEN, valid.clone()),
     ];
@@ -632,8 +633,9 @@ async fn ark_cache_missing_predecessor_without_previous_or_after_output_never_re
 
 #[tokio::test]
 async fn ark_cache_missing_predecessor_second_failure_is_returned_without_replay() {
-    for status in [http::StatusCode::BAD_REQUEST, http::StatusCode::UNAUTHORIZED,
-        http::StatusCode::TOO_MANY_REQUESTS] {
+    // 429 is now retried indefinitely by the transport layer, so only terminal
+    // statuses surface to the ark-cache layer to prove it does not replay twice.
+    for status in [http::StatusCode::BAD_REQUEST, http::StatusCode::UNAUTHORIZED] {
         let state = Arc::new(Recording::default());
         state.replies.lock().unwrap().extend([
             Reply::Completed("before", output()),

@@ -87,27 +87,14 @@ pub fn auth_header_telemetry(auth: &dyn AuthProvider) -> AuthHeaderTelemetry {
     }
 }
 
-pub(crate) fn is_ark_endpoint(base_url: &str) -> bool {
-    let Ok(uri) = base_url.parse::<http::Uri>() else {
-        return false;
-    };
-    uri.scheme_str() == Some("https")
-        && uri.authority().is_some_and(|authority| {
-            authority
-                .as_str()
-                .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net")
-                || authority
-                    .as_str()
-                    .eq_ignore_ascii_case("ark-cn-beijing.bytedance.net:443")
-        })
-        && uri.path().trim_end_matches('/') == "/api/v3"
-}
-
 /// High-level retry configuration for a provider.
 #[derive(Debug, Clone)]
 pub struct RetryConfig {
-    pub max_attempts: u64,
+    /// Retries allowed after the first attempt. `None` means unlimited.
+    pub max_attempts: Option<u64>,
     pub base_delay: Duration,
+    /// Ceiling for the self-computed exponential backoff.
+    pub max_delay: Option<Duration>,
     pub retry_429: bool,
     pub retry_5xx: bool,
     pub retry_transport: bool,
@@ -118,6 +105,7 @@ impl RetryConfig {
         RetryPolicy {
             max_attempts: self.max_attempts,
             base_delay: self.base_delay,
+            max_delay: self.max_delay,
             retry_on: RetryOn {
                 retry_429: self.retry_429,
                 retry_5xx: self.retry_5xx,
@@ -143,10 +131,10 @@ pub struct Provider {
 impl Provider {
     pub fn retry_policy(&self) -> RetryPolicy {
         let mut policy = self.retry.to_policy();
-        if is_ark_endpoint(&self.base_url) {
-            policy.rate_limit_max_delay = Some(Duration::from_secs(480));
-            policy.rate_limit_backoff_floor = Some(Duration::from_secs(60));
-        }
+        // 429 waits follow the same ceiling as the self-computed backoff so a
+        // server-provided Retry-After can never exceed the global cap. The
+        // schedule is uniform across providers: 30s base, doubling, 10min cap.
+        policy.rate_limit_max_delay = policy.rate_limit_max_delay.or(policy.max_delay);
         policy
     }
 

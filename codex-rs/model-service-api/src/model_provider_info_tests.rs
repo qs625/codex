@@ -141,17 +141,31 @@ supports_websockets = true
 #[test]
 fn test_retry_defaults_and_caps() {
     let mut provider = ModelProviderInfo::default();
-    assert_eq!(provider.request_max_retries(), DEFAULT_REQUEST_MAX_RETRIES);
-    assert_eq!(provider.stream_max_retries(), DEFAULT_STREAM_MAX_RETRIES);
+    // Unset now means unlimited retries.
+    assert_eq!(provider.request_max_retries(), None);
+    assert_eq!(provider.stream_max_retries(), None);
     assert_eq!(
         provider.stream_idle_timeout(),
         Duration::from_millis(DEFAULT_STREAM_IDLE_TIMEOUT_MS)
     );
 
+    // An explicit 0 is also unlimited.
+    provider.request_max_retries = Some(0);
+    provider.stream_max_retries = Some(0);
+    assert_eq!(provider.request_max_retries(), None);
+    assert_eq!(provider.stream_max_retries(), None);
+
+    // A non-zero value keeps the historical hard cap.
     provider.request_max_retries = Some(MAX_REQUEST_MAX_RETRIES + 1);
     provider.stream_max_retries = Some(MAX_STREAM_MAX_RETRIES + 1);
-    assert_eq!(provider.request_max_retries(), MAX_REQUEST_MAX_RETRIES);
-    assert_eq!(provider.stream_max_retries(), MAX_STREAM_MAX_RETRIES);
+    assert_eq!(provider.request_max_retries(), Some(MAX_REQUEST_MAX_RETRIES));
+    assert_eq!(provider.stream_max_retries(), Some(MAX_STREAM_MAX_RETRIES));
+
+    // Small values pass through unchanged.
+    provider.request_max_retries = Some(3);
+    provider.stream_max_retries = Some(7);
+    assert_eq!(provider.request_max_retries(), Some(3));
+    assert_eq!(provider.stream_max_retries(), Some(7));
 }
 
 #[test]

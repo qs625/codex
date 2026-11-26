@@ -8,6 +8,12 @@ use serde_json::Value;
 use std::fmt;
 use std::time::Duration;
 
+/// Default first-retry wait for the self-computed exponential backoff.
+pub const DEFAULT_RETRY_BASE_DELAY: Duration = Duration::from_secs(30);
+/// Default ceiling for the self-computed exponential backoff. Retries keep
+/// happening past this point; only the wait stops growing.
+pub const DEFAULT_RETRY_MAX_DELAY: Duration = Duration::from_secs(10 * 60);
+
 #[derive(Debug)]
 pub enum TransportError {
     Http {
@@ -396,13 +402,18 @@ pub struct Response {
 
 #[derive(Debug, Clone)]
 pub struct RetryPolicy {
-    pub max_attempts: u64,
+    /// Number of retries allowed after the first attempt. `None` means unlimited
+    /// retries: the loop only stops on a non-retryable error or caller cancel.
+    pub max_attempts: Option<u64>,
     pub base_delay: Duration,
+    /// Ceiling for the self-computed exponential backoff. Jittered waits never
+    /// exceed this value. `None` leaves the delay uncapped.
+    pub max_delay: Option<Duration>,
     pub retry_on: RetryOn,
-    /// Optional provider-specific ceiling for 429 waits; absent uses 120 seconds.
+    /// Optional ceiling for 429 waits; absent uses the shared 10-minute default.
     pub rate_limit_max_delay: Option<Duration>,
     /// Optional exponential 429 wait floor, also applied when Retry-After is present.
-    /// Absent preserves header-first behavior with a 2-second fallback base.
+    /// Absent preserves header-first behavior with the shared 30-second base.
     pub rate_limit_backoff_floor: Option<Duration>,
 }
 
@@ -414,10 +425,11 @@ pub struct RetryOn {
 }
 
 impl RetryOn {
-    pub fn should_retry(&self, err: &TransportError, attempt: u64, max_attempts: u64) -> bool {
-        if attempt >= max_attempts {
-            return false;
-        }
+    /// Whether the failure class itself is retryable, ignoring the budget.
+    ///
+    /// Retry-budget exhaustion is decided by the caller so that an unlimited
+    /// budget (`max_attempts: None`) never terminates on the attempt counter.
+    pub fn is_retryable_error(&self, err: &TransportError) -> bool {
         match err {
             TransportError::Http { status, .. } => {
                 (self.retry_429 && status.as_u16() == 429)
@@ -426,6 +438,20 @@ impl RetryOn {
             TransportError::Timeout | TransportError::Network(_) => self.retry_transport,
             TransportError::RetryLimit | TransportError::Build(_) => false,
         }
+    }
+
+    pub fn should_retry(
+        &self,
+        err: &TransportError,
+        attempt: u64,
+        max_attempts: Option<u64>,
+    ) -> bool {
+        if let Some(max_attempts) = max_attempts
+            && attempt >= max_attempts
+        {
+            return false;
+        }
+        self.is_retryable_error(err)
     }
 }
 

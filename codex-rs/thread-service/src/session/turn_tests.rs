@@ -539,7 +539,7 @@ fn retryable_error_after_business_output_still_becomes_non_replayable() {
 fn retry_budget_is_monotonic_and_never_resets() {
     // Mirrors the loop shape: `retries` may be reset by a transport switch, but
     // the budget only ever decrements, so the loop must terminate.
-    let mut budget = RetryBudget::new(3);
+    let mut budget = RetryBudget::new(Some(3));
     let mut short_term_retries = 0u64;
     let mut total_retries = 0u64;
     let mut attempts = 0usize;
@@ -562,7 +562,15 @@ fn retry_budget_is_monotonic_and_never_resets() {
 
 #[test]
 fn retry_budget_with_zero_limit_allows_no_retry() {
-    let mut budget = RetryBudget::new(0);
+    let mut budget = RetryBudget::new(Some(0));
     assert!(!budget.try_consume());
     assert!(!budget.try_consume());
+}
+
+#[test]
+fn retry_budget_unlimited_never_exhausts() {
+    let mut budget = RetryBudget::new(None);
+    for _ in 0..1_000 {
+        assert!(budget.try_consume());
+    }
 }

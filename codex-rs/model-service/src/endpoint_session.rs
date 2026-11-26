@@ -321,7 +321,7 @@ pub(crate) mod tests {
     }
 
     fn recording_session(fail_first: bool) -> EndpointSession<RecordingTransport> {
-        let provider = session(1, Duration::from_secs(10)).provider;
+        let provider = session(Some(1), Duration::from_secs(10)).provider;
         EndpointSession::new(
             RecordingTransport {
                 requests: std::sync::Mutex::new(Vec::new()),
@@ -492,7 +492,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn session(retries: u64, timeout: Duration) -> EndpointSession<HeaderFixture> {
+    fn session(retries: Option<u64>, timeout: Duration) -> EndpointSession<HeaderFixture> {
         EndpointSession::new(
             HeaderFixture {
                 calls: Arc::new(AtomicUsize::new(0)),
@@ -507,6 +507,7 @@ pub(crate) mod tests {
                 retry: RetryConfig {
                     max_attempts: retries,
                     base_delay: Duration::from_millis(1),
+                    max_delay: None,
                     retry_429: false,
                     retry_5xx: false,
                     retry_transport: true,
@@ -531,7 +532,7 @@ pub(crate) mod tests {
             }
         }
         for pending in [false, true] {
-            let mut fixture = session(0, Duration::from_millis(5));
+            let mut fixture = session(Some(0), Duration::from_millis(5));
             fixture.auth = Arc::new(FixtureAuth(pending));
             for stream in [false, true] {
                 let call = async {
@@ -554,7 +555,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn stream_opening_timeout_is_typed_and_drops_pending_transport() {
-        let session = session(0, Duration::from_millis(10));
+        let session = session(Some(0), Duration::from_millis(10));
         let result = tokio::time::timeout(
             Duration::from_secs(2),
             session.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}),
@@ -567,7 +568,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn stream_opening_timeout_retries_without_limiting_body_duration() {
-        let session = session(1, Duration::from_millis(10));
+        let session = session(Some(1), Duration::from_millis(10));
         let mut response = tokio::time::timeout(
             Duration::from_secs(2),
             session.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}),
@@ -585,7 +586,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn cancelling_stream_opening_drops_transport_before_idle_budget() {
-        let session = session(0, Duration::from_secs(60));
+        let session = session(Some(0), Duration::from_secs(60));
         let mut opening = Box::pin(
             session.stream_with(Method::POST, "responses", HeaderMap::new(), None, |_| {}),
         );

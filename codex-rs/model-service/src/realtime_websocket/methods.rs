@@ -611,6 +611,16 @@ pub struct RealtimeWebsocketClient {
     provider: Provider,
 }
 
+/// Sideband connect inputs whose construction is deterministic. Building them
+/// once keeps permanent failures (bad URL, invalid header, TLS setup) from
+/// being retried, while only the actual socket join loops.
+struct PreparedRealtimeSideband {
+    ws_url: Url,
+    request: http::Request<()>,
+    headers: HeaderMap,
+    connector: Option<tokio_tungstenite::Connector>,
+}
+
 impl RealtimeWebsocketClient {
     pub fn new(provider: Provider) -> Self {
         Self { provider }
@@ -643,22 +653,37 @@ impl RealtimeWebsocketClient {
         extra_headers: HeaderMap,
         default_headers: HeaderMap,
     ) -> Result<RealtimeWebsocketConnection, ApiError> {
+        // Deterministic preparation (URL shaping, header validation, TLS setup)
+        // is done once: these failures can never succeed on retry, so they must
+        // surface immediately instead of looping on the unlimited retry budget.
+        let prepared = self.prepare_webrtc_sideband(
+            &config,
+            call_id,
+            extra_headers,
+            default_headers,
+        )?;
         // The WebRTC call already exists; this loop only retries joining its sideband control
         // socket. Once joined, the returned connection is the same reader/writer state that the
         // ordinary websocket start path uses.
-        for attempt in 0..=self.provider.retry.max_attempts {
+        let mut attempt: u64 = 0;
+        loop {
             let result = self
-                .connect_webrtc_sideband_once(
-                    config.clone(),
-                    call_id,
-                    extra_headers.clone(),
-                    default_headers.clone(),
-                )
+                .connect_webrtc_sideband_once(&prepared, config.clone())
                 .await;
             match result {
                 Ok(connection) => return Ok(connection),
-                Err(err) if attempt < self.provider.retry.max_attempts => {
-                    let delay = backoff(self.provider.retry.base_delay, attempt + 1);
+                Err(err)
+                    if self
+                        .provider
+                        .retry
+                        .max_attempts
+                        .map_or(true, |max| attempt < max) =>
+                {
+                    let delay = backoff(
+                        self.provider.retry.base_delay,
+                        attempt + 1,
+                        self.provider.retry.max_delay,
+                    );
                     warn!(
                         attempt = attempt + 1,
                         call_id,
@@ -666,23 +691,21 @@ impl RealtimeWebsocketClient {
                         "realtime sideband websocket connect failed; retrying: {err}"
                     );
                     sleep(delay).await;
+                    attempt = attempt.saturating_add(1);
                 }
                 Err(err) => return Err(err),
             }
         }
-
-        Err(ApiError::Stream(
-            "realtime sideband websocket retry loop exhausted".to_string(),
-        ))
     }
 
-    async fn connect_webrtc_sideband_once(
+    /// Build the sideband request once so only transient connect failures retry.
+    fn prepare_webrtc_sideband(
         &self,
-        config: RealtimeSessionConfig,
+        config: &RealtimeSessionConfig,
         call_id: &str,
         extra_headers: HeaderMap,
         default_headers: HeaderMap,
-    ) -> Result<RealtimeWebsocketConnection, ApiError> {
+    ) -> Result<PreparedRealtimeSideband, ApiError> {
         // Keep the parser/session query shaping from standalone realtime while replacing the model
         // query with a call_id join onto an existing WebRTC session.
         let ws_url = websocket_url_from_api_url_for_call(
@@ -692,8 +715,65 @@ impl RealtimeWebsocketClient {
             config.session_mode,
             call_id,
         )?;
-        self.connect_realtime_websocket_url(ws_url, config, extra_headers, default_headers)
-            .await
+        ensure_rustls_crypto_provider();
+        let request = ws_url
+            .as_str()
+            .into_client_request()
+            .map_err(|err| ApiError::Stream(format!("failed to build websocket request: {err}")))?;
+        let headers = merge_request_headers(
+            &self.provider.headers,
+            with_session_id_header(extra_headers, config.session_id.as_deref())?,
+            with_default_client_headers(default_headers),
+        );
+        let connector = maybe_build_rustls_client_config_with_custom_ca()
+            .map_err(|err| ApiError::Stream(format!("failed to configure websocket TLS: {err}")))?
+            .map(tokio_tungstenite::Connector::Rustls);
+        Ok(PreparedRealtimeSideband {
+            ws_url,
+            request,
+            headers,
+            connector,
+        })
+    }
+
+    async fn connect_webrtc_sideband_once(
+        &self,
+        prepared: &PreparedRealtimeSideband,
+        config: RealtimeSessionConfig,
+    ) -> Result<RealtimeWebsocketConnection, ApiError> {
+        let mut request = prepared.request.clone();
+        request.headers_mut().extend(prepared.headers.clone());
+        info!("connecting realtime websocket: {}", prepared.ws_url);
+        let (stream, response) = tokio_tungstenite::connect_async_tls_with_config(
+            request,
+            Some(websocket_config()),
+            false,
+            prepared.connector.clone(),
+        )
+        .await
+        .map_err(|err| ApiError::Stream(format!("failed to connect realtime websocket: {err}")))?;
+        info!(
+            ws_url = %prepared.ws_url,
+            status = %response.status(),
+            "realtime websocket connected"
+        );
+
+        let (stream, rx_message) = WsStream::new(stream);
+        let connection = RealtimeWebsocketConnection::new(stream, rx_message, config.event_parser);
+        debug!(
+            session_id = config.session_id.as_deref().unwrap_or("<none>"),
+            "realtime websocket sending session.update"
+        );
+        connection
+            .writer
+            .send_session_update(
+                config.instructions,
+                config.session_mode,
+                config.output_modality,
+                config.voice,
+            )
+            .await?;
+        Ok(connection)
     }
 
     async fn connect_realtime_websocket_url(
@@ -1771,8 +1851,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2065,8 +2146,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2186,8 +2268,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2290,8 +2373,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2380,8 +2464,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2437,5 +2522,47 @@ mod tests {
 
         connection.close().await.expect("close");
         server.await.expect("server task");
+    }
+
+    #[tokio::test]
+    async fn sideband_deterministic_error_fails_without_retrying() {
+        // An invalid base URL makes URL shaping fail deterministically. Even with
+        // an unlimited retry budget this must surface immediately, not loop.
+        let provider = Provider {
+            name: "test".to_string(),
+            base_url: "not a url".to_string(),
+            query_params: Some(HashMap::new()),
+            headers: HeaderMap::new(),
+            retry: RetryConfig {
+                max_attempts: None,
+                base_delay: Duration::from_millis(1),
+                max_delay: None,
+                retry_429: false,
+                retry_5xx: false,
+                retry_transport: false,
+            },
+            stream_idle_timeout: Duration::from_secs(5),
+        };
+        let client = RealtimeWebsocketClient::new(provider);
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            client.connect_webrtc_sideband(
+                RealtimeSessionConfig {
+                    instructions: String::new(),
+                    model: None,
+                    session_id: Some("conv_1".to_string()),
+                    event_parser: RealtimeEventParser::V1,
+                    session_mode: RealtimeSessionMode::Conversational,
+                    output_modality: RealtimeOutputModality::Audio,
+                    voice: RealtimeVoice::Breeze,
+                },
+                "call_1",
+                HeaderMap::new(),
+                HeaderMap::new(),
+            ),
+        )
+        .await
+        .expect("deterministic error must not wait on a retry backoff");
+        assert!(result.is_err());
     }
 }
