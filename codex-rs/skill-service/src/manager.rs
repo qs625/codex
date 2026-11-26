@@ -15,7 +15,9 @@ use tracing::info;
 use crate::config_rules::resolve_disabled_skill_paths;
 use crate::config_rules::skill_config_rules_from_stack;
 use crate::loader::SkillRoot;
-use crate::loader::load_skills_from_roots;
+use crate::loader::RootSkillScan;
+use crate::loader::assemble_skill_outcome;
+use crate::loader::scan_skill_root;
 use crate::loader::skill_roots_for_scope;
 use crate::system::install_system_skills;
 use crate::system::uninstall_system_skills;
@@ -118,6 +120,10 @@ pub struct SkillService {
     restriction_product: Option<Product>,
     cache_by_cwd: RwLock<HashMap<AbsolutePathBuf, CachedCwdOutcome>>,
     cache_by_config: RwLock<HashMap<ConfigSkillsCacheKey, SkillLoadOutcome>>,
+    // Per-root raw discovery results. A different full key (a new cwd, or a
+    // different plugin root set) still reuses the walk for every root it shares
+    // with an earlier load, instead of re-walking the whole directory tree.
+    root_scans: RwLock<HashMap<RootScanCacheKey, Arc<RootSkillScan>>>,
     // Coalesces concurrent cold config-keyed loads so parallel first-time
     // readers run the full skill scan once instead of each scanning the roots.
     in_flight_config_loads: SingleFlight<ConfigSkillsCacheKey, SkillLoadOutcome, ()>,
@@ -125,6 +131,10 @@ pub struct SkillService {
     // coalescing. Compiled only for tests, so it adds no production cost.
     #[cfg(any(test, feature = "test-support"))]
     load_config_outcome_count: std::sync::atomic::AtomicUsize,
+    // Counts real per-root directory walks, so tests can prove a later load
+    // reused cached roots instead of re-walking them.
+    #[cfg(any(test, feature = "test-support"))]
+    root_scan_count: std::sync::atomic::AtomicUsize,
     // When set, `load_config_outcome` blocks until the gate flips to `true`.
     // Test-only; no production cost.
     #[cfg(test)]
@@ -157,9 +167,12 @@ impl SkillService {
             restriction_product,
             cache_by_cwd: RwLock::new(HashMap::new()),
             cache_by_config: RwLock::new(HashMap::new()),
+            root_scans: RwLock::new(HashMap::new()),
             in_flight_config_loads: SingleFlight::default(),
             #[cfg(any(test, feature = "test-support"))]
             load_config_outcome_count: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            root_scan_count: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             test_load_gate: RwLock::new(None),
         };
@@ -255,7 +268,9 @@ impl SkillService {
             }
         }
         let outcome = self
-            .scan_skill_outcome(roots, skill_config_rules)
+            // The config-keyed miss is a real cold load; reuse any per-root
+            // scans already cached for the roots it shares with earlier loads.
+            .scan_skill_outcome(roots, skill_config_rules, /*refresh_roots*/ false)
             .await;
         let mut cache = self
             .cache_by_config
@@ -324,7 +339,9 @@ impl SkillService {
         let scanned_roots = roots.iter().map(|root| root.path.clone()).collect();
         let skill_config_rules = skill_config_rules_from_stack(&stack);
         let scanned = self
-            .scan_skill_outcome(roots, &skill_config_rules)
+            // A forced reload means "re-read the disk", so it must not reuse a
+            // cached per-root walk; it refreshes those entries instead.
+            .scan_skill_outcome(roots, &skill_config_rules, force_reload)
             .await;
         if use_cwd_cache {
             let mut cache = self
@@ -354,13 +371,57 @@ impl SkillService {
         &self,
         roots: Vec<SkillRoot>,
         skill_config_rules: &SkillConfigRules,
+        refresh_roots: bool,
     ) -> SkillLoadOutcome {
+        // Scan each root at most once per process for a given identity, so a
+        // load whose full key differs only by cwd or plugin roots still reuses
+        // the walk of every root it shares with an earlier load. Assembly below
+        // runs over the same ordered roots, so the outcome is identical to
+        // walking every root fresh.
+        let mut scanned = Vec::with_capacity(roots.len());
+        for root in roots {
+            let key = RootScanCacheKey::cacheable(&root);
+            let cached = if refresh_roots {
+                None
+            } else {
+                key.as_ref().and_then(|key| self.cached_root_scan(key))
+            };
+            let scan = match cached {
+                Some(scan) => scan,
+                None => {
+                    let scan = Arc::new(scan_skill_root(&root).await);
+                    #[cfg(any(test, feature = "test-support"))]
+                    self.root_scan_count
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if let Some(key) = key {
+                        self.store_root_scan(key, Arc::clone(&scan));
+                    }
+                    scan
+                }
+            };
+            scanned.push((root, scan));
+        }
         let outcome = crate::filter_skill_load_outcome_for_product(
-            load_skills_from_roots(roots).await,
+            assemble_skill_outcome(scanned),
             self.restriction_product,
         );
         let disabled_paths = resolve_disabled_skill_paths(&outcome.skills, skill_config_rules);
         finalize_skill_outcome(outcome, disabled_paths)
+    }
+
+    fn cached_root_scan(&self, key: &RootScanCacheKey) -> Option<Arc<RootSkillScan>> {
+        match self.root_scans.read() {
+            Ok(cache) => cache.get(key).cloned(),
+            Err(err) => err.into_inner().get(key).cloned(),
+        }
+    }
+
+    fn store_root_scan(&self, key: RootScanCacheKey, scan: Arc<RootSkillScan>) {
+        let mut cache = match self.root_scans.write() {
+            Ok(cache) => cache,
+            Err(err) => err.into_inner(),
+        };
+        cache.insert(key, scan);
     }
 
     pub fn clear_cache(&self) {
@@ -382,7 +443,16 @@ impl SkillService {
             cache.clear();
             cleared
         };
-        let cleared = cleared_cwd + cleared_config;
+        let cleared_roots = {
+            let mut cache = self
+                .root_scans
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let cleared = cache.len();
+            cache.clear();
+            cleared
+        };
+        let cleared = cleared_cwd + cleared_config + cleared_roots;
         info!("skills cache cleared ({cleared} entries)");
     }
 
@@ -408,7 +478,23 @@ impl SkillService {
                     .any(|candidate| paths_overlap(path.as_path(), candidate))
             })
         });
-        let cleared = cleared_cwd + cleared_config;
+        // The per-root layer must be invalidated with the same rule: a changed
+        // SKILL.md under a cached root would otherwise keep serving the old
+        // discovery result to every later full-key miss that reuses it.
+        let cleared_roots = {
+            let mut cache = self
+                .root_scans
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let before = cache.len();
+            cache.retain(|key, _| {
+                !paths
+                    .iter()
+                    .any(|candidate| paths_overlap(key.path.as_path(), candidate))
+            });
+            before - cache.len()
+        };
+        let cleared = cleared_cwd + cleared_config + cleared_roots;
         if cleared > 0 {
             info!("skills cache invalidated for paths ({cleared} entries)");
         }
@@ -481,12 +567,67 @@ impl SkillService {
         self.load_config_outcome_count
             .load(std::sync::atomic::Ordering::SeqCst)
     }
+
+    /// Real per-root directory walks performed so far. Test-only; lets a caller
+    /// prove a later load reused cached roots instead of re-walking them.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn root_scan_count(&self) -> usize {
+        self.root_scan_count
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ConfigSkillsCacheKey {
     roots: Vec<(AbsolutePathBuf, u8, Option<String>)>,
     skill_config_rules: SkillConfigRules,
+}
+
+/// Identity of a single root's raw scan.
+///
+/// Only local-filesystem roots are cached (see [`Self::cacheable`]); the key is
+/// therefore just the path, scope and plugin id, with no filesystem identity to
+/// conflate. Two such roots share the same discovered skills, so a raw scan can
+/// be reused across full cache keys.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct RootScanCacheKey {
+    path: AbsolutePathBuf,
+    scope_rank: u8,
+    plugin_id: Option<String>,
+}
+
+impl RootScanCacheKey {
+    /// Only local-filesystem roots are cacheable.
+    ///
+    /// A per-root result depends on the filesystem that produced it, and the
+    /// local filesystem is the single process-wide `LOCAL_FS` handle, so a
+    /// path/scope/plugin key identifies it uniquely. Remote or test
+    /// filesystems are scanned directly every time rather than keyed by an
+    /// `Arc` address that could be reused after a drop.
+    ///
+    /// Note that repo roots also resolve to `LOCAL_FS` whenever the caller
+    /// passes no explicit filesystem (`repo_fs = fs.unwrap_or(LOCAL_FS)`), so
+    /// those are cached too — the key still carries the repo path, so distinct
+    /// repos never collide.
+    fn cacheable(root: &SkillRoot) -> Option<Self> {
+        if !Arc::ptr_eq(&root.file_system, &codex_file_system::LOCAL_FS) {
+            return None;
+        }
+        Some(Self {
+            path: root.path.clone(),
+            scope_rank: scope_rank(root.scope),
+            plugin_id: root.plugin_id.clone(),
+        })
+    }
+}
+
+fn scope_rank(scope: SkillScope) -> u8 {
+    match scope {
+        SkillScope::Repo => 0,
+        SkillScope::User => 1,
+        SkillScope::System => 2,
+        SkillScope::Admin => 3,
+    }
 }
 
 fn config_skills_cache_key(
@@ -497,13 +638,11 @@ fn config_skills_cache_key(
         roots: roots
             .iter()
             .map(|root| {
-                let scope_rank = match root.scope {
-                    SkillScope::Repo => 0,
-                    SkillScope::User => 1,
-                    SkillScope::System => 2,
-                    SkillScope::Admin => 3,
-                };
-                (root.path.clone(), scope_rank, root.plugin_id.clone())
+                (
+                    root.path.clone(),
+                    scope_rank(root.scope),
+                    root.plugin_id.clone(),
+                )
             })
             .collect(),
         skill_config_rules: skill_config_rules.clone(),

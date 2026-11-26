@@ -1256,6 +1256,188 @@ async fn skills_for_config_ignores_cwd_cache_when_session_flags_reenable_skill()
     assert_eq!(child_outcome.is_skill_enabled(child_skill), true);
 }
 
+/// Two different cwds share the cwd-independent roots, so the second load must
+/// reuse those per-root scans instead of re-walking them, while still
+/// discovering each project's own repo skill.
+#[tokio::test]
+async fn distinct_cwds_reuse_shared_root_scans_and_keep_repo_skills() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
+    write_repo_skill(&project_a, "project-a");
+    write_repo_skill(&project_b, "project-b");
+
+    let first_a =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    assert!(first_a.skills.iter().any(|skill| skill.name == "project-a"));
+    assert!(first_a.skills.iter().any(|skill| skill.name == "shared-user-skill"));
+    let scans_after_a = skill_service.root_scan_count();
+
+    let first_b =
+        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    assert!(first_b.skills.iter().any(|skill| skill.name == "project-b"));
+    assert!(first_b.skills.iter().any(|skill| skill.name == "shared-user-skill"));
+    let scans_after_b = skill_service.root_scan_count();
+
+    // Both loads are distinct full keys (different repo roots), so both pay a
+    // config-key miss. But the shared roots must be walked only once, so the
+    // second load adds fewer root scans than the first.
+    assert_eq!(
+        skill_service.config_load_count(),
+        2,
+        "distinct cwds must still be distinct config keys"
+    );
+    // The only root the second cwd adds is its own repo root: the shared
+    // user/system roots must be reused, not re-walked.
+    assert_eq!(
+        scans_after_b - scans_after_a,
+        1,
+        "second cwd must reuse shared roots and walk only its own repo root: after_a={scans_after_a} after_b={scans_after_b}"
+    );
+}
+
+/// Reusing cached per-root scans must not change the assembled outcome.
+#[tokio::test]
+async fn cached_root_scans_assemble_the_same_outcome_as_a_fresh_scan() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    let plugin_skill = write_plugin_skill(
+        &codex_home,
+        "market",
+        "probe",
+        "probe-dir",
+        "probe-plugin-skill",
+        "from plugin",
+    );
+    let plugin_root = plugin_skill.parent().unwrap().parent().unwrap().to_path_buf();
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
+    write_repo_skill(&project, "project-a");
+    let plugin_roots = vec![AbsolutePathBuf::try_from(plugin_root).unwrap()];
+
+    let warm =
+        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &plugin_roots)
+            .await;
+    let cached =
+        skills_for_config_with_stack(&skill_service, &project, &config_layer_stack, &plugin_roots)
+            .await;
+    let fresh_service =
+        SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
+    let fresh =
+        skills_for_config_with_stack(&fresh_service, &project, &config_layer_stack, &plugin_roots)
+            .await;
+
+    let names = |outcome: &SkillLoadOutcome| {
+        outcome
+            .skills
+            .iter()
+            .map(|skill| (skill.name.clone(), skill.path_to_skills_md.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&cached), names(&warm));
+    assert_eq!(names(&cached), names(&fresh));
+    assert_eq!(cached.errors, fresh.errors);
+    assert_eq!(cached.disabled_paths, fresh.disabled_paths);
+
+    // Independent reference: walk the same roots with the legacy whole-scan
+    // entry point (no per-root cache) and compare element by element.
+    // Use the same plugin id as the cached path so a `plugin_id`/`scope`
+    // divergence would also be caught.
+    let input = SkillsLoadInput::new(
+        project.path().abs(),
+        plugin_roots
+            .iter()
+            .cloned()
+            .map(|path| PluginSkillRoot {
+                path,
+                plugin_id: "test-plugin@test".to_string(),
+            })
+            .collect(),
+        skill_stack(&config_layer_stack),
+        bundled_skills_enabled_from_config_stack(&config_layer_stack),
+    );
+    let roots = skill_service
+        .skill_roots_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    let reference = crate::loader::load_skills_from_roots_whole_scan_for_tests(roots).await;
+    // Full structural equality: name, description, scope, plugin id, path,
+    // dependencies and policy all have to match the independent reference.
+    assert_eq!(cached.skills, reference.skills);
+    assert_eq!(cached.errors, reference.errors);
+    assert_eq!(
+        cached.skill_roots(),
+        reference.skill_roots(),
+        "load context must be identical"
+    );
+}
+
+/// Invalidating a shared root must evict it, so a later load re-walks it;
+/// invalidating an unrelated repo root must not.
+#[tokio::test]
+async fn invalidating_a_shared_root_forces_it_to_be_rescanned() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
+    write_repo_skill(&project_a, "project-a");
+    let repo_root_b = write_repo_skill(&project_b, "project-b");
+    let shared_root = codex_home.path().join("skills");
+
+    let _ =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    let scans_before = skill_service.root_scan_count();
+
+    skill_service.invalidate_cache_for_paths(&[repo_root_b]);
+    let _ =
+        skills_for_config_with_stack(&skill_service, &project_b, &config_layer_stack, &[]).await;
+    let scans_after_unrelated = skill_service.root_scan_count();
+    assert_eq!(
+        scans_after_unrelated - scans_before,
+        1,
+        "only project B's new repo root should be walked"
+    );
+
+    skill_service.invalidate_cache_for_paths(&[shared_root.clone()]);
+    let reloaded =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    assert!(
+        reloaded
+            .skills
+            .iter()
+            .any(|skill| skill.name == "shared-user-skill")
+    );
+    assert!(
+        skill_service.root_scan_count() > scans_after_unrelated,
+        "the invalidated shared root must be scanned again"
+    );
+
+    // Content-level proof: edit the SKILL.md under the shared root, invalidate
+    // its path, and confirm the new description is visible. This is the exact
+    // "watcher changed a file but the shared layer still hits" hole the new
+    // cache could otherwise introduce.
+    let skill_md = shared_root.join("shared").join("SKILL.md");
+    fs::write(
+        &skill_md,
+        "---\nname: shared-user-skill\ndescription: edited description\n---\n\n# Body\n",
+    )
+    .unwrap();
+    skill_service.invalidate_cache_for_paths(&[skill_md]);
+    let refreshed =
+        skills_for_config_with_stack(&skill_service, &project_a, &config_layer_stack, &[]).await;
+    assert!(
+        refreshed.skills.iter().any(|skill| {
+            skill.name == "shared-user-skill" && skill.description == "edited description"
+        }),
+        "an invalidated shared root must serve the edited SKILL.md content"
+    );
+}
+
 /// Attaching a watcher for one project must not discard another project's
 /// cached load: the two threads share one process-wide service, so a blanket
 /// clear here is what made cold opens re-scan.
