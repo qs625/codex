@@ -1168,7 +1168,7 @@ impl McpConnectionManager {
         // Best-effort refresh of the persisted catalog; a write failure never
         // fails the explicit refresh itself.
         if let Some(cache) = managed_client.tools_cache.as_ref() {
-            cache.write(&tools);
+            cache.write_with_metric(&tools);
         }
         emit_duration(
             MCP_TOOLS_LIST_DURATION_METRIC,

@@ -719,17 +719,7 @@ async fn start_server_task(
     // Persist right after a successful fetch so the next session can seed its
     // snapshot. Writes are best-effort and never fail the fetch.
     if let Some(cache) = tools_cache.as_ref() {
-        if cache.kind == ToolsCacheKind::CodexApps {
-            let cache_write_start = Instant::now();
-            cache.write(&tools);
-            emit_duration(
-                crate::tools::MCP_TOOLS_CACHE_WRITE_DURATION_METRIC,
-                cache_write_start.elapsed(),
-                &[],
-            );
-        } else {
-            cache.write(&tools);
-        }
+        cache.write_with_metric(&tools);
     }
     if server_name == CODEX_APPS_MCP_SERVER_NAME {
         emit_duration(
@@ -1392,6 +1382,234 @@ mod tests {
                     .unwrap()
                     .unwrap();
             }
+        }
+    }
+
+    /// Drive the real `start_server_task` write path against a live child.
+    ///
+    /// A cold launch must fetch over stdio and persist the catalog, so a later
+    /// launch can seed its snapshot from disk.
+    #[tokio::test]
+    #[serial_test::serial(mcp_tools_cache_memo)]
+    async fn cache_wiring_fetches_cold_then_seeds_next_launch() {
+        crate::mcp_tools_cache::reset_cache_memo();
+        let home = tempfile::tempdir().unwrap();
+        let cache = crate::mcp_tools_cache::ServerToolsCache {
+            context: crate::mcp_tools_cache::McpToolsCacheContext {
+                codex_home: home.path().to_path_buf(),
+                cache_dir: "cache/mcp_server_tools",
+                key_material: "wiring-key".to_string(),
+            },
+            schema_version: 1,
+            kind: ToolsCacheKind::Plain,
+        };
+        assert!(
+            cache.startup_snapshot().is_none(),
+            "a fresh cache must not seed a snapshot"
+        );
+
+        let transport = Arc::new(LocalTransport::default());
+        let factory: Arc<dyn codex_rmcp_client::InProcessTransportFactory> = transport.clone();
+        let client = RmcpClient::new_in_process_client(factory).await.unwrap();
+        let (tx_event, _rx_event) = async_channel::unbounded();
+        let elicitation_requests = ElicitationRequestManager::new(
+            protocol::protocol::AskForApproval::Never,
+            protocol::models::PermissionProfile::default(),
+            None,
+        );
+        let managed = start_server_task(
+            "wiring".to_string(),
+            Arc::new(client),
+            StartServerTaskParams {
+                startup_timeout: Some(Duration::from_secs(3)),
+                tool_timeout: Duration::from_secs(3),
+                tool_filter: ToolFilter::default(),
+                tx_event,
+                elicitation_requests,
+                tools_cache: Some(cache.clone()),
+                client_elicitation_capability: ElicitationCapability::default(),
+                thread_id: None,
+            },
+        )
+        .await
+        .expect("cold start must fetch over stdio");
+        let fetched = managed.tools.as_ref().clone();
+        assert_eq!(fetched.len(), 1, "the fixture publishes one tool");
+        assert_eq!(fetched[0].tool.name, "fresh_tool");
+        drop(managed);
+
+        // The write happened inside `start_server_task`, so a brand-new launch
+        // sees the catalog before the child can answer.
+        let seeded = cache
+            .startup_snapshot()
+            .expect("the cold fetch must have written the cache");
+        assert_eq!(
+            serde_json::to_value(seeded.as_ref()).unwrap(),
+            serde_json::to_value(&fetched).unwrap(),
+            "seeded snapshot must match what was fetched"
+        );
+
+        let transport_for_tasks = Arc::clone(&transport);
+        let tasks = std::mem::take(&mut *transport_for_tasks.tasks.lock().unwrap());
+        for task in tasks {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+
+    struct NoHttpClient;
+    impl exec_server_api::HttpClient for NoHttpClient {
+        fn http_request(
+            &self,
+            _params: codex_exec_server_protocol::HttpRequestParams,
+        ) -> BoxFuture<
+            '_,
+            exec_server_api::ExecRuntimeResult<codex_exec_server_protocol::HttpRequestResponse>,
+        > {
+            async { Err(exec_server_api::ExecRuntimeError::Other("unused".into())) }.boxed()
+        }
+
+        fn http_request_stream(
+            &self,
+            _params: codex_exec_server_protocol::HttpRequestParams,
+        ) -> BoxFuture<
+            '_,
+            exec_server_api::ExecRuntimeResult<(
+                codex_exec_server_protocol::HttpRequestResponse,
+                exec_server_api::HttpResponseBodyStream,
+            )>,
+        > {
+            async { Err(exec_server_api::ExecRuntimeError::Other("unused".into())) }.boxed()
+        }
+    }
+
+    struct NoExecBackend;
+    impl exec_server_api::ExecBackend for NoExecBackend {
+        fn start(
+            &self,
+            _params: codex_exec_server_protocol::ExecParams,
+        ) -> BoxFuture<'_, exec_server_api::ExecRuntimeResult<exec_server_api::StartedExecProcess>>
+        {
+            async { Err(exec_server_api::ExecRuntimeError::Other("unused".into())) }.boxed()
+        }
+    }
+
+    fn launch_spec(cache: ServerToolsCache, tx_event: Sender<Event>) -> McpServerLaunchSpec {
+        let config = McpServerConfig {
+            transport: McpServerTransportConfig::Stdio {
+                // A real child that stays silent: `initialize` never completes,
+                // so any catalog served during the test must come from disk.
+                command: "sh".to_string(),
+                args: vec!["-c".to_string(), "sleep 30".to_string()],
+                env: None,
+                env_vars: Vec::new(),
+                cwd: None,
+            },
+            experimental_environment: None,
+            enabled: true,
+            required: false,
+            supports_parallel_tool_calls: false,
+            disabled_reason: None,
+            startup_timeout_sec: Some(Duration::from_secs(5)),
+            tool_timeout_sec: Some(Duration::from_secs(30)),
+            default_tools_approval_mode: None,
+            enabled_tools: None,
+            disabled_tools: None,
+            scopes: None,
+            oauth: None,
+            oauth_resource: None,
+            tools: HashMap::new(),
+        };
+        McpServerLaunchSpec {
+            server_name: "wiring-read".to_string(),
+            server: mcp_types::EffectiveMcpServer::configured(config),
+            store_mode: OAuthCredentialsStoreMode::Auto,
+            elicitation_requests: ElicitationRequestManager::new(
+                protocol::protocol::AskForApproval::Never,
+                protocol::models::PermissionProfile::default(),
+                None,
+            ),
+            tools_cache: Some(cache),
+            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+            runtime_environment: McpRuntimeEnvironment::new(
+                mcp_service_api::McpRuntimeEnvironmentParams {
+                    remote_available: false,
+                    remote_exec_backend: Arc::new(NoExecBackend),
+                    local_http_client: Arc::new(NoHttpClient),
+                    remote_http_client: Arc::new(NoHttpClient),
+                    fallback_cwd: std::env::temp_dir(),
+                },
+            ),
+            runtime_auth_provider: None,
+            client_elicitation_capability: ElicitationCapability::default(),
+            thread_id: None,
+            tx_event,
+        }
+    }
+
+    /// The read-path wiring: `AsyncManagedClient::new` must seed
+    /// `startup_snapshot` from disk, so `listed_tools` answers before the child
+    /// ever finishes `initialize`.
+    #[tokio::test]
+    #[serial_test::serial(mcp_tools_cache_memo)]
+    async fn cache_wiring_read_path_serves_snapshot_before_child_is_ready() {
+        crate::mcp_tools_cache::reset_cache_memo();
+        let home = tempfile::tempdir().unwrap();
+        let cache = ServerToolsCache {
+            context: crate::mcp_tools_cache::McpToolsCacheContext {
+                codex_home: home.path().to_path_buf(),
+                cache_dir: "cache/mcp_server_tools",
+                key_material: "read-path-key".to_string(),
+            },
+            schema_version: 1,
+            kind: ToolsCacheKind::Plain,
+        };
+        let cached = vec![
+            cached_tool("wiring-read", "inspect_macho"),
+            cached_tool("wiring-read", "procedure_pseudo_code"),
+        ];
+        cache.write(&cached);
+        let expected = serde_json::to_vec(&cached).unwrap();
+
+        let (tx_event, _rx_event) = async_channel::unbounded();
+        let spec = launch_spec(cache, tx_event);
+        let fixture = spec.start(CancellationToken::new());
+
+        // The child can never answer `initialize`; a snapshot here can only
+        // have come from the disk cache seeded in the constructor.
+        let listed = fixture
+            .listed_tools_shared()
+            .await
+            .expect("cached snapshot must be served before the child is ready");
+        assert!(
+            !fixture.startup_completed(),
+            "the child must still be pending"
+        );
+        assert_eq!(
+            expected,
+            serde_json::to_vec(listed.as_ref()).unwrap(),
+            "snapshot must equal the catalog written to disk, byte for byte"
+        );
+
+        fixture.shutdown().await;
+    }
+
+    fn cached_tool(server_name: &str, tool_name: &str) -> ToolInfo {
+        ToolInfo {
+            server_name: server_name.to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: tool_name.to_string(),
+            callable_namespace: format!("mcp__{server_name}__"),
+            namespace_description: None,
+            tool: McpTool::new(
+                tool_name,
+                format!("Cached tool: {tool_name}"),
+                serde_json::json!({"type":"object","properties":{"path":{"type":"string"}}}),
+            ),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
         }
     }
 

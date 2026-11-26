@@ -70,7 +70,9 @@ struct MemoEntry {
 /// Keyed by cache path so servers sharing this module never evict each other.
 ///
 /// Bounded to keep a pathological key churn (many stale versions) from growing
-/// the process footprint; the oldest entry is dropped first.
+/// the process footprint. When full, an arbitrary entry is dropped: hits
+/// refresh recency but the map is not a true LRU, so eviction is not
+/// guaranteed to pick the least-recently-used path.
 const MEMO_CAPACITY: usize = 4;
 
 static CACHE_MEMO: LazyLock<StdMutex<HashMap<PathBuf, MemoEntry>>> =
@@ -475,6 +477,25 @@ impl ServerToolsCache {
     pub(crate) fn write(&self, tools: &[ToolInfo]) {
         let filtered = self.apply_filter(tools.to_vec());
         write_cached_tools(&self.context, self.schema_version, &filtered);
+    }
+
+    /// Persist a fetched catalog, emitting the cache-write duration only for
+    /// the server that has always reported it.
+    ///
+    /// codex_apps' write metric is part of its observable contract; the generic
+    /// servers added later must not start emitting a new series.
+    pub(crate) fn write_with_metric(&self, tools: &[ToolInfo]) {
+        if self.kind == ToolsCacheKind::CodexApps {
+            let start = std::time::Instant::now();
+            self.write(tools);
+            crate::runtime::emit_duration(
+                crate::tools::MCP_TOOLS_CACHE_WRITE_DURATION_METRIC,
+                start.elapsed(),
+                &[],
+            );
+        } else {
+            self.write(tools);
+        }
     }
 
     fn apply_filter(&self, tools: Vec<ToolInfo>) -> Vec<ToolInfo> {

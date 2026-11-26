@@ -4,6 +4,10 @@
 //! facts. Nothing here reads a clock: the same installation keeps the same key
 //! forever, and any real change (upgrade, reinstall, different args) yields a
 //! different key, so the stale entry is simply never read again.
+//!
+//! Invalidation is install-shaped, not byte-exact: an in-place rewrite of a
+//! file under `dist/` that leaves the package version and directory metadata
+//! unchanged will not be noticed. See [`rea_key_material`] for the tradeoff.
 
 use std::path::Path;
 
@@ -47,8 +51,16 @@ pub(crate) fn cached_server_tools(
 
 /// `rea` ships as an npm package whose entry script is a ~6KB loader; the tool
 /// definitions live under `dist/`. Hashing the whole 232MB tree costs ~40s, so
-/// the key uses the package version plus the `dist` directory's identity, which
-/// any npm install or upgrade rewrites.
+/// the key uses the package version plus the `dist` directory's identity.
+///
+/// Known limitation: the `dist` signals are directory-level (mtime, inode,
+/// top-level entry count). An npm install/upgrade/reinstall rewrites the
+/// directory and changes them, but editing a file *in place* under `dist/`
+/// without touching the directory (same version, same entry count, mtime
+/// restored) would keep the old key and serve a stale catalog. That is
+/// accepted: it needs a deliberate hand-edit of a global npm install, and a
+/// recursive walk to catch it costs ~12-15ms per session, a third of the
+/// latency budget this cache exists to protect.
 fn rea_key_material(transport: &McpServerTransportConfig) -> Option<String> {
     let McpServerTransportConfig::Stdio {
         command,
@@ -206,6 +218,27 @@ mod tests {
         std::fs::write(dist.join("catalog.js"), "export const x = 2;\n").unwrap();
         std::fs::write(dist.join("extra.js"), "export const y = 1;\n").unwrap();
         assert_ne!(before, key_for(&entry, &["mcp"]));
+    }
+
+    /// Documents the accepted boundary: rewriting a file in place, without
+    /// changing the package version or the `dist` directory metadata, keeps the
+    /// old key. Only an install-shaped change invalidates the cache.
+    #[test]
+    fn rea_key_does_not_track_in_place_file_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let entry = fake_rea_install(tmp.path(), "6.7.0");
+        let before = key_for(&entry, &["mcp"]);
+        let catalog = tmp.path().join("node_modules/rea-agents/dist/catalog.js");
+
+        // Overwriting an existing file changes its own mtime but not the
+        // containing directory's, and the entry count is unchanged.
+        std::fs::write(&catalog, "export const x = 2;\n").unwrap();
+
+        assert_eq!(
+            before,
+            key_for(&entry, &["mcp"]),
+            "in-place edits are a known blind spot; installs are what invalidate"
+        );
     }
 
     #[test]
