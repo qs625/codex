@@ -165,6 +165,21 @@ impl CodexThread {
             .collect()
     }
 
+    /// All commands still running for this thread, terminal and non-terminal.
+    ///
+    /// Display reconciliation needs the full set: filtering to `tty` here would
+    /// make a live non-terminal command look stale.
+    pub async fn running_commands(
+        &self,
+    ) -> Vec<command_service_api::RunningCommandSnapshot> {
+        self.codex
+            .session
+            .services
+            .command_service_state
+            .running_processes_for_thread(self.codex.session.conversation_id)
+            .await
+    }
+
     pub async fn write_terminal_bytes(
         &self,
         process_id: i32,

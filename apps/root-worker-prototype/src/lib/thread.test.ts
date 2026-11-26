@@ -6763,7 +6763,7 @@ test("authoritative hydration keeps newer live active command state", () => {
     ],
   };
 
-  for (const snapshot of [omittedRead, emptyRead, olderRead]) {
+  for (const snapshot of [omittedRead, olderRead]) {
     const accepted = acceptAuthoritativeThreadSnapshot(
       existing,
       snapshot,
@@ -6771,6 +6771,17 @@ test("authoritative hydration keeps newer live active command state", () => {
     );
     assert.deepEqual(accepted.activeCommandItems, [liveCommand]);
   }
+
+  const acceptedEmpty = acceptAuthoritativeThreadSnapshot(
+    existing,
+    emptyRead,
+    new Map(),
+  );
+  assert.deepEqual(acceptedEmpty.activeCommandItems, []);
+  assert.deepEqual(
+    buildThreadAnalysis(acceptedEmpty, 0).monitors.sections[0]?.monitors,
+    [],
+  );
 });
 
 test("authoritative hydration treats explicit active commands as a complete set", () => {
@@ -11381,7 +11392,7 @@ test("mergeThreadSnapshot preserves running active commands across active stale 
   );
 });
 
-test("mergeThreadSnapshot does not let an empty active read clear a running command", () => {
+test("mergeThreadSnapshot treats an explicit empty active read as authoritative", () => {
   const commandStart = makeCommandExecution();
   const existing = {
     ...markThreadCommandExecutionRunning(makeThread()),
@@ -11396,12 +11407,10 @@ test("mergeThreadSnapshot does not let an empty active read clear a running comm
 
   const merged = mergeThreadSnapshot(existing, next);
 
-  assert.deepEqual(merged.activeCommandItems, [commandStart]);
+  assert.deepEqual(merged.activeCommandItems, []);
   assert.deepEqual(
-    buildThreadAnalysis(merged, 0).monitors.sections[0]?.monitors.map(
-      (monitor) => monitor.label,
-    ),
-    ["rtk sleep 100"],
+    buildThreadAnalysis(merged, 0).monitors.sections[0]?.monitors,
+    [],
   );
 });
 

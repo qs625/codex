@@ -466,6 +466,20 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
 /// thread owner. Consumers should use this trait when they only need feature
 /// flags, configuration, or the loaded live thread set.
 pub trait LiveThreadInspectionRuntime: Send + Sync {
+    /// Process ids of commands that are still running for this thread right now.
+    ///
+    /// This is the authoritative liveness source for persisted command display
+    /// facts: a persisted `active-commands` projection can keep an in-progress
+    /// item whose process already exited (a background command with no durable
+    /// end event). Callers that render "running" facts must reconcile against
+    /// this set instead of trusting the projection alone.
+    fn live_running_command_process_ids(
+        &self,
+        _thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'_, Vec<i32>> {
+        Box::pin(async { Vec::new() })
+    }
+
     /// A process-local change detector that survives removal of a live thread.
     fn native_admission_revision(&self) -> usize {
         0

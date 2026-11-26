@@ -2043,8 +2043,16 @@ function mergeActiveCommandItemsForSnapshot(
   if (existingItems.length === 0) {
     return nextItems;
   }
-  if (!nextSpecifiedActiveCommandItems || nextItems.length === 0) {
+  if (!nextSpecifiedActiveCommandItems) {
     return hasRunningActiveCommandItem(existing) ? existingItems : nextItems;
+  }
+  if (nextItems.length === 0) {
+    // An explicit empty set is authoritative. Keeping the old items here would
+    // resurrect commands whose process already exited, because `thread/read`
+    // reconciles `activeCommandItems` against the live process table and sends
+    // an empty array precisely when nothing is running. Reads that omit the
+    // field (undefined) are handled above and still preserve live state.
+    return [];
   }
   const existingById = new Map(existingItems.map((item) => [item.id, item]));
   return nextItems.map((item) => {
