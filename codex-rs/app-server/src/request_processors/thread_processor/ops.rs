@@ -500,12 +500,27 @@ impl ThreadRequestProcessor {
     }
 
     pub(super) async fn prepare_thread_for_archive(&self, thread_id: ThreadId) {
-        if self
+        // Opt-in phase timing for the archive path. A real archive spent 5.4s
+        // here with no instrumentation; these laps split it into the live
+        // shutdown, the removal, and the teardown finalize. Gated by the same
+        // provider-phase marker as the rest of the performance events.
+        let trace_enabled = model_service::ProviderPhase::enabled();
+        let total_started = trace_enabled.then(std::time::Instant::now);
+        let mut live = false;
+        let mut shutdown = None;
+        let mut shutdown_timed_out = None;
+        let mut remove_live_thread = None;
+        let mut finalize_teardown = None;
+        let inspect_started = trace_enabled.then(std::time::Instant::now);
+        let is_live = self
             .live_thread_inspection
             .is_live_thread_loaded(thread_id)
-            .await
-        {
+            .await;
+        let inspect_live = inspect_started.map(|started| started.elapsed());
+        if is_live {
+            live = true;
             info!("thread {thread_id} was active; shutting down");
+            let started = trace_enabled.then(std::time::Instant::now);
             match tokio::time::timeout(
                 Duration::from_secs(10),
                 self.thread_lifecycle_runtime
@@ -513,17 +528,48 @@ impl ThreadRequestProcessor {
             )
             .await
             {
-                Ok(Ok(_)) => {}
-                Ok(Err(_)) => error!(
-                    "failed to submit Shutdown to thread {thread_id}; proceeding with archive"
-                ),
-                Err(_) => warn!("thread {thread_id} shutdown timed out; proceeding with archive"),
+                Ok(Ok(_)) => shutdown_timed_out = Some(false),
+                Ok(Err(_)) => {
+                    shutdown_timed_out = Some(false);
+                    error!(
+                        "failed to submit Shutdown to thread {thread_id}; proceeding with archive"
+                    );
+                }
+                Err(_) => {
+                    shutdown_timed_out = Some(true);
+                    warn!("thread {thread_id} shutdown timed out; proceeding with archive");
+                }
             }
+            shutdown = started.map(|started| started.elapsed());
+            let started = trace_enabled.then(std::time::Instant::now);
             self.thread_lifecycle_runtime
                 .remove_live_thread(thread_id)
                 .await;
+            remove_live_thread = started.map(|started| started.elapsed());
         }
+        let started = trace_enabled.then(std::time::Instant::now);
         self.finalize_thread_teardown(thread_id).await;
+        finalize_teardown = started.map(|started| started.elapsed());
+        let total = total_started.map(|started| started.elapsed());
+        if let Some(total) = total
+            && total >= Duration::from_millis(200)
+        {
+            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "thread_archive_prepare_phases",
+                rpc_method = "thread/archive",
+                %thread_id,
+                live,
+                total_ms = ms(Some(total)),
+                inspect_live_ms = ms(inspect_live),
+                shutdown_live_thread_ms = ms(shutdown),
+                shutdown_timed_out,
+                remove_live_thread_ms = ms(remove_live_thread),
+                finalize_thread_teardown_ms = ms(finalize_teardown),
+                "thread archive prepare phase timing"
+            );
+        }
     }
 
     pub(super) fn listener_task_context(&self) -> ListenerTaskContext {
@@ -1633,8 +1679,34 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadArchiveParams,
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
+        // The permit is a process-wide semaphore shared with thread/list and
+        // thread/read state reads. A real archive spent 5.4s inside the handler
+        // with no thread logs, so the wait for this permit is measured apart
+        // from the work that follows it.
+        let trace_enabled = model_service::ProviderPhase::enabled();
+        let total_started = trace_enabled.then(std::time::Instant::now);
+        let permit_started = trace_enabled.then(std::time::Instant::now);
         let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
-        self.thread_archive_response(params).await
+        let permit_wait = permit_started.map(|started| started.elapsed());
+        let response_started = trace_enabled.then(std::time::Instant::now);
+        let result = self.thread_archive_response(params).await;
+        let response = response_started.map(|started| started.elapsed());
+        if let Some(total) = total_started.map(|started| started.elapsed())
+            && total >= Duration::from_millis(200)
+        {
+            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "thread_archive_inner_phases",
+                rpc_method = "thread/archive",
+                total_ms = ms(Some(total)),
+                thread_list_state_permit_wait_ms = ms(permit_wait),
+                archive_response_ms = ms(response),
+                failed = result.is_err(),
+                "thread archive handler phase timing"
+            );
+        }
+        result
     }
 
     pub(super) async fn agent_delete_inner(
@@ -1681,6 +1753,9 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadArchiveParams,
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
+        let trace_enabled = model_service::ProviderPhase::enabled();
+        let total_started = trace_enabled.then(std::time::Instant::now);
+        let read_started = trace_enabled.then(std::time::Instant::now);
         let thread_id = ThreadId::from_string(&params.thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
 
@@ -1763,7 +1838,11 @@ impl ThreadRequestProcessor {
             return Ok((ThreadArchiveResponse {}, archived_thread_ids));
         };
 
+        let read_phase = read_started.map(|started| started.elapsed());
+        let prepare_started = trace_enabled.then(std::time::Instant::now);
         self.prepare_thread_for_archive(*parent_thread_id).await;
+        let prepare_phase = prepare_started.map(|started| started.elapsed());
+        let archive_started = trace_enabled.then(std::time::Instant::now);
         match self
             .thread_store
             .archive_thread(StoreArchiveThreadParams {
@@ -1775,6 +1854,24 @@ impl ThreadRequestProcessor {
                 archived_thread_ids.push(parent_thread_id.to_string());
             }
             Err(err) => return Err(thread_store_archive_error("archive", err)),
+        }
+        let archive_phase = archive_started.map(|started| started.elapsed());
+        if let Some(total) = total_started.map(|started| started.elapsed())
+            && total >= Duration::from_millis(200)
+        {
+            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "thread_archive_response_phases",
+                rpc_method = "thread/archive",
+                %thread_id,
+                descendants = descendant_thread_ids.len(),
+                total_ms = ms(Some(total)),
+                read_threads_ms = ms(read_phase),
+                prepare_thread_for_archive_ms = ms(prepare_phase),
+                archive_thread_store_ms = ms(archive_phase),
+                "thread archive response phase timing"
+            );
         }
 
         for descendant_thread_id in descendant_thread_ids.iter().rev().copied() {

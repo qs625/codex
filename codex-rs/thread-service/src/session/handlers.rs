@@ -580,27 +580,57 @@ async fn shutdown_session_runtime(
     sess: &Arc<Session>,
     abort_reason: TurnAbortReason,
 ) -> protocol::error::Result<()> {
+    // Opt-in phase timing for thread teardown. A real archive was observed
+    // spending 5.4s somewhere between the last thread log line and the MCP
+    // child shutdowns, with no instrumentation in between. Gated by the same
+    // provider-phase marker as `session_spawn_phases`, so a normal install
+    // never reads the clock.
+    let trace_enabled = model_service::ProviderPhase::enabled();
+    let total_started = trace_enabled.then(std::time::Instant::now);
+    let mut phases = ShutdownPhaseTimings::default();
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let startup_prewarm = sess
         .take_session_startup_prewarm()
         .await
         .map(|prewarm| prewarm.abort_for_shutdown());
+    phases.take_startup_prewarm = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     {
         let _scheduler = sess.scheduler.lock().await;
         sess.code_mode_output_budget.close();
     }
+    phases.scheduler_close_budget = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.close_code_mode_continuations().await;
+    phases.close_code_mode_continuations = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let output_wake = sess.join_code_mode_output_wake().await;
+    phases.join_code_mode_output_wake = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let initial_commit = sess.join_code_mode_output_commit().await;
+    phases.join_code_mode_output_commit = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let cells = sess.services.code_mode_service.shutdown().await;
+    phases.code_mode_service_shutdown = lap_started.map(|started| started.elapsed());
     // Always settle the other real owners even when one reports an error.
     // Capture active execution owners before waiting for their effects. Their
     // joined shutdown path owns the durable terminal instead of normal Done.
-    let consumers = sess.settle_all_tasks_for_code_mode_shutdown(abort_reason).await;
+    let lap_started = trace_enabled.then(std::time::Instant::now);
+    let consumers = sess
+        .settle_all_tasks_for_code_mode_shutdown(abort_reason)
+        .await;
+    phases.settle_all_tasks = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let nested = sess.join_code_mode_continuations().await;
+    phases.join_code_mode_continuations = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let notifications = sess.drain_code_mode_notifications_for_shutdown().await;
+    phases.drain_code_mode_notifications = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     if let Some(startup_prewarm) = startup_prewarm {
         startup_prewarm.await;
     }
+    phases.await_startup_prewarm = lap_started.map(|started| started.elapsed());
     if let Err(error) = cells {
         return Err(protocol::error::CodexErr::DurableCheckpointFailed(
             format!("exec cells could not settle: {error}"),
@@ -611,32 +641,47 @@ async fn shutdown_session_runtime(
     initial_commit?;
     consumers?;
     notifications?;
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.flush_rollout().await?;
+    phases.flush_rollout = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.conversation.shutdown().await.map_err(|error| {
         protocol::error::CodexErr::DurableCheckpointFailed(
             format!("conversation shutdown failed: {error}"),
         )
     })?;
+    phases.conversation_shutdown = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.services
         .command_service_state
         .terminate_all_processes()
         .await;
+    phases.terminate_all_processes = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     {
         let mut manager = sess.services.mcp_connection_manager.write().await;
+        phases.mcp_manager_write_lock = lap_started.map(|started| started.elapsed());
+        let lap_started = trace_enabled.then(std::time::Instant::now);
         manager
             .shutdown(mcp_service::McpChildShutdownReason::ThreadUnload)
             .await;
+        phases.mcp_manager_shutdown = lap_started.map(|started| started.elapsed());
     }
     // Stop the idle-release scan so it does not keep the session (and its MCP
     // children) alive through a task -> Arc<Session> reference.
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     if let Some(scan) = sess.mcp_idle_scan_handle.lock().await.take() {
         scan.abort();
     }
+    phases.mcp_idle_scan_abort = lap_started.map(|started| started.elapsed());
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.guardian_review_session.shutdown().await;
+    phases.guardian_shutdown = lap_started.map(|started| started.elapsed());
 
     // Preserve the shell and all pending input until every real owner has
     // settled. Acquire every lock before moving anything: cancelling a lock
     // waiter must not strand pending input in a caller-owned local variable.
+    let lap_started = trace_enabled.then(std::time::Instant::now);
     let tasks = sess.code_mode_shutdown_tasks.lock().await;
     let _scheduler = sess.scheduler.lock().await;
     let mut active = sess.active_turn.lock().await;
@@ -646,6 +691,7 @@ async fn shutdown_session_runtime(
     };
     let mut idle = sess.idle_pending_input.lock().await;
     let mut mailbox = sess.mailbox_rx.lock().await;
+    phases.tail_locks = lap_started.map(|started| started.elapsed());
     mailbox.drain_incoming_to_pending();
     let is_notification = |item: &PendingInputItem| {
         matches!(item, PendingInputItem::CodeModeNotification(_))
@@ -668,7 +714,72 @@ async fn shutdown_session_runtime(
     }
     drop(turn_state);
     active.take();
+    phases.total = total_started.map(|started| started.elapsed());
+    if let Some(total) = phases.total
+        && total >= std::time::Duration::from_millis(SHUTDOWN_PHASE_SLOW_THRESHOLD_MS)
+    {
+        let ms = |value: Option<std::time::Duration>| {
+            value.map(|duration| duration.as_secs_f64() * 1000.0)
+        };
+        tracing::warn!(
+            target: "app_server.performance",
+            event = "session_shutdown_phases",
+            rpc_method = "thread/archive",
+            thread_id = %sess.thread_id(),
+            total_ms = ms(phases.total),
+            take_startup_prewarm_ms = ms(phases.take_startup_prewarm),
+            scheduler_close_budget_ms = ms(phases.scheduler_close_budget),
+            close_code_mode_continuations_ms = ms(phases.close_code_mode_continuations),
+            join_code_mode_output_wake_ms = ms(phases.join_code_mode_output_wake),
+            join_code_mode_output_commit_ms = ms(phases.join_code_mode_output_commit),
+            code_mode_service_shutdown_ms = ms(phases.code_mode_service_shutdown),
+            settle_all_tasks_ms = ms(phases.settle_all_tasks),
+            join_code_mode_continuations_ms = ms(phases.join_code_mode_continuations),
+            drain_code_mode_notifications_ms = ms(phases.drain_code_mode_notifications),
+            await_startup_prewarm_ms = ms(phases.await_startup_prewarm),
+            flush_rollout_ms = ms(phases.flush_rollout),
+            conversation_shutdown_ms = ms(phases.conversation_shutdown),
+            terminate_all_processes_ms = ms(phases.terminate_all_processes),
+            mcp_manager_write_lock_ms = ms(phases.mcp_manager_write_lock),
+            mcp_manager_shutdown_ms = ms(phases.mcp_manager_shutdown),
+            mcp_idle_scan_abort_ms = ms(phases.mcp_idle_scan_abort),
+            guardian_shutdown_ms = ms(phases.guardian_shutdown),
+            tail_locks_ms = ms(phases.tail_locks),
+            "session runtime shutdown phase timing"
+        );
+    }
     Ok(())
+}
+
+/// Only emit the shutdown phase breakdown when teardown is actually slow; a
+/// routine teardown should not add a log line.
+const SHUTDOWN_PHASE_SLOW_THRESHOLD_MS: u64 = 200;
+
+/// Named laps of [`shutdown_session_runtime`], in execution order.
+///
+/// Every field stays `None` when the provider-phase marker is off, so a normal
+/// install never reads the clock.
+#[derive(Default)]
+struct ShutdownPhaseTimings {
+    take_startup_prewarm: Option<std::time::Duration>,
+    scheduler_close_budget: Option<std::time::Duration>,
+    close_code_mode_continuations: Option<std::time::Duration>,
+    join_code_mode_output_wake: Option<std::time::Duration>,
+    join_code_mode_output_commit: Option<std::time::Duration>,
+    code_mode_service_shutdown: Option<std::time::Duration>,
+    settle_all_tasks: Option<std::time::Duration>,
+    join_code_mode_continuations: Option<std::time::Duration>,
+    drain_code_mode_notifications: Option<std::time::Duration>,
+    await_startup_prewarm: Option<std::time::Duration>,
+    flush_rollout: Option<std::time::Duration>,
+    conversation_shutdown: Option<std::time::Duration>,
+    terminate_all_processes: Option<std::time::Duration>,
+    mcp_manager_write_lock: Option<std::time::Duration>,
+    mcp_manager_shutdown: Option<std::time::Duration>,
+    mcp_idle_scan_abort: Option<std::time::Duration>,
+    guardian_shutdown: Option<std::time::Duration>,
+    tail_locks: Option<std::time::Duration>,
+    total: Option<std::time::Duration>,
 }
 
 fn emit_thread_stop_lifecycle(sess: &Session) {
