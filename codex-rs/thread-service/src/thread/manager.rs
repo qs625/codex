@@ -3240,10 +3240,19 @@ impl ThreadServiceState {
     }
 
     pub(crate) async fn shutdown_live_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
+        // Opt-in split of the archive-critical shutdown wait: the durable flush
+        // before submitting the op, the op submission, and the session loop
+        // termination that follows. A real archive blocked 5.4s here with no
+        // instrumentation, so this says which of the three it was.
+        let trace_enabled = model_service::ProviderPhase::enabled();
+        let total_started = trace_enabled.then(std::time::Instant::now);
         if let Ok(thread) = self.get_thread(thread_id).await {
             thread.codex.session.ensure_rollout_materialized().await;
+            let started = trace_enabled.then(std::time::Instant::now);
             thread.codex.session.flush_rollout().await?;
+            let flush_rollout = started.map(|started| started.elapsed());
             let status = thread.agent_status().await;
+            let started = trace_enabled.then(std::time::Instant::now);
             let result = match live_agent_shutdown_action(/*thread_found*/ true, Some(&status)) {
                 LiveAgentShutdownAction::SubmitWithoutWait
                 | LiveAgentShutdownAction::SubmitAndWait => {
@@ -3251,7 +3260,27 @@ impl ThreadServiceState {
                 }
                 LiveAgentShutdownAction::AlreadyShutdownWait => Ok(String::new()),
             };
+            let submit_op = started.map(|started| started.elapsed());
+            let started = trace_enabled.then(std::time::Instant::now);
             wait_for_shared_shutdown_termination(thread.wait_until_terminated()).await;
+            let wait_terminated = started.map(|started| started.elapsed());
+            if let Some(total) = total_started.map(|started| started.elapsed())
+                && total >= std::time::Duration::from_millis(200)
+            {
+                let ms = |value: Option<std::time::Duration>| {
+                    value.map(|duration| duration.as_secs_f64() * 1000.0)
+                };
+                tracing::warn!(
+                    target: "app_server.performance",
+                    event = "thread_shutdown_live_thread_phases",
+                    %thread_id,
+                    total_ms = ms(Some(total)),
+                    flush_rollout_ms = ms(flush_rollout),
+                    submit_shutdown_op_ms = ms(submit_op),
+                    wait_terminated_ms = ms(wait_terminated),
+                    "live thread shutdown wait phase timing"
+                );
+            }
             return match result {
                 Err(CodexErr::InternalAgentDied) => Ok(String::new()),
                 result => result,
