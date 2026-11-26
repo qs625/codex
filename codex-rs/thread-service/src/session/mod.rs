@@ -495,12 +495,20 @@ struct McpPolicySyncWaits {
 }
 
 /// Record the plugin config version and report whether it differs from the last
-/// recorded one.
+/// recorded one, so the caller can decide whether to clear the cache.
 ///
 /// The plugin cache is already keyed by this exact version, so an unchanged
 /// version means the cache is still valid and clearing it would only force a
-/// full reload. A `None` record (first load) counts as changed so the first
-/// admission keeps today's behavior.
+/// full reload.
+///
+/// The first observation records the baseline and reports "unchanged". The
+/// recorded version is per session, but `plugins_manager` (and therefore its
+/// `(config_version, plugin_hooks_enabled)` cache) is shared across sessions, so
+/// a fresh session's first turn may find a cache another session already warmed
+/// for this exact version. Treating that first observation as a change would
+/// clear the shared cache and force a full plugin reload on the warm path.
+/// Recording the baseline is still required, otherwise the next real version
+/// change would be misread as a first observation and never clear.
 fn plugin_config_changed_since_last_load(
     last_version: &std::sync::Mutex<Option<String>>,
     plugins_input: &plugin_service_api::PluginsConfigInput,
@@ -511,11 +519,20 @@ fn plugin_config_changed_since_last_load(
     let mut last_version = last_version
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if last_version.as_deref() == Some(version.as_str()) {
-        false
-    } else {
-        *last_version = Some(version);
-        true
+    match last_version.as_deref() {
+        // Same version as last time: nothing to clear.
+        Some(previous) if previous == version => false,
+        // A real change (previous version existed and differs): clear.
+        Some(_) => {
+            *last_version = Some(version);
+            true
+        }
+        // First observation: record the baseline but do not clear. The shared
+        // cache may already hold a valid outcome for this version.
+        None => {
+            *last_version = Some(version);
+            false
+        }
     }
 }
 
