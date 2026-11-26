@@ -277,6 +277,10 @@ impl Session {
         let mut sink = init_timings;
         let serial_tail_started = sink.as_ref().map(|_| std::time::Instant::now());
         let session_result: anyhow::Result<Arc<Self>> = Box::pin(async {
+            // Setup lap: from the end of the concurrent join to just before the
+            // MCP runtime starts. It covers building the session, hooks, model
+            // client, display-history clone, and the `SessionConfigured` events.
+            let session_setup_started = sink.as_ref().map(|_| std::time::Instant::now());
             let rollout_path = if let Some(live_thread) = live_thread_init.as_ref() {
                 live_thread.local_rollout_path().await?
             } else {
@@ -454,8 +458,14 @@ impl Session {
                     )),
                 )
             };
+            let setup_config_lock_started = sink.as_ref().map(|_| std::time::Instant::now());
             validate_config_lock_if_configured(&session_configuration).await?;
             export_config_lock_if_configured(&session_configuration, init.thread_id).await?;
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_config_lock_started)
+            {
+                timings.setup_config_lock = Some(started.elapsed());
+            }
             let mut state = SessionState::new(session_configuration.clone());
             state.set_thread_skills(initial_thread_skills(&initial_history));
             let managed_network_requirements_configured = config
@@ -491,6 +501,8 @@ impl Session {
                     });
             let (network_proxy, session_network_proxy) =
                 if let Some(spec) = config.permissions.network.as_ref() {
+                    let setup_network_proxy_started =
+                        sink.as_ref().map(|_| std::time::Instant::now());
                     let current_exec_policy = exec_policy.current();
                     let (network_proxy, session_network_proxy) = Self::start_managed_network_proxy(
                         spec,
@@ -509,11 +521,17 @@ impl Session {
                             managed_network_requirements_enabled,
                     ))
                     .await?;
+                    if let (Some(timings), Some(started)) =
+                        (sink.as_deref_mut(), setup_network_proxy_started)
+                    {
+                        timings.setup_network_proxy = Some(started.elapsed());
+                    }
                     (Some(network_proxy), Some(session_network_proxy))
                 } else {
                     (None, None)
                 };
 
+            let setup_hooks_started = sink.as_ref().map(|_| std::time::Instant::now());
             let hooks = build_hooks_for_config(
                 &config,
                 plugins_manager.as_ref(),
@@ -521,6 +539,9 @@ impl Session {
                 hook_runtime_factory.as_ref(),
             )
             .await;
+            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), setup_hooks_started) {
+                timings.setup_hooks = Some(started.elapsed());
+            }
             for warning in hooks.startup_warnings() {
                 post_session_configured_events.push(Event {
                     id: INITIAL_SUBMIT_ID.to_owned(),
@@ -537,6 +558,7 @@ impl Session {
             } else {
                 SessionId::from(init.thread_id)
             };
+            let setup_model_client_started = sink.as_ref().map(|_| std::time::Instant::now());
             let model_client_api = model_service
                 .create_client(CreateModelClientRequest {
                     selection: ModelSelectionPolicy {
@@ -580,6 +602,11 @@ impl Session {
                 })
                 .await
                 .map_err(|err| anyhow::anyhow!("failed to create model client api: {err}"))?;
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_model_client_started)
+            {
+                timings.setup_model_client = Some(started.elapsed());
+            }
             let agent_control = agent_control.with_session_id(session_id);
             let command_service_state = Arc::new(command_service::CommandSessionState::new(
                 config.background_terminal_max_timeout,
@@ -671,6 +698,7 @@ impl Session {
             // clone discards them. Rollback and live appends keep this index in
             // sync afterwards.
             let mut durable_full_prepared_ids = std::collections::HashSet::new();
+            let setup_display_history_started = sink.as_ref().map(|_| std::time::Instant::now());
             let display_rollout_items = match &initial_history {
                 InitialHistory::Resumed(history) => {
                     durable_full_prepared_ids = crate::session::display_history::durable_full_prepared_ids(
@@ -693,8 +721,17 @@ impl Session {
                     items
                 }
             };
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), setup_display_history_started)
+            {
+                timings.setup_display_history = Some(started.elapsed());
+            }
             let now = Utc::now().timestamp();
+            let setup_head_started = sink.as_ref().map(|_| std::time::Instant::now());
             let stored_thread_head = stored_thread_head_task.await.ok().flatten();
+            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), setup_head_started) {
+                timings.setup_stored_head = Some(started.elapsed());
+            }
             let thread_name = stored_thread_head
                 .as_ref()
                 .and_then(thread_title_from_stored_thread);
@@ -847,10 +884,20 @@ impl Session {
                 }),
             })
             .chain(post_session_configured_events.into_iter());
+            let setup_events_started = sink.as_ref().map(|_| std::time::Instant::now());
             for event in events {
                 sess.send_event_raw(event).await;
             }
+            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), setup_events_started) {
+                timings.setup_events = Some(started.elapsed());
+            }
 
+            if let (Some(timings), Some(started)) =
+                (sink.as_deref_mut(), session_setup_started)
+            {
+                timings.session_setup = Some(started.elapsed());
+            }
+            let mcp_runtime_started = sink.as_ref().map(|_| std::time::Instant::now());
             start_session_mcp_runtime(
                 &sess,
                 &config,
@@ -861,6 +908,9 @@ impl Session {
                 tx_event.clone(),
             )
             .await?;
+            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), mcp_runtime_started) {
+                timings.mcp_runtime = Some(started.elapsed());
+            }
             if startup_prewarm_policy == crate::StartupPrewarmPolicy::Schedule {
                 // Claim before spawning so the turn path never schedules a
                 // second prewarm for this session.

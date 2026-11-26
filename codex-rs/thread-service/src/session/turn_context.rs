@@ -1333,6 +1333,7 @@ impl Session {
                 final_output_json_schema.clone(),
                 snapshot.turn_environments.clone(),
                 /*timings*/ None,
+                /*load_skills*/ true,
             ))
             .await;
             if self.settings_snapshot_is_current(&snapshot).await {
@@ -1374,6 +1375,7 @@ impl Session {
                 final_output_json_schema,
                 snapshot.turn_environments.clone(),
                 /*timings*/ None,
+                /*load_skills*/ true,
             )
             .await;
         self.sync_mcp_policy_to(&snapshot.session_configuration).await;
@@ -1501,6 +1503,13 @@ impl Session {
         final_output_json_schema: Option<Option<Value>>,
         turn_environments: ResolvedTurnEnvironments,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+        // `false` builds the turn context without running the cold skill scan.
+        // Only the throwaway reconstruction context built while restoring a
+        // resumed/forked thread passes `false`: that context is consumed solely
+        // for `truncation_policy` and the recorded model slug, so a skill
+        // outcome computed here would be dropped. Real turns and the startup
+        // prewarm always pass `true`.
+        load_skills: bool,
     ) -> Arc<TurnContext> {
         let primary_turn_environment = turn_environments.primary();
         let cwd = primary_turn_environment
@@ -1591,12 +1600,16 @@ impl Session {
         if skill_cache_needs_per_turn_clear(primary_turn_environment) {
             self.services.skill_service.clear_cache();
         }
-        let skills_outcome = Arc::new(
-            self.services
-                .skill_service
-                .skills_for_config(&skills_input, fs)
-                .await,
-        );
+        let skills_outcome = if load_skills {
+            Arc::new(
+                self.services
+                    .skill_service
+                    .skills_for_config(&skills_input, fs)
+                    .await,
+            )
+        } else {
+            Arc::new(SkillLoadOutcome::default())
+        };
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), skills_started) {
             timings.turn_skills = Some(started.elapsed());
         }
@@ -1670,16 +1683,21 @@ impl Session {
     }
 
     pub(crate) async fn new_default_turn_with_sub_id(&self, sub_id: String) -> Arc<TurnContext> {
-        self.new_default_turn_with_sub_id_timed(sub_id, None)
+        self.new_default_turn_with_sub_id_timed(sub_id, None, /*load_skills*/ true)
             .await
     }
 
     /// Split out so the spawn path can pass timings without changing the
     /// signature every other caller uses.
+    ///
+    /// `load_skills` is forwarded to [`Self::new_turn_from_configuration`]; the
+    /// resume/fork reconstruction turn passes `false` because its skill outcome
+    /// is never read.
     pub(crate) async fn new_default_turn_with_sub_id_timed(
         &self,
         sub_id: String,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+        load_skills: bool,
     ) -> Arc<TurnContext> {
         let session_configuration = {
             let state = self.state.lock().await;
@@ -1715,6 +1733,7 @@ impl Session {
             /*final_output_json_schema*/ None,
             turn_environments,
             timings,
+            load_skills,
         ))
         .await
     }
