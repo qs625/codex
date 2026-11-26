@@ -21,6 +21,8 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 
 严格遵循 `ui-design` skill：
 
+0. 每次打开或展示设计产物（review.html、story PNG、baseline 截图）前，先读 `.morpheus/memory/user-preferences.md` 的 Stable Preferences，再决定怎么做；判断依据是**动作类型**而不是任务类型。展示用线程内置 Browser（`mcp__morpheus_browser__browser` 的 `open` 传绝对路径），不要用系统 `open`。
+
 1. 先捕获当前真实 UI baseline。
 2. 为每个关键交互步骤取得对应参考 App 的真实截图。
 3. 每一步 storyboard 同时展示操作后的完整 Morpheus UI 和该步骤的参考截图。
