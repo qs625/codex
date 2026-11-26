@@ -14,6 +14,8 @@ use model_service_api::auth_provider_from_auth_snapshot;
 mod app_tools;
 mod codex_apps;
 mod connection_manager;
+mod mcp_server_tools_cache;
+mod mcp_tools_cache;
 mod connectors;
 mod elicitation;
 mod elicitation_review;

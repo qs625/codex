@@ -16,21 +16,19 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-use crate::codex_apps::CachedCodexAppsToolsLoad;
-use crate::codex_apps::CodexAppsToolsCacheContext;
-use crate::codex_apps::filter_disallowed_codex_apps_tools;
-use crate::codex_apps::load_cached_codex_apps_tools;
-use crate::codex_apps::load_startup_cached_codex_apps_tools_snapshot;
 use crate::codex_apps::normalize_codex_apps_callable_name;
 use crate::codex_apps::normalize_codex_apps_callable_namespace;
 use crate::codex_apps::normalize_codex_apps_tool_title;
-use crate::codex_apps::write_cached_codex_apps_tools_if_needed;
 use crate::elicitation::ElicitationRequestManager;
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
+use crate::mcp_tools_cache::CachedToolsLoad;
+use crate::mcp_tools_cache::ServerToolsCache;
+use crate::mcp_tools_cache::ToolsCacheKind;
 use crate::runtime::emit_duration;
 use crate::runtime::emit_mcp_child_ready;
 use crate::tools::ToolFilter;
 use crate::tools::filter_tools;
+use crate::tools::filter_tools_shared;
 use anyhow::Result;
 use anyhow::anyhow;
 use async_channel::Sender;
@@ -97,25 +95,36 @@ pub(crate) struct ManagedClient {
     pub(crate) tool_timeout: Option<Duration>,
     pub(crate) server_instructions: Option<String>,
     pub(crate) server_supports_sandbox_state_meta_capability: bool,
-    pub(crate) codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
+    pub(crate) tools_cache: Option<ServerToolsCache>,
 }
 
 impl ManagedClient {
-    fn listed_tools(&self) -> Vec<ToolInfo> {
+    /// Shared catalog for the steady-state path.
+    ///
+    /// A cache hit hands back the memoized `Arc` untouched (filtering is a
+    /// no-op for a server with no tool filter), so listing never copies a
+    /// multi-MB catalog. Callers that need owned tools copy once at the
+    /// boundary.
+    fn listed_tools(&self) -> Arc<Vec<ToolInfo>> {
         let total_start = Instant::now();
-        if let Some(cache_context) = self.codex_apps_tools_cache_context.as_ref()
-            && let CachedCodexAppsToolsLoad::Hit(tools) =
-                load_cached_codex_apps_tools(cache_context)
+        if let Some(cache) = self.tools_cache.as_ref()
+            && let CachedToolsLoad::Hit(tools) = cache.load()
         {
-            emit_duration(
-                MCP_TOOLS_LIST_DURATION_METRIC,
-                total_start.elapsed(),
-                &[("cache", "hit")],
-            );
-            return filter_tools(tools, &self.tool_filter);
+            if cache.kind == ToolsCacheKind::CodexApps {
+                emit_duration(
+                    MCP_TOOLS_LIST_DURATION_METRIC,
+                    total_start.elapsed(),
+                    &[("cache", "hit")],
+                );
+            }
+            return filter_tools_shared(tools, &self.tool_filter);
         }
 
-        if self.codex_apps_tools_cache_context.is_some() {
+        if self
+            .tools_cache
+            .as_ref()
+            .is_some_and(|cache| cache.kind == ToolsCacheKind::CodexApps)
+        {
             emit_duration(
                 MCP_TOOLS_LIST_DURATION_METRIC,
                 total_start.elapsed(),
@@ -123,14 +132,14 @@ impl ManagedClient {
             );
         }
 
-        self.tools.as_ref().clone()
+        Arc::clone(&self.tools)
     }
 }
 
 #[derive(Clone)]
 pub(crate) struct AsyncManagedClient {
     pub(crate) client: Shared<BoxFuture<'static, Result<ManagedClient, StartupOutcomeError>>>,
-    pub(crate) startup_snapshot: Option<Vec<ToolInfo>>,
+    pub(crate) startup_snapshot: Option<Arc<Vec<ToolInfo>>>,
     pub(crate) startup_complete: Arc<AtomicBool>,
     pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) cancel_token: CancellationToken,
@@ -150,7 +159,7 @@ pub(crate) struct McpServerLaunchSpec {
     pub(crate) server: EffectiveMcpServer,
     pub(crate) store_mode: OAuthCredentialsStoreMode,
     pub(crate) elicitation_requests: ElicitationRequestManager,
-    pub(crate) codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
+    pub(crate) tools_cache: Option<ServerToolsCache>,
     pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) runtime_environment: McpRuntimeEnvironment,
     pub(crate) runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
@@ -168,7 +177,7 @@ impl McpServerLaunchSpec {
             cancel_token,
             self.tx_event.clone(),
             self.elicitation_requests.clone(),
-            self.codex_apps_tools_cache_context.clone(),
+            self.tools_cache.clone(),
             Arc::clone(&self.tool_plugin_provenance),
             self.runtime_environment.clone(),
             self.runtime_auth_provider.clone(),
@@ -189,7 +198,7 @@ impl AsyncManagedClient {
         cancel_token: CancellationToken,
         tx_event: Sender<Event>,
         elicitation_requests: ElicitationRequestManager,
-        codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
+        tools_cache: Option<ServerToolsCache>,
         tool_plugin_provenance: Arc<ToolPluginProvenance>,
         runtime_environment: McpRuntimeEnvironment,
         runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
@@ -200,11 +209,12 @@ impl AsyncManagedClient {
             .configured_config()
             .map(ToolFilter::from_config)
             .unwrap_or_default();
-        let startup_snapshot = load_startup_cached_codex_apps_tools_snapshot(
-            &server_name,
-            codex_apps_tools_cache_context.as_ref(),
-        )
-        .map(|tools| filter_tools(tools, &tool_filter));
+        // Seeding this from disk is what keeps a slow child off the first-turn
+        // critical path. Any cache problem simply leaves it empty.
+        let startup_snapshot = tools_cache
+            .as_ref()
+            .and_then(ServerToolsCache::startup_snapshot)
+            .map(|tools| filter_tools_shared(tools, &tool_filter));
         let startup_tool_filter = tool_filter;
         let startup_complete = Arc::new(AtomicBool::new(false));
         let startup_complete_for_fut = Arc::clone(&startup_complete);
@@ -244,7 +254,7 @@ impl AsyncManagedClient {
                         tool_filter: startup_tool_filter,
                         tx_event,
                         elicitation_requests,
-                        codex_apps_tools_cache_context,
+                        tools_cache,
                         client_elicitation_capability,
                         thread_id: thread_id.clone(),
                     },
@@ -314,14 +324,18 @@ impl AsyncManagedClient {
         }
     }
 
-    fn startup_snapshot_while_initializing(&self) -> Option<Vec<ToolInfo>> {
+    fn startup_snapshot_while_initializing(&self) -> Option<Arc<Vec<ToolInfo>>> {
         if !self.startup_complete.load(Ordering::Acquire) {
             return self.startup_snapshot.clone();
         }
         None
     }
 
-    pub(crate) async fn listed_tools(&self) -> Option<Vec<ToolInfo>> {
+    /// Shared, annotated catalog for turn assembly.
+    ///
+    /// Returns the memoized `Arc` untouched when annotation is a no-op for this
+    /// server, so listing a cached multi-MB catalog copies nothing.
+    pub(crate) async fn listed_tools_shared(&self) -> Option<Arc<Vec<ToolInfo>>> {
         // Keep cache payloads raw; plugin provenance is resolved per-session at read time.
         let tools = if let Some(startup_tools) = self.startup_snapshot_while_initializing() {
             Some(startup_tools)
@@ -331,11 +345,44 @@ impl AsyncManagedClient {
                 Err(_) => self.startup_snapshot.clone(),
             }
         };
-        tools.map(|tools| annotate_listed_tools(tools, &self.tool_plugin_provenance))
+        tools.map(|tools| annotate_listed_tools_shared(tools, &self.tool_plugin_provenance))
+    }
+
+    /// Owned listing. Copies the shared catalog once for callers that mutate
+    /// individual tools.
+    #[cfg(test)]
+    pub(crate) async fn listed_tools(&self) -> Option<Vec<ToolInfo>> {
+        self.listed_tools_shared()
+            .await
+            .map(|tools| tools.as_ref().clone())
     }
 }
 
 /// Apply model-visible schema masking and plugin provenance to a raw catalog.
+fn annotate_listed_tools_shared(
+    tools: Arc<Vec<ToolInfo>>,
+    provenance: &ToolPluginProvenance,
+) -> Arc<Vec<ToolInfo>> {
+    // A server with no plugin provenance and no codex_apps file-param masking
+    // is unaffected by annotation, so hand back the memoized catalog itself
+    // instead of copying a multi-MB payload every turn.
+    let needs_work = tools.iter().any(|tool| {
+        let plugin_names = match tool.connector_id.as_deref() {
+            Some(connector_id) => provenance.plugin_display_names_for_connector_id(connector_id),
+            None => provenance.plugin_display_names_for_mcp_server_name(tool.server_name.as_str()),
+        };
+        !plugin_names.is_empty()
+            || !tool.plugin_display_names.is_empty()
+            || (tool.server_name == CODEX_APPS_MCP_SERVER_NAME
+                && !mcp_types::declared_openai_file_input_param_names(tool.tool.meta.as_ref())
+                    .is_empty())
+    });
+    if !needs_work {
+        return tools;
+    }
+    Arc::new(annotate_listed_tools(tools.as_ref().clone(), provenance))
+}
+
 fn annotate_listed_tools(
     mut tools: Vec<ToolInfo>,
     provenance: &ToolPluginProvenance,
@@ -470,7 +517,7 @@ pub(crate) async fn list_tools_for_client_uncached(
         })
         .collect();
     if server_name == CODEX_APPS_MCP_SERVER_NAME {
-        return Ok(filter_disallowed_codex_apps_tools(tools));
+        return Ok(crate::codex_apps::filter_disallowed_codex_apps_tools(tools));
     }
     Ok(tools)
 }
@@ -605,7 +652,7 @@ async fn start_server_task(
         tool_filter,
         tx_event,
         elicitation_requests,
-        codex_apps_tools_cache_context,
+        tools_cache,
         client_elicitation_capability,
         thread_id,
     } = params;
@@ -669,11 +716,21 @@ async fn start_server_task(
         list_start.elapsed(),
         &[],
     );
-    write_cached_codex_apps_tools_if_needed(
-        &server_name,
-        codex_apps_tools_cache_context.as_ref(),
-        &tools,
-    );
+    // Persist right after a successful fetch so the next session can seed its
+    // snapshot. Writes are best-effort and never fail the fetch.
+    if let Some(cache) = tools_cache.as_ref() {
+        if cache.kind == ToolsCacheKind::CodexApps {
+            let cache_write_start = Instant::now();
+            cache.write(&tools);
+            emit_duration(
+                crate::tools::MCP_TOOLS_CACHE_WRITE_DURATION_METRIC,
+                cache_write_start.elapsed(),
+                &[],
+            );
+        } else {
+            cache.write(&tools);
+        }
+    }
     if server_name == CODEX_APPS_MCP_SERVER_NAME {
         emit_duration(
             MCP_TOOLS_LIST_DURATION_METRIC,
@@ -690,7 +747,7 @@ async fn start_server_task(
         tool_filter,
         server_instructions: initialize_result.instructions,
         server_supports_sandbox_state_meta_capability,
-        codex_apps_tools_cache_context,
+        tools_cache,
     };
 
     let startup_elapsed = startup_start.elapsed();
@@ -711,7 +768,7 @@ struct StartServerTaskParams {
     tool_filter: ToolFilter,
     tx_event: Sender<Event>,
     elicitation_requests: ElicitationRequestManager,
-    codex_apps_tools_cache_context: Option<CodexAppsToolsCacheContext>,
+    tools_cache: Option<ServerToolsCache>,
     client_elicitation_capability: ElicitationCapability,
     thread_id: Option<String>,
 }
@@ -912,7 +969,7 @@ mod tests {
             tool_timeout: Some(Duration::from_secs(3)),
             server_instructions: Some("fixture instructions".into()),
             server_supports_sandbox_state_meta_capability: false,
-            codex_apps_tools_cache_context: None,
+            tools_cache: None,
         };
         (
             AsyncManagedClient {
@@ -1053,10 +1110,8 @@ mod tests {
         let untouched_schema_ptr = schema_payload_ptr(&untouched.tool.input_schema);
         let untouched_schema = untouched.tool.input_schema.clone();
 
-        let annotated = annotate_listed_tools(
-            vec![masked, untouched],
-            &ToolPluginProvenance::default(),
-        );
+        let annotated =
+            annotate_listed_tools(vec![masked, untouched], &ToolPluginProvenance::default());
 
         let masked_tool = annotated
             .iter()
@@ -1166,17 +1221,17 @@ mod tests {
     }
 
     #[tokio::test]
-    #[serial_test::serial(codex_apps_tools_cache_memo)]
+    #[serial_test::serial(mcp_tools_cache_memo)]
     async fn shared_catalog_real_fetch_cache_reload_and_failure_leave_startup_unchanged() {
         let (mut fixture, transport) = catalog_client(catalog_tools(1, 64, 1)).await;
         let mut managed = fixture.client().await.unwrap();
         let startup = Arc::clone(&managed.tools);
         let home = tempfile::tempdir().unwrap();
-        let context = CodexAppsToolsCacheContext {
+        let context = crate::codex_apps::CodexAppsToolsCacheContext {
             codex_home: home.path().to_path_buf(),
             user_key: mcp_types::codex_apps_tools_cache_key(None),
         };
-        managed.codex_apps_tools_cache_context = Some(context.clone());
+        managed.tools_cache = Some(crate::codex_apps::codex_apps_tools_cache(&context));
         fixture.client = futures::future::ready(Ok(managed)).boxed().shared();
         assert_eq!(
             fixture.listed_tools().await.unwrap()[0].callable_name,
@@ -1234,7 +1289,7 @@ mod tests {
         ] {
             let fixture = AsyncManagedClient {
                 client: futures::future::ready(Err(error)).boxed().shared(),
-                startup_snapshot: Some(catalog_tools(1, 8, 0)),
+                startup_snapshot: Some(std::sync::Arc::new(catalog_tools(1, 8, 0))),
                 startup_complete: Arc::new(AtomicBool::new(true)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),

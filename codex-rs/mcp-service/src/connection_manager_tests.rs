@@ -2,14 +2,14 @@ use super::*;
 use crate::codex_apps::CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION;
 use crate::codex_apps::CodexAppsToolsCacheContext;
 use crate::codex_apps::load_startup_cached_codex_apps_tools_snapshot;
-use crate::codex_apps::parse_count;
 use crate::codex_apps::read_cached_codex_apps_tools;
-use crate::codex_apps::reset_cache_memo;
-use crate::codex_apps::reset_parse_count;
 use crate::codex_apps::write_cached_codex_apps_tools;
 use crate::declared_openai_file_input_param_names;
 use crate::elicitation::ElicitationRequestManager;
 use crate::elicitation::elicitation_is_rejected_by_policy;
+use crate::mcp_tools_cache::parse_count;
+use crate::mcp_tools_cache::reset_cache_memo;
+use crate::mcp_tools_cache::reset_parse_count;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::ManagedClient;
 use crate::rmcp_client::StartupOutcomeError;
@@ -586,7 +586,7 @@ fn filter_tools_applies_per_server_filters() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_memo_avoids_reparsing_unchanged_file() {
     reset_cache_memo();
     reset_parse_count();
@@ -616,7 +616,7 @@ fn codex_apps_tools_cache_memo_avoids_reparsing_unchanged_file() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_memo_is_invalidated_by_write() {
     reset_cache_memo();
     let codex_home = tempdir().expect("tempdir");
@@ -646,7 +646,7 @@ fn codex_apps_tools_cache_memo_is_invalidated_by_write() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_memo_is_scoped_per_path() {
     reset_cache_memo();
     let codex_home = tempdir().expect("tempdir");
@@ -685,7 +685,7 @@ fn codex_apps_tools_cache_memo_is_scoped_per_path() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_memo_detects_external_rewrite() {
     reset_cache_memo();
     let codex_home = tempdir().expect("tempdir");
@@ -723,7 +723,7 @@ fn codex_apps_tools_cache_memo_detects_external_rewrite() {
 
 #[test]
 #[ignore = "bounded local apps tools cache memo measurement"]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_memo_measurement() {
     reset_cache_memo();
     let codex_home = tempdir().expect("tempdir");
@@ -770,7 +770,7 @@ fn codex_apps_tools_cache_memo_measurement() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_is_overwritten_by_last_write() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -793,7 +793,7 @@ fn codex_apps_tools_cache_is_overwritten_by_last_write() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_is_scoped_per_user() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context_user_1 = create_codex_apps_tools_cache_context(
@@ -827,7 +827,7 @@ fn codex_apps_tools_cache_is_scoped_per_user() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_filters_disallowed_connectors() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -859,7 +859,7 @@ fn codex_apps_tools_cache_filters_disallowed_connectors() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_is_ignored_when_schema_version_mismatches() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -882,7 +882,7 @@ fn codex_apps_tools_cache_is_ignored_when_schema_version_mismatches() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn codex_apps_tools_cache_is_ignored_when_json_is_invalid() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -900,7 +900,7 @@ fn codex_apps_tools_cache_is_ignored_when_json_is_invalid() {
 }
 
 #[test]
-#[serial_test::serial(codex_apps_tools_cache_memo)]
+#[serial_test::serial(mcp_tools_cache_memo)]
 fn startup_cached_codex_apps_tools_loads_from_disk_cache() {
     let codex_home = tempdir().expect("tempdir");
     let cache_context = create_codex_apps_tools_cache_context(
@@ -942,7 +942,7 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
-            startup_snapshot: Some(startup_tools),
+            startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
@@ -1001,7 +1001,7 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
-            startup_snapshot: Some(Vec::new()),
+            startup_snapshot: Some(std::sync::Arc::new(Vec::new())),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
@@ -1037,7 +1037,7 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
         CODEX_APPS_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: failed_client,
-            startup_snapshot: Some(startup_tools),
+            startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete,
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
@@ -1082,7 +1082,7 @@ async fn list_all_tools_adds_server_metadata_to_cached_tools() {
         server_name.to_string(),
         AsyncManagedClient {
             client: pending_client,
-            startup_snapshot: Some(startup_tools),
+            startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
@@ -1514,12 +1514,7 @@ fn mcp_child_ready_includes_thread_id() {
     let _gate = LifecycleTraceGate::enable();
 
     let logs = capture_trace(|| {
-        crate::runtime::emit_mcp_child_ready(
-            "probe",
-            Some("thread-ready"),
-            Some(4242),
-            12.5,
-        );
+        crate::runtime::emit_mcp_child_ready("probe", Some("thread-ready"), Some(4242), 12.5);
     });
 
     assert!(logs.contains("event=\"mcp_child_ready\""), "{logs}");
@@ -1612,7 +1607,7 @@ fn scripted_client(tools: Vec<ToolInfo>) -> AsyncManagedClient {
             tool_timeout: Some(Duration::from_secs(3)),
             server_instructions: None,
             server_supports_sandbox_state_meta_capability: false,
-            codex_apps_tools_cache_context: None,
+            tools_cache: None,
         })
     };
     AsyncManagedClient {
@@ -1676,7 +1671,7 @@ impl ServerStarter for TokenAwareStarter {
                 tool_timeout: Some(Duration::from_secs(3)),
                 server_instructions: None,
                 server_supports_sandbox_state_meta_capability: false,
-                codex_apps_tools_cache_context: None,
+                tools_cache: None,
             })
         }
         .boxed()
@@ -1697,7 +1692,9 @@ impl ServerStarter for TokenAwareStarter {
 struct NoopTransport;
 
 impl codex_rmcp_client::InProcessTransportFactory for NoopTransport {
-    fn open(&self) -> futures::future::BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {
+    fn open(
+        &self,
+    ) -> futures::future::BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {
         Box::pin(async {
             let (client, server) = tokio::io::duplex(4096);
             // Keep the peer alive so the client stream does not EOF.
@@ -1765,8 +1762,11 @@ fn release_fixture_manager() -> (McpConnectionManager, Arc<ScriptedStarter>) {
 /// Build a manager whose entry shares a single `cancel_root` with its starter,
 /// mirroring production: the initial client and every restart derive from the
 /// same root, and `shutdown` cancels only the per-launch child token.
-fn release_fixture_manager_with_shared_root(
-) -> (McpConnectionManager, Arc<TokenAwareStarter>, CancellationToken) {
+fn release_fixture_manager_with_shared_root() -> (
+    McpConnectionManager,
+    Arc<TokenAwareStarter>,
+    CancellationToken,
+) {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
@@ -1871,7 +1871,11 @@ async fn release_keeps_catalog_and_next_request_restarts_with_same_tools() {
         vec!["search"],
         "released child must still expose its tools to turn assembly"
     );
-    assert_eq!(starter.start_count(), 0, "listing must not restart the child");
+    assert_eq!(
+        starter.start_count(),
+        0,
+        "listing must not restart the child"
+    );
 
     // A real request restarts it.
     let entry = manager.servers.get("rea").expect("entry");
@@ -2098,8 +2102,7 @@ async fn cancelled_first_launch_is_retried_on_next_use() {
     // Give the holder the lock before racing it.
     tokio::time::sleep(Duration::from_millis(20)).await;
 
-    let cancelled =
-        tokio::time::timeout(Duration::from_millis(50), manager.list_all_tools()).await;
+    let cancelled = tokio::time::timeout(Duration::from_millis(50), manager.list_all_tools()).await;
     assert!(cancelled.is_err(), "first launch must still be in flight");
     assert_eq!(starter.start_count(), 0, "the parked launch never forked");
 
@@ -2261,4 +2264,77 @@ async fn failed_release_does_not_block_next_request_or_leak_in_flight() {
         .expect("restart after failed release succeeds");
     assert_eq!(starter.start_count(), 1);
     assert_eq!(client.tools.len(), 1);
+}
+
+/// A `rea`-shaped cache must seed the startup snapshot with exactly the catalog
+/// that was written, so the first turn sees the same tools it would have got
+/// from a real fetch. `rea`'s catalog is plain (no connector allow-list).
+#[test]
+#[serial_test::serial(mcp_tools_cache_memo)]
+fn rea_shaped_cache_seeds_snapshot_byte_identically() {
+    crate::mcp_tools_cache::reset_cache_memo();
+    let home = tempfile::tempdir().unwrap();
+    let cache = crate::mcp_tools_cache::ServerToolsCache {
+        context: crate::mcp_tools_cache::McpToolsCacheContext {
+            codex_home: home.path().to_path_buf(),
+            cache_dir: "cache/mcp_server_tools",
+            key_material: "rea-key".to_string(),
+        },
+        schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
+        kind: crate::mcp_tools_cache::ToolsCacheKind::Plain,
+    };
+    let fetched = vec![
+        create_test_tool("rea", "inspect_macho"),
+        create_test_tool("rea", "procedure_pseudo_code"),
+    ];
+    cache.write(&fetched);
+
+    let snapshot = cache.startup_snapshot().expect("written cache must seed");
+    assert_eq!(
+        serde_json::to_vec(&fetched).unwrap(),
+        serde_json::to_vec(&snapshot).unwrap(),
+        "startup snapshot must match the fetched catalog byte for byte"
+    );
+    assert_eq!(
+        snapshot
+            .iter()
+            .map(|tool| tool.callable_name.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            "inspect_macho".to_string(),
+            "procedure_pseudo_code".to_string()
+        ]
+    );
+}
+
+/// codex_apps keeps applying its connector allow-list on every read; the shared
+/// module must not memoize that away.
+#[test]
+#[serial_test::serial(mcp_tools_cache_memo)]
+fn codex_apps_cache_still_filters_on_read() {
+    crate::mcp_tools_cache::reset_cache_memo();
+    let home = tempfile::tempdir().unwrap();
+    let context = create_codex_apps_tools_cache_context(
+        home.path().to_path_buf(),
+        Some("account-one"),
+        Some("user-one"),
+    );
+    write_cached_codex_apps_tools(
+        &context,
+        &[
+            create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "calendar_search"),
+            create_test_tool_with_connector(
+                CODEX_APPS_MCP_SERVER_NAME,
+                "blocked_tool",
+                "connector_2b0a9009c9c64bf9933a3dae3f2b1254",
+                Some("blocked"),
+            ),
+        ],
+    );
+    let loaded = read_cached_codex_apps_tools(&context).expect("cache hit");
+    assert!(
+        loaded.iter().all(|tool| tool.connector_id.as_deref()
+            != Some("connector_2b0a9009c9c64bf9933a3dae3f2b1254")),
+        "disallowed connectors must be filtered on read"
+    );
 }

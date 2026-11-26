@@ -64,6 +64,19 @@ pub(crate) fn filter_tools(tools: Vec<ToolInfo>, filter: &ToolFilter) -> Vec<Too
         .collect()
 }
 
+/// [`filter_tools`] for a shared catalog: returns the same `Arc` untouched when
+/// the filter removes nothing, so a multi-MB catalog is never copied for a
+/// filter that is a no-op on it.
+pub(crate) fn filter_tools_shared(
+    tools: std::sync::Arc<Vec<ToolInfo>>,
+    filter: &ToolFilter,
+) -> std::sync::Arc<Vec<ToolInfo>> {
+    if tools.iter().all(|tool| filter.allows(&tool.tool.name)) {
+        return tools;
+    }
+    std::sync::Arc::new(filter_tools(tools.as_ref().clone(), filter))
+}
+
 /// Returns MCP tools with model-visible names normalized.
 ///
 /// Raw MCP server/tool names are kept on each [`ToolInfo`] for protocol calls, while
