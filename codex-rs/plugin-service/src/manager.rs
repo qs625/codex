@@ -14,6 +14,7 @@ use crate::loader::load_plugin_skills;
 use crate::loader::load_plugins_from_layer_stack;
 use crate::loader::log_plugin_load_errors;
 use crate::loader::materialize_marketplace_plugin_source;
+use crate::loader::plugin_outcome_config_projection;
 use crate::loader::plugin_telemetry_metadata_from_root;
 use crate::loader::refresh_non_curated_plugin_cache;
 use crate::loader::refresh_non_curated_plugin_cache_force_reinstall;
@@ -382,7 +383,13 @@ impl PluginsManager {
         }
 
         let plugin_hooks_enabled = config.plugin_hooks_enabled;
-        let config_version = version_for_toml(&config.config_layer_stack.effective_config());
+        // Key only on the config plugin loading actually reads. A full-config
+        // fingerprint changes on every per-session `SessionFlags` layer (model,
+        // developer instructions, ...), forcing a ~26ms reload on each spawn
+        // even though the loaded outcome would be identical.
+        let config_version = version_for_toml(&plugin_outcome_config_projection(
+            &config.config_layer_stack,
+        ));
         // Look up by borrowed key parts so a cache hit allocates no key string.
         if !force_reload
             && let Some(outcome) =

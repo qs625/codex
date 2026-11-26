@@ -185,3 +185,6 @@ mod single_flight;
 
 #[path = "manager_tests/outcome_cache.rs"]
 mod outcome_cache;
+
+#[path = "manager_tests/outcome_cache_projection.rs"]
+mod outcome_cache_projection;

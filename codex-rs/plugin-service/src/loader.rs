@@ -11,10 +11,12 @@ use crate::marketplace::load_marketplace;
 use crate::remote_state::RemoteInstalledPlugin;
 use crate::store::PluginStore;
 use crate::store::plugin_version_for_source;
+use codex_config_types::ConfigLayerSource;
 use codex_config_types::HooksFile;
 use codex_config_types::McpServerConfig;
 use codex_config_types::PluginConfig;
 use codex_config_types::PluginMcpServerConfig;
+use codex_config_types::SkillsConfig;
 use codex_file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
@@ -441,6 +443,135 @@ pub(crate) fn configured_plugins_from_user_config_value(
             warn!("invalid plugins config: {err}");
             HashMap::new()
         }
+    }
+}
+
+/// Content projection of the config that `load_plugins_from_layer_stack` reads.
+///
+/// Plugin loading depends on exactly three config inputs: the merged `plugins`
+/// table from the user layer(s), the `skills.config` rules from the user and
+/// session-flags layers, and `plugin_hooks_enabled` (carried separately in the
+/// cache key). Everything else in the effective config — model,
+/// `developer_instructions`, approval/sandbox settings, `skills` fields other
+/// than `config` — is never read, so hashing it only forces needless reloads
+/// (measured: ~26ms per spawn when a per-session session-flags layer changed
+/// the full-config fingerprint).
+///
+/// The projection is built from *parsed* values: plugins as `PluginConfig` and
+/// skills as the exact [`SkillConfigRules`] the loader derives (including its
+/// path canonicalization). Config that deserializes to the same load input
+/// therefore shares a key. Invalid input is projected raw so an edit still
+/// misses and re-runs the loader's warning path.
+pub(crate) fn plugin_outcome_config_projection(
+    config_layer_stack: &PluginConfigLayerStack,
+) -> toml::Value {
+    let mut projection = toml::map::Map::new();
+    projection.insert(
+        "plugins".to_string(),
+        projected_user_plugins(config_layer_stack),
+    );
+    projection.insert(
+        "skill_rules".to_string(),
+        projected_skill_config_rules(config_layer_stack),
+    );
+    toml::Value::Table(projection)
+}
+
+fn projected_user_plugins(config_layer_stack: &PluginConfigLayerStack) -> toml::Value {
+    let Some(user_config) = config_layer_stack.effective_user_config() else {
+        return toml::Value::Table(toml::map::Map::new());
+    };
+    let Some(plugins_value) = user_config.get("plugins") else {
+        return toml::Value::Table(toml::map::Map::new());
+    };
+    let Ok(plugins) = plugins_value
+        .clone()
+        .try_into::<HashMap<String, PluginConfig>>()
+    else {
+        // The loader warns and treats invalid plugin config as empty; project
+        // the raw value so any edit misses and re-runs that path.
+        return plugins_value.clone();
+    };
+    let mut plugins = plugins.into_iter().collect::<Vec<_>>();
+    plugins.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let mut table = toml::map::Map::new();
+    for (key, plugin) in plugins {
+        let Ok(value) = toml::Value::try_from(&plugin) else {
+            // Unreachable for `PluginConfig`, but a silent placeholder here
+            // could alias two different configs onto one key. Fall back to the
+            // raw value, which can only cause extra misses, never false hits.
+            return plugins_value.clone();
+        };
+        table.insert(key, value);
+    }
+    toml::Value::Table(table)
+}
+
+fn projected_skill_config_rules(config_layer_stack: &PluginConfigLayerStack) -> toml::Value {
+    // Mirrors `skill_config_rules_from_stack` exactly: user and session-flags
+    // layers (disabled layers included), lowest precedence first, one rule per
+    // selector where a later layer/entry replaces an earlier one. Deliberately
+    // avoids that function so key computation emits no warnings; only the real
+    // load reports malformed entries.
+    let mut rules: Vec<(String, String, bool)> = Vec::new();
+    for layer in config_layer_stack.get_layers(
+        PluginConfigLayerStackOrdering::LowestPrecedenceFirst,
+        /*include_disabled*/ true,
+    ) {
+        if !matches!(
+            layer.name,
+            ConfigLayerSource::User { .. } | ConfigLayerSource::SessionFlags
+        ) {
+            continue;
+        }
+        let Some(skills_value) = layer.config.get("skills") else {
+            continue;
+        };
+        let Ok(skills) = skills_value.clone().try_into::<SkillsConfig>() else {
+            // The loader warns and skips this layer; keep the raw value so an
+            // edit to invalid config still misses.
+            let raw = toml::to_string(skills_value)
+                .unwrap_or_else(|_| format!("{skills_value:?}"));
+            rules.push(("invalid-layer".to_string(), raw, false));
+            continue;
+        };
+        for entry in skills.config {
+            let Some((selector_kind, selector_value)) = projected_skill_selector(&entry) else {
+                // Dropped by the loader too (empty name, both selectors, or
+                // neither), so it cannot change the loaded outcome.
+                continue;
+            };
+            // Later definitions replace earlier ones for the same selector.
+            rules.retain(|(kind, value, _)| kind != &selector_kind || value != &selector_value);
+            rules.push((selector_kind, selector_value, entry.enabled));
+        }
+    }
+    toml::Value::Array(
+        rules
+            .into_iter()
+            .map(|(kind, value, enabled)| {
+                let mut table = toml::map::Map::new();
+                table.insert(kind, toml::Value::String(value));
+                table.insert("enabled".to_string(), toml::Value::Boolean(enabled));
+                toml::Value::Table(table)
+            })
+            .collect(),
+    )
+}
+
+/// Selector identity as the loader resolves it, or `None` when the loader drops
+/// the entry.
+fn projected_skill_selector(entry: &codex_config_types::SkillConfig) -> Option<(String, String)> {
+    match (entry.path.as_ref(), entry.name.as_deref()) {
+        (Some(path), None) => {
+            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+            Some(("path".to_string(), canonical.display().to_string()))
+        }
+        (None, Some(name)) => {
+            let name = name.trim();
+            (!name.is_empty()).then(|| ("name".to_string(), name.to_string()))
+        }
+        (Some(_), Some(_)) | (None, None) => None,
     }
 }
 
@@ -1294,6 +1425,10 @@ fn run_git(args: &[&str], cwd: Option<&Path>) -> Result<(), String> {
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "loader_projection_tests.rs"]
+mod projection_tests;
 
 #[cfg(test)]
 mod configured_plugin_value_tests {
