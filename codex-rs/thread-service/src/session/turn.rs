@@ -1716,7 +1716,9 @@ fn trace_auto_compact_trigger(
     }
     let model = &turn_context.model_info;
     let last = usage.last_api_usage.as_ref();
-    tracing::warn!(
+    // Reaching an auto-compact boundary is a normal, expected lifecycle event
+    // once a turn's context grows; it is opt-in diagnostics, not a failure.
+    tracing::info!(
         target: "codex_otel.trace_safe.phase",
         event = "auto_compact_trigger",
         thread_id = %sess.thread_id(),

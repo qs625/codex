@@ -325,7 +325,7 @@ fn emit_body_size_facts(
     send_ordinal: u64,
     facts: &transport_client_types::BodySizeFacts,
 ) {
-    tracing::warn!(
+    tracing::info!(
         target: "codex_otel.trace_safe.phase",
         event = "provider_body_size",
         logical_request_id,
