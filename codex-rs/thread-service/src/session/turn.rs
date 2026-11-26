@@ -591,6 +591,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     sess.record_context_updates_and_set_reference_context_item(turn_context.as_ref())
         .await;
 
+    // Permanently drop orphan tool outputs from the source history before any
+    // history-index bookkeeping below. `for_prompt` only normalizes a clone, so
+    // without this an orphan would be re-reported on every turn's projection.
+    let _ = sess.prune_orphan_outputs().await;
+
     if run_pending_session_start_hooks(sess.as_ref(), turn_context.as_ref()).await {
         return None;
     }
