@@ -6110,3 +6110,322 @@ fn compaction_with_skipped_replacement_serializes_without_skipped_tag() {
         "replacementHistory must stay an empty array: {json}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Compact segment metadata ownership (forked threads must not inherit parent meta)
+// ---------------------------------------------------------------------------
+
+fn test_session_meta(home: &Path, id: ThreadId, forked_from_id: Option<ThreadId>) -> SessionMeta {
+    SessionMeta {
+        id,
+        forked_from_id,
+        timestamp: "2026-11-17T00:00:00Z".to_string(),
+        cwd: home.to_path_buf(),
+        originator: "test".to_string(),
+        cli_version: "test".to_string(),
+        source: SessionSource::Cli,
+        thread_source: None,
+        root_thread_mode: None,
+        agent_path: None,
+        agent_nickname: None,
+        agent_role: None,
+        model_provider: None,
+        base_instructions: None,
+        dynamic_tools: None,
+        memory_mode: None,
+        subscriptions: None,
+        external_reconnect: None,
+    }
+}
+
+fn session_meta_rollout_line(meta: SessionMeta) -> RolloutLine {
+    RolloutLine {
+        timestamp: "2026-11-17T00:00:00Z".to_string(),
+        item: RolloutItem::SessionMeta(SessionMetaLine { meta, git: None }),
+    }
+}
+
+fn append_rollout_lines(path: &Path, lines: &[RolloutLine]) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    for line in lines {
+        writeln!(
+            file,
+            "{}",
+            serde_json::to_string(line).expect("serialize line")
+        )?;
+    }
+    Ok(())
+}
+
+/// Write a forked rollout container: the base `rollout.jsonl` starts with the
+/// child's meta (carrying `forked_from_id`) and then a copy of the parent meta,
+/// exactly like a real fork. Returns the container directory.
+fn write_forked_base_rollout(
+    home: &Path,
+    container: &Path,
+    child_id: ThreadId,
+    parent_id: ThreadId,
+) -> std::io::Result<()> {
+    fs::create_dir_all(container)?;
+    let base = layout::directory_base_segment_path(container);
+    append_rollout_lines(
+        &base,
+        &[
+            session_meta_rollout_line(test_session_meta(home, child_id, Some(parent_id))),
+            session_meta_rollout_line(test_session_meta(home, parent_id, None)),
+            RolloutLine {
+                timestamp: "2026-11-17T00:00:01Z".to_string(),
+                item: RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+                    message: "before compact".to_string(),
+                    images: None,
+                    local_images: Vec::new(),
+                    skills: Vec::new(),
+                    text_elements: Vec::new(),
+                })),
+            },
+        ],
+    )?;
+    Ok(())
+}
+
+/// Open the writer state on top of an existing container base segment.
+fn writer_state_on_base(
+    home: &Path,
+    base: PathBuf,
+    thread_id: ThreadId,
+) -> std::io::Result<RolloutWriterState> {
+    let append_file = std::fs::OpenOptions::new().append(true).open(&base)?;
+    let current_rollout_path = std::sync::Arc::new(std::sync::Mutex::new(base.clone()));
+    let chain_root = layout::directory_base_segment_path(base.parent().expect("container"));
+    Ok(RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(append_file)),
+        /*deferred_log_file_info*/ None,
+        /*meta*/ None,
+        home.to_path_buf(),
+        base,
+        current_rollout_path,
+        SegmentChain::new(chain_root, thread_id),
+    ))
+}
+
+/// Drive one compaction checkpoint (Compacted + TurnContext) and return the new
+/// head segment path.
+async fn run_one_compaction(state: &mut RolloutWriterState) -> std::io::Result<PathBuf> {
+    state.add_items(vec![
+        RolloutItem::Compacted(CompactedItem {
+            message: "compacted checkpoint".to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        }),
+        RolloutItem::TurnContext(compact_turn_context_item("compact-turn")),
+    ]);
+    state.write_pending_items_once().await?;
+    Ok(state.rollout_path.clone())
+}
+
+/// Read the first `session_meta` line of `path` and return its id.
+async fn head_meta_id(path: &Path) -> std::io::Result<ThreadId> {
+    let text = fs::read_to_string(path)?;
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .ok_or_else(|| std::io::Error::other("empty segment"))?;
+    let line: RolloutLine = serde_json::from_str(first).expect("parse leading line");
+    match line.item {
+        RolloutItem::SessionMeta(meta) => Ok(meta.meta.id),
+        _ => Err(std::io::Error::other("first line is not session_meta")),
+    }
+}
+
+/// A forked child's first compact must stamp the child's own meta, not the
+/// copied parent meta that trails the base rollout.
+#[tokio::test]
+async fn forked_thread_first_compact_stamps_child_meta() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let child_id = ThreadId::new();
+    let parent_id = ThreadId::new();
+    let container = home
+        .path()
+        .join(format!("rollout-2026-11-17T00-00-00-{child_id}"));
+    write_forked_base_rollout(home.path(), &container, child_id, parent_id)?;
+    let base = layout::directory_base_segment_path(&container);
+
+    let mut state = writer_state_on_base(home.path(), base.clone(), child_id)?;
+    let head = run_one_compaction(&mut state).await?;
+
+    assert_ne!(head, base, "compaction must rotate to a new segment");
+    assert_eq!(
+        head_meta_id(&head).await?,
+        child_id,
+        "compact segment must carry the child's own session_meta.id"
+    );
+    Ok(())
+}
+
+/// Repeated compactions keep stamping the child's own id.
+#[tokio::test]
+async fn forked_thread_repeated_compaction_keeps_child_meta() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let child_id = ThreadId::new();
+    let parent_id = ThreadId::new();
+    let container = home
+        .path()
+        .join(format!("rollout-2026-11-17T00-00-00-{child_id}"));
+    write_forked_base_rollout(home.path(), &container, child_id, parent_id)?;
+    let base = layout::directory_base_segment_path(&container);
+
+    let mut state = writer_state_on_base(home.path(), base.clone(), child_id)?;
+    let mut head = base;
+    for _ in 0..3 {
+        head = run_one_compaction(&mut state).await?;
+        assert_eq!(
+            head_meta_id(&head).await?,
+            child_id,
+            "every compact segment must carry the child's own id: {}",
+            head.display()
+        );
+    }
+    Ok(())
+}
+
+/// A non-forked thread's compaction still stamps its own meta (unchanged).
+#[tokio::test]
+async fn non_forked_compaction_stamps_own_meta() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let thread_id = ThreadId::new();
+    let container = home
+        .path()
+        .join(format!("rollout-2026-11-17T00-00-00-{thread_id}"));
+    fs::create_dir_all(&container)?;
+    let base = layout::directory_base_segment_path(&container);
+    append_rollout_lines(
+        &base,
+        &[session_meta_rollout_line(test_session_meta(
+            home.path(),
+            thread_id,
+            None,
+        ))],
+    )?;
+
+    let mut state = writer_state_on_base(home.path(), base.clone(), thread_id)?;
+    let head = run_one_compaction(&mut state).await?;
+    assert_eq!(head_meta_id(&head).await?, thread_id);
+    Ok(())
+}
+
+/// Resuming an existing container (manifest present) and compacting must not
+/// pull a foreign thread's meta from the head. The base is a fork layout whose
+/// trailing meta is the parent; after resume the new compact must stay the child.
+#[tokio::test]
+async fn resume_then_compaction_does_not_inherit_foreign_meta() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let child_id = ThreadId::new();
+    let parent_id = ThreadId::new();
+    let container = home
+        .path()
+        .join(format!("rollout-2026-11-17T00-00-00-{child_id}"));
+    write_forked_base_rollout(home.path(), &container, child_id, parent_id)?;
+    let base = layout::directory_base_segment_path(&container);
+
+    // First compact writes a head; then simulate resume by rebuilding the chain
+    // from the persisted manifest and compacting again.
+    {
+        let mut state = writer_state_on_base(home.path(), base.clone(), child_id)?;
+        run_one_compaction(&mut state).await?;
+    }
+    let resolved = resolve_current_segment_path(&container).await?;
+    assert_eq!(head_meta_id(&resolved).await?, child_id);
+
+    // Resume: SegmentChain::new loads the manifest (thread_id = child).
+    let mut resumed = writer_state_on_base(home.path(), resolved.clone(), child_id)?;
+    let head = run_one_compaction(&mut resumed).await?;
+    assert_eq!(
+        head_meta_id(&head).await?,
+        child_id,
+        "compaction after resume must keep the child's own id"
+    );
+    Ok(())
+}
+
+/// After a forked container is resumed through the real `RolloutRecorderParams::resume`
+/// path and then compacts, the new segment still carries the child's own id.
+#[tokio::test]
+async fn real_resume_then_compaction_keeps_child_meta() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let config = test_config(home.path());
+    let child_id = ThreadId::new();
+    let parent_id = ThreadId::new();
+    let container = home
+        .path()
+        .join(format!("rollout-2026-11-17T00-00-00-{child_id}"));
+    write_forked_base_rollout(home.path(), &container, child_id, parent_id)?;
+    let base = layout::directory_base_segment_path(&container);
+
+    // Real resume: this resolves the head (fork base -> parent via resume_thread_id)
+    // and opens the existing file. Then record a compaction through the recorder.
+    let recorder =
+        RolloutRecorder::new(&config, RolloutRecorderParams::resume(base.clone())).await?;
+    recorder
+        .record_canonical_items(vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "compacted checkpoint".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::TurnContext(compact_turn_context_item("compact-turn")),
+        ])
+        .await?;
+    recorder.flush().await?;
+    let head = recorder.rollout_path();
+    assert_ne!(head, base, "compaction must rotate to a new segment");
+    assert_eq!(
+        head_meta_id(&head).await?,
+        child_id,
+        "real resume + compact must still stamp the child's own id"
+    );
+    recorder.shutdown().await?;
+    Ok(())
+}
+
+/// A fork base may append a later same-id child metadata update (memory mode /
+/// subscriptions). Compaction must take that update, not the trailing parent meta.
+#[tokio::test]
+async fn forked_compaction_prefers_latest_child_metadata_update() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let child_id = ThreadId::new();
+    let parent_id = ThreadId::new();
+    let container = home
+        .path()
+        .join(format!("rollout-2026-11-17T00-00-00-{child_id}"));
+    write_forked_base_rollout(home.path(), &container, child_id, parent_id)?;
+    let base = layout::directory_base_segment_path(&container);
+
+    // Append a child metadata update (same id) carrying memory_mode, as
+    // thread-store does when memory mode changes.
+    let mut updated = test_session_meta(home.path(), child_id, Some(parent_id));
+    updated.memory_mode = Some("disabled".to_string());
+    append_rollout_lines(&base, &[session_meta_rollout_line(updated)])?;
+
+    let mut state = writer_state_on_base(home.path(), base.clone(), child_id)?;
+    let head = run_one_compaction(&mut state).await?;
+
+    assert_eq!(head_meta_id(&head).await?, child_id);
+    // The stamped meta must carry the latest child update, not the parent record.
+    let text = fs::read_to_string(&head)?;
+    let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap();
+    let line: RolloutLine = serde_json::from_str(first).unwrap();
+    let RolloutItem::SessionMeta(meta) = line.item else {
+        panic!("first line must be session_meta");
+    };
+    assert_eq!(meta.meta.id, child_id);
+    assert_eq!(
+        meta.meta.memory_mode.as_deref(),
+        Some("disabled"),
+        "compaction must preserve the latest same-id child metadata update"
+    );
+    Ok(())
+}

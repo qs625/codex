@@ -3381,6 +3381,56 @@ async fn read_latest_session_meta_line(
     })
 }
 
+/// Read the session metadata that identifies the thread owning `path`.
+///
+/// The owning id is the id of the **first** `session_meta` in the file (the same
+/// rule the reader uses to decide rollout ownership). Among the records sharing
+/// that id, the last one wins so later metadata updates (memory mode,
+/// subscriptions, ...) are preserved.
+///
+/// This matters for forked rollouts: the file starts with the child's meta
+/// (carrying `forked_from_id`) and then appends a copy of the parent's meta. A
+/// plain "latest meta" scan would return the parent's record and leak the
+/// parent's identity into the child's compact segments.
+///
+/// This decides ownership from the file contents only; it does not repair a
+/// head that was already written with a foreign id. Such a container keeps
+/// resolving to the foreign thread until the stale segments are replaced.
+async fn read_own_session_meta_line(path: &Path) -> std::io::Result<SessionMetaLine> {
+    let path = if path.is_dir() {
+        resolve_current_segment_path(path).await?
+    } else {
+        path.to_path_buf()
+    };
+    let file = tokio::fs::File::open(path.as_path()).await?;
+    let reader = tokio::io::BufReader::new(file);
+    let mut lines = reader.lines();
+    let mut own_id: Option<ThreadId> = None;
+    let mut own_meta = None;
+    while let Some(line) = lines.next_line().await? {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) else {
+            continue;
+        };
+        if let RolloutItem::SessionMeta(meta_line) = rollout_line.item {
+            let id = meta_line.meta.id;
+            let own = *own_id.get_or_insert(id);
+            if id == own {
+                own_meta = Some(meta_line);
+            }
+        }
+    }
+    own_meta.ok_or_else(|| {
+        IoError::other(format!(
+            "rollout at {} does not contain session metadata",
+            path.display()
+        ))
+    })
+}
+
 // Per-thread observation of the narrow metadata scan's classification counters.
 //
 // Thread-local so parallel tests scanning different rollouts cannot overwrite
@@ -3598,7 +3648,11 @@ impl RolloutWriterState {
             .head()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| self.rollout_path.clone());
-        let session_meta = read_latest_session_meta_line(current_path.as_path(), /*skip_other_types*/ false)
+        // A new segment must carry *this* thread's metadata. Forked rollouts
+        // start with the child's meta (with `forked_from_id`) followed by a copy
+        // of the parent's meta, so a plain "latest meta" scan would inherit the
+        // parent's identity. Read the owning thread's record instead.
+        let session_meta = read_own_session_meta_line(current_path.as_path())
             .await
             .or_else(|_| {
                 self.meta
