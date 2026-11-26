@@ -2321,7 +2321,6 @@ async fn find_thread_path_by_id_str_in_subdir(
         _ => None,
     };
     let thread_id = ThreadId::from_string(id_str).ok();
-    let mut unverified_db_path = None;
     let mut fallback_reason = state_db_ctx.is_none().then_some("db_unavailable");
     if let Some(state_db_ctx) = state_db_ctx
         && let Some(thread_id) = thread_id
@@ -2352,11 +2351,21 @@ async fn find_thread_path_by_id_str_in_subdir(
                             );
                         }
                         Err(err) => {
+                            // The DB path exists but we could not read its
+                            // session_meta to verify ownership (corrupt/partial
+                            // file, permissions, ...). We must NOT return this
+                            // path as a fallback: it could belong to another
+                            // thread. Fall through to file search, which also
+                            // verifies ownership below.
                             tracing::debug!(
                                 "state db returned rollout path for thread {id_str} that could not be verified: {}: {err}",
                                 db_path.display()
                             );
-                            unverified_db_path = Some(db_path);
+                            state::record_fallback(
+                                "find_thread_path",
+                                "unverified_db_path",
+                                /*telemetry_override*/ None,
+                            );
                         }
                     }
                 } else {
@@ -2387,8 +2396,16 @@ async fn find_thread_path_by_id_str_in_subdir(
     let mut root = codex_home.to_path_buf();
     root.push(subdir);
     if !root.exists() {
-        return Ok(unverified_db_path);
+        // No directory to search and no verified DB path: return nothing rather
+        // than an unverified path that might belong to another thread.
+        return Ok(None);
     }
+    // Ownership of any candidate path is verified against `session_meta.id`, so
+    // we need the concrete id. `id_str` was already validated as a UUID above,
+    // so this is a defensive guard rather than a reachable branch.
+    let Some(thread_id) = thread_id else {
+        return Ok(None);
+    };
     // This is safe because we know the values are valid.
     #[allow(clippy::unwrap_used)]
     let limit = NonZero::new(1).unwrap();
@@ -2402,8 +2419,16 @@ async fn find_thread_path_by_id_str_in_subdir(
     let results = file_search::run(id_str, vec![root], options, /*cancel_flag*/ None)
         .map_err(|e| io::Error::other(format!("file search failed: {e}")))?;
 
+    // File search can match the rollout container by name and normalize to its
+    // current head segment, but a compacted head may carry a foreign
+    // `session_meta.id` (a compaction-write defect). Verify ownership and, for a
+    // directory layout whose head is foreign, recover to the container's base
+    // `rollout.jsonl` if that one verifies. Never return an unverified path.
     let found = match results.matches.into_iter().next().map(|m| m.full_path()) {
-        Some(path) => Some(normalize_rollout_search_result(path).await),
+        Some(path) => {
+            let normalized = normalize_rollout_search_result(path).await;
+            verify_thread_rollout_path(&normalized, thread_id).await
+        }
         None => None,
     };
     if let Some(found_path) = found.as_ref() {
@@ -2416,14 +2441,70 @@ async fn find_thread_path_by_id_str_in_subdir(
         }
         state_db::read_repair_rollout_path(
             state_db_ctx,
-            thread_id,
+            Some(thread_id),
             archived_only,
             found_path.as_path(),
         )
         .await;
     }
 
-    Ok(found.or(unverified_db_path))
+    Ok(found)
+}
+
+/// Verify a file-search candidate for `thread_id`.
+///
+/// Only container directories and directory-layout segments are checked against
+/// `session_meta.id` here. Flat rollout files are named by thread id, so a
+/// file-search hit is a normal match: they are returned unchanged and their
+/// leading `session_meta` record is validated downstream (e.g.
+/// `read_leading_session_meta_line` surfaces and rejects a mismatched leading
+/// id).
+///
+/// Directory-layout segments are different: the container name is shared across
+/// segments, so a compacted head can carry a foreign `session_meta.id` (a
+/// compaction-write defect) even though the container belongs to this thread.
+/// For those, require the head to verify and otherwise recover to the
+/// container's base `rollout.jsonl` when *it* verifies. Returns `None` when no
+/// verified path can be found, so callers never receive a post-compaction
+/// segment that belongs to another thread. Recovering to the base means callers
+/// read history from before the compaction boundary; that is the intended
+/// trade-off over returning another thread's file.
+async fn verify_thread_rollout_path(path: &Path, thread_id: ThreadId) -> Option<PathBuf> {
+    // File search can match the container directory itself when neither a
+    // manifest head nor the base segment is resolvable. Verify its base segment;
+    // if that is absent or foreign there is nothing safe to return.
+    if tokio::fs::metadata(path)
+        .await
+        .map(|meta| meta.is_dir())
+        .unwrap_or(false)
+    {
+        let base = layout::directory_base_segment_path(path);
+        return match read_session_meta_line(&base).await {
+            Ok(meta_line) if meta_line.meta.id == thread_id => Some(base),
+            _ => None,
+        };
+    }
+
+    if !layout::is_directory_layout_segment_path(path) {
+        return Some(path.to_path_buf());
+    }
+
+    if let Ok(meta_line) = read_session_meta_line(path).await
+        && meta_line.meta.id == thread_id
+    {
+        return Some(path.to_path_buf());
+    }
+
+    let parent = path.parent()?;
+    let base = layout::directory_base_segment_path(parent);
+    if base != path
+        && let Ok(meta_line) = read_session_meta_line(&base).await
+        && meta_line.meta.id == thread_id
+    {
+        return Some(base);
+    }
+
+    None
 }
 
 async fn normalize_rollout_search_result(path: PathBuf) -> PathBuf {

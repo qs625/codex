@@ -303,6 +303,209 @@ async fn find_thread_path_falls_back_when_db_path_points_to_another_thread() {
     assert_state_db_rollout_path(home, thread_id, Some(fs_rollout_path.as_path())).await;
 }
 
+/// Write a rollout file whose `session_meta.id` is `foreign_id` (used to model a
+/// compact head that was written with a foreign thread's metadata).
+fn write_session_file_with_meta_id_at_path(
+    root: &Path,
+    path: &Path,
+    ts_str: &str,
+    foreign_id: Uuid,
+) -> std::io::Result<()> {
+    fs::create_dir_all(path.parent().expect("rollout parent"))?;
+    let mut file = File::create(path)?;
+    let created_at = "2025-01-03T13:00:00Z".to_string();
+    let session_meta = SessionMetaLine {
+        meta: SessionMeta {
+            id: thread_id_from_uuid(foreign_id),
+            forked_from_id: None,
+            timestamp: ts_str.to_string(),
+            cwd: root.to_path_buf(),
+            originator: "test_originator".to_string(),
+            cli_version: "test_version".to_string(),
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            source: SessionSource::Cli,
+            thread_source: None,
+            root_thread_mode: None,
+            model_provider: Some(TEST_PROVIDER.to_string()),
+            base_instructions: None,
+            dynamic_tools: None,
+            memory_mode: None,
+            subscriptions: None,
+            external_reconnect: None,
+        },
+        git: None,
+    };
+    writeln!(
+        file,
+        "{}",
+        serde_json::to_string(&RolloutLine {
+            timestamp: created_at.clone(),
+            item: RolloutItem::SessionMeta(session_meta),
+        })
+        .unwrap()
+    )?;
+    writeln!(
+        file,
+        "{}",
+        serde_json::to_string(&RolloutLine {
+            timestamp: created_at,
+            item: RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+                message: "foreign".to_string(),
+                images: None,
+                local_images: Vec::new(),
+                skills: Vec::new(),
+                text_elements: Vec::new(),
+            })),
+        })
+        .unwrap()
+    )?;
+    Ok(())
+}
+
+/// DB points at a directory-layout compact head whose `session_meta.id` is a
+/// foreign thread, while the container's base `rollout.jsonl` verifies. The
+/// lookup must return the verified base and repair the DB to it.
+#[tokio::test]
+async fn find_thread_path_mismatched_head_recovers_base_and_repairs() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+    let uuid = Uuid::from_u128(400);
+    let foreign_uuid = Uuid::from_u128(1400);
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+    let ts = "2025-01-03T13-00-00";
+    let container = home
+        .join("sessions/2025/01/03")
+        .join(format!("rollout-{ts}-{uuid}"));
+    let base_path = container.join("rollout.jsonl");
+    let head_path = container.join("compact-000001.jsonl");
+    // Base verifies; compact head carries a foreign id (the defect).
+    write_session_file_at_path(home, &base_path, ts, uuid, Some(SessionSource::Cli)).unwrap();
+    write_session_file_with_meta_id_at_path(home, &head_path, ts, foreign_uuid).unwrap();
+    fs::write(
+        container.join("segments.json"),
+        serde_json::json!({
+            "version": 1,
+            "thread_id": thread_id,
+            "head": "compact-000001.jsonl",
+            "segments": ["rollout.jsonl", "compact-000001.jsonl"],
+            "updated_at": "2025-01-03T13:00:00Z"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    // DB points at the foreign-meta head.
+    let runtime = insert_state_db_thread(
+        home,
+        thread_id,
+        head_path.as_path(),
+        /*archived*/ false,
+    )
+    .await;
+
+    let found = find_thread_path_by_id_str(home, &uuid.to_string(), Some(runtime.as_ref()))
+        .await
+        .expect("lookup should succeed");
+    assert_eq!(
+        found,
+        Some(base_path.clone()),
+        "must return the verified base segment, not the foreign head"
+    );
+    // Repair must move the DB mapping to the verified base so it self-heals.
+    assert_state_db_rollout_path(home, thread_id, Some(base_path.as_path())).await;
+}
+
+/// DB points at a foreign-meta head and no verifying file exists (the base is
+/// missing). The lookup must return None, never the foreign file.
+#[tokio::test]
+async fn find_thread_path_mismatched_head_without_verified_file_returns_none() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+    let uuid = Uuid::from_u128(401);
+    let foreign_uuid = Uuid::from_u128(1401);
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+    let ts = "2025-01-03T13-00-00";
+    let container = home
+        .join("sessions/2025/01/03")
+        .join(format!("rollout-{ts}-{uuid}"));
+    let head_path = container.join("compact-000001.jsonl");
+    // Only the foreign head exists; no base segment to recover to.
+    write_session_file_with_meta_id_at_path(home, &head_path, ts, foreign_uuid).unwrap();
+
+    let runtime = insert_state_db_thread(
+        home,
+        thread_id,
+        head_path.as_path(),
+        /*archived*/ false,
+    )
+    .await;
+
+    let found = find_thread_path_by_id_str(home, &uuid.to_string(), Some(runtime.as_ref()))
+        .await
+        .expect("lookup should succeed");
+    assert_eq!(
+        found, None,
+        "must not return a path whose session_meta belongs to another thread"
+    );
+}
+
+/// A flat rollout file is named by thread id; a file-search hit is a normal
+/// match even when its leading `session_meta.id` is a foreign thread (a corrupt
+/// file). The lookup must return it unchanged so downstream can validate and
+/// reject the leading record, rather than treating the thread as missing.
+#[tokio::test]
+async fn find_thread_path_returns_flat_file_with_foreign_leading_meta_unchanged() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+    let uuid = Uuid::from_u128(403);
+    let foreign_uuid = Uuid::from_u128(1403);
+    let ts = "2025-01-03T13-00-00";
+    let flat_path = home.join(format!("sessions/2025/01/03/rollout-{ts}-{uuid}.jsonl"));
+    // File name carries the requested id, but the leading meta is foreign.
+    write_session_file_with_meta_id_at_path(home, &flat_path, ts, foreign_uuid).unwrap();
+
+    let found = find_thread_path_by_id_str(home, &uuid.to_string(), /*state_db_ctx*/ None)
+        .await
+        .expect("lookup should succeed");
+    assert_eq!(
+        found,
+        Some(flat_path.clone()),
+        "flat rollout files are returned unchanged; the leading meta is validated downstream"
+    );
+}
+
+/// A DB path that exists but cannot be verified (unreadable/corrupt) must never
+/// be returned as a fallback, even if file search finds nothing.
+#[tokio::test]
+async fn find_thread_path_does_not_return_unverified_db_path() {
+    let temp = TempDir::new().unwrap();
+    let home = temp.path();
+    let uuid = Uuid::from_u128(402);
+    let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+    let db_rollout_path = home.join("sessions/2025/01/03/corrupt.jsonl");
+    fs::create_dir_all(db_rollout_path.parent().expect("rollout parent")).unwrap();
+    // Empty file: read_session_meta_line fails, so ownership cannot be verified.
+    fs::write(&db_rollout_path, "").unwrap();
+
+    let runtime = insert_state_db_thread(
+        home,
+        thread_id,
+        db_rollout_path.as_path(),
+        /*archived*/ false,
+    )
+    .await;
+
+    let found = find_thread_path_by_id_str(home, &uuid.to_string(), Some(runtime.as_ref()))
+        .await
+        .expect("lookup should succeed");
+    assert_eq!(
+        found, None,
+        "an unverifiable DB path must not be returned as a fallback"
+    );
+}
+
 #[tokio::test]
 async fn find_thread_path_repairs_missing_db_row_after_filesystem_fallback() {
     let temp = TempDir::new().unwrap();
@@ -421,8 +624,17 @@ async fn find_thread_path_accepts_existing_state_db_path_without_canonical_filen
     let uuid = Uuid::from_u128(305);
     let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
     let db_rollout_path = home.join("sessions/2025/01/03/custom-rollout-name.jsonl");
-    fs::create_dir_all(db_rollout_path.parent().expect("rollout parent")).unwrap();
-    fs::write(&db_rollout_path, "").unwrap();
+    // The DB path may use a non-canonical filename; it is still accepted as long
+    // as its session_meta verifies the requested thread (the lookup now refuses
+    // to return a path it cannot verify).
+    write_session_file_at_path(
+        home,
+        &db_rollout_path,
+        "2025-01-03T13-00-00",
+        uuid,
+        Some(SessionSource::Cli),
+    )
+    .unwrap();
     let runtime = insert_state_db_thread(
         home,
         thread_id,
