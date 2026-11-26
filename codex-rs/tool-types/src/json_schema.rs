@@ -292,6 +292,13 @@ fn has_disjoint_string_discriminator(variants: &[JsonValue]) -> bool {
     if variants.is_empty() {
         return false;
     }
+    // The proof only holds for object instances: `required`/`properties` do not
+    // constrain non-objects, so a nullable or otherwise non-object branch could
+    // be satisfied without the discriminator and overlap another branch. Reject
+    // those shapes instead of proving exclusivity for them.
+    if !variants.iter().all(is_exactly_object_schema) {
+        return false;
+    }
 
     let mut common_required: Option<Vec<&str>> = None;
     for variant in variants {
@@ -323,6 +330,24 @@ fn has_disjoint_string_discriminator(variants: &[JsonValue]) -> bool {
         }
     }
     false
+}
+
+/// Whether every instance accepted by `schema` is a JSON object.
+///
+/// A nested `anyOf` accepts any of its alternatives, so it is object-only when
+/// all alternatives are. An explicit `type` of `"object"` or `["object"]`
+/// qualifies; anything else (including nullable unions) does not.
+fn is_exactly_object_schema(schema: &JsonValue) -> bool {
+    if let Some(alternatives) = schema.get("anyOf").and_then(JsonValue::as_array) {
+        return !alternatives.is_empty() && alternatives.iter().all(is_exactly_object_schema);
+    }
+    match schema.get("type") {
+        Some(JsonValue::String(schema_type)) => schema_type == "object",
+        Some(JsonValue::Array(schema_types)) => {
+            schema_types.len() == 1 && schema_types[0].as_str() == Some("object")
+        }
+        _ => false,
+    }
 }
 
 /// Properties that a schema value guarantees to require.
@@ -835,6 +860,34 @@ mod tests {
     }
 
     #[test]
+    fn rejects_nullable_branch_before_proving_exclusivity() {
+        // `required`/`properties` do not constrain `null`, so a nullable branch
+        // can satisfy the discriminator-free `null` instance of another branch.
+        // The discriminator proof must not be applied to non-object branches.
+        let error = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": ["object", "null"],
+                    "properties": {"format": {"const": "a"}},
+                    "required": ["format"]
+                },
+                {
+                    "type": "object",
+                    "properties": {"format": {"const": "b"}},
+                    "required": ["format"]
+                }
+            ]
+        }))
+        .expect_err("nullable oneOf branches must not be proven disjoint");
+
+        assert!(
+            error
+                .to_string()
+                .contains("required, distinct single-string discriminator")
+        );
+    }
+
+    #[test]
     fn real_rea_tool_schemas_all_convert() {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("json_schema_rea_fixture.json"))
@@ -850,6 +903,18 @@ mod tests {
             converted_one_of += count_one_of_nodes(&mut probe);
             parse_tool_input_schema(input_schema)
                 .unwrap_or_else(|error| panic!("tool {name} failed to convert: {error}"));
+
+            // `JsonSchema` silently drops unknown keys, so a leftover `oneOf`
+            // would otherwise pass unnoticed. Assert the sanitizer actually
+            // rewrote every node.
+            let mut sanitized = input_schema.clone();
+            super::sanitize_json_schema(&mut sanitized)
+                .unwrap_or_else(|error| panic!("tool {name} failed to sanitize: {error}"));
+            assert_eq!(
+                count_one_of_nodes(&mut sanitized),
+                0,
+                "tool {name} still contains oneOf after sanitize"
+            );
         }
         assert_eq!(
             converted_one_of, 201,
