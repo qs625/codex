@@ -1,4 +1,6 @@
 use codex_config_types::HooksFile;
+use codex_config_types::HooksFileLenient;
+use codex_config_types::SkippedHookHandler;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::find_plugin_manifest_path;
 use serde::Deserialize;
@@ -132,8 +134,8 @@ enum RawPluginManifestDefaultPromptEntry {
 enum RawPluginManifestHooks {
     Path(String),
     Paths(Vec<String>),
-    Inline(HooksFile),
-    InlineList(Vec<HooksFile>),
+    Inline(HooksFileLenient),
+    InlineList(Vec<HooksFileLenient>),
     Invalid(JsonValue),
 }
 
@@ -368,9 +370,19 @@ fn resolve_manifest_hooks(
                 .collect::<Vec<_>>();
             (!hooks.is_empty()).then_some(PluginManifestHooks::Paths(hooks))
         }
-        RawPluginManifestHooks::Inline(hooks) => Some(PluginManifestHooks::Inline(vec![hooks])),
+        RawPluginManifestHooks::Inline(hooks) => {
+            warn_skipped_handlers(plugin_root, &hooks.skipped);
+            Some(PluginManifestHooks::Inline(vec![hooks.file]))
+        }
         RawPluginManifestHooks::InlineList(hooks) => {
-            (!hooks.is_empty()).then_some(PluginManifestHooks::Inline(hooks))
+            for hooks_file in &hooks {
+                warn_skipped_handlers(plugin_root, &hooks_file.skipped);
+            }
+            let files = hooks
+                .into_iter()
+                .map(|hooks_file| hooks_file.file)
+                .collect::<Vec<_>>();
+            (!files.is_empty()).then_some(PluginManifestHooks::Inline(files))
         }
         RawPluginManifestHooks::Invalid(value) => {
             tracing::warn!(
@@ -380,6 +392,62 @@ fn resolve_manifest_hooks(
             None
         }
     }
+}
+
+/// Emit one warning per skipped hook handler, deduplicated process-wide.
+///
+/// The same manifest is re-parsed many times per process (once per plugin load,
+/// and a load runs on several hot paths), so an un-deduplicated warning would
+/// flood the log. Keying on `(manifest path, event, handler type)` means each
+/// distinct skipped handler is reported once for the lifetime of the process,
+/// while still making the skip visible on first sight. A genuinely new handler
+/// (different event or type) still surfaces.
+fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
+    if skipped.is_empty() {
+        return;
+    }
+    let Some(manifest_path) = find_plugin_manifest_path(plugin_root) else {
+        return;
+    };
+    for handler in skipped {
+        let key = format!(
+            "{}|{}|{}",
+            manifest_path.display(),
+            handler.event,
+            handler.handler_type
+        );
+        let path = manifest_path.display();
+        let event = &handler.event;
+        let handler_type = &handler.handler_type;
+        let reason = &handler.reason;
+        let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
+            format!(
+                "skipping unsupported hook handler {handler_type} (event {event}) in {path}: {reason}; other handlers are kept"
+            )
+        });
+        #[cfg(test)]
+        if emitted {
+            record_skipped_hook_warning(&key);
+        }
+    }
+}
+
+// Test-only log of emitted skip-warning keys, so a test can assert the
+// process-level dedup for its own manifest path without depending on a tracing
+// subscriber (thread-local, flaky under `cargo test` parallelism) or on a global
+// counter (raced by other tests that skip their own handlers).
+#[cfg(test)]
+fn emitted_skipped_hook_warnings() -> &'static std::sync::Mutex<Vec<String>> {
+    static EMITTED: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
+    EMITTED.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+#[cfg(test)]
+fn record_skipped_hook_warning(key: &str) {
+    emitted_skipped_hook_warnings()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(key.to_string());
 }
 
 fn resolve_interface_asset_path(
@@ -568,6 +636,161 @@ mod tests {
 
     fn load_manifest(plugin_root: &Path) -> PluginManifest {
         load_plugin_manifest(plugin_root).expect("load plugin manifest")
+    }
+
+    fn write_manifest_with_hooks(plugin_root: &Path, hooks_json: &str) {
+        fs::create_dir_all(plugin_root.join(".codex-plugin")).expect("create manifest dir");
+        fs::write(
+            plugin_root.join(".codex-plugin/plugin.json"),
+            format!(r#"{{"name": "demo-plugin", "hooks": {hooks_json}}}"#),
+        )
+        .expect("write manifest");
+    }
+
+    /// A manifest mixing a supported `command` handler with an unsupported
+    /// `mcp_tool` handler must keep the command handler and only drop the
+    /// unsupported one.
+    #[test]
+    fn manifest_keeps_command_handler_and_skips_mcp_tool_handler() {
+        use super::PluginManifestHooks;
+
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(
+            &plugin_root,
+            r#"{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "echo done" },
+          { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" }
+        ]
+      }
+    ]
+  }
+}"#,
+        );
+
+        let manifest = load_manifest(&plugin_root);
+        let Some(PluginManifestHooks::Inline(files)) = manifest.paths.hooks else {
+            panic!(
+                "hooks must be parsed inline, got {:?}",
+                manifest.paths.hooks
+            );
+        };
+        assert_eq!(files.len(), 1);
+        let stop = &files[0].hooks.stop;
+        assert_eq!(stop.len(), 1, "the matcher group must be kept");
+        assert_eq!(
+            stop[0].hooks.len(),
+            1,
+            "only the supported command handler must remain"
+        );
+    }
+
+    /// An unknown event (`Interrupt`) must not affect supported events in the
+    /// same manifest.
+    #[test]
+    fn manifest_unknown_event_does_not_drop_supported_event() {
+        use super::PluginManifestHooks;
+
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(
+            &plugin_root,
+            r#"{
+  "hooks": {
+    "Interrupt": [
+      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+    ],
+    "PreToolUse": [
+      { "matcher": "^Bash$", "hooks": [ { "type": "command", "command": "pre" } ] }
+    ]
+  }
+}"#,
+        );
+
+        let manifest = load_manifest(&plugin_root);
+        let Some(PluginManifestHooks::Inline(files)) = manifest.paths.hooks else {
+            panic!("hooks must be parsed inline");
+        };
+        assert_eq!(
+            files[0].hooks.pre_tool_use.len(),
+            1,
+            "the supported event must survive an unknown sibling event"
+        );
+        assert!(files[0].hooks.stop.is_empty());
+    }
+
+    /// A manifest whose hooks are only unsupported handlers still parses (no
+    /// whole-file drop) and yields an empty-but-present hooks file.
+    #[test]
+    fn manifest_with_only_unsupported_handlers_is_not_dropped_as_invalid() {
+        use super::PluginManifestHooks;
+
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(
+            &plugin_root,
+            r#"{
+  "hooks": {
+    "Stop": [
+      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+    ]
+  }
+}"#,
+        );
+
+        let manifest = load_manifest(&plugin_root);
+        // It must resolve to inline hooks (not the `Invalid` fallback), even
+        // though every handler was skipped.
+        let Some(PluginManifestHooks::Inline(files)) = manifest.paths.hooks else {
+            panic!("hooks must be parsed inline, not dropped as invalid");
+        };
+        // The group is preserved (as an empty group) so positional hook keys
+        // stay aligned with the strict parser; only the handler is gone.
+        assert_eq!(files[0].hooks.stop.len(), 1);
+        assert!(files[0].hooks.stop[0].hooks.is_empty());
+    }
+
+    /// Re-parsing the same manifest must warn about a skipped handler only once
+    /// for the whole process, while still surfacing a first-time skip.
+    #[test]
+    fn repeated_manifest_loads_warn_once_per_skipped_handler() {
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(
+            &plugin_root,
+            r#"{
+  "hooks": {
+    "Stop": [
+      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+    ]
+  }
+}"#,
+        );
+
+        // Load the same manifest several times, as the hot load path does.
+        for _ in 0..5 {
+            let manifest = load_manifest(&plugin_root);
+            assert!(manifest.paths.hooks.is_some());
+        }
+
+        // Count emitted warnings for *this* manifest path only, so concurrently
+        // running tests that skip their own handlers cannot perturb the count.
+        let manifest_path = plugin_root.join(".codex-plugin/plugin.json");
+        let manifest_prefix = manifest_path.display().to_string();
+        let emitted = super::emitted_skipped_hook_warnings()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|key| key.starts_with(&manifest_prefix))
+            .count();
+        assert_eq!(
+            emitted, 1,
+            "the same skipped handler must warn exactly once per process, got {emitted}"
+        );
     }
 
     #[test]

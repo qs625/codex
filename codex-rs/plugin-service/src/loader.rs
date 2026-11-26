@@ -12,7 +12,6 @@ use crate::remote_state::RemoteInstalledPlugin;
 use crate::store::PluginStore;
 use crate::store::plugin_version_for_source;
 use codex_config_types::ConfigLayerSource;
-use codex_config_types::HooksFile;
 use codex_config_types::McpServerConfig;
 use codex_config_types::PluginConfig;
 use codex_config_types::PluginMcpServerConfig;
@@ -1026,7 +1025,10 @@ async fn append_plugin_hook_file(
             return;
         }
     };
-    let parsed = match serde_json::from_str::<HooksFile>(&contents) {
+    // Parse per-handler: an unsupported handler (for example an upstream
+    // `mcp_tool`) must not drop the supported handlers in the same file. Only a
+    // JSON syntax error fails the whole file.
+    let parsed = match codex_config_types::HooksFileLenient::parse(&contents) {
         Ok(parsed) => parsed,
         Err(err) => {
             warnings.push(format!(
@@ -1036,6 +1038,30 @@ async fn append_plugin_hook_file(
             return;
         }
     };
+    for skipped in &parsed.skipped {
+        // Deduplicate process-wide: the same plugin hooks file is re-read on
+        // every plugin load, and a per-session warning here would repeat for
+        // every session that loads the plugin.
+        let key = format!(
+            "{}|{}|{}",
+            path.display(),
+            skipped.event,
+            skipped.handler_type
+        );
+        let message = || {
+            format!(
+                "skipping unsupported hook handler {} in {} (event {}): {}",
+                skipped.handler_type,
+                path.display(),
+                skipped.event,
+                skipped.reason
+            )
+        };
+        if codex_config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
+            warnings.push(message());
+        }
+    }
+    let parsed = parsed.file;
     if parsed.hooks.is_empty() {
         return;
     }
