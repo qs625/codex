@@ -161,61 +161,72 @@ pub(super) async fn list_thread_ids_with_active_subscriptions(
         }
     }
 
-    let mut cursor = None;
-    loop {
-        let page = list_threads(
-            store,
-            ListThreadsParams {
-                page_size: 100,
-                cursor,
-                sort_key: crate::ThreadSortKey::UpdatedAt,
-                sort_direction: crate::SortDirection::Desc,
-                allowed_sources: Vec::new(),
-                model_providers: Some(Vec::new()),
-                cwd_filters: None,
-                archived: false,
-                search_term: None,
-                use_state_db_only: false,
-            },
-        )
-        .await?;
-
-        // Only threads SQLite has no snapshot for reach the rollout scan; a
-        // NULL `subscriptions` column means "no authoritative snapshot", not
-        // "no subscriptions", so those files must still be read.
-        let candidates = page
-            .items
-            .iter()
-            .filter(|thread| !authoritative_subscription_ids.contains(&thread.thread_id))
-            .filter_map(|thread| {
-                thread
-                    .rollout_path
-                    .as_deref()
-                    .map(|path| (thread.thread_id, path.to_path_buf()))
-            })
-            .collect::<Vec<_>>();
-        // Each scan is a whole-file read; running them serially leaves the
-        // blocking pool idle one file at a time. Bounded concurrency keeps the
-        // same work and the same result order while overlapping the reads.
-        let scanned = scan_rollout_subscriptions_bounded(store, candidates).await?;
-        for (thread_id, subscriptions) in scanned {
-            if subscriptions
-                .as_ref()
-                .is_some_and(|subscriptions| !subscriptions.is_empty())
-                && seen.insert(thread_id)
-            {
-                thread_ids.push(thread_id);
-            }
-        }
-
-        if let Some(next_cursor) = page.next_cursor {
-            cursor = Some(next_cursor);
-        } else {
-            break;
+    let candidates = subscription_scan_candidates(store, &authoritative_subscription_ids).await?;
+    // Each scan is a whole-file read; running them serially leaves the blocking
+    // pool idle one file at a time. Bounded concurrency keeps the same work and
+    // the same result order while overlapping the reads.
+    let scanned = scan_rollout_subscriptions_bounded(store, candidates).await?;
+    for (thread_id, subscriptions) in scanned {
+        if subscriptions
+            .as_ref()
+            .is_some_and(|subscriptions| !subscriptions.is_empty())
+            && seen.insert(thread_id)
+        {
+            thread_ids.push(thread_id);
         }
     }
 
     Ok(thread_ids)
+}
+
+/// Collects `(thread_id, rollout_path)` for every non-archived thread that has
+/// no authoritative SQLite subscription snapshot, in listing order.
+///
+/// This mirrors the thread listing's selection and ordering exactly — same
+/// containers, same `updated_at`-desc/uuid-desc tie-break, same "a rollout with
+/// no `session_meta` in its head is not a listable thread" rule — but reads only
+/// the first `session_meta` of each head instead of the full head summary.
+///
+/// The state DB page cannot replace this: forked rollouts can share one head
+/// file across several DB rows, and a row's id can differ from the id in that
+/// file's `session_meta`, so the DB page neither matches the listing's id set
+/// nor its order.
+async fn subscription_scan_candidates(
+    store: &LocalThreadStore,
+    authoritative_subscription_ids: &HashSet<ThreadId>,
+) -> ThreadStoreResult<Vec<(ThreadId, PathBuf)>> {
+    let root = store.config.codex_home.join(rollout::SESSIONS_SUBDIR);
+    let candidates = rollout::list_rollout_candidates(root.as_path())
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to enumerate rollout candidates: {err}"),
+        })?;
+
+    let mut selected = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        let thread_id = match rollout::read_head_thread_id(candidate.path.as_path()).await {
+            Ok(Some(thread_id)) => thread_id,
+            // No `session_meta` in the head: the listing drops this rollout, and
+            // there is nothing to restore a subscription for.
+            Ok(None) => continue,
+            // An unreadable head is also not a listable thread. The previous
+            // implementation reached the same outcome by treating a failed head
+            // read as an empty summary and dropping the item, so keep that
+            // behavior instead of failing the whole enumeration.
+            Err(err) => {
+                tracing::debug!(
+                    path = %candidate.path.display(),
+                    "skipping unreadable rollout head during subscription enumeration: {err}"
+                );
+                continue;
+            }
+        };
+        if authoritative_subscription_ids.contains(&thread_id) {
+            continue;
+        }
+        selected.push((thread_id, candidate.path));
+    }
+    Ok(selected)
 }
 
 /// How many rollout files the startup subscription enumeration reads at once.

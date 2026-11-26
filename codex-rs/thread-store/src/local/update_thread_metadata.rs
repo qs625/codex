@@ -1619,6 +1619,111 @@ mod tests {
         assert_eq!(store.subscription_rollout_scans.load(ordering), 1);
     }
 
+    /// A SQLite row whose rollout file is gone must be skipped without error.
+    ///
+    /// The enumeration is driven by rollout files, so a stale row can never
+    /// contribute a candidate; this pins that it neither panics nor reports a
+    /// subscription. There is no `sessions/` directory at all here, so this
+    /// also pins that a fresh install (state DB only, no rollouts yet)
+    /// enumerates as empty instead of failing.
+    #[tokio::test]
+    async fn active_subscription_listing_ignores_rows_without_rollout_files() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+
+        let uuid = Uuid::from_u128(335);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let missing_path = home.path().join("sessions/2025/01/03/missing.jsonl");
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, missing_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.subscriptions = None;
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("stale row should persist");
+
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        store.subscription_rollout_scans.store(0, ordering);
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("a stale row must not fail the enumeration"),
+            Vec::new()
+        );
+        assert_eq!(
+            store.subscription_rollout_scans.load(ordering),
+            0,
+            "a row with no rollout file must not be scanned"
+        );
+    }
+
+    /// Only threads that still need a rollout scan are scanned.
+    ///
+    /// Before this tranche every non-archived rollout was read through the
+    /// filesystem listing. Now the scan count must equal the number of
+    /// non-authoritative rollouts, which is what makes the full head summary
+    /// read removable.
+    #[tokio::test]
+    async fn active_subscription_listing_scans_only_non_authoritative_rollouts() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            home.path().to_path_buf(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+
+        // One authoritative row (explicit empty snapshot) and two plain rows.
+        for (uuid, ts, authoritative) in [
+            (Uuid::from_u128(336), "2025-01-03T22-00-00", true),
+            (Uuid::from_u128(337), "2025-01-03T22-10-00", false),
+            (Uuid::from_u128(338), "2025-01-03T22-20-00", false),
+        ] {
+            let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+            let path = write_session_file(home.path(), ts, uuid).expect("session file");
+            let mut builder =
+                ThreadMetadataBuilder::new(thread_id, path, Utc::now(), SessionSource::Cli);
+            builder.model_provider = Some(config.default_model_provider_id.clone());
+            builder.cwd = home.path().to_path_buf();
+            builder.cli_version = Some("test_version".to_string());
+            let mut metadata = builder.build(config.default_model_provider_id.as_str());
+            metadata.subscriptions = authoritative.then(Vec::new);
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("row should persist");
+        }
+
+        let ordering = std::sync::atomic::Ordering::Relaxed;
+        store.subscription_rollout_scans.store(0, ordering);
+        assert_eq!(
+            store
+                .list_thread_ids_with_active_subscriptions()
+                .await
+                .expect("active subscription threads should list"),
+            Vec::new()
+        );
+        assert_eq!(
+            store.subscription_rollout_scans.load(ordering),
+            2,
+            "the authoritative row must be excluded from the rollout scans"
+        );
+    }
+
     /// An explicit empty array is an authoritative "cleared" snapshot: the
     /// thread is not listed and the rollout is never scanned.
     #[tokio::test]

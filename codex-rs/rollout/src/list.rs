@@ -1158,6 +1158,109 @@ async fn collect_files_by_updated_at(
     Ok(candidates)
 }
 
+/// A rollout container's identity, without any head-summary extraction.
+///
+/// `path` is the container's current head segment (what a listing would report),
+/// `filename_id` is the uuid parsed from the rollout file/directory name, and
+/// `updated_at` is the head segment's mtime. These are exactly the fields
+/// [`get_threads`] sorts by, so a caller can reproduce its ordering without
+/// reading any file contents.
+pub struct RolloutCandidate {
+    /// Current head segment path for this container.
+    pub path: PathBuf,
+    /// Uuid parsed from the rollout name, used as the listing tie-breaker.
+    pub filename_id: Uuid,
+    /// Head segment modification time.
+    pub updated_at: Option<OffsetDateTime>,
+}
+
+/// Lists rollout candidates under `root` (the sessions directory) without
+/// reading file contents.
+///
+/// This performs the same traversal and filename parsing as [`get_threads`] but
+/// skips the per-file head read. Callers that only need identity and ordering
+/// can pair it with [`read_head_thread_id`] to avoid scanning head summaries.
+///
+/// Candidates come back in the listing's `UpdatedAt`-descending order: mtime
+/// descending, then filename uuid descending. That is the order
+/// [`get_threads`] uses before it starts dropping or paginating, so a caller
+/// that keeps every candidate preserves the listing's order exactly.
+///
+/// A missing `root` yields an empty list rather than an error, matching
+/// [`get_threads_in_root`]: a fresh install with no sessions yet must enumerate
+/// as "no threads", not as a failure.
+pub async fn list_rollout_candidates(root: &Path) -> io::Result<Vec<RolloutCandidate>> {
+    if !root.exists() {
+        return Ok(Vec::new());
+    }
+    let mut scanned_files = 0usize;
+    let mut candidates = collect_files_by_updated_at(root, &mut scanned_files).await?;
+    candidates.sort_by_key(|candidate| {
+        let updated_at = candidate.updated_at.unwrap_or(OffsetDateTime::UNIX_EPOCH);
+        (Reverse(updated_at), Reverse(candidate.id))
+    });
+    Ok(candidates
+        .into_iter()
+        .map(|candidate| RolloutCandidate {
+            path: candidate.path,
+            filename_id: candidate.id,
+            updated_at: candidate.updated_at,
+        })
+        .collect())
+}
+
+/// Reads only the thread id of a rollout's first `session_meta`.
+///
+/// Returns `None` when no `session_meta` appears in the window
+/// [`HeadSummaryAccumulator::wants_more`] allows *before* it has seen one,
+/// which is `HEAD_RECORD_LIMIT` non-empty lines. That is exactly the condition
+/// under which the listing drops a rollout entirely, so `None` here means "not
+/// a listable thread".
+///
+/// This is the identity-only counterpart of [`read_head_summary`]: it stops at
+/// the first `session_meta` instead of continuing up to
+/// `HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT` lines to collect preview fields,
+/// which is the bulk of a head read.
+pub async fn read_head_thread_id(path: &Path) -> io::Result<Option<ThreadId>> {
+    use tokio::io::AsyncBufReadExt;
+
+    let path = if path.is_dir() {
+        crate::recorder::resolve_current_segment_path(path).await?
+    } else {
+        path.to_path_buf()
+    };
+    let file = tokio::fs::File::open(path).await?;
+    let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+    let mut line = String::new();
+    let mut lines_scanned = 0usize;
+
+    while lines_scanned < HEAD_RECORD_LIMIT {
+        line.clear();
+        if reader.read_line(&mut line).await? == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        lines_scanned += 1;
+        // Necessary condition for the envelope type to be `session_meta`: the
+        // literal name, or a `\uXXXX` escape that can spell one of its ASCII
+        // characters. Same sound pre-filter used by the other rollout folds.
+        if !trimmed.contains("session_meta") && !trimmed.contains("\\u") {
+            continue;
+        }
+        let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) else {
+            continue;
+        };
+        if let RolloutItem::SessionMeta(session_meta_line) = rollout_line.item {
+            return Ok(Some(session_meta_line.meta.id));
+        }
+    }
+
+    Ok(None)
+}
+
 async fn collect_flat_files_by_updated_at(
     root: &Path,
     scanned_files: &mut usize,
