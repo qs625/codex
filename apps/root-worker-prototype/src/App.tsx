@@ -91,7 +91,11 @@ import {
 } from "./lib/contextInspector";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
 import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
-import { isConversationNearBottom } from "./lib/conversationScroll";
+import {
+  isConversationNearBottom,
+  shouldTrackConversationScroll,
+  type ConversationScrollMemory,
+} from "./lib/conversationScroll";
 import {
   shouldRestoreProjectFilePreview,
 } from "./lib/filePreviewMemory";
@@ -570,13 +574,16 @@ function App() {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerThreadIdRef = useRef<string | null>(null);
   const conversationScrollRef = useRef<HTMLDivElement | null>(null);
+  const conversationScrollMemoryRef = useRef<
+    Map<string, ConversationScrollMemory>
+  >(new Map());
+  const shouldStickConversationToBottomRef = useRef(true);
   const patchReturnRef = useRef<{ tabId: string; targetId: string; threadId: string; itemId: string; path: string; index: number; scrollTop: number; trigger: HTMLElement } | null>(null);
   const conversationStateRef = useRef<ReturnType<
     typeof buildConversationState
   > | null>(null);
   const threadsRef = useRef<Thread[]>([]);
   const composerDraftsRef = useRef<ComposerDraftsByThreadId>({});
-  const shouldStickConversationToBottomRef = useRef(true);
   const isAppMountedRef = useRef(true);
   const selectedThreadIdRef = useRef<string | null>(null);
   const selectedThreadCwdRef = useRef<string | null>(null);
@@ -830,7 +837,12 @@ function App() {
     outputSummary?.selection(selectedThreadId);
     if (selectedThreadIdRef.current !== selectedThreadId) {
       selectedThreadGenerationRef.current += 1;
-      shouldStickConversationToBottomRef.current = true;
+      // The conversation list restores the incoming thread from its own
+      // memory; keep the live stick flag in sync so new cells follow only for
+      // threads that were left at the bottom (or have no memory yet).
+      shouldStickConversationToBottomRef.current =
+        conversationScrollMemoryRef.current.get(selectedThreadId ?? "")
+          ?.shouldStick ?? true;
     }
     selectedThreadIdRef.current = selectedThreadId;
     selectedThreadCwdRef.current = selectedThread?.cwd ?? null;
@@ -2170,6 +2182,14 @@ function App() {
     if (isRunConfigUpdatePending(threadId)) {
       return;
     }
+    // Sending is an explicit request to see the new turn: follow the tail even
+    // if this thread was previously left mid-conversation.
+    const sendMemory = conversationScrollMemoryRef.current.get(threadId);
+    conversationScrollMemoryRef.current.set(threadId, {
+      scrollTop: sendMemory?.scrollTop ?? 0,
+      shouldStick: true,
+    });
+    shouldStickConversationToBottomRef.current = true;
     if (isClearComposerCommand(draftToSend)) {
       await clearCurrentRootSession();
       return;
@@ -3112,10 +3132,27 @@ function App() {
     if (!container) {
       return;
     }
+    // While the hydration placeholder (or another thread's stale DOM) is
+    // mounted, the container's metrics describe that placeholder, not this
+    // thread. Treating its clamped scrollTop as user scroll would overwrite the
+    // remembered stickiness and pull a mid-conversation thread to the bottom.
+    if (
+      !selectedThreadId ||
+      !shouldTrackConversationScroll({
+        selectedThreadId,
+        isHydrationStale: isSelectedThreadHydrationStale || isLoadingThread,
+      })
+    ) {
+      return;
+    }
     shouldStickConversationToBottomRef.current = isConversationNearBottom({
       scrollHeight: container.scrollHeight,
       clientHeight: container.clientHeight,
       scrollTop: container.scrollTop,
+    });
+    conversationScrollMemoryRef.current.set(selectedThreadId, {
+      scrollTop: container.scrollTop,
+      shouldStick: shouldStickConversationToBottomRef.current,
     });
   }
 
@@ -4367,6 +4404,13 @@ function App() {
                 approvalRequests={selectedApprovalRequests}
                 conversationCells={conversationCells}
                 conversationScrollRef={conversationScrollRef}
+                conversationRestoreScroll={
+                  selectedThreadId
+                    ? conversationScrollMemoryRef.current.get(
+                        selectedThreadId,
+                      ) ?? null
+                    : null
+                }
                 composerDraft={selectedComposerDraft}
                 pendingComposerSnapshot={
                   pendingComposerSubmission?.threadId === selectedThreadId

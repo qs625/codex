@@ -31,6 +31,7 @@ import {
   resolveReasoningEffortForModel,
   type RunConfigSelection,
 } from "../lib/runConfig";
+import type { ConversationScrollMemory } from "../lib/conversationScroll";
 import { toErrorMessage } from "../lib/shared";
 import {
   MarkdownImageBasePathProvider,
@@ -1352,6 +1353,7 @@ export function ConversationPanel({
   approvalRequests,
   conversationCells,
   conversationScrollRef,
+  conversationRestoreScroll,
   composerDraft,
   pendingComposerSnapshot,
   focusedConversationItem,
@@ -1409,6 +1411,7 @@ export function ConversationPanel({
   approvalRequests: ApprovalRequest[];
   conversationCells: ConversationCell[];
   conversationScrollRef: RefObject<HTMLDivElement | null>;
+  conversationRestoreScroll?: ConversationScrollMemory | null;
   composerDraft: ComposerDraft;
   pendingComposerSnapshot: ComposerDraft | null;
   focusedConversationItem: { itemId: string; token: number } | null;
@@ -1911,6 +1914,7 @@ export function ConversationPanel({
                 cells={conversationCells}
                 conversationKey={selectedThreadId}
                 containerRef={conversationScrollRef}
+                restoreScroll={conversationRestoreScroll ?? null}
                 focusedItem={focusedConversationListItem}
                 onOpenLocalFile={openLocalFile}
                 onOpenArtifactUrl={openUserLink}
