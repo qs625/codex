@@ -1457,7 +1457,9 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct NoHttpClient;
+    #[cfg(unix)]
     impl exec_server_api::HttpClient for NoHttpClient {
         fn http_request(
             &self,
@@ -1494,6 +1496,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn launch_spec(cache: ServerToolsCache, tx_event: Sender<Event>) -> McpServerLaunchSpec {
         let config = McpServerConfig {
             transport: McpServerTransportConfig::Stdio {
@@ -1550,6 +1553,10 @@ mod tests {
     /// The read-path wiring: `AsyncManagedClient::new` must seed
     /// `startup_snapshot` from disk, so `listed_tools` answers before the child
     /// ever finishes `initialize`.
+    ///
+    /// `sh -c 'sleep 30'` is a POSIX-only stand-in for a child that never
+    /// answers, so this stays unix-only.
+    #[cfg(unix)]
     #[tokio::test]
     #[serial_test::serial(mcp_tools_cache_memo)]
     async fn cache_wiring_read_path_serves_snapshot_before_child_is_ready() {
@@ -1594,6 +1601,7 @@ mod tests {
         fixture.shutdown().await;
     }
 
+    #[cfg(unix)]
     fn cached_tool(server_name: &str, tool_name: &str) -> ToolInfo {
         ToolInfo {
             server_name: server_name.to_string(),
