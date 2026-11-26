@@ -1755,10 +1755,10 @@ impl ThreadRequestProcessor {
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
         let trace_enabled = model_service::ProviderPhase::enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
-        let read_started = trace_enabled.then(std::time::Instant::now);
         let thread_id = ThreadId::from_string(&params.thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
 
+        let subtree_started = trace_enabled.then(std::time::Instant::now);
         let subtree_thread_ids = self
             .thread_agent_directory_runtime
             .list_agent_subtree_thread_ids(thread_id)
@@ -1768,6 +1768,7 @@ impl ThreadRequestProcessor {
                     "failed to list agent subtree for thread id {thread_id}: {err}"
                 ))
             })?;
+        let subtree_list = subtree_started.map(|started| started.elapsed());
         let mut thread_ids = vec![thread_id];
         let mut seen = HashSet::from([thread_id]);
         for subtree_thread_id in subtree_thread_ids {
@@ -1777,6 +1778,7 @@ impl ThreadRequestProcessor {
         }
 
         let mut archive_thread_ids = Vec::new();
+        let parent_read_started = trace_enabled.then(std::time::Instant::now);
         match self
             .thread_store
             .read_thread(StoreReadThreadParams {
@@ -1809,6 +1811,8 @@ impl ThreadRequestProcessor {
             }
             Err(err) => return Err(thread_store_archive_error("archive", err)),
         }
+        let parent_read = parent_read_started.map(|started| started.elapsed());
+        let descendant_reads_started = trace_enabled.then(std::time::Instant::now);
         for descendant_thread_id in thread_ids.into_iter().skip(1) {
             match self
                 .thread_store
@@ -1831,6 +1835,7 @@ impl ThreadRequestProcessor {
                 }
             }
         }
+        let descendant_reads = descendant_reads_started.map(|started| started.elapsed());
 
         let mut archived_thread_ids = Vec::new();
         let Some((parent_thread_id, descendant_thread_ids)) = archive_thread_ids.split_first()
@@ -1838,7 +1843,6 @@ impl ThreadRequestProcessor {
             return Ok((ThreadArchiveResponse {}, archived_thread_ids));
         };
 
-        let read_phase = read_started.map(|started| started.elapsed());
         let prepare_started = trace_enabled.then(std::time::Instant::now);
         self.prepare_thread_for_archive(*parent_thread_id).await;
         let prepare_phase = prepare_started.map(|started| started.elapsed());
@@ -1856,24 +1860,11 @@ impl ThreadRequestProcessor {
             Err(err) => return Err(thread_store_archive_error("archive", err)),
         }
         let archive_phase = archive_started.map(|started| started.elapsed());
-        if let Some(total) = total_started.map(|started| started.elapsed())
-            && total >= Duration::from_millis(200)
-        {
-            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
-            tracing::warn!(
-                target: "app_server.performance",
-                event = "thread_archive_response_phases",
-                rpc_method = "thread/archive",
-                %thread_id,
-                descendants = descendant_thread_ids.len(),
-                total_ms = ms(Some(total)),
-                read_threads_ms = ms(read_phase),
-                prepare_thread_for_archive_ms = ms(prepare_phase),
-                archive_thread_store_ms = ms(archive_phase),
-                "thread archive response phase timing"
-            );
-        }
 
+        // Descendants are archived after the parent, and each one runs its own
+        // live shutdown. That work has to stay inside `total_ms`, so it gets
+        // its own lap and the summary is emitted only after the loop.
+        let descendants_started = trace_enabled.then(std::time::Instant::now);
         for descendant_thread_id in descendant_thread_ids.iter().rev().copied() {
             self.prepare_thread_for_archive(descendant_thread_id).await;
             match self
@@ -1892,6 +1883,27 @@ impl ThreadRequestProcessor {
                     );
                 }
             }
+        }
+        let descendants_archive = descendants_started.map(|started| started.elapsed());
+        if let Some(total) = total_started.map(|started| started.elapsed())
+            && total >= Duration::from_millis(200)
+        {
+            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "thread_archive_response_phases",
+                rpc_method = "thread/archive",
+                %thread_id,
+                descendants = descendant_thread_ids.len(),
+                total_ms = ms(Some(total)),
+                subtree_list_ms = ms(subtree_list),
+                parent_read_ms = ms(parent_read),
+                descendant_reads_ms = ms(descendant_reads),
+                prepare_thread_for_archive_ms = ms(prepare_phase),
+                archive_thread_store_ms = ms(archive_phase),
+                descendants_archive_ms = ms(descendants_archive),
+                "thread archive response phase timing"
+            );
         }
 
         Ok((ThreadArchiveResponse {}, archived_thread_ids))
