@@ -166,6 +166,18 @@ impl MarketplaceError {
     fn io(context: &'static str, source: io::Error) -> Self {
         Self::Io { context, source }
     }
+
+    /// Whether this is a *local source path spec* error: the plugin author wrote
+    /// a path that is not `./`-relative or that escapes the marketplace root.
+    /// These are author config mistakes with no user action, distinct from real
+    /// resolve failures (IO, missing files) that must stay at WARN.
+    fn is_local_source_path_spec(&self) -> bool {
+        matches!(
+            self,
+            Self::InvalidMarketplaceFile { message, .. }
+                if message.starts_with("local plugin source path")
+        )
+    }
 }
 
 pub fn find_marketplace_plugin(
@@ -458,12 +470,30 @@ fn resolve_supported_plugin_source(
         source => match resolve_plugin_source(marketplace_path, source) {
             Ok(source) => Some(source),
             Err(err) => {
-                warn!(
-                    path = %marketplace_path.display(),
-                    plugin = plugin_name,
-                    error = %err,
-                    "skipping marketplace plugin that failed to resolve"
-                );
+                if err.is_local_source_path_spec() {
+                    // Author config mistake (e.g. a `../../` path escaping the
+                    // marketplace root). It has no user action and would re-log
+                    // on every marketplace read, so report it once per
+                    // (marketplace, plugin, message) at INFO.
+                    let key = format!(
+                        "marketplace-source-path|{}|{plugin_name}|{err}",
+                        marketplace_path.display()
+                    );
+                    let path = marketplace_path.display();
+                    let error = err.to_string();
+                    codex_config_types::info_skipped_hook_handler_once(&key, || {
+                        format!(
+                            "skipping marketplace plugin that failed to resolve (path: {path}, plugin: {plugin_name}): {error}"
+                        )
+                    });
+                } else {
+                    warn!(
+                        path = %marketplace_path.display(),
+                        plugin = plugin_name,
+                        error = %err,
+                        "skipping marketplace plugin that failed to resolve"
+                    );
+                }
                 None
             }
         },

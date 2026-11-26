@@ -1581,7 +1581,24 @@ fn warn_missing_analytics_context(
         }
         MissingAnalyticsContext::ThreadMetadata => ("thread_metadata", None),
     };
-    tracing::warn!(
+    // This fires when an item-completed notification arrives before the
+    // thread's connection/metadata state has been ingested (concurrent
+    // connections, multiple app-server clients). It is tolerable reordering in
+    // analytics, not a lost `started` notification, so it is INFO and reported
+    // once per (thread, missing context, event) for the process instead of on
+    // every occurrence.
+    warn_missing_analytics_context_once(drop_site, missing_context, connection_id);
+}
+
+fn warn_missing_analytics_context_once(
+    drop_site: &AnalyticsDropSite<'_>,
+    missing_context: &str,
+    connection_id: Option<u64>,
+) {
+    if !missing_context_report_is_new(drop_site.thread_id, missing_context, drop_site.event_name) {
+        return;
+    }
+    tracing::info!(
         thread_id = %drop_site.thread_id,
         turn_id = ?drop_site.turn_id,
         review_id = ?drop_site.review_id,
@@ -1591,6 +1608,31 @@ fn warn_missing_analytics_context(
         "dropping {} analytics event: missing analytics context",
         drop_site.event_name
     );
+}
+
+/// Returns `true` the first time `(thread, missing_context, event)` is seen in
+/// this process, `false` after. Kept as a named function so the dedup contract
+/// is unit-testable without a tracing subscriber.
+fn missing_context_report_is_new(
+    thread_id: &str,
+    missing_context: &str,
+    event_name: &'static str,
+) -> bool {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::OnceLock;
+    use std::sync::PoisonError;
+
+    static SEEN: OnceLock<Mutex<HashSet<(String, String, &'static str)>>> = OnceLock::new();
+    let mut seen = SEEN
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    seen.insert((
+        thread_id.to_string(),
+        missing_context.to_string(),
+        event_name,
+    ))
 }
 
 fn tracked_tool_item_id(item: &ThreadItem) -> Option<&str> {
@@ -2843,6 +2885,114 @@ mod tests {
     use protocol::models::SandboxEnforcement;
     use protocol::permissions::FileSystemSandboxPolicy;
     use protocol::permissions::NetworkSandboxPolicy;
+
+    /// A completed tool item that never got a `started` notification is a real
+    /// analytics loss; it must stay at WARN (the missing-context demotion only
+    /// covers tolerable reordering).
+    #[tokio::test]
+    async fn missing_item_started_notification_stays_warn() {
+        use codex_utils_absolute_path::test_support::PathBufExt;
+        use codex_utils_absolute_path::test_support::test_path_buf;
+        use tracing::Level;
+        use tracing_subscriber::fmt::format::FmtSpan;
+        use tracing_test::internal::MockWriter;
+
+        let mut reducer = AnalyticsReducer::default();
+        // Seed turn state so the code reaches the started-notification check
+        // instead of the earlier "missing turn state" branch.
+        reducer.turns.insert(
+            "turn-warn-test".to_string(),
+            TurnState {
+                connection_id: None,
+                thread_id: Some("thread-warn-test".to_string()),
+                num_input_images: None,
+                resolved_config: None,
+                started_at: None,
+                token_usage: None,
+                completed: None,
+                latest_diff: None,
+                steer_count: 0,
+                tool_counts: TurnToolCounts::default(),
+            },
+        );
+
+        let notification =
+            ServerNotification::ItemCompleted(app_server_protocol::ItemCompletedNotification {
+                item: ThreadItem::CommandExecution {
+                    id: "item-warn-test".to_string(),
+                    command: "echo hi".to_string(),
+                    cwd: test_path_buf("/tmp").abs(),
+                    process_id: None,
+                    source: CommandExecutionSource::Agent,
+                    status: CommandExecutionStatus::Completed,
+                    initial_wait_ms: None,
+                    notify_on: None,
+                    command_actions: Vec::new(),
+                    aggregated_output: None,
+                    exit_code: Some(0),
+                    duration_ms: Some(1),
+                },
+                thread_id: "thread-warn-test".to_string(),
+                turn_id: "turn-warn-test".to_string(),
+                completed_at_ms: 1,
+            });
+
+        let buffer: &'static std::sync::Mutex<Vec<u8>> =
+            Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+        let subscriber = tracing_subscriber::fmt()
+            .with_level(true)
+            .with_ansi(false)
+            .with_max_level(Level::WARN)
+            .with_span_events(FmtSpan::NONE)
+            .with_writer(MockWriter::new(buffer))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let mut out = Vec::new();
+        reducer.ingest_notification(notification, &mut out).await;
+
+        let logs =
+            String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs");
+        assert!(
+            logs.contains("WARN") && logs.contains("missing item started notification"),
+            "true-loss path must stay WARN: {logs}"
+        );
+    }
+
+    /// Repeated missing-context drops for the same (thread, reason, event) must
+    /// be reported once; a different thread/reason/event is still reported.
+    #[test]
+    fn missing_context_reports_are_deduplicated_per_thread_reason_event() {
+        let thread = "dedup-test-thread-01a2";
+        assert!(missing_context_report_is_new(
+            thread,
+            "thread_connection",
+            "tool item"
+        ));
+        assert!(!missing_context_report_is_new(
+            thread,
+            "thread_connection",
+            "tool item"
+        ));
+        // Different reason for the same thread is a distinct report.
+        assert!(missing_context_report_is_new(
+            thread,
+            "thread_metadata",
+            "tool item"
+        ));
+        // Different event name for the same thread+reason is distinct.
+        assert!(missing_context_report_is_new(
+            thread,
+            "thread_connection",
+            "turn"
+        ));
+        // Different thread is distinct.
+        assert!(missing_context_report_is_new(
+            "dedup-test-thread-other",
+            "thread_connection",
+            "tool item"
+        ));
+    }
 
     #[test]
     fn managed_full_disk_with_restricted_network_reports_external_sandbox() {
