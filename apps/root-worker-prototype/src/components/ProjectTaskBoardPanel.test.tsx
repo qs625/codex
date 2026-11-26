@@ -14,8 +14,12 @@ import {
 import { isChatCompatCwd } from "../lib/chatCompat";
 import {
   clampProjectTaskTab,
+  initialProjectTaskListSelection,
+  PROJECT_TASK_LIST_PAGE_SIZE,
+  projectTaskListPage,
   projectTaskListTab,
   projectTaskStatusCounts,
+  reduceProjectTaskListSelection,
   resolveProjectTaskTab,
 } from "../lib/projectTaskList";
 import type { ProjectTask } from "../types";
@@ -740,9 +744,12 @@ test("card carries the assignee and no repeated status text", () => {
   assert.doesNotMatch(html, /Done/);
   assert.doesNotMatch(html, /project-task-status-glyph/);
   assert.doesNotMatch(html, /project-task-card-status/);
-  // The identity line is the assignee, with a label and a leading initial.
+  // The identity line is the assignee: a leading initial plus the name, with no
+  // "Assignee"/"处理人" text label above it.
   assert.match(html, /project-task-card-actor/);
-  assert.match(html, /Assignee/);
+  assert.doesNotMatch(html, /Assignee/);
+  assert.doesNotMatch(html, /处理人/);
+  assert.doesNotMatch(html, /project-task-card-actor-label/);
   assert.match(html, /owner_dev_3/);
   assert.match(html, /project-task-card-avatar/);
 });
@@ -771,7 +778,10 @@ test("an unassigned card renders a visible, non-empty placeholder", () => {
   assert.match(html, /project-task-agent-unassigned/);
   // Not an empty slot: the avatar still renders a glyph and is marked as such.
   assert.match(html, /project-task-card-avatar unassigned/);
-  assert.match(html, /project-task-card-actor-label/);
+  assert.match(html, /project-task-card-actor-name project-task-agent-unassigned/);
+  // Still no text label, assigned or not.
+  assert.doesNotMatch(html, /project-task-card-actor-label/);
+  assert.doesNotMatch(html, /Assignee/);
 });
 
 test("the card stands on its own outside the column", () => {
@@ -878,7 +888,11 @@ test("the header collapses to the plus icon only below the default panel width",
 
 // --- Task list inside Thread analysis -------------------------------------
 
-function renderList(tasks: ProjectTask[], requested: ProjectTask["status"] | null = null) {
+function renderList(
+  tasks: ProjectTask[],
+  requested: ProjectTask["status"] | null = null,
+  page = 1,
+) {
   // Same derivation the container uses, so these tests exercise the real
   // default/fallback rules instead of handing the view a tab directly.
   const tab = projectTaskListTab(tasks, requested);
@@ -890,6 +904,8 @@ function renderList(tasks: ProjectTask[], requested: ProjectTask["status"] | nul
       onSelectTab={() => {}}
       onSelectTask={() => {}}
       onBack={() => {}}
+      page={page}
+      onSelectPage={() => {}}
     />,
   );
 }
@@ -1031,8 +1047,7 @@ test("the list container closes an open detail when the project changes", () => 
     section.indexOf("useLayoutEffect(() => {"),
     section.indexOf("}, [cwd]);"),
   );
-  assert.match(resetEffect, /setSelectedTaskId\(null\)/);
-  assert.match(resetEffect, /setRequestedTab\(null\)/);
+  assert.match(resetEffect, /dispatch\(\{ type: "reset" \}\)/);
   assert.match(section, /}, \[cwd\]\);/);
 });
 
@@ -1054,4 +1069,133 @@ test("the shared snapshot hook keeps the refresh gate and null-scope reset", () 
   assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
   // Stale responses for a previous project are dropped.
   assert.match(source, /isProjectTaskSnapshotCurrent\(requestCwd, currentCwdRef\.current\)/);
+});
+
+// --- Paging ---------------------------------------------------------------
+
+function doingTasks(count: number): ProjectTask[] {
+  return Array.from({ length: count }, (_, index) =>
+    listTask(`p${index + 1}`, "doing"),
+  );
+}
+
+test("the list shows five rows per page and the rest on the next page", () => {
+  assert.equal(PROJECT_TASK_LIST_PAGE_SIZE, 5);
+  const tasks = doingTasks(7);
+
+  const first = projectTaskListPage(tasks, 1);
+  assert.equal(first.page, 1);
+  assert.equal(first.pageCount, 2);
+  assert.equal(first.items.length, 5);
+
+  const second = projectTaskListPage(tasks, 2);
+  assert.equal(second.page, 2);
+  assert.equal(second.items.length, 2);
+
+  const html = renderList(tasks, "doing", 1);
+  assert.equal((html.match(/data-task-id=/g) ?? []).length, 5);
+  assert.match(html, /project-task-list-pager/);
+  assert.match(html, />1 \/ 2</);
+
+  const pageTwo = renderList(tasks, "doing", 2);
+  assert.equal((pageTwo.match(/data-task-id=/g) ?? []).length, 2);
+  assert.match(pageTwo, />2 \/ 2</);
+});
+
+test("the pager disables the direction it cannot go", () => {
+  const tasks = doingTasks(7);
+  // "Enabled" has to exclude `disabled`, otherwise a permanently disabled
+  // pager would still match and the guard would be vacuous.
+  const enabled = (label: string) =>
+    new RegExp(`<button(?![^>]*disabled)[^>]*class="project-task-pager-button"[^>]*>${label}<`);
+  const disabled = (label: string) =>
+    new RegExp(`<button[^>]*class="project-task-pager-button" disabled=""[^>]*>${label}<`);
+
+  const first = renderList(tasks, "doing", 1);
+  // Previous is disabled on page 1, Next stays available.
+  assert.match(first, disabled("Previous"));
+  assert.doesNotMatch(first, disabled("Next"));
+  assert.match(first, enabled("Next"));
+
+  const last = renderList(tasks, "doing", 2);
+  assert.match(last, enabled("Previous"));
+  assert.match(last, disabled("Next"));
+  assert.doesNotMatch(last, disabled("Previous"));
+
+  // Sanity: the "enabled" pattern really rejects a disabled button.
+  assert.doesNotMatch(
+    '<button type="button" class="project-task-pager-button" disabled="">Next</button>',
+    enabled("Next"),
+  );
+});
+
+test("a single page renders no pager at all", () => {
+  const html = renderList(doingTasks(5), "doing", 1);
+  assert.equal(projectTaskListPage(doingTasks(5), 1).pageCount, 1);
+  assert.equal((html.match(/data-task-id=/g) ?? []).length, 5);
+  assert.doesNotMatch(html, /project-task-list-pager/);
+  assert.doesNotMatch(html, /Previous/);
+  assert.doesNotMatch(html, /Next/);
+});
+
+test("an out-of-range page is clamped to the last page instead of going blank", () => {
+  const tasks = doingTasks(7);
+  const clamped = projectTaskListPage(tasks, 9);
+  assert.equal(clamped.page, 2);
+  assert.equal(clamped.pageCount, 2);
+  assert.equal(clamped.items.length, 2);
+
+  // The view honours the clamp: page 9 of 2 still renders rows.
+  const html = renderList(tasks, "doing", 9);
+  assert.equal((html.match(/data-task-id=/g) ?? []).length, 2);
+  assert.match(html, />2 \/ 2</);
+});
+
+test("switching the status tab resets the page to the first one", () => {
+  // Behaviour, not wiring: the reducer is what the container runs.
+  let selection = reduceProjectTaskListSelection(
+    initialProjectTaskListSelection,
+    { type: "select-page", page: 3 },
+  );
+  assert.equal(selection.page, 3);
+  selection = reduceProjectTaskListSelection(selection, {
+    type: "select-tab",
+    tab: "done",
+  });
+  assert.equal(selection.tab, "done");
+  assert.equal(selection.page, 1);
+
+  // Leaving the project forgets the tab, the page and the open task.
+  selection = reduceProjectTaskListSelection(
+    { tab: "done", page: 2, taskId: "p6" },
+    { type: "reset" },
+  );
+  assert.deepEqual(selection, initialProjectTaskListSelection);
+});
+
+test("the card carries no Assignee text label in either locale", () => {
+  const assigned = renderCard(
+    makeTask({
+      status: "doing",
+      progress: [{ seq: 1, text: "started", author: "owner_dev_3", at: 1 }],
+    }),
+  );
+  const unassigned = renderCard(makeTask({ progress: [] }));
+  for (const html of [assigned, unassigned]) {
+    assert.doesNotMatch(html, /Assignee/);
+    assert.doesNotMatch(html, /处理人/);
+    assert.doesNotMatch(html, /project-task-card-actor-label/);
+  }
+  // The identity line survives: avatar + name, or the italic placeholder.
+  assert.match(assigned, /project-task-card-avatar/);
+  assert.match(assigned, /project-task-card-actor-name">owner_dev_3/);
+  assert.match(unassigned, /project-task-agent-unassigned/);
+  // And the label's CSS and i18n key are gone from the source of truth.
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /project-task-card-actor-label/);
+  const catalog = readFileSync(
+    new URL("../i18n/catalogs/projectTasks.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(catalog, /cardAssignee/);
 });

@@ -10874,6 +10874,36 @@ button.input-fact-content {
   gap: 8px;
 }
 
+.project-task-list-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.project-task-pager-button {
+  padding: 3px 10px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #57534e;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.project-task-pager-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.project-task-pager-indicator {
+  color: #78716c;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .project-task-card {
   display: flex;
   width: 100%;
@@ -10895,8 +10925,8 @@ button.input-fact-content {
   border-radius: 10px;
 }
 
-/* The card's identity line: a small "Assignee" label above the name, with a
-   leading initial so the handler reads as a person, not as stray metadata.
+/* The card's identity line: a leading initial plus the name, so the handler
+   reads as a person, not as stray metadata. No text label sits above it.
    The card no longer repeats the status glyph/word — its column already says
    it — so this line is free to carry the assignee for every status. */
 .project-task-card-actor {
@@ -10935,15 +10965,6 @@ button.input-fact-content {
   min-width: 0;
   flex-direction: column;
   gap: 1px;
-}
-
-.project-task-card-actor-label {
-  color: #78716c;
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  line-height: 1.1;
-  text-transform: uppercase;
 }
 
 .project-task-card-actor-name {

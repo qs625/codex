@@ -4,6 +4,7 @@ import React, {
   useId,
   useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -39,9 +40,12 @@ import {
   useProjectTaskSnapshot,
 } from "./useProjectTaskSnapshot";
 import {
+  initialProjectTaskListSelection,
   PROJECT_TASK_LIST_TABS,
+  projectTaskListPage,
   projectTaskListTab,
   projectTaskStatusCounts,
+  reduceProjectTaskListSelection,
 } from "../lib/projectTaskList";
 
 type ProjectTaskBoardPanelProps = {
@@ -351,9 +355,6 @@ export function ProjectTaskCard({
           {initial ?? "?"}
         </span>
         <span className="project-task-card-actor-body">
-          <span className="project-task-card-actor-label">
-            {t("cardAssignee")}
-          </span>
           {agent.label ? (
             <span
               className="project-task-card-actor-name"
@@ -757,6 +758,8 @@ export function ProjectTaskListView({
   onSelectTask,
   onBack,
   onSendTaskMessage,
+  page,
+  onSelectPage,
 }: {
   tasks: ProjectTask[];
   tab: ProjectTaskStatus | null;
@@ -765,6 +768,8 @@ export function ProjectTaskListView({
   onSelectTask: (id: string) => void;
   onBack: () => void;
   onSendTaskMessage?: (text: string) => Promise<void>;
+  page: number;
+  onSelectPage: (page: number) => void;
 }) {
   const { t } = useI18n("projectTasks");
   const counts = projectTaskStatusCounts(tasks);
@@ -797,6 +802,10 @@ export function ProjectTaskListView({
   // `tab` comes from resolve/clamp, which only ever returns a status that has
   // at least one task, so this list is never empty here.
   const visibleTasks = tasks.filter((task) => task.status === tab);
+  const { page: currentPage, pageCount, items } = projectTaskListPage(
+    visibleTasks,
+    page,
+  );
 
   return (
     <section
@@ -839,7 +848,7 @@ export function ProjectTaskListView({
         role="tabpanel"
         aria-labelledby={`project-task-tab-${tab}`}
       >
-        {visibleTasks.map((task) => (
+        {items.map((task) => (
           <ProjectTaskCard
             key={task.id}
             task={task}
@@ -848,6 +857,32 @@ export function ProjectTaskListView({
           />
         ))}
       </div>
+      {pageCount > 1 ? (
+        <div className="project-task-list-pager">
+          <button
+            type="button"
+            className="project-task-pager-button"
+            disabled={currentPage <= 1}
+            onClick={() => onSelectPage(currentPage - 1)}
+          >
+            {t("previousPage")}
+          </button>
+          <span className="project-task-pager-indicator">
+            {t("pageIndicator", {
+              page: currentPage,
+              total: pageCount,
+            })}
+          </span>
+          <button
+            type="button"
+            className="project-task-pager-button"
+            disabled={currentPage >= pageCount}
+            onClick={() => onSelectPage(currentPage + 1)}
+          >
+            {t("nextPage")}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -870,23 +905,23 @@ export function ProjectTaskListSection({
   onSendTaskMessage?: (text: string) => Promise<void>;
 }) {
   const { state } = useProjectTaskSnapshot({ cwd, active });
-  const [requestedTab, setRequestedTab] = useState<ProjectTaskStatus | null>(
-    null,
+  const [selection, dispatch] = useReducer(
+    reduceProjectTaskListSelection,
+    initialProjectTaskListSelection,
   );
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const tasks = state.status === "loading" ? [] : state.tasks;
   // A remembered tab can go empty when the data moves (the last in-progress
   // task is completed). Fall back instead of rendering an empty pane the user
   // has no obvious way to leave.
   const tab = useMemo(
-    () => projectTaskListTab(tasks, requestedTab),
-    [tasks, requestedTab],
+    () => projectTaskListTab(tasks, selection.tab),
+    [tasks, selection.tab],
   );
 
-  // Leaving the project closes any open detail view and forgets the tab.
+  // Leaving the project closes any open detail view, forgets the tab and
+  // returns to the first page.
   useLayoutEffect(() => {
-    setSelectedTaskId(null);
-    setRequestedTab(null);
+    dispatch({ type: "reset" });
   }, [cwd]);
 
   if (state.status === "loading") {
@@ -897,11 +932,13 @@ export function ProjectTaskListSection({
     <ProjectTaskListView
       tasks={tasks}
       tab={tab}
-      selectedTaskId={selectedTaskId}
-      onSelectTab={setRequestedTab}
-      onSelectTask={setSelectedTaskId}
-      onBack={() => setSelectedTaskId(null)}
+      selectedTaskId={selection.taskId}
+      onSelectTab={(status) => dispatch({ type: "select-tab", tab: status })}
+      onSelectTask={(taskId) => dispatch({ type: "select-task", taskId })}
+      onBack={() => dispatch({ type: "back" })}
       onSendTaskMessage={onSendTaskMessage}
+      page={selection.page}
+      onSelectPage={(page) => dispatch({ type: "select-page", page })}
     />
   );
 }
