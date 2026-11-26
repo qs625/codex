@@ -1494,7 +1494,8 @@ mod tests {
 
     #[tokio::test]
     async fn provider_without_sparse_defaults_keeps_uncached_empty_manager() {
-        // ark/modelhub expose no discoverable catalog, so they must keep the
+        // Without sparse defaults, command auth, or ambient Codex backend auth,
+        // nothing triggers a `/models` refresh, so the provider keeps the
         // pre-existing empty, uncached manager instead of gaining a scoped cache.
         let provider = create_model_provider_for_id(
             "ark",
