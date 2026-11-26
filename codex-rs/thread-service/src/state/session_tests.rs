@@ -224,3 +224,60 @@ async fn set_rate_limits_carries_credits_and_plan_type_from_codex_to_codex_other
         })
     );
 }
+
+fn orphan_clamp_state_with_start(start: Option<usize>) -> SessionState {
+    let session_configuration =
+        futures::executor::block_on(make_session_configuration_for_tests());
+    let mut state = SessionState::new(session_configuration);
+    state.set_compact_window_start_for_test(start);
+    state
+}
+
+/// A single mid-history removal strictly before the start shifts the start left
+/// by one, keeping it on the same logical boundary.
+#[test]
+fn compact_window_start_shifts_left_for_removal_before_start() {
+    let mut state = orphan_clamp_state_with_start(Some(4));
+    state.shift_compact_window_start_for_removed_indices(&[2]);
+    assert_eq!(state.compact_replacement_history_len(), Some(3));
+}
+
+/// A removal at or after the start leaves the start unchanged.
+#[test]
+fn compact_window_start_unchanged_for_removal_after_start() {
+    let mut state = orphan_clamp_state_with_start(Some(2));
+    state.shift_compact_window_start_for_removed_indices(&[5]);
+    assert_eq!(state.compact_replacement_history_len(), Some(2));
+}
+
+/// A removal exactly at the start does not move it: only strictly-before
+/// removals count.
+#[test]
+fn compact_window_start_unchanged_for_removal_at_start() {
+    let mut state = orphan_clamp_state_with_start(Some(2));
+    state.shift_compact_window_start_for_removed_indices(&[2]);
+    assert_eq!(state.compact_replacement_history_len(), Some(2));
+}
+
+/// Multiple removals spanning the start shift it by only the count strictly
+/// before it, not the total removal count.
+#[test]
+fn compact_window_start_shifts_by_only_pre_start_removals() {
+    let mut state = orphan_clamp_state_with_start(Some(3));
+    // Indices 1 and 2 are before the start; 3 (at start) and 5 (after) do not
+    // count. Total removals is 4, but the start must drop by only 2.
+    state.shift_compact_window_start_for_removed_indices(&[1, 2, 3, 5]);
+    assert_eq!(state.compact_replacement_history_len(), Some(1));
+}
+
+/// The start never grows and a `None` start stays `None`.
+#[test]
+fn compact_window_start_never_grows_or_becomes_some() {
+    let mut none_state = orphan_clamp_state_with_start(None);
+    none_state.shift_compact_window_start_for_removed_indices(&[0, 1]);
+    assert_eq!(none_state.compact_replacement_history_len(), None);
+
+    let mut zero_state = orphan_clamp_state_with_start(Some(0));
+    zero_state.shift_compact_window_start_for_removed_indices(&[0, 1, 2]);
+    assert_eq!(zero_state.compact_replacement_history_len(), Some(0));
+}
