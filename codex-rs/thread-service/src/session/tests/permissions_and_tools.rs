@@ -386,6 +386,7 @@ Reload developer instructions v2.
             None,
             turn_environments,
             /*timings*/ None,
+            /*load_skills*/ true,
         )
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;
@@ -413,6 +414,115 @@ Reload developer instructions v2.
             .iter()
             .any(|text| text.contains("Reload developer instructions v1.")),
         "did not expect stale current role instructions in init context, got {developer_texts:?}"
+    );
+}
+
+/// The resume/fork reconstruction turn passes `load_skills=false` because its
+/// `TurnContext` is consumed only for `truncation_policy` and the recorded model
+/// slug; `build_initial_context` (which reads skills) runs only on the
+/// New/Cleared arm. Guard both halves of that contract: with a real on-disk
+/// skill, `load_skills=true` loads it while `load_skills=false` returns an empty
+/// outcome, yet the fields reconstruction actually reads stay identical.
+#[tokio::test]
+async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_fields() {
+    let codex_home = tempfile::tempdir().expect("create temp dir");
+    let skill_dir = codex_home.path().join("skills").join("demo");
+    std::fs::create_dir_all(&skill_dir).expect("create skill dir");
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: demo\ndescription: Demo skill for the load_skills gate test\n---\n\n# Demo\n",
+    )
+    .expect("write skill file");
+
+    let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
+        CodexAuth::from_api_key("test-api-key"),
+        Vec::new(),
+        codex_home.path(),
+        None,
+        |_| {},
+    )
+    .await;
+    let session_configuration = {
+        let state = session.state.lock().await;
+        state.session_configuration.clone()
+    };
+    let turn_environments = session
+        .resolve_turn_environments(&session_configuration.environments)
+        .expect("resolve turn environments");
+
+    let with_skills = session
+        .new_turn_from_configuration(
+            "with-skills".to_string(),
+            session_configuration.clone(),
+            None,
+            turn_environments.clone(),
+            /*timings*/ None,
+            /*load_skills*/ true,
+        )
+        .await;
+    let without_skills = session
+        .new_turn_from_configuration(
+            "without-skills".to_string(),
+            session_configuration.clone(),
+            None,
+            turn_environments,
+            /*timings*/ None,
+            /*load_skills*/ false,
+        )
+        .await;
+
+    assert!(
+        with_skills
+            .turn_skills
+            .outcome
+            .skills
+            .iter()
+            .any(|skill| skill.name == "demo"),
+        "load_skills=true must load the on-disk skill"
+    );
+    assert!(
+        without_skills.turn_skills.outcome.skills.is_empty(),
+        "load_skills=false must skip the scan and carry an empty outcome"
+    );
+    // The two fields the resume reconstruction actually consumes must be
+    // identical regardless of whether the skill scan ran.
+    assert_eq!(
+        with_skills.truncation_policy, without_skills.truncation_policy,
+        "truncation_policy must not depend on the skill scan"
+    );
+    assert_eq!(
+        with_skills.model_info.slug, without_skills.model_info.slug,
+        "model slug (used by the resume model-mismatch warning) must not depend on the skill scan"
+    );
+}
+
+/// Reverse validation for the resume skill-scan skip: if the arm split regressed
+/// to loading skills on resume (the pre-optimization behavior), this goes red.
+/// The reconstruction context for `Resumed`/`Forked` must skip the scan; only
+/// `New`/`Cleared` (which feed `build_initial_context`) may load skills.
+#[test]
+fn reconstruction_skill_scan_is_skipped_only_for_restored_history() {
+    assert!(
+        Session::initial_history_loads_reconstruction_skills(&InitialHistory::New),
+        "a new thread's init context renders skills, so it must load them"
+    );
+    assert!(
+        Session::initial_history_loads_reconstruction_skills(&InitialHistory::Cleared),
+        "a cleared thread's init context renders skills, so it must load them"
+    );
+    let resumed = InitialHistory::Resumed(ResumedHistory {
+        conversation_id: ThreadId::new(),
+        history: Vec::new(),
+        rollout_path: None,
+    });
+    assert!(
+        !Session::initial_history_loads_reconstruction_skills(&resumed),
+        "a resumed thread's reconstruction turn discards skills; it must skip the scan"
+    );
+    let forked = InitialHistory::Forked(Vec::new());
+    assert!(
+        !Session::initial_history_loads_reconstruction_skills(&forked),
+        "a forked thread's reconstruction turn discards skills; it must skip the scan"
     );
 }
 
@@ -485,6 +595,7 @@ Reload developer instructions v1.
             None,
             turn_environments,
             /*timings*/ None,
+            /*load_skills*/ true,
         )
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;

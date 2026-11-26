@@ -125,6 +125,31 @@ pub(crate) struct SessionInitTimings {
     /// The serial tail after `tokio::join!` (everything before `Session::new`
     /// returns), including `record_initial_history`.
     pub(crate) serial_tail: Option<std::time::Duration>,
+    /// Inside the serial tail: everything from the end of the join to just
+    /// before `start_session_mcp_runtime` — building the session, hooks, model
+    /// client, display history clone, and the `SessionConfigured` events.
+    pub(crate) session_setup: Option<std::time::Duration>,
+    /// Inside `session_setup`: the `model_service.create_client` await.
+    pub(crate) setup_model_client: Option<std::time::Duration>,
+    /// Inside `session_setup`: cloning the resumed rollout items into the
+    /// display-history view. This is the part that scales with history length.
+    pub(crate) setup_display_history: Option<std::time::Duration>,
+    /// Inside `session_setup`: sending the initial `SessionConfigured` events.
+    pub(crate) setup_events: Option<std::time::Duration>,
+    /// Inside `session_setup`: `build_hooks_for_config` (loads plugin hook
+    /// sources and constructs the hook runtime).
+    pub(crate) setup_hooks: Option<std::time::Duration>,
+    /// Inside `session_setup`: starting the managed network proxy, if any.
+    pub(crate) setup_network_proxy: Option<std::time::Duration>,
+    /// Inside `session_setup`: config-lock validate + export.
+    pub(crate) setup_config_lock: Option<std::time::Duration>,
+    /// Inside `session_setup`: awaiting the background stored-thread head read
+    /// that supplies the thread title/presentation.
+    pub(crate) setup_stored_head: Option<std::time::Duration>,
+    /// Inside the serial tail: the whole `start_session_mcp_runtime` call. This
+    /// is shared by resume and new spawns and used to be the black box that
+    /// `serial_tail_ms - record_initial_history_ms` only bounded.
+    pub(crate) mcp_runtime: Option<std::time::Duration>,
     /// Inside the serial tail: the whole `record_initial_history` call.
     pub(crate) record_initial_history: Option<std::time::Duration>,
     /// Sub-laps of `record_initial_history`.
@@ -240,10 +265,26 @@ impl SpawnPhases {
         }
     }
 
-    fn emit(&self, provider_id: &str, thread_id: Option<ThreadId>, ok: bool) {
+    fn emit(
+        &self,
+        provider_id: &str,
+        thread_id: Option<ThreadId>,
+        ok: bool,
+        trigger: crate::StartupPrewarmPolicy,
+    ) {
         if !self.enabled {
             return;
         }
+        // Why this spawn happened, in a field that survives in the log. A
+        // `turn/start` cold restore passes `Schedule` because a turn runs next;
+        // a `thread/read`-only restore passes `Defer`. The same thread can be
+        // cold-restored more than once, so a bare `thread_id` cannot tell a
+        // `turn/start` restore apart from a read-only one — this label is what
+        // lets the turn-start phase event be paired with its spawn.
+        let trigger = match trigger {
+            crate::StartupPrewarmPolicy::Schedule => "turn",
+            crate::StartupPrewarmPolicy::Defer => "read",
+        };
         // Record the bare uuid (`Display`), not `Debug`: log_db keys rows by
         // `thread_id` for filtering and retention partitions. `None` records no
         // field at all, so a missing id never becomes an empty-string partition.
@@ -269,7 +310,7 @@ impl SpawnPhases {
         });
         tracing::warn!(
             target: "app_server.performance",
-            event = "session_spawn_phases", provider_id, thread_id = thread_id.as_ref(), ok,
+            event = "session_spawn_phases", provider_id, thread_id = thread_id.as_ref(), ok, trigger,
             total_ms = ms(self.total),
             unaccounted_ms = ms(unaccounted),
             merge_plugin_agent_roles_ms = ms(self.merge_plugin_agent_roles),
@@ -292,6 +333,15 @@ impl SpawnPhases {
             live_thread_resume_ms = ms(self.session_init.live_thread_resume),
             // Serial tail after the join, and its own sub-laps.
             serial_tail_ms = ms(self.session_init.serial_tail),
+            session_setup_ms = ms(self.session_init.session_setup),
+            setup_model_client_ms = ms(self.session_init.setup_model_client),
+            setup_display_history_ms = ms(self.session_init.setup_display_history),
+            setup_events_ms = ms(self.session_init.setup_events),
+            setup_hooks_ms = ms(self.session_init.setup_hooks),
+            setup_network_proxy_ms = ms(self.session_init.setup_network_proxy),
+            setup_config_lock_ms = ms(self.session_init.setup_config_lock),
+            setup_stored_head_ms = ms(self.session_init.setup_stored_head),
+            mcp_runtime_ms = ms(self.session_init.mcp_runtime),
             record_initial_history_ms = ms(self.session_init.record_initial_history),
             new_default_turn_ms = ms(self.session_init.new_default_turn),
             initial_context_ms = ms(self.session_init.initial_context),
@@ -880,6 +930,7 @@ impl Codex {
             &config.model_provider_id,
             spawn_thread_id,
             session_result.is_ok(),
+            startup_prewarm_policy,
         );
         let session = session_result.map_err(|e| {
             error!("Failed to create session: {e:#}");
@@ -1131,13 +1182,21 @@ mod spawn_phase_tests {
         (captured, tracing::subscriber::set_default(subscriber))
     }
 
-    fn emit_one(thread_id: Option<ThreadId>) {
+    fn emit_one(thread_id: Option<ThreadId>, policy: crate::StartupPrewarmPolicy) {
         let mut phases = SpawnPhases::start();
         phases.mark(SpawnPhase::SessionNew);
-        phases.emit("test-provider", thread_id, true);
+        phases.emit("test-provider", thread_id, true, policy);
     }
 
     fn run_gated(thread_id: Option<ThreadId>, enabled: bool) -> String {
+        run_gated_with_policy(thread_id, enabled, crate::StartupPrewarmPolicy::Schedule)
+    }
+
+    fn run_gated_with_policy(
+        thread_id: Option<ThreadId>,
+        enabled: bool,
+        policy: crate::StartupPrewarmPolicy,
+    ) -> String {
         let home = tempfile::tempdir().unwrap();
         let flag = home.path().join("diagnostics/provider-phase-trace.flag");
         std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
@@ -1147,7 +1206,7 @@ mod spawn_phase_tests {
         }
         model_service::initialize_provider_phase_trace(home.path());
         let (captured, _guard) = capture();
-        emit_one(thread_id);
+        emit_one(thread_id, policy);
         let bytes = captured.lock().unwrap().clone();
         String::from_utf8_lossy(&bytes).into_owned()
     }
@@ -1172,6 +1231,29 @@ mod spawn_phase_tests {
         assert!(
             logged.contains("total_ms=") && logged.contains("unaccounted_ms="),
             "total/unaccounted must be present: {logged}"
+        );
+        assert!(
+            logged.contains("trigger=\"turn\""),
+            "a Schedule (turn) spawn must be labelled trigger=turn: {logged}"
+        );
+    }
+
+    /// The trigger label is the only thing that distinguishes a `turn/start`
+    /// cold restore from a read-only one on the same thread. Without it, two
+    /// resume spawns for one thread are indistinguishable in the log.
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn spawn_phases_label_defer_as_read_trigger() {
+        let thread_id = ThreadId::new();
+        let logged =
+            run_gated_with_policy(Some(thread_id), true, crate::StartupPrewarmPolicy::Defer);
+        assert!(
+            logged.contains("trigger=\"read\""),
+            "a Defer (read) spawn must be labelled trigger=read: {logged}"
+        );
+        assert!(
+            !logged.contains("trigger=\"turn\""),
+            "a Defer (read) spawn must not be labelled turn: {logged}"
         );
     }
 
@@ -1201,6 +1283,15 @@ mod spawn_phase_tests {
         assert!(enabled.live_thread_create.is_none());
         assert!(enabled.live_thread_resume.is_none());
         assert!(enabled.serial_tail.is_none());
+        assert!(enabled.session_setup.is_none());
+        assert!(enabled.setup_model_client.is_none());
+        assert!(enabled.setup_display_history.is_none());
+        assert!(enabled.setup_events.is_none());
+        assert!(enabled.setup_hooks.is_none());
+        assert!(enabled.setup_network_proxy.is_none());
+        assert!(enabled.setup_config_lock.is_none());
+        assert!(enabled.setup_stored_head.is_none());
+        assert!(enabled.mcp_runtime.is_none());
         assert!(enabled.record_initial_history.is_none());
         assert!(enabled.new_default_turn.is_none());
         assert!(enabled.initial_context.is_none());

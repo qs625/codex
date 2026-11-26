@@ -1836,6 +1836,19 @@ impl Session {
             .await;
     }
 
+    /// Whether the default turn context built by `record_initial_history` needs
+    /// a skill scan.
+    ///
+    /// `New`/`Cleared` feed that context to `build_initial_context`, which
+    /// renders the available-skills section, so the scan is required. `Resumed`
+    /// and `Forked` only feed it to `apply_rollout_reconstruction`, which reads
+    /// `truncation_policy` and (for a warning) the model slug; the skill outcome
+    /// is discarded, so the scan is skipped to keep it off the resume critical
+    /// path. The startup prewarm still warms the same cache for the real turn.
+    fn initial_history_loads_reconstruction_skills(history: &InitialHistory) -> bool {
+        matches!(history, InitialHistory::New | InitialHistory::Cleared)
+    }
+
     /// Same as `record_initial_history`, with optional sub-lap timing for the
     /// NEW-vs-RESUME spawn split. `timings` is `None` everywhere except the
     /// `Session::new` spawn path, so no clock is read otherwise.
@@ -1846,10 +1859,22 @@ impl Session {
     ) {
         let total_started = timings.as_ref().map(|_| std::time::Instant::now());
         let turn_started = timings.as_ref().map(|_| std::time::Instant::now());
+        // The default turn context built here is consumed differently by arm:
+        // - New/Cleared feed it to `record_initial_context_and_set_reference_...`,
+        //   which renders the available-skills section, so skills are needed.
+        // - Resumed/Forked only feed it to `apply_rollout_reconstruction`, which
+        //   reads `truncation_policy`, plus a model-slug warning. The skill
+        //   outcome is never read, so the cold scan there is pure waste on the
+        //   resume critical path. The startup prewarm (scheduled right before
+        //   this call for the turn path) warms the same config-keyed cache off
+        //   the critical path, so skipping it here does not move work onto the
+        //   first real turn.
+        let load_skills = Self::initial_history_loads_reconstruction_skills(&conversation_history);
         let turn_context = Box::pin(
             self.new_default_turn_with_sub_id_timed(
                 self.next_internal_sub_id(),
                 timings.as_deref_mut(),
+                load_skills,
             ),
         )
         .await;
