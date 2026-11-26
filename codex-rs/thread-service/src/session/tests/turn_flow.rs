@@ -1227,6 +1227,98 @@ async fn pre_turn_compact_triggers_on_byte_limit_without_token_limit() {
 }
 
 #[tokio::test]
+#[serial(auto_compact_test_hook)]
+async fn pre_turn_compact_triggers_on_wire_bytes_when_images_inflate_body() {
+    use protocol::models::FunctionCallOutputContentItem as Part;
+    use protocol::models::FunctionCallOutputPayload;
+
+    let (session, mut turn_context) = Box::pin(make_session_and_context()).await;
+    // Keep the token trigger far out of reach so only bytes can fire.
+    turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
+    // 1MB limit. The screenshot below serializes to >1MB on the wire, but its
+    // model-visible (token-discounted) cost is a few KB. A gate that uses the
+    // discounted number would never fire; the wire-byte gate must.
+    turn_context.model_info.auto_compact_byte_limit = Some(1_000_000);
+    let session = Arc::new(session);
+    let turn_context = Arc::new(turn_context);
+    let (session, turn_context) = Box::pin(with_test_persistence(session, turn_context)).await;
+    let call = ResponseItem::FunctionCall {
+        id: None,
+        namespace: None,
+        name: "screenshot".to_string(),
+        arguments: "{}".to_string(),
+        call_id: "call-image".to_string(),
+    };
+    let image = ResponseItem::FunctionCallOutput {
+        call_id: "call-image".to_string(),
+        output: FunctionCallOutputPayload::from_content_items(vec![
+            Part::InputText {
+                text: "<image attachment>".to_string(),
+            },
+            Part::InputImage {
+                image_url: format!("data:image/png;base64,{}", "A".repeat(1_500_000)),
+                detail: None,
+            },
+        ]),
+    };
+    session
+        .replace_history_for_test(vec![test_user_message("look"), call, image], None)
+        .await;
+
+    let compact_attempts = Arc::new(AtomicUsize::new(0));
+    let compact_attempts_for_hook = Arc::clone(&compact_attempts);
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if !matches!(reason, CompactionReason::ContextLimit)
+                || !matches!(phase, CompactionPhase::PreTurn)
+            {
+                return Some(Ok(false));
+            }
+            compact_attempts_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
+            Some(Ok(true))
+        },
+    ));
+
+    let regular_request_count = Arc::new(AtomicUsize::new(0));
+    Box::pin(crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+            request_count: Arc::clone(&regular_request_count),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    ))
+    .await;
+
+    assert_eq!(
+        compact_attempts.load(AtomicOrdering::SeqCst),
+        1,
+        "a wire-byte overrun hidden by image token discounting must still compact"
+    );
+}
+
+#[tokio::test]
 async fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
     let (session, mut turn_context) = make_session_and_context().await;
     turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
@@ -2520,6 +2612,144 @@ fn suffix_trim_plan_protects_current_input_when_followed_by_injections() {
     );
     assert_eq!(trimmed.protected_start, 2);
     assert_eq!(trimmed.protected_end, 4);
+}
+
+fn snapshot_with_items(items: Vec<ResponseItem>) -> crate::state::InMemoryHistorySnapshot {
+    crate::state::InMemoryHistorySnapshot {
+        items,
+        reference_context_item: None,
+        compact_window_start: None,
+    }
+}
+
+#[test]
+fn recovery_trim_without_byte_limit_advances_one_item_per_attempt() {
+    let snapshot = snapshot_with_items(vec![
+        test_user_message("prefix"),
+        test_user_message("suffix-1"),
+        test_user_message("suffix-2"),
+        test_user_message("current input"),
+    ]);
+    let protected = Some((3, 4));
+    assert_eq!(
+        crate::session::turn::recovery_trim_for_byte_budget(&snapshot, protected, 0, None),
+        0
+    );
+    assert_eq!(
+        crate::session::turn::recovery_trim_for_byte_budget(&snapshot, protected, 1, None),
+        1
+    );
+}
+
+#[test]
+fn recovery_trim_with_byte_limit_trims_suffix_to_budget_in_one_step() {
+    // Two large suffix items push the retained suffix well past a small byte
+    // limit; a byte budget must drop both in one attempt instead of one each.
+    let big = |text: String| ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText { text }],
+        phase: None,
+    };
+    let snapshot = snapshot_with_items(vec![
+        test_user_message("prefix"),
+        big("s".repeat(600_000)),
+        big("s".repeat(600_000)),
+        test_user_message("current input"),
+    ]);
+    let protected = Some((3, 4));
+    let trim = crate::session::turn::recovery_trim_for_byte_budget(
+        &snapshot,
+        protected,
+        /*min_trim*/ 1,
+        /*byte_limit*/ Some(1_000_000),
+    );
+    assert_eq!(trim, 2, "both oversized suffix items must be trimmed at once");
+}
+
+#[test]
+fn recovery_trim_never_regresses_below_floor() {
+    // A byte limit that already fits must not trim less than the monotonic
+    // floor, so repeated failures still make progress.
+    let snapshot = snapshot_with_items(vec![
+        test_user_message("prefix"),
+        test_user_message("suffix"),
+        test_user_message("current input"),
+    ]);
+    let protected = Some((2, 3));
+    let trim = crate::session::turn::recovery_trim_for_byte_budget(
+        &snapshot,
+        protected,
+        /*min_trim*/ 3,
+        /*byte_limit*/ Some(1_000_000_000),
+    );
+    assert_eq!(trim, 3);
+}
+
+#[test]
+fn recovery_trim_reaches_byte_target_for_front_loaded_images_in_one_step() {
+    // Mirrors the real failure shape: a few very large image tool outputs sit at
+    // the front of history, so one-item-per-attempt trimming would walk dozens
+    // of rounds. A single byte-aware trim must bring the whole next body under
+    // half the limit by advancing prefix_start past the big items.
+    use protocol::models::FunctionCallOutputContentItem as Part;
+    use protocol::models::FunctionCallOutputPayload;
+
+    let mut items = Vec::new();
+    items.push(test_user_message("older context"));
+    for index in 0..3 {
+        let call_id = format!("call-img-{index}");
+        items.push(ResponseItem::FunctionCall {
+            id: None,
+            namespace: None,
+            name: "screenshot".to_string(),
+            arguments: "{}".to_string(),
+            call_id: call_id.clone(),
+        });
+        items.push(ResponseItem::FunctionCallOutput {
+            call_id,
+            output: FunctionCallOutputPayload::from_content_items(vec![
+                Part::InputText {
+                    text: "<image>".to_string(),
+                },
+                Part::InputImage {
+                    image_url: format!("data:image/png;base64,{}", "A".repeat(2_000_000)),
+                    detail: None,
+                },
+            ]),
+        });
+    }
+    for index in 0..10 {
+        items.push(test_user_message(&format!("filler {index}")));
+    }
+    items.push(test_user_message("current input"));
+    let protected_start = items.len() - 1;
+    let snapshot = snapshot_with_items(items.clone());
+
+    let limit = 6_000_000i64;
+    let trim = crate::session::turn::recovery_trim_for_byte_budget(
+        &snapshot,
+        Some((protected_start, protected_start + 1)),
+        /*min_trim*/ 0,
+        Some(limit),
+    );
+    let plan = crate::session::turn::suffix_trim_plan(
+        items.len(),
+        Some((protected_start, protected_start + 1)),
+        trim,
+    )
+    .expect("plan available");
+    let sent_bytes: i64 = items[plan.prefix_start..plan.prefix_len]
+        .iter()
+        .chain(&items[plan.prefix_len..plan.suffix_end])
+        .chain(&items[plan.protected_start..plan.protected_end])
+        .map(codex_context_manager::estimate_response_item_wire_bytes)
+        .sum();
+    assert!(
+        sent_bytes <= limit / 2,
+        "one byte-aware trim must fit the body (got {sent_bytes} > {})",
+        limit / 2
+    );
 }
 
 fn write_project_hooks(dot_codex: &Path) -> std::io::Result<()> {
@@ -9220,6 +9450,7 @@ async fn byte_cost_reuse_is_byte_identical_to_recomputation() {
             state.server_reasoning_coverage(),
             true,
             Some(state.history.item_byte_costs()),
+            Some(state.history.item_wire_byte_costs()),
         );
         let scratch_usage = crate::context_usage::build_thread_context_usage_from_history(
             &state.history,
