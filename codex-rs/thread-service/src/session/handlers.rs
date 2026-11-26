@@ -724,7 +724,10 @@ async fn shutdown_session_runtime(
         tracing::warn!(
             target: "app_server.performance",
             event = "session_shutdown_phases",
-            rpc_method = "thread/archive",
+            // No `rpc_method`: this teardown is also reached from idle unload,
+            // runtime teardown, agent delete and a plain channel close, so
+            // labelling it `thread/archive` would misattribute those. Join to
+            // the archive event by `thread_id` instead.
             thread_id = %sess.thread_id(),
             total_ms = ms(phases.total),
             take_startup_prewarm_ms = ms(phases.take_startup_prewarm),
