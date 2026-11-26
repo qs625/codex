@@ -133,9 +133,6 @@ pub(crate) enum StatusLineItem {
 
     /// Current thread title (if set by user).
     ThreadTitle,
-
-    /// Latest checklist task progress from `update_plan` (if available).
-    TaskProgress,
 }
 
 impl StatusLineItem {
@@ -181,9 +178,6 @@ impl StatusLineItem {
             StatusLineItem::ThreadTitle => {
                 "Current thread title, or thread identifier when unnamed"
             }
-            StatusLineItem::TaskProgress => {
-                "Latest task progress from update_plan (omitted until available)"
-            }
         }
     }
 
@@ -212,7 +206,6 @@ impl StatusLineItem {
             StatusLineItem::FastMode => StatusSurfacePreviewItem::FastMode,
             StatusLineItem::RawOutput => StatusSurfacePreviewItem::RawOutput,
             StatusLineItem::ThreadTitle => StatusSurfacePreviewItem::ThreadTitle,
-            StatusLineItem::TaskProgress => StatusSurfacePreviewItem::TaskProgress,
         }
     }
 }
@@ -455,14 +448,11 @@ mod tests {
 
     #[test]
     fn parse_status_line_items_accepts_title_only_variants() {
-        let items = ["run-state", "task-progress"]
+        let items = ["run-state"]
             .into_iter()
             .map(str::parse::<StatusLineItem>)
             .collect::<Result<Vec<_>, _>>();
-        assert_eq!(
-            items,
-            Ok(vec![StatusLineItem::Status, StatusLineItem::TaskProgress,])
-        );
+        assert_eq!(items, Ok(vec![StatusLineItem::Status]));
     }
 
     #[test]

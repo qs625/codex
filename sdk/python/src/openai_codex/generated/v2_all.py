@@ -5020,12 +5020,6 @@ class TurnItemsView(Enum):
     full = "full"
 
 
-class TurnPlanStepStatus(Enum):
-    pending = "pending"
-    in_progress = "inProgress"
-    completed = "completed"
-
-
 class TurnStatus(Enum):
     completed = "completed"
     interrupted = "interrupted"
@@ -7782,24 +7776,6 @@ class TurnError(BaseModel):
     message: str
 
 
-class TurnPlanStep(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    status: TurnPlanStepStatus
-    step: str
-
-
-class TurnPlanUpdatedNotification(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    explanation: str | None = None
-    plan: list[TurnPlanStep]
-    thread_id: Annotated[str, Field(alias="threadId")]
-    turn_id: Annotated[str, Field(alias="turnId")]
-
-
 class TurnStartParams(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -8790,16 +8766,6 @@ class HookCompletedServerNotification(BaseModel):
     )
     method: Annotated[Literal["hook/completed"], Field(title="Hook/completedNotificationMethod")]
     params: HookCompletedNotification
-
-
-class TurnPlanUpdatedServerNotification(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    method: Annotated[
-        Literal["turn/plan/updated"], Field(title="Turn/plan/updatedNotificationMethod")
-    ]
-    params: TurnPlanUpdatedNotification
 
 
 class ItemFileChangePatchUpdatedServerNotification(BaseModel):
@@ -10012,7 +9978,6 @@ class ServerNotification(
         | TurnCompletedServerNotification
         | HookCompletedServerNotification
         | TurnDiffUpdatedServerNotification
-        | TurnPlanUpdatedServerNotification
         | ItemStartedServerNotification
         | ItemAutoApprovalReviewStartedServerNotification
         | ItemAutoApprovalReviewCompletedServerNotification
@@ -10084,7 +10049,6 @@ class ServerNotification(
         | TurnCompletedServerNotification
         | HookCompletedServerNotification
         | TurnDiffUpdatedServerNotification
-        | TurnPlanUpdatedServerNotification
         | ItemStartedServerNotification
         | ItemAutoApprovalReviewStartedServerNotification
         | ItemAutoApprovalReviewCompletedServerNotification

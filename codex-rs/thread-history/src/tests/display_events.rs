@@ -79,7 +79,7 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
     for abort_id in [None, Some("other"), Some("turn-1")] {
         let started = EventMsg::BuiltinToolCallStarted(BuiltinToolCallDisplayEvent {
             thread_id: ThreadId::new(), turn_id: "turn-1".into(), id: "call".into(),
-            tool: "update_plan".into(), arguments: serde_json::Value::Null,
+            tool: "test_sync_tool".into(), arguments: serde_json::Value::Null,
             status: BuiltinToolCallStatus::InProgress, output: None, lifecycle_at_ms: 1,
         });
         let completed = EventMsg::TurnComplete(TurnCompleteEvent {

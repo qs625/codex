@@ -254,7 +254,6 @@ import type {
   CacheUsageSnapshot,
   ThreadGoal,
   ThreadItem,
-  ThreadPlanUpdate,
   ThreadSkill,
   ThreadTokenUsage,
   ThreadUsage,
@@ -1835,13 +1834,6 @@ function App() {
     );
   }
 
-  function updateThreadPlanLocally(planUpdate: ThreadPlanUpdate) {
-    updateThreadLocally(planUpdate.threadId, (thread) => ({
-      ...thread,
-      latestPlan: planUpdate,
-    }));
-  }
-
   function updateThreadUsageLocally(
     threadId: string,
     threadUsage: ThreadUsage,
@@ -2816,11 +2808,6 @@ function App() {
             tokenUsage: notification.tokenUsage,
             contextUsage: null,
           });
-          break;
-        }
-        case "turn/plan/updated": {
-          const notification = params as ThreadPlanUpdate;
-          updateThreadPlanLocally(notification);
           break;
         }
         case "skills/changed": {

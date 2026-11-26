@@ -10,7 +10,6 @@
     use app_server_protocol::AutoReviewDecisionSource;
     use app_server_protocol::GuardianApprovalReviewStatus;
     use app_server_protocol::JSONRPCErrorError;
-    use app_server_protocol::TurnPlanStepStatus;
     use chrono::Utc;
     use codex_login::CodexAuth;
     use codex_utils_absolute_path::test_support::PathBufExt;
@@ -24,8 +23,6 @@
     use protocol::permissions::FileSystemPath;
     use protocol::permissions::FileSystemSandboxEntry;
     use protocol::permissions::FileSystemSpecialPath;
-    use protocol::plan_tool::PlanItemArg;
-    use protocol::plan_tool::StepStatus;
     use protocol::protocol::AgentMessageEvent;
     use protocol::protocol::AskForApproval;
     use protocol::protocol::CreditsSnapshot;

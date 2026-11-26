@@ -45,9 +45,9 @@ mod tests {
     #[test]
     fn create_code_mode_tool_matches_expected_spec() {
         let enabled_tools = vec![codex_code_mode_api::ToolDefinition {
-            name: "update_plan".to_string(),
-            tool_name: ToolName::plain("update_plan"),
-            description: "Update the plan".to_string(),
+            name: "test_sync_tool".to_string(),
+            tool_name: ToolName::plain("test_sync_tool"),
+            description: "Synchronize test work".to_string(),
             kind: codex_code_mode_api::CodeModeToolKind::Function,
             input_schema: None,
             output_schema: None,

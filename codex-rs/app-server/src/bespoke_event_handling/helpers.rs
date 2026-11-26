@@ -16,28 +16,6 @@ pub(super) async fn handle_turn_diff(
         .await;
 }
 
-pub(super) async fn handle_turn_plan_update(
-    conversation_id: ThreadId,
-    event_turn_id: &str,
-    plan_update_event: UpdatePlanArgs,
-    outgoing: &ThreadScopedOutgoingMessageSender,
-) {
-    // `update_plan` is a todo/checklist tool; it is not related to plan-mode updates
-    let notification = TurnPlanUpdatedNotification {
-        thread_id: conversation_id.to_string(),
-        turn_id: event_turn_id.to_string(),
-        explanation: plan_update_event.explanation,
-        plan: plan_update_event
-            .plan
-            .into_iter()
-            .map(TurnPlanStep::from)
-            .collect(),
-    };
-    outgoing
-        .send_server_notification(ServerNotification::TurnPlanUpdated(notification))
-        .await;
-}
-
 pub(super) struct TurnCompletionMetadata {
     status: TurnStatus,
     error: Option<TurnError>,

@@ -21,9 +21,6 @@ use app_server_protocol::TokenUsageBreakdown;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnError;
-use app_server_protocol::TurnPlanStep;
-use app_server_protocol::TurnPlanStepStatus;
-use app_server_protocol::TurnPlanUpdatedNotification;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::WebSearchAction as ApiWebSearchAction;
@@ -56,7 +53,6 @@ use codex_exec::FileUpdateChange as ExecFileUpdateChange;
 use codex_exec::ItemCompletedEvent;
 use codex_exec::ItemRetractedEvent;
 use codex_exec::ItemStartedEvent;
-use codex_exec::ItemUpdatedEvent;
 use codex_exec::McpToolCallItem;
 use codex_exec::McpToolCallItemError;
 use codex_exec::McpToolCallItemResult;
@@ -68,41 +64,11 @@ use codex_exec::ThreadErrorEvent;
 use codex_exec::ThreadEvent;
 use codex_exec::ThreadItemDetails;
 use codex_exec::ThreadStartedEvent;
-use codex_exec::TodoItem;
-use codex_exec::TodoListItem;
 use codex_exec::TurnCompletedEvent;
 use codex_exec::TurnFailedEvent;
 use codex_exec::TurnStartedEvent;
 use codex_exec::Usage;
 use codex_exec::WebSearchItem;
-
-#[test]
-fn map_todo_items_preserves_text_and_completion_state() {
-    let items = EventProcessorWithJsonOutput::map_todo_items(&[
-        TurnPlanStep {
-            step: "inspect bootstrap".to_string(),
-            status: TurnPlanStepStatus::InProgress,
-        },
-        TurnPlanStep {
-            step: "drop legacy notifications".to_string(),
-            status: TurnPlanStepStatus::Completed,
-        },
-    ]);
-
-    assert_eq!(
-        items,
-        vec![
-            TodoItem {
-                text: "inspect bootstrap".to_string(),
-                completed: false,
-            },
-            TodoItem {
-                text: "drop legacy notifications".to_string(),
-                completed: true,
-            },
-        ]
-    );
-}
 
 #[test]
 fn session_configured_produces_thread_started_event() {
@@ -1094,199 +1060,6 @@ fn warning_event_produces_error_item() {
                     id: "item_0".to_string(),
                     details: ThreadItemDetails::Error(ErrorItem {
                         message: "Heads up: Long conversations and multiple compactions can cause the model to be less accurate. Start a new conversation when possible to keep conversations small and targeted.".to_string(),
-                    }),
-                },
-            })],
-            status: CodexStatus::Running,
-        }
-    );
-}
-
-#[test]
-fn plan_update_emits_started_then_updated_then_completed() {
-    let mut processor = EventProcessorWithJsonOutput::new(/*last_message_path*/ None);
-
-    let started = processor.collect_thread_events(ServerNotification::TurnPlanUpdated(
-        TurnPlanUpdatedNotification {
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-1".to_string(),
-            explanation: None,
-            plan: vec![
-                TurnPlanStep {
-                    step: "step one".to_string(),
-                    status: TurnPlanStepStatus::Pending,
-                },
-                TurnPlanStep {
-                    step: "step two".to_string(),
-                    status: TurnPlanStepStatus::InProgress,
-                },
-            ],
-        },
-    ));
-    assert_eq!(
-        started,
-        CollectedThreadEvents {
-            events: vec![ThreadEvent::ItemStarted(ItemStartedEvent {
-                item: ExecThreadItem {
-                    id: "item_0".to_string(),
-                    details: ThreadItemDetails::TodoList(TodoListItem {
-                        items: vec![
-                            TodoItem {
-                                text: "step one".to_string(),
-                                completed: false,
-                            },
-                            TodoItem {
-                                text: "step two".to_string(),
-                                completed: false,
-                            },
-                        ],
-                    }),
-                },
-            })],
-            status: CodexStatus::Running,
-        }
-    );
-
-    let updated = processor.collect_thread_events(ServerNotification::TurnPlanUpdated(
-        TurnPlanUpdatedNotification {
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-1".to_string(),
-            explanation: None,
-            plan: vec![
-                TurnPlanStep {
-                    step: "step one".to_string(),
-                    status: TurnPlanStepStatus::Completed,
-                },
-                TurnPlanStep {
-                    step: "step two".to_string(),
-                    status: TurnPlanStepStatus::InProgress,
-                },
-            ],
-        },
-    ));
-    assert_eq!(
-        updated,
-        CollectedThreadEvents {
-            events: vec![ThreadEvent::ItemUpdated(ItemUpdatedEvent {
-                item: ExecThreadItem {
-                    id: "item_0".to_string(),
-                    details: ThreadItemDetails::TodoList(TodoListItem {
-                        items: vec![
-                            TodoItem {
-                                text: "step one".to_string(),
-                                completed: true,
-                            },
-                            TodoItem {
-                                text: "step two".to_string(),
-                                completed: false,
-                            },
-                        ],
-                    }),
-                },
-            })],
-            status: CodexStatus::Running,
-        }
-    );
-
-    let completed = processor.collect_thread_events(ServerNotification::TurnCompleted(
-        TurnCompletedNotification {
-            thread_id: "thread-1".to_string(),
-            turn: Turn {
-                id: "turn-1".to_string(),
-                items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
-                status: TurnStatus::Completed,
-                error: None,
-                started_at: None,
-                completed_at: None,
-                duration_ms: None,
-            },
-        },
-    ));
-    assert_eq!(
-        completed,
-        CollectedThreadEvents {
-            events: vec![
-                ThreadEvent::ItemCompleted(ItemCompletedEvent {
-                    item: ExecThreadItem {
-                        id: "item_0".to_string(),
-                        details: ThreadItemDetails::TodoList(TodoListItem {
-                            items: vec![
-                                TodoItem {
-                                    text: "step one".to_string(),
-                                    completed: true,
-                                },
-                                TodoItem {
-                                    text: "step two".to_string(),
-                                    completed: false,
-                                },
-                            ],
-                        }),
-                    },
-                }),
-                ThreadEvent::TurnCompleted(TurnCompletedEvent {
-                    usage: Usage::default(),
-                }),
-            ],
-            status: CodexStatus::InitiateShutdown,
-        }
-    );
-}
-
-#[test]
-fn plan_update_after_completion_starts_new_todo_list_with_new_id() {
-    let mut processor = EventProcessorWithJsonOutput::new(/*last_message_path*/ None);
-
-    let _ = processor.collect_thread_events(ServerNotification::TurnPlanUpdated(
-        TurnPlanUpdatedNotification {
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-1".to_string(),
-            explanation: None,
-            plan: vec![TurnPlanStep {
-                step: "only".to_string(),
-                status: TurnPlanStepStatus::Pending,
-            }],
-        },
-    ));
-    let _ = processor.collect_thread_events(ServerNotification::TurnCompleted(
-        TurnCompletedNotification {
-            thread_id: "thread-1".to_string(),
-            turn: Turn {
-                id: "turn-1".to_string(),
-                items_view: app_server_protocol::TurnItemsView::Full,
-                items: Vec::new(),
-                status: TurnStatus::Completed,
-                error: None,
-                started_at: None,
-                completed_at: None,
-                duration_ms: None,
-            },
-        },
-    ));
-
-    let restarted = processor.collect_thread_events(ServerNotification::TurnPlanUpdated(
-        TurnPlanUpdatedNotification {
-            thread_id: "thread-1".to_string(),
-            turn_id: "turn-2".to_string(),
-            explanation: None,
-            plan: vec![TurnPlanStep {
-                step: "again".to_string(),
-                status: TurnPlanStepStatus::Pending,
-            }],
-        },
-    ));
-
-    assert_eq!(
-        restarted,
-        CollectedThreadEvents {
-            events: vec![ThreadEvent::ItemStarted(ItemStartedEvent {
-                item: ExecThreadItem {
-                    id: "item_1".to_string(),
-                    details: ThreadItemDetails::TodoList(TodoListItem {
-                        items: vec![TodoItem {
-                            text: "again".to_string(),
-                            completed: false,
-                        }],
                     }),
                 },
             })],

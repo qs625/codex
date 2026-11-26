@@ -166,8 +166,6 @@ pub enum EventMsg {
     /// List of voices supported by realtime conversation streams.
     RealtimeConversationListVoicesResponse(RealtimeConversationListVoicesResponseEvent),
 
-    PlanUpdate(UpdatePlanArgs),
-
     TurnAborted(TurnAbortedEvent),
 
     /// Notification that the agent is shutting down.

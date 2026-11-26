@@ -31,7 +31,6 @@ from .generated.v2_all import (
     ThreadTokenUsageUpdatedNotification,
     TurnCompletedNotification,
     TurnDiffUpdatedNotification,
-    TurnPlanUpdatedNotification,
     TurnStartedNotification,
     WindowsWorldWritableWarningNotification,
 )
@@ -72,7 +71,6 @@ NotificationPayload: TypeAlias = (
     | ThreadTokenUsageUpdatedNotification
     | TurnCompletedNotification
     | TurnDiffUpdatedNotification
-    | TurnPlanUpdatedNotification
     | TurnStartedNotification
     | WindowsWorldWritableWarningNotification
     | UnknownNotification

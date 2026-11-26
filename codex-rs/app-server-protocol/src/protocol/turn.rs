@@ -9,8 +9,6 @@ use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary;
 use protocol::openai_models::ReasoningEffort;
-use protocol::plan_tool::PlanItemArg as CorePlanItemArg;
-use protocol::plan_tool::StepStatus as CorePlanStepStatus;
 use protocol::user_input::ByteRange as CoreByteRange;
 use protocol::user_input::ConversationAnnotationSelection;
 use protocol::user_input::ConversationAnnotationSource;
@@ -448,53 +446,3 @@ pub struct TurnDiffUpdatedNotification {
     pub diff: String,
 }
 
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct TurnPlanUpdatedNotification {
-    pub thread_id: String,
-    pub turn_id: String,
-    pub explanation: Option<String>,
-    pub plan: Vec<TurnPlanStep>,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct TurnPlanStep {
-    pub step: String,
-    pub status: TurnPlanStepStatus,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub enum TurnPlanStepStatus {
-    Pending,
-    InProgress,
-    Blocked,
-    Completed,
-}
-
-impl From<CorePlanItemArg> for TurnPlanStep {
-    fn from(value: CorePlanItemArg) -> Self {
-        Self {
-            step: value.step,
-            status: value.status.into(),
-        }
-    }
-}
-
-impl From<CorePlanStepStatus> for TurnPlanStepStatus {
-    fn from(value: CorePlanStepStatus) -> Self {
-        match value {
-            CorePlanStepStatus::Pending => Self::Pending,
-            CorePlanStepStatus::InProgress => Self::InProgress,
-            CorePlanStepStatus::Blocked => Self::Blocked,
-            CorePlanStepStatus::Completed => Self::Completed,
-        }
-    }
-}

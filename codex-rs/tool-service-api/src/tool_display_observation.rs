@@ -174,9 +174,9 @@ mod tests {
                 event_sent(
                     "thread",
                     "turn",
-                    &EventMsg::PlanUpdate(protocol::plan_tool::UpdatePlanArgs {
-                        explanation: None,
-                        plan: vec![],
+                    &EventMsg::DeprecationNotice(protocol::protocol::DeprecationNoticeEvent {
+                        summary: "unrelated".into(),
+                        details: None,
                     }),
                 );
             },

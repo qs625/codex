@@ -82,8 +82,6 @@ pub(crate) enum TerminalTitleItem {
     Model,
     /// Current model name with reasoning level.
     ModelWithReasoning,
-    /// Latest checklist task progress from `update_plan` (if available).
-    TaskProgress,
 }
 
 impl TerminalTitleItem {
@@ -122,9 +120,6 @@ impl TerminalTitleItem {
             TerminalTitleItem::FastMode => "Whether Fast mode is currently active",
             TerminalTitleItem::Model => "Current model name",
             TerminalTitleItem::ModelWithReasoning => "Current model name with reasoning level",
-            TerminalTitleItem::TaskProgress => {
-                "Latest task progress from update_plan (omitted until available)"
-            }
         }
     }
 
@@ -153,7 +148,6 @@ impl TerminalTitleItem {
             TerminalTitleItem::ModelWithReasoning => {
                 Some(StatusSurfacePreviewItem::ModelWithReasoning)
             }
-            TerminalTitleItem::TaskProgress => Some(StatusSurfacePreviewItem::TaskProgress),
         }
     }
 

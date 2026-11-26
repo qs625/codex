@@ -656,7 +656,6 @@ impl ChatWidget {
                     }
                 },
             ),
-            StatusLineItem::TaskProgress => self.terminal_title_task_progress(),
         }
     }
 
@@ -676,7 +675,6 @@ impl ChatWidget {
             StatusSurfacePreviewItem::ProjectName => return self.terminal_title_project_name(),
             StatusSurfacePreviewItem::ProjectRoot => StatusLineItem::ProjectRoot,
             StatusSurfacePreviewItem::Status => return Some(self.run_state_status_text()),
-            StatusSurfacePreviewItem::TaskProgress => return self.terminal_title_task_progress(),
             StatusSurfacePreviewItem::CurrentDir => StatusLineItem::CurrentDir,
             StatusSurfacePreviewItem::ThreadTitle => StatusLineItem::ThreadTitle,
             StatusSurfacePreviewItem::GitBranch => StatusLineItem::GitBranch,
@@ -763,7 +761,6 @@ impl ChatWidget {
                 self.model_with_reasoning_display_name(),
                 /*max_chars*/ 32,
             )),
-            TerminalTitleItem::TaskProgress => self.terminal_title_task_progress(),
         }
     }
 
@@ -864,15 +861,6 @@ impl ChatWidget {
                 .terminal_title_items
                 .contains(&TerminalTitleItem::Spinner)
             && self.terminal_title_has_active_progress()
-    }
-
-    /// Formats the last `update_plan` progress snapshot for terminal-title display.
-    pub(super) fn terminal_title_task_progress(&self) -> Option<String> {
-        let (completed, total) = self.transcript.last_plan_progress?;
-        if total == 0 {
-            return None;
-        }
-        Some(format!("Tasks {completed}/{total}"))
     }
 
     /// Truncates a title segment by grapheme cluster and appends `...` when needed.

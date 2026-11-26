@@ -12,7 +12,6 @@ use crate::planning::ViewImageToolOptions;
 use crate::planning::create_request_permissions_tool;
 use crate::planning::create_request_user_input_tool;
 use crate::planning::create_test_sync_tool;
-use crate::planning::create_update_plan_tool;
 use crate::planning::create_view_image_tool;
 use crate::planning::default_namespace_description;
 use crate::planning::dynamic_tool_to_responses_api_tool;
@@ -35,7 +34,6 @@ use protocol::models::ImageDetail;
 use protocol::models::ResponseInputItem;
 use protocol::models::image_open_tag_text_with_attachment_id;
 use protocol::models::new_image_attachment_id;
-use protocol::plan_tool::UpdatePlanArgs;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ViewImageToolCallEvent;
 use protocol::request_permissions::RequestPermissionsArgs;
@@ -59,12 +57,10 @@ use tool_service_api::ToolPayload;
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
 
-const UPDATE_PLAN_TOOL_NAME: &str = "update_plan";
 const REQUEST_PERMISSIONS_TOOL_NAME: &str = "request_permissions";
 const TEST_SYNC_TOOL_NAME: &str = "test_sync_tool";
 const VIEW_IMAGE_UNSUPPORTED_MESSAGE: &str =
     "view_image is not allowed because you do not support image inputs";
-const PLAN_UPDATED_MESSAGE: &str = "Plan updated";
 const DEFAULT_TIMEOUT_MS: u64 = 1_000;
 
 static BARRIERS: OnceLock<tokio::sync::Mutex<HashMap<String, BarrierState>>> = OnceLock::new();
@@ -97,7 +93,6 @@ pub(crate) fn specs(
     dynamic_projection: DynamicSpecsProjection,
 ) -> Vec<ToolSpec> {
     let mut specs = vec![
-        create_update_plan_tool(),
         create_request_permissions_tool(request_permissions_tool_description()),
         create_request_user_input_tool(request_user_input_tool_description(
             &request.config.request_user_input_available_modes,
@@ -130,8 +125,7 @@ pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &Too
     tool_name.namespace.is_none()
         && matches!(
             tool_name.name.as_str(),
-            UPDATE_PLAN_TOOL_NAME
-                | REQUEST_PERMISSIONS_TOOL_NAME
+            REQUEST_PERMISSIONS_TOOL_NAME
                 | REQUEST_USER_INPUT_TOOL_NAME
                 | TEST_SYNC_TOOL_NAME
                 | protocol::models::VIEW_IMAGE_TOOL_NAME
@@ -167,7 +161,6 @@ pub(crate) async fn dispatch(
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     let result: Box<dyn ToolOutput> = match call.tool_name.name.as_str() {
-        UPDATE_PLAN_TOOL_NAME => Box::new(dispatch_update_plan(turn.as_ref(), &call).await?),
         REQUEST_PERMISSIONS_TOOL_NAME => {
             Box::new(dispatch_request_permissions(turn.as_ref(), cancellation_token, &call).await?)
         }
@@ -196,23 +189,6 @@ pub(crate) async fn dispatch(
         result,
         post_tool_use_payload: None,
     })
-}
-
-async fn dispatch_update_plan(
-    turn: &(impl ThreadTurnCapability + ?Sized),
-    call: &ToolCall,
-) -> Result<PlanToolOutput, FunctionCallError> {
-    if turn.collaboration_mode_kind() == ModeKind::Plan {
-        return Err(FunctionCallError::RespondToModel(
-            "update_plan is a TODO/checklist tool and is not allowed in Plan mode".to_string(),
-        ));
-    }
-
-    turn.emit_event(EventMsg::PlanUpdate(parse_arguments::<UpdatePlanArgs>(
-        call,
-    )?))
-    .await;
-    Ok(PlanToolOutput)
 }
 
 async fn dispatch_request_permissions(
@@ -532,27 +508,6 @@ async fn wait_on_barrier(args: BarrierArgs) -> Result<(), FunctionCallError> {
     }
 
     Ok(())
-}
-
-struct PlanToolOutput;
-
-impl ToolOutput for PlanToolOutput {
-    fn success_for_logging(&self) -> bool {
-        true
-    }
-
-    fn to_response_item(&self, call_id: &str, _payload: &ToolPayload) -> ResponseInputItem {
-        let mut output = FunctionCallOutputPayload::from_text(PLAN_UPDATED_MESSAGE.to_string());
-        output.success = Some(true);
-        ResponseInputItem::FunctionCallOutput {
-            call_id: call_id.to_string(),
-            output,
-        }
-    }
-
-    fn code_mode_result(&self, _payload: &ToolPayload) -> JsonValue {
-        JsonValue::Object(serde_json::Map::new())
-    }
 }
 
 struct ViewImageOutput {

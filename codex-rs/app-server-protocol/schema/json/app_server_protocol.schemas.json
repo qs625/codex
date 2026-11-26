@@ -16082,26 +16082,6 @@
           "properties": {
             "method": {
               "enum": [
-                "turn/plan/updated"
-              ],
-              "title": "Turn/plan/updatedNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/TurnPlanUpdatedNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Turn/plan/updatedNotification",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "method": {
-              "enum": [
                 "item/started"
               ],
               "title": "Item/startedNotificationMethod",
@@ -22868,58 +22848,6 @@
           "type": "string"
         }
       ]
-    },
-    "TurnPlanStep": {
-      "properties": {
-        "status": {
-          "$ref": "#/definitions/TurnPlanStepStatus"
-        },
-        "step": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "status",
-        "step"
-      ],
-      "type": "object"
-    },
-    "TurnPlanStepStatus": {
-      "enum": [
-        "pending",
-        "inProgress",
-        "blocked",
-        "completed"
-      ],
-      "type": "string"
-    },
-    "TurnPlanUpdatedNotification": {
-      "properties": {
-        "explanation": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "plan": {
-          "items": {
-            "$ref": "#/definitions/TurnPlanStep"
-          },
-          "type": "array"
-        },
-        "threadId": {
-          "type": "string"
-        },
-        "turnId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "plan",
-        "threadId",
-        "turnId"
-      ],
-      "type": "object"
     },
     "TurnStartParams": {
       "properties": {
