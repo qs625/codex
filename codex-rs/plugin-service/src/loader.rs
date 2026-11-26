@@ -508,11 +508,12 @@ fn projected_user_plugins(config_layer_stack: &PluginConfigLayerStack) -> toml::
 }
 
 fn projected_skill_config_rules(config_layer_stack: &PluginConfigLayerStack) -> toml::Value {
-    let mut layers = Vec::new();
-    // Mirrors `skill_config_rules_from_stack`: user and session-flags layers,
-    // disabled layers included, lowest precedence first. Deliberately avoids
-    // that function so key computation emits no warnings; only the real load
-    // reports malformed entries.
+    // Mirrors `skill_config_rules_from_stack` exactly: user and session-flags
+    // layers (disabled layers included), lowest precedence first, one rule per
+    // selector where a later layer/entry replaces an earlier one. Deliberately
+    // avoids that function so key computation emits no warnings; only the real
+    // load reports malformed entries.
+    let mut rules: Vec<(String, String, bool)> = Vec::new();
     for layer in config_layer_stack.get_layers(
         PluginConfigLayerStackOrdering::LowestPrecedenceFirst,
         /*include_disabled*/ true,
@@ -529,29 +530,49 @@ fn projected_skill_config_rules(config_layer_stack: &PluginConfigLayerStack) -> 
         let Ok(skills) = skills_value.clone().try_into::<SkillsConfig>() else {
             // The loader warns and skips this layer; keep the raw value so an
             // edit to invalid config still misses.
-            layers.push(skills_value.clone());
+            let raw = toml::to_string(skills_value)
+                .unwrap_or_else(|_| format!("{skills_value:?}"));
+            rules.push(("invalid-layer".to_string(), raw, false));
             continue;
         };
-        let mut entries = Vec::with_capacity(skills.config.len());
         for entry in skills.config {
-            let mut projected = toml::map::Map::new();
-            // The loader keys path selectors by their canonical form.
-            if let Some(path) = entry.path {
-                let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
-                projected.insert(
-                    "path".to_string(),
-                    toml::Value::String(canonical.display().to_string()),
-                );
-            }
-            if let Some(name) = entry.name {
-                projected.insert("name".to_string(), toml::Value::String(name));
-            }
-            projected.insert("enabled".to_string(), toml::Value::Boolean(entry.enabled));
-            entries.push(toml::Value::Table(projected));
+            let Some((selector_kind, selector_value)) = projected_skill_selector(&entry) else {
+                // Dropped by the loader too (empty name, both selectors, or
+                // neither), so it cannot change the loaded outcome.
+                continue;
+            };
+            // Later definitions replace earlier ones for the same selector.
+            rules.retain(|(kind, value, _)| kind != &selector_kind || value != &selector_value);
+            rules.push((selector_kind, selector_value, entry.enabled));
         }
-        layers.push(toml::Value::Array(entries));
     }
-    toml::Value::Array(layers)
+    toml::Value::Array(
+        rules
+            .into_iter()
+            .map(|(kind, value, enabled)| {
+                let mut table = toml::map::Map::new();
+                table.insert(kind, toml::Value::String(value));
+                table.insert("enabled".to_string(), toml::Value::Boolean(enabled));
+                toml::Value::Table(table)
+            })
+            .collect(),
+    )
+}
+
+/// Selector identity as the loader resolves it, or `None` when the loader drops
+/// the entry.
+fn projected_skill_selector(entry: &codex_config_types::SkillConfig) -> Option<(String, String)> {
+    match (entry.path.as_ref(), entry.name.as_deref()) {
+        (Some(path), None) => {
+            let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
+            Some(("path".to_string(), canonical.display().to_string()))
+        }
+        (None, Some(name)) => {
+            let name = name.trim();
+            (!name.is_empty()).then(|| ("name".to_string(), name.to_string()))
+        }
+        (Some(_), Some(_)) | (None, None) => None,
+    }
 }
 
 fn configured_plugins_from_codex_home(

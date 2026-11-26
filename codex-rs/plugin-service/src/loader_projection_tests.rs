@@ -177,3 +177,50 @@ fn skill_rule_order_is_part_of_the_key() {
     );
     assert_ne!(fingerprint(&a), fingerprint(&b));
 }
+
+#[test]
+fn skill_name_selectors_are_trimmed_like_the_loader() {
+    let padded = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n[[skills.config]]\nname = \"  s  \"\nenabled = false\n",
+    );
+    let plain = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n[[skills.config]]\nname = \"s\"\nenabled = false\n",
+    );
+    assert_eq!(fingerprint(&padded), fingerprint(&plain));
+}
+
+#[test]
+fn dropped_skill_selectors_do_not_change_the_key() {
+    // The loader drops entries with both selectors or neither, so they cannot
+    // change the loaded outcome and must not change the key.
+    let base = user_with("[plugins.\"sample@test\"]\nenabled = true\n");
+    let both = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n[[skills.config]]\nname = \"s\"\npath = \"/tmp/x\"\nenabled = false\n",
+    );
+    let neither = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n[[skills.config]]\nenabled = false\n",
+    );
+    let empty_name = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n[[skills.config]]\nname = \"   \"\nenabled = false\n",
+    );
+    assert_eq!(fingerprint(&base), fingerprint(&both));
+    assert_eq!(fingerprint(&base), fingerprint(&neither));
+    assert_eq!(fingerprint(&base), fingerprint(&empty_name));
+}
+
+#[test]
+fn later_rule_for_the_same_selector_replaces_the_earlier_one() {
+    // The loader keeps only the last rule per selector, so a config whose
+    // earlier duplicate is cancelled out must share the key of the single-rule
+    // form with the same final state.
+    let duplicate = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n\
+         [[skills.config]]\nname = \"s\"\nenabled = false\n\
+         [[skills.config]]\nname = \"s\"\nenabled = true\n",
+    );
+    let single = user_with(
+        "[plugins.\"sample@test\"]\nenabled = true\n\
+         [[skills.config]]\nname = \"s\"\nenabled = true\n",
+    );
+    assert_eq!(fingerprint(&duplicate), fingerprint(&single));
+}
