@@ -863,7 +863,12 @@ pub(super) async fn submission_loop(
                         tokio::select! {
                             // Superseded by a later start/close/shutdown: drop the
                             // in-flight request without emitting a spurious error.
-                            _ = task_cancellation.cancelled() => {}
+                            _ = task_cancellation.cancelled() => {
+                                // If cancellation landed after the conversation
+                                // registered but before it fully started, tear it
+                                // down so no half-open conversation lingers.
+                                let _ = start_sess.conversation.shutdown().await;
+                            }
                             result = handle_realtime_conversation_start(
                                 &start_sess,
                                 start_sub_id.clone(),
@@ -1118,6 +1123,10 @@ pub(super) async fn submission_loop(
         }
     }
     drop(rx_sub);
+    // The loop can also exit because the channel closed without an explicit
+    // shutdown op. Cancel any in-flight realtime start so it cannot keep
+    // running (or re-register a conversation) after teardown begins.
+    cancel_pending_realtime_start(&mut pending_realtime_start).await;
     // If the submission loop exits because the channel closed without an
     // explicit shutdown op, still run session teardown.
     if !shutdown_received {
