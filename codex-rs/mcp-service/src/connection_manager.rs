@@ -278,6 +278,31 @@ impl ServerEntry {
             .and_then(|state| state.client.clone())
     }
 
+    /// Start this server's child if it has not been started yet, without
+    /// awaiting readiness.
+    ///
+    /// Mirrors the per-entry setup in `launch_all_servers` for one server. The
+    /// synchronous cost here is parsing this server's on-disk catalog snapshot
+    /// (inside `starter.start`), which is why callers that need one server
+    /// should prefer this over `ensure_started` (which pays it for every
+    /// server). Idempotent: an already-started entry is left untouched.
+    async fn start_client_if_needed(&self) {
+        let _restart = self.restart.lock().await;
+        let mut state = self.state.lock().await;
+        if state.client.is_some() {
+            return;
+        }
+        emit_mcp_child_lifecycle(
+            McpChildLifecycleAction::Start,
+            &self.server_name,
+            self.thread_id.as_deref(),
+            McpChildLifecycleReason::Start(McpChildStartReason::Initial),
+        );
+        let client = self.starter.start(self.fresh_launch_token());
+        state.client = Some(client);
+        state.spawned_at = Instant::now();
+    }
+
     /// Current tool catalog, from the live client if it has started, else the
     /// catalog captured at the last release.
     async fn catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
@@ -954,12 +979,6 @@ impl McpConnectionManager {
         let mut join_set = JoinSet::new();
         for (server_name, entry) in &self.servers {
             let cancel_token = entry.cancel_root.clone();
-            emit_mcp_child_lifecycle(
-                McpChildLifecycleAction::Start,
-                server_name,
-                self.thread_id.as_deref(),
-                McpChildLifecycleReason::Start(McpChildStartReason::Initial),
-            );
             let _ = emit_update(
                 plan.submit_id.as_str(),
                 &plan.tx_event,
@@ -982,6 +1001,16 @@ impl McpConnectionManager {
                 match state.client.clone() {
                     Some(client) => client,
                     None => {
+                        // Emit only when this really forks a child: the
+                        // lifecycle stream is used to map processes to threads,
+                        // so a duplicate `Start` for an entry another path
+                        // already started would be misleading.
+                        emit_mcp_child_lifecycle(
+                            McpChildLifecycleAction::Start,
+                            server_name,
+                            self.thread_id.as_deref(),
+                            McpChildLifecycleReason::Start(McpChildStartReason::Initial),
+                        );
                         let client = entry.starter.start(cancel_token.child_token());
                         state.client = Some(client.clone());
                         state.spawned_at = Instant::now();
@@ -1129,6 +1158,56 @@ impl McpConnectionManager {
                     .map(|tool| self.with_server_metadata(tool)),
             );
         }
+        normalize_tools_for_model(tools)
+    }
+
+    /// List and normalize the tools of a single server.
+    ///
+    /// The apps/connectors initial-context section only consumes the
+    /// `codex_apps` catalog, but the generic `list_all_tools` deep-clones every
+    /// server's catalog (including the ~10MB `rea` schema) before that section
+    /// filters it back down to one server. On the new-thread cold path that
+    /// clone dominated `initial_context_build`. This variant clones only the
+    /// requested server. The apps section reads only connector metadata
+    /// (`connector_id`, `connector_name`, `namespace_description`,
+    /// `plugin_display_names`), never `callable_name` or `callable_namespace`,
+    /// so the rendered section is unchanged. The returned tools are not
+    /// necessarily byte-identical to the filtered `list_all_tools` subset:
+    /// `normalize_tools_for_model` hashes names that collide across servers, so
+    /// the full listing may rename a tool that this single-server listing
+    /// leaves unrenamed.
+    pub async fn list_tools_for_server(&self, server_name: &str) -> Vec<ToolInfo> {
+        let Some(entry) = self.servers.get(server_name) else {
+            return Vec::new();
+        };
+        // Start only this server instead of `ensure_started()`, which launches
+        // every server and synchronously parses each one's on-disk catalog
+        // (the ~10MB `rea` schema costs ~130ms). The apps/connectors section
+        // only reads this server; the full launch still happens later for the
+        // turn's tool set, so starting it here just keeps the initial-context
+        // build off unrelated servers. This mirrors the per-entry setup in
+        // `launch_all_servers` but for a single server and without awaiting
+        // child readiness: `catalog()` then serves the just-parsed disk
+        // snapshot while the child initializes in the background.
+        //
+        // `ensure_started` is a no-op when no startup plan is installed (a
+        // disabled or already-shut-down manager), so keep that property here:
+        // never fork a child that the manager would not have launched anyway.
+        if self.startup_plan.is_some() {
+            entry.start_client_if_needed().await;
+        }
+        let Some(server_tools) = entry.catalog().await else {
+            warn!(
+                server = server_name,
+                "MCP server exposed no tool catalog; its tools are missing from this turn"
+            );
+            return Vec::new();
+        };
+        let tools: Vec<ToolInfo> = server_tools
+            .iter()
+            .cloned()
+            .map(|tool| self.with_server_metadata(tool))
+            .collect();
         normalize_tools_for_model(tools)
     }
 
@@ -1567,6 +1646,15 @@ impl McpConnectionRuntime for McpConnectionManager {
 
     fn list_all_tools<'a>(&'a self) -> McpRuntimeFuture<'a, Vec<ToolInfo>> {
         Box::pin(async move { McpConnectionManager::list_all_tools(self).await })
+    }
+
+    fn list_tools_for_server<'a>(
+        &'a self,
+        server_name: &'a str,
+    ) -> McpRuntimeFuture<'a, Vec<ToolInfo>> {
+        Box::pin(
+            async move { McpConnectionManager::list_tools_for_server(self, server_name).await },
+        )
     }
 
     fn hard_refresh_codex_apps_tools_cache<'a>(

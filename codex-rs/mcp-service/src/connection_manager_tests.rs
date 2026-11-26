@@ -1098,6 +1098,208 @@ async fn list_all_tools_adds_server_metadata_to_cached_tools() {
     assert_eq!(tool.server_origin.as_deref(), Some("https://docs.example"));
 }
 
+#[tokio::test]
+async fn list_tools_for_server_matches_list_all_tools_filtered_to_that_server() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let pending_client = || {
+        futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
+            .boxed()
+            .shared()
+    };
+    // codex_apps has two tools (with connector metadata), rea has one; the
+    // apps section only ever consumes codex_apps, so listing one server must
+    // match filtering `list_all_tools` down to that server. This fixture uses
+    // names that do not collide across servers, so the comparison is exact.
+    let apps_tools = vec![
+        create_test_tool_with_connector(
+            CODEX_APPS_MCP_SERVER_NAME,
+            "calendar_create_event",
+            "calendar",
+            Some("Google Calendar"),
+        ),
+        create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "calendar_list_events"),
+    ];
+    let rea_tools = vec![create_test_tool("rea", "reverse_engineer")];
+    for (server, tools) in [(CODEX_APPS_MCP_SERVER_NAME, apps_tools), ("rea", rea_tools)] {
+        manager.insert_test_client(
+            server.to_string(),
+            AsyncManagedClient {
+                client: pending_client(),
+                startup_snapshot: Some(std::sync::Arc::new(tools)),
+                startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            },
+        );
+    }
+
+    let all = manager.list_all_tools().await;
+    let mut expected: Vec<_> = all
+        .into_iter()
+        .filter(|tool| tool.server_name == CODEX_APPS_MCP_SERVER_NAME)
+        .collect();
+    let mut actual = manager
+        .list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME)
+        .await;
+    // Normalization order can differ; compare as a set of serialized tools.
+    let key = |tools: &mut Vec<ToolInfo>| {
+        tools.sort_by_key(|tool| tool.callable_name.clone());
+        tools
+            .iter()
+            .map(|tool| serde_json::to_value(tool).expect("serialize tool"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(key(&mut actual), key(&mut expected));
+}
+
+/// Even when a cross-server name collision makes `normalize_tools_for_model`
+/// rename the apps tool, the apps section only reads connector metadata, so the
+/// derived connectors must still be identical to the full-listing subset.
+#[tokio::test]
+async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_collision() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    // Force a collision: both servers claim the same callable namespace, so
+    // normalization has to disambiguate the model-visible names.
+    let shared_namespace = "mcp__codex_apps__calendar";
+    let mut apps_tool = create_test_tool_with_connector(
+        CODEX_APPS_MCP_SERVER_NAME,
+        "calendar_create_event",
+        "calendar",
+        Some("Google Calendar"),
+    );
+    apps_tool.callable_namespace = shared_namespace.to_string();
+    apps_tool.namespace_description = Some("Plan events".to_string());
+    let mut other_tool = create_test_tool("rea", "calendar_create_event");
+    other_tool.callable_namespace = shared_namespace.to_string();
+    let pending_client = || {
+        futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
+            .boxed()
+            .shared()
+    };
+    for (server, tools) in [
+        (CODEX_APPS_MCP_SERVER_NAME, vec![apps_tool]),
+        ("rea", vec![other_tool]),
+    ] {
+        manager.insert_test_client(
+            server.to_string(),
+            AsyncManagedClient {
+                client: pending_client(),
+                startup_snapshot: Some(std::sync::Arc::new(tools)),
+                startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+                cancel_token: CancellationToken::new(),
+                child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+            },
+        );
+    }
+
+    let full_subset: Vec<_> = manager
+        .list_all_tools()
+        .await
+        .into_iter()
+        .filter(|tool| tool.server_name == CODEX_APPS_MCP_SERVER_NAME)
+        .collect();
+    let single = manager
+        .list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME)
+        .await;
+
+    // The collision really does rename the single-server result: with only one
+    // server the namespace is unique, while the full listing must disambiguate
+    // both servers' identical namespace.
+    assert_ne!(
+        single[0].callable_namespace, full_subset[0].callable_namespace,
+        "fixture must exercise a cross-server rename"
+    );
+    assert_eq!(
+        crate::accessible_connectors_from_mcp_tools(&single),
+        crate::accessible_connectors_from_mcp_tools(&full_subset),
+        "connector metadata consumed by the apps section must be unchanged"
+    );
+}
+
+/// Listing one server must start only that server, and the later full launch
+/// must still start the rest without forking the already-started one again.
+#[tokio::test]
+async fn list_tools_for_server_starts_only_that_server_then_full_launch_starts_the_rest() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let apps_starter = ScriptedStarter::new(vec![create_test_tool(
+        CODEX_APPS_MCP_SERVER_NAME,
+        "calendar_create_event",
+    )]);
+    let rea_starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, apps_starter.clone());
+    manager.insert_unstarted("rea", rea_starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let apps_tools = manager
+        .list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME)
+        .await;
+    assert_eq!(apps_tools.len(), 1);
+    assert_eq!(
+        apps_starter.start_count(),
+        1,
+        "the requested server must be started"
+    );
+    assert_eq!(
+        rea_starter.start_count(),
+        0,
+        "unrelated servers must not be started by a single-server listing"
+    );
+
+    // The turn's tool set still needs every server, so the full launch must
+    // start the remainder and reuse the child already started above.
+    let all = manager.list_all_tools().await;
+    assert_eq!(apps_starter.start_count(), 1, "started server is reused");
+    assert_eq!(rea_starter.start_count(), 1, "the rest is launched once");
+    let mut servers: Vec<_> = all.into_iter().map(|tool| tool.server_name).collect();
+    servers.sort();
+    assert_eq!(servers, vec!["codex_apps", "rea"]);
+}
+
+/// A single-server listing that races the full launch must still fork each
+/// child exactly once: both paths take the per-entry restart lock and re-check
+/// `state.client` under it.
+#[tokio::test]
+async fn concurrent_single_server_and_full_listing_launch_each_server_once() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let apps_starter = ScriptedStarter::new(vec![create_test_tool(
+        CODEX_APPS_MCP_SERVER_NAME,
+        "calendar_create_event",
+    )]);
+    let rea_starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, apps_starter.clone());
+    manager.insert_unstarted("rea", rea_starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let (single, all) = tokio::join!(
+        manager.list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME),
+        manager.list_all_tools()
+    );
+    assert_eq!(single.len(), 1);
+    assert_eq!(all.len(), 2);
+    assert_eq!(
+        apps_starter.start_count(),
+        1,
+        "the apps child must not be forked twice when the two paths race"
+    );
+    assert_eq!(rea_starter.start_count(), 1);
+}
+
 #[test]
 fn elicitation_capability_uses_2025_06_18_shape_for_form_only_support() {
     let capability = Some(ElicitationCapability::default());
