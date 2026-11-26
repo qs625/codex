@@ -39,6 +39,7 @@ use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
 use protocol::openai_models::TruncationPolicyConfig;
+use protocol::openai_models::InputModality;
 use serde::Deserialize;
 
 const MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -214,53 +215,247 @@ async fn list_models_request(
     Ok((models_response.models, header_etag))
 }
 
-#[derive(Deserialize)]
-struct SparseModelsResponse {
-    data: Vec<SparseModel>,
+/// A `{"data": [...]}` catalog entry as advertised by an OpenAI-compatible
+/// provider.
+///
+/// Providers such as Ark return rich per-model metadata in this wrapper
+/// (`context_window`, `effort`, `api_supported`, `features`, `modalities`).
+/// Every field past `id` is optional so a provider that advertises only ids
+/// (e.g. Traex) keeps working; missing metadata falls back to the provider's
+/// sparse defaults when present.
+#[derive(Deserialize, Default)]
+struct AdvertisedModel {
+    id: String,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    context_window: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    effort: Option<AdvertisedEffort>,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    api_supported: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    features: Option<AdvertisedFeatures>,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    modalities: Option<AdvertisedModalities>,
+    #[serde(default, deserialize_with = "deserialize_lossy_opt")]
+    token_limits: Option<AdvertisedTokenLimits>,
+    // `max_output_tokens` is advertised by Ark but `ModelInfo` has no field for
+    // it; it is intentionally not captured rather than inventing new state.
+}
+
+/// Deserialize an optional metadata field, treating a type mismatch as absent.
+///
+/// A provider that reshapes one optional field (say `effort` becoming a string)
+/// must not cost us the whole model; the field is simply ignored and the caller
+/// falls back to sparse defaults.
+fn deserialize_lossy_opt<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
+#[derive(Deserialize, Default)]
+struct AdvertisedEffort {
+    #[serde(default)]
+    default_level: Option<String>,
+    #[serde(default)]
+    supported_levels: Vec<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct AdvertisedFeatures {
+    #[serde(default)]
+    tools: AdvertisedTools,
+}
+
+#[derive(Deserialize, Default)]
+struct AdvertisedTools {
+    #[serde(default)]
+    web_search: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+struct AdvertisedModalities {
+    #[serde(default)]
+    input_modalities: Vec<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct AdvertisedTokenLimits {
+    #[serde(default)]
+    context_window: Option<i64>,
 }
 
 #[derive(Deserialize)]
-struct SparseModel {
-    id: String,
+struct DataModelsResponse {
+    data: Vec<serde_json::Value>,
 }
 
 fn decode_models_response(
     body: &[u8],
     sparse_model_defaults: Option<&SparseModelDefaults>,
 ) -> Result<ModelsResponse, serde_json::Error> {
+    // `{"models": [...]}` stays the preferred shape; a provider that returns it
+    // must never be reinterpreted through the `data` path.
     if let Ok(response) = serde_json::from_slice::<ModelsResponse>(body) {
         return Ok(response);
     }
 
-    let sparse_response = serde_json::from_slice::<SparseModelsResponse>(body)?;
-    let Some(defaults) = sparse_model_defaults else {
+    // Otherwise require the `{"data": [...]}` envelope. Anything else is still
+    // rejected, so this is not a blanket "accept any JSON" relaxation.
+    let parsed = serde_json::from_slice::<DataModelsResponse>(body)?;
+    let raw_entries = parsed.data;
+    let mut models = Vec::with_capacity(raw_entries.len());
+    for value in raw_entries.iter() {
+        // A single malformed entry is skipped instead of failing the batch.
+        if let Ok(entry) = serde_json::from_value::<AdvertisedModel>(value.clone())
+            && let Some(model) = advertised_model_to_info(entry, sparse_model_defaults)
+        {
+            models.push(model);
+        }
+    }
+
+    if models.is_empty() && !raw_entries.is_empty() {
+        // Every entry was unusable. Surface the same decode error the old path
+        // produced rather than returning a silent empty catalog.
         return serde_json::from_slice::<ModelsResponse>(body);
-    };
-    let models = sparse_response
-        .data
-        .into_iter()
-        .map(|sparse_model| {
-            let mut model = crate::model_info::model_info_from_slug(&sparse_model.id);
-            // The provider did advertise this id; only the capability bits are
-            // synthesized from sparse defaults. Keeping the fallback flag set
-            // would mark a known model as unknown, and callers use that flag to
-            // decide whether `max_context_window` is an authoritative limit.
-            model.used_fallback_model_metadata = false;
-            model.display_name = sparse_model.id;
-            model.default_reasoning_level = Some(defaults.default_reasoning_level);
-            model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();
-            model.visibility = ModelVisibility::List;
-            model.context_window = Some(defaults.context_window);
-            model.max_context_window = Some(defaults.max_context_window);
-            model.supports_reasoning_summaries = defaults.supports_reasoning_summaries;
-            model.supports_parallel_tool_calls = defaults.supports_parallel_tool_calls;
-            if let Some(truncation_policy) = defaults.truncation_policy {
-                model.truncation_policy = truncation_policy;
-            }
-            model
-        })
-        .collect();
+    }
+
     Ok(ModelsResponse { models })
+}
+
+/// Merge one advertised entry into a `ModelInfo`, preferring the provider's own
+/// response metadata over sparse defaults.
+fn advertised_model_to_info(
+    entry: AdvertisedModel,
+    defaults: Option<&SparseModelDefaults>,
+) -> Option<ModelInfo> {
+    let id = entry.id.trim();
+    if id.is_empty() {
+        return None;
+    }
+
+    let mut model = crate::model_info::model_info_stub(id);
+    model.display_name = entry
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or(id)
+        .to_string();
+    model.visibility = ModelVisibility::List;
+    model.supported_in_api = true;
+
+    // Context window: response metadata wins, then sparse defaults. When
+    // neither is present leave it unknown instead of exposing the stub's 272K
+    // placeholder as an authoritative limit.
+    let response_context = entry
+        .context_window
+        .or_else(|| entry.token_limits.as_ref().and_then(|limits| limits.context_window));
+    if let Some(context_window) = response_context {
+        model.context_window = Some(context_window);
+        model.max_context_window = Some(context_window);
+        model.used_fallback_model_metadata = false;
+    } else if let Some(defaults) = defaults {
+        model.context_window = Some(defaults.context_window);
+        model.max_context_window = Some(defaults.max_context_window);
+        model.used_fallback_model_metadata = false;
+    } else {
+        model.context_window = None;
+        model.max_context_window = None;
+        model.used_fallback_model_metadata = true;
+    }
+
+    // Reasoning effort: response levels first, defaults as fallback.
+    let mut supported_levels: Vec<ReasoningEffortPreset> = entry
+        .effort
+        .as_ref()
+        .map(|effort| {
+            effort
+                .supported_levels
+                .iter()
+                .filter_map(|level| level.parse::<ReasoningEffort>().ok())
+                .map(reasoning_effort_preset)
+                .collect()
+        })
+        .unwrap_or_default();
+    if supported_levels.is_empty()
+        && let Some(defaults) = defaults
+    {
+        supported_levels = defaults.supported_reasoning_levels.clone();
+    }
+    if !supported_levels.is_empty() {
+        model.supported_reasoning_levels = supported_levels;
+    }
+    let response_default_level = entry
+        .effort
+        .as_ref()
+        .and_then(|effort| effort.default_level.as_deref())
+        .and_then(|level| level.parse::<ReasoningEffort>().ok());
+    model.default_reasoning_level =
+        response_default_level.or_else(|| defaults.map(|defaults| defaults.default_reasoning_level));
+
+    // Capability bits the response cannot express still come from defaults.
+    if let Some(defaults) = defaults {
+        model.supports_reasoning_summaries = defaults.supports_reasoning_summaries;
+        model.supports_parallel_tool_calls = defaults.supports_parallel_tool_calls;
+        if let Some(truncation_policy) = defaults.truncation_policy {
+            model.truncation_policy = truncation_policy;
+        }
+    }
+
+    if let Some(web_search) = entry.features.as_ref().and_then(|features| features.tools.web_search) {
+        model.supports_search_tool = web_search;
+    }
+
+    if let Some(modalities) = entry.modalities.as_ref() {
+        let mapped: Vec<InputModality> = modalities
+            .input_modalities
+            .iter()
+            .filter_map(|modality| match modality.as_str() {
+                "text" => Some(InputModality::Text),
+                "image" => Some(InputModality::Image),
+                "audio" => Some(InputModality::Audio),
+                // `video` and unknown tags have no ModelInfo representation.
+                _ => None,
+            })
+            .collect();
+        if !mapped.is_empty() {
+            model.input_modalities = mapped;
+        }
+    }
+
+    // `api_supported` is authoritative for whether the model serves a
+    // Responses/Chat surface. It does not change picker visibility, which
+    // stays owned by the existing catalog/picker logic.
+    if let Some(api) = entry.api_supported.as_ref() {
+        model.supported_in_api = ["responses", "chat/completions", "messages"]
+            .iter()
+            .any(|key| api.get(*key).and_then(serde_json::Value::as_bool).unwrap_or(false));
+    }
+
+    Some(model)
+}
+
+fn reasoning_effort_preset(effort: ReasoningEffort) -> ReasoningEffortPreset {
+    ReasoningEffortPreset {
+        effort,
+        description: match effort {
+            ReasoningEffort::None => "No reasoning",
+            ReasoningEffort::Minimal => "Minimal reasoning",
+            ReasoningEffort::Low => "Fast responses with lighter reasoning",
+            ReasoningEffort::Medium => "Balances speed and reasoning depth for everyday tasks",
+            ReasoningEffort::High => "Greater reasoning depth for complex problems",
+            ReasoningEffort::XHigh => "Extra high reasoning depth for complex problems",
+            ReasoningEffort::Max => "Maximum reasoning depth for complex problems",
+            ReasoningEffort::Ultra => "Ultra reasoning depth for complex problems",
+        }
+        .to_string(),
+    }
 }
 
 fn append_client_version_query(request: &mut Request, client_version: &str) {
@@ -481,5 +676,274 @@ mod tests {
                 .expect("sparse response should decode");
 
         assert_eq!(response.models[0].truncation_policy, stub_policy);
+    }
+
+    /// Real Ark `/models` shape: a `{"data": [...]}` envelope whose entries
+    /// carry rich metadata. Ark has no sparse defaults, so the decode must
+    /// succeed with `None` and take `context_window`/`effort` from the
+    /// response rather than inventing them.
+    #[test]
+    fn ark_data_catalog_uses_response_metadata_without_defaults() {
+        let body = br#"{
+            "object": "list",
+            "data": [
+                {
+                    "id": "glm-5-4-261123",
+                    "name": "glm-5-4",
+                    "context_window": 1048576,
+                    "effort": {"default_level": "max", "supported_levels": ["low", "high", "max"]},
+                    "api_supported": {"chat/completions": true, "responses": true, "messages": true},
+                    "features": {"tools": {"function_calling": true, "web_search": false}},
+                    "modalities": {"input_modalities": ["text", "image", "video"]},
+                    "token_limits": {"context_window": 1048576, "max_output_token_length": 131072}
+                },
+                {
+                    "id": "gpt-6-2-sol-261117",
+                    "name": "gpt-6-2-sol",
+                    "context_window": 1048576,
+                    "effort": {"default_level": "high", "supported_levels": ["low", "high"]}
+                }
+            ]
+        }"#;
+
+        let response = decode_models_response(body, /*defaults*/ None)
+            .expect("ark data envelope must decode without sparse defaults");
+
+        assert_eq!(response.models.len(), 2);
+        let glm = &response.models[0];
+        assert_eq!(glm.slug, "glm-5-4-261123");
+        assert_eq!(glm.display_name, "glm-5-4");
+        // Metadata comes from the response, not from a stub/default.
+        assert_eq!(glm.context_window, Some(1_048_576));
+        assert_eq!(glm.max_context_window, Some(1_048_576));
+        assert_eq!(glm.default_reasoning_level, Some(ReasoningEffort::Max));
+        assert_eq!(
+            glm.supported_reasoning_levels
+                .iter()
+                .map(|preset| preset.effort)
+                .collect::<Vec<_>>(),
+            vec![
+                ReasoningEffort::Low,
+                ReasoningEffort::High,
+                ReasoningEffort::Max
+            ]
+        );
+        assert!(glm.supported_in_api);
+        assert!(!glm.supports_search_tool);
+        assert_eq!(
+            glm.input_modalities,
+            vec![InputModality::Text, InputModality::Image]
+        );
+        assert!(!glm.used_fallback_model_metadata);
+
+        let gpt = &response.models[1];
+        assert_eq!(gpt.default_reasoning_level, Some(ReasoningEffort::High));
+    }
+
+    /// Ark advertises some models without any context window; the decode must
+    /// leave the limit unknown rather than exposing the stub's 272K placeholder
+    /// as an authoritative limit.
+    #[test]
+    fn ark_data_catalog_leaves_unknown_context_window_absent() {
+        let body = br#"{"data":[{"id":"doubao-seedream-5-0-pro-260628","api_supported":{"images/generations":true}}]}"#;
+
+        let response = decode_models_response(body, /*defaults*/ None)
+            .expect("entry without context window should still decode");
+
+        let model = &response.models[0];
+        assert_eq!(model.context_window, None);
+        assert_eq!(model.max_context_window, None);
+        // No advertised chat/responses surface.
+        assert!(!model.supported_in_api);
+    }
+
+    /// `{"models": [...]}` remains the preferred shape and is never routed
+    /// through the `data` decoder.
+    #[test]
+    fn models_envelope_still_takes_priority() {
+        let stub = crate::model_info::model_info_stub("preferred-model");
+        let body = serde_json::to_vec(&ModelsResponse {
+            models: vec![stub.clone()],
+        })
+        .expect("serialize models envelope");
+
+        let response = decode_models_response(&body, /*defaults*/ None)
+            .expect("models envelope should decode");
+
+        assert_eq!(response.models.len(), 1);
+        assert_eq!(response.models[0].slug, "preferred-model");
+    }
+
+    /// A single malformed entry is skipped; the rest of the batch still decodes.
+    #[test]
+    fn malformed_entry_is_skipped_not_fatal() {
+        let body = br#"{
+            "data": [
+                {"id": 12345},
+                {"id": "good-model", "context_window": 500000},
+                {"not_an_id": true}
+            ]
+        }"#;
+
+        let response = decode_models_response(body, /*defaults*/ None)
+            .expect("batch with malformed entries should still decode");
+
+        assert_eq!(response.models.len(), 1);
+        assert_eq!(response.models[0].slug, "good-model");
+        assert_eq!(response.models[0].context_window, Some(500_000));
+    }
+
+    /// A sparse `data[]` entry (id only) still applies provider defaults, so the
+    /// Traex path keeps working.
+    #[test]
+    fn sparse_data_entry_still_applies_defaults() {
+        let defaults = SparseModelDefaults {
+            default_reasoning_level: ReasoningEffort::High,
+            supported_reasoning_levels: vec![ReasoningEffortPreset {
+                effort: ReasoningEffort::High,
+                description: "high".to_string(),
+            }],
+            context_window: 500_000,
+            max_context_window: 1_048_576,
+            supports_reasoning_summaries: true,
+            supports_parallel_tool_calls: true,
+            truncation_policy: None,
+        };
+
+        let response = decode_models_response(
+            br#"{"data":[{"id":"traex-model"}]}"#,
+            Some(&defaults),
+        )
+        .expect("sparse data entry should decode");
+
+        let model = &response.models[0];
+        assert_eq!(model.slug, "traex-model");
+        assert_eq!(model.context_window, Some(500_000));
+        assert_eq!(model.max_context_window, Some(1_048_576));
+        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::High));
+        assert!(model.supports_reasoning_summaries);
+        assert!(model.supports_parallel_tool_calls);
+    }
+
+    /// A well-formed id with a wrong-typed optional metadata field must still
+    /// decode: the bad field is ignored, the model is kept, and metadata falls
+    /// back to sparse defaults rather than dropping the whole entry.
+    #[test]
+    fn wrong_typed_metadata_field_is_ignored_not_fatal() {
+        let defaults = SparseModelDefaults {
+            default_reasoning_level: ReasoningEffort::High,
+            supported_reasoning_levels: Vec::new(),
+            context_window: 500_000,
+            max_context_window: 1_048_576,
+            supports_reasoning_summaries: true,
+            supports_parallel_tool_calls: true,
+            truncation_policy: None,
+        };
+        let body = br#"{
+            "data": [
+                {"id":"reshaped-model","effort":"max","modalities":42,"context_window":"1048576","name":7}
+            ]
+        }"#;
+
+        let response = decode_models_response(body, Some(&defaults))
+            .expect("a wrong-typed optional field must not fail the batch");
+
+        assert_eq!(response.models.len(), 1);
+        let model = &response.models[0];
+        assert_eq!(model.slug, "reshaped-model");
+        // The bad `effort`/`modalities`/`context_window`/`name` were dropped, so
+        // defaults and the id-derived display name apply.
+        assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::High));
+        assert_eq!(model.context_window, Some(500_000));
+        assert_eq!(model.display_name, "reshaped-model");
+    }
+
+    /// A trimmed-but-faithful capture of the live Ark `/models` payload (real
+    /// field shapes: `object`, `status`, `task_type`, `token_limits`,
+    /// `modalities`, `features`, `effort`, `api_supported`). It must decode
+    /// fully with no sparse defaults, including an image-generation entry that
+    /// carries no context window.
+    #[test]
+    fn real_ark_payload_sample_decodes() {
+        let body = br#"{
+            "object": "list",
+            "data": [
+                {
+                    "api_supported": {"chat/completions": true, "messages": true, "responses": true, "tokenization": true},
+                    "context_window": 1048576,
+                    "created": 1795401807,
+                    "domain": "LLM",
+                    "effort": {"default_level": "max", "supported_levels": ["low", "high", "max"]},
+                    "features": {"tools": {"function_calling": true, "web_search": false}},
+                    "id": "glm-5-4-261123",
+                    "max_output_tokens": 131072,
+                    "modalities": {"input_modalities": ["text", "image", "video"], "output_modalities": ["text"]},
+                    "name": "glm-5-4",
+                    "object": "model",
+                    "status": "Published",
+                    "task_type": ["text_generation"],
+                    "token_limits": {"context_window": 1048576, "max_output_token_length": 131072}
+                },
+                {
+                    "context_window": 1048576,
+                    "effort": {"default_level": "high", "supported_levels": ["low", "medium", "high", "xhigh"]},
+                    "features": {"tools": {"function_calling": true, "web_search": false}},
+                    "id": "gemini-4-neon-261118",
+                    "modalities": {"input_modalities": ["text", "image", "audio", "video"]},
+                    "name": "gemini-4-neon",
+                    "object": "model",
+                    "status": "Published"
+                },
+                {
+                    "created": 1782821774,
+                    "domain": "ImageGeneration",
+                    "features": {"tools": {"function_calling": false, "web_search": false}},
+                    "id": "doubao-seedream-5-0-pro-260628",
+                    "modalities": {"input_modalities": ["image", "text"], "output_modalities": ["image"]},
+                    "name": "doubao-seedream-5-0-pro",
+                    "object": "model",
+                    "task_type": ["text_to_image", "image_to_image"]
+                }
+            ]
+        }"#;
+
+        let response = decode_models_response(body, /*defaults*/ None)
+            .expect("the live Ark payload must decode");
+
+        assert_eq!(response.models.len(), 3);
+
+        let glm = &response.models[0];
+        assert_eq!(glm.slug, "glm-5-4-261123");
+        assert_eq!(glm.context_window, Some(1_048_576));
+        assert_eq!(glm.default_reasoning_level, Some(ReasoningEffort::Max));
+
+        let gemini = &response.models[1];
+        assert_eq!(gemini.slug, "gemini-4-neon-261118");
+        assert_eq!(
+            gemini.supported_reasoning_levels
+                .iter()
+                .map(|preset| preset.effort)
+                .collect::<Vec<_>>(),
+            vec![
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::XHigh
+            ]
+        );
+        // `video`/`audio` mapping: audio maps, video is dropped.
+        assert_eq!(
+            gemini.input_modalities,
+            vec![
+                InputModality::Text,
+                InputModality::Image,
+                InputModality::Audio
+            ]
+        );
+
+        let image_model = &response.models[2];
+        assert_eq!(image_model.slug, "doubao-seedream-5-0-pro-260628");
+        assert_eq!(image_model.context_window, None);
+        assert_eq!(image_model.max_context_window, None);
     }
 }
