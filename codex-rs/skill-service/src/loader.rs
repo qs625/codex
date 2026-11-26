@@ -167,7 +167,129 @@ pub struct SkillRoot {
     pub plugin_id: Option<String>,
 }
 
+/// Skills and errors discovered under a single [`SkillRoot`].
+///
+/// This is the rules-independent, product-independent raw discovery result for
+/// one root. It can be cached per root and re-assembled into a full
+/// [`SkillLoadOutcome`] without re-walking the directory tree.
+pub(crate) struct RootSkillScan {
+    pub skills: Vec<SkillMetadata>,
+    pub errors: Vec<SkillError>,
+}
+
+/// Discover the skills under a single root, in the exact serial order the
+/// whole-scan loader uses.
+///
+/// The result depends only on the root's filesystem, path, scope and plugin id,
+/// so a caller may cache it per root and still get an identical outcome.
+pub(crate) async fn scan_skill_root(root: &SkillRoot) -> RootSkillScan {
+    let mut outcome = SkillLoadOutcome::default();
+    discover_skills_under_root(
+        root.file_system.as_ref(),
+        &root.path,
+        root.scope,
+        root.plugin_id.as_deref(),
+        &mut outcome,
+    )
+    .await;
+    RootSkillScan {
+        skills: outcome.skills,
+        errors: outcome.errors,
+    }
+}
+
+/// Assemble a full outcome from per-root scan results, preserving the exact
+/// ordering, dedupe, root-context and sort semantics of the whole scan.
+///
+/// `roots` must be in the same order the whole scan would walk them, and each
+/// `RootSkillScan` must be the result of scanning that root. Splitting the walk
+/// this way lets a caller reuse cached per-root results without changing what
+/// the assembled outcome contains.
+pub(crate) fn assemble_skill_outcome<I>(roots: I) -> SkillLoadOutcome
+where
+    I: IntoIterator<Item = (SkillRoot, Arc<RootSkillScan>)>,
+{
+    let mut outcome = SkillLoadOutcome::default();
+    let mut skill_roots: Vec<AbsolutePathBuf> = Vec::new();
+    let mut skill_root_by_path: HashMap<AbsolutePathBuf, AbsolutePathBuf> = HashMap::new();
+    let mut file_systems_by_skill_path: HashMap<AbsolutePathBuf, Arc<dyn ExecutorFileSystem>> =
+        HashMap::new();
+    for (root, scan) in roots {
+        let root_path = canonicalize_for_skill_identity(&root.path);
+        let fs = root.file_system;
+        let skills_before_root = outcome.skills.len();
+        outcome.skills.extend(scan.skills.iter().cloned());
+        outcome.errors.extend(scan.errors.iter().cloned());
+        for skill in &outcome.skills[skills_before_root..] {
+            if !skill_roots.contains(&root_path) {
+                skill_roots.push(root_path.clone());
+            }
+            skill_root_by_path
+                .entry(skill.path_to_skills_md.clone())
+                .or_insert_with(|| root_path.clone());
+            file_systems_by_skill_path
+                .entry(skill.path_to_skills_md.clone())
+                .or_insert_with(|| Arc::clone(&fs));
+        }
+    }
+
+    let mut seen: HashSet<AbsolutePathBuf> = HashSet::new();
+    outcome
+        .skills
+        .retain(|skill| seen.insert(skill.path_to_skills_md.clone()));
+    let retained_skill_paths: HashSet<AbsolutePathBuf> = outcome
+        .skills
+        .iter()
+        .map(|skill| skill.path_to_skills_md.clone())
+        .collect();
+    skill_root_by_path.retain(|path, _| retained_skill_paths.contains(path));
+    let used_roots: HashSet<AbsolutePathBuf> = skill_root_by_path.values().cloned().collect();
+    skill_roots.retain(|root| used_roots.contains(root));
+    file_systems_by_skill_path.retain(|path, _| retained_skill_paths.contains(path));
+    outcome.set_load_context(skill_roots, skill_root_by_path, file_systems_by_skill_path);
+
+    fn scope_rank(scope: SkillScope) -> u8 {
+        // Higher-priority scopes first (matches root scan order for dedupe).
+        match scope {
+            SkillScope::Repo => 0,
+            SkillScope::User => 1,
+            SkillScope::System => 2,
+            SkillScope::Admin => 3,
+        }
+    }
+
+    outcome.skills.sort_by(|a, b| {
+        scope_rank(a.scope)
+            .cmp(&scope_rank(b.scope))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.path_to_skills_md.cmp(&b.path_to_skills_md))
+    });
+
+    outcome
+}
+
 pub async fn load_skills_from_roots<I>(roots: I) -> SkillLoadOutcome
+where
+    I: IntoIterator<Item = SkillRoot>,
+{
+    let mut scanned = Vec::new();
+    for root in roots {
+        let scan = Arc::new(scan_skill_root(&root).await);
+        scanned.push((root, scan));
+    }
+    assemble_skill_outcome(scanned)
+}
+
+/// The pre-per-root-cache whole scan, kept verbatim as the equivalence
+/// reference for tests.
+///
+/// It interleaves discovery and assembly exactly as the original single-pass
+/// implementation did, so comparing against it catches any divergence the
+/// split scan/assemble pipeline might introduce.
+#[cfg(test)]
+pub(crate) async fn load_skills_from_roots_whole_scan_for_tests<I>(
+    roots: I,
+) -> SkillLoadOutcome
 where
     I: IntoIterator<Item = SkillRoot>,
 {
@@ -217,7 +339,6 @@ where
     outcome.set_load_context(skill_roots, skill_root_by_path, file_systems_by_skill_path);
 
     fn scope_rank(scope: SkillScope) -> u8 {
-        // Higher-priority scopes first (matches root scan order for dedupe).
         match scope {
             SkillScope::Repo => 0,
             SkillScope::User => 1,
