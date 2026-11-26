@@ -61,6 +61,12 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 7. 在所属 checkout 提交当前任务改动。**阶段边界必须提交**：调研/归因完成、实现完成、review 修复完成、验证完成，各自形成提交或至少落盘补丁，不要把多阶段成果攒成一次未提交的工作区状态。
 8. 按交付格式汇总结果，并回报 commit hash。
 
+**任务面板由 owner 自己记账。** 归属取自调用线程的 agent path，PM 代写只会记成 PM 自己，所以 owner 必须亲自写入：
+
+- 工具是嵌套 MCP：`mcp__morpheus_browser__manage_project_tasks`，通常需经 `exec` 调用；参数里的 `author` 是 Ignored，不要试图伪造归属。
+- 至少在这三个节点各 `append_progress` 一条：**开工**（branch 与目标）、**实现完成/提交**（commit hash 与关键验证）、**review PASS**（结论与残余风险）。brief 里给出的 task id 用它；没有 task id 就先向 PM 要，不要自己 `create`。
+- 只写可核验事实（commit、耗时、测试结果、阻塞原因），不写流水账，不改任务状态（状态推进由 PM 负责）。
+
 临时归因探针（instrumentation、`eprintln!`、只读 benchmark harness）在提交前必须移除；但**探针产出的测量数据要先落盘**到 `~/.morpheus/analysis-artifacts/<task>/`，不要只留在终端输出里。
 
 **磁盘是硬门禁。** 跑完整套件、release A/B 或任何大构建前先 `df -h`，低于 30GiB 就停下来先报告，不要开跑。测试日志一律写进 `~/.morpheus/analysis-artifacts/<task>/`，不要留在 `/tmp`。重负载测试用 `CARGO_INCREMENTAL=0`。日志里出现 `No space left on device` / `StorageFull` 的那次运行**作废**，必须重跑，既不能算通过也不能算失败；回报时必须给出该次运行的可用空间数字。

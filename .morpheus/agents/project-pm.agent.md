@@ -105,6 +105,7 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 - 任务入队即 `create`；派发、阻塞、返工、合并、交付都同步面板，不要等收尾才补记。
 - 状态语义固定：`todo` = 已入队未派发；`doing` = owner 实现中、返工中或已提交待合并；`done` = 已合并且（若需要）Capsule 已安装生效。状态只能前进，不要为同一件事重复建任务。
 - 每次状态变化用 `append_progress` 记一条可核验事实：owner、branch、commit、关键验证结果或阻塞原因。不要写流水账。
+- **归属必须真实**：`append_progress` 的作者强制取自调用线程的 agent path（`/self` → `self`，`/self/owner_dev` → `owner_dev`），`author` 参数被忽略。因此 owner 的实现过程必须由 owner 自己写入；PM 代写会一律记成 `self`，面板上就永远看不到 owner。派发 brief 里必须给出 task id，并要求 owner 在开工、提交、review PASS 三个节点自行 `append_progress`；PM 只补验收、合并与安装生效的结论。
 - 需要用户决策时用 `request_decision` 写清具体问题；用户答复或自行解除后用 `resolve_decision`。
 - 每个 turn 至少推进一个任务（派发、验收、合并或交付），不允许任务长期停在 `doing` 而无进展记录；确实卡住时必须把原因写进面板。
 - 面板是唯一对外可见的账本，`.morpheus/memory/pm-progress.md` 只做归档和细节补充。两者不一致时以面板为准并修正 progress。
