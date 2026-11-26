@@ -183,13 +183,22 @@ impl HooksFileLenient {
                         });
                         continue;
                     };
-                    let Some(handlers) = group.get("hooks").and_then(JsonValue::as_array) else {
-                        skipped.push(SkippedHookHandler {
-                            event: event.clone(),
-                            handler_type: "<matcher group>".to_string(),
-                            reason: "matcher group has no `hooks` array".to_string(),
-                        });
-                        continue;
+                    // `MatcherGroup.hooks` has `#[serde(default)]`, so a missing
+                    // `hooks` key is a *valid* empty group and must be kept (as
+                    // an empty group) to keep positional hook keys aligned. A
+                    // present-but-non-array `hooks` is malformed; record it, but
+                    // still keep the placeholder group for the same reason.
+                    let handlers: &[JsonValue] = match group.get("hooks") {
+                        None => &[],
+                        Some(JsonValue::Array(handlers)) => handlers,
+                        Some(_) => {
+                            skipped.push(SkippedHookHandler {
+                                event: event.clone(),
+                                handler_type: "<matcher group>".to_string(),
+                                reason: "matcher group `hooks` is not an array".to_string(),
+                            });
+                            &[]
+                        }
                     };
                     let mut kept = Vec::new();
                     for handler in handlers {

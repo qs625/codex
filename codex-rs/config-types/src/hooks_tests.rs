@@ -157,15 +157,40 @@ fn lenient_parse_preserves_empty_group_like_strict() {
     assert_eq!(lenient.file.hooks.pre_tool_use[1].hooks.len(), 1);
 }
 
-/// A structurally malformed group (no `hooks` array) is recorded rather than
-/// silently dropped.
+/// A group that omits the `hooks` key is a *valid* empty group (the field has
+/// `#[serde(default)]`); it must be kept, not dropped, so positional hook keys
+/// stay aligned with the strict parser.
 #[test]
-fn lenient_parse_records_malformed_group() {
+fn lenient_parse_missing_hooks_key_is_kept_like_strict() {
+    let contents = r#"{
+  "hooks": {
+    "Stop": [
+      { "matcher": "^x$" },
+      { "hooks": [ { "type": "command", "command": "y" } ] }
+    ]
+  }
+}"#;
+    let lenient = HooksFileLenient::parse(contents).expect("valid JSON");
+    let strict: HooksFile = serde_json::from_str(contents).expect("strict parse");
+
+    assert!(lenient.skipped.is_empty());
+    assert_eq!(lenient.file, strict);
+    // Both groups are present; the second keeps index 1.
+    assert_eq!(lenient.file.hooks.stop.len(), 2);
+    assert_eq!(lenient.file.hooks.stop[0].hooks.len(), 0);
+    assert_eq!(lenient.file.hooks.stop[1].hooks.len(), 1);
+}
+
+/// A group whose `hooks` value is present but not an array is malformed; it is
+/// recorded, and the placeholder group is still kept so later groups keep their
+/// indices.
+#[test]
+fn lenient_parse_records_malformed_group_but_keeps_placeholder() {
     let parsed = HooksFileLenient::parse(
         r#"{
   "hooks": {
     "Stop": [
-      { "matcher": "^x$" },
+      { "matcher": "^x$", "hooks": {} },
       { "hooks": [ { "type": "command", "command": "y" } ] }
     ]
   }
@@ -175,7 +200,10 @@ fn lenient_parse_records_malformed_group() {
 
     assert_eq!(parsed.skipped.len(), 1);
     assert_eq!(parsed.skipped[0].event, "Stop");
-    assert_eq!(parsed.file.hooks.stop.len(), 1);
+    // Placeholder group kept (empty), so the real group is still at index 1.
+    assert_eq!(parsed.file.hooks.stop.len(), 2);
+    assert_eq!(parsed.file.hooks.stop[0].hooks.len(), 0);
+    assert_eq!(parsed.file.hooks.stop[1].hooks.len(), 1);
 }
 
 #[test]
