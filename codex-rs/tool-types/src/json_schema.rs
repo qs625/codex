@@ -3,6 +3,7 @@ use serde::Serialize;
 use serde_json::Value as JsonValue;
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 /// Primitive JSON Schema type names we support in tool definitions.
 ///
@@ -159,8 +160,8 @@ pub fn parse_tool_input_schema(input_schema: &JsonValue) -> Result<JsonSchema, s
 /// schema representation. This function:
 /// - Ensures every typed schema object has a `"type"` when required.
 /// - Preserves explicit `anyOf`.
-/// - Normalizes `oneOf` to `anyOf` only when a required single-string
-///   discriminator proves that the branches are mutually exclusive.
+/// - Normalizes `oneOf` to `anyOf` only when required string-valued
+///   discriminators prove that the branches are mutually exclusive.
 /// - Collapses `const` into single-value `enum`.
 /// - Fills required child fields for object/array schema types, including
 ///   nullable unions, with permissive defaults when absent.
@@ -261,7 +262,7 @@ fn normalize_disjoint_one_of(
             "tool input schema oneOf must be an array",
         ));
     };
-    if !has_disjoint_single_string_discriminator(variants) {
+    if !has_disjoint_string_discriminator(variants) {
         return Err(invalid_schema_error(
             "tool input schema oneOf is unsupported unless every branch has a required, distinct single-string discriminator",
         ));
@@ -270,56 +271,188 @@ fn normalize_disjoint_one_of(
     Ok(())
 }
 
-fn has_disjoint_single_string_discriminator(variants: &[JsonValue]) -> bool {
-    let Some(first_properties) = variants
-        .first()
-        .and_then(JsonValue::as_object)
-        .and_then(|variant| variant.get("properties"))
-        .and_then(JsonValue::as_object)
-    else {
+/// How many jointly-required properties we are willing to combine when proving
+/// that `oneOf` branches cannot overlap.
+const MAX_DISCRIMINATOR_PROPERTIES: usize = 3;
+
+/// Prove that `oneOf` branches are mutually exclusive.
+///
+/// A property is only usable when *every* branch guarantees it is present, so
+/// we first intersect the required sets of all branches. For each combination
+/// of up to [`MAX_DISCRIMINATOR_PROPERTIES`] such properties we compute, per
+/// branch, the set of string tuples the branch permits (`enum` or `const`, and
+/// for a nested `anyOf` branch the union over its alternatives). If the
+/// per-branch tuple sets are pairwise disjoint, no instance can satisfy two
+/// branches at once, which is exactly mutual exclusivity.
+///
+/// This is a conservative proof: any non-string value, missing value, or
+/// unconstrained property makes the branch's tuple set unavailable, so the
+/// combination is rejected rather than assumed disjoint.
+fn has_disjoint_string_discriminator(variants: &[JsonValue]) -> bool {
+    if variants.is_empty() {
+        return false;
+    }
+
+    let mut common_required: Option<Vec<&str>> = None;
+    for variant in variants {
+        let required = guaranteed_required_properties(variant);
+        common_required = Some(match common_required {
+            None => required,
+            Some(existing) => existing
+                .into_iter()
+                .filter(|name| required.contains(name))
+                .collect(),
+        });
+        if common_required.as_ref().is_some_and(Vec::is_empty) {
+            return false;
+        }
+    }
+    let Some(common_required) = common_required else {
         return false;
     };
+    if common_required.is_empty() {
+        return false;
+    }
 
-    first_properties.keys().any(|property_name| {
-        let mut discriminator_values = Vec::with_capacity(variants.len());
-        for variant in variants {
-            let Some(variant) = variant.as_object() else {
-                return false;
-            };
-            let is_required = variant
-                .get("required")
-                .and_then(JsonValue::as_array)
-                .is_some_and(|required| {
-                    required
-                        .iter()
-                        .any(|field| field.as_str() == Some(property_name.as_str()))
-                });
-            if !is_required {
-                return false;
+    let max_size = MAX_DISCRIMINATOR_PROPERTIES.min(common_required.len());
+    for size in 1..=max_size {
+        for combination in property_combinations(&common_required, size) {
+            if combination_proves_disjoint(variants, &combination) {
+                return true;
             }
-            let Some(value) = variant
-                .get("properties")
-                .and_then(JsonValue::as_object)
-                .and_then(|properties| properties.get(property_name))
-                .and_then(singleton_string_enum_value)
-            else {
-                return false;
-            };
-            if discriminator_values.contains(&value) {
-                return false;
-            }
-            discriminator_values.push(value);
         }
-        !discriminator_values.is_empty()
-    })
+    }
+    false
 }
 
-fn singleton_string_enum_value(schema: &JsonValue) -> Option<&str> {
-    let values = schema.get("enum")?.as_array()?;
-    if values.len() != 1 {
-        return None;
+/// Properties that a schema value guarantees to require.
+///
+/// For a nested `anyOf` branch the instance picks one alternative, so a
+/// property is only guaranteed when every alternative requires it.
+fn guaranteed_required_properties(schema: &JsonValue) -> Vec<&str> {
+    if let Some(alternatives) = schema.get("anyOf").and_then(JsonValue::as_array) {
+        let mut guaranteed: Option<Vec<&str>> = None;
+        for alternative in alternatives {
+            let required = guaranteed_required_properties(alternative);
+            guaranteed = Some(match guaranteed {
+                None => required,
+                Some(existing) => existing
+                    .into_iter()
+                    .filter(|name| required.contains(name))
+                    .collect(),
+            });
+            if guaranteed.as_ref().is_some_and(Vec::is_empty) {
+                break;
+            }
+        }
+        return guaranteed.unwrap_or_default();
     }
-    values[0].as_str()
+    schema
+        .get("required")
+        .and_then(JsonValue::as_array)
+        .map(|required| required.iter().filter_map(JsonValue::as_str).collect())
+        .unwrap_or_default()
+}
+
+fn property_combinations<'a>(properties: &[&'a str], size: usize) -> Vec<Vec<&'a str>> {
+    fn collect<'a>(
+        properties: &[&'a str],
+        size: usize,
+        start: usize,
+        current: &mut Vec<&'a str>,
+        out: &mut Vec<Vec<&'a str>>,
+    ) {
+        if current.len() == size {
+            out.push(current.clone());
+            return;
+        }
+        for index in start..properties.len() {
+            current.push(properties[index]);
+            collect(properties, size, index + 1, current, out);
+            current.pop();
+        }
+    }
+    let mut out = Vec::new();
+    let mut current = Vec::with_capacity(size);
+    collect(properties, size, 0, &mut current, &mut out);
+    out
+}
+
+fn combination_proves_disjoint(variants: &[JsonValue], properties: &[&str]) -> bool {
+    let mut per_branch = Vec::with_capacity(variants.len());
+    for variant in variants {
+        let mut value_sets = Vec::with_capacity(properties.len());
+        for property in properties {
+            match possible_string_values(variant, property) {
+                Some(values) if !values.is_empty() => value_sets.push(values),
+                _ => return false,
+            }
+        }
+        let tuples = cartesian_product(&value_sets);
+        if tuples.is_empty() {
+            return false;
+        }
+        per_branch.push(tuples);
+    }
+    for left in 0..per_branch.len() {
+        for right in (left + 1)..per_branch.len() {
+            if !per_branch[left].is_disjoint(&per_branch[right]) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Every string value the branch allows for `property`.
+///
+/// A nested `anyOf` branch may satisfy any one alternative, so the result is the
+/// union of the alternatives' value sets. This over-approximates the branch,
+/// which keeps the disjointness proof conservative.
+fn possible_string_values(schema: &JsonValue, property: &str) -> Option<BTreeSet<String>> {
+    if let Some(alternatives) = schema.get("anyOf").and_then(JsonValue::as_array) {
+        let mut union = BTreeSet::new();
+        for alternative in alternatives {
+            union.extend(possible_string_values(alternative, property)?);
+        }
+        return Some(union);
+    }
+    let property_schema = schema
+        .get("properties")
+        .and_then(JsonValue::as_object)?
+        .get(property)?;
+    string_value_set(property_schema)
+}
+
+fn string_value_set(schema: &JsonValue) -> Option<BTreeSet<String>> {
+    if let Some(values) = schema.get("enum").and_then(JsonValue::as_array) {
+        if values.is_empty() {
+            return None;
+        }
+        let mut set = BTreeSet::new();
+        for value in values {
+            set.insert(value.as_str()?.to_string());
+        }
+        return Some(set);
+    }
+    let value = schema.get("const")?.as_str()?;
+    Some(BTreeSet::from([value.to_string()]))
+}
+
+fn cartesian_product(value_sets: &[BTreeSet<String>]) -> BTreeSet<Vec<String>> {
+    let mut product: BTreeSet<Vec<String>> = BTreeSet::from([Vec::new()]);
+    for value_set in value_sets {
+        let mut next = BTreeSet::new();
+        for prefix in &product {
+            for value in value_set {
+                let mut tuple = prefix.clone();
+                tuple.push(value.clone());
+                next.insert(tuple);
+            }
+        }
+        product = next;
+    }
+    product
 }
 
 fn ensure_default_children_for_schema_types(
@@ -557,5 +690,191 @@ mod tests {
                 .to_string()
                 .contains("must not contain both anyOf and oneOf")
         );
+    }
+
+    #[test]
+    fn accepts_multi_value_enum_against_const_discriminator() {
+        // The real REA `subject.format` shape: one branch is a multi-value enum,
+        // the other a single `const`. The sets are disjoint even though the
+        // first is not a singleton enum.
+        let schema = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "format": {"enum": ["hopper", "sections", "entitlements"]}
+                    },
+                    "required": ["format"]
+                },
+                {
+                    "type": "object",
+                    "properties": {"format": {"const": "raw-binary"}},
+                    "required": ["format"]
+                }
+            ]
+        }))
+        .expect("multi-value enum vs const should be disjoint");
+
+        assert!(schema.any_of.is_some(), "oneOf should become anyOf");
+    }
+
+    #[test]
+    fn accepts_two_property_combination_discriminator() {
+        // Neither `kind` nor `collection` alone is disjoint, but the pair is.
+        let schema = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"const": "item"},
+                        "collection": {"const": "modules"}
+                    },
+                    "required": ["kind", "collection"]
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"const": "item"},
+                        "collection": {"enum": ["sections", "symbols"]}
+                    },
+                    "required": ["kind", "collection"]
+                }
+            ]
+        }))
+        .expect("joint kind+collection discriminator should be disjoint");
+
+        assert!(schema.any_of.is_some());
+    }
+
+    #[test]
+    fn accepts_nested_single_key_one_of_branch() {
+        // The `inspect_analysis_view.view` shape: an outer branch is itself a
+        // bare `oneOf`, which must be flattened before proving disjointness.
+        let schema = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"kind": {"const": "summary"}},
+                    "required": ["kind"]
+                },
+                {
+                    "oneOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "kind": {"const": "inventory"},
+                                "collection": {"const": "occurrences"}
+                            },
+                            "required": ["kind", "collection"]
+                        },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "kind": {"const": "inventory"},
+                                "collection": {"enum": ["nodes", "edges"]}
+                            },
+                            "required": ["kind", "collection"]
+                        }
+                    ]
+                }
+            ]
+        }))
+        .expect("nested single-key oneOf should flatten and prove disjoint");
+
+        assert!(schema.any_of.is_some());
+    }
+
+    #[test]
+    fn rejects_overlapping_multi_value_discriminators() {
+        let error = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"format": {"enum": ["a", "b"]}},
+                    "required": ["format"]
+                },
+                {
+                    "type": "object",
+                    "properties": {"format": {"enum": ["b", "c"]}},
+                    "required": ["format"]
+                }
+            ]
+        }))
+        .expect_err("overlapping value sets must stay rejected");
+
+        assert!(
+            error
+                .to_string()
+                .contains("required, distinct single-string discriminator")
+        );
+    }
+
+    #[test]
+    fn rejects_non_string_enum_discriminator() {
+        let error = parse_tool_input_schema(&json!({
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"kind": {"enum": [1, 2]}},
+                    "required": ["kind"]
+                },
+                {
+                    "type": "object",
+                    "properties": {"kind": {"const": 3}},
+                    "required": ["kind"]
+                }
+            ]
+        }))
+        .expect_err("non-string discriminator values must stay rejected");
+
+        assert!(
+            error
+                .to_string()
+                .contains("required, distinct single-string discriminator")
+        );
+    }
+
+    #[test]
+    fn real_rea_tool_schemas_all_convert() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("json_schema_rea_fixture.json"))
+                .expect("fixture should parse");
+        let schemas = fixture["schemas"]
+            .as_object()
+            .expect("fixture should have schemas");
+        assert_eq!(schemas.len(), 37, "fixture should keep the regression set");
+
+        let mut converted_one_of = 0usize;
+        for (name, input_schema) in schemas {
+            let mut probe = input_schema.clone();
+            converted_one_of += count_one_of_nodes(&mut probe);
+            parse_tool_input_schema(input_schema)
+                .unwrap_or_else(|error| panic!("tool {name} failed to convert: {error}"));
+        }
+        assert_eq!(
+            converted_one_of, 201,
+            "fixture should exercise every oneOf node"
+        );
+    }
+
+    fn count_one_of_nodes(value: &mut serde_json::Value) -> usize {
+        let mut count = 0;
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.contains_key("oneOf") {
+                    count += 1;
+                }
+                for child in map.values_mut() {
+                    count += count_one_of_nodes(child);
+                }
+            }
+            serde_json::Value::Array(values) => {
+                for child in values {
+                    count += count_one_of_nodes(child);
+                }
+            }
+            _ => {}
+        }
+        count
     }
 }
