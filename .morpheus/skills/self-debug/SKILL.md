@@ -11,6 +11,8 @@ description: "调试当前运行的 Morpheus/Root Worker 客户端、内置 Brow
 - 内置网页使用 `morpheus_browser` MCP，先发现最新 schema。模型不传 thread 身份；Core 自动注入，工具只能操作所属线程创建的 tab。
 - **客户端 UI 也优先用 `morpheus_browser` 的 `app-ui` tab**：`evaluate` 读 DOM / 计算样式 / 几何，`screenshot` 截图。`app-ui` 就是真实 renderer，多个 agent 可同时使用，不占全局资源。
 - **Computer Use 是最后手段**：它是全局单例 scope，多 agent 并发会互相阻塞，泄漏后 `stop` 需要 256-bit capability 而无法自行释放。只在 browser 无法表达的原生交互（真实鼠标/键盘事件、系统权限弹窗、窗口层级）时使用；用前确认无人占用，用完立刻 `stop`。
+  - **scope 泄漏的恢复办法**：scope 由 `Root Worker Computer Use http-server` helper 进程持有（`pgrep -f 'Root Worker Computer Use http-server'`）。`kill` 该 pid 后主进程会自动重新拉起一个新 helper，scope 随之清空。这是唯一可靠的释放方式——不要反复试 `computer_stop`。
+  - 已知缺陷：当前版本的 `computer_start` / `computer_observe` 响应可能不返回 `scopeRef`，此时 `computer_act` 与 `computer_stop` 都不可用（只能观察）。遇到这种情况直接用 `app-ui` 的 `evaluate` 做 DOM 操作，不要卡在 Computer Use 上。
 - 安装版本、进程、端口、日志及 Capsule 完整性使用只读 shell 检查。先确认当前 selected release 与实际进程一致。
 - 不依赖 `browser-use` 或强制加载 `playwright-cli`。仅在独立网页测试确实需要 Playwright 时使用该 skill。
 
