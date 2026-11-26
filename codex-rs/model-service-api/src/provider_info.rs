@@ -20,14 +20,24 @@ use std::fmt;
 use std::time::Duration;
 
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS: u64 = 300_000;
-const DEFAULT_STREAM_MAX_RETRIES: u64 = 5;
-const DEFAULT_REQUEST_MAX_RETRIES: u64 = 5;
 const OPENAI_ACTOR_AUTHORIZATION_HEADER: &str = "x-openai-actor-authorization";
 pub const DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS: u64 = 15_000;
 /// Hard cap for user-configured `stream_max_retries`.
 const MAX_STREAM_MAX_RETRIES: u64 = 100;
 /// Hard cap for user-configured `request_max_retries`.
 const MAX_REQUEST_MAX_RETRIES: u64 = 100;
+
+/// Map a configured retry count to an effective limit.
+///
+/// Unset and an explicit `0` both mean unlimited retries. Any non-zero value
+/// keeps the historical hard cap, preserving the pre-existing behaviour for
+/// every positive configuration.
+fn effective_retry_limit(configured: Option<u64>, max: u64) -> Option<u64> {
+    match configured {
+        None | Some(0) => None,
+        Some(value) => Some(value.min(max)),
+    }
+}
 
 const OPENAI_PROVIDER_NAME: &str = "OpenAI";
 pub const OPENAI_PROVIDER_ID: &str = "openai";
@@ -361,17 +371,19 @@ impl ModelProviderInfo {
     }
 
     /// Effective maximum number of request retries for this provider.
-    pub fn request_max_retries(&self) -> u64 {
-        self.request_max_retries
-            .unwrap_or(DEFAULT_REQUEST_MAX_RETRIES)
-            .min(MAX_REQUEST_MAX_RETRIES)
+    ///
+    /// `None` (unset) or an explicit `0` means unlimited retries: the request
+    /// loop then only stops on a non-retryable error or caller cancellation.
+    /// A non-zero value keeps the historical hard cap.
+    pub fn request_max_retries(&self) -> Option<u64> {
+        effective_retry_limit(self.request_max_retries, MAX_REQUEST_MAX_RETRIES)
     }
 
     /// Effective maximum number of stream reconnection attempts for this provider.
-    pub fn stream_max_retries(&self) -> u64 {
-        self.stream_max_retries
-            .unwrap_or(DEFAULT_STREAM_MAX_RETRIES)
-            .min(MAX_STREAM_MAX_RETRIES)
+    ///
+    /// `None` (unset) or an explicit `0` means unlimited reconnects.
+    pub fn stream_max_retries(&self) -> Option<u64> {
+        effective_retry_limit(self.stream_max_retries, MAX_STREAM_MAX_RETRIES)
     }
 
     /// Effective idle timeout for streaming responses.

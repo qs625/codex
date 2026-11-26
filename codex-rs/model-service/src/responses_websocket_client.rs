@@ -1073,7 +1073,7 @@ mod generation_tests {
         let provider = model_service_api::Provider {
             name: "fixture".into(), base_url: format!("http://{address}/v1"), query_params: None,
             headers: HeaderMap::new(), retry: model_service_api::RetryConfig {
-                max_attempts: 1, base_delay: Duration::from_millis(1),
+                max_attempts: Some(1), base_delay: Duration::from_millis(1), max_delay: None,
                 retry_429: false, retry_5xx: false, retry_transport: false,
             }, stream_idle_timeout: Duration::from_secs(2),
         };
@@ -1213,7 +1213,7 @@ mod tests {
         let provider = model_service_api::Provider {
             name: "fixture".into(), base_url: format!("http://{address}/v1"), query_params: None,
             headers: HeaderMap::new(), retry: model_service_api::RetryConfig {
-                max_attempts: 0, base_delay: Duration::from_millis(1),
+                max_attempts: Some(0), base_delay: Duration::from_millis(1), max_delay: None,
                 retry_429: false, retry_5xx: false, retry_transport: false,
             }, stream_idle_timeout: Duration::from_secs(2),
         };

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use tracing::error;
 
 pub use codex_utils_backoff::backoff;
+pub use codex_utils_backoff::capped_backoff;
 
 /// Emit structured feedback metadata as key/value pairs.
 ///

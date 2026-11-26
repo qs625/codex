@@ -646,7 +646,8 @@ impl RealtimeWebsocketClient {
         // The WebRTC call already exists; this loop only retries joining its sideband control
         // socket. Once joined, the returned connection is the same reader/writer state that the
         // ordinary websocket start path uses.
-        for attempt in 0..=self.provider.retry.max_attempts {
+        let mut attempt: u64 = 0;
+        loop {
             let result = self
                 .connect_webrtc_sideband_once(
                     config.clone(),
@@ -657,8 +658,18 @@ impl RealtimeWebsocketClient {
                 .await;
             match result {
                 Ok(connection) => return Ok(connection),
-                Err(err) if attempt < self.provider.retry.max_attempts => {
-                    let delay = backoff(self.provider.retry.base_delay, attempt + 1);
+                Err(err)
+                    if self
+                        .provider
+                        .retry
+                        .max_attempts
+                        .map_or(true, |max| attempt < max) =>
+                {
+                    let delay = backoff(
+                        self.provider.retry.base_delay,
+                        attempt + 1,
+                        self.provider.retry.max_delay,
+                    );
                     warn!(
                         attempt = attempt + 1,
                         call_id,
@@ -666,14 +677,11 @@ impl RealtimeWebsocketClient {
                         "realtime sideband websocket connect failed; retrying: {err}"
                     );
                     sleep(delay).await;
+                    attempt = attempt.saturating_add(1);
                 }
                 Err(err) => return Err(err),
             }
         }
-
-        Err(ApiError::Stream(
-            "realtime sideband websocket retry loop exhausted".to_string(),
-        ))
     }
 
     async fn connect_webrtc_sideband_once(
@@ -1771,8 +1779,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2065,8 +2074,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2186,8 +2196,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2290,8 +2301,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,
@@ -2380,8 +2392,9 @@ mod tests {
             query_params: Some(HashMap::new()),
             headers: HeaderMap::new(),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,

@@ -560,7 +560,11 @@ async fn run_compact_task_inner_impl(
                     client_session.reset_websocket_session();
                     client_session.begin_request_transport();
                 }
-                let delay = backoff(retries.min(8));
+                let delay = crate::util::capped_backoff(
+                    codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY,
+                    retries.min(8),
+                    codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY,
+                );
                 warn!(
                     retries,
                     ?delay,

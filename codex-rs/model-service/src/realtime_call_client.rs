@@ -289,8 +289,9 @@ mod tests {
             headers: HeaderMap::new(),
             stream_idle_timeout: Duration::from_secs(30),
             retry: RetryConfig {
-                max_attempts: 1,
+                max_attempts: Some(1),
                 base_delay: Duration::from_millis(1),
+                max_delay: None,
                 retry_429: false,
                 retry_5xx: false,
                 retry_transport: false,

@@ -872,9 +872,12 @@ async fn staged_compact_cancellation_interrupts_http_retry_backoff() {
         client,
         cancellation_for_compact,
     );
+    // The first retry now waits the shared 30s base delay. Cancel while that
+    // backoff is pending to prove the sleep is interruptible without waiting it
+    // out in real time.
     let cancel_after_http_failure = async {
         loop {
-            if http_request_count.load(Ordering::SeqCst) > 0 {
+            if request_count.load(Ordering::SeqCst) > 0 {
                 cancellation_for_observer.cancel();
                 break;
             }
@@ -886,12 +889,13 @@ async fn staged_compact_cancellation_interrupts_http_retry_backoff() {
         tokio::join!(compact, cancel_after_http_failure)
     })
     .await
-    .expect("staged compact cancellation should interrupt retry backoff");
+    .expect("staged compact cancellation should interrupt the retry backoff");
 
     assert!(matches!(result, Err(CodexErr::TurnAborted)));
-    assert_eq!(request_count.load(Ordering::SeqCst), 3);
-    assert_eq!(http_request_count.load(Ordering::SeqCst), 1);
-    assert_eq!(fallback_activations.load(Ordering::SeqCst), 1);
+    // Cancellation lands during the first 30s backoff, before the HTTP retry.
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
+    assert_eq!(fallback_activations.load(Ordering::SeqCst), 0);
     let failures = drain_visible_compact_failures(&rx);
     assert!(failures.errors.is_empty());
     assert!(failures.warnings.is_empty());

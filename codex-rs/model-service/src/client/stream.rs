@@ -120,7 +120,7 @@ mod first_item_delivery_tests {
             name: "fixture".into(), base_url: format!("http://{address}/v1"),
             query_params: None, headers: http::HeaderMap::new(),
             retry: model_service_api::RetryConfig {
-                max_attempts: 1, base_delay: std::time::Duration::from_millis(1),
+                max_attempts: Some(1), base_delay: std::time::Duration::from_millis(1), max_delay: None,
                 retry_429: false, retry_5xx: false, retry_transport: false,
             },
             stream_idle_timeout: std::time::Duration::from_secs(2),
