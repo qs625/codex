@@ -877,9 +877,17 @@ impl ContextManager {
     /// Returns the number of removed orphans. The byte-cost table is reset via
     /// [`Self::replace`] because removals shift indices.
     pub fn prune_orphan_outputs(&mut self) -> usize {
-        let removed = normalize::take_orphan_outputs(&mut self.items);
+        self.prune_orphan_outputs_with_positions().0
+    }
+
+    /// Like [`Self::prune_orphan_outputs`], but also returns the original
+    /// indices of the removed orphans so a caller-owned positional cursor (the
+    /// session's `compact_window_start`) can be shifted correctly.
+    pub fn prune_orphan_outputs_with_positions(&mut self) -> (usize, Vec<usize>) {
+        let (removed, removed_positions) =
+            normalize::take_orphan_outputs_with_positions(&mut self.items);
         if removed.is_empty() {
-            return 0;
+            return (0, Vec::new());
         }
         let count = removed.len();
         for message in removed {
@@ -887,7 +895,7 @@ impl ContextManager {
         }
         let items = std::mem::take(&mut self.items);
         self.replace(items);
-        count
+        (count, removed_positions)
     }
 
     /// Walk backward from a rollback cut and trim contiguous pre-turn context-update items.

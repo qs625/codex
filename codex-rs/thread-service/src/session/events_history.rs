@@ -4665,7 +4665,11 @@ impl Session {
     /// Returns the number of orphan outputs removed from the source history.
     pub(crate) async fn prune_orphan_outputs(&self) -> usize {
         let mut state = self.state.lock().await;
-        state.history.prune_orphan_outputs()
+        let (count, removed_positions) = state.history.prune_orphan_outputs_with_positions();
+        // Keep the window pointing at the same logical boundary: only removals
+        // strictly before the start shift it left.
+        state.shift_compact_window_start_for_removed_indices(&removed_positions);
+        count
     }
 
     pub(crate) async fn history_len(&self) -> usize {

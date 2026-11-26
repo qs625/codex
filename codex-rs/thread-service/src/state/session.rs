@@ -196,6 +196,26 @@ impl SessionState {
         self.compact_window_start = compact_window_start;
     }
 
+    /// Shift `compact_window_start` left by the number of removed indices that
+    /// were strictly before it, so the cursor keeps pointing at the same
+    /// logical boundary after an in-place removal.
+    ///
+    /// Only removals strictly before the start move the boundary; a removal at
+    /// or after it leaves the start unchanged. The start never grows and never
+    /// turns `None` into `Some`.
+    pub(crate) fn shift_compact_window_start_for_removed_indices(
+        &mut self,
+        removed_indices: &[usize],
+    ) {
+        if let Some(start) = self.compact_window_start {
+            let removed_before_start = removed_indices
+                .iter()
+                .filter(|index| **index < start)
+                .count();
+            self.compact_window_start = Some(start.saturating_sub(removed_before_start));
+        }
+    }
+
     pub(crate) fn replace_history_with_compact_window_start(
         &mut self,
         items: Vec<ResponseItem>,

@@ -8304,3 +8304,48 @@ async fn session_start_hooks_require_project_trust_without_config_toml() -> std:
 
     Ok(())
 }
+
+/// End-to-end wiring: `Session::prune_orphan_outputs` removes the stored orphan
+/// and shifts `compact_window_start` left by only the pre-start removal count.
+#[tokio::test]
+async fn prune_orphan_outputs_shifts_compact_window_start() {
+    use protocol::models::FunctionCallOutputPayload;
+
+    let (session, _context) = make_session_and_context().await;
+    {
+        let mut state = session.state.lock().await;
+        state.replace_history_with_compact_window_start(
+            vec![
+                ResponseItem::FunctionCallOutput {
+                    call_id: "orphan".into(),
+                    output: FunctionCallOutputPayload::from_text("ok".into()),
+                },
+                ResponseItem::Message {
+                    id: None,
+                    role: "user".into(),
+                    content: vec![ContentItem::InputText { text: "a".into() }],
+                    phase: None,
+                },
+                ResponseItem::Message {
+                    id: None,
+                    role: "assistant".into(),
+                    content: vec![ContentItem::OutputText { text: "b".into() }],
+                    phase: None,
+                },
+            ],
+            None,
+            Some(2),
+        );
+    }
+
+    let removed = session.prune_orphan_outputs().await;
+    assert_eq!(removed, 1, "the stored orphan must be pruned");
+
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.compact_replacement_history_len(),
+        Some(1),
+        "start must shift left by the one pre-start removal"
+    );
+    assert_eq!(state.history.raw_items().len(), 2);
+}

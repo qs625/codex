@@ -128,6 +128,18 @@ pub fn ensure_call_outputs_present(items: &mut Vec<ResponseItem>) {
 /// inline) also lets tests observe the removal without tripping the
 /// debug-build panic in `error_or_panic`.
 pub fn take_orphan_outputs(items: &mut Vec<ResponseItem>) -> Vec<String> {
+    take_orphan_outputs_with_positions(items).0
+}
+
+/// Like [`take_orphan_outputs`], but also returns the original indices of the
+/// removed orphans.
+///
+/// Callers that keep a positional cursor into the same item list (for example
+/// the session's `compact_window_start`) need the removed positions, not just
+/// the count, to shift that cursor by the right amount.
+pub fn take_orphan_outputs_with_positions(
+    items: &mut Vec<ResponseItem>,
+) -> (Vec<String>, Vec<usize>) {
     let function_call_ids: HashSet<String> = items
         .iter()
         .filter_map(|i| match i {
@@ -167,41 +179,50 @@ pub fn take_orphan_outputs(items: &mut Vec<ResponseItem>) -> Vec<String> {
         .collect();
 
     let mut removed = Vec::new();
-    items.retain(|item| match item {
-        ResponseItem::FunctionCallOutput { call_id, .. } => {
-            let has_match =
-                function_call_ids.contains(call_id) || local_shell_call_ids.contains(call_id);
-            if !has_match {
-                removed.push(format!(
-                    "Orphan function call output for call id: {call_id}"
-                ));
+    let mut removed_positions = Vec::new();
+    let mut index = 0usize;
+    items.retain(|item| {
+        let keep = match item {
+            ResponseItem::FunctionCallOutput { call_id, .. } => {
+                let has_match =
+                    function_call_ids.contains(call_id) || local_shell_call_ids.contains(call_id);
+                if !has_match {
+                    removed.push(format!(
+                        "Orphan function call output for call id: {call_id}"
+                    ));
+                }
+                has_match
             }
-            has_match
-        }
-        ResponseItem::CustomToolCallOutput { call_id, .. } => {
-            let has_match = custom_tool_call_ids.contains(call_id);
-            if !has_match {
-                removed.push(format!(
-                    "Orphan custom tool call output for call id: {call_id}"
-                ));
+            ResponseItem::CustomToolCallOutput { call_id, .. } => {
+                let has_match = custom_tool_call_ids.contains(call_id);
+                if !has_match {
+                    removed.push(format!(
+                        "Orphan custom tool call output for call id: {call_id}"
+                    ));
+                }
+                has_match
             }
-            has_match
-        }
-        ResponseItem::ToolSearchOutput { execution, .. } if execution == "server" => true,
-        ResponseItem::ToolSearchOutput {
-            call_id: Some(call_id),
-            ..
-        } => {
-            let has_match = tool_search_call_ids.contains(call_id);
-            if !has_match {
-                removed.push(format!("Orphan tool search output for call id: {call_id}"));
+            ResponseItem::ToolSearchOutput { execution, .. } if execution == "server" => true,
+            ResponseItem::ToolSearchOutput {
+                call_id: Some(call_id),
+                ..
+            } => {
+                let has_match = tool_search_call_ids.contains(call_id);
+                if !has_match {
+                    removed.push(format!("Orphan tool search output for call id: {call_id}"));
+                }
+                has_match
             }
-            has_match
+            ResponseItem::ToolSearchOutput { call_id: None, .. } => true,
+            _ => true,
+        };
+        if !keep {
+            removed_positions.push(index);
         }
-        ResponseItem::ToolSearchOutput { call_id: None, .. } => true,
-        _ => true,
+        index += 1;
+        keep
     });
-    removed
+    (removed, removed_positions)
 }
 
 pub fn remove_corresponding_for(items: &mut Vec<ResponseItem>, item: &ResponseItem) {
