@@ -1268,7 +1268,10 @@ fn trace_writer() -> (
     let subscriber = tracing_subscriber::fmt()
         .with_level(true)
         .with_ansi(false)
-        .with_max_level(tracing::Level::WARN)
+        // INFO (not WARN) so the demoted `mcp_child_idle` diagnostic is still
+        // captured. Assertions target specific event names, so the extra INFO
+        // lines do not weaken any check.
+        .with_max_level(tracing::Level::INFO)
         .with_writer(move || Writer(buffer))
         .finish();
     (buffer, tracing::subscriber::set_default(subscriber))

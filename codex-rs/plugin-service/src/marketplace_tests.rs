@@ -20,6 +20,37 @@ fn write_alternate_plugin_manifest(plugin_root: &Path, contents: &str) {
     fs::write(manifest_path, contents).unwrap();
 }
 
+/// A local source path that escapes the marketplace root (e.g. `../../...`) is
+/// classified as an author path-spec error, so it is reported at INFO once
+/// instead of WARN on every read. A genuinely missing/invalid target is not
+/// classified as a path-spec error and keeps the WARN path.
+#[test]
+fn local_source_path_spec_errors_are_classified() {
+    let escaping = MarketplaceError::InvalidMarketplaceFile {
+        path: std::path::PathBuf::from("/tmp/marketplace.json"),
+        message: "local plugin source path must start with `./`".to_string(),
+    };
+    assert!(escaping.is_local_source_path_spec());
+
+    let empty = MarketplaceError::InvalidMarketplaceFile {
+        path: std::path::PathBuf::from("/tmp/marketplace.json"),
+        message: "local plugin source path must not be empty".to_string(),
+    };
+    assert!(empty.is_local_source_path_spec());
+
+    let other = MarketplaceError::InvalidMarketplaceFile {
+        path: std::path::PathBuf::from("/tmp/marketplace.json"),
+        message: "unrelated parse failure".to_string(),
+    };
+    assert!(!other.is_local_source_path_spec());
+
+    let io = MarketplaceError::io(
+        "reading marketplace",
+        std::io::Error::new(std::io::ErrorKind::NotFound, "missing"),
+    );
+    assert!(!io.is_local_source_path_spec());
+}
+
 #[test]
 fn find_marketplace_plugin_finds_repo_marketplace_plugin() {
     let tmp = tempdir().unwrap();

@@ -729,7 +729,9 @@ impl McpConnectionManager {
             } else {
                 None
             };
-            tracing::warn!(
+            // Idle sampling is opt-in diagnostics (gate + 60s throttle), not a
+            // failure, so it is INFO under the `app_server.performance` target.
+            tracing::info!(
                 target: "app_server.performance",
                 event = "mcp_child_idle",
                 server,

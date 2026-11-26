@@ -12,7 +12,6 @@ use serde::Serialize;
 use strum::IntoEnumIterator;
 use strum_macros::Display;
 use strum_macros::EnumIter;
-use tracing::warn;
 use ts_rs::TS;
 
 use crate::config_types::Personality;
@@ -22,6 +21,30 @@ use crate::config_types::Verbosity;
 
 const PERSONALITY_PLACEHOLDER: &str = "{{ personality }}";
 pub const SPEED_TIER_FAST: &str = "fast";
+
+/// Report a personality fallback at INFO once per (model, personality) for the
+/// process. The fallback itself is expected (the model has no personality
+/// instructions); repeating it on every request would only be noise.
+fn warn_personality_fallback_once(slug: &str, personality: Personality) {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::OnceLock;
+    use std::sync::PoisonError;
+
+    static SEEN: OnceLock<Mutex<HashSet<(String, Personality)>>> = OnceLock::new();
+    let mut seen = SEEN
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if !seen.insert((slug.to_string(), personality)) {
+        return;
+    }
+    tracing::info!(
+        model = %slug,
+        %personality,
+        "Model personality requested but model_messages is missing, falling back to base instructions."
+    );
+}
 
 /// See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning
 #[derive(
@@ -378,11 +401,12 @@ impl ModelInfo {
                 .unwrap_or_default();
             template.replace(PERSONALITY_PLACEHOLDER, personality_message.as_str())
         } else if let Some(personality) = personality {
-            warn!(
-                model = %self.slug,
-                %personality,
-                "Model personality requested but model_messages is missing, falling back to base instructions."
-            );
+            // A model without `model_messages` (most non-OpenAI providers) simply
+            // does not support personality instructions; the request is served
+            // with base instructions. That is an expected fallback, not a
+            // failure, so report it at INFO once per (model, personality) rather
+            // than WARN on every request.
+            warn_personality_fallback_once(&self.slug, personality);
             self.base_instructions.clone()
         } else {
             self.base_instructions.clone()
@@ -741,6 +765,25 @@ mod tests {
         let instructions = model.get_model_instructions(Some(Personality::Friendly));
 
         assert_eq!(instructions, "Hello friendly");
+    }
+
+    /// A model with no `model_messages` falls back to base instructions for any
+    /// personality; this is the expected path (not an error) and its output must
+    /// stay unchanged when the fallback is only logged at INFO.
+    #[test]
+    fn get_model_instructions_falls_back_to_base_without_model_messages() {
+        let model = test_model(/*spec*/ None);
+        let base = model.base_instructions.clone();
+
+        assert_eq!(
+            model.get_model_instructions(Some(Personality::Pragmatic)),
+            base
+        );
+        assert_eq!(
+            model.get_model_instructions(Some(Personality::Friendly)),
+            base
+        );
+        assert_eq!(model.get_model_instructions(/*personality*/ None), base);
     }
 
     #[test]

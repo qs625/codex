@@ -1581,7 +1581,24 @@ fn warn_missing_analytics_context(
         }
         MissingAnalyticsContext::ThreadMetadata => ("thread_metadata", None),
     };
-    tracing::warn!(
+    // This fires when an item-completed notification arrives before the
+    // thread's connection/metadata state has been ingested (concurrent
+    // connections, multiple app-server clients). It is tolerable reordering in
+    // analytics, not a lost `started` notification, so it is INFO and reported
+    // once per (thread, missing context, event) for the process instead of on
+    // every occurrence.
+    warn_missing_analytics_context_once(drop_site, missing_context, connection_id);
+}
+
+fn warn_missing_analytics_context_once(
+    drop_site: &AnalyticsDropSite<'_>,
+    missing_context: &str,
+    connection_id: Option<u64>,
+) {
+    if !missing_context_report_is_new(drop_site.thread_id, missing_context, drop_site.event_name) {
+        return;
+    }
+    tracing::info!(
         thread_id = %drop_site.thread_id,
         turn_id = ?drop_site.turn_id,
         review_id = ?drop_site.review_id,
@@ -1591,6 +1608,31 @@ fn warn_missing_analytics_context(
         "dropping {} analytics event: missing analytics context",
         drop_site.event_name
     );
+}
+
+/// Returns `true` the first time `(thread, missing_context, event)` is seen in
+/// this process, `false` after. Kept as a named function so the dedup contract
+/// is unit-testable without a tracing subscriber.
+fn missing_context_report_is_new(
+    thread_id: &str,
+    missing_context: &str,
+    event_name: &'static str,
+) -> bool {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::OnceLock;
+    use std::sync::PoisonError;
+
+    static SEEN: OnceLock<Mutex<HashSet<(String, String, &'static str)>>> = OnceLock::new();
+    let mut seen = SEEN
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    seen.insert((
+        thread_id.to_string(),
+        missing_context.to_string(),
+        event_name,
+    ))
 }
 
 fn tracked_tool_item_id(item: &ThreadItem) -> Option<&str> {
@@ -2843,6 +2885,41 @@ mod tests {
     use protocol::models::SandboxEnforcement;
     use protocol::permissions::FileSystemSandboxPolicy;
     use protocol::permissions::NetworkSandboxPolicy;
+
+    /// Repeated missing-context drops for the same (thread, reason, event) must
+    /// be reported once; a different thread/reason/event is still reported.
+    #[test]
+    fn missing_context_reports_are_deduplicated_per_thread_reason_event() {
+        let thread = "dedup-test-thread-01a2";
+        assert!(missing_context_report_is_new(
+            thread,
+            "thread_connection",
+            "tool item"
+        ));
+        assert!(!missing_context_report_is_new(
+            thread,
+            "thread_connection",
+            "tool item"
+        ));
+        // Different reason for the same thread is a distinct report.
+        assert!(missing_context_report_is_new(
+            thread,
+            "thread_metadata",
+            "tool item"
+        ));
+        // Different event name for the same thread+reason is distinct.
+        assert!(missing_context_report_is_new(
+            thread,
+            "thread_connection",
+            "turn"
+        ));
+        // Different thread is distinct.
+        assert!(missing_context_report_is_new(
+            "dedup-test-thread-other",
+            "thread_connection",
+            "tool item"
+        ));
+    }
 
     #[test]
     fn managed_full_disk_with_restricted_network_reports_external_sandbox() {

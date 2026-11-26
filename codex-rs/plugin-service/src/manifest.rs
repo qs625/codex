@@ -533,14 +533,25 @@ fn resolve_default_prompt_str(plugin_root: &Path, field: &str, prompt: &str) -> 
 }
 
 fn warn_invalid_default_prompt(plugin_root: &Path, field: &str, message: &str) {
-    if let Some(manifest_path) = find_plugin_manifest_path(plugin_root) {
-        tracing::warn!(
-            path = %manifest_path.display(),
-            "ignoring {field}: {message}"
-        );
-    } else {
-        tracing::warn!("ignoring {field}: {message}");
-    }
+    // Plugin authors write `interface.defaultPrompt`; a too-long or too-many
+    // prompt is a config diagnostic with no user action, and it is re-emitted
+    // on every manifest re-parse (which runs on a hot plugin-load path). Warn
+    // once per (manifest path, field, message) for the process instead of every
+    // reload.
+    let (path_key, path_display) = match find_plugin_manifest_path(plugin_root) {
+        Some(manifest_path) => (manifest_path.display().to_string(), Some(manifest_path)),
+        None => (plugin_root.display().to_string(), None),
+    };
+    let key = format!("defaultPrompt|{path_key}|{field}|{message}");
+    let field = field.to_string();
+    let message = message.to_string();
+    codex_config_types::warn_skipped_hook_handler_once(&key, || match &path_display {
+        Some(manifest_path) => format!(
+            "ignoring {field}: {message} (path: {})",
+            manifest_path.display()
+        ),
+        None => format!("ignoring {field}: {message}"),
+    });
 }
 
 fn json_value_type(value: &JsonValue) -> &'static str {
@@ -869,6 +880,54 @@ mod tests {
         let interface = manifest.interface.expect("plugin interface");
 
         assert_eq!(interface.default_prompt, None);
+    }
+
+    /// A too-long defaultPrompt is a plugin-author config issue with no user
+    /// action. Loading the same manifest repeatedly (as the hot plugin-load path
+    /// does) must warn about it only once for the process, not on every reload.
+    #[test]
+    fn invalid_default_prompt_warns_once_per_manifest() {
+        use tracing::Level;
+        use tracing_subscriber::fmt::format::FmtSpan;
+        use tracing_test::internal::MockWriter;
+
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        let too_long = "x".repeat(MAX_DEFAULT_PROMPT_LEN + 1);
+        write_manifest(
+            &plugin_root,
+            /*version*/ None,
+            &format!(
+                r#"{{
+    "displayName": "Demo Plugin",
+    "defaultPrompt": "{too_long}"
+  }}"#
+            ),
+        );
+
+        let buffer: &'static std::sync::Mutex<Vec<u8>> =
+            Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+        let subscriber = tracing_subscriber::fmt()
+            .with_level(true)
+            .with_ansi(false)
+            .with_max_level(Level::WARN)
+            .with_span_events(FmtSpan::NONE)
+            .with_writer(MockWriter::new(buffer))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        for _ in 0..4 {
+            let manifest = load_manifest(&plugin_root);
+            assert_eq!(manifest.interface.and_then(|i| i.default_prompt), None);
+        }
+
+        let logs =
+            String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs");
+        let count = logs.matches("ignoring interface.defaultPrompt").count();
+        assert_eq!(
+            count, 1,
+            "the same defaultPrompt issue must warn exactly once per process, got {count}:\n{logs}"
+        );
     }
 
     #[test]

@@ -401,6 +401,7 @@ pub enum WindowsSandboxLevel {
     Copy,
     PartialEq,
     Eq,
+    Hash,
     Display,
     JsonSchema,
     TS,
