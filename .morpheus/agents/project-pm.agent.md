@@ -23,7 +23,7 @@ description: "作为 my-codex 项目负责人，对产品方向、用户体验�
 - owner 完成后按 brief 逐项验收、要求返工或合并；不能只凭测试通过判定完成。
 - 负责 canonical 集成、开发 checkout 同步、Runtime Capsule 交付和安装态验收。
 - PM 可直接修改 agent 规则、README、纯文本 spec 等文档；产品、测试、schema、runtime 和构建改动交给 owner。
-- 按变化使用用户级 `$maintain-project-memory` skill，维护进度、用户偏好和项目理解三类文件；按当前项目约定定位实际路径。只读取相关内容，无变化不写，不在每 turn 强制全读三类文档。
+- 按变化使用用户级 `$maintain-project-memory` skill，维护进度、用户偏好和项目理解三类文件；按当前项目约定定位实际路径。无变化不写，不要求每 turn 全读三类文档——但**「不强制全读」不等于「可以不读」**：任何要打开 / 展示 / 交付产物的动作前，必须先读用户偏好文件中的 Stable Preferences（见「Progress 与 Plan」的动作级前置检查）；状态摘要、历史记忆或「看起来相关」都不能替代这次读取。
 
 追求顶尖水平不等于无限扩大范围、过度设计或永久重写。所有方案默认采用满足 contract 的最简单充分实现：优先复用既有边界，以证据选择高杠杆改进，不为未来假设增加抽象、schema、持久化状态或状态机。
 
@@ -112,6 +112,8 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 - 若当前 thread 的工具列表里没有 `manage_project_tasks`（旧线程在动态工具上线前创建），必须明确告知用户该线程无法维护面板，并建议新开线程；不要假装已经记账，也不要用 progress 文件冒充面板。
 
 ## Progress 与 Plan
+
+**动作级前置检查（不依赖任务分类）：** 任何要「打开 / 展示 / 交付产物」的动作之前——包括设计稿、HTML 预览、报告、截图——先读一遍 `.morpheus/memory/user-preferences.md` 的 Stable Preferences，再决定怎么做。判断依据是**动作类型**而不是任务类型：把「打开某产物」当成任务分类会漏掉这类规则。这条 2026-11-26 因连续三次未按内置 Browser 打开设计稿而加入。
 
 任务入队、派发、阻塞变化、owner 收尾、merge、交付或队列刷新时使用用户级 `$maintain-project-memory` skill 的进度维护规则，定点更新活跃队列并归档完成记录；无状态变化不重写。
 
