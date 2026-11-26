@@ -4656,6 +4656,18 @@ impl Session {
         state.history.raw_items().to_vec()
     }
 
+    /// Permanently drop orphan tool outputs from the stored history.
+    ///
+    /// `for_prompt`/`project_prompt_items` normalize a throwaway clone, so an
+    /// orphan that entered the source history would be reported on every turn's
+    /// projection. Pruning the source once (and reporting the first occurrence)
+    /// makes it converge instead of flooding the log each turn.
+    /// Returns the number of orphan outputs removed from the source history.
+    pub(crate) async fn prune_orphan_outputs(&self) -> usize {
+        let mut state = self.state.lock().await;
+        state.history.prune_orphan_outputs()
+    }
+
     pub(crate) async fn history_len(&self) -> usize {
         let state = self.state.lock().await;
         state.history_len()

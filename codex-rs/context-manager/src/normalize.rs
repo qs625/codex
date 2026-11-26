@@ -119,7 +119,15 @@ pub fn ensure_call_outputs_present(items: &mut Vec<ResponseItem>) {
     }
 }
 
-pub fn remove_orphan_outputs(items: &mut Vec<ResponseItem>) {
+/// Remove tool outputs that have no matching call, returning a description of
+/// each removed orphan.
+///
+/// Reporting is left to the caller: the prompt-projection path reports on the
+/// throwaway clone, while the source-history prune reports once before the item
+/// is permanently removed. Returning the descriptions (instead of reporting
+/// inline) also lets tests observe the removal without tripping the
+/// debug-build panic in `error_or_panic`.
+pub fn take_orphan_outputs(items: &mut Vec<ResponseItem>) -> Vec<String> {
     let function_call_ids: HashSet<String> = items
         .iter()
         .filter_map(|i| match i {
@@ -158,12 +166,13 @@ pub fn remove_orphan_outputs(items: &mut Vec<ResponseItem>) {
         })
         .collect();
 
+    let mut removed = Vec::new();
     items.retain(|item| match item {
         ResponseItem::FunctionCallOutput { call_id, .. } => {
             let has_match =
                 function_call_ids.contains(call_id) || local_shell_call_ids.contains(call_id);
             if !has_match {
-                error_or_panic(format!(
+                removed.push(format!(
                     "Orphan function call output for call id: {call_id}"
                 ));
             }
@@ -172,7 +181,7 @@ pub fn remove_orphan_outputs(items: &mut Vec<ResponseItem>) {
         ResponseItem::CustomToolCallOutput { call_id, .. } => {
             let has_match = custom_tool_call_ids.contains(call_id);
             if !has_match {
-                error_or_panic(format!(
+                removed.push(format!(
                     "Orphan custom tool call output for call id: {call_id}"
                 ));
             }
@@ -185,13 +194,14 @@ pub fn remove_orphan_outputs(items: &mut Vec<ResponseItem>) {
         } => {
             let has_match = tool_search_call_ids.contains(call_id);
             if !has_match {
-                error_or_panic(format!("Orphan tool search output for call id: {call_id}"));
+                removed.push(format!("Orphan tool search output for call id: {call_id}"));
             }
             has_match
         }
         ResponseItem::ToolSearchOutput { call_id: None, .. } => true,
         _ => true,
     });
+    removed
 }
 
 pub fn remove_corresponding_for(items: &mut Vec<ResponseItem>, item: &ResponseItem) {

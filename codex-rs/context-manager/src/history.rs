@@ -806,10 +806,39 @@ impl ContextManager {
         normalize::ensure_call_outputs_present(&mut self.items);
 
         // all outputs must have a corresponding function/tool call
-        normalize::remove_orphan_outputs(&mut self.items);
+        for message in normalize::take_orphan_outputs(&mut self.items) {
+            crate::error_or_panic(message);
+        }
 
         // strip images when model does not support them
         normalize::strip_images_when_unsupported(input_modalities, &mut self.items);
+    }
+
+    /// Permanently drop orphan tool outputs from the *source* history.
+    ///
+    /// [`Self::for_prompt`] only normalizes a throwaway clone, so an orphan that
+    /// reached the stored history would be reported again on every turn's
+    /// projection. This prunes it once from the source and reports the first
+    /// occurrence, so later turns no longer see (or report) it.
+    ///
+    /// Unlike the prompt-projection path this does not panic in debug builds: it
+    /// is a self-healing recovery step, and a stored orphan must not crash the
+    /// turn. Each removal is logged once at ERROR.
+    ///
+    /// Returns the number of removed orphans. The byte-cost table is reset via
+    /// [`Self::replace`] because removals shift indices.
+    pub fn prune_orphan_outputs(&mut self) -> usize {
+        let removed = normalize::take_orphan_outputs(&mut self.items);
+        if removed.is_empty() {
+            return 0;
+        }
+        let count = removed.len();
+        for message in removed {
+            tracing::error!("{message}");
+        }
+        let items = std::mem::take(&mut self.items);
+        self.replace(items);
+        count
     }
 
     /// Walk backward from a rollback cut and trim contiguous pre-turn context-update items.
@@ -1334,6 +1363,122 @@ fn user_message_positions(items: &[ResponseItem]) -> Vec<usize> {
 #[cfg(test)]
 #[path = "history_tests.rs"]
 mod tests;
+
+/// Orphan-output convergence: a stored orphan must be pruned from the source
+/// once so later prompt projections stop re-reporting it.
+#[cfg(test)]
+mod orphan_output_tests {
+    use super::*;
+    use protocol::models::FunctionCallOutputPayload;
+
+    fn function_call(call_id: &str) -> ResponseItem {
+        ResponseItem::FunctionCall {
+            id: None,
+            namespace: None,
+            name: "tool".into(),
+            arguments: "{}".into(),
+            call_id: call_id.into(),
+        }
+    }
+
+    fn function_output(call_id: &str) -> ResponseItem {
+        ResponseItem::FunctionCallOutput {
+            call_id: call_id.into(),
+            output: FunctionCallOutputPayload::from_text("ok".into()),
+        }
+    }
+
+    fn custom_output(call_id: &str) -> ResponseItem {
+        ResponseItem::CustomToolCallOutput {
+            call_id: call_id.into(),
+            name: None,
+            output: FunctionCallOutputPayload::from_text("ok".into()),
+        }
+    }
+
+    fn history(items: Vec<ResponseItem>) -> ContextManager {
+        let mut h = ContextManager::new();
+        h.record_items(items.iter(), TruncationPolicy::Tokens(10_000));
+        h
+    }
+
+    /// Mirrors the real turn sequence (prune the source, then project a clone)
+    /// twice: the orphan is reported once on turn 1 and never again on turn 2,
+    /// and neither projection contains it. This is the exact per-turn regression.
+    #[test]
+    fn prune_removes_stored_orphan_once() {
+        let mut h = history(vec![
+            function_call("keep"),
+            function_output("keep"),
+            custom_output("orphan"),
+        ]);
+        let modalities = protocol::openai_models::default_input_modalities();
+
+        // Turn 1: prune the source, then project a clone for the prompt.
+        let turn1_reports = h.prune_orphan_outputs();
+        let turn1_prompt = h.clone().for_prompt(&modalities);
+        // Turn 2: same sequence on the (now cleaned) source.
+        let turn2_reports = h.prune_orphan_outputs();
+        let turn2_prompt = h.clone().for_prompt(&modalities);
+
+        assert_eq!(turn1_reports, 1, "the orphan is reported exactly once, on turn 1");
+        assert_eq!(turn2_reports, 0, "turn 2 must not re-report the same orphan");
+        for projected in [&turn1_prompt, &turn2_prompt] {
+            assert!(
+                projected
+                    .iter()
+                    .all(|i| !matches!(i, ResponseItem::CustomToolCallOutput { .. })),
+                "no prompt projection may carry the orphan"
+            );
+        }
+        // The matched pair survives both turns.
+        assert!(
+            turn2_prompt.iter().any(|i| matches!(
+                i,
+                ResponseItem::FunctionCallOutput { call_id, .. } if call_id == "keep"
+            )),
+            "the matched pair must be preserved"
+        );
+    }
+
+    /// Without pruning, the source keeps the orphan and every projection sees
+    /// it — the original defect. This is the reverse check: it fails if the
+    /// prune step is removed.
+    #[test]
+    fn without_prune_source_keeps_orphan_each_turn() {
+        let h = history(vec![function_output("orphan")]);
+        assert!(
+            h.raw_items()
+                .iter()
+                .any(|i| matches!(i, ResponseItem::FunctionCallOutput { .. })),
+            "unpruned source retains the orphan, which is what re-triggers per-turn reports"
+        );
+    }
+
+    /// A normal call/output pair is untouched by the prune.
+    #[test]
+    fn prune_keeps_matched_pairs() {
+        let mut h = history(vec![function_call("c1"), function_output("c1")]);
+        assert_eq!(h.prune_orphan_outputs(), 0);
+        assert_eq!(h.raw_items().len(), 2);
+    }
+
+    /// Missing outputs are still synthesized by the projection path; pruning
+    /// orphans does not interfere with `ensure_call_outputs_present`.
+    #[test]
+    fn prune_does_not_block_missing_output_synthesis() {
+        let mut h = history(vec![function_call("c1")]);
+        assert_eq!(h.prune_orphan_outputs(), 0, "a missing output is not an orphan");
+        let projected = h.for_prompt(&protocol::openai_models::default_input_modalities());
+        assert!(
+            projected.iter().any(|i| matches!(
+                i,
+                ResponseItem::FunctionCallOutput { call_id, .. } if call_id == "c1"
+            )),
+            "the missing output must still be synthesized for the prompt"
+        );
+    }
+}
 
 #[cfg(test)]
 mod cell_notification_tests {
