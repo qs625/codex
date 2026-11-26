@@ -453,22 +453,6 @@ impl ChatWidget {
         }
     }
 
-    pub(super) fn on_plan_update(&mut self, update: UpdatePlanArgs) {
-        self.transcript.saw_plan_update_this_turn = true;
-        let total = update.plan.len();
-        let completed = update
-            .plan
-            .iter()
-            .filter(|item| match &item.status {
-                StepStatus::Completed => true,
-                StepStatus::Pending | StepStatus::InProgress | StepStatus::Blocked => false,
-            })
-            .count();
-        self.transcript.last_plan_progress = (total > 0).then_some((completed, total));
-        self.refresh_status_surfaces();
-        self.add_to_history(history_cell::new_plan_update(update));
-    }
-
     pub(super) fn interrupted_turn_message(&self, reason: TurnAbortReason) -> String {
         if reason == TurnAbortReason::BudgetLimited {
             return "Goal budget reached - the turn was stopped.".to_string();

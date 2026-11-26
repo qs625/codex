@@ -100,7 +100,6 @@ pub(crate) use tool_specs::create_spawn_external_agent_tool;
 pub(crate) use tool_specs::create_test_sync_tool;
 pub(crate) use tool_specs::create_tool_search_tool;
 pub(crate) use tool_specs::create_update_goal_tool;
-pub(crate) use tool_specs::create_update_plan_tool;
 pub(crate) use tool_specs::create_view_image_tool;
 pub(crate) use tool_specs::create_workflow_abort_tool;
 pub(crate) use tool_specs::create_workflow_describe_tool;

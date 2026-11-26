@@ -24,7 +24,6 @@ enum StatusLineAccent {
     Metadata,
     Mode,
     Thread,
-    Progress,
 }
 
 impl StatusLineAccent {
@@ -48,7 +47,6 @@ impl StatusLineAccent {
             StatusLineItem::Permissions => Self::Mode,
             StatusLineItem::ApprovalMode => Self::Mode,
             StatusLineItem::ThreadTitle => Self::Thread,
-            StatusLineItem::TaskProgress => Self::Progress,
         }
     }
 
@@ -63,14 +61,13 @@ impl StatusLineAccent {
             Self::Metadata => &["comment", "constant.other"],
             Self::Mode => &["storage.modifier", "keyword.operator"],
             Self::Thread => &["markup.heading", "entity.name.section"],
-            Self::Progress => &["markup.inserted", "constant.numeric"],
         }
     }
 
     fn fallback_style(self) -> Style {
         match self {
             Self::Model | Self::State | Self::Metadata | Self::Mode => Style::default().cyan(),
-            Self::Path | Self::Usage | Self::Progress => Style::default().green(),
+            Self::Path | Self::Usage => Style::default().green(),
             Self::Branch | Self::Limit | Self::Thread => Style::default().magenta(),
         }
     }

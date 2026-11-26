@@ -21,8 +21,7 @@ fn needs_display(domain: ToolDomain, name: &str) -> bool {
         ToolDomain::Discovery | ToolDomain::Goal | ToolDomain::Workflow => true,
         ToolDomain::Function => matches!(
             name,
-            "update_plan"
-                | "request_permissions"
+            "request_permissions"
                 | "request_user_input"
                 | "view_image"
                 | "test_sync_tool"
@@ -208,10 +207,13 @@ mod tests {
             }
         }
         assert!(names.remove("fixture_dynamic"));
-        let expected = "spawn_agent followup_task poll_event list_agents read_agent close_agent agent_role_load spawn_external_agent followup_external_task poll_external_event list_external_agents read_external_agent close_external_agent apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions update_plan request_permissions request_user_input view_image test_sync_tool get_goal create_goal update_goal request_runtime_restart imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource workflow_list workflow_describe workflow_start workflow_status workflow_resume workflow_abort exec cancel_exec"
+        // The removed update_plan tool must not reappear in any spec surface,
+        // including the code-mode exec definition list.
+        assert!(!names.contains("update_plan"));
+        let expected = "spawn_agent followup_task poll_event list_agents read_agent close_agent agent_role_load spawn_external_agent followup_external_task poll_external_event list_external_agents read_external_agent close_external_agent apply_patch command_write_stdin tool_search request_plugin_install exec_command list_commands list_subscriptions request_permissions request_user_input view_image test_sync_tool get_goal create_goal update_goal request_runtime_restart imagegen list_mcp_resources list_mcp_resource_templates read_mcp_resource workflow_list workflow_describe workflow_start workflow_status workflow_resume workflow_abort exec cancel_exec"
             .split_whitespace().map(str::to_string).collect::<BTreeSet<_>>();
         assert_eq!(names, expected);
-        assert_eq!(names.len(), 41);
+        assert_eq!(names.len(), 40);
         let wrapped = names
             .iter()
             .filter(|name| {
@@ -220,7 +222,7 @@ mod tests {
                 needs_display(domains::classify_tool_name(&typed, &name), &name.name)
             })
             .count();
-        assert_eq!(wrapped, 16);
+        assert_eq!(wrapped, 15);
     }
 
     #[tokio::test]
@@ -256,10 +258,6 @@ mod tests {
             ),
             ("get_goal", "{}"),
             ("update_goal", r#"{"status":"complete"}"#),
-            (
-                "update_plan",
-                r#"{"plan":[{"step":"test","status":"completed"}]}"#,
-            ),
             ("workflow_list", "{}"),
             ("workflow_describe", "{}"),
             ("workflow_start", "{}"),
@@ -312,7 +310,10 @@ mod tests {
                     code_mode_host: None,
                 })
                 .await;
-            if index <= 5 {
+            // The first five calls are the ones that succeed; the removed
+            // update_plan entry no longer shifts this window.
+            let expected_ok = index <= 4;
+            if expected_ok {
                 assert!(
                     result.is_ok(),
                     "{name}: {}",

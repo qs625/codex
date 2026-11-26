@@ -933,13 +933,6 @@ async fn plan_implementation_popup_skips_without_proposed_plan() {
     chat.set_collaboration_mask(plan_mask);
 
     chat.on_task_started();
-    chat.on_plan_update(UpdatePlanArgs {
-        explanation: None,
-        plan: vec![PlanItemArg {
-            step: "First".to_string(),
-            status: StepStatus::Pending,
-        }],
-    });
     chat.on_task_complete(
         /*last_agent_message*/ None, /*duration_ms*/ None, /*from_replay*/ false,
     );
@@ -1073,13 +1066,6 @@ async fn plan_implementation_popup_skips_when_rate_limit_prompt_pending() {
     chat.set_collaboration_mask(plan_mask);
 
     chat.on_task_started();
-    chat.on_plan_update(UpdatePlanArgs {
-        explanation: None,
-        plan: vec![PlanItemArg {
-            step: "First".to_string(),
-            status: StepStatus::Pending,
-        }],
-    });
     chat.on_rate_limit_snapshot(Some(snapshot(/*percent*/ 92.0)));
     chat.on_task_complete(
         /*last_agent_message*/ None, /*duration_ms*/ None, /*from_replay*/ false,
@@ -1625,35 +1611,3 @@ async fn user_turn_includes_personality_from_config() {
     }
 }
 
-#[tokio::test]
-async fn plan_update_renders_history_cell() {
-    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    let update = UpdatePlanArgs {
-        explanation: Some("Adapting plan".to_string()),
-        plan: vec![
-            PlanItemArg {
-                step: "Explore codebase".into(),
-                status: StepStatus::Completed,
-            },
-            PlanItemArg {
-                step: "Implement feature".into(),
-                status: StepStatus::InProgress,
-            },
-            PlanItemArg {
-                step: "Write tests".into(),
-                status: StepStatus::Pending,
-            },
-        ],
-    };
-    chat.on_plan_update(update);
-    let cells = drain_insert_history(&mut rx);
-    assert!(!cells.is_empty(), "expected plan update cell to be sent");
-    let blob = lines_to_single_string(cells.last().unwrap());
-    assert!(
-        blob.contains("Updated Plan"),
-        "missing plan header: {blob:?}"
-    );
-    assert!(blob.contains("Explore codebase"));
-    assert!(blob.contains("Implement feature"));
-    assert!(blob.contains("Write tests"));
-}

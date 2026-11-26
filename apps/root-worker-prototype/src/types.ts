@@ -671,7 +671,6 @@ export type Thread = {
   contextUsage?: ThreadContextUsage | null;
   cacheUsage?: CacheUsageSnapshot | null;
   stats?: ThreadStats | null;
-  latestPlan?: ThreadPlanUpdate | null;
   turns: Turn[];
   activeSubscriptionItems?: ThreadItem[];
   activeCommandItems?: ThreadItem[];
@@ -933,20 +932,6 @@ export type ThreadRealtimeErrorNotification = {
 export type ThreadRealtimeClosedNotification = {
   threadId: string;
   reason: string | null;
-};
-
-type ThreadPlanStepStatus = "pending" | "inProgress" | "blocked" | "completed";
-
-export type ThreadPlanStep = {
-  step: string;
-  status: ThreadPlanStepStatus;
-};
-
-export type ThreadPlanUpdate = {
-  threadId: string;
-  turnId: string;
-  explanation: string | null;
-  plan: ThreadPlanStep[];
 };
 
 export type TreeNode = {

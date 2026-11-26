@@ -4,7 +4,7 @@ use super::*;
 async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch() -> Result<()> {
     for (tool, arguments) in [
         ("workflow_list", "{}"),
-        ("update_plan", r#"{"plan":[]}"#),
+        ("test_sync_tool", "{}"),
         ("unknown_routing_test_tool", "{}"),
     ] {
         let unknown = tool == "unknown_routing_test_tool";

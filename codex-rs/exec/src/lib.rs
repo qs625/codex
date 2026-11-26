@@ -1252,9 +1252,6 @@ fn should_process_notification(
         ServerNotification::TurnDiffUpdated(notification) => {
             notification.thread_id == thread_id && notification.turn_id == turn_id
         }
-        ServerNotification::TurnPlanUpdated(notification) => {
-            notification.thread_id == thread_id && notification.turn_id == turn_id
-        }
         ServerNotification::TurnStarted(notification) => {
             notification.thread_id == thread_id && notification.turn.id == turn_id
         }

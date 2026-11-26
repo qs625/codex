@@ -37,7 +37,6 @@ use crate::exec_events::FileUpdateChange;
 use crate::exec_events::ItemCompletedEvent;
 use crate::exec_events::ItemRetractedEvent;
 use crate::exec_events::ItemStartedEvent;
-use crate::exec_events::ItemUpdatedEvent;
 use crate::exec_events::McpToolCallItem;
 use crate::exec_events::McpToolCallItemError;
 use crate::exec_events::McpToolCallItemResult;
@@ -50,8 +49,6 @@ use crate::exec_events::ThreadEvent;
 use crate::exec_events::ThreadItem as ExecThreadItem;
 use crate::exec_events::ThreadItemDetails;
 use crate::exec_events::ThreadStartedEvent;
-use crate::exec_events::TodoItem;
-use crate::exec_events::TodoListItem;
 use crate::exec_events::TurnCompletedEvent;
 use crate::exec_events::TurnFailedEvent;
 use crate::exec_events::TurnStartedEvent;
@@ -62,17 +59,10 @@ pub struct EventProcessorWithJsonOutput {
     last_message_path: Option<PathBuf>,
     next_item_id: AtomicU64,
     raw_to_exec_item_id: HashMap<String, String>,
-    running_todo_list: Option<RunningTodoList>,
     last_total_token_usage: Option<ThreadTokenUsage>,
     last_critical_error: Option<ThreadErrorEvent>,
     final_message: Option<String>,
     emit_final_message_on_shutdown: bool,
-}
-
-#[derive(Debug, Clone)]
-struct RunningTodoList {
-    item_id: String,
-    items: Vec<TodoItem>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -87,7 +77,6 @@ impl EventProcessorWithJsonOutput {
             last_message_path,
             next_item_id: AtomicU64::new(0),
             raw_to_exec_item_id: HashMap::new(),
-            running_todo_list: None,
             last_total_token_usage: None,
             last_critical_error: None,
             final_message: None,
@@ -127,18 +116,6 @@ impl EventProcessorWithJsonOutput {
             output_tokens: usage.total.output_tokens,
             reasoning_output_tokens: usage.total.reasoning_output_tokens,
         }
-    }
-
-    pub fn map_todo_items(plan: &[app_server_protocol::TurnPlanStep]) -> Vec<TodoItem> {
-        plan.iter()
-            .map(|step| TodoItem {
-                text: step.step.clone(),
-                completed: matches!(
-                    step.status,
-                    app_server_protocol::TurnPlanStepStatus::Completed
-                ),
-            })
-            .collect()
     }
 
     fn map_item_with_id(
@@ -488,16 +465,6 @@ impl EventProcessorWithJsonOutput {
                 CodexStatus::Running
             }
             ServerNotification::TurnCompleted(notification) => {
-                if let Some(running) = self.running_todo_list.take() {
-                    events.push(ThreadEvent::ItemCompleted(ItemCompletedEvent {
-                        item: ExecThreadItem {
-                            id: running.item_id,
-                            details: ThreadItemDetails::TodoList(TodoListItem {
-                                items: running.items,
-                            }),
-                        },
-                    }));
-                }
                 events.extend(self.reconcile_unfinished_started_items(&notification.turn.items));
                 match notification.turn.status {
                     TurnStatus::Completed => {
@@ -542,32 +509,6 @@ impl EventProcessorWithJsonOutput {
                 }
             }
             ServerNotification::TurnDiffUpdated(_) => CodexStatus::Running,
-            ServerNotification::TurnPlanUpdated(notification) => {
-                let items = Self::map_todo_items(&notification.plan);
-                if let Some(running) = self.running_todo_list.as_mut() {
-                    running.items = items.clone();
-                    let item_id = running.item_id.clone();
-                    events.push(ThreadEvent::ItemUpdated(ItemUpdatedEvent {
-                        item: ExecThreadItem {
-                            id: item_id,
-                            details: ThreadItemDetails::TodoList(TodoListItem { items }),
-                        },
-                    }));
-                } else {
-                    let item_id = self.next_item_id();
-                    self.running_todo_list = Some(RunningTodoList {
-                        item_id: item_id.clone(),
-                        items: items.clone(),
-                    });
-                    events.push(ThreadEvent::ItemStarted(ItemStartedEvent {
-                        item: ExecThreadItem {
-                            id: item_id,
-                            details: ThreadItemDetails::TodoList(TodoListItem { items }),
-                        },
-                    }));
-                }
-                CodexStatus::Running
-            }
             ServerNotification::TurnStarted(_) => {
                 events.push(ThreadEvent::TurnStarted(TurnStartedEvent {}));
                 CodexStatus::Running

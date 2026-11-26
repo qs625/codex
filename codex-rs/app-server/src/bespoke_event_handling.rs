@@ -76,8 +76,6 @@ use app_server_protocol::TurnDiffUpdatedNotification;
 use app_server_protocol::TurnError;
 use app_server_protocol::TurnInterruptResponse;
 use app_server_protocol::TurnItemsView;
-use app_server_protocol::TurnPlanStep;
-use app_server_protocol::TurnPlanUpdatedNotification;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::WarningNotification;
@@ -91,7 +89,6 @@ use protocol::ThreadId;
 #[cfg(test)]
 use protocol::items::parse_hook_prompt_message;
 use protocol::models::AdditionalPermissionProfile as CoreAdditionalPermissionProfile;
-use protocol::plan_tool::UpdatePlanArgs;
 use protocol::protocol::CodexErrorInfo as CoreCodexErrorInfo;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
@@ -999,15 +996,6 @@ pub(crate) async fn apply_bespoke_event_handling(
             }
             EventMsg::TurnDiff(turn_diff_event) => {
                 handle_turn_diff(conversation_id, &event_turn_id, turn_diff_event, &outgoing).await;
-            }
-            EventMsg::PlanUpdate(plan_update_event) => {
-                handle_turn_plan_update(
-                    conversation_id,
-                    &event_turn_id,
-                    plan_update_event,
-                    &outgoing,
-                )
-                .await;
             }
             EventMsg::ShutdownComplete => {
                 thread_watch_manager

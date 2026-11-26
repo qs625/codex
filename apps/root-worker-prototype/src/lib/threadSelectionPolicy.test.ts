@@ -88,16 +88,6 @@ test("bootstrap existing-thread recovery prepares hydration before selection", (
   );
 });
 
-test("running plan updates do not start read hydration that can race live deltas", () => {
-  const planUpdateSource = appCaseSource(
-    'case "turn/plan/updated": {',
-    'case "skills/changed": {',
-  );
-
-  assert.match(planUpdateSource, /updateThreadPlanLocally\(notification\)/);
-  assert.doesNotMatch(planUpdateSource, /loadThread\(/);
-});
-
 test("live notifications hydrate only through compact convergence", () => {
   const turnNotificationSource = appCaseSource(
     'case "turn/started":',

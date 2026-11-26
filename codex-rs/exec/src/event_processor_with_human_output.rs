@@ -337,32 +337,6 @@ impl EventProcessor for EventProcessorWithHumanOutput {
                 }
                 CodexStatus::Running
             }
-            ServerNotification::TurnPlanUpdated(notification) => {
-                if let Some(explanation) = notification.explanation {
-                    eprintln!("{}", explanation.style(self.italic));
-                }
-                for step in notification.plan {
-                    match step.status {
-                        app_server_protocol::TurnPlanStepStatus::Completed => {
-                            eprintln!("  {} {}", "✓".style(self.green), step.step);
-                        }
-                        app_server_protocol::TurnPlanStepStatus::InProgress => {
-                            eprintln!("  {} {}", "→".style(self.cyan), step.step);
-                        }
-                        app_server_protocol::TurnPlanStepStatus::Blocked => {
-                            eprintln!("  {} {}", "!".style(self.yellow), step.step);
-                        }
-                        app_server_protocol::TurnPlanStepStatus::Pending => {
-                            eprintln!(
-                                "  {} {}",
-                                "•".style(self.dimmed),
-                                step.step.style(self.dimmed)
-                            );
-                        }
-                    }
-                }
-                CodexStatus::Running
-            }
             ServerNotification::TurnStarted(_) => CodexStatus::Running,
             _ => CodexStatus::Running,
         }
