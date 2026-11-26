@@ -2028,6 +2028,13 @@ fn model_service_for_tests(
     _codex_home: &Path,
     models_manager: OpenAiModelsManager,
 ) -> crate::ModelService {
+    model_service_with_overrides_for_tests(models_manager, Vec::new())
+}
+
+fn model_service_with_overrides_for_tests(
+    models_manager: OpenAiModelsManager,
+    model_metadata_overrides: Vec<model_service_api::ModelMetadataOverride>,
+) -> crate::ModelService {
     let provider = provider_info_for_tests();
     crate::ModelService::new(crate::ModelServiceDeps {
         models_manager: Arc::new(models_manager),
@@ -2037,10 +2044,180 @@ fn model_service_for_tests(
         model_provider_factory: Arc::new(crate::DefaultModelProviderFactory),
         default_provider: Some(provider.clone()),
         providers_by_id: std::collections::HashMap::from([(provider.name.clone(), provider)]),
-        model_metadata_overrides: Vec::new(),
+        model_metadata_overrides,
         model_supports_reasoning_summaries: None,
         attestation_provider: None,
     })
+}
+
+/// The runtime path must scope the configured window by provider: the same slug
+/// can be configured under two providers, and this service only serves one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_model_info_ignores_another_providers_override_for_the_same_model() {
+    use model_service_api::ModelMetadataOverride;
+    use model_service_api::ModelServiceApi;
+
+    let codex_home = tempdir().expect("temp dir");
+    let mut catalog = remote_model("shared-model", "Shared", /*priority*/ 0);
+    catalog.max_context_window = Some(1_048_576);
+    let manager = openai_manager_for_tests(
+        codex_home.path().to_path_buf(),
+        TestModelsEndpoint::new(vec![vec![catalog]]),
+    );
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("catalog refresh succeeds");
+
+    // Provider "other" configured the same slug above the limit; this service's
+    // provider ("mock") configured a legal value.
+    let service = model_service_with_overrides_for_tests(
+        manager,
+        vec![
+            ModelMetadataOverride {
+                model: "shared-model".to_string(),
+                provider: Some("other".to_string()),
+                context_window: Some(2_000_000),
+                ..Default::default()
+            },
+            ModelMetadataOverride {
+                model: "shared-model".to_string(),
+                provider: Some("mock".to_string()),
+                context_window: Some(500_000),
+                ..Default::default()
+            },
+        ],
+    );
+
+    let model_info = service
+        .get_model_info("shared-model")
+        .await
+        .expect("the other provider's over-limit window must not fail this provider");
+    assert_eq!(model_info.context_window, Some(500_000));
+    assert_eq!(model_info.max_context_window, Some(1_048_576));
+}
+
+/// And this provider's own over-limit value is still rejected.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_model_info_rejects_this_providers_over_limit_window() {
+    use model_service_api::ModelMetadataOverride;
+    use model_service_api::ModelServiceApi;
+
+    let codex_home = tempdir().expect("temp dir");
+    let mut catalog = remote_model("shared-model", "Shared", /*priority*/ 0);
+    catalog.max_context_window = Some(1_048_576);
+    let manager = openai_manager_for_tests(
+        codex_home.path().to_path_buf(),
+        TestModelsEndpoint::new(vec![vec![catalog]]),
+    );
+    manager
+        .refresh_available_models(RefreshStrategy::Online)
+        .await
+        .expect("catalog refresh succeeds");
+
+    let service = model_service_with_overrides_for_tests(
+        manager,
+        vec![ModelMetadataOverride {
+            model: "shared-model".to_string(),
+            provider: Some("mock".to_string()),
+            context_window: Some(2_000_000),
+            ..Default::default()
+        }],
+    );
+
+    let error = service
+        .get_model_info("shared-model")
+        .await
+        .expect_err("an over-limit window must be rejected");
+    assert!(
+        error
+            .to_string()
+            .contains("context_window 2000000 exceeds max_context_window 1048576"),
+        "unexpected error: {error}"
+    );
+}
+
+/// A provider with no catalog (`ark`, `modelhub`) never learns a model's real
+/// limit, so a configured window must pass through instead of being judged
+/// against the 272K placeholder in the fallback metadata.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_model_info_passes_configured_window_when_the_model_has_no_catalog_entry() {
+    use model_service_api::ModelMetadataOverride;
+    use model_service_api::ModelServiceApi;
+
+    let codex_home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::without_refresh(Vec::new());
+    let manager = OpenAiModelsManager::new_with_fallback_models(
+        codex_home.path().to_path_buf(),
+        endpoint,
+        /*auth_manager*/ None,
+        Vec::new(),
+        ModelCachePolicy::Disabled,
+    );
+    let service = model_service_with_overrides_for_tests(
+        manager,
+        vec![ModelMetadataOverride {
+            model: "ark-unknown".to_string(),
+            provider: Some("mock".to_string()),
+            context_window: Some(500_000),
+            ..Default::default()
+        }],
+    );
+
+    let model_info = service
+        .get_model_info("ark-unknown")
+        .await
+        .expect("an unknown limit must not reject a configured window");
+    assert!(model_info.used_fallback_model_metadata);
+    assert_eq!(model_info.context_window, Some(500_000));
+}
+
+/// The mirror case: when the limit *is* authoritative — here a sparse-default
+/// provider's configured fallback catalog — an over-limit window is still
+/// rejected. Guards against the unknown-limit exemption swallowing real limits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_model_info_rejects_over_limit_window_from_sparse_fallback_catalog() {
+    use model_service_api::ModelMetadataOverride;
+    use model_service_api::ModelServiceApi;
+
+    let codex_home = tempdir().expect("temp dir");
+    let overrides = vec![ModelMetadataOverride {
+        model: "deepseek-flash".to_string(),
+        provider: Some("mock".to_string()),
+        context_window: Some(2_000_000),
+        ..Default::default()
+    }];
+    let fallback = crate::provider_runtime::configured_fallback_models(
+        "deepseek",
+        crate::provider_runtime::sparse_model_defaults_for_tests("deepseek").as_ref(),
+        &[ModelMetadataOverride {
+            model: "deepseek-flash".to_string(),
+            provider: Some("deepseek".to_string()),
+            context_window: None,
+            ..Default::default()
+        }],
+    );
+    assert!(!fallback[0].used_fallback_model_metadata);
+
+    let manager = OpenAiModelsManager::new_with_fallback_models(
+        codex_home.path().to_path_buf(),
+        TestModelsEndpoint::without_refresh(Vec::new()),
+        /*auth_manager*/ None,
+        fallback,
+        ModelCachePolicy::Disabled,
+    );
+    let service = model_service_with_overrides_for_tests(manager, overrides);
+
+    let error = service
+        .get_model_info("deepseek-flash")
+        .await
+        .expect_err("an authoritative sparse limit must still reject an over-limit window");
+    assert!(
+        error
+            .to_string()
+            .contains("context_window 2000000 exceeds max_context_window 1048576"),
+        "unexpected error: {error}"
+    );
 }
 
 #[tokio::test]

@@ -38,22 +38,19 @@ pub fn with_config_overrides(mut model: ModelInfo, config: &ModelsManagerConfig)
     if let Some(auto_compact_token_limit) = config.model_auto_compact_token_limit {
         model.auto_compact_token_limit = Some(auto_compact_token_limit);
     }
-    if let Some(model_override) = config
-        .model_metadata_overrides
-        .iter()
-        .find(|model_override| model_override.model == model.slug)
-    {
+    if let Some(model_override) = model_service_api::configured_model_override(
+        &config.model_metadata_overrides,
+        config.model_provider_id.as_deref(),
+        &model.slug,
+    ) {
         if let Some(max_context_window) = model_override.max_context_window {
             model.max_context_window = Some(max_context_window);
         }
         if let Some(context_window) = model_override.context_window {
-            model.context_window = Some(
-                model
-                    .max_context_window
-                    .map_or(context_window, |max_context_window| {
-                        context_window.min(max_context_window)
-                    }),
-            );
+            // Verbatim: the global `model_context_window` clamp above is a
+            // separate legacy override; a per-model option value is validated
+            // against its own max when the config loads, never clamped here.
+            model.context_window = Some(context_window);
         }
         if let Some(auto_compact_token_limit) = model_override.auto_compact_token_limit {
             model.auto_compact_token_limit = Some(auto_compact_token_limit);

@@ -289,6 +289,13 @@ pub struct ModelsManagerConfig {
     pub model_supports_reasoning_summaries: Option<bool>,
     pub model_catalog: Option<ModelsResponse>,
     pub model_metadata_overrides: Vec<ModelMetadataOverride>,
+    /// Provider the overrides belong to.
+    ///
+    /// The same model slug can be configured under several providers with
+    /// different windows, so override lookup is scoped to this id. `None` keeps
+    /// the historical "match any provider" meaning for callers that have no
+    /// single provider in view.
+    pub model_provider_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -303,6 +310,56 @@ pub struct ModelMetadataOverride {
     pub auto_compact_byte_limit: Option<i64>,
     /// Optional serialized request-body byte limit for this model.
     pub max_request_bytes: Option<i64>,
+}
+
+/// Reject a user-configured context window that exceeds the model's limit.
+///
+/// The limit normally comes from the provider catalog (`ModelInfo::max_context_window`)
+/// while the user only writes `model_options.context_window`, so the two only
+/// meet after the catalog and the override are merged. Config-load validation
+/// cannot see the catalog; this is the check that covers the common case.
+///
+/// Only a *configured* window is checked. A limit with no configured window is
+/// untouched (the catalog default still applies), and a configured window with
+/// no known limit cannot be judged and passes through.
+pub fn validate_configured_context_window(
+    model: &str,
+    context_window: Option<i64>,
+    max_context_window: Option<i64>,
+) -> Result<(), ModelServiceError> {
+    let (Some(context_window), Some(max_context_window)) = (context_window, max_context_window)
+    else {
+        return Ok(());
+    };
+    if context_window <= max_context_window {
+        return Ok(());
+    }
+    Err(ModelServiceError::new(format!(
+        "model_options for {model}: context_window {context_window} exceeds max_context_window {max_context_window}"
+    )))
+}
+
+/// Pick the override that applies to `provider_id` / `model`.
+///
+/// The same model slug may be configured under several providers, each with its
+/// own window, so the lookup must be provider-scoped. An override with no
+/// provider keeps its historical wildcard meaning and matches any provider.
+pub fn configured_model_override<'a>(
+    overrides: &'a [ModelMetadataOverride],
+    provider_id: Option<&str>,
+    model: &str,
+) -> Option<&'a ModelMetadataOverride> {
+    overrides.iter().find(|model_override| {
+        model_override.model == model
+            && match provider_id {
+                // No provider in view: keep the historical wildcard lookup.
+                None => true,
+                Some(provider_id) => model_override
+                    .provider
+                    .as_deref()
+                    .is_none_or(|override_provider| override_provider == provider_id),
+            }
+    })
 }
 
 /// Strategy for refreshing available models inside the model domain.
@@ -1035,6 +1092,104 @@ pub trait LogicalRequestScope: Send {}
 
 pub struct NoopLogicalRequestScope;
 impl LogicalRequestScope for NoopLogicalRequestScope {}
+
+#[cfg(test)]
+mod configured_model_override_tests {
+    use super::ModelMetadataOverride;
+    use super::configured_model_override;
+
+    fn model_override(
+        provider: Option<&str>,
+        model: &str,
+        context_window: i64,
+    ) -> ModelMetadataOverride {
+        ModelMetadataOverride {
+            model: model.to_string(),
+            provider: provider.map(str::to_string),
+            context_window: Some(context_window),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn scopes_by_provider_when_the_same_model_is_configured_twice() {
+        let overrides = vec![
+            model_override(Some("provider-a"), "foo", 2_000_000),
+            model_override(Some("provider-b"), "foo", 500_000),
+        ];
+
+        assert_eq!(
+            configured_model_override(&overrides, Some("provider-b"), "foo")
+                .and_then(|model_override| model_override.context_window),
+            Some(500_000)
+        );
+        assert_eq!(
+            configured_model_override(&overrides, Some("provider-a"), "foo")
+                .and_then(|model_override| model_override.context_window),
+            Some(2_000_000)
+        );
+        assert!(configured_model_override(&overrides, Some("provider-c"), "foo").is_none());
+        // No provider in view keeps the wildcard lookup.
+        assert_eq!(
+            configured_model_override(&overrides, None, "foo")
+                .and_then(|model_override| model_override.context_window),
+            Some(2_000_000)
+        );
+    }
+
+    #[test]
+    fn an_unscoped_override_still_matches_any_provider() {
+        let overrides = vec![model_override(None, "foo", 400_000)];
+        assert_eq!(
+            configured_model_override(&overrides, Some("provider-a"), "foo")
+                .and_then(|model_override| model_override.context_window),
+            Some(400_000)
+        );
+    }
+}
+
+#[cfg(test)]
+mod configured_context_window_tests {
+    use super::validate_configured_context_window;
+
+    #[test]
+    fn rejects_a_configured_window_above_the_catalog_limit() {
+        let error = validate_configured_context_window(
+            "deepseek-flash",
+            Some(2_000_000),
+            Some(1_048_576),
+        )
+        .expect_err("an over-limit window must be rejected");
+        assert!(
+            error
+                .to_string()
+                .contains("context_window 2000000 exceeds max_context_window 1048576"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn accepts_a_configured_window_within_the_catalog_limit() {
+        for (context_window, max_context_window) in [
+            (Some(1_048_576_i64), Some(1_048_576_i64)),
+            (Some(500_000), Some(1_048_576)),
+            (None, Some(1_048_576)),
+            (Some(500_000), None),
+            (None, None),
+        ] {
+            validate_configured_context_window(
+                "deepseek-flash",
+                context_window,
+                max_context_window,
+            )
+            .unwrap_or_else(|error| {
+                panic!(
+                    "context_window={context_window:?} max={max_context_window:?} should pass: {error}"
+                )
+            });
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

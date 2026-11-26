@@ -237,6 +237,9 @@ impl Config {
             personality_enabled: self.features.enabled(Feature::Personality),
             model_supports_reasoning_summaries: self.model_supports_reasoning_summaries,
             model_catalog: self.model_catalog.clone(),
+            // The Config-level projection has no single provider in view; the
+            // per-provider `ModelService` sets this when it builds its own.
+            model_provider_id: None,
             model_metadata_overrides: self
                 .model_options
                 .iter()

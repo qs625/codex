@@ -241,6 +241,11 @@ fn decode_models_response(
         .into_iter()
         .map(|sparse_model| {
             let mut model = crate::model_info::model_info_from_slug(&sparse_model.id);
+            // The provider did advertise this id; only the capability bits are
+            // synthesized from sparse defaults. Keeping the fallback flag set
+            // would mark a known model as unknown, and callers use that flag to
+            // decide whether `max_context_window` is an authoritative limit.
+            model.used_fallback_model_metadata = false;
             model.display_name = sparse_model.id;
             model.default_reasoning_level = Some(defaults.default_reasoning_level);
             model.supported_reasoning_levels = defaults.supported_reasoning_levels.clone();

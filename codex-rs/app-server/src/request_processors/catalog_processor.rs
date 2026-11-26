@@ -523,7 +523,7 @@ impl CatalogRequestProcessor {
         let config = load_latest_config_for_request(&self.config_manager, cwd).await?;
         let model_catalog = self
             .collect_model_catalog_from_config(&config, /*include_hidden*/ false)
-            .await;
+            .await?;
         let snapshot = ThreadProviderCatalogSnapshot {
             runtime_providers: self.thread_provider_catalog.list_thread_providers(),
             native_agent_types: native_agent_types(&config),
@@ -538,19 +538,19 @@ impl CatalogRequestProcessor {
         include_hidden: bool,
     ) -> Result<ModelCatalogSnapshot, JSONRPCErrorError> {
         let config = load_latest_config_for_request(&self.config_manager, cwd).await?;
-        Ok(self
+        self
             .collect_model_catalog_from_config(&config, include_hidden)
-            .await)
+            .await
     }
 
     async fn collect_model_catalog_from_config(
         &self,
         config: &Config,
         include_hidden: bool,
-    ) -> ModelCatalogSnapshot {
+    ) -> Result<ModelCatalogSnapshot, JSONRPCErrorError> {
         let mut models = supported_models(self.thread_service.as_ref(), config, include_hidden).await;
-        add_configured_model(&mut models, config);
-        ModelCatalogSnapshot::new(models)
+        add_configured_model(&mut models, config).map_err(invalid_params)?;
+        Ok(ModelCatalogSnapshot::new(models))
     }
 
     async fn list_collaboration_modes(

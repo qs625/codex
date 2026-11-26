@@ -52,8 +52,48 @@ impl ModelServiceApi for ModelService {
         model: &'a str,
     ) -> ModelFuture<'a, Result<ModelInfo, ModelServiceError>> {
         let manager = self.deps.models_manager.clone();
+        let provider_id = self.deps.model_catalog_provider_id.clone();
         let config = self.models_manager_config();
-        Box::pin(async move { Ok(manager.get_model_info(model, &config).await) })
+        Box::pin(async move {
+            let model_info = manager.get_model_info(model, &config).await;
+            // The catalog limit and the user's configured window only meet after
+            // the merge above, so this is where an over-limit value is caught on
+            // the runtime path (the catalog path is checked in app-server).
+            // Only a value the user configured is judged: a catalog default that
+            // happens to exceed its own limit is the provider's data, not input.
+            // Scope by provider: the same model slug can be configured under
+            // several providers, and `model_info.max_context_window` belongs to
+            // this service's provider. An unscoped override keeps its historical
+            // wildcard meaning.
+            let model_override = model_service_api::configured_model_override(
+                &config.model_metadata_overrides,
+                Some(&provider_id),
+                model,
+            );
+            let configured_context_window =
+                model_override.and_then(|model_override| model_override.context_window);
+            // Only an authoritative limit may reject a configured window: a
+            // TOML `max_context_window`, or a catalog limit for a model the
+            // provider actually advertises. A model the catalog does not know
+            // carries fallback metadata whose limit is a placeholder (272K),
+            // and judging against it would reject a legitimate window on
+            // catalog-less providers, so an unknown limit stays unknown.
+            let authoritative_max = model_override
+                .and_then(|model_override| model_override.max_context_window)
+                .or_else(|| {
+                    if model_info.used_fallback_model_metadata {
+                        None
+                    } else {
+                        model_info.max_context_window
+                    }
+                });
+            model_service_api::validate_configured_context_window(
+                model,
+                configured_context_window,
+                authoritative_max,
+            )?;
+            Ok(model_info)
+        })
     }
 
     fn resolve_default_model(
