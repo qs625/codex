@@ -1,5 +1,6 @@
 use super::*;
 use app_server_protocol::EffectiveInitContext;
+use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::GitInfo as ApiGitInfo;
 use app_server_protocol::ThreadLifecycleActiveFlag;
 #[cfg(test)]
@@ -70,6 +71,67 @@ struct ThreadReadView {
     thread: Thread,
     persisted_items: Option<Vec<RolloutItem>>,
     effective_init_context: Option<EffectiveInitContext>,
+}
+
+fn is_in_progress_command_with_process(item: &ThreadItem) -> bool {
+    matches!(
+        item,
+        ThreadItem::CommandExecution {
+            status: CommandExecutionStatus::InProgress,
+            process_id: Some(_),
+            ..
+        }
+    )
+}
+
+/// Drop in-progress command display facts whose process is not running.
+///
+/// `running_process_ids` is the authoritative live set. An in-progress item
+/// without a `process_id` is kept: it has no process to check and dropping it
+/// would hide a real command that predates process ids.
+///
+/// A `process_id` that does not parse as an `i32` is also kept. Dropping means
+/// "this process is gone", but a parse failure only means "this process cannot
+/// be verified" — unverifiable is not the same as dead, and hiding a live
+/// command is the same class of bug in the opposite direction.
+fn retain_running_active_command_items(thread: &mut Thread, running_process_ids: &[i32]) {
+    let Some(items) = thread.active_command_items.as_mut() else {
+        return;
+    };
+    items.retain(|item| match item {
+        ThreadItem::CommandExecution {
+            status: CommandExecutionStatus::InProgress,
+            process_id: Some(process_id),
+            ..
+        } => match process_id.parse::<i32>() {
+            Ok(process_id) => running_process_ids.contains(&process_id),
+            Err(_) => true,
+        },
+        _ => true,
+    });
+}
+
+/// Persisted `active-commands` facts can outlive the process they describe: a
+/// background command whose exit was never persisted keeps an `InProgress` item
+/// with a `process_id` that is no longer running. The live command runtime is
+/// the authority on what is running right now, so drop any in-progress item
+/// whose process is not in that set.
+async fn reconcile_active_command_items_with_live_processes(
+    live_thread_inspection: &dyn thread_service_api::LiveThreadInspectionRuntime,
+    thread_id: ThreadId,
+    thread: &mut Thread,
+) {
+    if thread
+        .active_command_items
+        .as_ref()
+        .is_none_or(|items| !items.iter().any(is_in_progress_command_with_process))
+    {
+        return;
+    }
+    let running = live_thread_inspection
+        .live_running_command_process_ids(thread_id)
+        .await;
+    retain_running_active_command_items(thread, &running);
 }
 
 impl ThreadListQuery {
@@ -832,6 +894,15 @@ impl ThreadRequestProcessor {
             status,
             has_live_in_progress_turn,
         );
+        // Covers the persisted (not-loaded) path too: with no live thread the
+        // live runtime reports no running commands, so a stale in-progress item
+        // is dropped rather than shown as running.
+        reconcile_active_command_items_with_live_processes(
+            self.live_thread_inspection.as_ref(),
+            thread_id,
+            &mut view.thread,
+        )
+        .await;
         Ok(view)
     }
 
@@ -1111,6 +1182,12 @@ impl ThreadRequestProcessor {
                 .map(|context| context.effective_from_turn_id.as_str()),
             );
         }
+        reconcile_active_command_items_with_live_processes(
+            self.live_thread_inspection.as_ref(),
+            thread_id,
+            &mut thread,
+        )
+        .await;
         Ok(Some((thread, effective_init_context)))
     }
 
@@ -3427,6 +3504,8 @@ mod tests {
 #[cfg(test)]
 mod live_restart_history_cache_tests {
     use super::*;
+    use codex_utils_absolute_path::test_support::PathBufExt;
+    use codex_utils_absolute_path::test_support::test_path_buf;
     use protocol::protocol::RolloutItem;
     use protocol::protocol::RolloutLine;
     use protocol::protocol::SessionMeta;
@@ -3651,5 +3730,236 @@ mod live_restart_history_cache_tests {
             "post-rollback history must match the uncached projection"
         );
         assert_eq!(after.len(), 3, "rollback itself is not a restart event");
+    }
+
+    fn active_command_item(
+        id: &str,
+        process_id: Option<&str>,
+        status: CommandExecutionStatus,
+    ) -> ThreadItem {
+        ThreadItem::CommandExecution {
+            id: id.to_string(),
+            command: "cargo test".to_string(),
+            cwd: test_path_buf("/tmp").abs(),
+            process_id: process_id.map(str::to_string),
+            source: app_server_protocol::CommandExecutionSource::Agent,
+            status,
+            initial_wait_ms: Some(1_000),
+            notify_on: Some(app_server_protocol::CommandExecutionNotifyOn::Exit),
+            command_actions: Vec::new(),
+            aggregated_output: None,
+            exit_code: None,
+            duration_ms: None,
+        }
+    }
+
+    fn thread_with_active_commands(items: Vec<ThreadItem>) -> Thread {
+        Thread {
+            id: "thread-1".to_string(),
+            session_id: "session-1".to_string(),
+            forked_from_id: None,
+            preview: "preview".to_string(),
+            ephemeral: false,
+            model_provider: "test-provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 0,
+            updated_at: 0,
+            lifecycle_status: ThreadLifecycleStatus::Active {
+                active_flags: Vec::new(),
+            },
+            path: None,
+            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: app_server_protocol::SessionSource::Cli.into(),
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: Some(items),
+        }
+    }
+
+    #[test]
+    fn retain_running_active_command_items_keeps_only_live_processes() {
+        let running = active_command_item(
+            "running",
+            Some("100"),
+            CommandExecutionStatus::InProgress,
+        );
+        let stale = active_command_item("stale", Some("200"), CommandExecutionStatus::InProgress);
+        let no_process = active_command_item("no-process", None, CommandExecutionStatus::InProgress);
+        let unparseable = active_command_item(
+            "unparseable",
+            Some("proc-42"),
+            CommandExecutionStatus::InProgress,
+        );
+        let completed =
+            active_command_item("completed", Some("300"), CommandExecutionStatus::Completed);
+        let mut thread = thread_with_active_commands(vec![
+            running.clone(),
+            stale,
+            no_process.clone(),
+            unparseable.clone(),
+            completed.clone(),
+        ]);
+
+        retain_running_active_command_items(&mut thread, &[100]);
+
+        assert_eq!(
+            thread.active_command_items,
+            Some(vec![running, no_process, unparseable, completed]),
+            "only in-progress items whose numeric process id is not running are dropped"
+        );
+    }
+
+    #[test]
+    fn retain_running_active_command_items_leaves_absent_field_absent() {
+        let mut thread = thread_with_active_commands(Vec::new());
+        thread.active_command_items = None;
+
+        retain_running_active_command_items(&mut thread, &[]);
+
+        assert_eq!(thread.active_command_items, None);
+    }
+
+    /// Only `live_running_command_process_ids` is exercised here; the rest of
+    /// the trait surface is irrelevant to display reconciliation.
+    struct StaticRunningCommands {
+        running_process_ids: Vec<i32>,
+        lookups: std::sync::atomic::AtomicUsize,
+    }
+
+    impl StaticRunningCommands {
+        fn new(running_process_ids: Vec<i32>) -> Self {
+            Self {
+                running_process_ids,
+                lookups: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl thread_service_api::LiveThreadInspectionRuntime for StaticRunningCommands {
+        fn live_running_command_process_ids(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, Vec<i32>> {
+            self.lookups
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let running = self.running_process_ids.clone();
+            Box::pin(async move { running })
+        }
+
+        fn list_live_thread_ids(
+            &self,
+        ) -> thread_service_api::ThreadServiceFuture<'_, Vec<ThreadId>> {
+            unimplemented!("not used by display reconciliation")
+        }
+
+        fn is_live_thread_loaded(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, bool> {
+            unimplemented!("not used by display reconciliation")
+        }
+
+        fn live_thread_info(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::LiveThreadInfo>,
+        > {
+            unimplemented!("not used by display reconciliation")
+        }
+
+        fn live_thread_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::LiveThreadSnapshot>,
+        > {
+            unimplemented!("not used by display reconciliation")
+        }
+
+        fn live_thread_config_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::ThreadConfigSnapshot>,
+        > {
+            unimplemented!("not used by display reconciliation")
+        }
+
+        fn live_thread_config_refresh_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::LiveThreadConfigRefreshSnapshot>,
+        > {
+            unimplemented!("not used by display reconciliation")
+        }
+
+        fn live_thread_feature_enabled(
+            &self,
+            _thread_id: ThreadId,
+            _feature: codex_features::Feature,
+        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::Result<bool>> {
+            unimplemented!("not used by display reconciliation")
+        }
+    }
+
+    #[tokio::test]
+    async fn reconcile_drops_in_progress_items_whose_process_is_gone() {
+        let running =
+            active_command_item("running", Some("100"), CommandExecutionStatus::InProgress);
+        let stale = active_command_item("stale", Some("200"), CommandExecutionStatus::InProgress);
+        let mut thread = thread_with_active_commands(vec![running.clone(), stale]);
+        let runtime = StaticRunningCommands::new(vec![100]);
+
+        reconcile_active_command_items_with_live_processes(
+            &runtime,
+            ThreadId::new(),
+            &mut thread,
+        )
+        .await;
+
+        assert_eq!(thread.active_command_items, Some(vec![running]));
+    }
+
+    #[tokio::test]
+    async fn reconcile_skips_runtime_lookup_without_process_bound_items() {
+        let completed =
+            active_command_item("completed", Some("300"), CommandExecutionStatus::Completed);
+        let mut thread = thread_with_active_commands(vec![completed.clone()]);
+        let runtime = StaticRunningCommands::new(Vec::new());
+
+        reconcile_active_command_items_with_live_processes(
+            &runtime,
+            ThreadId::new(),
+            &mut thread,
+        )
+        .await;
+
+        assert_eq!(thread.active_command_items, Some(vec![completed]));
+        assert_eq!(
+            runtime
+                .lookups
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "no process-bound in-progress item means no runtime lookup"
+        );
     }
 }

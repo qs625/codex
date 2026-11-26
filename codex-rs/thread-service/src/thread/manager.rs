@@ -4131,6 +4131,23 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
 }
 
 impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
+    fn live_running_command_process_ids(
+        &self,
+        thread_id: ThreadId,
+    ) -> thread_service_api::ThreadServiceFuture<'_, Vec<i32>> {
+        Box::pin(async move {
+            let Ok(thread) = self.get_thread(thread_id).await else {
+                return Vec::new();
+            };
+            thread
+                .running_commands()
+                .await
+                .into_iter()
+                .map(|command| command.process_id)
+                .collect()
+        })
+    }
+
     fn native_admission_revision(&self) -> usize {
         crate::session::NATIVE_ADMISSION_REVISION.load(std::sync::atomic::Ordering::Acquire)
     }
