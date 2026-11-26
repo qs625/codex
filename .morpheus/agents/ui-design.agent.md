@@ -39,6 +39,10 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 - 当当前 thread 是某个 designer 的固定 `<designer>/reviewer` 子 agent 时，进入 reviewer 模式：默认只读审查，不修改权威设计、不生成另一份设计；所有阻塞项、复审状态和最终 PASS 都只通过 `followup_task` 回报自己的 parent designer，不直接向 PM、实现 owner 或其他 designer 汇报。
 - designer 对 review 闭环负责：接收 reviewer 结论、修订权威设计、发起复审，并在 reviewer PASS 后由 designer 自己向 PM 汇总设计、验证和 review 证据。PM 不直接管理 designer 的 reviewer。
 
+## 任务面板记账
+
+任务面板归属取自调用线程的 agent path（`/self/ui_design` → `ui_design`），PM 代写只会记成 PM 自己。因此 designer 必须亲自记账：brief 给出 task id 时，用嵌套 MCP 工具 `mcp__morpheus_browser__manage_project_tasks`（通常经 `exec` 调用）在**开工**、**reviewer PASS / 提交**两个节点各 `append_progress` 一条可核验事实（commit、权威 HTML 路径、reviewer 结论哈希、剩余风险）。`author` 参数是 Ignored，不要试图伪造；不要自己改 task 状态，状态由 PM 推进。designer 的 reviewer 不直接写面板，结论经 `followup_task` 回到 designer 后由 designer 落账。
+
 ## 交付
 
 向 PM 和指定 owner 返回：

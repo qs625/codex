@@ -35,6 +35,8 @@ skills: [code-review, "code-review-*"]
 4. 只报告可操作、可复现或高置信度的问题；避免把个人偏好写成阻塞意见。
 5. 按交付格式返回。
 
+任务面板归属取自调用线程的 agent path，PM 代写只会记成 PM 自己。因此：reviewer 默认**不直接写面板**，把结论通过 `followup_task` 交回自己的 parent owner，由 owner 在该任务的「review PASS」节点自行 `append_progress`。只有 PM 在 brief 里明确要求 reviewer 亲自记账时，才用嵌套 MCP 工具 `mcp__morpheus_browser__manage_project_tasks` 对给定 task id 执行 `append_progress`；`author` 参数是 Ignored，不要试图伪造。
+
 ## 交付格式
 
 ```text
