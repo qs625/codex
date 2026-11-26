@@ -89,6 +89,11 @@ fn is_in_progress_command_with_process(item: &ThreadItem) -> bool {
 /// `running_process_ids` is the authoritative live set. An in-progress item
 /// without a `process_id` is kept: it has no process to check and dropping it
 /// would hide a real command that predates process ids.
+///
+/// A `process_id` that does not parse as an `i32` is also kept. Dropping means
+/// "this process is gone", but a parse failure only means "this process cannot
+/// be verified" — unverifiable is not the same as dead, and hiding a live
+/// command is the same class of bug in the opposite direction.
 fn retain_running_active_command_items(thread: &mut Thread, running_process_ids: &[i32]) {
     let Some(items) = thread.active_command_items.as_mut() else {
         return;
@@ -98,9 +103,10 @@ fn retain_running_active_command_items(thread: &mut Thread, running_process_ids:
             status: CommandExecutionStatus::InProgress,
             process_id: Some(process_id),
             ..
-        } => process_id
-            .parse::<i32>()
-            .is_ok_and(|process_id| running_process_ids.contains(&process_id)),
+        } => match process_id.parse::<i32>() {
+            Ok(process_id) => running_process_ids.contains(&process_id),
+            Err(_) => true,
+        },
         _ => true,
     });
 }
@@ -3792,12 +3798,18 @@ mod live_restart_history_cache_tests {
         );
         let stale = active_command_item("stale", Some("200"), CommandExecutionStatus::InProgress);
         let no_process = active_command_item("no-process", None, CommandExecutionStatus::InProgress);
+        let unparseable = active_command_item(
+            "unparseable",
+            Some("proc-42"),
+            CommandExecutionStatus::InProgress,
+        );
         let completed =
             active_command_item("completed", Some("300"), CommandExecutionStatus::Completed);
         let mut thread = thread_with_active_commands(vec![
             running.clone(),
             stale,
             no_process.clone(),
+            unparseable.clone(),
             completed.clone(),
         ]);
 
@@ -3805,8 +3817,8 @@ mod live_restart_history_cache_tests {
 
         assert_eq!(
             thread.active_command_items,
-            Some(vec![running, no_process, completed]),
-            "only in-progress items with a non-running process id are dropped"
+            Some(vec![running, no_process, unparseable, completed]),
+            "only in-progress items whose numeric process id is not running are dropped"
         );
     }
 
