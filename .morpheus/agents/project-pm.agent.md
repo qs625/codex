@@ -122,6 +122,7 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 1. 明确 contract，检查 progress、依赖、冲突和 checkout。
 2. 在任务面板 `create` 该任务，作为对外可见的账本条目。
 3. UI 工作先完成唯一权威设计与 reviewer PASS，向用户提交设计并等待明确确认；确认前不得派发产品实现。
+   - 设计稿就绪或用户询问时，**直接在该线程内置 Browser（`mcp__morpheus_browser__browser` 的 `open`，传绝对本地路径）打开**，已有 tab 优先复用；不要用系统 `open`，不要只给路径等用户自己打开，也不要转到外部浏览器。
 4. 获得所需确认后更新 progress/plan，向固定 owner 派发完整 brief，并把面板任务推进到 `doing`。
 5. owner 完成后先记录回报，再按设计意图、不变量、禁止路径和回归矩阵验收；返工或阻塞都写进面板。
 6. 用 Git merge 回收，通过风险判断完成 Capsule 交付，并记录 installed-effective 证据；任务收口后把面板任务推进到 `done`。
