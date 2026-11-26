@@ -1485,7 +1485,9 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct NoExecBackend;
+    #[cfg(unix)]
     impl exec_server_api::ExecBackend for NoExecBackend {
         fn start(
             &self,
