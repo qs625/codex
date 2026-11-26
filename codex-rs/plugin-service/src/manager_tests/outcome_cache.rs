@@ -23,9 +23,12 @@ async fn manager_and_config(codex_home: &Path) -> (Arc<PluginsManager>, PluginsC
     )
 }
 
-/// Build a config that differs from another only in a key plugin loading never
-/// reads — the shape a role-derived `SessionFlags` layer produces.
-fn with_extra_session_layer(mut config: PluginsConfigInput, tag: &str) -> PluginsConfigInput {
+/// Build a config whose plugin table gains one extra (disabled) plugin entry.
+///
+/// Plugin-table content is a real cache-key input, so variants built this way
+/// are genuinely distinct keys. Session-flag-only variants are NOT distinct
+/// keys any more: the key projects only config plugin loading reads.
+fn with_extra_plugin(mut config: PluginsConfigInput, plugin_name: &str) -> PluginsConfigInput {
     let mut layers = config
         .config_layer_stack
         .get_layers(
@@ -35,15 +38,20 @@ fn with_extra_session_layer(mut config: PluginsConfigInput, tag: &str) -> Plugin
         .into_iter()
         .cloned()
         .collect::<Vec<_>>();
-    let role_toml: toml::Value =
-        toml::from_str(&format!("developer_instructions = \"role:{tag}\"")).unwrap();
-    layers.push(
-        plugin_service_api::PluginConfigLayerEntry::new_with_config_folder(
-            ConfigLayerSource::SessionFlags,
-            role_toml,
-            None,
-            false,
-        ),
+    let plugins_toml: toml::Value = toml::from_str(&format!(
+        "[plugins.\"{plugin_name}@test\"]\nenabled = false"
+    ))
+    .unwrap();
+    let user_index = layers
+        .iter()
+        .position(|layer| matches!(layer.name, ConfigLayerSource::User { .. }))
+        .expect("base config must have a user layer");
+    let merged = merge_toml_for_test(layers[user_index].config.clone(), plugins_toml);
+    layers[user_index] = plugin_service_api::PluginConfigLayerEntry::new_with_config_folder(
+        layers[user_index].name.clone(),
+        merged,
+        layers[user_index].config_folder(),
+        layers[user_index].is_disabled(),
     );
     config.config_layer_stack = plugin_service_api::PluginConfigLayerStack::new(layers);
     config
@@ -75,10 +83,8 @@ fn with_distinct_plugin(
         .into_iter()
         .cloned()
         .collect::<Vec<_>>();
-    let plugins_toml: toml::Value = toml::from_str(&format!(
-        "[plugins.\"{plugin_name}@test\"]\nenabled = true"
-    ))
-    .unwrap();
+    let plugins_toml: toml::Value =
+        toml::from_str(&format!("[plugins.\"{plugin_name}@test\"]\nenabled = true")).unwrap();
     // Merge into the existing user layer rather than appending a second
     // `User` layer for the same file, which never occurs in production.
     let user_index = layers
@@ -145,8 +151,8 @@ fn plugin_names(outcome: &PluginLoadOutcome) -> Vec<String> {
 async fn alternating_distinct_keys_each_load_once() {
     let codex_home = TempDir::new().unwrap();
     let (manager, base) = manager_and_config(codex_home.path()).await;
-    let a = with_extra_session_layer(base.clone(), "a");
-    let b = with_extra_session_layer(base.clone(), "b");
+    let a = with_extra_plugin(base.clone(), "extra-a");
+    let b = with_extra_plugin(base.clone(), "extra-b");
 
     manager.plugins_for_config(&a).await;
     assert_eq!(manager.enabled_load_count(), 1, "first key loads");
@@ -257,8 +263,14 @@ async fn cache_hit_returns_the_entry_for_that_key() {
     );
 
     // Hits must return each key's own outcome, not whichever is most recent.
-    assert_eq!(plugin_names(&manager.plugins_for_config(&a).await), plugin_names(&a_first));
-    assert_eq!(plugin_names(&manager.plugins_for_config(&b).await), plugin_names(&b_first));
+    assert_eq!(
+        plugin_names(&manager.plugins_for_config(&a).await),
+        plugin_names(&a_first)
+    );
+    assert_eq!(
+        plugin_names(&manager.plugins_for_config(&b).await),
+        plugin_names(&b_first)
+    );
     assert_eq!(manager.enabled_load_count(), 2, "hits must not reload");
 }
 
@@ -268,7 +280,7 @@ async fn reinserting_a_cached_key_does_not_evict_others() {
     let (manager, base) = manager_and_config(codex_home.path()).await;
     let capacity = EnabledOutcomeCache::CAPACITY;
     let configs: Vec<PluginsConfigInput> = (0..capacity)
-        .map(|i| with_extra_session_layer(base.clone(), &format!("k{i}")))
+        .map(|i| with_extra_plugin(base.clone(), &format!("extra-k{i}")))
         .collect();
     for config in &configs {
         manager.plugins_for_config(config).await;
@@ -299,8 +311,8 @@ async fn reinserting_a_cached_key_does_not_evict_others() {
 async fn same_key_still_hits_after_other_keys_loaded() {
     let codex_home = TempDir::new().unwrap();
     let (manager, base) = manager_and_config(codex_home.path()).await;
-    let a = with_extra_session_layer(base.clone(), "a");
-    let b = with_extra_session_layer(base.clone(), "b");
+    let a = with_extra_plugin(base.clone(), "extra-a");
+    let b = with_extra_plugin(base.clone(), "extra-b");
 
     manager.plugins_for_config(&a).await;
     manager.plugins_for_config(&b).await;
@@ -322,7 +334,7 @@ async fn lru_evicts_least_recently_used_beyond_capacity() {
     let capacity = EnabledOutcomeCache::CAPACITY;
 
     let configs: Vec<PluginsConfigInput> = (0..capacity)
-        .map(|i| with_extra_session_layer(base.clone(), &format!("k{i}")))
+        .map(|i| with_extra_plugin(base.clone(), &format!("extra-k{i}")))
         .collect();
     for config in &configs {
         manager.plugins_for_config(config).await;
@@ -338,7 +350,7 @@ async fn lru_evicts_least_recently_used_beyond_capacity() {
     );
 
     // Insert one more key: the least-recently-used entry (index 1) is evicted.
-    let overflow = with_extra_session_layer(base.clone(), "overflow");
+    let overflow = with_extra_plugin(base.clone(), "extra-overflow");
     manager.plugins_for_config(&overflow).await;
     assert_eq!(manager.enabled_load_count(), capacity + 1);
 
@@ -363,8 +375,8 @@ async fn lru_evicts_least_recently_used_beyond_capacity() {
 async fn clear_cache_invalidates_every_key() {
     let codex_home = TempDir::new().unwrap();
     let (manager, base) = manager_and_config(codex_home.path()).await;
-    let a = with_extra_session_layer(base.clone(), "a");
-    let b = with_extra_session_layer(base.clone(), "b");
+    let a = with_extra_plugin(base.clone(), "extra-a");
+    let b = with_extra_plugin(base.clone(), "extra-b");
 
     manager.plugins_for_config(&a).await;
     manager.plugins_for_config(&b).await;
