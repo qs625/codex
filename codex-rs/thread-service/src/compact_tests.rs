@@ -171,6 +171,9 @@ struct CompactFallbackTurnClient {
     implicit_fallback_on_first_request: bool,
     compact_summary: Option<String>,
     stream_compact_summary: bool,
+    /// When set, `stream_responses` never resolves, standing in for an isolated
+    /// sampling request stuck inside a long HTTP retry backoff.
+    pending_stream: bool,
 }
 
 impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
@@ -228,7 +231,11 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         let http_request_count = Arc::clone(&self.http_request_count);
         let compact_summary = self.compact_summary.clone();
         let stream_compact_summary = self.stream_compact_summary;
+        let pending_stream = self.pending_stream;
         Box::pin(async move {
+            if pending_stream {
+                std::future::pending::<()>().await;
+            }
             if always_retryable_error {
                 return Err(model_service_api::ModelRequestError::from_codex_err(
                     CodexErr::Stream("stream disconnected".to_string(), None),
@@ -391,6 +398,7 @@ fn compact_fallback_client(
             implicit_fallback_on_first_request: false,
             compact_summary: None,
             stream_compact_summary: false,
+            pending_stream: false,
         },
         request_count,
         http_request_count,
@@ -901,6 +909,45 @@ async fn staged_compact_cancellation_interrupts_http_retry_backoff() {
     assert!(failures.warnings.is_empty());
     assert!(failures.stream_errors.is_empty());
     assert_single_compaction_retraction(&failures);
+}
+
+#[tokio::test]
+async fn staged_compact_cancellation_interrupts_isolated_sampling() {
+    // The isolated sampling request itself can sit in a long retry backoff. The
+    // staged path must cancel that await, not just the outer select around it.
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let (mut client, request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.pending_stream = true;
+    let cancellation_token = tokio_util::sync::CancellationToken::new();
+    let cancellation_for_compact = cancellation_token.clone();
+    let cancellation_for_observer = cancellation_token.clone();
+
+    let compact = run_test_compact_with_cancellation(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+        cancellation_for_compact,
+    );
+    let cancel_after_sampling_starts = async {
+        loop {
+            if request_count.load(Ordering::SeqCst) > 0 {
+                cancellation_for_observer.cancel();
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(compact, cancel_after_sampling_starts)
+    })
+    .await
+    .expect("cancellation must interrupt the isolated sampling await");
+
+    assert!(matches!(result, Err(CodexErr::TurnAborted)));
 }
 
 #[tokio::test]

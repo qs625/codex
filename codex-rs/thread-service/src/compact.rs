@@ -9,6 +9,7 @@ use crate::session::session::Session;
 use crate::session::turn::ModelContextQuarantineState;
 use crate::session::turn_context::TurnContext;
 use crate::util::backoff;
+use codex_async_utils::OrCancelExt;
 use codex_analytics_api::CodexCompactionEvent;
 use codex_analytics_api::CompactionImplementation;
 use codex_analytics_api::CompactionPhase;
@@ -863,7 +864,13 @@ pub(crate) async fn run_isolated_compact_sampling(
         summary_display_id,
         usage.observer(),
     )
-    .await;
+    // The isolated sampling request owns its own HTTP retry loop, whose
+    // backoff can now wait up to the shared 10min ceiling. Cancellation must
+    // interrupt that wait just like the ordinary sampling path does, so the
+    // caller can abort a staged compact while it is retrying.
+    .or_cancel(cancellation_token)
+    .await
+    .map_err(|_| CodexErr::TurnAborted)?;
     if usage.finish() {
         sess.publish_cache_usage(&turn_context.sub_id).await;
     }

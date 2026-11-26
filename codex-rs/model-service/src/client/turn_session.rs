@@ -60,6 +60,7 @@ fn same_prepared_transport(current: &CurrentClientSetup, replacement: &CurrentCl
         && current_provider.headers == replacement_provider.headers
         && current_provider.retry.max_attempts == replacement_provider.retry.max_attempts
         && current_provider.retry.base_delay == replacement_provider.retry.base_delay
+        && current_provider.retry.max_delay == replacement_provider.retry.max_delay
         && current_provider.retry.retry_429 == replacement_provider.retry.retry_429
         && current_provider.retry.retry_5xx == replacement_provider.retry.retry_5xx
         && current_provider.retry.retry_transport == replacement_provider.retry.retry_transport

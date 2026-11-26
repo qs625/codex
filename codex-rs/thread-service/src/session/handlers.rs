@@ -797,6 +797,28 @@ pub async fn review(
     }
 }
 
+type PendingRealtimeStart = (
+    tokio_util::sync::CancellationToken,
+    tokio::task::JoinHandle<()>,
+);
+
+/// Wait for an in-flight realtime start before an op that depends on the
+/// started conversation, preserving the previous inline ordering.
+async fn await_pending_realtime_start(pending: &mut Option<PendingRealtimeStart>) {
+    if let Some((_cancellation, handle)) = pending.take() {
+        let _ = handle.await;
+    }
+}
+
+/// Cancel an in-flight realtime start and wait for it to unwind, so a close or
+/// shutdown never races the conversation it is tearing down.
+async fn cancel_pending_realtime_start(pending: &mut Option<PendingRealtimeStart>) {
+    if let Some((cancellation, handle)) = pending.take() {
+        cancellation.cancel();
+        let _ = handle.await;
+    }
+}
+
 pub(super) async fn submission_loop(
     sess: Arc<Session>,
     config: Arc<Config>,
@@ -804,12 +826,22 @@ pub(super) async fn submission_loop(
 ) {
     // To break out of this loop, send Op::Shutdown.
     let mut shutdown_received = false;
+    // A realtime WebRTC start performs a provider HTTP call whose retry loop can
+    // now wait up to the shared 10min ceiling. Run it in a background task so
+    // Interrupt/Shutdown can cancel it instead of being wedged inside that wait.
+    // Ops that depend on the started conversation (audio/text/close) await this
+    // handle first so ordering matches the previous inline behavior.
+    let mut pending_realtime_start: Option<(
+        tokio_util::sync::CancellationToken,
+        tokio::task::JoinHandle<()>,
+    )> = None;
     while let Ok(QueuedSubmission { submission: sub, admission: _admission }) = rx_sub.0.recv().await {
         debug!(?sub, "Submission");
         let dispatch_span = submission_dispatch_span(&sub);
         let should_exit = async {
             match sub.op.clone() {
                 Op::Interrupt => {
+                    cancel_pending_realtime_start(&mut pending_realtime_start).await;
                     interrupt(&sess).await;
                     false
                 }
@@ -818,29 +850,53 @@ pub(super) async fn submission_loop(
                     false
                 }
                 Op::RealtimeConversationStart(params) => {
-                    if let Err(err) =
-                        handle_realtime_conversation_start(&sess, sub.id.clone(), params).await
-                    {
-                        sess.send_event_raw(Event {
-                            id: sub.id.clone(),
-                            msg: EventMsg::Error(ErrorEvent {
-                                message: err.to_string(),
-                                codex_error_info: Some(CodexErrorInfo::Other),
-                            }),
-                        })
-                        .await;
+                    // Supersede any in-flight start before launching the new one.
+                    if let Some((previous, handle)) = pending_realtime_start.take() {
+                        previous.cancel();
+                        let _ = handle.await;
                     }
+                    let start_cancellation = tokio_util::sync::CancellationToken::new();
+                    let task_cancellation = start_cancellation.clone();
+                    let start_sess = Arc::clone(&sess);
+                    let start_sub_id = sub.id.clone();
+                    let handle = tokio::spawn(async move {
+                        tokio::select! {
+                            // Superseded by a later start/close/shutdown: drop the
+                            // in-flight request without emitting a spurious error.
+                            _ = task_cancellation.cancelled() => {}
+                            result = handle_realtime_conversation_start(
+                                &start_sess,
+                                start_sub_id.clone(),
+                                params,
+                            ) => {
+                                if let Err(err) = result {
+                                    start_sess.send_event_raw(Event {
+                                        id: start_sub_id,
+                                        msg: EventMsg::Error(ErrorEvent {
+                                            message: err.to_string(),
+                                            codex_error_info: Some(CodexErrorInfo::Other),
+                                        }),
+                                    })
+                                    .await;
+                                }
+                            }
+                        }
+                    });
+                    pending_realtime_start = Some((start_cancellation, handle));
                     false
                 }
                 Op::RealtimeConversationAudio(params) => {
+                    await_pending_realtime_start(&mut pending_realtime_start).await;
                     handle_realtime_conversation_audio(&sess, sub.id.clone(), params).await;
                     false
                 }
                 Op::RealtimeConversationText(params) => {
+                    await_pending_realtime_start(&mut pending_realtime_start).await;
                     handle_realtime_conversation_text(&sess, sub.id.clone(), params).await;
                     false
                 }
                 Op::RealtimeConversationClose => {
+                    cancel_pending_realtime_start(&mut pending_realtime_start).await;
                     handle_realtime_conversation_close(&sess, sub.id.clone()).await;
                     false
                 }
@@ -953,7 +1009,10 @@ pub(super) async fn submission_loop(
                         .await;
                     false
                 }
-                Op::Shutdown => shutdown(&sess, sub.id.clone()).await,
+                Op::Shutdown => {
+                    cancel_pending_realtime_start(&mut pending_realtime_start).await;
+                    shutdown(&sess, sub.id.clone()).await
+                }
                 Op::RuntimeRestartPrepare { turn_id } => {
                     let operation_id = sub.id.clone();
                     let finished = async {
@@ -1143,4 +1202,52 @@ pub(super) fn submission_dispatch_span(sub: &Submission) -> tracing::Span {
         );
     }
     dispatch_span
+}
+
+#[cfg(test)]
+mod pending_realtime_start_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn spawn_hanging_start() -> PendingRealtimeStart {
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let task_cancellation = cancellation.clone();
+        let handle = tokio::spawn(async move {
+            tokio::select! {
+                _ = task_cancellation.cancelled() => {}
+                _ = std::future::pending::<()>() => {}
+            }
+        });
+        (cancellation, handle)
+    }
+
+    #[tokio::test]
+    async fn cancel_interrupts_an_in_flight_start() {
+        // Mirrors Op::Interrupt / Op::Shutdown: a start stuck in a long retry
+        // backoff must unwind promptly instead of wedging the submission loop.
+        let mut pending = Some(spawn_hanging_start());
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            cancel_pending_realtime_start(&mut pending),
+        )
+        .await
+        .expect("cancel must interrupt the in-flight start");
+        assert!(pending.is_none());
+    }
+
+    #[tokio::test]
+    async fn await_waits_for_a_start_that_is_already_finishing() {
+        // Mirrors a dependent op (audio/text): it waits for the start to settle
+        // so it observes the started conversation.
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let handle = tokio::spawn(async {});
+        let mut pending = Some((cancellation, handle));
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            await_pending_realtime_start(&mut pending),
+        )
+        .await
+        .expect("await must resolve once the start settles");
+        assert!(pending.is_none());
+    }
 }

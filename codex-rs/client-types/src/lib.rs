@@ -410,10 +410,10 @@ pub struct RetryPolicy {
     /// exceed this value. `None` leaves the delay uncapped.
     pub max_delay: Option<Duration>,
     pub retry_on: RetryOn,
-    /// Optional provider-specific ceiling for 429 waits; absent uses 120 seconds.
+    /// Optional ceiling for 429 waits; absent uses the shared 10-minute default.
     pub rate_limit_max_delay: Option<Duration>,
     /// Optional exponential 429 wait floor, also applied when Retry-After is present.
-    /// Absent preserves header-first behavior with a 2-second fallback base.
+    /// Absent preserves header-first behavior with the shared 30-second base.
     pub rate_limit_backoff_floor: Option<Duration>,
 }
 
