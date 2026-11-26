@@ -236,6 +236,30 @@ impl TurnState {
         !self.pending_input.is_empty()
     }
 
+    /// Whether this turn is waiting on a response only an external party can
+    /// deliver (approval, permission request, user input, elicitation, or a
+    /// dynamic tool call).
+    ///
+    /// Such a wait must never be timed out by shutdown: no local code can
+    /// settle it, and aborting would drop a real effect that is still
+    /// outstanding. This is what separates a legitimate wait from a turn that
+    /// is merely parked in a wait that ignores cancellation (an `exec_command`
+    /// yield deadline or a transport retry backoff), which has no pending
+    /// callback at all.
+    pub(crate) fn has_pending_external_response(&self) -> bool {
+        self.pending_approvals.values().any(|tx| !tx.is_closed())
+            || self
+                .pending_request_permissions
+                .values()
+                .any(|pending| !pending.tx_response.is_closed())
+            || self.pending_user_input.values().any(|tx| !tx.is_closed())
+            || self.pending_elicitations.values().any(|tx| !tx.is_closed())
+            || self
+                .pending_dynamic_tools
+                .values()
+                .any(|tx| !tx.is_closed())
+    }
+
     pub fn accept_async_input_for_current_turn(&mut self) {
         self.accepts_async_input_for_current_turn = true;
     }
@@ -295,5 +319,63 @@ mod tests {
         let (tx, mut rx) = oneshot::channel();
         state.insert_pending_approval("turn-one", "approval".to_string(), tx);
         assert!(rx.try_recv().is_err());
+    }
+}
+
+#[cfg(test)]
+mod pending_external_response_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn pending_external_response_ignores_plain_local_waits() {
+        let mut state = TurnState::default();
+        assert!(!state.has_pending_external_response());
+
+        // A closed callback is not a live external wait.
+        let (tx, rx) = oneshot::channel::<DynamicToolResponse>();
+        drop(rx);
+        state.insert_pending_dynamic_tool("closed".into(), tx);
+        assert!(!state.has_pending_external_response());
+    }
+
+    #[tokio::test]
+    async fn pending_external_response_covers_each_external_callback() {
+        let mut state = TurnState::default();
+
+        let (dynamic, _keep_dynamic) = oneshot::channel::<DynamicToolResponse>();
+        state.insert_pending_dynamic_tool("dynamic".into(), dynamic);
+        assert!(state.has_pending_external_response());
+        state.remove_pending_dynamic_tool("dynamic");
+
+        let (input, _keep_input) = oneshot::channel::<RequestUserInputResponse>();
+        state.insert_pending_user_input("input".into(), input);
+        assert!(state.has_pending_external_response());
+        state.remove_pending_user_input("input");
+
+        let (approval, _keep_approval) = oneshot::channel::<ReviewDecision>();
+        state.insert_pending_approval("turn", "approval".into(), approval);
+        assert!(state.has_pending_external_response());
+        state.pending_approvals.clear();
+
+        let (permission, _keep_permission) = oneshot::channel::<RequestPermissionsResponse>();
+        state.insert_pending_request_permissions(
+            "permission".into(),
+            PendingRequestPermissions {
+                tx_response: permission,
+                requested_permissions: RequestPermissionProfile::default(),
+                cwd: AbsolutePathBuf::try_from(std::env::current_dir().expect("cwd"))
+                    .expect("absolute cwd"),
+            },
+        );
+        assert!(state.has_pending_external_response());
+        state.pending_request_permissions.clear();
+
+        let (elicitation, _keep_elicitation) = oneshot::channel::<ElicitationResponse>();
+        state.insert_pending_elicitation(
+            "server".into(),
+            RequestId::String("1".into()),
+            elicitation,
+        );
+        assert!(state.has_pending_external_response());
     }
 }

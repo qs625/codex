@@ -1187,3 +1187,252 @@ async fn shutdown_cell_flush_failure_retains_operation_and_does_not_retry_append
     assert_eq!(tokio::fs::read(&rollout_path).await.unwrap(), persisted_before);
     session.abort_all_tasks(TurnAbortReason::Interrupted).await;
 }
+
+/// `exec_command` yield deadline or a transport retry backoff) must not hold
+/// shutdown hostage: archive observed 5.4s here while the thread's exclusive
+/// request queue blocked every concurrent `thread/read`.
+#[tokio::test]
+async fn shutdown_settles_a_task_that_ignores_cancellation_within_the_grace() {
+    let (session, origin, _events, _manager) = cell_execution_fixture().await;
+    let rollout = session.current_rollout_path().await.unwrap().unwrap();
+    session
+        .spawn_task(
+            origin.clone(),
+            Vec::new(),
+            NeverEndingTask {
+                kind: TaskKind::Regular,
+                listen_to_cancellation_token: false,
+            },
+        )
+        .await;
+    // Wait until the task really owns a cache turn, so sealing is observable.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let checkpoint = session
+                .cache_usage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .checkpoint();
+            if checkpoint.turn_id.as_deref() == Some(origin.sub_id.as_str()) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("task began its cache turn");
+
+    let started = std::time::Instant::now();
+    assert!(
+        crate::session::handlers::shutdown(&session, "ignores-cancellation".into()).await,
+        "shutdown must still complete the archive"
+    );
+    let elapsed = started.elapsed();
+    // The grace is 100ms; allow generous scheduling slack but far below the
+    // multi-second waits that used to leak into archive.
+    assert!(
+        elapsed < Duration::from_secs(3),
+        "shutdown must be bounded, took {elapsed:?}"
+    );
+
+    // Durability is unchanged: the abort is appended and flushed.
+    let raw = RolloutRecorder::load_rollout_items(&rollout)
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(
+        raw.iter()
+            .filter(|item| matches!(item,
+                RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                    if event.turn_id.as_deref() == Some(origin.sub_id.as_str())
+            ))
+            .count(),
+        1,
+        "the abort path must still commit exactly one durable TurnAborted"
+    );
+
+    // Aborting must not leave an unsealed cache turn behind.
+    let checkpoint = session
+        .cache_usage
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .checkpoint();
+    assert!(
+        checkpoint.settled,
+        "the cache turn must be sealed before shutdown returns: {checkpoint:?}"
+    );
+    let live = session.cache_usage.lock().unwrap().snapshot();
+    let cold =
+        crate::cache_usage::CacheUsageState::from_rollout(live.epoch_id.clone(), &raw).snapshot();
+    assert_eq!(cold, live, "durable cache state must match the live state");
+
+    // Ordering matters for replay: a settled cache checkpoint must be durable
+    // before the TurnAborted, otherwise the aborted turn replays as a gap.
+    let settled_positions: Vec<_> = raw
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            matches!(item,
+            RolloutItem::EventMsg(EventMsg::TokenCount(event))
+                if event.cache_usage.as_ref().is_some_and(|checkpoint|
+                    checkpoint.settled
+                        && checkpoint.turn_id.as_deref() == Some(origin.sub_id.as_str())))
+            .then_some(index)
+        })
+        .collect();
+    assert_eq!(
+        settled_positions.len(),
+        1,
+        "the aborted turn must have exactly one durable settled cache checkpoint: {settled_positions:?}"
+    );
+    let settled_at = settled_positions[0];
+    let aborted_at = raw
+        .iter()
+        .position(|item| {
+            matches!(item,
+                RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                    if event.turn_id.as_deref() == Some(origin.sub_id.as_str())
+            )
+        })
+        .expect("the aborted turn must be durable");
+    assert!(
+        settled_at < aborted_at,
+        "settled cache checkpoint ({settled_at}) must precede TurnAborted ({aborted_at})"
+    );
+    assert!(session.active_turn.lock().await.is_none());
+    assert!(session.code_mode_shutdown_tasks.lock().await.is_empty());
+}
+
+/// A task that finishes inside the grace keeps the exact previous behaviour.
+#[tokio::test]
+async fn shutdown_settles_a_task_that_completes_within_the_grace_unchanged() {
+    struct CompletesImmediately;
+    impl crate::tasks::SessionTask for CompletesImmediately {
+        fn kind(&self) -> TaskKind {
+            TaskKind::Regular
+        }
+        fn span_name(&self) -> &'static str {
+            "test.shutdown_completes_immediately"
+        }
+        async fn run(
+            self: Arc<Self>,
+            _context: Arc<crate::tasks::SessionTaskContext>,
+            _owner: Arc<TurnContext>,
+            _: Vec<UserInput>,
+            cancellation: CancellationToken,
+        ) -> Option<String> {
+            cancellation.cancelled().await;
+            None
+        }
+    }
+
+    let (session, origin, _events, _manager) = cell_execution_fixture().await;
+    let rollout = session.current_rollout_path().await.unwrap().unwrap();
+    session
+        .spawn_task(origin.clone(), Vec::new(), CompletesImmediately)
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if session
+                .active_turn
+                .lock()
+                .await
+                .as_ref()
+                .is_some_and(|turn| !turn.tasks.is_empty())
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("task is active");
+
+    assert!(crate::session::handlers::shutdown(&session, "completes".into()).await);
+    let raw = RolloutRecorder::load_rollout_items(&rollout)
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(
+        raw.iter()
+            .filter(|item| matches!(item,
+                RolloutItem::EventMsg(EventMsg::TurnAborted(event))
+                    if event.turn_id.as_deref() == Some(origin.sub_id.as_str())
+            ))
+            .count(),
+        1
+    );
+    assert_eq!(
+        raw.iter()
+            .filter(|item| matches!(item,
+                RolloutItem::EventMsg(EventMsg::TurnComplete(event))
+                    if event.turn_id == origin.sub_id
+            ))
+            .count(),
+        0,
+        "a cancelled turn must not also complete"
+    );
+    assert!(
+        session
+            .cache_usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .checkpoint()
+            .settled
+    );
+}
+
+/// The bounded settle must not fire for a turn that is legitimately waiting on
+/// an external response: only that external party can settle it, and aborting
+/// would drop a real outstanding effect.
+///
+/// Without the `has_pending_external_response` guard the settle branch would
+/// abort the task after the 100ms grace and return, so "still running well past
+/// the grace" is the exact regression signal.
+#[tokio::test]
+async fn shutdown_keeps_waiting_for_a_pending_external_response() {
+    let (session, origin, _events, _manager) = cell_execution_fixture().await;
+    session
+        .spawn_task(
+            origin.clone(),
+            Vec::new(),
+            NeverEndingTask {
+                kind: TaskKind::Regular,
+                listen_to_cancellation_token: false,
+            },
+        )
+        .await;
+    let turn_state = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(active) = session.active_turn.lock().await.as_ref() {
+                break Arc::clone(&active.turn_state);
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("task registered an active turn");
+
+    // Keep the receiver alive: this is a real outstanding external wait, not an
+    // abandoned one.
+    let (tx, _keep_alive) =
+        tokio::sync::oneshot::channel::<protocol::dynamic_tools::DynamicToolResponse>();
+    turn_state
+        .lock()
+        .await
+        .insert_pending_dynamic_tool("external".into(), tx);
+    assert!(turn_state.lock().await.has_pending_external_response());
+
+    let worker = session.clone();
+    let mut waiter = tokio::spawn(async move {
+        crate::session::handlers::shutdown(&worker, "external-pending".into()).await
+    });
+    // Far past the 100ms grace the bounded branch would already have returned.
+    let early = tokio::time::timeout(Duration::from_millis(600), &mut waiter).await;
+    assert!(
+        early.is_err(),
+        "shutdown must keep waiting while an external response is outstanding"
+    );
+    waiter.abort();
+    assert!(waiter.await.unwrap_err().is_cancelled());
+}
