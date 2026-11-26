@@ -9,23 +9,19 @@ import React, {
 } from "react";
 
 import { useI18n } from "../i18n/react";
-// Side-effect import: registers the `projectTasks` namespace. It must stay a
-// bare import so a bundler cannot elide it when no value from it is used here.
-import { projectTasksText } from "../i18n/catalogs/projectTasks";
+// Side-effect import: registers the `projectTasks` namespace for this module.
+import "../i18n/catalogs/projectTasks";
 import { MarkdownContent } from "../lib/markdown";
 import {
   buildProjectTaskColumns,
   buildProjectTaskMessage,
   beginProjectTaskComposerSubmit,
   createProjectTaskIdempotencyKey,
-  createProjectTaskRefreshGate,
   deliverProjectTaskMessage,
   finishProjectTaskComposerSubmit,
   initialProjectTaskComposerState,
-  isProjectTaskSnapshotCurrent,
   projectTaskAgentParts,
   projectTaskBadgeCount,
-  projectTaskBoardStateFromSnapshot,
   projectTaskCardSummary,
   projectTaskComposerCanSubmit,
   projectTaskDecisionHeadline,
@@ -37,7 +33,16 @@ import {
   type ProjectTaskBoardState,
   type ProjectTaskComposerState,
 } from "../lib/projectTaskBoard";
-import type { ProjectTask } from "../types";
+import type { ProjectTask, ProjectTaskStatus } from "../types";
+import {
+  getProjectTaskClient,
+  useProjectTaskSnapshot,
+} from "./useProjectTaskSnapshot";
+import {
+  PROJECT_TASK_LIST_TABS,
+  projectTaskListTab,
+  projectTaskStatusCounts,
+} from "../lib/projectTaskList";
 
 type ProjectTaskBoardPanelProps = {
   cwd: string | null;
@@ -58,30 +63,6 @@ type ProjectTaskBoardPanelProps = {
   onRegisterRefresh?: (refresh: () => void) => void;
 };
 
-type SnapshotClient = {
-  snapshot: (payload: { cwd: string }) => Promise<unknown>;
-  create: (payload: {
-    cwd: string;
-    title: string;
-    description: string;
-    idempotencyKey: string;
-  }) => Promise<unknown>;
-};
-
-function getSnapshotClient(): SnapshotClient | null {
-  const api = (window as unknown as {
-    codexDesktop?: Partial<SnapshotClient>;
-  }).codexDesktop;
-  if (
-    !api ||
-    typeof api.snapshot !== "function" ||
-    typeof api.create !== "function"
-  ) {
-    return null;
-  }
-  return api as SnapshotClient;
-}
-
 export function ProjectTaskBoardPanel({
   cwd,
   active,
@@ -94,132 +75,22 @@ export function ProjectTaskBoardPanel({
   onRegisterRefresh,
 }: ProjectTaskBoardPanelProps) {
   const { t } = useI18n("projectTasks");
-  const [state, setState] = useState<ProjectTaskBoardState>({
-    status: "loading",
-  });
-  // A chat thread has no project cwd; that is a distinct state from loading.
-  const [hasProject, setHasProject] = useState(Boolean(cwd));
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const { state, hasProject, syncError, refresh } = useProjectTaskSnapshot({
+    cwd,
+    active,
+  });
   // Holds the message body that failed to send, so retry re-sends the same
   // text without re-creating the task.
   const [undeliveredMessage, setUndeliveredMessage] = useState<string | null>(
     null,
   );
   const boardScrollRef = useRef(0);
-  // Guards the refresh trigger against re-render storms (see the gate's docs).
-  const refreshGateRef = useRef(createProjectTaskRefreshGate());
-  // Tracks which project the current `state` belongs to, so switching projects
-  // resets instead of briefly showing the previous project's tasks.
-  const loadedProjectRef = useRef<string | null>(null);
-  // The cwd currently in view, readable from an async callback after await.
-  const currentCwdRef = useRef<string | null>(cwd);
-  // Sync after commit, not during render: a discarded render must not leave a
-  // stale "current" cwd that would let an old response through.
+
+  // A detail view is scoped to one project; leaving the project closes it.
   useLayoutEffect(() => {
-    currentCwdRef.current = cwd;
+    setSelectedTaskId(null);
   }, [cwd]);
-
-  // `useI18n` returns a fresh `t` on every render, so it must not appear in a
-  // dependency array or refresh would loop. Read the translator inside the
-  // callback instead; the language change is handled by the effect below.
-  const refresh = useCallback(async () => {
-    const requestCwd = cwd;
-    if (!requestCwd) {
-      return;
-    }
-    const client = getSnapshotClient();
-    if (!client) {
-      return;
-    }
-    try {
-      const result = (await client.snapshot({ cwd: requestCwd })) as Parameters<
-        typeof projectTaskBoardStateFromSnapshot
-      >[0];
-      // Drop a response that arrived after the user switched projects: the
-      // state has been reset, so the per-project version cannot catch this.
-      if (!isProjectTaskSnapshotCurrent(requestCwd, currentCwdRef.current)) {
-        return;
-      }
-      setState((previous) => projectTaskBoardStateFromSnapshot(result, previous));
-      if (result?.ok === true) {
-        setSyncError(null);
-      } else {
-        setSyncError(
-          result?.error?.message ?? projectTasksText()("syncFailed"),
-        );
-      }
-    } catch (error) {
-      if (!isProjectTaskSnapshotCurrent(requestCwd, currentCwdRef.current)) {
-        return;
-      }
-      setSyncError(
-        error instanceof Error ? error.message : projectTasksText()("syncFailed"),
-      );
-    }
-  }, [cwd]);
-
-  // Refresh when the board becomes active or the project changes. The gate
-  // makes this idempotent per (active, cwd) so a re-render (including a new
-  // translator identity) cannot start an IPC loop.
-  // Layout effect, not passive: resetting before paint avoids one frame of the
-  // previous project's tasks when switching to a chat thread.
-  useLayoutEffect(() => {
-    // Local state reset is separate from fetching: when the thread has no
-    // project (chat thread), clear the previous project's tasks unconditionally
-    // and never call the gate/IPC.
-    if (!cwd) {
-      setHasProject(false);
-      setSelectedTaskId(null);
-      setSyncError(null);
-      setState({ status: "loading" });
-      loadedProjectRef.current = null;
-      // Clear the gate too: otherwise returning to the same project would hit
-      // the remembered key, skip the fetch, and leave the board stuck on
-      // "Loading" with no error affordance.
-      refreshGateRef.current.invalidate();
-      return;
-    }
-    setHasProject(true);
-    if (loadedProjectRef.current !== null && loadedProjectRef.current !== cwd) {
-      setSelectedTaskId(null);
-      setSyncError(null);
-      setState({ status: "loading" });
-    }
-    loadedProjectRef.current = cwd;
-    if (refreshGateRef.current.shouldRefresh(active, cwd)) {
-      void refresh();
-    }
-  }, [active, cwd, refresh]);
-
-  // Live updates: the Host broadcasts after any task mutation, so a model
-  // status/progress/decision write becomes visible without leaving the board.
-  useEffect(() => {
-    if (!active) {
-      return;
-    }
-    const api = (
-      window as unknown as {
-        codexDesktop?: {
-          subscribeProjectTasksChanged?: (
-            listener: (event: { projectPath?: string }) => void,
-          ) => () => void;
-        };
-      }
-    ).codexDesktop;
-    if (!api?.subscribeProjectTasksChanged) {
-      return;
-    }
-    return api.subscribeProjectTasksChanged((event) => {
-      // Ignore other projects' changes; only this board's project is relevant.
-      if (event?.projectPath && event.projectPath !== cwd) {
-        return;
-      }
-      // A live update is an explicit reason to re-read even if inputs match.
-      refreshGateRef.current.invalidate();
-      void refresh();
-    });
-  }, [active, cwd, refresh]);
 
   useEffect(() => {
     onRegisterRefresh?.(() => {
@@ -228,7 +99,7 @@ export function ProjectTaskBoardPanel({
   }, [onRegisterRefresh, refresh]);
 
   const taskCount = state.status === "loading" ? 0 : projectTaskTotal(state.tasks);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onTaskCountChange(taskCount);
   }, [onTaskCountChange, taskCount]);
 
@@ -246,7 +117,7 @@ export function ProjectTaskBoardPanel({
       if (!cwd) {
         return { ok: false as const, error: "No project selected." };
       }
-      const client = getSnapshotClient();
+      const client = getProjectTaskClient();
       if (!client) {
         return { ok: false as const, error: "Task storage is unavailable." };
       }
@@ -444,10 +315,18 @@ export function ProjectTaskBoardPanel({
 export function ProjectTaskCard({
   task,
   onSelect,
+  variant = "full",
 }: {
   task: ProjectTask;
   onSelect: () => void;
+  /**
+   * "full" is the board card: title, assignee, description summary, decision
+   * flag. "row" is the analysis list row, which is deliberately just title +
+   * assignee: the detail view already carries the description and decision.
+   */
+  variant?: "full" | "row";
 }) {
+  const showDetail = variant === "full";
   const { t } = useI18n("projectTasks");
   const agent = projectTaskAgentParts(task.progress?.[0]?.author);
   const initial = agent.label
@@ -457,7 +336,9 @@ export function ProjectTaskCard({
     <button
       type="button"
       data-task-id={task.id}
-      className={`project-task-card ${task.status}`}
+      className={`project-task-card ${task.status}${
+        showDetail ? "" : " compact"
+      }`}
       onClick={onSelect}
     >
       <span className="project-task-card-actor">
@@ -490,12 +371,12 @@ export function ProjectTaskCard({
       <span className="project-task-card-title">
         {projectTaskInlineText(task.title)}
       </span>
-      {task.description ? (
+      {showDetail && task.description ? (
         <span className="project-task-card-desc">
           {projectTaskCardSummary(task.description)}
         </span>
       ) : null}
-      {task.needsDecision ? (
+      {showDetail && task.needsDecision ? (
         <span className="project-task-decision-flag">
           <span aria-hidden="true">⚠</span>
           {t("needsDecision")}
@@ -636,7 +517,7 @@ export function TaskDetail({
   return (
     <div className="project-task-detail">
       <button type="button" className="project-task-link" onClick={onBack}>
-        ← {t("backToBoard")}
+        ← {t("backToTasks")}
       </button>
       <div className="project-task-detail-head">
         <span className={`project-task-status ${task.status}`}>
@@ -858,4 +739,169 @@ export function projectTaskMessageForCreate(task: ProjectTask) {
 
 export function projectTaskRailBadge(state: ProjectTaskBoardState) {
   return projectTaskBadgeCount(state);
+}
+
+/**
+ * Pure view for the task list inside Thread analysis.
+ *
+ * Split from the container so the tab/count/hide rules can be asserted from
+ * static markup: the container only owns the snapshot and the selected ids.
+ * Renders nothing when `tab` is null (the caller's signal that every status is
+ * empty), so an empty analysis panel never carries a dead block.
+ */
+export function ProjectTaskListView({
+  tasks,
+  tab,
+  selectedTaskId,
+  onSelectTab,
+  onSelectTask,
+  onBack,
+  onSendTaskMessage,
+}: {
+  tasks: ProjectTask[];
+  tab: ProjectTaskStatus | null;
+  selectedTaskId: string | null;
+  onSelectTab: (status: ProjectTaskStatus) => void;
+  onSelectTask: (id: string) => void;
+  onBack: () => void;
+  onSendTaskMessage?: (text: string) => Promise<void>;
+}) {
+  const { t } = useI18n("projectTasks");
+  const counts = projectTaskStatusCounts(tasks);
+  const selectedTask =
+    selectedTaskId != null
+      ? tasks.find((task) => task.id === selectedTaskId) ?? null
+      : null;
+
+  if (!tab) {
+    return null;
+  }
+
+  const panelId = "project-task-list-panel";
+
+  if (selectedTask) {
+    return (
+      <section
+        className="context-section-card project-task-list-card"
+        aria-label={t("listTitle")}
+      >
+        <TaskDetail
+          task={selectedTask}
+          onBack={onBack}
+          onSendTaskMessage={onSendTaskMessage}
+        />
+      </section>
+    );
+  }
+
+  // `tab` comes from resolve/clamp, which only ever returns a status that has
+  // at least one task, so this list is never empty here.
+  const visibleTasks = tasks.filter((task) => task.status === tab);
+
+  return (
+    <section
+      className="context-section-card project-task-list-card"
+      aria-label={t("listTitle")}
+    >
+      <div className="context-section-header">
+        <h3 className="analysis-section-title">{t("listTitle")}</h3>
+      </div>
+      <div
+        className="project-task-list-tabs"
+        role="tablist"
+        aria-label={t("listTitle")}
+      >
+        {PROJECT_TASK_LIST_TABS.map((entry) => (
+          <button
+            key={entry.status}
+            type="button"
+            role="tab"
+            id={`project-task-tab-${entry.status}`}
+            aria-selected={entry.status === tab}
+            aria-controls={panelId}
+            className={`project-task-list-tab ${entry.status}${
+              entry.status === tab ? " selected" : ""
+            }`}
+            onClick={() => onSelectTab(entry.status)}
+          >
+            <span className="project-task-list-tab-label">
+              {t(entry.titleKey)}
+            </span>
+            <span className="project-task-list-tab-count">
+              {counts[entry.status]}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div
+        id={panelId}
+        className="project-task-list"
+        role="tabpanel"
+        aria-labelledby={`project-task-tab-${tab}`}
+      >
+        {visibleTasks.map((task) => (
+          <ProjectTaskCard
+            key={task.id}
+            task={task}
+            variant="row"
+            onSelect={() => onSelectTask(task.id)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The task list shown inside Thread analysis.
+ *
+ * Reads the same snapshot as the task board, then hands it to the pure view.
+ * The section hides itself while loading and when the project has no tasks at
+ * all, so the analysis panel does not flicker or show three empty panes.
+ */
+export function ProjectTaskListSection({
+  cwd,
+  active,
+  onSendTaskMessage,
+}: {
+  /** Resolved project scope; null for chat threads. */
+  cwd: string | null;
+  active: boolean;
+  onSendTaskMessage?: (text: string) => Promise<void>;
+}) {
+  const { state } = useProjectTaskSnapshot({ cwd, active });
+  const [requestedTab, setRequestedTab] = useState<ProjectTaskStatus | null>(
+    null,
+  );
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const tasks = state.status === "loading" ? [] : state.tasks;
+  // A remembered tab can go empty when the data moves (the last in-progress
+  // task is completed). Fall back instead of rendering an empty pane the user
+  // has no obvious way to leave.
+  const tab = useMemo(
+    () => projectTaskListTab(tasks, requestedTab),
+    [tasks, requestedTab],
+  );
+
+  // Leaving the project closes any open detail view and forgets the tab.
+  useLayoutEffect(() => {
+    setSelectedTaskId(null);
+    setRequestedTab(null);
+  }, [cwd]);
+
+  if (state.status === "loading") {
+    return null;
+  }
+
+  return (
+    <ProjectTaskListView
+      tasks={tasks}
+      tab={tab}
+      selectedTaskId={selectedTaskId}
+      onSelectTab={setRequestedTab}
+      onSelectTask={setSelectedTaskId}
+      onBack={() => setSelectedTaskId(null)}
+      onSendTaskMessage={onSendTaskMessage}
+    />
+  );
 }

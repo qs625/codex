@@ -63,7 +63,10 @@ import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
 import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
 import { resolveRightPanelTabClick } from "../lib/rightPanelView";
-import { ProjectTaskBoardPanel } from "./ProjectTaskBoardPanel";
+import {
+  ProjectTaskBoardPanel,
+  ProjectTaskListSection,
+} from "./ProjectTaskBoardPanel";
 import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
 import {
   hasWorkspaceObjectDragData,
@@ -107,8 +110,6 @@ import type {
   RightPanelView,
   Thread,
   ThreadGoal,
-  ThreadPlanStep,
-  ThreadPlanUpdate,
   ThreadSkill,
   TodoCardItem,
   WorkflowSummary,
@@ -273,7 +274,6 @@ export function RightPanel({
   fileTreeErrorsByPath,
   fileTreeLoadingPath,
   expandedTreeDirectories,
-  planUpdate,
   goal,
   goalAction,
   goalActionError,
@@ -352,7 +352,6 @@ export function RightPanel({
   fileTreeErrorsByPath: Record<string, string>;
   fileTreeLoadingPath: string | null;
   expandedTreeDirectories: string[];
-  planUpdate: ThreadPlanUpdate | null;
   goal: ThreadGoal | null;
   goalAction: GoalActionKind | null;
   goalActionError: string | null;
@@ -389,6 +388,12 @@ export function RightPanel({
     [availableWorkflows, thread, locale],
   );
   const { contextUsage } = threadAnalysis;
+  // The task board and the task list share one scope: the agent path wins so a
+  // sub-agent shows its parent project's tasks, and a chat thread has none.
+  const threadProjectTaskCwd =
+    thread && !isChatCompatCwd(thread.cwd)
+      ? resolveProjectTaskScope(thread.agentPath, thread.cwd)
+      : null;
   const [terminalCommandFocusRequest, setTerminalCommandFocusRequest] =
     useState<TerminalCommandFocusRequest | null>(null);
   const [terminalPanelFocusRequestToken, setTerminalPanelFocusRequestToken] =
@@ -556,8 +561,9 @@ export function RightPanel({
                 onCancelGoal={onCancelGoal}
                 onPauseGoal={onPauseGoal}
                 onResumeGoal={onResumeGoal}
-                planUpdate={planUpdate}
                 runtimeRestartProgress={runtimeRestartProgress}
+                projectTaskCwd={threadProjectTaskCwd}
+                onSendProjectTaskMessage={onSendProjectTaskMessage}
               />
             ) : activeView === "git" ? (
               <GitPanel
@@ -599,13 +605,7 @@ export function RightPanel({
               <WorkflowPanel model={workflowPanel} />
             ) : activeView === "project-task-board" ? (
               <ProjectTaskBoardPanel
-                cwd={
-                  // Scope by agent path first so a sub-agent shares its parent
-                  // project's board; chat threads fall back to null.
-                  thread && !isChatCompatCwd(thread.cwd)
-                    ? resolveProjectTaskScope(thread.agentPath, thread.cwd)
-                    : null
-                }
+                cwd={threadProjectTaskCwd}
                 active={!isCollapsed}
                 createFormOpen={projectTaskCreateOpen}
                 onRequestCreate={() => setProjectTaskCreateOpen(true)}
@@ -1018,8 +1018,9 @@ function ThreadAnalysisPanel({
   onCancelGoal,
   onPauseGoal,
   onResumeGoal,
-  planUpdate,
   runtimeRestartProgress,
+  projectTaskCwd,
+  onSendProjectTaskMessage,
 }: {
   analysis: ThreadAnalysis;
   goal: ThreadGoal | null;
@@ -1029,8 +1030,9 @@ function ThreadAnalysisPanel({
   onCancelGoal: () => void;
   onPauseGoal: () => void;
   onResumeGoal: () => void;
-  planUpdate: ThreadPlanUpdate | null;
   runtimeRestartProgress: RuntimeRestartProgress | null;
+  projectTaskCwd: string | null;
+  onSendProjectTaskMessage?: (text: string) => Promise<void>;
 }) {
   const t = workspaceText();
   const { contextUsage, monitors, runtime } = analysis;
@@ -1072,7 +1074,11 @@ function ThreadAnalysisPanel({
           onResume={onResumeGoal}
         />
 
-        <CurrentPlanCard planUpdate={planUpdate} />
+        <ProjectTaskListSection
+          cwd={projectTaskCwd}
+          active
+          onSendTaskMessage={onSendProjectTaskMessage}
+        />
 
         <section className="context-budget-card">
           <div className="context-budget-header">
@@ -2576,68 +2582,6 @@ function statusClassName(status: string) {
   }
 
   return status.toLowerCase().replace(/\s+/g, "-");
-}
-
-function CurrentPlanCard({
-  planUpdate,
-}: {
-  planUpdate: ThreadPlanUpdate | null;
-}) {
-  const t = workspaceText();
-  const plan = planUpdate?.plan ?? [];
-  return (
-    <section
-      className="context-section-card current-plan-card"
-      aria-label={t("currentPlan")}
-    >
-      <div className="current-plan-header">
-        <div>
-          <h3 className="analysis-section-title">{t("plan")}</h3>
-        </div>
-        {plan.length > 0 ? (
-          <span className="current-plan-count">
-            {t("steps", { count: plan.length })}
-          </span>
-        ) : null}
-      </div>
-      {planUpdate?.explanation ? (
-        <p className="current-plan-explanation">{planUpdate.explanation}</p>
-      ) : null}
-      {plan.length > 0 ? (
-        <ol className="current-plan-list">
-          {plan.map((step, index) => (
-            <li key={`${step.status}:${index}:${step.step}`}>
-              <span className={`plan-status-dot ${planStatusClass(step)}`} />
-              <span className="current-plan-step">{step.step}</span>
-              <span className={`plan-status-label ${planStatusClass(step)}`}>
-                {formatPlanStatus(step.status)}
-              </span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <div className="current-plan-empty">{t("noPlan")}</div>
-      )}
-    </section>
-  );
-}
-
-function planStatusClass(step: ThreadPlanStep) {
-  return step.status;
-}
-
-function formatPlanStatus(status: ThreadPlanStep["status"]) {
-  const t = workspaceText();
-  switch (status) {
-    case "completed":
-      return t("done");
-    case "inProgress":
-      return t("inProgress");
-    case "blocked":
-      return t("blocked");
-    case "pending":
-      return t("pending");
-  }
 }
 
 function GitPanel({

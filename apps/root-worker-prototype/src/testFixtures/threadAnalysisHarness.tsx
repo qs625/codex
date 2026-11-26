@@ -98,9 +98,6 @@ function Harness() {
         onFocusCommandMonitor={(monitor) => setActions((old) => [...old, `terminal:${monitor.id}`])}
         onCancelGoal={() => action("cancel")} onPauseGoal={() => action("pause")} onResumeGoal={() => action("resume")}
         goal={currentGoal} goalAction={scenario === "pending" ? "pause" : null} goalActionError={error}
-        planUpdate={scenario === "empty" ? null : { threadId: base.id, turnId: "turn", explanation: null,
-          plan: [{ step: "Keep every plan step readable without changing its status or ownership.", status: "inProgress" },
-            { step: "Review and verify the implementation.", status: "pending" }] }}
         runtimeRestartProgress={scenario === "rich" ? { status: "failed", requestId: "fixture-restart", stage: "failed",
           stageLabel: "Failed", message: "Fixture restart failure", reason: "Original retry feedback remains visible.",
           activationId: null, releaseId: null, updatedAtMs: Date.now() } : null}

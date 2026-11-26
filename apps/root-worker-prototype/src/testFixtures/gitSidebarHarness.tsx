@@ -86,7 +86,7 @@ function Harness() {
         onPreviewUpdated={() => {}} previewRootId="fixture" onSetActiveView={setActive}
         onSetCollapsed={() => {}} onSetFilePanelView={() => {}} onToggleTreeDirectory={() => {}}
         onCancelGoal={() => {}} onPauseGoal={() => {}} onResumeGoal={() => {}}
-        planUpdate={null} goal={null} goalAction={null} goalActionError={null}
+        goal={null} goalAction={null} goalActionError={null}
         preview={null} previewError={null} previewLoading={false} thread={{ ...thread, cwd }} todoItems={[]}
       />
     </div> : <div className="git-panel fixture-git" style={{ width: narrow ? 230 : 320 }}>
