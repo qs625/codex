@@ -57,6 +57,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 config-service = { workspace = true, features = ["test-support"] }
+codex-exec-server-protocol = { workspace = true }
 codex-openai-files = { workspace = true }
 pretty_assertions = { workspace = true }
 rmcp = { workspace = true, default-features = false, features = ["base64", "macros", "schemars", "server"] }

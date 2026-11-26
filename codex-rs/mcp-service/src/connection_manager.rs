@@ -14,15 +14,14 @@ use std::time::Instant;
 
 use crate::McpAuthStatusEntry;
 use crate::codex_apps::CodexAppsToolsCacheContext;
-use crate::codex_apps::write_cached_codex_apps_tools_if_needed;
 use crate::elicitation::ElicitationRequestManager;
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::DEFAULT_STARTUP_TIMEOUT;
-use crate::rmcp_client::McpServerLaunchSpec;
 use crate::rmcp_client::MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC;
 use crate::rmcp_client::MCP_TOOLS_LIST_DURATION_METRIC;
 use crate::rmcp_client::ManagedClient;
+use crate::rmcp_client::McpServerLaunchSpec;
 use crate::rmcp_client::StartupOutcomeError;
 use crate::rmcp_client::list_tools_for_client_uncached;
 use crate::runtime::emit_duration;
@@ -189,7 +188,7 @@ impl ServerStarter for McpServerLaunchSpec {
 
 struct ServerState {
     client: Option<AsyncManagedClient>,
-    catalog: Option<Vec<ToolInfo>>,
+    catalog: Option<Arc<Vec<ToolInfo>>>,
     /// When the current child was (re)started.
     ///
     /// A restart triggered by a non-request path (resource listing, connector
@@ -281,7 +280,7 @@ impl ServerEntry {
 
     /// Current tool catalog, from the live client if it has started, else the
     /// catalog captured at the last release.
-    async fn catalog(&self) -> Option<Vec<ToolInfo>> {
+    async fn catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
         // Read the handle under the lock, but never await startup while
         // holding it: turn assembly calls this on every turn, and a child that
         // is still initializing can take seconds. Holding the lock here would
@@ -291,7 +290,7 @@ impl ServerEntry {
             (state.client.clone(), state.catalog.clone())
         };
         match client {
-            Some(client) => client.listed_tools().await.or(cached),
+            Some(client) => client.listed_tools_shared().await.or(cached),
             None => cached,
         }
     }
@@ -371,7 +370,7 @@ impl ServerEntry {
         // restart lock. A server idle past the threshold is essentially always
         // ready, so skipping the refresh just keeps the previous catalog.
         let catalog = if client.startup_completed() {
-            client.listed_tools().await
+            client.listed_tools_shared().await
         } else {
             None
         };
@@ -536,13 +535,7 @@ impl McpConnectionManager {
         let server_name = server.into();
         self.servers.insert(
             server_name.clone(),
-            ServerEntry::new_named(
-                server_name,
-                None,
-                starter,
-                client,
-                CancellationToken::new(),
-            ),
+            ServerEntry::new_named(server_name, None, starter, client, CancellationToken::new()),
         );
     }
 
@@ -727,7 +720,9 @@ impl McpConnectionManager {
         let idle = self.idle_since_last_use();
         for (server, idle) in idle {
             let client = self.servers.get(&server).and_then(ServerEntry::live_client);
-            let ready = client.as_ref().is_some_and(|client| client.startup_completed());
+            let ready = client
+                .as_ref()
+                .is_some_and(|client| client.startup_completed());
             let pid = client.as_ref().and_then(|client| client.child_pid());
             let rss_bytes = if ready {
                 pid.and_then(crate::runtime::process_rss_bytes)
@@ -757,10 +752,7 @@ impl McpConnectionManager {
     /// long-tail idle data that turn-assembly sampling can never see.
     ///
     /// Returns the servers that were released.
-    pub async fn release_idle_servers(
-        &self,
-        policy: &McpIdleReleasePolicy,
-    ) -> Vec<String> {
+    pub async fn release_idle_servers(&self, policy: &McpIdleReleasePolicy) -> Vec<String> {
         if model_service::ProviderPhase::enabled() && self.should_emit_idle_snapshot() {
             self.emit_idle_samples();
         }
@@ -859,13 +851,23 @@ impl McpConnectionManager {
         {
             server_metadata.insert(server_name.clone(), McpServerMetadata::from(&server));
             let cancel_token = cancel_token.child_token();
-            let codex_apps_tools_cache_context = if server_name == CODEX_APPS_MCP_SERVER_NAME {
-                Some(CodexAppsToolsCacheContext {
-                    codex_home: codex_home.clone(),
-                    user_key: codex_apps_tools_cache_key.clone(),
-                })
+            // Only servers with a proven-static, expensive catalog opt in. The
+            // key is derived from version/content facts, never from a clock.
+            let tools_cache = if server_name == CODEX_APPS_MCP_SERVER_NAME {
+                Some(crate::codex_apps::codex_apps_tools_cache(
+                    &CodexAppsToolsCacheContext {
+                        codex_home: codex_home.clone(),
+                        user_key: codex_apps_tools_cache_key.clone(),
+                    },
+                ))
             } else {
-                None
+                server.configured_config().and_then(|config| {
+                    crate::mcp_server_tools_cache::cached_server_tools(
+                        &codex_home,
+                        &server_name,
+                        &config.transport,
+                    )
+                })
             };
             let uses_env_bearer_token =
                 server
@@ -888,7 +890,7 @@ impl McpConnectionManager {
                 server,
                 store_mode,
                 elicitation_requests: elicitation_requests.clone(),
-                codex_apps_tools_cache_context,
+                tools_cache,
                 tool_plugin_provenance: Arc::clone(&tool_plugin_provenance),
                 runtime_environment: runtime_environment.clone(),
                 runtime_auth_provider,
@@ -1107,7 +1109,8 @@ impl McpConnectionManager {
         self.emit_idle_snapshot();
         let mut tools = Vec::new();
         for (server_name, entry) in &self.servers {
-            let Some(server_tools) = entry.catalog().await else {
+            let catalog = entry.catalog().await;
+            let Some(server_tools) = catalog else {
                 // `ensure_started` above has already driven a launch attempt, so
                 // a `None` here means the child could not be started (or was
                 // released before ever reaching a ready state). This is the
@@ -1121,7 +1124,8 @@ impl McpConnectionManager {
             };
             tools.extend(
                 server_tools
-                    .into_iter()
+                    .iter()
+                    .cloned()
                     .map(|tool| self.with_server_metadata(tool)),
             );
         }
@@ -1161,11 +1165,11 @@ impl McpConnectionManager {
             &[],
         );
 
-        write_cached_codex_apps_tools_if_needed(
-            CODEX_APPS_MCP_SERVER_NAME,
-            managed_client.codex_apps_tools_cache_context.as_ref(),
-            &tools,
-        );
+        // Best-effort refresh of the persisted catalog; a write failure never
+        // fails the explicit refresh itself.
+        if let Some(cache) = managed_client.tools_cache.as_ref() {
+            cache.write_with_metric(&tools);
+        }
         emit_duration(
             MCP_TOOLS_LIST_DURATION_METRIC,
             list_start.elapsed(),
@@ -1628,10 +1632,7 @@ impl McpConnectionRuntime for McpConnectionManager {
         Box::pin(async move { McpConnectionManager::read_resource(self, server, params).await })
     }
 
-    fn shutdown<'a>(
-        &'a mut self,
-        reason: McpChildShutdownReason,
-    ) -> McpRuntimeFuture<'a, ()> {
+    fn shutdown<'a>(&'a mut self, reason: McpChildShutdownReason) -> McpRuntimeFuture<'a, ()> {
         Box::pin(async move { McpConnectionManager::shutdown(self, reason).await })
     }
 

@@ -8592,6 +8592,7 @@ dependencies = [
  "codex-auth-types",
  "codex-config-types",
  "codex-connectors-api",
+ "codex-exec-server-protocol",
  "codex-features",
  "codex-guardian",
  "codex-openai-files",
