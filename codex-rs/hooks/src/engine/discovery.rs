@@ -7,7 +7,6 @@ use codex_config_types::ConfigLayerSource;
 use codex_config_types::HookEventsToml;
 use codex_config_types::HookHandlerConfig;
 use codex_config_types::HookStateToml;
-use codex_config_types::HooksFile;
 use codex_config_types::ManagedHooksRequirementsToml;
 use codex_config_types::MatcherGroup;
 use codex_config_types::RequirementSource;
@@ -302,7 +301,9 @@ fn load_hooks_json(
         }
     };
 
-    let parsed: HooksFile = match serde_json::from_str(&contents) {
+    // Parse per-handler: one unsupported handler must not drop the supported
+    // handlers in the same file. Only a JSON syntax error fails the whole file.
+    let parsed = match codex_config_types::HooksFileLenient::parse(&contents) {
         Ok(parsed) => parsed,
         Err(err) => {
             warnings.push(format!(
@@ -312,6 +313,16 @@ fn load_hooks_json(
             return None;
         }
     };
+    for skipped in &parsed.skipped {
+        warnings.push(format!(
+            "skipping unsupported hook handler {} in {} (event {}): {}",
+            skipped.handler_type,
+            source_path.display(),
+            skipped.event,
+            skipped.reason
+        ));
+    }
+    let parsed = parsed.file;
 
     let source_path = AbsolutePathBuf::from_absolute_path(&source_path)
         .inspect_err(|err| {
