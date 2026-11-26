@@ -208,6 +208,16 @@ pub trait McpConnectionRuntime: McpToolRuntime {
 
     fn list_all_tools<'a>(&'a self) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>>;
 
+    /// List and normalize one server's tools only.
+    ///
+    /// Callers that consume a single server's catalog (the apps/connectors
+    /// initial-context section only reads `codex_apps`) should use this instead
+    /// of `list_all_tools`, which deep-clones every server's catalog.
+    fn list_tools_for_server<'a>(
+        &'a self,
+        server_name: &'a str,
+    ) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>>;
+
     fn hard_refresh_codex_apps_tools_cache<'a>(
         &'a self,
     ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<mcp_types::ToolInfo>>>;
@@ -484,6 +494,13 @@ impl McpConnectionRuntime for DisabledMcpConnectionRuntime {
     }
 
     fn list_all_tools<'a>(&'a self) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>> {
+        Box::pin(async { Vec::new() })
+    }
+
+    fn list_tools_for_server<'a>(
+        &'a self,
+        _server_name: &'a str,
+    ) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>> {
         Box::pin(async { Vec::new() })
     }
 

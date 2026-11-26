@@ -1080,6 +1080,58 @@ struct AssembledInitContext {
     agent_role_instructions: Option<AgentRoleDeveloperInstructions>,
 }
 
+/// Opt-in segment timings for `build_initial_context_with_overrides`.
+///
+/// `enabled` is false on a normal install: every lap is then a no-op that never
+/// reads the clock. The laps are a prefix of the call in source order: each
+/// records the work since the previous boundary. `total` is the whole call, so
+/// the gap between the last lap (`runtime_activity`) and `total` is the
+/// remaining synchronous section assembly; the laps are not expected to sum to
+/// `total` exactly. `mcp_lock` covers the lock acquisition plus the small
+/// synchronous work between the previous boundary and the `mcp_list` await, not
+/// the lock wait alone.
+struct InitialContextBuildLaps {
+    enabled: bool,
+    total_started: Option<std::time::Instant>,
+    lap_started: Option<std::time::Instant>,
+    state_lock: Option<std::time::Duration>,
+    agent_role: Option<std::time::Duration>,
+    memory_prompt: Option<std::time::Duration>,
+    mcp_lock: Option<std::time::Duration>,
+    mcp_list: Option<std::time::Duration>,
+    mcp_tools: Option<std::time::Duration>,
+    plugins: Option<std::time::Duration>,
+    contributors: Option<std::time::Duration>,
+    runtime_activity: Option<std::time::Duration>,
+}
+
+impl InitialContextBuildLaps {
+    fn start(enabled: bool) -> Self {
+        let now = enabled.then(std::time::Instant::now);
+        Self {
+            enabled,
+            total_started: now,
+            lap_started: now,
+            state_lock: None,
+            agent_role: None,
+            memory_prompt: None,
+            mcp_lock: None,
+            mcp_list: None,
+            mcp_tools: None,
+            plugins: None,
+            contributors: None,
+            runtime_activity: None,
+        }
+    }
+
+    /// Record the time since the previous lap boundary and start the next lap.
+    fn lap(&mut self) -> Option<std::time::Duration> {
+        let elapsed = self.lap_started.map(|started| started.elapsed());
+        self.lap_started = self.enabled.then(std::time::Instant::now);
+        elapsed
+    }
+}
+
 #[derive(Clone, Debug)]
 struct AgentRoleDeveloperInstructions {
     role_name: String,
@@ -3728,6 +3780,12 @@ impl Session {
         user_instructions_override: Option<&UserInstructionsAssembly>,
         agent_role_instructions_override: Option<&Option<AgentRoleDeveloperInstructions>>,
     ) -> AssembledInitContext {
+        // Opt-in segment timing for the cold-start initial-context build, which
+        // is the single largest cost of a new thread's first spawn (840-1063ms
+        // measured on the installed Capsule). Gated by the provider-phase
+        // marker so a normal install never reads the clock. The total is already
+        // emitted as `initial_context_build_ms`; these laps split it.
+        let mut laps = InitialContextBuildLaps::start(model_service::ProviderPhase::enabled());
         let mut developer_sections = Vec::<String>::with_capacity(8);
         let mut contextual_user_sections = Vec::<String>::with_capacity(2);
         let mut separate_developer_sections = Vec::<String>::new();
@@ -3754,6 +3812,7 @@ impl Session {
                 state.session_configuration.user_instructions.clone(),
             )
         };
+        laps.state_lock = laps.lap();
         if let Some(model_switch_message) =
             codex_context_manager::build_model_instructions_update_item(
                 previous_turn_settings_view(previous_turn_settings.as_ref()),
@@ -3803,6 +3862,7 @@ impl Session {
                     .await
             }
         };
+        laps.agent_role = laps.lap();
         // Agent role text is carried by the top-level `instructions` field.
         // Keep the guardian policy prompt out of the aggregated developer bundle so it
         // stays isolated as its own top-level developer message for guardian subagents.
@@ -3878,6 +3938,7 @@ impl Session {
                 None,
             );
         }
+        laps.memory_prompt = laps.lap();
         // Add developer instructions from collaboration_mode if they exist and are non-empty
         if turn_context.config.include_collaboration_mode_instructions
             && let Some(collab_instructions) =
@@ -3932,7 +3993,16 @@ impl Session {
         }
         if turn_context.config.include_apps_instructions && turn_context.apps_enabled() {
             let mcp_connection_manager = self.services.mcp_connection_manager.read().await;
-            let all_mcp_tools = mcp_connection_manager.list_all_tools().await;
+            laps.mcp_lock = laps.lap();
+            // The connectors section only consumes the `codex_apps` catalog
+            // (`accessible_connectors_from_mcp_tools` filters to that server).
+            // Listing just that server avoids deep-cloning every other server's
+            // catalog (notably the ~10MB `rea` schema), which dominated the
+            // new-thread cold-start initial-context build.
+            let all_mcp_tools = mcp_connection_manager
+                .list_tools_for_server(mcp_types::CODEX_APPS_MCP_SERVER_NAME)
+                .await;
+            laps.mcp_list = laps.lap();
             let accessible_and_enabled_connectors = self
                 .services
                 .mcp_service
@@ -3951,6 +4021,7 @@ impl Session {
                 );
             }
         }
+        laps.mcp_tools = laps.lap();
         if turn_context.config.include_skill_instructions {
             let available_skills = build_available_skills(
                 &turn_context.turn_skills.outcome,
@@ -4031,6 +4102,7 @@ impl Session {
                 }),
             );
         }
+        laps.plugins = laps.lap();
         let context_contributors = self.services.extensions.context_contributors().to_vec();
         for contributor in context_contributors {
             for fragment in contributor
@@ -4074,6 +4146,7 @@ impl Session {
                 }
             }
         }
+        laps.contributors = laps.lap();
         let user_instructions = user_instructions_override
             .cloned()
             .unwrap_or(session_user_instructions);
@@ -4174,6 +4247,7 @@ impl Session {
                 );
             }
         }
+        laps.runtime_activity = laps.lap();
 
         let multi_agent_v2_usage_hint_text =
             multi_agents::usage_hint_text(turn_context, &session_source);
@@ -4301,6 +4375,29 @@ impl Session {
                 sections: Vec::new(),
             }),
         };
+        if laps.enabled {
+            let ms = |value: Option<std::time::Duration>| {
+                value.map(|duration| duration.as_secs_f64() * 1000.0)
+            };
+            let total = laps.total_started.map(|started| started.elapsed());
+            tracing::info!(
+                target: "app_server.performance",
+                event = "initial_context_build_phases",
+                thread_id = %self.conversation_id,
+                turn_id = %turn_context.sub_id,
+                total_ms = ms(total),
+                state_lock_ms = ms(laps.state_lock),
+                agent_role_ms = ms(laps.agent_role),
+                memory_prompt_ms = ms(laps.memory_prompt),
+                mcp_lock_ms = ms(laps.mcp_lock),
+                mcp_list_ms = ms(laps.mcp_list),
+                mcp_tools_ms = ms(laps.mcp_tools),
+                plugins_ms = ms(laps.plugins),
+                contributors_ms = ms(laps.contributors),
+                runtime_activity_ms = ms(laps.runtime_activity),
+                "initial context build segment timing"
+            );
+        }
         AssembledInitContext {
             response_items: items,
             display_item,
@@ -6081,6 +6178,27 @@ mod legacy_delivery_tests {
     use super::*;
     use protocol::items::AgentMessageContent;
     use protocol::items::AgentMessageItem;
+
+    #[test]
+    fn initial_context_build_laps_are_inert_when_disabled() {
+        // A normal install must not read the clock: every lap stays None and no
+        // timestamp is taken when the provider-phase gate is off.
+        let mut laps = InitialContextBuildLaps::start(false);
+        assert!(!laps.enabled);
+        assert!(laps.total_started.is_none());
+        assert!(laps.lap_started.is_none());
+        assert!(laps.lap().is_none());
+        assert!(laps.state_lock.is_none());
+        assert!(laps.mcp_list.is_none());
+        assert!(laps.mcp_tools.is_none());
+
+        // When enabled, a lap both records the elapsed segment and restarts the
+        // boundary, and total_started is captured for the summary.
+        let mut enabled = InitialContextBuildLaps::start(true);
+        assert!(enabled.total_started.is_some());
+        assert!(enabled.lap_started.is_some());
+        assert!(enabled.lap().is_some());
+    }
 
     #[tokio::test]
     async fn derived_agent_message_alias_is_delivery_only() {
