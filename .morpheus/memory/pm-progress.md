@@ -15,6 +15,62 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ## Active queue — 2026-11-26
 
+### Retracted 2026-11-26: the whole 2026-11-24 debug phase table
+
+Two premises I derived from that single instrumented debug run are now disproved,
+so **no number in it may be quoted again** — including
+`record_context_updates_and_set_reference_context_item` 155–521ms,
+`run_user_prompt_submit_hooks` 116–222ms, and `built_tools` 0–9ms.
+
+- hook context (tranche P): zero-handler full chain is **0.033ms**; first-ever
+  `persist()` is 5.0ms (8MB: 26ms) once per thread; a real handler costs 73ms.
+  Synthesised in-order control (big context write then hook) leaves the hook span
+  in the tens of microseconds. Task closed, no code change.
+- `record_context_updates`: no instrumentation exists in the installed log at all
+  (0 rows of 219k). Bounding it by `turn_start_completed` → first provider
+  `boundary="start"` (release, no probes, n=25 / 14 processes) gives steady-state
+  **p50 2.8ms / p90 5.3ms / max 5.8ms** for the whole pre-sampling span that
+  contains it. Slow turns are **process-first-turn only** (p50 109ms / max 420ms)
+  and track `resume_load` / `resume_apply_metadata`, not context size — the
+  420ms turn had 0.04MB of input while a 5.89MB turn took 184ms.
+
+Conclusion: per-process-first-turn resume cost is real but paid once per process,
+so it ranks below per-request costs. Not re-opened.
+
+### Tranche Q closed: warm-turn config reload has a low ceiling
+
+Installed `turn_start_phases` (loaded_projected, n=13): `resume_load_ms`
+med 20.9 / p90 25.1, of which `resume_load_config_ms` med 5.8 / p90 10.5 and
+`resume_cfg_load_for_cwd_ms` med 5.8. Measured decomposition (real
+`~/.morpheus`, real repo cwd, wrapped ExecutorFileSystem): steady-state total
+3.4ms (debug), of which disk is only **0.19ms READ + 0.13ms STAT ≈ 6%**; the rest
+is deterministic CPU (user layer 1.30 = toml parse 0.53 + relative-path resolve
+0.34 + layer fingerprint 0.44; project_trust 0.33; project_layers 0.29; Config
+construct 0.82). Unchanged files still repay everything on every load.
+
+Cacheable ceiling ≈1.3ms out of a 5.8ms slice that is ~0.3% of a seconds-long
+turn — not worth the mtime/override invalidation and equivalence-test surface.
+Closed with no code change.
+
+### Tranche R dispatched: every provider request builds a fresh reqwest Client
+
+Installed `provider_phase` aggregation (24h, 3780 rows):
+
+| phase | boundary | n | med | p90 | max |
+| --- | --- | --- | --- | --- | --- |
+| http_transport_open | opened | 871 | **46.0ms** | 61.0ms | 10383ms |
+| http_transport_open | failed | 59 | 47.0ms | 69.0ms | 289ms |
+| http_apply_auth | end | 923 | 0.0ms | 0.0ms | 0.0ms |
+
+Auth is free; connect dominates. Cause: `model-service/src/deps.rs:242`
+`execute_provider_http_request` does `ReqwestTransport::new(build_reqwest_client())`
+per request, and reqwest pools connections per-Client, so every request starts
+with an empty pool. The same file already keeps a long-lived transport in
+`DefaultHttpClient` (:263-271) — the main path just does not use it.
+
+Also ruled out this round: streaming delivery is not a bottleneck (363 paired
+SSE-reader→model-consumer first-text samples, med and p90 both 0.0ms).
+
 ### Installed baseline (2026-11-26 10:37, authoritative)
 
 Installed: Capsule `sha256:e92fc737cf2c646b190062cd24217584a13c744cf275f0986577f7dea0f603b8`
