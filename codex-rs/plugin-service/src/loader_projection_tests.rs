@@ -1,6 +1,5 @@
 use super::plugin_outcome_config_projection;
 use crate::config_layers::PluginConfigLayerStack;
-use crate::config_layers::PluginConfigLayerStackOrdering;
 use codex_config_types::ConfigLayerSource;
 use codex_utils_absolute_path::test_support::PathExt;
 use config_service::version_for_toml;
@@ -148,7 +147,6 @@ fn equal_plugin_config_is_stable_across_layer_ordering_noise() {
         ),
     ]);
     assert_eq!(fingerprint(&base), fingerprint(&with_disabled));
-    let _ = PluginConfigLayerStackOrdering::LowestPrecedenceFirst;
 }
 
 #[test]

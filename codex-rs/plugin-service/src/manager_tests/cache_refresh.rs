@@ -3,9 +3,9 @@ use super::*;
 /// Plugin hook sources must never be served stale after their on-disk content
 /// changes, even when the plugin config layer stack is byte-identical.
 ///
-/// `plugins_for_config` keys its cache on the effective config TOML only, so
-/// hook source freshness depends on the caller clearing the cache whenever it
-/// may have changed plugin content. This test pins the observable contract that
+/// `plugins_for_config` keys its cache on the plugin-relevant config projection
+/// (plugins table, skills rules, hooks flag), so hook source freshness depends
+/// on the caller clearing the cache whenever it may have changed plugin content. This test pins the observable contract that
 /// the turn-admission path relies on: edit a plugin hook file, clear the cache,
 /// and the next load reports the new content.
 #[tokio::test]

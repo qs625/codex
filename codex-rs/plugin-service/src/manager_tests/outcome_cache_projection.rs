@@ -291,3 +291,32 @@ async fn distinct_session_flags_with_same_plugin_config_share_one_load() {
     );
     assert_eq!(a_outcome, b_outcome);
 }
+
+/// An invalid `skills` layer is skipped by the loader with a warning. Editing
+/// one invalid value to another must miss and re-run that load (and its
+/// warning), not serve the earlier outcome.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn invalid_skills_layer_edit_misses_and_reloads() {
+    let codex_home = TempDir::new().unwrap();
+    let (manager, base) = manager_and_config(codex_home.path()).await;
+    let a = with_session_flags(
+        &base,
+        "[skills]\nconfig = 1\n",
+    );
+    let b = with_session_flags(
+        &base,
+        "[skills]\nconfig = 2\n",
+    );
+
+    manager.plugins_for_config(&a).await;
+    assert_eq!(manager.enabled_load_count(), 1);
+    manager.plugins_for_config(&a).await;
+    assert_eq!(manager.enabled_load_count(), 1, "same invalid config must hit");
+
+    manager.plugins_for_config(&b).await;
+    assert_eq!(
+        manager.enabled_load_count(),
+        2,
+        "editing invalid skills config must reload"
+    );
+}
