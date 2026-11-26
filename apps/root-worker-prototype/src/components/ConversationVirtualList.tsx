@@ -31,7 +31,9 @@ import {
 import {
   planConversationContentChangeScroll,
   planConversationHeightChangeScroll,
+  planConversationMountScroll,
   updateConversationBottomFollow,
+  type ConversationScrollMemory,
 } from "../lib/conversationScroll";
 import type { ConversationCell } from "../types";
 import type { OpenUserLink } from "../lib/markdown";
@@ -48,6 +50,7 @@ type ConversationVirtualListProps = {
   onNavigateToAgent?: (threadId: string, agentPath: string) => void;
   searchCurrentCellId: string | null;
   searchMatchCellIds: Set<string>;
+  restoreScroll?: ConversationScrollMemory | null;
   selectedInjectedContextItemId?: string | null;
   selectedToolTransactionId?: string | null;
   inspectableToolTransactionIds?: ReadonlySet<string>;
@@ -270,6 +273,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   onNavigateToAgent,
   searchCurrentCellId,
   searchMatchCellIds,
+  restoreScroll = null,
   selectedInjectedContextItemId = null,
   selectedToolTransactionId = null,
   inspectableToolTransactionIds,
@@ -280,6 +284,14 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 }: ConversationVirtualListProps) {
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuredCellIdsRef = useRef<Set<string>>(new Set());
+  const restoreScrollRef = useRef(restoreScroll);
+  restoreScrollRef.current = restoreScroll;
+  // Holds the thread's raw remembered position while the container is hidden.
+  // The scroll decision must not be computed from a hidden container's zero
+  // metrics, or the remembered offset would be clamped away.
+  const pendingRestoreRef = useRef<
+    { restoreScroll: ConversationScrollMemory | null } | null
+  >(null);
   const layoutRef = useRef<ReturnType<
     typeof buildConversationVirtualLayout
   > | null>(null);
@@ -338,16 +350,88 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     pendingInternalScrollTopRef.current = target;
   }
 
+  function applyConversationScrollMemory(
+    container: HTMLDivElement,
+    memory: ConversationScrollMemory,
+  ) {
+    shouldFollowBottomRef.current = memory.shouldStick;
+    const needsScroll = Math.abs(container.scrollTop - memory.scrollTop) >= 1;
+    pendingInternalScrollTopRef.current = needsScroll ? memory.scrollTop : null;
+    if (needsScroll) {
+      container.scrollTop = memory.scrollTop;
+    }
+    setViewport((current) => {
+      const next = {
+        scrollTop: memory.scrollTop,
+        viewportHeight: container.clientHeight,
+      };
+      return current.scrollTop === next.scrollTop &&
+        current.viewportHeight === next.viewportHeight
+        ? current
+        : next;
+    });
+  }
+
+  // Restore this thread's own offset. A thread with no memory starts pinned to
+  // the bottom; a thread left mid-conversation returns to the same offset and
+  // stops following new cells.
+  //
+  // The container can be hidden (another workspace tab is active). A hidden
+  // container has zero metrics, so writing a scrollTop there is meaningless;
+  // keep the memory pending and apply it once the tab is visible again.
+  function isConversationContainerVisible(container: HTMLDivElement) {
+    return container.getClientRects().length > 0;
+  }
+
+  useLayoutEffect(() => {
+    pendingRestoreRef.current = null;
+    const container = containerRef.current;
+    if (!container) {
+      return;
+    }
+    if (!isConversationContainerVisible(container)) {
+      shouldFollowBottomRef.current =
+        restoreScrollRef.current?.shouldStick ?? true;
+      pendingRestoreRef.current = { restoreScroll: restoreScrollRef.current };
+      return;
+    }
+    const memory = planConversationMountScroll({
+      restoreScroll: restoreScrollRef.current,
+      scrollHeight: container.scrollHeight,
+      clientHeight: container.clientHeight,
+    });
+    shouldFollowBottomRef.current = memory.shouldStick;
+    applyConversationScrollMemory(container, memory);
+  }, [conversationKey]);
+
+  // Retry a restore that could not be applied yet (hidden tab or unmeasured
+  // thread). Once applied it is cleared, so later cells never yank the user
+  // back to an old offset.
+  useLayoutEffect(() => {
+    const pending = pendingRestoreRef.current;
+    const container = containerRef.current;
+    if (!pending || !container || !isConversationContainerVisible(container)) {
+      return;
+    }
+    pendingRestoreRef.current = null;
+    applyConversationScrollMemory(
+      container,
+      planConversationMountScroll({
+        restoreScroll: pending.restoreScroll,
+        scrollHeight: container.scrollHeight,
+        clientHeight: container.clientHeight,
+      }),
+    );
+  }, [cells, heightVersion]);
+
   useEffect(() => {
     measuredHeightsRef.current.clear();
     measuredCellIdsRef.current.clear();
     layoutRef.current = null;
     pendingFocusRequestRef.current = null;
     lastHandledFocusRequestRef.current = null;
-    shouldFollowBottomRef.current = true;
     userScrollIntentRef.current = false;
     sawScrollEventRef.current = false;
-    pendingInternalScrollTopRef.current = null;
     if (pendingBottomStickFrameRef.current !== 0) {
       window.cancelAnimationFrame(pendingBottomStickFrameRef.current);
       pendingBottomStickFrameRef.current = 0;
@@ -443,6 +527,20 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         finishClientOperation(restoreOperation, "skipped");
         restoreOperation = null;
         return;
+      }
+      // A restore deferred while the tab was hidden or the thread unmeasured
+      // is applied as soon as the container has real layout.
+      const deferredRestore = pendingRestoreRef.current;
+      if (deferredRestore && isConversationContainerVisible(container)) {
+        pendingRestoreRef.current = null;
+        applyConversationScrollMemory(
+          container,
+          planConversationMountScroll({
+            restoreScroll: deferredRestore.restoreScroll,
+            scrollHeight: container.scrollHeight,
+            clientHeight: container.clientHeight,
+          }),
+        );
       }
       const pendingInternalScrollTop = pendingInternalScrollTopRef.current;
       const reachedPendingInternalScrollTop =

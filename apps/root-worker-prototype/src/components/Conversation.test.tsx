@@ -1575,6 +1575,35 @@ test("conversation changes reset only local tool group open overrides", () => {
   assert.doesNotMatch(resetEffect, /selectedTool|isToolInspectorOpen/);
 });
 
+test("thread scroll memory is wired from App into the conversation list", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const listSource = readFileSync(
+    new URL("./ConversationVirtualList.tsx", import.meta.url),
+    "utf8",
+  );
+  const panelsSource = readFileSync(
+    new URL("./Panels.tsx", import.meta.url),
+    "utf8",
+  );
+
+  // App records a per-thread offset on scroll and when a thread is left.
+  assert.match(appSource, /conversationScrollMemoryRef\.current\.set\(/);
+  assert.match(appSource, /conversationRestoreScroll=/);
+  // Scroll bookkeeping must be skipped while a hydration placeholder is shown.
+  assert.match(
+    appSource,
+    /isHydrationStale: isSelectedThreadHydrationStale \|\| isLoadingThread/,
+  );
+  assert.match(panelsSource, /restoreScroll=\{conversationRestoreScroll/);
+
+  // The scroll container owner restores from that memory on thread change.
+  assert.match(listSource, /planConversationMountScroll\(/);
+  assert.match(
+    listSource,
+    /shouldFollowBottomRef\.current = memory\.shouldStick/,
+  );
+});
+
 test("virtual list initially renders ordinary tool groups collapsed", () => {
   const markup = renderToStaticMarkup(
     <ConversationVirtualList

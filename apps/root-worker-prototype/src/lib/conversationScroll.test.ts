@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  conversationMaxScrollTop,
+  decideConversationScroll,
   isConversationNearBottom,
   planConversationContentChangeScroll,
   planConversationHeightChangeScroll,
+  shouldTrackConversationScroll,
   updateConversationBottomFollow,
 } from "./conversationScroll";
 
@@ -151,5 +154,124 @@ test("reaching the bottom reenables bottom following", () => {
     {
       shouldFollowBottom: true,
     },
+  );
+});
+
+test("restoring a thread left at the bottom keeps following new content", () => {
+  assert.deepEqual(
+    decideConversationScroll({
+      hasMemory: true,
+      rememberedScrollTop: 600,
+      shouldStick: true,
+      scrollHeight: 1000,
+      clientHeight: 400,
+    }),
+    {
+      scrollTop: 600,
+      shouldStick: true,
+    },
+  );
+});
+
+test("restoring a thread left mid-conversation returns to the same offset", () => {
+  assert.deepEqual(
+    decideConversationScroll({
+      hasMemory: true,
+      rememberedScrollTop: 250,
+      shouldStick: false,
+      scrollHeight: 1000,
+      clientHeight: 400,
+    }),
+    {
+      scrollTop: 250,
+      shouldStick: false,
+    },
+  );
+});
+
+test("threads without scroll memory start pinned to the bottom", () => {
+  assert.deepEqual(
+    decideConversationScroll({
+      hasMemory: false,
+      rememberedScrollTop: 0,
+      shouldStick: false,
+      scrollHeight: 1000,
+      clientHeight: 400,
+    }),
+    {
+      scrollTop: 600,
+      shouldStick: true,
+    },
+  );
+});
+
+test("a remembered offset clamps when the thread content got shorter", () => {
+  assert.deepEqual(
+    decideConversationScroll({
+      hasMemory: true,
+      rememberedScrollTop: 2500,
+      shouldStick: false,
+      scrollHeight: 800,
+      clientHeight: 400,
+    }),
+    {
+      scrollTop: 400,
+      // A transient shrink must not re-enable bottom following.
+      shouldStick: false,
+    },
+  );
+});
+
+test("a remembered offset that still fits stays non-sticky after clamping", () => {
+  assert.deepEqual(
+    decideConversationScroll({
+      hasMemory: true,
+      rememberedScrollTop: 100,
+      shouldStick: false,
+      scrollHeight: 800,
+      clientHeight: 400,
+    }),
+    {
+      scrollTop: 100,
+      shouldStick: false,
+    },
+  );
+});
+
+test("conversation max scroll top never goes negative", () => {
+  assert.equal(
+    conversationMaxScrollTop({ scrollHeight: 200, clientHeight: 400 }),
+    0,
+  );
+  assert.equal(
+    conversationMaxScrollTop({ scrollHeight: 1000, clientHeight: 400 }),
+    600,
+  );
+});
+
+test("hydration placeholders do not let scroll events rewrite stickiness", () => {
+  // A thread that needs re-hydration renders a short placeholder; the browser
+  // clamps its scrollTop to 0 and fires scroll. That must not be treated as the
+  // user scrolling, or a mid-conversation thread gets pulled to the bottom.
+  assert.equal(
+    shouldTrackConversationScroll({
+      selectedThreadId: "thread-mid",
+      isHydrationStale: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldTrackConversationScroll({
+      selectedThreadId: "thread-mid",
+      isHydrationStale: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldTrackConversationScroll({
+      selectedThreadId: null,
+      isHydrationStale: false,
+    }),
+    false,
   );
 });
