@@ -64,6 +64,15 @@ pub(crate) use user_shell::execute_user_shell_command;
 
 const GRACEFULL_INTERRUPTION_TIMEOUT_MS: u64 = 100;
 
+/// Upper bound on how long shutdown waits for a cancelled turn task to exit.
+///
+/// A turn can be parked in a wait that does not observe cancellation — an
+/// `exec_command` yield deadline (clamped to 30s) or a transport retry backoff —
+/// so an unbounded join here blocks the whole archive. The abort path already
+/// uses the same 100ms grace before dropping the task, so shutdown keeps that
+/// contract and then settles durability itself.
+const SHUTDOWN_SETTLE_TIMEOUT_MS: u64 = 100;
+
 /// The task retains both real joins across cancellation of a shutdown waiter.
 pub(crate) enum ShutdownTaskSettlement {
     Execution,
@@ -796,18 +805,79 @@ impl Session {
         while let Some(task) = tasks.first_mut() {
             match &mut task.shutdown_settlement {
                 ShutdownTaskSettlement::Execution => {
-                    if let Err(error) = (&mut task.handle).await {
-                        task.shutdown_settlement = ShutdownTaskSettlement::Failed(
-                            format!("session task failed while settling exec output: {error}"),
-                        );
+                    // A cancelled turn can be parked in a wait that never
+                    // observes cancellation (an `exec_command` yield deadline
+                    // clamped to 30s, or a transport retry backoff). Waiting
+                    // for it unbounded here is what made archive take 5.4s
+                    // while holding the thread's exclusive request queue, so
+                    // the join is bounded. Normal completion keeps the exact
+                    // previous behaviour; a timeout drops the task and lets
+                    // the durable abort commit below settle the turn.
+                    //
+                    // A turn waiting on an external response (approval,
+                    // permission, user input, elicitation, dynamic tool) is
+                    // excluded: only that external party can settle it, and
+                    // aborting would drop a real outstanding effect. Those
+                    // keep the previous unbounded wait.
+                    let awaiting_external = {
+                        let active = self.active_turn.lock().await;
+                        match active.as_ref() {
+                            Some(active) => active
+                                .turn_state
+                                .lock()
+                                .await
+                                .has_pending_external_response(),
+                            None => false,
+                        }
+                    };
+                    if awaiting_external {
+                        if let Err(error) = (&mut task.handle).await {
+                            task.shutdown_settlement = ShutdownTaskSettlement::Failed(format!(
+                                "session task failed while settling exec output: {error}"
+                            ));
+                            continue;
+                        }
                     } else {
-                        let session = Arc::clone(self);
-                        let turn = Arc::clone(&task.turn_context);
-                        let reason = reason.clone();
-                        task.shutdown_settlement = ShutdownTaskSettlement::AbortCommit(tokio::spawn(async move {
+                        match tokio::time::timeout(
+                            Duration::from_millis(SHUTDOWN_SETTLE_TIMEOUT_MS),
+                            &mut task.handle,
+                        )
+                        .await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => {
+                                task.shutdown_settlement = ShutdownTaskSettlement::Failed(format!(
+                                    "session task failed while settling exec output: {error}"
+                                ));
+                                continue;
+                            }
+                            Err(_) => {
+                                let sub_id = &task.turn_context.sub_id;
+                                warn!(
+                                    "task {sub_id} did not observe cancellation within {}ms during shutdown; aborting it and committing the turn abort",
+                                    SHUTDOWN_SETTLE_TIMEOUT_MS
+                                );
+                                task.handle.abort();
+                                // The abort path seals the cache turn too;
+                                // skipping it here would leave an unsealed cache
+                                // turn behind.
+                                self.seal_cache_turn(sub_id).await;
+                                // `session_task.abort(..)` (the task's own
+                                // cleanup hook, e.g. ReviewTask leaving review
+                                // mode) is deliberately not called here. The
+                                // unbounded path never called it either, so this
+                                // is not a regression; recording it so it is not
+                                // rediscovered as a bug.
+                            }
+                        }
+                    }
+                    let session = Arc::clone(self);
+                    let turn = Arc::clone(&task.turn_context);
+                    let reason = reason.clone();
+                    task.shutdown_settlement =
+                        ShutdownTaskSettlement::AbortCommit(tokio::spawn(async move {
                             session.commit_shutdown_turn_abort(turn, reason).await
                         }));
-                    }
                     continue;
                 }
                 ShutdownTaskSettlement::AbortCommit(writer) => {

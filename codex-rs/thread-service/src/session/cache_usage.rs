@@ -73,7 +73,21 @@ impl Session {
 
     pub(crate) async fn seal_cache_turn(&self, turn_id: &str) {
         let _write = self.cache_usage_write.lock().await;
-        let checkpoint = self.cache_usage
+        // Sealing twice is harmless only if the second write is skipped: a
+        // shutdown that aborts a task on its grace boundary can race the
+        // task's own seal, and a duplicate settled checkpoint would then be
+        // appended after the first.
+        if self
+            .cache_usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .checkpoint()
+            .settled
+        {
+            return;
+        }
+        let checkpoint = self
+            .cache_usage
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .seal(turn_id);
