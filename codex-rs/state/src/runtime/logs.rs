@@ -557,10 +557,10 @@ fn push_log_filters<'a>(builder: &mut QueryBuilder<'a, Sqlite>, query: &'a LogQu
 /// Delete threadless rows belonging to process partitions whose most recent
 /// row is older than `cutoff_ts`.
 ///
-/// The inner query walks the `idx_logs_process_uuid_threadless_ts`
-/// `(process_uuid, ts DESC, …)` partial index and stops at the cutoff, so it
-/// only visits process UUIDs that still have rows at or after the cutoff — a
-/// bounded set even as dead partitions accumulate. Only
+/// Both the inner subquery and the outer delete are bounded by `ts`: SQLite
+/// serves them from `idx_logs_thread_id_ts` as `thread_id IS NULL AND ts <range>`
+/// (verified via `EXPLAIN QUERY PLAN`), so this stays index-backed and never
+/// scans or groups the whole table. Only
 /// `thread_id IS NULL AND process_uuid IS NOT NULL` rows are eligible: thread
 /// partitions and the NULL process partition are never touched here.
 ///
