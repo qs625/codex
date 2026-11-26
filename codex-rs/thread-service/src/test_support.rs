@@ -471,9 +471,16 @@ async fn make_session_and_context_with_auth_and_code_mode_runtime<F>(
 where
     F: FnOnce(&mut Config),
 {
-    let (session, turn, _) = make_session_and_context_with_native_runtime_inner(
+    // The inner future is large (it drives a full session spawn). Boxing it here
+    // keeps the large future out of this function's state machine, so every thin
+    // wrapper above this point holds only a pointer instead of an inlined copy.
+    // Without it the wrapper tower overflows the default 2 MiB `#[tokio::test]`
+    // stack; production binaries run on arg0's 16 MiB worker stack, so this only
+    // matters for tests (or any future non-arg0 host with a small runtime stack).
+    let (session, turn, _) = Box::pin(make_session_and_context_with_native_runtime_inner(
         auth, session_source, configure_config, code_mode_runtime,
-    ).await;
+    ))
+    .await;
     (session, turn)
 }
 
@@ -483,10 +490,11 @@ pub async fn make_session_and_context_with_native_runtime<F>(
     configure_config: F,
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>, Arc<ThreadService>)
 where F: FnOnce(&mut Config) {
-    make_session_and_context_with_native_runtime_inner(
+    Box::pin(make_session_and_context_with_native_runtime_inner(
         CodexAuth::from_api_key("Test API Key"), session_source, configure_config,
         Arc::new(DisabledCodeModeRuntimeFactory),
-    ).await
+    ))
+    .await
 }
 
 #[cfg(any(test, feature = "test-support"))]
