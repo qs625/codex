@@ -1766,6 +1766,7 @@ impl Session {
                 state.server_reasoning_coverage(),
                 retain_reasoning,
                 Some(state.history.item_byte_costs()),
+                Some(state.history.item_wire_byte_costs()),
             );
             crate::context_usage::set_compact_budget_observation(
                 &mut usage, estimate.total_tokens,

@@ -140,7 +140,17 @@ use tracing::warn;
 pub(crate) const CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE: &str = "The current input is too large for this model's context window. Shorten the latest message or attach less content, then try again.";
 pub(crate) const AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str = "The thread is still too large for this model's context window after automatic compaction. Reduce recent tool output or switch to a model with a larger context window, then try again.";
 const MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS: usize = 64;
-const MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES: usize = MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS + 1;
+/// Hard ceiling on context-window compact recoveries per turn.
+///
+/// The old value (`MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS + 1`, i.e. 65) existed
+/// only because trimming the suffix never shrank the request, so every attempt
+/// looked identical and the loop had to exhaust the suffix budget before it
+/// gave up. With `prefix_start` advancing on each attempt, the sent history
+/// strictly decreases, so a handful of attempts is enough to either fit or
+/// prove the payload cannot be reduced further. Eight keeps a real chance of
+/// converging while capping worst-case recovery at a small fraction of the old
+/// 65 x 20-30MB (~2GB) write amplification.
+const MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES: usize = 8;
 const MAX_MODEL_CONTEXT_QUARANTINES_PER_TURN: usize = 2;
 pub(crate) type ModelContextQuarantineState =
     Arc<tokio::sync::Mutex<HashSet<ModelInputItemReference>>>;
@@ -914,7 +924,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 // treat it as a compaction trigger on the same path.
                 let byte_limit = turn_context.model_info.auto_compact_byte_limit();
                 let auto_compact_byte_limit_reached = byte_limit
-                    .is_some_and(|limit| limit > 0 && compact_usage.total_bytes >= limit);
+                    .is_some_and(|limit| limit > 0 && compact_usage.wire_bytes >= limit);
                 let compact_trigger_reached =
                     auto_compact_trigger_reached || auto_compact_byte_limit_reached;
 
@@ -1164,11 +1174,26 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 }
 
                 let mut recovery_result = Err(CodexErr::ContextWindowExceeded);
+                // Monotonic floor for the suffix trim, advanced past the plan
+                // actually used so a retry against an unchanged snapshot cannot
+                // repeat it. Tracked separately from the attempt cap so a large
+                // byte-driven trim does not consume several retries.
+                let mut recovery_trim_floor = context_window_compact_recovery_attempts;
                 while context_window_compact_recovery_attempts
                     < MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES
                 {
-                    let trim_suffix_items = context_window_compact_recovery_attempts;
-                    context_window_compact_recovery_attempts += 1;
+                    let recovery_history = context_window_recovery_history
+                        .as_ref()
+                        .expect("recovery history is initialized");
+                    let trim_suffix_items = recovery_trim_for_byte_budget(
+                        recovery_history,
+                        context_window_recovery_protected_range,
+                        recovery_trim_floor,
+                        turn_context.model_info.auto_compact_byte_limit(),
+                    );
+                    recovery_trim_floor = trim_suffix_items.saturating_add(1);
+                    context_window_compact_recovery_attempts =
+                        context_window_compact_recovery_attempts.saturating_add(1);
                     loop {
                         #[cfg(all(test, target_os = "macos"))]
                         recovery_snapshot_tests::observe_original(
@@ -1515,7 +1540,7 @@ async fn run_pre_sampling_compact(
     let byte_limit_reached = turn_context
         .model_info
         .auto_compact_byte_limit()
-        .is_some_and(|limit| limit > 0 && compact_usage.total_bytes >= limit);
+        .is_some_and(|limit| limit > 0 && compact_usage.wire_bytes >= limit);
     if token_limit_reached || byte_limit_reached {
         trace_auto_compact_trigger(
             sess, turn_context, CompactTriggerBoundary::PreTurn,
@@ -1742,8 +1767,9 @@ fn trace_auto_compact_trigger(
         auto_compact_byte_limit = model.auto_compact_byte_limit(),
         byte_limit_reached = model
             .auto_compact_byte_limit()
-            .is_some_and(|limit| limit > 0 && usage.total_bytes >= limit),
+            .is_some_and(|limit| limit > 0 && usage.wire_bytes >= limit),
         model_visible_bytes = usage.total_bytes,
+        request_wire_bytes = usage.wire_bytes,
         total_usage_tokens = usage.total_tokens,
         last_usage_total_tokens = last.map(|usage| usage.total_tokens),
         last_usage_input_tokens = last.map(|usage| usage.input_tokens),
@@ -1858,6 +1884,7 @@ mod compact_trigger_trace_tests {
         let usage = codex_context_manager::TokenUsageEstimate {
             total_tokens: 450_000,
             total_bytes: 3_400_000,
+            wire_bytes: 3_400_000,
             last_api_usage: Some(protocol::protocol::TokenUsage {
                 input_tokens: 240_000, output_tokens: 10_000, total_tokens: 250_000,
                 ..Default::default()
@@ -2396,6 +2423,14 @@ async fn run_auto_compact_inner(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SuffixTrimPlan {
+    /// First item of the prefix that is actually sent to the compact request.
+    ///
+    /// The retained suffix is appended only *after* the compact succeeds, so it
+    /// is not part of this request; advancing `prefix_start` with the trim makes
+    /// each recovery attempt's compact payload strictly smaller as a secondary
+    /// guarantee. The primary convergence lever is byte-aware suffix trimming
+    /// plus gating on true wire bytes, not this field.
+    pub(crate) prefix_start: usize,
     pub(crate) prefix_len: usize,
     pub(crate) suffix_end: usize,
     pub(crate) protected_start: usize,
@@ -2426,12 +2461,79 @@ pub(crate) fn suffix_trim_plan(
 
     let retained_suffix_len = base_suffix_len - trim_suffix_items;
     let prefix_len = protected_start - base_suffix_len;
+    // Drop the oldest prefix items as the trim deepens. The protected range
+    // (current input) lives after the prefix, so it is never dropped.
+    let prefix_start = trim_suffix_items.min(prefix_len);
     Some(SuffixTrimPlan {
+        prefix_start,
         prefix_len,
         suffix_end: prefix_len + retained_suffix_len,
         protected_start,
         protected_end,
     })
+}
+
+/// Choose how many suffix items the next recovery attempt should trim.
+///
+/// `min_trim` is the monotonic floor the caller advances past the previously
+/// used plan; without a byte limit this returns it unchanged, preserving the
+/// legacy one-item-per-attempt progression. With a byte limit it searches the
+/// smallest trim whose *whole* next body (prefix after `prefix_start` plus the
+/// retained suffix plus the protected current input) fits half the limit, so a
+/// real overflow converges within a turn instead of walking the suffix one item
+/// at a time. The result is never smaller than `min_trim`, so repeated failures
+/// against an unchanged snapshot still make strict progress.
+pub(crate) fn recovery_trim_for_byte_budget(
+    history: &crate::state::InMemoryHistorySnapshot,
+    protected_range: Option<(usize, usize)>,
+    min_trim: usize,
+    byte_limit: Option<i64>,
+) -> usize {
+    let Some(limit) = byte_limit.filter(|limit| *limit > 0) else {
+        // No byte limit: preserve the legacy one-item-per-attempt progression.
+        return min_trim;
+    };
+    let total_items = history.items.len();
+    let Some(base) = suffix_trim_plan(total_items, protected_range, 0) else {
+        return min_trim;
+    };
+    // Leave headroom for the compact summary and the fresh initial context that
+    // are re-added to the retained suffix after a successful compaction.
+    let target = (limit / 2).max(0);
+    // The sent body is `items[prefix_start..prefix_len]` + the retained suffix
+    // + the protected range. As the trim deepens, `prefix_start` advances and
+    // `suffix_end` retreats together, so scan the trim value that first fits.
+    // A prefix sum of wire bytes keeps each candidate O(1) instead of
+    // re-serializing the whole body per step.
+    let mut wire_prefix_sum = Vec::with_capacity(total_items + 1);
+    wire_prefix_sum.push(0i64);
+    for item in &history.items {
+        let next = wire_prefix_sum
+            .last()
+            .copied()
+            .unwrap_or(0)
+            .saturating_add(codex_context_manager::estimate_response_item_wire_bytes(item));
+        wire_prefix_sum.push(next);
+    }
+    let range_bytes = |start: usize, end: usize| -> i64 {
+        wire_prefix_sum[end].saturating_sub(wire_prefix_sum[start])
+    };
+    let base_suffix_len = base.suffix_end.saturating_sub(base.prefix_len);
+    let mut best = None;
+    for trim in min_trim..=base_suffix_len {
+        let Some(plan) = suffix_trim_plan(total_items, protected_range, trim) else {
+            break;
+        };
+        // `[prefix_start..suffix_end]` covers the prefix and retained suffix;
+        // the protected range follows it.
+        let sent_bytes = range_bytes(plan.prefix_start, plan.suffix_end)
+            .saturating_add(range_bytes(plan.protected_start, plan.protected_end));
+        best = Some(trim);
+        if sent_bytes <= target {
+            break;
+        }
+    }
+    best.unwrap_or(min_trim)
 }
 
 async fn run_auto_compact_with_retained_suffix(
@@ -2496,13 +2598,39 @@ async fn run_suffix_trimmed_context_limit_compact(
 
     trace_context_window_recovery(sess, turn_context, trim_suffix_items).await;
 
-    let mut prefix = original_history.items[..plan.prefix_len].to_vec();
+    // Only the prefix is sampled by the compact request. Advancing
+    // `prefix_start` with the trim is what makes each retry send strictly less
+    // history; the retained suffix is appended after a successful compact.
+    let mut prefix = original_history.items[plan.prefix_start..plan.prefix_len].to_vec();
     let mut suffix = original_history.items[plan.prefix_len..plan.suffix_end].to_vec();
     suffix.extend(
         original_history.items[plan.protected_start..plan.protected_end]
             .iter()
             .cloned(),
     );
+    // Diagnostic-only: a real recovery loop ran 17 times without the sent
+    // request shrinking, so record what each attempt actually sends.
+    let sent_items = prefix.len() + suffix.len();
+    let sent_bytes = serde_json::to_vec(&prefix).map(|b| b.len()).unwrap_or(0)
+        + serde_json::to_vec(&suffix).map(|b| b.len()).unwrap_or(0);
+    if model_service::ProviderPhase::enabled() {
+        tracing::info!(
+            target: "app_server.performance",
+            event = "context_window_recovery_attempt",
+            thread_id = %sess.thread_id(),
+            turn_id = %turn_context.sub_id,
+            trim_suffix_items,
+            total_items = total_items,
+            prefix_start = plan.prefix_start,
+            prefix_len = plan.prefix_len,
+            retained_suffix_len = plan.suffix_end.saturating_sub(plan.prefix_len),
+            protected_start = plan.protected_start,
+            protected_end = plan.protected_end,
+            sent_items,
+            sent_bytes,
+            "context-window compact recovery attempt"
+        );
+    }
     codex_context_manager::preserve_relevant_model_context_quarantines(
         &original_history.items,
         &mut prefix,

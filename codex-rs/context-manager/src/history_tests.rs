@@ -2455,6 +2455,88 @@ fn image_data_url_payload_does_not_dominate_custom_tool_call_output_estimate() {
     assert!(estimated < raw_len);
 }
 
+fn inline_image_function_output(payload_len: usize) -> ResponseItem {
+    let payload = "A".repeat(payload_len);
+    let image_url = format!("data:image/png;base64,{payload}");
+    ResponseItem::FunctionCallOutput {
+        call_id: "call-img".to_string(),
+        output: FunctionCallOutputPayload::from_content_items(vec![
+            FunctionCallOutputContentItem::InputText {
+                text: "<image attachment>".to_string(),
+            },
+            FunctionCallOutputContentItem::InputImage {
+                image_url,
+                detail: Some(DEFAULT_IMAGE_DETAIL),
+            },
+        ]),
+    }
+}
+
+#[test]
+fn wire_bytes_keep_full_base64_while_model_visible_discounts() {
+    let item = inline_image_function_output(1_000_000);
+    let raw_len = serde_json::to_string(&item).unwrap().len() as i64;
+    let (model_visible, wire) = estimate_response_item_byte_costs(&item);
+
+    // The on-the-wire cost is the true serialized length: no image discount.
+    assert_eq!(wire, raw_len);
+    assert_eq!(estimate_response_item_wire_bytes(&item), raw_len);
+    // The model-visible cost keeps the token-accounting discount.
+    assert_eq!(model_visible, estimate_response_item_model_visible_bytes(&item));
+    assert!(model_visible < wire);
+    // The gap is large (a full base64 screenshot), which is exactly why a
+    // byte-limit gate must not use the model-visible number.
+    assert!(wire > model_visible * 10);
+}
+
+#[test]
+fn wire_bytes_estimate_matches_request_body_for_mixed_history() {
+    let items = vec![
+        user_input_text_msg("plain text"),
+        inline_image_function_output(400_000),
+        inline_image_function_output(250_000),
+        ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: vec![ContentItem::OutputText {
+                text: "done".to_string(),
+            }],
+            phase: None,
+        },
+    ];
+    let expected_wire = items
+        .iter()
+        .map(|item| serde_json::to_string(item).unwrap().len() as i64)
+        .sum::<i64>();
+    let history = create_history_with_items(items);
+    let estimate = history.token_usage_estimate(false);
+
+    assert_eq!(estimate.wire_bytes, expected_wire);
+    assert!(estimate.total_bytes < estimate.wire_bytes);
+}
+
+#[test]
+fn small_text_only_history_wire_equals_model_visible() {
+    let items = vec![
+        user_input_text_msg("hello"),
+        ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: vec![ContentItem::OutputText {
+                text: "hi".to_string(),
+            }],
+            phase: None,
+        },
+    ];
+    let history = create_history_with_items(items);
+    let estimate = history.token_usage_estimate(false);
+
+    // No inline images: wire and model-visible bytes coincide, so small
+    // sessions are not newly flagged by a byte-limit gate.
+    assert_eq!(estimate.wire_bytes, estimate.total_bytes);
+    assert!(estimate.wire_bytes > 0);
+}
+
 #[test]
 fn non_base64_image_urls_are_unchanged() {
     let message_item = ResponseItem::Message {

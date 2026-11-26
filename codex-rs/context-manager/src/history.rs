@@ -43,6 +43,16 @@ pub struct ContextManager {
     /// is computed once per item and reused across projections and reads.
     /// `None` means "not measured yet"; entries are recomputed lazily.
     item_byte_costs: Vec<Option<i64>>,
+    /// Raw serialized (on-the-wire) byte cost of each item, indexed like
+    /// `items`.
+    ///
+    /// Kept alongside `item_byte_costs` because the two intentionally differ
+    /// for inline base64 images: `item_byte_costs` discounts a data URL to a
+    /// per-image token estimate, while this table keeps the true body bytes so
+    /// a transport size gate can compare against what is actually sent. Both
+    /// tables share the same `None` = "not measured yet" contract and are
+    /// resized/invalidated together.
+    item_wire_byte_costs: Vec<Option<i64>>,
     /// Bumped by **every** mutation that can change a usage projection.
     ///
     /// `history_version` only tracks rewrites, so appends, single-item removals
@@ -94,6 +104,16 @@ pub struct TokenUsageEstimate {
     /// callers that must respect a byte limit cannot derive it from
     /// `total_tokens`.
     pub total_bytes: i64,
+    /// Raw serialized bytes of the projected model input, i.e. the bytes that
+    /// actually go on the wire.
+    ///
+    /// This differs from `total_bytes` for inline base64 images: the
+    /// model-visible cost discounts a full data URL to a fixed per-image token
+    /// estimate, which is correct for token accounting but understates the
+    /// request body by up to ~20x when tool outputs carry screenshots. A
+    /// transport that enforces a body-size limit must gate on this value, not
+    /// on `total_bytes`.
+    pub wire_bytes: i64,
     pub last_api_usage: Option<TokenUsage>,
     pub added_history_tokens: i64,
     pub added_reasoning_tokens: i64,
@@ -159,6 +179,7 @@ impl ContextManager {
             items: Vec::new(),
             history_version: 0,
             item_byte_costs: Vec::new(),
+            item_wire_byte_costs: Vec::new(),
             usage_revision: 0,
             token_info: TokenUsageInfo::new_or_append(
                 &None, &None, /*model_context_window*/ None,
@@ -203,6 +224,9 @@ impl ContextManager {
         if let Some(slot) = self.item_byte_costs.get_mut(index) {
             *slot = None;
         }
+        if let Some(slot) = self.item_wire_byte_costs.get_mut(index) {
+            *slot = None;
+        }
     }
 
     /// Measure and store the model-visible byte cost of every unmeasured item.
@@ -211,11 +235,13 @@ impl ContextManager {
     /// call after an append only measures the new tail.
     pub fn ensure_item_byte_costs(&mut self) {
         self.item_byte_costs.resize(self.items.len(), None);
+        self.item_wire_byte_costs.resize(self.items.len(), None);
         for index in 0..self.items.len() {
-            if self.item_byte_costs[index].is_none() {
-                self.item_byte_costs[index] = Some(estimate_response_item_model_visible_bytes(
-                    &self.items[index],
-                ));
+            if self.item_byte_costs[index].is_none() || self.item_wire_byte_costs[index].is_none() {
+                let (model_visible, wire) =
+                    estimate_response_item_byte_costs(&self.items[index]);
+                self.item_byte_costs[index] = Some(model_visible);
+                self.item_wire_byte_costs[index] = Some(wire);
             }
         }
     }
@@ -223,6 +249,13 @@ impl ContextManager {
     /// Read-only view of the per-item cost table, aligned with `raw_items()`.
     pub fn item_byte_costs(&self) -> &[Option<i64>] {
         &self.item_byte_costs
+    }
+
+    /// Read-only view of the per-item raw wire byte table, aligned with
+    /// `raw_items()`. `None` means "not measured yet"; call
+    /// [`Self::ensure_item_byte_costs`] first for a fully populated view.
+    pub fn item_wire_byte_costs(&self) -> &[Option<i64>] {
+        &self.item_wire_byte_costs
     }
 
     pub fn set_reasoning_content_replay(&mut self, replay: bool) {
@@ -313,7 +346,9 @@ impl ContextManager {
         self.items.extend(prepared);
         // Only the appended tail is unmeasured; earlier costs stay valid.
         self.item_byte_costs.resize(self.items.len(), None);
+        self.item_wire_byte_costs.resize(self.items.len(), None);
         debug_assert_eq!(self.item_byte_costs.len(), self.items.len());
+        debug_assert_eq!(self.item_wire_byte_costs.len(), self.items.len());
         self.bump_usage_revision();
     }
 
@@ -492,6 +527,7 @@ impl ContextManager {
             // This is a rare (rollback-shaped) path, so reset the table instead
             // of maintaining index alignment.
             self.item_byte_costs = vec![None; self.items.len()];
+            self.item_wire_byte_costs = vec![None; self.items.len()];
             self.bump_usage_revision();
         }
     }
@@ -504,6 +540,7 @@ impl ContextManager {
             // removed from the middle, so indices cannot be kept aligned
             // incrementally.
             self.item_byte_costs = vec![None; self.items.len()];
+            self.item_wire_byte_costs = vec![None; self.items.len()];
             self.history_version = self.history_version.saturating_add(1);
             self.bump_usage_revision();
             true
@@ -515,6 +552,7 @@ impl ContextManager {
     pub fn replace(&mut self, items: Vec<ResponseItem>) {
         self.items = items;
         self.item_byte_costs = vec![None; self.items.len()];
+        self.item_wire_byte_costs = vec![None; self.items.len()];
         self.registered_tool_metadata_bytes = None;
         self.reasoning_content_replay = None;
         self.last_token_usage_history_len = None;
@@ -685,7 +723,7 @@ impl ContextManager {
         reasoning_coverage: Option<bool>,
         retain_reasoning: bool,
     ) -> TokenUsageEstimate {
-        self.token_usage_estimate_with_byte_costs(reasoning_coverage, retain_reasoning, None)
+        self.token_usage_estimate_with_byte_costs(reasoning_coverage, retain_reasoning, None, None)
     }
 
     /// [`Self::token_usage_estimate_for_model_input_with_coverage`] reusing
@@ -698,6 +736,7 @@ impl ContextManager {
         reasoning_coverage: Option<bool>,
         retain_reasoning: bool,
         item_byte_costs: Option<&[Option<i64>]>,
+        item_wire_byte_costs: Option<&[Option<i64>]>,
     ) -> TokenUsageEstimate {
         let server_reasoning_included = reasoning_coverage == Some(true);
         let last_api_usage = self
@@ -713,21 +752,30 @@ impl ContextManager {
                 .copied()
                 .flatten()
         };
+        let cached_wire_cost = |index: usize| -> Option<i64> {
+            item_wire_byte_costs
+                .and_then(|costs| costs.get(index))
+                .copied()
+                .flatten()
+        };
         // Measure model-visible bytes once per item and derive the per-item
         // token estimate from that same number. Serializing twice here would
         // double the cost of every compaction check on a large history.
         let mut items_after_last_model_generated_tokens = 0i64;
         let mut total_bytes = 0i64;
+        let mut wire_bytes = 0i64;
         for (index, item) in &projected_items {
             // A quarantined item is projected as a rewritten notice whose byte
             // cost differs from the raw item, so the cached cost only applies
             // when the projection borrows the stored item unchanged.
-            let item_bytes = match item {
-                Cow::Borrowed(_) => cached_cost(*index),
-                Cow::Owned(_) => None,
-            }
-            .unwrap_or_else(|| estimate_response_item_model_visible_bytes(item.as_ref()));
+            let borrowed = matches!(item, Cow::Borrowed(_));
+            let (item_bytes, item_wire_bytes) =
+                match (borrowed, cached_cost(*index), cached_wire_cost(*index)) {
+                    (true, Some(model_visible), Some(wire)) => (model_visible, wire),
+                    _ => estimate_response_item_byte_costs(item.as_ref()),
+                };
             total_bytes = total_bytes.saturating_add(item_bytes);
+            wire_bytes = wire_bytes.saturating_add(item_wire_bytes);
             let counts_toward_tokens = *index >= start
                 && (retain_reasoning || !matches!(item.as_ref(), ResponseItem::Reasoning { .. }));
             if counts_toward_tokens {
@@ -761,6 +809,7 @@ impl ContextManager {
         TokenUsageEstimate {
             total_tokens,
             total_bytes,
+            wire_bytes,
             last_api_usage,
             added_history_tokens: items_after_last_model_generated_tokens,
             added_reasoning_tokens,
@@ -1004,6 +1053,22 @@ const RESIZED_IMAGE_BYTES_ESTIMATE: i64 = 7373;
 // inputs continue to use this fixed byte estimate.
 
 pub fn estimate_response_item_model_visible_bytes(item: &ResponseItem) -> i64 {
+    estimate_response_item_byte_costs(item).0
+}
+
+/// Raw serialized (on-the-wire) byte cost of one item.
+///
+/// Unlike [`estimate_response_item_model_visible_bytes`], this never discounts
+/// inline image data URLs: it is the byte length the transport actually sends.
+/// Use it to enforce a request-body size limit; use the model-visible estimate
+/// for token accounting.
+pub fn estimate_response_item_wire_bytes(item: &ResponseItem) -> i64 {
+    estimate_response_item_byte_costs(item).1
+}
+
+/// Model-visible and raw wire byte costs of one item from a single
+/// serialization.
+pub fn estimate_response_item_byte_costs(item: &ResponseItem) -> (i64, i64) {
     match item {
         ResponseItem::Reasoning {
             encrypted_content: Some(content),
@@ -1014,18 +1079,28 @@ pub fn estimate_response_item_model_visible_bytes(item: &ResponseItem) -> i64 {
         }
         | ResponseItem::ContextCompaction {
             encrypted_content: Some(content),
-        } => i64::try_from(estimate_reasoning_length(content.len())).unwrap_or(i64::MAX),
+        } => {
+            // The model-visible estimate discounts opaque reasoning, but the
+            // transport sends the full encrypted blob, so the wire cost is the
+            // raw serialized length.
+            let model_visible =
+                i64::try_from(estimate_reasoning_length(content.len())).unwrap_or(i64::MAX);
+            (model_visible, serialized_json_len(item))
+        }
         item => {
             let raw = serialized_json_len(item);
             let (payload_bytes, replacement_bytes) = image_data_url_estimate_adjustment(item);
             if payload_bytes == 0 || replacement_bytes == 0 {
-                raw
+                (raw, raw)
             } else {
                 // Replace raw base64 payload bytes with a per-image estimate.
                 // We intentionally preserve the data URL prefix and JSON
                 // wrapper bytes already included in `raw`.
-                raw.saturating_sub(payload_bytes)
-                    .saturating_add(replacement_bytes)
+                (
+                    raw.saturating_sub(payload_bytes)
+                        .saturating_add(replacement_bytes),
+                    raw,
+                )
             }
         }
     }
