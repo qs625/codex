@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  ProjectTaskCard,
   ProjectTaskBoardPanel,
   TaskDetail,
   projectTaskMessageForCreate,
@@ -327,6 +328,122 @@ function makeTask(overrides: Partial<ProjectTask> = {}): ProjectTask {
   };
 }
 
+function renderCard(task: ProjectTask) {
+  return renderToStaticMarkup(<ProjectTaskCard task={task} onSelect={() => {}} />);
+}
+
+// The rendered assignee block, for comparing two cards' identity markup
+// without depending on source-text offsets.
+function actorBlock(html: string) {
+  const start = html.indexOf("project-task-card-actor");
+  const end = html.indexOf("project-task-card-title");
+  assert.ok(start >= 0 && end > start, "card must render an actor block before its title");
+  return html.slice(start, end);
+}
+
+/**
+ * Flattens a stylesheet into `{ selector, body }` pairs by brace matching.
+ *
+ * Tests must not filter rules by selector prefix: a rule written as
+ * `.project-task-column .project-task-card {…}` starts with the column, so a
+ * prefix filter would drop exactly the ancestor-dependency case being checked
+ * and the assertion would pass vacuously. Rules nested in a grouping at-rule
+ * (`@media`/`@container`/`@supports`/`@layer`/…) are flattened too, so a
+ * conditionally scoped card rule cannot slip past the check. Statement
+ * at-rules such as `@keyframes` are skipped: their `0%`/`from` selectors are
+ * not class rules.
+ */
+function parseCssRules(
+  css: string,
+  rules: { selector: string; body: string }[] = [],
+) {
+  // Comments would otherwise be glued onto the next selector's prelude. This
+  // assumes no `content`/`url()` string contains a comment delimiter, which
+  // holds for this stylesheet.
+  css = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  let index = 0;
+  while (index < css.length) {
+    const open = css.indexOf("{", index);
+    if (open < 0) break;
+    // A statement at-rule (`@layer base, components;`) has no block of its own,
+    // so the text before the next `{` starts with it. Drop everything up to the
+    // last `;` or that at-rule would swallow the rule that follows it.
+    let selector = css.slice(index, open);
+    const lastSemicolon = selector.lastIndexOf(";");
+    if (lastSemicolon >= 0) selector = selector.slice(lastSemicolon + 1);
+    selector = selector.trim();
+    let depth = 1;
+    let cursor = open + 1;
+    while (cursor < css.length && depth > 0) {
+      const char = css[cursor];
+      if (char === "{") depth += 1;
+      else if (char === "}") depth -= 1;
+      cursor += 1;
+    }
+    const body = css.slice(open + 1, cursor - 1);
+    const atRule = selector.startsWith("@")
+      ? selector.slice(1).split(/[\s(]/)[0]?.toLowerCase()
+      : undefined;
+    if (atRule && GROUPING_AT_RULES.has(atRule)) {
+      parseCssRules(body, rules);
+    } else if (selector && !selector.startsWith("@")) {
+      rules.push({ selector, body });
+    }
+    index = cursor;
+  }
+  return rules;
+}
+
+// At-rules whose body holds nested style rules. Anything else (`@keyframes`,
+// `@font-face`, `@property`, …) contains declarations or keyframe selectors.
+const GROUPING_AT_RULES = new Set([
+  "media",
+  "container",
+  "supports",
+  "layer",
+  "scope",
+  "document",
+  "starting-style",
+]);
+
+/**
+ * Every class the card can actually render, read back out of real markup
+ * instead of being hand-copied: a hand-written list silently drifts from the
+ * component, which is exactly how `.project-task-decision-flag` went unchecked.
+ * Two renders cover every branch: an assigned card carrying a description and
+ * a decision prompt, and an unassigned card (the `unassigned` avatar/name
+ * variants).
+ */
+const CARD_CLASS_NAMES = (() => {
+  const assigned = renderCard(
+    makeTask({
+      status: "doing",
+      description: "a description",
+      needsDecision: true,
+      decisionPrompt: "pick one",
+      progress: [{ seq: 1, text: "started", author: "owner_dev_3", at: 1 }],
+    }),
+  );
+  const unassigned = renderCard(makeTask({ progress: [] }));
+  const names = new Set<string>();
+  for (const match of [...assigned.matchAll(/class="([^"]*)"/g), ...unassigned.matchAll(/class="([^"]*)"/g)]) {
+    for (const name of match[1].split(/\s+/)) {
+      // Only the card's own namespace: a bare `unassigned` token would match
+      // unrelated rules elsewhere in the stylesheet.
+      if (name.startsWith("project-task")) names.add(name);
+    }
+  }
+  return [...names];
+})();
+
+function ruleTouchesCard(selector: string) {
+  return CARD_CLASS_NAMES.some((name) =>
+    // Class-name boundary, so `.project-task-card` does not match a longer
+    // name that merely starts with it (`.project-task-cardinal`).
+    new RegExp(`\\.${name}(?![\\w-])`).test(selector),
+  );
+}
+
 test("chat thread with no project disables the header create button", () => {
   const html = renderPanel({ cwd: null });
   const headerBlock = html.slice(
@@ -591,22 +708,120 @@ test("long descriptions fold at 210px by clipping height only, with a native exp
   assert.match(expand, /aria-controls=\{bodyId\}/);
 });
 
-test("card status shows a glyph next to the label", () => {
+test("card carries the assignee and no repeated status text", () => {
+  const html = renderCard(
+    makeTask({
+      status: "doing",
+      progress: [{ seq: 1, text: "started", author: "owner_dev_3", at: 1 }],
+    }),
+  );
+  // The column header already states the status; the card must not repeat it.
+  assert.doesNotMatch(html, /In progress/);
+  assert.doesNotMatch(html, /To do/);
+  assert.doesNotMatch(html, /Done/);
+  assert.doesNotMatch(html, /project-task-status-glyph/);
+  assert.doesNotMatch(html, /project-task-card-status/);
+  // The identity line is the assignee, with a label and a leading initial.
+  assert.match(html, /project-task-card-actor/);
+  assert.match(html, /Assignee/);
+  assert.match(html, /owner_dev_3/);
+  assert.match(html, /project-task-card-avatar/);
+});
+
+test("a done card shows the same real assignee as a doing card", () => {
+  const progress = [
+    { seq: 1, text: "finished", author: "owner_dev_3", at: 1 },
+  ];
+  const done = renderCard(makeTask({ status: "done", progress }));
+  const doing = renderCard(makeTask({ status: "doing", progress }));
+  // A finished task still names who handled it: no "Completed" substitution.
+  assert.match(done, /owner_dev_3/);
+  assert.doesNotMatch(done, /Completed/);
+  assert.match(doing, /owner_dev_3/);
+  // Same identity markup for both statuses.
+  assert.equal(
+    actorBlock(done),
+    actorBlock(doing),
+    "done and doing cards must render the same assignee block",
+  );
+});
+
+test("an unassigned card renders a visible, non-empty placeholder", () => {
+  const html = renderCard(makeTask({ progress: [] }));
+  assert.match(html, /Unassigned/);
+  assert.match(html, /project-task-agent-unassigned/);
+  // Not an empty slot: the avatar still renders a glyph and is marked as such.
+  assert.match(html, /project-task-card-avatar unassigned/);
+  assert.match(html, /project-task-card-actor-label/);
+});
+
+test("the card stands on its own outside the column", () => {
+  // The board is moving to a flat list inside the Thread analysis panel, so the
+  // card must not depend on a column ancestor or on panel-scoped CSS vars.
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  // Parse every rule (selector + body) rather than filtering by prefix: a rule
+  // such as `.project-task-column .project-task-card {…}` starts with the
+  // column, so a prefix filter would silently drop the very case under test.
+  const rules = parseCssRules(css).filter((rule) =>
+    ruleTouchesCard(rule.selector),
+  );
+  assert.ok(rules.length > 0, "the card must have its own rules");
+
+  for (const rule of rules) {
+    for (const part of rule.selector.split(",")) {
+      const trimmed = part.trim();
+      if (!ruleTouchesCard(trimmed)) continue;
+      // Split the selector into compounds on combinators. The card compound
+      // must come first: anything before it is an ancestor requirement (a
+      // column, the panel, a hover context...). Same-element qualifiers such as
+      // `button.project-task-card` stay inside one compound and are allowed.
+      const compounds = trimmed.split(/\s*[>+~]\s*|\s+/).filter(Boolean);
+      const cardIndex = compounds.findIndex((compound) =>
+        ruleTouchesCard(compound),
+      );
+      const ancestors = compounds.slice(0, cardIndex);
+      assert.equal(
+        ancestors.length,
+        0,
+        `card rule must not require an ancestor, saw "${trimmed}"`,
+      );
+    }
+    // No panel-scoped custom property: the card renders outside `.project-task-panel`.
+    assert.doesNotMatch(rule.body, /var\(--ptb-/);
+  }
+
+  const cardRules = rules.map((rule) => `${rule.selector}{${rule.body}}`).join("\n");
+  // And it lays itself out: width/padding/radius live on the card itself.
+  assert.match(cardRules, /display:\s*flex/);
+  assert.match(cardRules, /width:\s*100%/);
+  assert.match(cardRules, /border-radius:\s*12px/);
+});
+
+test("the card never substitutes a status word for the assignee", () => {
+  // Guard against the regression this change removed: a `task.status === "done"`
+  // branch that swaps the assignee for `t("taskCompleted")`. Rendering alone
+  // cannot catch it if the branch is reintroduced with the same output, so pin
+  // the source contract too — the card component must not branch on status.
   const source = readFileSync(
     new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
     "utf8",
   );
-  // Both the column header and the card render the glyph with aria-hidden.
-  const glyphUses = source.match(/projectTaskStatusGlyph\(/g) ?? [];
-  assert.ok(glyphUses.length >= 3, `expected glyphs in column/card/detail, saw ${glyphUses.length}`);
-  assert.match(source, /project-task-card-agent/);
-  // The card's own glyph span must be aria-hidden, not just present.
-  const cardBlock = source.slice(
-    source.indexOf("project-task-card-status"),
-    source.indexOf("project-task-card-title"),
+  const cardStart = source.indexOf("export function ProjectTaskCard");
+  assert.ok(cardStart >= 0, "ProjectTaskCard must exist");
+  const cardSource = source.slice(cardStart, source.indexOf("function CreateTaskForm"));
+  assert.doesNotMatch(cardSource, /taskCompleted/);
+  assert.doesNotMatch(cardSource, /task\.status === "done"/);
+  assert.doesNotMatch(cardSource, /projectTaskStatusGlyph/);
+
+  // And at the rendered level: a done card must show the author, not "Completed".
+  const done = renderCard(
+    makeTask({
+      status: "done",
+      progress: [{ seq: 1, text: "done", author: "owner_dev_3", at: 1 }],
+    }),
   );
-  assert.match(cardBlock, /aria-hidden="true"/);
-  assert.match(cardBlock, /projectTaskStatusGlyph\(task\.status\)/);
+  assert.match(done, /owner_dev_3/);
+  assert.doesNotMatch(done, /Completed/);
 });
 
 test("an empty column renders its own copy instead of nothing", () => {

@@ -402,72 +402,16 @@ export function ProjectTaskBoardPanel({
                   </p>
                 ) : (
                   column.tasks.map((task) => {
-                    const agent = projectTaskAgentParts(
-                      task.progress?.[0]?.author,
-                    );
                     return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      data-task-id={task.id}
-                      className={`project-task-card ${task.status}`}
-                      onClick={() => {
-                        boardScrollRef.current =
-                          boardScrollRef.current ?? 0;
-                        setSelectedTaskId(task.id);
-                      }}
-                    >
-                      <span className="project-task-card-head">
-                        <span className="project-task-card-status">
-                          <span
-                            aria-hidden="true"
-                            className="project-task-status-glyph"
-                          >
-                            {projectTaskStatusGlyph(task.status)}
-                          </span>
-                          {t(
-                            task.status === "todo"
-                              ? "columnTodo"
-                              : task.status === "doing"
-                                ? "columnDoing"
-                                : "columnDone",
-                          )}
-                        </span>
-                        <span
-                          className="project-task-card-agent"
-                          title={agent.path ?? undefined}
-                        >
-                          {task.status === "done" ? (
-                            t("taskCompleted")
-                          ) : agent.label ? (
-                            agent.label
-                          ) : (
-                            <em className="project-task-agent-unassigned">
-                              {t("noAgent")}
-                            </em>
-                          )}
-                        </span>
-                      </span>
-                      <span className="project-task-card-title">
-                        {projectTaskInlineText(task.title)}
-                      </span>
-                      {task.description ? (
-                        <span className="project-task-card-desc">
-                          {projectTaskCardSummary(task.description)}
-                        </span>
-                      ) : null}
-                      {task.needsDecision ? (
-                        <span className="project-task-decision-flag">
-                          <span aria-hidden="true">⚠</span>
-                          {t("needsDecision")}
-                          {task.decisionPrompt ? (
-                            <span className="project-task-decision-prompt">
-                              {projectTaskDecisionHeadline(task.decisionPrompt)}
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : null}
-                    </button>
+                      <ProjectTaskCard
+                        key={task.id}
+                        task={task}
+                        onSelect={() => {
+                          boardScrollRef.current =
+                            boardScrollRef.current ?? 0;
+                          setSelectedTaskId(task.id);
+                        }}
+                      />
                     );
                   })
                 )}
@@ -485,6 +429,84 @@ export function ProjectTaskBoardPanel({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One card in a status column.
+ *
+ * The card deliberately carries no status glyph or status word: the column it
+ * sits in already states that, with the same glyph plus a count. The line that
+ * used to repeat the status is now the assignee, which is the fact the column
+ * header cannot show. It is rendered the same way for every status — including
+ * `done` — so a finished task still says who handled it.
+ */
+export function ProjectTaskCard({
+  task,
+  onSelect,
+}: {
+  task: ProjectTask;
+  onSelect: () => void;
+}) {
+  const { t } = useI18n("projectTasks");
+  const agent = projectTaskAgentParts(task.progress?.[0]?.author);
+  const initial = agent.label
+    ? Array.from(agent.label)[0]?.toUpperCase() ?? null
+    : null;
+  return (
+    <button
+      type="button"
+      data-task-id={task.id}
+      className={`project-task-card ${task.status}`}
+      onClick={onSelect}
+    >
+      <span className="project-task-card-actor">
+        <span
+          aria-hidden="true"
+          className={`project-task-card-avatar${
+            agent.label ? "" : " unassigned"
+          }`}
+        >
+          {initial ?? "?"}
+        </span>
+        <span className="project-task-card-actor-body">
+          <span className="project-task-card-actor-label">
+            {t("cardAssignee")}
+          </span>
+          {agent.label ? (
+            <span
+              className="project-task-card-actor-name"
+              title={agent.path ?? undefined}
+            >
+              {agent.label}
+            </span>
+          ) : (
+            <em className="project-task-card-actor-name project-task-agent-unassigned">
+              {t("noAgent")}
+            </em>
+          )}
+        </span>
+      </span>
+      <span className="project-task-card-title">
+        {projectTaskInlineText(task.title)}
+      </span>
+      {task.description ? (
+        <span className="project-task-card-desc">
+          {projectTaskCardSummary(task.description)}
+        </span>
+      ) : null}
+      {task.needsDecision ? (
+        <span className="project-task-decision-flag">
+          <span aria-hidden="true">⚠</span>
+          {t("needsDecision")}
+          {task.decisionPrompt ? (
+            <span className="project-task-decision-prompt">
+              {projectTaskDecisionHeadline(task.decisionPrompt)}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
+    </button>
   );
 }
 

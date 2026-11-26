@@ -10831,21 +10831,6 @@ button.input-fact-content {
   margin-right: 4px;
 }
 
-.project-task-card-status {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 10px;
-}
-
-.project-task-card-agent {
-  max-width: 112px;
-  overflow: hidden;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .project-task-agent-unassigned {
   font-style: italic;
 }
@@ -10981,43 +10966,79 @@ button.input-fact-content {
   cursor: pointer;
 }
 
-.project-task-card-head {
+/* The card's identity line: a small "Assignee" label above the name, with a
+   leading initial so the handler reads as a person, not as stray metadata.
+   The card no longer repeats the status glyph/word — its column already says
+   it — so this line is free to carry the assignee for every status. */
+.project-task-card-actor {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 
-.project-task-card.todo .project-task-card-status {
-  color: var(--ptb-todo-fg);
+.project-task-card-avatar {
+  display: flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #eef4fa;
+  /* Literal value of the panel's doing token: the card must read correctly
+     outside `.project-task-panel`, so it does not rely on inherited vars. */
+  color: #2f5f8a;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
 }
 
-.project-task-card.doing .project-task-card-status {
-  color: var(--ptb-doing-fg);
-}
-
-.project-task-card.done .project-task-card-status {
-  color: var(--ptb-done-fg);
-}
-
-.project-task-card.todo .project-task-status-glyph {
-  color: var(--ptb-todo-fg);
-}
-
-.project-task-card.doing .project-task-status-glyph {
-  color: var(--ptb-doing-fg);
-}
-
-.project-task-card.done .project-task-status-glyph {
-  color: var(--ptb-done-fg);
-}
-
-.project-task-card-agent {
+/* Unassigned keeps a visible, non-empty avatar (a "?" badge) and italic text,
+   so it reads as a real state instead of a blank slot. */
+.project-task-card-avatar.unassigned {
+  background: #f5f5f4;
   color: #78716c;
 }
 
-.project-task-card-title {
+.project-task-card-actor-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.project-task-card-actor-label {
+  color: #78716c;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.project-task-card-actor-name {
+  overflow: hidden;
+  color: #1c1917;
   font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Unassigned still gets full-size, full-contrast type: the italic marks it as
+   a state, not as missing data. */
+.project-task-card-actor-name.project-task-agent-unassigned {
+  color: #57534e;
+  font-weight: 500;
+}
+
+.project-task-card-title {
+  /* The assignee line above is 12px/700 in near-black; the title stays one
+     step larger and dark so the card reads title-first, then handler. */
+  color: #1c1917;
+  font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -11032,7 +11053,9 @@ button.input-fact-content {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  color: var(--ptb-decision-fg);
+  /* Literal value of the panel's decision token, for the same reason as the
+     avatar above: the card must read correctly outside `.project-task-panel`. */
+  color: #8a5a12;
   font-size: 11px;
 }
 
