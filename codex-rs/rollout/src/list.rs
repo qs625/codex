@@ -3,12 +3,15 @@
 use async_trait::async_trait;
 use codex_utils_path as path_utils;
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
 use std::num::NonZero;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::OnceLock;
 use time::OffsetDateTime;
 use time::PrimitiveDateTime;
 use time::format_description::FormatItem;
@@ -97,7 +100,7 @@ pub type ConversationItem = ThreadItem;
 #[deprecated(note = "use ThreadsPage")]
 pub type ConversationsPage = ThreadsPage;
 
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeadTailSummary {
     saw_session_meta: bool,
     thread_id: Option<ThreadId>,
@@ -119,15 +122,36 @@ pub(crate) struct HeadTailSummary {
     updated_at: Option<String>,
 }
 
+#[cfg(test)]
+impl HeadTailSummary {
+    pub(crate) fn source_for_test(&self) -> Option<&SessionSource> {
+        self.source.as_ref()
+    }
+
+    pub(crate) fn preview_for_test(&self) -> Option<&str> {
+        self.preview.as_deref()
+    }
+
+    pub(crate) fn first_user_message_for_test(&self) -> Option<&str> {
+        self.first_user_message.as_deref()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct HeadSummaryAccumulator {
     summary: HeadTailSummary,
     lines_scanned: usize,
     opaque_lines: usize,
+    /// Set when a scan filter proved the file will be discarded after the
+    /// `session_meta` line, so the reader stopped early.
+    filtered_out: bool,
 }
 
 impl HeadSummaryAccumulator {
     pub(crate) fn wants_more(&self) -> bool {
+        if self.filtered_out {
+            return false;
+        }
         if self.summary.saw_session_meta
             && self.summary.preview.is_some()
             && self.summary.first_user_message.is_some()
@@ -224,6 +248,15 @@ impl HeadSummaryAccumulator {
 
     pub(crate) fn into_summary(self) -> HeadTailSummary {
         self.summary
+    }
+
+    pub(crate) fn summary(&self) -> &HeadTailSummary {
+        &self.summary
+    }
+
+    /// Whether the scan was stopped early because a filter rejected the file.
+    pub(crate) fn filtered_out(&self) -> bool {
+        self.filtered_out
     }
 
     pub(crate) fn into_thread_item(
@@ -902,29 +935,12 @@ async fn build_thread_item(
 ) -> Option<ThreadItem> {
     // Read head and detect preview-bearing events; goal previews can appear before
     // the first normal user message.
-    let summary = read_head_summary(&path).await.unwrap_or_default();
-    if !allowed_sources.is_empty()
-        && !summary
-            .source
-            .as_ref()
-            .is_some_and(|source| allowed_sources.contains(source))
-    {
-        return None;
-    }
-    if let Some(matcher) = provider_matcher
-        && !matcher.matches(summary.model_provider.as_deref())
-    {
-        return None;
-    }
-    if let Some(cwd_filters) = cwd_filters
-        && !summary.cwd.as_ref().is_some_and(|cwd| {
-            cwd_filters
-                .iter()
-                .any(|filter| path_utils::paths_match_after_normalization(cwd, filter))
-        })
-    {
-        return None;
-    }
+    let filter = HeadScanFilter {
+        allowed_sources,
+        provider_matcher,
+        cwd_filters,
+    };
+    let summary = read_head_summary_for_listing(&path, filter).await?;
     thread_item_from_summary(path, summary, updated_at)
 }
 
@@ -1391,6 +1407,48 @@ pub(crate) async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary
     Ok(read_head_summary_accumulator(path).await?.into_summary())
 }
 
+/// Filters that `build_thread_item` applies after reading the head summary.
+///
+/// Every input these filters inspect (`source`, `model_provider`, `cwd`) is set
+/// by the `session_meta` line, so once that line is decoded we can decide
+/// whether the file will be discarded and stop scanning its head immediately.
+/// For a rejected file the extra lines only feed previews/timestamps that are
+/// thrown away, so stopping early cannot change any observable output.
+#[derive(Clone, Copy)]
+struct HeadScanFilter<'a, 'b> {
+    allowed_sources: &'a [SessionSource],
+    provider_matcher: Option<&'a ProviderMatcher<'b>>,
+    cwd_filters: Option<&'a [PathBuf]>,
+}
+
+impl<'a, 'b> HeadScanFilter<'a, 'b> {
+    fn rejects(&self, summary: &HeadTailSummary) -> bool {
+        if !self.allowed_sources.is_empty()
+            && !summary
+                .source
+                .as_ref()
+                .is_some_and(|source| self.allowed_sources.contains(source))
+        {
+            return true;
+        }
+        if let Some(matcher) = self.provider_matcher
+            && !matcher.matches(summary.model_provider.as_deref())
+        {
+            return true;
+        }
+        if let Some(cwd_filters) = self.cwd_filters
+            && !summary.cwd.as_ref().is_some_and(|cwd| {
+                cwd_filters
+                    .iter()
+                    .any(|filter| path_utils::paths_match_after_normalization(cwd, filter))
+            })
+        {
+            return true;
+        }
+        false
+    }
+}
+
 // Counts head-summary lines skipped without decoding because
 // `resume_head_line_is_inert` proved they cannot change any summary field.
 //
@@ -1469,18 +1527,241 @@ fn head_summary_double_envelope_scan() -> bool {
 pub(crate) async fn read_head_summary_accumulator(
     path: &Path,
 ) -> io::Result<HeadSummaryAccumulator> {
+    read_head_summary_accumulator_filtered(path, None).await
+}
+
+/// Upper bound on the bytes read from a rollout head *after* `session_meta`.
+///
+/// The `session_meta` line itself is read unbounded (it is normally the first
+/// line and tiny, but a thread must never be dropped because its meta line is
+/// large or late), so this cap only bounds the preview/timestamp scan that
+/// follows. On the live corpus the deepest preview line observed is ~5.2 MB;
+/// the cap leaves headroom above that while bounding worst-case per-file I/O.
+/// This is an empirical (corpus-based) bound, not a structural guarantee: if a
+/// rollout packs >6 MB of post-meta content before its first preview, that
+/// thread may list without a preview. It never drops the thread itself.
+const HEAD_BYTE_LIMIT: u64 = 6 * 1024 * 1024;
+
+// Counts bytes actually read from rollout heads, so tests can prove that the
+// filter push-down stops early and that the byte cap is enforced.
+#[cfg(test)]
+thread_local! {
+    static HEAD_BYTES_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_head_bytes_read() -> u64 {
+    HEAD_BYTES_READ.with(|bytes| bytes.replace(0))
+}
+
+#[cfg(not(test))]
+fn record_head_bytes(_read: usize) {}
+
+#[cfg(test)]
+fn record_head_bytes(read: usize) {
+    HEAD_BYTES_READ.with(|bytes| bytes.set(bytes.get() + read as u64));
+}
+
+// Counts memo hits so tests can prove the cache is consulted and invalidated.
+#[cfg(test)]
+thread_local! {
+    static HEAD_CACHE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_head_cache_hits() -> usize {
+    HEAD_CACHE_HITS.with(|hits| hits.replace(0))
+}
+
+#[cfg(test)]
+pub(crate) fn clear_head_summary_cache() {
+    if let Ok(mut cache) = head_summary_cache().lock() {
+        cache.entries.clear();
+    }
+}
+
+/// Test-only entry point that runs the listing head read with a source filter.
+#[cfg(test)]
+pub(crate) async fn read_head_summary_for_listing_with_sources(
+    path: &Path,
+    allowed_sources: &[SessionSource],
+) -> Option<HeadTailSummary> {
+    let filter = HeadScanFilter {
+        allowed_sources,
+        provider_matcher: None,
+        cwd_filters: None,
+    };
+    read_head_summary_for_listing(path, filter).await
+}
+
+/// Process-local memo for decoded head summaries.
+///
+/// Thread listing repeatedly re-reads the same rollout heads (each page request
+/// and each filter variant rescans every file). A rollout is append-only, so a
+/// head summary stays valid as long as `(len, mtime)` is unchanged; when either
+/// moves the entry is re-read. Invalidation relies on the append-only contract:
+/// every production write (`apply_thread_memory_mode` etc.) appends, which
+/// always changes `len`. An in-place rewrite that keeps the exact same length is
+/// *not* detected, so any future in-place rewrite path must invalidate this
+/// cache explicitly. The cache holds only the parsed head facts (never message
+/// bodies) and is bounded so a long-lived server cannot grow it without limit.
+fn head_summary_cache() -> &'static Mutex<HeadSummaryCache> {
+    static CACHE: OnceLock<Mutex<HeadSummaryCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HeadSummaryCache::default()))
+}
+
+#[derive(Default)]
+struct HeadSummaryCache {
+    entries: HashMap<PathBuf, HeadCacheEntry>,
+    // Bumped on every insert so the lowest `stamp` is evicted once full.
+    next_stamp: u64,
+}
+
+struct HeadCacheEntry {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    summary: HeadTailSummary,
+    stamp: u64,
+}
+
+/// Upper bound on memoized heads.
+///
+/// A single listing page touches at most `MAX_SCAN_FILES` files, but a typical
+/// corpus is a few hundred rollouts; capping at 4096 comfortably holds the whole
+/// corpus of an active machine while bounding memory (each entry is a small
+/// summary, not a file body).
+const HEAD_CACHE_CAPACITY: usize = 4096;
+
+impl HeadSummaryCache {
+    fn get(
+        &self,
+        path: &Path,
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+    ) -> Option<&HeadTailSummary> {
+        let entry = self.entries.get(path)?;
+        (entry.len == len && entry.modified == modified).then_some(&entry.summary)
+    }
+
+    fn insert(
+        &mut self,
+        path: PathBuf,
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+        summary: HeadTailSummary,
+    ) {
+        if self.entries.len() >= HEAD_CACHE_CAPACITY && !self.entries.contains_key(&path) {
+            if let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.stamp)
+                .map(|(path, _)| path.clone())
+            {
+                self.entries.remove(&oldest);
+            }
+        }
+        let stamp = self.next_stamp;
+        // `wrapping_add` is safe here: reaching a wrap needs 2^64 inserts, far
+        // beyond any process lifetime, so the "evict lowest stamp" ordering
+        // never misbehaves in practice.
+        self.next_stamp = self.next_stamp.wrapping_add(1);
+        self.entries.insert(
+            path,
+            HeadCacheEntry {
+                len,
+                modified,
+                summary,
+                stamp,
+            },
+        );
+    }
+}
+
+/// Read a head summary for listing, applying the scan filters and the memo.
+///
+/// Returns `None` when the file is rejected by a filter (the same outcome the
+/// caller produced by filtering a full summary after the fact).
+async fn read_head_summary_for_listing(
+    path: &Path,
+    filter: HeadScanFilter<'_, '_>,
+) -> Option<HeadTailSummary> {
+    let meta = tokio::fs::metadata(path).await.ok()?;
+    let len = meta.len();
+    let modified = meta.modified().ok();
+
+    if let Ok(cache) = head_summary_cache().lock()
+        && let Some(summary) = cache.get(path, len, modified)
+    {
+        #[cfg(test)]
+        HEAD_CACHE_HITS.with(|hits| hits.set(hits.get() + 1));
+        return (!filter.rejects(summary)).then(|| (*summary).clone());
+    }
+
+    let accumulator = read_head_summary_accumulator_filtered(path, Some(filter))
+        .await
+        .ok()?;
+    if accumulator.filtered_out() {
+        return None;
+    }
+    let summary = accumulator.into_summary();
+    if !summary.saw_session_meta {
+        return None;
+    }
+    if let Ok(mut cache) = head_summary_cache().lock() {
+        cache.insert(path.to_path_buf(), len, modified, summary.clone());
+    }
+    Some(summary)
+}
+
+async fn read_head_summary_accumulator_filtered(
+    path: &Path,
+    filter: Option<HeadScanFilter<'_, '_>>,
+) -> io::Result<HeadSummaryAccumulator> {
     use tokio::io::AsyncBufReadExt;
+    use tokio::io::AsyncReadExt;
 
     let file = tokio::fs::File::open(path).await?;
     let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
     let mut accumulator = HeadSummaryAccumulator::default();
-    let mut line = String::new();
+    // Read bytes rather than `read_line`: a `take`-truncated line can end in the
+    // middle of a multi-byte UTF-8 character, and `read_line` would surface that
+    // as `InvalidData` and abort the whole scan (dropping the thread). Lossy
+    // conversion turns such a truncation into replacement characters, so the
+    // half-line simply fails JSON parsing and is ignored, as intended. As a
+    // side effect, a file with genuinely invalid UTF-8 bytes is skipped line by
+    // line rather than erroring out the whole scan (real rollouts are always
+    // valid UTF-8, so this is only a leniency, not a behavior change in practice).
+    let mut line_bytes: Vec<u8> = Vec::new();
+    // The byte budget applies only *after* `session_meta` is decoded. Lines
+    // before it (normally just the meta line) are read unbounded, exactly like
+    // the pre-optimization reader, so a large or late `session_meta` is never
+    // truncated away. Bounding post-meta reads is what caps the expensive
+    // preview scan without changing whether a thread is listable.
+    let mut post_meta_budget: u64 = HEAD_BYTE_LIMIT;
 
     while accumulator.wants_more() {
-        line.clear();
-        if reader.read_line(&mut line).await? == 0 {
+        line_bytes.clear();
+        // Once the meta line is decoded, cap each subsequent read by the
+        // remaining budget. `take` truncates a pathological line at the limit;
+        // the resulting half-line parses as invalid JSON and is ignored (via the
+        // lossy conversion above), which is the intended "never read past the
+        // cap" behavior.
+        let read = if accumulator.summary().saw_session_meta {
+            (&mut reader)
+                .take(post_meta_budget)
+                .read_until(b'\n', &mut line_bytes)
+                .await?
+        } else {
+            reader.read_until(b'\n', &mut line_bytes).await?
+        };
+        if read == 0 {
             break;
         }
+        record_head_bytes(read);
+        if accumulator.summary().saw_session_meta {
+            post_meta_budget = post_meta_budget.saturating_sub(read as u64);
+        }
+        let line = String::from_utf8_lossy(&line_bytes);
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -1522,6 +1803,16 @@ pub(crate) async fn read_head_summary_accumulator(
                 }
                 let rollout_line = serde_json::from_str::<RolloutLine>(trimmed).ok();
                 accumulator.observe_nonempty_line(rollout_line.as_ref());
+                // Once `session_meta` is decoded, a filter that rejects this file
+                // can stop the scan: everything after it only feeds fields that
+                // the caller discards.
+                if let Some(filter) = filter
+                    && accumulator.summary().saw_session_meta
+                    && filter.rejects(accumulator.summary())
+                {
+                    accumulator.filtered_out = true;
+                    break;
+                }
             }
         }
     }

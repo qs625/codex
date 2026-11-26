@@ -67,6 +67,28 @@ struct ListedThreadProjection {
     lifecycle_overlay: LiveThreadLifecycleOverlay,
 }
 
+/// Phase timings for one `thread/list` handler. Each bucket is only filled when
+/// the shared provider-phase gate is enabled, so a normal install reads no
+/// clock for them. `store_ms` is the store listing (filesystem scan + SQLite
+/// reconcile); `project_ms` is the live-overlay projection; `git_info_ms` is
+/// the git-info collection inside projection.
+#[derive(Debug, Default)]
+pub(super) struct ThreadListTimings {
+    pub(super) trace_enabled: bool,
+    pub(super) store: Option<std::time::Duration>,
+    pub(super) project: Option<std::time::Duration>,
+    pub(super) git_info: Option<std::time::Duration>,
+}
+
+impl ThreadListTimings {
+    pub(super) fn new() -> Self {
+        Self {
+            trace_enabled: model_service::ProviderPhase::enabled(),
+            ..Self::default()
+        }
+    }
+}
+
 struct ThreadReadView {
     thread: Thread,
     persisted_items: Option<Vec<RolloutItem>>,
@@ -211,6 +233,7 @@ impl ThreadRequestProcessor {
     pub(super) async fn thread_list_response_inner(
         &self,
         params: ThreadListParams,
+        timings: &mut ThreadListTimings,
     ) -> Result<ThreadListResponse, JSONRPCErrorError> {
         let ThreadListParams {
             cursor,
@@ -236,6 +259,7 @@ impl ThreadRequestProcessor {
             ThreadSortKey::UpdatedAt => StoreThreadSortKey::UpdatedAt,
         };
         let sort_direction = sort_direction.unwrap_or(SortDirection::Desc);
+        let store_started = timings.trace_enabled.then(std::time::Instant::now);
         let (stored_threads, next_cursor) = self
             .list_threads_common(
                 requested_page_size,
@@ -252,12 +276,15 @@ impl ThreadRequestProcessor {
                 },
             )
             .await?;
+        timings.store = store_started.map(|started| started.elapsed());
         let backwards_cursor = stored_threads.first().and_then(|thread| {
             thread_backwards_cursor_for_sort_key(thread, store_sort_key, sort_direction)
         });
+        let project_started = timings.trace_enabled.then(std::time::Instant::now);
         let data = self
-            .project_listed_threads(stored_threads, use_state_db_only)
+            .project_listed_threads(stored_threads, use_state_db_only, timings)
             .await;
+        timings.project = project_started.map(|started| started.elapsed());
         let restart_recovery_thread_ids = if include_restart_recovery == Some(true) {
             let marker_count = data.iter().filter(|thread| {
                 thread.agent_path.as_deref() == Some("/self")
@@ -574,6 +601,7 @@ impl ThreadRequestProcessor {
         &self,
         stored_threads: Vec<StoredThread>,
         use_state_db_only: bool,
+        timings: &mut ThreadListTimings,
     ) -> Vec<Thread> {
         let fallback_provider = self.config.model_provider_id.as_str();
         let projections = if use_state_db_only {
@@ -667,6 +695,7 @@ impl ThreadRequestProcessor {
             .await
         };
         let mut projected_threads = Vec::with_capacity(projections.len());
+        let git_info_started = timings.trace_enabled.then(std::time::Instant::now);
         let live_git_info_by_cwd = collect_bounded_ordered(
             select_live_metadata_cwds(projections.iter().map(|projection| {
                 (
@@ -683,6 +712,7 @@ impl ThreadRequestProcessor {
         .await
         .into_iter()
         .collect::<HashMap<_, _>>();
+        timings.git_info = git_info_started.map(|started| started.elapsed());
         let live_metadata_thread_ids =
             select_live_metadata_thread_ids(projections.iter().map(|projection| {
                 (

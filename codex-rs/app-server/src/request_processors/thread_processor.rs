@@ -28,6 +28,7 @@ mod thread_turns_projection;
 pub(crate) mod turn_projection_cache;
 
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
+use self::listing::ThreadListTimings;
 pub(super) use self::ops::external_thread_startup_config;
 pub(super) use self::ops::unsupported_external_root_active_op;
 pub(crate) use self::runtime::thread_processor_new_thread;
@@ -1777,9 +1778,25 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadListParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        self.thread_list_response_inner(params)
+        let mut timings = ThreadListTimings::new();
+        let result = self
+            .thread_list_response_inner(params, &mut timings)
             .await
-            .map(|response| Some(response.into()))
+            .map(|response| Some(response.into()));
+        // Only emit when the shared phase gate is on (same gate thread/read
+        // uses) so a normal install never pays for the timing clocks.
+        if timings.trace_enabled {
+            tracing::info!(
+                target: "app_server.performance",
+                event = "thread_list_phases", rpc_method = "thread/list",
+                store_ms = timings.store.map(|d| d.as_secs_f64() * 1000.0),
+                project_ms = timings.project.map(|d| d.as_secs_f64() * 1000.0),
+                git_info_ms = timings.git_info.map(|d| d.as_secs_f64() * 1000.0),
+                failed = result.is_err(),
+                "thread list handler phase timings"
+            );
+        }
+        result
     }
 
     pub(crate) async fn thread_loaded_list(
