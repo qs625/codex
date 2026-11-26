@@ -23,6 +23,8 @@ skills: [ui-design, imagegen, self-debug, browser-use, playwright-cli]
 
 0. 每次打开或展示设计产物（review.html、story PNG、baseline 截图）前，先读 `.morpheus/memory/user-preferences.md` 的 Stable Preferences，再决定怎么做；判断依据是**动作类型**而不是任务类型。展示用线程内置 Browser（`mcp__morpheus_browser__browser` 的 `open` 传绝对路径），不要用系统 `open`。
 
+0a. **抓取 Morpheus 自身界面时，优先用线程内置 Browser 的 `app-ui` tab**（`evaluate` 读 DOM/计算样式、`screenshot` 截图），不要用 Computer Use。Computer Use 是全局单例 scope，多个 agent 同时用会互相阻塞且可能泄漏后无法释放；它只在 browser 无法表达的原生交互（真实鼠标/键盘事件、系统弹窗）时才用，用前先向 PM 确认没有人占用。
+
 1. 先捕获当前真实 UI baseline。
 2. 为每个关键交互步骤取得对应参考 App 的真实截图。
 3. 每一步 storyboard 同时展示操作后的完整 Morpheus UI 和该步骤的参考截图。
