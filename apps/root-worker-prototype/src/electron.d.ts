@@ -227,6 +227,9 @@ declare global {
       selectProjectDirectory: (
         defaultPath?: string,
       ) => Promise<{ path: string | null }>;
+      selectLocalFile: (
+        defaultPath?: string,
+      ) => Promise<{ path: string | null }>;
       listSkills: (cwd?: string) => Promise<{
         skills: unknown[];
         errors: string[];

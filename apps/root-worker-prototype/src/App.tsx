@@ -61,6 +61,7 @@ import { AnnotationInputInspector } from "./components/AnnotationInputInspector"
 import type { ConfigWorkspaceHandle } from "./components/ConfigWorkspace";
 import {
   BrowserIcon,
+  DocumentIcon,
   PlusIcon,
   RobotIcon,
   TerminalIcon,
@@ -3424,7 +3425,9 @@ function App() {
     setWorkspaceAddMenuOpen(true);
   }
 
-  function selectWorkspaceAddMenuItem(kind: "terminal" | "browser" | "chat") {
+  function selectWorkspaceAddMenuItem(
+    kind: "terminal" | "browser" | "file" | "chat",
+  ) {
     setWorkspaceAddMenuOpen(false);
     if (kind === "terminal") {
       openTerminalInWorkspace();
@@ -3434,7 +3437,34 @@ function App() {
       openBrowserInWorkspace();
       return;
     }
+    if (kind === "file") {
+      void openFileAnywhereInWorkspace();
+      return;
+    }
     void createBlankChatThread();
+  }
+
+  // VSCode-style "Open file…". Only the picker is new: the chosen path goes
+  // through `openFilePathInWorkspace`, which already runs the existing
+  // `readLocalFile` preview chain (and its validation).
+  async function openFileAnywhereInWorkspace() {
+    let selection: { path: string | null };
+    try {
+      // Start the picker at the active project, but the user may navigate
+      // anywhere: the main process does not restrict the chosen path.
+      selection = await window.codexDesktop.selectLocalFile(
+        selectedThread?.cwd ?? undefined,
+      );
+    } catch (pickerError) {
+      setError(toErrorMessage(pickerError));
+      return;
+    }
+    const selectedPath = selection?.path ?? null;
+    // Cancelling the dialog is a no-op: no error, no toast, no loading state.
+    if (!selectedPath) {
+      return;
+    }
+    await openFilePathInWorkspace(selectedPath);
   }
 
   function handleGitDiffPreviewChange(state: GitDiffPreviewState) {
@@ -4275,6 +4305,24 @@ function App() {
                   <span className="workspace-tab-add-menu-label">Browser</span>
                   <span className="workspace-tab-add-menu-description">
                     Open a workspace browser
+                  </span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="workspace-tab-add-menu-item"
+                onClick={() => selectWorkspaceAddMenuItem("file")}
+              >
+                <span className="workspace-tab-add-menu-icon">
+                  <DocumentIcon />
+                </span>
+                <span className="workspace-tab-add-menu-copy">
+                  <span className="workspace-tab-add-menu-label">
+                    {t("openFile")}
+                  </span>
+                  <span className="workspace-tab-add-menu-description">
+                    {t("openFileDescription")}
                   </span>
                 </span>
               </button>

@@ -58,3 +58,27 @@ test("the custom preview protocol keeps PDF and local document authorities separ
   assert.match(resolverSource, /parsed\.hostname === "pdf"/);
   assert.doesNotMatch(resolverSource, /document/);
 });
+
+test("outside-root HTML falls back to a text preview instead of failing", () => {
+  const mainSource = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const htmlBranch = mainSource.slice(
+    mainSource.indexOf("if (\n    options?.localHtmlContext &&"),
+    mainSource.indexOf("const {\n    line,\n    column,\n    path: filePath,\n  } = parseLocalFileTarget"),
+  );
+  // The outside-root error must be swallowed here so control falls through to
+  // the plain-text read below; every other HTML failure still throws.
+  assert.match(
+    htmlBranch,
+    /if \(isOutsideProjectRootError\(error\)\) \{\s*document = null;\s*fallbackBase = threadCwd;\s*\} else if \(/,
+  );
+  // Falling back must not register a sandboxed document handle: the catch
+  // block runs before the `if (document) { register... }` branch, and setting
+  // `document = null` is what skips it.
+  const catchIndex = htmlBranch.indexOf("isOutsideProjectRootError(error)");
+  const registerIndex = htmlBranch.indexOf(
+    "localHtmlDocumentRegistry.register(document)",
+  );
+  assert.ok(catchIndex !== -1);
+  assert.ok(registerIndex !== -1);
+  assert.ok(catchIndex < registerIndex);
+});

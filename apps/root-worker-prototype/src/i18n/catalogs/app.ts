@@ -3,6 +3,7 @@ import { displayUiError, UiError } from "../../lib/shared";
 export const en = {
   resizeSidebar: "Resize sidebar", workspace: "Workspace", workspaceTabs: "Workspace object tabs",
   addTab: "Add workspace tab", closeTab: "Close {{title}}", resizeRight: "Resize right panel", chat: "Chat",
+  openFile: "Open file…", openFileDescription: "Open any file on disk",
   refreshConflict: "Could not refresh the thread while live updates were arriving. Reactivate the tab to try again.",
   workspaceRequired: "Project chat needs a workspace path from the app server.",
   projectRequired: "Project chat needs a project path.",
@@ -22,6 +23,7 @@ export const en = {
 export const zhCN = {
   resizeSidebar: "调整侧栏大小", workspace: "工作区", workspaceTabs: "工作区对象标签页",
   addTab: "添加工作区标签页", closeTab: "关闭 {{title}}", resizeRight: "调整右侧面板大小", chat: "对话",
+  openFile: "打开文件…", openFileDescription: "打开磁盘上任意位置的文件",
   refreshConflict: "实时更新到达时无法刷新 Thread。请重新激活标签页以重试。",
   workspaceRequired: "项目对话需要 app-server 提供工作区路径。",
   projectRequired: "项目对话需要项目路径。",
