@@ -15,6 +15,55 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ## Active queue — 2026-11-26
 
+### Installed baseline (2026-11-26 10:37, authoritative)
+
+Installed: Capsule `sha256:e92fc737cf2c646b190062cd24217584a13c744cf275f0986577f7dea0f603b8`
+(source `b194f55f31ecd0b8406b4e6be1bfa947ee0163d1`), `selected` + `directChild`
+pid 31602, app-server pid 31612. Supersedes `30edb363`.
+
+Adds tranche L: the warm `turn/start` path no longer reloads plugins every turn.
+
+### Method change: attribute from installed logs, not synthetic benches
+
+The previous four rounds measured synthetic fixtures. This round switched to the
+installed log DB (`~/.morpheus/logs_2.sqlite`), which already carries nested
+phase timers, and that immediately produced a bigger and more real target:
+
+| phase (warm `loaded_projected`) | value |
+| --- | --- |
+| `resume_apply_metadata_ms` | median **46ms**, max 242ms — 60–94% of `resume_load_ms` |
+| └ `build_hooks_ms` | 95%+ of the above |
+| &nbsp;&nbsp;└ `build_hooks_plugin_sources_ms` | 43.9 / 45.3 / 55.8ms in the slow samples |
+| &nbsp;&nbsp;└ `build_hooks_runtime_create_ms` | 0.3ms — not the cost |
+
+`cold_full` always reports `resume_apply_metadata_ms = 0.0` because it takes
+`LiveThreadHooksPolicy::Skip`; the cost is **warm-path only**.
+
+### Fixed: plugin cache invalidation had a scope mismatch
+
+`plugin_cache_config_version` is **per-Session** (`session/session.rs:161`,
+`session/bootstrap.rs:811` starts it at `None`), but `plugins_manager` and its
+`(config_version, plugin_hooks_enabled)` cache are **process-wide shared**
+(`plugin-service/src/manager.rs`). The old helper treated the first observation
+(`None`) as "changed", so every new Session's first warm turn called
+`clear_cache()` and wiped a cache another thread had just filled, forcing a full
+plugin reload.
+
+Evidence was a clean correlation, not a guess: of 67 `resume_apply_waits`
+events, **all 9** with `build_hooks > 10ms` had `plugin_clear_ms > 0`, and 52 of
+the 58 fast ones had `plugin_clear_ms == 0`.
+
+`skill_config_changed_since_last_load` in the same file had already been fixed
+to the correct shape; the plugin helper had simply missed that change. L aligns
+it: same version → no clear; real change → clear; first observation → record
+baseline, no clear.
+
+Verified: reverting `None → true` fails 6 tests (including
+`first_warm_turn_does_not_clear_a_shared_plugin_cache`); a probe against the
+real `PluginsManager` shows the cache still hits after the first admission.
+Installed warm turns now report `plugin_clear_ms = 0.0` and
+`build_hooks_ms = 0.0`.
+
 ### Installed baseline (2026-11-26, authoritative)
 
 Installed: Capsule `sha256:30edb363116657b0a6deb0d067db1ba9a579ad391d7a21f617bf05fea5edb03b`
