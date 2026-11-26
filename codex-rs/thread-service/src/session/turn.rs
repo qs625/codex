@@ -140,7 +140,17 @@ use tracing::warn;
 pub(crate) const CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE: &str = "The current input is too large for this model's context window. Shorten the latest message or attach less content, then try again.";
 pub(crate) const AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str = "The thread is still too large for this model's context window after automatic compaction. Reduce recent tool output or switch to a model with a larger context window, then try again.";
 const MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS: usize = 64;
-const MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES: usize = MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS + 1;
+/// Hard ceiling on context-window compact recoveries per turn.
+///
+/// The old value (`MAX_SUFFIX_STAGED_COMPACT_ATTEMPTS + 1`, i.e. 65) existed
+/// only because trimming the suffix never shrank the request, so every attempt
+/// looked identical and the loop had to exhaust the suffix budget before it
+/// gave up. With `prefix_start` advancing on each attempt, the sent history
+/// strictly decreases, so a handful of attempts is enough to either fit or
+/// prove the payload cannot be reduced further. Eight keeps a real chance of
+/// converging while capping worst-case recovery at a small fraction of the old
+/// 65 x 20-30MB (~2GB) write amplification.
+const MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES: usize = 8;
 const MAX_MODEL_CONTEXT_QUARANTINES_PER_TURN: usize = 2;
 pub(crate) type ModelContextQuarantineState =
     Arc<tokio::sync::Mutex<HashSet<ModelInputItemReference>>>;
@@ -2391,6 +2401,15 @@ async fn run_auto_compact_inner(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SuffixTrimPlan {
+    /// First item of the prefix that is actually sent to the compact request.
+    ///
+    /// Only the prefix is sent (it becomes the in-memory history the compact
+    /// samples); the retained suffix is appended only *after* the compact
+    /// succeeds. Trimming only the suffix therefore never shrinks the request,
+    /// which is what let a real recovery loop send ~1.2MB seventeen times
+    /// without converging. `prefix_start` advances with the trim so the sent
+    /// payload strictly decreases.
+    pub(crate) prefix_start: usize,
     pub(crate) prefix_len: usize,
     pub(crate) suffix_end: usize,
     pub(crate) protected_start: usize,
@@ -2421,7 +2440,11 @@ pub(crate) fn suffix_trim_plan(
 
     let retained_suffix_len = base_suffix_len - trim_suffix_items;
     let prefix_len = protected_start - base_suffix_len;
+    // Drop the oldest prefix items as the trim deepens. The protected range
+    // (current input) lives after the prefix, so it is never dropped.
+    let prefix_start = trim_suffix_items.min(prefix_len);
     Some(SuffixTrimPlan {
+        prefix_start,
         prefix_len,
         suffix_end: prefix_len + retained_suffix_len,
         protected_start,
@@ -2491,13 +2514,39 @@ async fn run_suffix_trimmed_context_limit_compact(
 
     trace_context_window_recovery(sess, turn_context, trim_suffix_items).await;
 
-    let mut prefix = original_history.items[..plan.prefix_len].to_vec();
+    // Only the prefix is sampled by the compact request. Advancing
+    // `prefix_start` with the trim is what makes each retry send strictly less
+    // history; the retained suffix is appended after a successful compact.
+    let mut prefix = original_history.items[plan.prefix_start..plan.prefix_len].to_vec();
     let mut suffix = original_history.items[plan.prefix_len..plan.suffix_end].to_vec();
     suffix.extend(
         original_history.items[plan.protected_start..plan.protected_end]
             .iter()
             .cloned(),
     );
+    // Diagnostic-only: a real recovery loop ran 17 times without the sent
+    // request shrinking, so record what each attempt actually sends.
+    let sent_items = prefix.len() + suffix.len();
+    let sent_bytes = serde_json::to_vec(&prefix).map(|b| b.len()).unwrap_or(0)
+        + serde_json::to_vec(&suffix).map(|b| b.len()).unwrap_or(0);
+    if model_service::ProviderPhase::enabled() {
+        tracing::info!(
+            target: "app_server.performance",
+            event = "context_window_recovery_attempt",
+            thread_id = %sess.thread_id(),
+            turn_id = %turn_context.sub_id,
+            trim_suffix_items,
+            total_items = total_items,
+            prefix_start = plan.prefix_start,
+            prefix_len = plan.prefix_len,
+            retained_suffix_len = plan.suffix_end.saturating_sub(plan.prefix_len),
+            protected_start = plan.protected_start,
+            protected_end = plan.protected_end,
+            sent_items,
+            sent_bytes,
+            "context-window compact recovery attempt"
+        );
+    }
     codex_context_manager::preserve_relevant_model_context_quarantines(
         &original_history.items,
         &mut prefix,
