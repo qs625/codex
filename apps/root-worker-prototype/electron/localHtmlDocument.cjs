@@ -6,6 +6,19 @@ const { pathToFileURL } = require("node:url");
 
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 
+// A target outside the active project root cannot be served through the
+// sandboxed local-document protocol. Callers may fall back to a plain text
+// preview, which never registers a protocol handle for the file.
+const LOCAL_DOCUMENT_OUTSIDE_ROOT_MESSAGE =
+  "Local document target is outside the active project root";
+
+function isOutsideProjectRootError(error) {
+  return (
+    error instanceof Error &&
+    error.message === LOCAL_DOCUMENT_OUTSIDE_ROOT_MESSAGE
+  );
+}
+
 function pathIsWithinRoot(rootPath, targetPath) {
   const relative = path.relative(rootPath, targetPath);
   return relative === "" || (
@@ -90,7 +103,7 @@ async function resolveLocalHtmlDocument({
     : path.resolve(threadCwd, targetPath);
   const canonicalTarget = await canonicalReadableFile(resolvedTarget);
   if (!pathIsWithinRoot(canonicalRoot, canonicalTarget)) {
-    throw new Error("Local document target is outside the active project root");
+    throw new Error(LOCAL_DOCUMENT_OUTSIDE_ROOT_MESSAGE);
   }
   if (!HTML_EXTENSIONS.has(path.extname(canonicalTarget).toLowerCase())) {
     return null;
@@ -216,6 +229,8 @@ function createLocalHtmlDocumentRegistry({
 
 module.exports = {
   createLocalHtmlDocumentRegistry,
+  isOutsideProjectRootError,
+  LOCAL_DOCUMENT_OUTSIDE_ROOT_MESSAGE,
   localHtmlDocumentKind,
   persistedProjectRoot,
   resolveLocalHtmlDocument,

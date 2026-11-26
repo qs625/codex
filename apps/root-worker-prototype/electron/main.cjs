@@ -146,12 +146,18 @@ const {
   localFilePathFromTarget,
   parseLocalFileTarget,
 } = require("./fileTargets.cjs");
+const { selectLocalFileWithDialog } = require("./localFileDialog.cjs");
+const {
+  localFileDisplayPath,
+  localFilePreviewBase,
+} = require("./localFileFallback.cjs");
 const {
   buildPdfPreview,
   FILE_PREVIEW_PROTOCOL,
 } = require("./localFilePreview.cjs");
 const {
   createLocalHtmlDocumentRegistry,
+  isOutsideProjectRootError,
   persistedProjectRoot,
   resolveLocalHtmlDocument,
   sameLocalHtmlDocumentTarget,
@@ -1523,6 +1529,19 @@ ipcMain.handle("codex:selectProjectDirectory", async (event, defaultPath) => {
     return { path: null };
   }
   return { path: result.filePaths[0] };
+});
+
+// VSCode-style "Open file…": a single file anywhere on disk. The chosen path
+// is handed to the existing `codex:readLocalFile` path, so it reuses the same
+// local-link check and file-type checks as every other preview.
+ipcMain.handle("codex:selectLocalFile", async (event, defaultPath) => {
+  const window = applicationWindowForEvent(windows, event);
+  return selectLocalFileWithDialog({
+    dialog,
+    window,
+    defaultPath,
+    fallbackPath: defaultWorkspace,
+  });
 });
 
 ipcMain.handle("codex:listSkills", async (_event, cwd = defaultWorkspace) => {
@@ -5491,6 +5510,9 @@ async function readLocalFileTarget(target, options = {}) {
     throw new Error("Only local file links can be previewed");
   }
 
+  // Set when an outside-root HTML falls back to the plain text branch, so the
+  // relative target keeps the base it was resolved against (`threadCwd`).
+  let fallbackBase = null;
   if (
     options?.localHtmlContext &&
     typeof options.localHtmlContext.threadCwd === "string" &&
@@ -5510,7 +5532,14 @@ async function readLocalFileTarget(target, options = {}) {
         projectRoot,
       });
     } catch (error) {
-      if (
+      // A file outside the active project root cannot be served through the
+      // sandboxed local-document protocol. Fall through to the plain text
+      // preview below instead of failing: the file never gets a protocol
+      // handle, so the sandbox guarantee is unchanged.
+      if (isOutsideProjectRootError(error)) {
+        document = null;
+        fallbackBase = threadCwd;
+      } else if (
         requestedExtension !== ".html" &&
         requestedExtension !== ".htm"
       ) {
@@ -5544,8 +5573,14 @@ async function readLocalFileTarget(target, options = {}) {
     line,
     column,
     path: filePath,
-  } = parseLocalFileTarget(target.trim(), defaultWorkspace);
-  const displayPath = path.relative(defaultWorkspace, filePath) || filePath;
+  } = parseLocalFileTarget(
+    target.trim(),
+    localFilePreviewBase(fallbackBase, defaultWorkspace),
+  );
+  // Inside the workspace keep the familiar relative path. A file opened from
+  // outside it would otherwise render as `../../../..`, so show its absolute
+  // path instead. Workspace-internal display is unchanged.
+  const displayPath = localFileDisplayPath(defaultWorkspace, filePath);
   const extension = path.extname(filePath).toLowerCase();
   const imageMime = imageMimeForExtension(extension);
   const stat = await fs.stat(filePath);

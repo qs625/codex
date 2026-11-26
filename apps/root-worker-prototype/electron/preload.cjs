@@ -69,7 +69,7 @@ const invokeChannels = {
       showSystemNotification bootstrap listModels setUiLocale
       readConfig batchWriteConfig readWorkspaceConfig readWorkspaceResource writeWorkspaceConfig readAccount
       getAndroidConnectionInfo:androidConnectionInfo startAccountLogin
-      cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory
+      cancelAccountLogin listAgentTypes listThreadProviders selectProjectDirectory selectLocalFile
       listSkills listWorkflows createThread getSelfProject startSelfCommand
       archiveThread deleteAgent setThreadRunConfig subscribeThread
       unsubscribeThread compactThread getThreadGoal setThreadGoal clearThreadGoal

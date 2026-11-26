@@ -6,6 +6,7 @@ const test = require("node:test");
 
 const {
   createLocalHtmlDocumentRegistry,
+  isOutsideProjectRootError,
   localHtmlDocumentKind,
   persistedProjectRoot,
   resolveLocalHtmlDocument,
@@ -208,6 +209,41 @@ test("opaque document URLs serve only canonical files inside their root", async 
         "morpheus-file-preview://document/unknown/docs/index.html",
       ),
       null,
+    );
+  });
+});
+
+test("outside-root HTML is classified so callers can fall back to text", async () => {
+  await withTempTree(async (parent) => {
+    const root = path.join(parent, "project");
+    const outside = path.join(parent, "notes.html");
+    await fs.mkdir(root);
+    await fs.writeFile(outside, "<h1>Outside</h1>");
+
+    await assert.rejects(
+      resolveLocalHtmlDocument({
+        targetPath: outside,
+        threadCwd: root,
+        projectRoot: root,
+      }),
+      (error) => {
+        assert.equal(isOutsideProjectRootError(error), true);
+        return true;
+      },
+    );
+
+    // An ordinary failure (missing file) must not be mistaken for the
+    // outside-root case, otherwise the caller would swallow real errors.
+    await assert.rejects(
+      resolveLocalHtmlDocument({
+        targetPath: path.join(root, "missing.html"),
+        threadCwd: root,
+        projectRoot: root,
+      }),
+      (error) => {
+        assert.equal(isOutsideProjectRootError(error), false);
+        return true;
+      },
     );
   });
 });

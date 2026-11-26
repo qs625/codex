@@ -3909,7 +3909,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /document\.addEventListener\("keydown", closeWorkspaceAddMenuOnKeyDown\)/,
     /window\.addEventListener\("resize", closeWorkspaceAddMenuOnViewportChange\)/,
     /function toggleWorkspaceAddMenu\(\)[\s\S]*workspaceAddButtonRef\.current[\s\S]*getBoundingClientRect\(\)[\s\S]*setWorkspaceAddMenuPosition/,
-    /function selectWorkspaceAddMenuItem\([\s\S]*kind: "terminal" \| "browser" \| "chat"[\s\S]*setWorkspaceAddMenuOpen\(false\)[\s\S]*openTerminalInWorkspace\(\)[\s\S]*openBrowserInWorkspace\(\)[\s\S]*void createBlankChatThread\(\)/,
+    /function selectWorkspaceAddMenuItem\([\s\S]*kind: "terminal" \| "browser" \| "file" \| "chat"[\s\S]*setWorkspaceAddMenuOpen\(false\)[\s\S]*openTerminalInWorkspace\(\)[\s\S]*openBrowserInWorkspace\(\)[\s\S]*openFileAnywhereInWorkspace\(\)[\s\S]*void createBlankChatThread\(\)/,
     /aria-label=\{t\("addTab"\)\}[\s\S]*aria-haspopup="menu"[\s\S]*aria-expanded=\{workspaceAddMenuOpen\}[\s\S]*onClick=\{toggleWorkspaceAddMenu\}/,
     /className="workspace-tab-list"[\s\S]*role="tablist"[\s\S]*aria-label=\{t\("workspaceTabs"\)\}/,
     /role="menu"[\s\S]*aria-label=\{t\("addTab"\)\}/,
@@ -7008,4 +7008,73 @@ test("RightPanel Chinese captions preserve raw Git paths, diagnostics and typed 
     assert.match(rawReady, />Ready</);
     assert.match(renderPreviewPanel({ previewLoading: true }), /正在加载文件/);
   } finally { localeStore.setPreference("en"); }
+});
+
+test("the add-tab menu offers Open file… and reuses the existing preview chain", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const menu = sourceSlice(
+    appSource,
+    "{workspaceAddMenuOpen && workspaceAddMenuPosition ? (",
+    '<div className="workspace-tab-content">',
+  );
+  // Same item shape as Terminal/Browser/Chat: icon + label + description.
+  assert.match(
+    menu,
+    /className="workspace-tab-add-menu-item"\s*onClick=\{\(\) => selectWorkspaceAddMenuItem\("file"\)\}/,
+  );
+  assert.match(menu, /<DocumentIcon \/>/);
+  assert.match(menu, /t\("openFile"\)/);
+  assert.match(menu, /t\("openFileDescription"\)/);
+
+  // The handler only picks a path; opening goes through the existing
+  // `openFilePathInWorkspace` -> `loadFilePreview` -> `readLocalFile` chain.
+  const handler = sourceSlice(
+    appSource,
+    "async function openFileAnywhereInWorkspace()",
+    "function handleGitDiffPreviewChange",
+  );
+  assert.match(handler, /window\.codexDesktop\.selectLocalFile\(/);
+  assert.match(handler, /await openFilePathInWorkspace\(selectedPath\)/);
+  assert.doesNotMatch(handler, /readLocalFile\(|readLocalFileTarget|fs\.readFile/);
+  // Cancel is silent: no error, no toast.
+  assert.match(handler, /if \(!selectedPath\) \{\s*return;\s*\}/);
+});
+
+test("Open file… keeps the workspace-internal display path unchanged", () => {
+  const mainSource = readFileSync(
+    new URL("../../electron/main.cjs", import.meta.url),
+    "utf8",
+  );
+  // Inside the workspace the relative path still wins; only paths that escape
+  // it fall back to the absolute path. `..cache/` stays inside the workspace,
+  // so the check compares whole path segments, not a `..` prefix.
+  assert.match(mainSource, /const displayPath = localFileDisplayPath\(defaultWorkspace, filePath\)/);
+  const fallbackSource = readFileSync(
+    new URL("../../electron/localFileFallback.cjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    fallbackSource,
+    /relativePath === "\.\." \|\| relativePath\.startsWith\(`\.\.\$\{path\.sep\}`\)/,
+  );
+});
+
+test("in-workspace file opening still goes straight to the preview chain", () => {
+  const appSource = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  // The tree/link entry points must not start going through the file dialog.
+  const treeHandler = sourceSlice(
+    appSource,
+    "function handleOpenTreeFile(target: string) {",
+    "async function openPreviewExternally",
+  );
+  assert.match(treeHandler, /openFilePathInWorkspace\(target\)/);
+  assert.doesNotMatch(treeHandler, /selectLocalFile/);
+
+  const linkHandler = sourceSlice(
+    appSource,
+    "async function handleOpenLocalFile(target: string) {",
+    "function handleOpenArtifactUrl",
+  );
+  assert.doesNotMatch(linkHandler, /selectLocalFile/);
+  assert.match(linkHandler, /readFilePreview\(target\)|openFilePathInWorkspace\(target\)/);
 });
