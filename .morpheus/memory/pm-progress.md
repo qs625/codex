@@ -13,7 +13,37 @@ Earlier records are archived verbatim and do not override the active queue:
   — 16 entries including the cross-process aggregation errors, the retracted
   projection-cache claim, and the 1.7GB MCP V8-heap finding.
 
-## Active queue — 2026-11-25
+## Active queue — 2026-11-26
+
+### Installed baseline (2026-11-26, authoritative)
+
+Installed: Capsule `sha256:30edb363116657b0a6deb0d067db1ba9a579ad391d7a21f617bf05fea5edb03b`
+(source `435022316213328f34c97990d3c136828dda489a`), `selected` + `directChild`
+pid 69467, app-server pid 69477. `capsule.json` sourceCommit matches the merge.
+Binary differs from the previous capsule (`45051fff`, 306,489,096 B @04:54) at
+306,594,760 B @08:16 and carries this round's new strings
+(`failed to enumerate rollout candidates:`, `skipping unreadable rollout head
+during subscription enumeration:`). Supersedes `45051fff`.
+
+Contains four startup-path tranches (all merged on canonical, all installed):
+
+| tranche | commit | change | measured effect |
+| --- | --- | --- | --- |
+| G | `73b05c5037` | thread-list head scan skips inert `event_msg` lines | 283–285ms → 177–179ms (−37%) |
+| H | `97052cbf7d` | head scan computes the envelope once per line | 192–194ms → 161–165ms (−16%) |
+| J | `d3461821bd` | startup subscription rollouts scanned 8-way concurrent | 541–546ms → 489–497ms (−9.5%) |
+| K | `4350223162` | subscription enumeration reads only the first `session_meta` | 342–358ms → 88–93ms (−74%) |
+
+K is the tranche that actually pays off at startup:
+`list_thread_ids_with_active_subscriptions` drops from ~345ms to ~90ms on the
+real 72-thread data set, and the remaining ~90ms is the 71 real subscription
+scans themselves.
+
+**Correction that governs the next rounds**: the production client's thread
+list always sends `useStateDbOnly: true` (`electron/threadConfig.cjs`), which
+costs ~1ms for 72 threads. The G/H head-scan work therefore does **not** sit on
+the client's main list path; it only helps `useStateDbOnly: false` callers.
+Startup enumeration (K) was the real cold-start cost, not the list page.
 
 Goal active: optimize Morpheus end-to-end core flows — cold/warm thread open
 through readable history, Send through local ACK/backend admission and first
