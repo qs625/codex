@@ -2,6 +2,23 @@ use super::*;
 
 const LOG_RETENTION_DAYS: i64 = 10;
 
+/// Threadless process partitions whose most recent row is older than this are
+/// treated as belonging to an exited process and reclaimed wholesale.
+///
+/// The per-partition cap only prunes the process UUIDs present in the current
+/// insert batch, so a partition that stops receiving writes (a process that
+/// exited) is never pruned again and would otherwise grow without bound. This
+/// TTL reclaims those dead partitions while leaving recently-active processes
+/// (including the current one) untouched. Kept below [`LOG_RETENTION_DAYS`] so
+/// the global sweep also bounds the growth between startup maintenance runs.
+const THREADLESS_DEAD_PROCESS_RETENTION_DAYS: i64 = 3;
+
+/// Run the threadless global reclamation at most once per this many committed
+/// insert batches. This keeps the sweep off the hot path: the underlying query
+/// is index-backed and time-bounded, but still not something to run on every
+/// log flush.
+const THREADLESS_RECLAIM_INSERT_INTERVAL: u64 = 256;
+
 impl StateRuntime {
     /// Insert a batch of log entries into the logs table.
     pub async fn insert_logs(&self, entries: &[LogEntry]) -> anyhow::Result<()> {
@@ -278,6 +295,23 @@ WHERE id IN (
                     .await?;
             }
         }
+        // Bounded global fallback for dead threadless process partitions. The
+        // per-partition caps above only ever see the process UUIDs in this
+        // batch, so a partition from an exited process is never pruned again.
+        // Throttle so the sweep is not on the hot path of every insert.
+        let batches = self
+            .logs_insert_batches
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        if batches % THREADLESS_RECLAIM_INSERT_INTERVAL == 0 {
+            let cutoff = Utc::now()
+                .checked_sub_signed(chrono::Duration::days(
+                    THREADLESS_DEAD_PROCESS_RETENTION_DAYS,
+                ))
+                .map(|cutoff| cutoff.timestamp())
+                .unwrap_or(i64::MIN);
+            reclaim_dead_threadless_process_partitions(tx, cutoff).await?;
+        }
         Ok(())
     }
 
@@ -287,6 +321,19 @@ WHERE id IN (
             .execute(self.logs_pool.as_ref())
             .await?;
         Ok(result.rows_affected())
+    }
+
+    /// Test-only: run the dead-partition sweep with an explicit cutoff so tests
+    /// do not depend on the wall clock or the insert-batch throttle.
+    #[cfg(test)]
+    pub(crate) async fn reclaim_dead_threadless_process_partitions_for_test(
+        &self,
+        cutoff_ts: i64,
+    ) -> anyhow::Result<()> {
+        let mut tx = self.logs_pool.begin().await?;
+        reclaim_dead_threadless_process_partitions(&mut tx, cutoff_ts).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     pub(crate) async fn run_logs_startup_maintenance(&self) -> anyhow::Result<()> {
@@ -507,6 +554,38 @@ fn push_log_filters<'a>(builder: &mut QueryBuilder<'a, Sqlite>, query: &'a LogQu
     }
 }
 
+/// Delete threadless rows belonging to process partitions whose most recent
+/// row is older than `cutoff_ts`.
+///
+/// The inner query walks the `idx_logs_process_uuid_threadless_ts`
+/// `(process_uuid, ts DESC, …)` partial index and stops at the cutoff, so it
+/// only visits process UUIDs that still have rows at or after the cutoff — a
+/// bounded set even as dead partitions accumulate. Only
+/// `thread_id IS NULL AND process_uuid IS NOT NULL` rows are eligible: thread
+/// partitions and the NULL process partition are never touched here.
+///
+/// `ts < cutoff_ts` on the outer DELETE keeps it on the `ts` index and cannot
+/// remove a live partition: any partition with a row at or after the cutoff is
+/// excluded by the `NOT IN` subquery, so only fully-stale partitions (every row
+/// older than the cutoff) are eligible.
+async fn reclaim_dead_threadless_process_partitions(
+    tx: &mut SqliteConnection,
+    cutoff_ts: i64,
+) -> anyhow::Result<()> {
+    let mut query = QueryBuilder::<Sqlite>::new(
+        "DELETE FROM logs WHERE thread_id IS NULL AND process_uuid IS NOT NULL AND ts < ",
+    );
+    query.push_bind(cutoff_ts);
+    query.push(" AND process_uuid NOT IN (");
+    query.push(
+        "SELECT process_uuid FROM logs WHERE thread_id IS NULL AND process_uuid IS NOT NULL AND ts >= ",
+    );
+    query.push_bind(cutoff_ts);
+    query.push(")");
+    query.build().execute(&mut *tx).await?;
+    Ok(())
+}
+
 fn push_like_filters<'a>(
     builder: &mut QueryBuilder<'a, Sqlite>,
     column: &str,
@@ -532,6 +611,7 @@ fn push_like_filters<'a>(
 #[cfg(test)]
 mod tests {
     use super::StateRuntime;
+    use super::THREADLESS_RECLAIM_INSERT_INTERVAL;
     use super::format_feedback_log_line;
     use super::test_support::unique_temp_dir;
     use crate::LogEntry;
@@ -1842,6 +1922,206 @@ mod tests {
             .expect("query feedback logs");
 
         assert_eq!(bytes, Vec::<u8>::new());
+
+        let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    fn threadless_log(ts: i64, process_uuid: Option<&str>, body: &str) -> LogEntry {
+        LogEntry {
+            ts,
+            ts_nanos: 0,
+            level: "INFO".to_string(),
+            target: "cli".to_string(),
+            message: Some(body.to_string()),
+            feedback_log_body: Some(body.to_string()),
+            thread_id: None,
+            process_uuid: process_uuid.map(str::to_string),
+            file: Some("main.rs".to_string()),
+            line: Some(1),
+            module_path: Some("mod".to_string()),
+        }
+    }
+
+    async fn distinct_threadless_process_uuids(runtime: &StateRuntime) -> Vec<String> {
+        let rows = runtime
+            .query_logs(&LogQuery {
+                include_threadless: true,
+                ..Default::default()
+            })
+            .await
+            .expect("query threadless logs");
+        let mut ids: Vec<String> = rows
+            .into_iter()
+            .filter_map(|row| row.process_uuid)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Dead (stale) process partitions are reclaimed wholesale while a recently
+    /// active process partition is kept intact.
+    #[tokio::test]
+    async fn reclaim_drops_stale_threadless_processes_and_keeps_active() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("initialize runtime");
+
+        let now = Utc::now().timestamp();
+        let stale = now - 10 * 24 * 60 * 60;
+        runtime
+            .insert_logs(&[
+                threadless_log(stale, Some("proc-dead-1"), "dead one"),
+                threadless_log(stale, Some("proc-dead-2"), "dead two"),
+                threadless_log(now, Some("proc-active"), "active"),
+            ])
+            .await
+            .expect("insert logs");
+
+        let cutoff = now - 3 * 24 * 60 * 60;
+        runtime
+            .reclaim_dead_threadless_process_partitions_for_test(cutoff)
+            .await
+            .expect("reclaim");
+
+        assert_eq!(
+            distinct_threadless_process_uuids(&runtime).await,
+            vec!["proc-active".to_string()],
+            "dead partitions are removed; the active one is kept"
+        );
+
+        let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    /// A partition with at least one row at/after the cutoff is fully kept, even
+    /// if it also has older rows (mixed-age partition is still active).
+    #[tokio::test]
+    async fn reclaim_keeps_partition_with_any_recent_row() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("initialize runtime");
+
+        let now = Utc::now().timestamp();
+        let stale = now - 10 * 24 * 60 * 60;
+        runtime
+            .insert_logs(&[
+                threadless_log(stale, Some("proc-mixed"), "old"),
+                threadless_log(now, Some("proc-mixed"), "new"),
+            ])
+            .await
+            .expect("insert logs");
+
+        runtime
+            .reclaim_dead_threadless_process_partitions_for_test(now - 3 * 24 * 60 * 60)
+            .await
+            .expect("reclaim");
+
+        assert_eq!(
+            distinct_threadless_process_uuids(&runtime).await,
+            vec!["proc-mixed".to_string()],
+            "a partition with a recent row must not be reclaimed"
+        );
+
+        let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    /// Thread partitions and the NULL process partition are never touched by the
+    /// threadless dead-partition sweep.
+    #[tokio::test]
+    async fn reclaim_ignores_thread_and_null_process_partitions() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("initialize runtime");
+
+        let stale = Utc::now().timestamp() - 10 * 24 * 60 * 60;
+        runtime
+            .insert_logs(&[
+                LogEntry {
+                    ts: stale,
+                    ts_nanos: 0,
+                    level: "INFO".to_string(),
+                    target: "cli".to_string(),
+                    message: Some("threaded".to_string()),
+                    feedback_log_body: Some("threaded".to_string()),
+                    thread_id: Some("thread-1".to_string()),
+                    process_uuid: Some("proc-dead".to_string()),
+                    file: Some("main.rs".to_string()),
+                    line: Some(1),
+                    module_path: Some("mod".to_string()),
+                },
+                threadless_log(stale, None, "null-process"),
+                threadless_log(stale, Some("proc-dead"), "dead threadless"),
+            ])
+            .await
+            .expect("insert logs");
+
+        runtime
+            .reclaim_dead_threadless_process_partitions_for_test(
+                Utc::now().timestamp() - 3 * 24 * 60 * 60,
+            )
+            .await
+            .expect("reclaim");
+
+        // The threaded row and the NULL-process threadless row survive.
+        let threaded = runtime
+            .query_logs(&LogQuery {
+                thread_ids: vec!["thread-1".to_string()],
+                include_threadless: false,
+                ..Default::default()
+            })
+            .await
+            .expect("query threaded logs");
+        assert_eq!(threaded.len(), 1, "threaded row must be kept");
+
+        let threadless = runtime
+            .query_logs(&LogQuery {
+                include_threadless: true,
+                ..Default::default()
+            })
+            .await
+            .expect("query threadless logs");
+        let null_rows = threadless
+            .iter()
+            .filter(|row| row.process_uuid.is_none())
+            .count();
+        assert_eq!(null_rows, 1, "NULL-process threadless row must be kept");
+        assert!(
+            threadless.iter().all(|row| row.process_uuid.as_deref() != Some("proc-dead")),
+            "the dead non-null process partition must be reclaimed"
+        );
+
+        let _ = tokio::fs::remove_dir_all(codex_home).await;
+    }
+
+    /// The sweep runs on the insert path only once every
+    /// `THREADLESS_RECLAIM_INSERT_INTERVAL` batches, not on every insert.
+    #[tokio::test]
+    async fn reclaim_is_throttled_to_interval_not_every_insert() {
+        use std::sync::atomic::Ordering;
+
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("initialize runtime");
+
+        // One insert advances the counter by exactly one; the interval is > 1,
+        // so a single insert cannot have triggered a sweep.
+        runtime
+            .insert_logs(&[threadless_log(1, Some("proc-1"), "x")])
+            .await
+            .expect("insert logs");
+        assert_eq!(
+            runtime.logs_insert_batches.load(Ordering::Relaxed),
+            1,
+            "each insert batch advances the throttle counter once"
+        );
+        assert!(
+            THREADLESS_RECLAIM_INSERT_INTERVAL > 1,
+            "the sweep must not run on every insert"
+        );
 
         let _ = tokio::fs::remove_dir_all(codex_home).await;
     }

@@ -51,6 +51,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
+use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 use std::time::Instant;
 use tracing::warn;
@@ -88,6 +89,9 @@ pub struct StateRuntime {
     pool: Arc<sqlx::SqlitePool>,
     logs_pool: Arc<sqlx::SqlitePool>,
     thread_updated_at_millis: Arc<AtomicI64>,
+    /// Counts committed log-insert batches so the threadless global reclamation
+    /// can run on a bounded cadence instead of on every insert.
+    logs_insert_batches: Arc<AtomicU64>,
 }
 
 impl StateRuntime {
@@ -170,6 +174,7 @@ impl StateRuntime {
             codex_home,
             default_provider,
             thread_updated_at_millis: Arc::new(AtomicI64::new(thread_updated_at_millis)),
+            logs_insert_batches: Arc::new(AtomicU64::new(0)),
         });
         if let Err(err) = runtime.run_logs_startup_maintenance().await {
             warn!(
