@@ -7,10 +7,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   ProjectTaskCard,
   ProjectTaskBoardPanel,
+  ProjectTaskListView,
   TaskDetail,
   projectTaskMessageForCreate,
 } from "./ProjectTaskBoardPanel";
 import { isChatCompatCwd } from "../lib/chatCompat";
+import {
+  clampProjectTaskTab,
+  projectTaskListTab,
+  projectTaskStatusCounts,
+  resolveProjectTaskTab,
+} from "../lib/projectTaskList";
 import type { ProjectTask } from "../types";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
@@ -192,19 +199,26 @@ test("RightPanel never passes a chat-compat cwd to the task board", () => {
     new URL("./RightPanel.tsx", import.meta.url),
     "utf8",
   );
+  // The scope is computed once and shared by the board and the analysis list.
+  const scopeAssignment = source.slice(
+    source.indexOf("const threadProjectTaskCwd ="),
+    source.indexOf("const threadProjectTaskCwd =") + 300,
+  );
+  assert.match(scopeAssignment, /isChatCompatCwd\(thread\.cwd\)/);
   const boardBlock = source.slice(
     source.indexOf("<ProjectTaskBoardPanel"),
-    source.indexOf("<ProjectTaskBoardPanel") + 400,
+    source.indexOf("<ProjectTaskBoardPanel") + 300,
   );
-  assert.match(boardBlock, /isChatCompatCwd\(thread\.cwd\)/);
+  assert.match(boardBlock, /cwd=\{threadProjectTaskCwd\}/);
   assert.doesNotMatch(boardBlock, /cwd=\{thread\?\.cwd \?\? null\}/);
 });
 
 test("the no-project branch invalidates the refresh gate", () => {
   // Pin the fix for the "A -> chat -> A stuck on Loading" regression: the null
   // branch must reset the gate so returning to the project refetches.
+  // The fetch/gate logic now lives in the shared snapshot hook.
   const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
     "utf8",
   );
   const nullBranch = source.slice(
@@ -279,9 +293,14 @@ test("RightPanel scopes the task board by agent path, not the dev cwd", () => {
     new URL("./RightPanel.tsx", import.meta.url),
     "utf8",
   );
-  const boardStart = source.indexOf("<ProjectTaskBoardPanel");
-  const boardBlock = source.slice(boardStart, boardStart + 500);
-  assert.match(boardBlock, /resolveProjectTaskScope\(thread\.agentPath, thread\.cwd\)/);
+  const scopeAssignment = source.slice(
+    source.indexOf("const threadProjectTaskCwd ="),
+    source.indexOf("const threadProjectTaskCwd =") + 300,
+  );
+  assert.match(
+    scopeAssignment,
+    /resolveProjectTaskScope\(thread\.agentPath, thread\.cwd\)/,
+  );
 });
 
 test("header scope shows only the project path, no authority copy", () => {
@@ -855,4 +874,184 @@ test("the header collapses to the plus icon only below the default panel width",
   // label must survive there and only collapse at the 271px minimum.
   assert.ok(threshold < 400, `threshold ${threshold}px would hide the label at the default width`);
   assert.ok(threshold > 271, `threshold ${threshold}px would not collapse at the 271px minimum`);
+});
+
+// --- Task list inside Thread analysis -------------------------------------
+
+function renderList(tasks: ProjectTask[], requested: ProjectTask["status"] | null = null) {
+  // Same derivation the container uses, so these tests exercise the real
+  // default/fallback rules instead of handing the view a tab directly.
+  const tab = projectTaskListTab(tasks, requested);
+  return renderToStaticMarkup(
+    <ProjectTaskListView
+      tasks={tasks}
+      tab={tab}
+      selectedTaskId={null}
+      onSelectTab={() => {}}
+      onSelectTask={() => {}}
+      onBack={() => {}}
+    />,
+  );
+}
+
+function listTask(
+  id: string,
+  status: ProjectTask["status"],
+  author: string | null = "owner_dev_3",
+): ProjectTask {
+  return makeTask({
+    id,
+    status,
+    title: `Task ${id}`,
+    progress: author ? [{ seq: 1, text: "x", author, at: 1 }] : [],
+  });
+}
+
+test("the list defaults to In progress and counts every status", () => {
+  const tasks = [
+    listTask("a", "todo"),
+    listTask("b", "doing"),
+    listTask("c", "done"),
+    listTask("d", "doing"),
+  ];
+  assert.equal(resolveProjectTaskTab(tasks), "doing");
+  assert.deepEqual(projectTaskStatusCounts(tasks), { todo: 1, doing: 2, done: 1 });
+
+  const html = renderList(tasks);
+  assert.match(html, /project-task-list-card/);
+  // Tabs render with their counts, and In progress is the selected one.
+  assert.match(
+    html,
+    /<button[^>]*aria-selected="true"[^>]*class="project-task-list-tab doing selected"/,
+  );
+  assert.equal(
+    (html.match(/aria-selected="false"/g) ?? []).length,
+    2,
+    "the other two tabs are not selected",
+  );
+  assert.match(html, /project-task-list-tab-count">2</);
+  // Tabs and the list are wired as a real tablist/tabpanel pair.
+  assert.match(html, /role="tabpanel"/);
+  assert.match(html, /aria-labelledby="project-task-tab-doing"/);
+  assert.match(html, /id="project-task-tab-doing"/);
+  assert.match(html, /aria-controls="project-task-list-panel"/);
+  assert.match(html, /data-task-id="b"/);
+  assert.match(html, /data-task-id="d"/);
+  // Only the selected status renders its tasks.
+  assert.doesNotMatch(html, /data-task-id="a"/);
+  assert.doesNotMatch(html, /data-task-id="c"/);
+});
+
+test("the list falls back to the first non-empty tab when nothing is in progress", () => {
+  const tasks = [listTask("a", "todo"), listTask("b", "done")];
+  assert.equal(resolveProjectTaskTab(tasks), "todo");
+
+  const html = renderList(tasks);
+  assert.match(
+    html,
+    /<button[^>]*aria-selected="true"[^>]*class="project-task-list-tab todo selected"/,
+  );
+  assert.match(html, /data-task-id="a"/);
+  assert.doesNotMatch(html, /data-task-id="b"/);
+});
+
+test("the list hides itself when every status is empty", () => {
+  assert.equal(resolveProjectTaskTab([]), null);
+  assert.equal(projectTaskListTab([], null), null);
+  assert.equal(projectTaskListTab([], "doing"), null);
+  assert.equal(renderList([]), "");
+  assert.equal(renderList([], "done"), "");
+});
+
+test("a remembered tab that empties out falls back to the first non-empty one", () => {
+  // The last in-progress task was completed while "In progress" was selected.
+  const tasks = [listTask("a", "todo"), listTask("b", "done")];
+  assert.equal(clampProjectTaskTab(tasks, "doing"), "todo");
+  // A tab that still has tasks must not be overridden.
+  assert.equal(clampProjectTaskTab(tasks, "done"), "done");
+  assert.equal(projectTaskListTab(tasks, "doing"), "todo");
+  assert.equal(projectTaskListTab(tasks, "done"), "done");
+  assert.equal(projectTaskListTab(tasks, null), "todo");
+
+  const html = renderList(tasks, "doing");
+  assert.match(
+    html,
+    /<button[^>]*aria-selected="true"[^>]*class="project-task-list-tab todo selected"/,
+  );
+  assert.match(html, /data-task-id="a"/);
+});
+
+test("the list row is title + assignee only, even for a described task", () => {
+  // A task with both a description and a pending decision: the board card shows
+  // both, the list row must show neither. The fixture is what makes this
+  // assertion falsifiable — with the default empty task it would pass no matter
+  // what the row rendered.
+  const rich = makeTask({
+    id: "a",
+    status: "doing",
+    title: "Task a",
+    description: "A long description that must stay in the detail view.",
+    needsDecision: true,
+    decisionPrompt: "Pick a direction",
+    progress: [{ seq: 1, text: "x", author: "owner_dev", at: 1 }],
+  });
+  const html = renderList([rich]);
+  assert.match(html, /project-task-card/);
+  assert.match(html, /project-task-card-actor-name/);
+  assert.match(html, /owner_dev/);
+  assert.match(html, /Task a/);
+  assert.doesNotMatch(html, /project-task-card-desc/);
+  assert.doesNotMatch(html, /project-task-decision-flag/);
+  assert.doesNotMatch(html, /A long description/);
+
+  // The same task on the board still shows both: the variant is what narrows
+  // the row, not a change to the card.
+  const board = renderCard(rich);
+  assert.match(board, /project-task-card-desc/);
+  assert.match(board, /project-task-decision-flag/);
+  assert.doesNotMatch(board, /project-task-card compact/);
+
+  // The row variant is a real, styled density change, not a dead class.
+  assert.match(html, /project-task-card doing compact/);
+  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.project-task-card\.compact\s*\{[^}]*padding: 8px 10px;/);
+});
+
+test("the list container closes an open detail when the project changes", () => {
+  // The container resets selection on cwd change; pin that effect so switching
+  // threads cannot leave a previous project's task open in the analysis panel.
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const section = source.slice(
+    source.indexOf("export function ProjectTaskListSection"),
+  );
+  const resetEffect = section.slice(
+    section.indexOf("useLayoutEffect(() => {"),
+    section.indexOf("}, [cwd]);"),
+  );
+  assert.match(resetEffect, /setSelectedTaskId\(null\)/);
+  assert.match(resetEffect, /setRequestedTab\(null\)/);
+  assert.match(section, /}, \[cwd\]\);/);
+});
+
+test("the shared snapshot hook keeps the refresh gate and null-scope reset", () => {
+  const source = readFileSync(
+    new URL("./useProjectTaskSnapshot.ts", import.meta.url),
+    "utf8",
+  );
+  // Both views rely on the same gate; losing either half would let a re-render
+  // storm start an IPC loop or leave a project stuck on "Loading".
+  assert.match(source, /refreshGateRef\.current\.shouldRefresh\(active, cwd\)/);
+  assert.match(source, /refreshGateRef\.current\.invalidate\(\)/);
+  // The null-scope branch must reset state and the gate together.
+  const nullBranch = source.slice(
+    source.indexOf("if (!cwd) {"),
+    source.indexOf("setHasProject(true);"),
+  );
+  assert.match(nullBranch, /setState\(\{ status: "loading" \}\)/);
+  assert.match(nullBranch, /refreshGateRef\.current\.invalidate\(\)/);
+  // Stale responses for a previous project are dropped.
+  assert.match(source, /isProjectTaskSnapshotCurrent\(requestCwd, currentCwdRef\.current\)/);
 });

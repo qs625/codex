@@ -15,7 +15,6 @@ import type {
   FileTreeEntry,
   RightPanelView,
   Thread,
-  ThreadPlanUpdate,
   ThreadLifecycleStatus,
   ThreadWorkflowRunProgressKind,
   WorkflowSummary,
@@ -352,7 +351,7 @@ test("init context is an always-enabled selected RightPanel rail view", () => {
   } satisfies NonNullable<
     React.ComponentProps<typeof RightPanel>["contextInspectorItem"]
   >;
-  const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
+  const markup = renderRightPanel(makeThread([]), "context-inspector", {
     contextInspectorItem: item,
   });
 
@@ -364,7 +363,7 @@ test("init context is an always-enabled selected RightPanel rail view", () => {
 });
 
 test("init context route stays active and enabled without current context", () => {
-  const markup = renderRightPanel(makeThread([]), "context-inspector", null, {
+  const markup = renderRightPanel(makeThread([]), "context-inspector", {
     contextInspectorItem: null,
   });
 
@@ -1102,7 +1101,6 @@ function renderWithElectronGitDiffBridge(node: React.ReactNode): string {
 function renderRightPanel(
   thread: Thread | null,
   activeView: RightPanelView = "skills",
-  planUpdate: ThreadPlanUpdate | null = thread?.latestPlan ?? null,
   options?: {
     filePanelView?: FilePanelView;
     fileTreeEntriesByPath?: Record<string, FileTreeEntry[]>;
@@ -1175,7 +1173,6 @@ function renderRightPanel(
       onCancelGoal={() => {}}
       onPauseGoal={() => {}}
       onResumeGoal={() => {}}
-      planUpdate={planUpdate}
       runtimeRestartProgress={options?.runtimeRestartProgress ?? null}
       goal={null}
       goalAction={null}
@@ -1195,8 +1192,8 @@ function renderRightPanel(
   );
 }
 
-function renderPreviewPanel(options?: Parameters<typeof renderRightPanel>[3]) {
-  return renderRightPanel(makeThread([]), "preview", null, options);
+function renderPreviewPanel(options?: Parameters<typeof renderRightPanel>[2]) {
+  return renderRightPanel(makeThread([]), "preview", options);
 }
 
 function makePreview(overrides: Partial<FilePreview> = {}): FilePreview {
@@ -1861,8 +1858,6 @@ test("renders thread analysis title and monitor empty states", () => {
   const markup = renderRightPanel(null);
 
   assert.match(markup, /Thread Analysis/);
-  assert.match(markup, /context-section-card current-plan-card/);
-  assert.match(markup, /No plan published yet\./);
   assert.match(markup, /<h3 class="analysis-section-title">Context<\/h3>/);
   assert.match(
     markup,
@@ -1896,7 +1891,7 @@ test("renders the full selected model context window instead of the runtime effe
     modelContextWindow: 258_400,
   };
 
-  const markup = renderRightPanel(thread, "skills", null, {
+  const markup = renderRightPanel(thread, "skills", {
     modelContextWindowOverride: 272_000,
   });
 
@@ -1905,7 +1900,7 @@ test("renders the full selected model context window instead of the runtime effe
 });
 
 test("right panel keeps file terminal and browser entry points by default", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", null, {
+  const markup = renderRightPanel(makeThread([]), "skills", {
     preview: makePreview(),
     workspaceTabsEnabled: true,
   });
@@ -3499,7 +3494,7 @@ test("browser DevTools command pins the clicked tab, suppresses duplicates, and 
 });
 
 test("collapsed browser panel keeps rail and omits browser content", () => {
-  const markup = renderRightPanel(makeThread([]), "browser", null, {
+  const markup = renderRightPanel(makeThread([]), "browser", {
     isCollapsed: true,
   });
 
@@ -3581,7 +3576,6 @@ test("renders thread goal details in thread analysis", () => {
       onCancelGoal={() => {}}
       onPauseGoal={() => {}}
       onResumeGoal={() => {}}
-      planUpdate={null}
       goal={{
         threadId: "thread-1",
         objective: "Ship the slash goal display.",
@@ -3611,7 +3605,7 @@ test("renders thread goal details in thread analysis", () => {
 });
 
 test("omits plan work queue from thread analysis", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", null, {
+  const markup = renderRightPanel(makeThread([]), "skills", {
     todoItems: [
       {
         id: "task-1",
@@ -3690,9 +3684,14 @@ test("keeps live commands visible without output while rendering schedules", () 
   assert.match(markup, /Every 6 hours/);
   assert.doesNotMatch(markup, /every 21600000 ms/);
   assert.match(markup, /2 items · 0 events/);
-  const sectionPositions = ["Goal", "Plan", "Context", "Monitors", "Skills"]
+  const sectionPositions = ["Goal", "Context", "Monitors", "Skills"]
     .map((name) => markup.indexOf(`class="analysis-section-title">${name}</h3>`));
   assert.ok(sectionPositions.every((position, i) => position >= 0 && (i === 0 || position > sectionPositions[i - 1]!)));
+  assert.equal(
+    markup.indexOf('class="analysis-section-title">Plan</h3>'),
+    -1,
+    "the plan section is removed from Thread analysis",
+  );
   assert.ok(markup.indexOf('class="schedule-agenda"') > sectionPositions.at(-1)!);
   assert.equal((markup.match(/aria-label="Upcoming schedule events"/g) ?? []).length, 1);
   assert.doesNotMatch(markup, /Live Index|Monitor Activity|Loaded Skills|Skills Analysis|Current Thread|thread-analysis-summary/);
@@ -4624,7 +4623,7 @@ test("renders flat agenda occurrences with full accessible dates and original ru
 });
 
 test("renders runtime restart progress in thread analysis", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", null, {
+  const markup = renderRightPanel(makeThread([]), "skills", {
     runtimeRestartProgress: makeRuntimeRestartProgress(),
   });
 
@@ -4642,7 +4641,7 @@ test("hides runtime restart progress while idle and surfaces failures", () => {
   const idleMarkup = renderRightPanel(makeThread([]));
   assert.doesNotMatch(idleMarkup, /Runtime Restart/);
 
-  const failedMarkup = renderRightPanel(makeThread([]), "skills", null, {
+  const failedMarkup = renderRightPanel(makeThread([]), "skills", {
     runtimeRestartProgress: makeRuntimeRestartProgress({
       status: "failed",
       requestId: "restart-failed",
@@ -4662,7 +4661,7 @@ test("hides runtime restart progress while idle and surfaces failures", () => {
 });
 
 test("renders durable non-gating Runtime supervision evidence", () => {
-  const degradedMarkup = renderRightPanel(makeThread([]), "skills", null, {
+  const degradedMarkup = renderRightPanel(makeThread([]), "skills", {
     runtimeRestartProgress: makeRuntimeRestartProgress({
       status: "degraded",
       stage: "supervisionDegraded",
@@ -4687,7 +4686,7 @@ test("renders durable non-gating Runtime supervision evidence", () => {
   assert.match(degradedMarkup, />2</);
   assert.match(degradedMarkup, />1</);
 
-  const exitedMarkup = renderRightPanel(makeThread([]), "skills", null, {
+  const exitedMarkup = renderRightPanel(makeThread([]), "skills", {
     runtimeRestartProgress: makeRuntimeRestartProgress({
       status: "completed",
       stage: "directPayloadObservedExited",
@@ -4788,87 +4787,22 @@ test("skill kind and actual load count share one badge with complete accessible 
   }
 });
 
-test("renders the current thread plan in thread analysis", () => {
-  const planUpdate = {
-    threadId: "thread-1",
-    turnId: "turn-1",
-    explanation: "Keep the change scoped.",
-    plan: [
-      { step: "Filter direct child tasks", status: "completed" },
-      { step: "Render current thread plan", status: "inProgress" },
-      { step: "Validate parallel owner", status: "inProgress" },
-      { step: "Wait for release approval", status: "blocked" },
-      { step: "Run validation", status: "pending" },
-    ],
-  } satisfies ThreadPlanUpdate;
-  const markup = renderRightPanel(makeThread([]), "skills", planUpdate);
+test("thread analysis no longer renders the plan section", () => {
+  const markup = renderRightPanel(makeThread([]), "skills", {
+    preview: makePreview(),
+  });
 
-  assertMatches(markup, [
-    /Thread Analysis/,
-    /context-section-card current-plan-card/,
-    /Keep the change scoped\./,
-    /Filter direct child tasks/,
-    /Render current thread plan/,
-    /Validate parallel owner/,
-    /Wait for release approval/,
-    /Run validation/,
-    /In progress/,
-    /Blocked/,
-    /plan-status-label blocked/,
+  assert.match(markup, /Thread Analysis/);
+  assertDoesNotMatchAny(markup, [
+    /current-plan-card/,
+    /plan-status-label/,
+    /No plan published yet\./,
+    /analysis-section-title">Plan</,
   ]);
-  assert.equal(markup.match(/plan-status-label inProgress/g)?.length, 2);
-  assertDoesNotMatchAny(markup, [/Plan Work/, /Execution Queue/, /Todo List/]);
-});
-
-test("keeps plan and monitor activity on compact right panel layout rules", () => {
-  const { rightPanelSource, stylesSource } = readSources([
-    "rightPanel",
-    "styles",
-  ]);
-
-  assert.match(
-    rightPanelSource,
-    /className="context-section-card current-plan-card"/,
-  );
-  assertMatches(stylesSource, [
-    /\.context-section-card\.current-plan-card\s*\{[\s\S]*padding: 10px 12px;/,
-    /\.plan-status-dot\.blocked/,
-    /\.plan-status-label\.blocked/,
-    /\.monitor-section\s*\{[\s\S]*padding-top: 10px;/,
-    /\.right-panel \.monitor-section,[\s\S]*border-top: 0;/,
-    /\.monitor-kind-dot\.command,\s*\.monitor-kind-dot\.process/,
-  ]);
-  assertDoesNotMatchAny(stylesSource, [
-    /\.current-plan-card\s*\{[^}]*margin:/,
-    /\.monitor-empty\s*\{[^}]*border-top:/,
-  ]);
-});
-
-test("renders long current plan steps without dropping status labels", () => {
-  const planUpdate = {
-    threadId: "thread-1",
-    turnId: "turn-1",
-    explanation: "Keep the status summary compact.",
-    plan: [
-      {
-        step: "Audit the right panel monitor activity layout with a deliberately long plan step that should wrap inside the inspector column instead of pushing status labels out of alignment",
-        status: "inProgress",
-      },
-      { step: "Run focused UI validation", status: "pending" },
-    ],
-  } satisfies ThreadPlanUpdate;
-  const markup = renderRightPanel(makeThread([]), "skills", planUpdate);
-
-  assert.match(markup, /2 steps/);
-  assert.match(markup, /current-plan-step/);
-  assert.match(markup, /current-plan-count/);
-  assert.match(markup, /plan-status-label inProgress/);
-  assert.match(markup, /In progress/);
-  assert.match(markup, /Run focused UI validation/);
 });
 
 test("does not render todo items inside thread analysis", () => {
-  const markup = renderRightPanel(makeThread([]), "skills", null, {
+  const markup = renderRightPanel(makeThread([]), "skills", {
     todoItems: [
       {
         id: "task-1",
@@ -4913,8 +4847,7 @@ test("Git rail does not present conversation changes as a repository count befor
         changes: [{ path: "/tmp/src/app.tsx", kind: "deleted" }],
       },
     ]),
-    "git",
-  );
+    "git");
 
   assertMatches(markup, [
     /Git graph/,
@@ -5816,7 +5749,7 @@ test("git graph styles keep a light theme and full-size visible rail overlay", (
 
 test("renders cwd tree inside the preview panel", () => {
   const thread = makeThread([]);
-  const markup = renderRightPanel(thread, "preview", null, {
+  const markup = renderRightPanel(thread, "preview", {
     filePanelView: "tree",
     expandedTreeDirectories: ["/tmp/src"],
     fileTreeEntriesByPath: {
@@ -5873,7 +5806,7 @@ test("builds cwd tree expanded membership with one indexed read per entry", () =
 
 test("cwd tree expansion preserves deep broad mixed and collapsed rendering", () => {
   const thread = makeThread([]);
-  const markup = renderRightPanel(thread, "preview", null, {
+  const markup = renderRightPanel(thread, "preview", {
     filePanelView: "tree",
     expandedTreeDirectories: [
       "/tmp/src/nested",
@@ -5942,14 +5875,14 @@ test("workspace tree heading follows locale while retaining the real root and fi
 
 test("cwd tree keeps root and expanded directory loading and empty states", () => {
   const thread = makeThread([]);
-  const rootLoadingMarkup = renderRightPanel(thread, "preview", null, {
+  const rootLoadingMarkup = renderRightPanel(thread, "preview", {
     filePanelView: "tree",
     fileTreeLoadingPath: "/tmp",
   });
-  const rootEmptyMarkup = renderRightPanel(thread, "preview", null, {
+  const rootEmptyMarkup = renderRightPanel(thread, "preview", {
     filePanelView: "tree",
   });
-  const childLoadingMarkup = renderRightPanel(thread, "preview", null, {
+  const childLoadingMarkup = renderRightPanel(thread, "preview", {
     filePanelView: "tree",
     expandedTreeDirectories: ["/tmp/src"],
     fileTreeEntriesByPath: {
@@ -6941,7 +6874,7 @@ test("hides chat compat cwd from the preview tree", () => {
     ...makeThread([]),
     cwd: `/tmp/root-worker/${CHAT_COMPAT_CWD_BASENAME}`,
   };
-  const markup = renderRightPanel(thread, "preview", null, {
+  const markup = renderRightPanel(thread, "preview", {
     filePanelView: "tree",
     fileTreeEntriesByPath: {
       [thread.cwd]: [
@@ -6965,7 +6898,7 @@ test("hides chat compat cwd from the preview tree", () => {
 
 test("renders directory-specific cwd tree errors instead of empty state", () => {
   const thread = makeThread([]);
-  const markup = renderRightPanel(thread, "preview", null, {
+  const markup = renderRightPanel(thread, "preview", {
     expandedTreeDirectories: ["/tmp/src"],
     filePanelView: "tree",
     fileTreeEntriesByPath: {
@@ -7077,4 +7010,30 @@ test("in-workspace file opening still goes straight to the preview chain", () =>
   );
   assert.doesNotMatch(linkHandler, /selectLocalFile/);
   assert.match(linkHandler, /readFilePreview\(target\)|openFilePathInWorkspace\(target\)/);
+});
+
+test("thread analysis places the task list between Goal and Context", () => {
+  const { rightPanelSource, stylesSource } = readSources([
+    "rightPanel",
+    "styles",
+  ]);
+
+  // Order inside the analysis scroll: Goal, then the task list, then Context.
+  const goalIndex = rightPanelSource.indexOf("<GoalDetailPanel");
+  const listIndex = rightPanelSource.indexOf("<ProjectTaskListSection");
+  const contextIndex = rightPanelSource.indexOf('className="context-budget-card"');
+  assert.ok(goalIndex >= 0, "GoalDetailPanel must render in Thread analysis");
+  assert.ok(listIndex > goalIndex, "the task list must follow the goal section");
+  assert.ok(
+    contextIndex > listIndex,
+    "the task list must sit before the context budget section",
+  );
+  // The plan section is gone, not merely hidden.
+  assert.doesNotMatch(rightPanelSource, /CurrentPlanCard|current-plan-card/);
+  assert.doesNotMatch(stylesSource, /current-plan|plan-status/);
+  // The list shares the analysis section surface, so it needs no bespoke card.
+  assert.match(
+    stylesSource,
+    /\.project-task-list-tabs\s*\{[\s\S]*border-radius: 10px;/,
+  );
 });

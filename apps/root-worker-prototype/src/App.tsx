@@ -467,9 +467,6 @@ function App() {
   );
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [selfThreadId, setSelfThreadId] = useState<string | null>(null);
-  const [latestPlansByThreadId, setLatestPlansByThreadId] = useState<
-    Record<string, ThreadPlanUpdate>
-  >({});
   const [composerDraftsByThreadId, setComposerDraftsByThreadId] =
     useState<ComposerDraftsByThreadId>({});
   const [isSending, setIsSending] = useState(false);
@@ -986,11 +983,6 @@ function App() {
       .catch(() => {});
   }, [selectedThreadId]);
 
-  const selectedThreadPlan = selectedThreadId
-    ? (latestPlansByThreadId[selectedThreadId] ??
-      selectedThread?.latestPlan ??
-      null)
-    : null;
   const {
     isPending: isRunConfigUpdatePending,
     isSelectedApplying: isApplyingSelectedRunConfig,
@@ -1788,14 +1780,9 @@ function App() {
       projectCompletionNotifiedThreadIdsRef.current.delete(threadId);
     }
     clearComposerDraftsForThreads(threadIdSet);
-    setLatestPlansByThreadId((current) => {
-      const next = { ...current };
-      for (const threadId of threadIdSet) {
-        delete next[threadId];
-        pendingThreadUpdatesRef.current.delete(threadId);
-      }
-      return next;
-    });
+    for (const threadId of threadIdSet) {
+      pendingThreadUpdatesRef.current.delete(threadId);
+    }
     removeApprovalRequestThreads(threadIdSet);
     setThreads((current) => {
       const next = current.filter((thread) => !threadIdSet.has(thread.id));
@@ -1837,10 +1824,6 @@ function App() {
   }
 
   function updateThreadPlanLocally(planUpdate: ThreadPlanUpdate) {
-    setLatestPlansByThreadId((current) => ({
-      ...current,
-      [planUpdate.threadId]: planUpdate,
-    }));
     updateThreadLocally(planUpdate.threadId, (thread) => ({
       ...thread,
       latestPlan: planUpdate,
@@ -4663,7 +4646,6 @@ function App() {
             preview={filePreview}
             previewError={previewError}
             previewLoading={isLoadingPreview}
-            planUpdate={selectedThreadPlan}
             goal={selectedThreadGoal}
             goalAction={selectedThreadGoalAction}
             goalActionError={selectedThreadGoalError}
