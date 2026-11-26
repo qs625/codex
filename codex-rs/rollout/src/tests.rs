@@ -2760,3 +2760,245 @@ fn preview_sources_are_never_skipped_by_the_head_fast_path() {
         );
     }
 }
+
+/// A filtered-out file must stop scanning right after `session_meta` instead of
+/// reading the whole head window, and the early stop must not change the fact
+/// that the file is rejected.
+#[tokio::test]
+async fn head_scan_filter_stops_after_session_meta_for_rejected_source() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // An `exec`-sourced thread with a large, summary-irrelevant body. The
+    // default interactive filter drops it, so its head must not be read in full.
+    let mut meta = summary_meta(Uuid::from_u128(930));
+    meta["source"] = serde_json::json!("exec");
+    let mut lines = Vec::new();
+    for index in 0..40 {
+        lines.push(big_turn_context(&format!("turn-{index}"), 100_000));
+    }
+    lines.push(user_message_event("hidden subagent message"));
+    write_head_summary_fixture(&path, meta, &lines);
+
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    crate::list::take_head_bytes_read();
+    let summary = crate::list::read_head_summary_for_listing_with_sources(&path, interactive).await;
+    let bytes_read = crate::list::take_head_bytes_read();
+
+    assert!(
+        summary.is_none(),
+        "a non-interactive-sourced thread must be filtered out"
+    );
+    // The meta line alone is tiny; reading the whole body would be ~4MB.
+    assert!(
+        bytes_read < 64 * 1024,
+        "filter push-down must stop after session_meta, read {bytes_read} bytes"
+    );
+}
+
+/// The filter push-down must not change which files are kept: a file whose
+/// source passes the filter still yields the full summary.
+#[tokio::test]
+async fn head_scan_filter_keeps_allowed_source_intact() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let lines = vec![
+        big_turn_context("t1", 1_000),
+        user_message_event("kept message"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(931)), &lines);
+
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    let summary = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .expect("allowed source must be kept");
+    assert_eq!(summary.source_for_test(), Some(&SessionSource::VSCode));
+    assert_eq!(summary.first_user_message_for_test(), Some("kept message"));
+    assert_eq!(summary.preview_for_test(), Some("kept message"));
+}
+
+/// A rejected file must produce exactly the same outcome as filtering a full
+/// summary after the fact.
+#[tokio::test]
+async fn head_scan_filter_matches_post_filter_outcome() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let mut meta = summary_meta(Uuid::from_u128(932));
+    meta["source"] = serde_json::json!("exec");
+    write_head_summary_fixture(&path, meta, &[user_message_event("dropped")]);
+
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    let pushed_down = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .is_some();
+    let full = crate::list::read_head_summary(&path).await.unwrap();
+    let post_filtered = full
+        .source_for_test()
+        .is_some_and(|source| interactive.contains(source));
+    assert_eq!(pushed_down, post_filtered);
+}
+
+/// The byte cap bounds post-meta reads and never reads past it.
+#[tokio::test]
+async fn head_scan_byte_cap_bounds_oversized_line() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // A ~9MB preview-bearing line after the meta line: larger than the 6MB
+    // post-meta cap, so it must be truncated rather than read in full.
+    let huge = big_turn_context("huge", 9 * 1024 * 1024);
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(933)), &[huge]);
+
+    crate::list::take_head_bytes_read();
+    let _ = crate::list::read_head_summary(&path).await.unwrap();
+    let bytes_read = crate::list::take_head_bytes_read();
+
+    assert!(
+        bytes_read <= 6 * 1024 * 1024 + 64 * 1024,
+        "post-meta reads must stay within the byte cap, read {bytes_read} bytes"
+    );
+}
+
+/// A thread whose `session_meta` line exceeds the post-meta byte cap must still
+/// be listed. The meta line is read unbounded, so the cap can only bound the
+/// preview scan that follows it.
+#[tokio::test]
+async fn head_scan_large_session_meta_is_still_listed() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // Give the meta line a >6MB padding field so it alone blows past the cap.
+    let mut meta = summary_meta(Uuid::from_u128(935));
+    meta["big_field"] = serde_json::json!("x".repeat(7 * 1024 * 1024));
+    write_head_summary_fixture(&path, meta, &[user_message_event("after big meta")]);
+
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    let summary = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .expect("a >6MB session_meta must still yield a listable summary");
+    assert_eq!(summary.source_for_test(), Some(&SessionSource::VSCode));
+    assert_eq!(
+        summary.first_user_message_for_test(),
+        Some("after big meta"),
+        "preview lines after a huge meta must still be scanned"
+    );
+}
+
+/// When the byte cap truncates a line in the middle of a multi-byte UTF-8
+/// character, the half-line must be ignored rather than aborting the scan and
+/// dropping the thread.
+#[tokio::test]
+async fn head_scan_truncation_mid_utf8_keeps_thread_listed() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // A >6MB turn_context whose payload is Chinese (3 bytes/char) so the 6MB
+    // cut can land mid-character. The prefix is a fixed ASCII string; the CJK
+    // run starts right after it. We pad the front so that the 6MB cut offset,
+    // measured from the start of this line, falls inside a 3-byte character.
+    let prefix = r#"{"timestamp":"2025-01-03T12:00:01Z","type":"turn_context","payload":{"turn_id":"big","cwd":"/tmp","model":""#;
+    // 6MB is divisible by 3, so `cut % 3 == (6MB - prefix_len) % 3`. Choose a
+    // front pad so that `(shift + prefix_len) % 3 != 0`, guaranteeing the cut
+    // lands mid-character.
+    let prefix_len = prefix.len();
+    let shift = (1 + 3 - prefix_len % 3) % 3;
+    let chinese = "中".repeat(3 * 1024 * 1024);
+    let padded = format!("{}{}{}\"}}}}", " ".repeat(shift), prefix, chinese);
+    // Sanity-check the alignment premise: the cut must be mid-character.
+    assert_ne!(
+        (6 * 1024 * 1024 - shift - prefix_len) % 3,
+        0,
+        "test setup must place the 6MB cut mid-character"
+    );
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(937)), &[padded]);
+
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    crate::list::take_head_bytes_read();
+    let summary = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .expect("a mid-UTF-8 truncation must not drop the thread");
+    let bytes_read = crate::list::take_head_bytes_read();
+    assert_eq!(summary.source_for_test(), Some(&SessionSource::VSCode));
+    // The oversized line is ignored, so no preview was captured from it.
+    assert_eq!(summary.preview_for_test(), None);
+    assert_eq!(summary.first_user_message_for_test(), None);
+    assert!(
+        bytes_read <= 6 * 1024 * 1024 + 64 * 1024,
+        "post-meta reads must stay within the cap, read {bytes_read} bytes"
+    );
+}
+
+/// A memoized summary read under one filter must still be filtered correctly
+/// when the same file is read under a different filter.
+#[tokio::test]
+async fn head_summary_memo_respects_filter_on_hit() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let mut meta = summary_meta(Uuid::from_u128(936));
+    meta["source"] = serde_json::json!("exec");
+    write_head_summary_fixture(&path, meta, &[user_message_event("exec thread")]);
+    crate::list::clear_head_summary_cache();
+
+    // First read with no source filter caches the summary.
+    let unfiltered = crate::list::read_head_summary_for_listing_with_sources(&path, &[])
+        .await
+        .expect("no filter keeps the thread");
+    assert_eq!(unfiltered.source_for_test(), Some(&SessionSource::Exec));
+
+    // The cached summary must still be rejected by the interactive filter.
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    crate::list::take_head_cache_hits();
+    let filtered = crate::list::read_head_summary_for_listing_with_sources(&path, interactive).await;
+    assert!(
+        filtered.is_none(),
+        "a cached exec summary must still be filtered out for interactive sources"
+    );
+    assert_eq!(
+        crate::list::take_head_cache_hits(),
+        1,
+        "the filtered read should be served from the memo and then rejected"
+    );
+}
+
+/// The memo must serve a repeat read from cache and re-read after the file grows.
+#[tokio::test]
+async fn head_summary_memo_hits_then_invalidates_on_growth() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    write_head_summary_fixture(
+        &path,
+        summary_meta(Uuid::from_u128(934)),
+        &[user_message_event("first")],
+    );
+    crate::list::clear_head_summary_cache();
+
+    let interactive = crate::INTERACTIVE_SESSION_SOURCES.as_slice();
+    let first = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .expect("first read");
+
+    crate::list::take_head_cache_hits();
+    let second = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .expect("cached read");
+    assert_eq!(first, second);
+    assert_eq!(
+        crate::list::take_head_cache_hits(),
+        1,
+        "the second read must be served from the memo"
+    );
+
+    // Appending a line changes (len, mtime); the memo must re-read.
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    writeln!(file, "{}", big_turn_context("t2", 16)).unwrap();
+    drop(file);
+
+    crate::list::take_head_cache_hits();
+    let _ = crate::list::read_head_summary_for_listing_with_sources(&path, interactive)
+        .await
+        .expect("post-append read");
+    assert_eq!(
+        crate::list::take_head_cache_hits(),
+        0,
+        "a changed file must not be served from the memo"
+    );
+}
