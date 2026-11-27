@@ -23,6 +23,7 @@ use tokio::time::timeout;
 use tracing::debug;
 
 use crate::ProcessId;
+use crate::client_api::DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT;
 use crate::client_api::ExecServerClientConnectOptions;
 use crate::client_api::ExecServerTransportParams;
 use crate::client_api::RemoteExecServerConnectArgs;
@@ -112,7 +113,9 @@ impl From<StdioExecServerConnectArgs> for ExecServerClientConnectOptions {
     fn from(value: StdioExecServerConnectArgs) -> Self {
         Self {
             client_name: value.client_name,
-            initialize_timeout: value.initialize_timeout,
+            // A command-backed exec-server has no configurable initialize
+            // timeout; it always uses the shared default.
+            initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
             resume_session_id: value.resume_session_id,
         }
     }
@@ -929,8 +932,6 @@ mod tests {
     use super::ExecServerClientConnectOptions;
     use crate::ProcessId;
     #[cfg(not(windows))]
-    use crate::client_api::DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT;
-    #[cfg(not(windows))]
     use crate::client_api::ExecServerTransportParams;
     use crate::client_api::StdioExecServerCommand;
     use crate::client_api::StdioExecServerConnectArgs;
@@ -984,13 +985,34 @@ mod tests {
                 cwd: None,
             },
             client_name: "stdio-test-client".to_string(),
-            initialize_timeout: Duration::from_secs(1),
             resume_session_id: None,
         })
         .await
         .expect("stdio client should connect");
 
         assert_eq!(client.session_id().as_deref(), Some("stdio-test"));
+    }
+
+    /// A command-backed exec-server has no configurable initialize timeout, so
+    /// its connect options must carry the shared 10s default.
+    #[test]
+    fn stdio_connect_options_use_the_default_initialize_timeout() {
+        let options = ExecServerClientConnectOptions::from(StdioExecServerConnectArgs {
+            command: StdioExecServerCommand {
+                program: "sh".to_string(),
+                args: Vec::new(),
+                env: HashMap::new(),
+                cwd: None,
+            },
+            client_name: "stdio-test-client".to_string(),
+            resume_session_id: None,
+        });
+
+        assert_eq!(
+            options.initialize_timeout,
+            crate::client_api::DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT
+        );
+        assert_eq!(options.initialize_timeout, Duration::from_secs(10));
     }
 
     #[cfg(not(windows))]
@@ -1007,7 +1029,6 @@ mod tests {
                     env: HashMap::new(),
                     cwd: None,
                 },
-                initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
             },
         )
         .await
@@ -1031,7 +1052,6 @@ mod tests {
                 cwd: None,
             },
             client_name: "stdio-test-client".to_string(),
-            initialize_timeout: Duration::from_secs(1),
             resume_session_id: None,
         })
         .await
@@ -1065,7 +1085,6 @@ mod tests {
                 cwd: None,
             },
             client_name: "stdio-test-client".to_string(),
-            initialize_timeout: Duration::from_secs(1),
             resume_session_id: None,
         })
         .await
@@ -1108,7 +1127,6 @@ mod tests {
                 cwd: None,
             },
             client_name: "stdio-test-client".to_string(),
-            initialize_timeout: Duration::from_secs(1),
             resume_session_id: None,
         })
         .await;

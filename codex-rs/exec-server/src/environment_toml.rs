@@ -129,14 +129,19 @@ fn parse_environment_toml(
             "environment `{id}` connect_timeout_sec requires url"
         )));
     }
+    if url.is_none() && initialize_timeout_sec.is_some() {
+        return Err(ExecServerError::Protocol(format!(
+            "environment `{id}` initialize_timeout_sec requires url"
+        )));
+    }
 
     let connect_timeout = connect_timeout_sec.unwrap_or(DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT);
-    let initialize_timeout =
-        initialize_timeout_sec.unwrap_or(DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT);
 
     let transport_params = match (url, program) {
         (Some(url), None) => {
             let url = validate_websocket_url(url)?;
+            let initialize_timeout =
+                initialize_timeout_sec.unwrap_or(DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT);
             ExecServerTransportParams::WebSocketUrl {
                 websocket_url: url,
                 connect_timeout,
@@ -158,7 +163,6 @@ fn parse_environment_toml(
                     env: env.unwrap_or_default(),
                     cwd,
                 },
-                initialize_timeout,
             }
         }
         (None, None) | (Some(_), Some(_)) => {
@@ -516,30 +520,21 @@ mod tests {
                     env: HashMap::new(),
                     cwd: Some(config_dir.path().join("workspace")),
                 },
-                initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
             }
         );
     }
 
     #[test]
-    fn toml_provider_parses_configured_transport_timeouts() {
+    fn toml_provider_parses_configured_websocket_timeouts() {
         let provider = TomlEnvironmentProvider::new(EnvironmentsToml {
             default: None,
-            environments: vec![
-                EnvironmentToml {
-                    id: "devbox".to_string(),
-                    url: Some("ws://127.0.0.1:8765".to_string()),
-                    connect_timeout_sec: Some(Duration::from_secs(12)),
-                    initialize_timeout_sec: Some(Duration::from_secs(34)),
-                    ..Default::default()
-                },
-                EnvironmentToml {
-                    id: "ssh-dev".to_string(),
-                    program: Some("ssh".to_string()),
-                    initialize_timeout_sec: Some(Duration::from_secs(56)),
-                    ..Default::default()
-                },
-            ],
+            environments: vec![EnvironmentToml {
+                id: "devbox".to_string(),
+                url: Some("ws://127.0.0.1:8765".to_string()),
+                connect_timeout_sec: Some(Duration::from_secs(12)),
+                initialize_timeout_sec: Some(Duration::from_secs(34)),
+                ..Default::default()
+            }],
         })
         .expect("provider");
 
@@ -551,8 +546,41 @@ mod tests {
                 initialize_timeout: Duration::from_secs(34),
             }
         );
+    }
+
+    #[test]
+    fn toml_provider_rejects_initialize_timeout_sec_for_program_environment() {
+        let err = TomlEnvironmentProvider::new(EnvironmentsToml {
+            default: None,
+            environments: vec![EnvironmentToml {
+                id: "ssh-dev".to_string(),
+                program: Some("ssh".to_string()),
+                initialize_timeout_sec: Some(Duration::from_secs(56)),
+                ..Default::default()
+            }],
+        })
+        .expect_err("initialize_timeout_sec on a program environment should fail");
+
         assert_eq!(
-            provider.environments[1].1,
+            err.to_string(),
+            "exec-server protocol error: environment `ssh-dev` initialize_timeout_sec requires url"
+        );
+    }
+
+    #[test]
+    fn toml_provider_accepts_program_environment_without_initialize_timeout() {
+        let provider = TomlEnvironmentProvider::new(EnvironmentsToml {
+            default: None,
+            environments: vec![EnvironmentToml {
+                id: "ssh-dev".to_string(),
+                program: Some("ssh".to_string()),
+                ..Default::default()
+            }],
+        })
+        .expect("program environment without initialize_timeout_sec should parse");
+
+        assert_eq!(
+            provider.environments[0].1,
             ExecServerTransportParams::StdioCommand {
                 command: StdioExecServerCommand {
                     program: "ssh".to_string(),
@@ -560,7 +588,6 @@ mod tests {
                     env: HashMap::new(),
                     cwd: None,
                 },
-                initialize_timeout: Duration::from_secs(56),
             }
         );
     }
