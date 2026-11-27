@@ -265,7 +265,10 @@ fn classify_injected_context_for_display(item: &RolloutItem) -> DisplayContextDi
     }
 }
 
-/// Whether the display projection would have to rewrite any item in place.
+/// Whether the borrowed display projection would still need the full owned
+/// fallback (duplicate compaction-boundary collapse or legacy summary
+/// insertion). Single injected-context kind rewrites are handled in place and
+/// no longer require it.
 ///
 /// Runs the same [`project_display_slots`] pipeline as the borrowed builder in
 /// probe mode, so the probe and the transform cannot drift apart. The production
@@ -299,11 +302,13 @@ pub(crate) fn build_display_turns_from_owned_rollout_items_for_thread(
     build_display_turns_from_projection_items(&projection_items)
 }
 
-/// Borrowed projection for the no-rewrite fast path.
+/// Borrowed projection fast path.
 ///
-/// Runs the same pipeline as the probe. Returns `None` when the projection
-/// would need an in-place rewrite, so a mistaken call in release cannot emit a
-/// half-rewritten view: the caller must fall back to an owned path.
+/// Runs the same pipeline as the probe. A single injected-context kind rewrite
+/// is materialized in place (one owned clone) and handled here. Returns `None`
+/// only when the projection needs a whole-history owned fallback that cannot be
+/// expressed per item (duplicate compaction-boundary collapse or legacy summary
+/// insertion); the caller must then run the owned path.
 fn build_display_turns_from_borrowed_rollout_items(
     rollout_items: &[&RolloutItem],
     requested_thread_id: Option<ThreadId>,
@@ -312,11 +317,16 @@ fn build_display_turns_from_borrowed_rollout_items(
         .iter()
         .map(|item| DisplaySlot::Borrowed(item))
         .collect();
-    let projection = project_display_slots(slots, requested_thread_id, false);
-    if projection.needs_owned {
+    let DisplayProjection { slots, needs_owned } =
+        project_display_slots(slots, requested_thread_id, false);
+    if needs_owned {
         return None;
     }
-    let limited = slots_into_refs(projection.slots);
+    // The slots now borrow the input items except for the rare single-item
+    // rewrites, which materialized an owned copy in place. Borrowing from the
+    // still-live slot vector lets us reuse untouched items without cloning the
+    // whole history.
+    let limited: Vec<&RolloutItem> = slots.iter().map(DisplaySlot::item).collect();
     let mut turns = thread_history::build_turns_from_rollout_item_refs(&limited);
     merge_associated_compaction_tools(&mut turns);
     Some(turns)
@@ -327,8 +337,9 @@ fn build_display_turns_from_borrowed_rollout_items(
 /// Stages run in order and must stay ordered: filter/normalize drops ordinary
 /// initialization before the legacy-summary scan sees the prefix, and collapse
 /// replaces a boundary's payload with the newest copy while keeping its first
-/// position. In borrowed mode (`owned == false`) no [`RolloutItem`] is cloned;
-/// stages that would need to rewrite instead set `needs_owned`.
+/// position. In borrowed mode (`owned == false`) a single injected-context kind
+/// rewrite clones just that one item; stages that would need a whole-history
+/// rewrite instead set `needs_owned`.
 fn project_display_slots<'a>(
     mut slots: Vec<DisplaySlot<'a>>,
     requested_thread_id: Option<ThreadId>,
@@ -361,13 +372,39 @@ fn stage_filter_normalize<'a>(
                 if owned {
                     kept.push(rewrite_slot(slot, kind));
                 } else {
-                    *needs_owned = true;
-                    kept.push(slot);
+                    // Clone only the single item that needs its injected-context
+                    // kind rewritten, instead of materializing the whole
+                    // history. The remaining slots stay borrowed.
+                    kept.push(DisplaySlot::Owned(rewrite_borrowed_slot(slot.item(), kind)));
                 }
             }
         }
     }
     kept
+}
+
+/// Clone exactly one item and rewrite its injected-context kind. Used by the
+/// borrowed projection so a single rewrite no longer forces a full-history
+/// deep clone.
+fn rewrite_borrowed_slot(
+    item: &RolloutItem,
+    kind: protocol::items::InjectedContextKind,
+) -> RolloutItem {
+    let mut item = item.clone();
+    rewrite_injected_context_kind(&mut item, kind);
+    item
+}
+
+/// In-place rewrite of an item's injected-context kind, if it is one.
+fn rewrite_injected_context_kind(
+    item: &mut RolloutItem,
+    kind: protocol::items::InjectedContextKind,
+) {
+    if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
+        && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
+    {
+        context.kind = Some(kind);
+    }
 }
 
 /// Preserve a kept slot without cloning in borrowed mode; materialize an owned
@@ -394,11 +431,7 @@ fn rewrite_slot<'a>(
         DisplaySlot::CloneOnKeep(item) => item.clone(),
         DisplaySlot::Owned(item) => item,
     };
-    if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item
-        && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
-    {
-        context.kind = Some(kind);
-    }
+    rewrite_injected_context_kind(&mut item, kind);
     DisplaySlot::Owned(item)
 }
 
@@ -470,13 +503,17 @@ fn compaction_boundary_item_id(item: &RolloutItem) -> Option<String> {
     }
 }
 
+/// Test-only helper: returns the surviving references from a borrowed-mode
+/// projection. The production borrowed path borrows from the live slot vector
+/// instead, because it may hold one owned (rewritten) slot.
+#[cfg(test)]
 fn slots_into_refs(slots: Vec<DisplaySlot<'_>>) -> Vec<&RolloutItem> {
     slots
         .into_iter()
         .map(|slot| match slot {
             DisplaySlot::Borrowed(item) | DisplaySlot::CloneOnKeep(item) => item,
             DisplaySlot::Owned(_) => {
-                unreachable!("borrowed projection only holds borrowed slots")
+                unreachable!("test borrowed projections only build borrowed slots")
             }
         })
         .collect()
@@ -4430,6 +4467,45 @@ mod restore_persisted_injected_context_turns_tests {
         })
     }
 
+    /// A large history: one `initialization -> compaction` rewrite followed by
+    /// `turns` distinct user/agent turns (each on its own turn id so the
+    /// projection does not collapse them).
+    fn large_rewrite_history(thread_id: ThreadId, turns: usize) -> Vec<RolloutItem> {
+        let mut items = Vec::new();
+        items.push(completed_context_for_thread(
+            thread_id,
+            "init-rewrite",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        ));
+        let with_turn = |mut item: RolloutItem, turn_id: &str| {
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.turn_id = turn_id.to_string();
+            }
+            item
+        };
+        for turn in 0..turns {
+            let turn_id = format!("turn-{turn}");
+            items.push(with_turn(
+                completed_user_for_thread(
+                    thread_id,
+                    &format!("user-{turn}"),
+                    &format!("hello {turn}"),
+                ),
+                &turn_id,
+            ));
+            items.push(with_turn(
+                completed_agent_for_thread(
+                    thread_id,
+                    &format!("agent-{turn}"),
+                    &format!("hi {turn}"),
+                ),
+                &turn_id,
+            ));
+        }
+        items
+    }
+
     #[test]
     fn shared_projection_fast_path_matches_owned_for_plain_history() {
         let thread_id = ThreadId::new();
@@ -4452,17 +4528,19 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn shared_projection_falls_back_for_compaction_reason_initialization_rewrite() {
+    fn shared_projection_handles_compaction_reason_initialization_rewrite_without_fallback() {
         let thread_id = ThreadId::new();
         // `injection_reason = "compaction"` makes the owned path rewrite the
-        // kind to `CompactionBoundary`, which borrowed items cannot express.
+        // kind to `CompactionBoundary`. A single rewrite is now materialized as
+        // one owned slot in place, so the borrowed path no longer needs a
+        // full-history fallback and must still match the owned projection.
         let items = vec![completed_context_for_thread(
             thread_id,
             "init-1",
             protocol::items::InjectedContextKind::Initialization,
             Vec::new(),
         )];
-        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
 
         // Same rewrite for the tools variant, which becomes `CompactionTools`.
         let items = vec![completed_context_for_thread(
@@ -4471,7 +4549,7 @@ mod restore_persisted_injected_context_turns_tests {
             protocol::items::InjectedContextKind::InitializationTools,
             Vec::new(),
         )];
-        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
     }
 
     #[test]
@@ -4661,10 +4739,13 @@ mod restore_persisted_injected_context_turns_tests {
         let owned_turns =
             build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
         assert_eq!(turns_json(&clone_turns), turns_json(&owned_turns));
-        assert!(
-            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id)).is_none(),
-            "rewrite cases must refuse the borrowed path"
-        );
+        // A single initialization->compaction rewrite is now materialized as one
+        // owned slot in place, so the borrowed path handles it without cloning
+        // the whole history and must match the owned projection exactly.
+        let borrowed_turns =
+            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+                .expect("single rewrite is handled on the borrowed path");
+        assert_eq!(turns_json(&clone_turns), turns_json(&borrowed_turns));
     }
 
     #[test]
@@ -4722,10 +4803,11 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn shared_projection_entry_declines_rewrite_and_owned_fallback_applies() {
+    fn shared_projection_entry_handles_single_rewrite_and_matches_owned() {
         let thread_id = ThreadId::new();
-        // A compaction-reason Initialization forces an in-place rewrite, so the
-        // shared entry point must decline and leave the caller to run the owned
+        // A compaction-reason Initialization forces an in-place kind rewrite.
+        // That single item is now materialized in place, so the shared entry
+        // point succeeds and must produce the same applied view as the owned
         // path. This is the production selection branch in listing.rs.
         let items = vec![
             completed_context_for_thread(
@@ -4743,16 +4825,146 @@ mod restore_persisted_injected_context_turns_tests {
             &refs,
             Some(thread_id),
         );
-        assert!(!projected, "rewrite case must decline the shared path");
+        assert!(projected, "single rewrite is handled by the shared path");
 
-        // The owned fallback produces the same applied view as the slice entry.
         let mut expected_thread = thread_with_turns(Vec::new());
-        populate_projected_display_turns_from_rollout_items(&mut expected_thread, &items);
-        populate_projected_display_turns_from_owned_rollout_items(&mut thread, items);
+        populate_projected_display_turns_from_owned_rollout_items(&mut expected_thread, items);
         assert_eq!(
             turns_json(&thread.turns),
             turns_json(&expected_thread.turns)
         );
+    }
+
+    /// A large history (>=100 turns) containing a single
+    /// `initialization -> compaction` rewrite must be projected by the borrowed
+    /// path (no full-history fallback) and match the owned projection exactly.
+    #[test]
+    fn large_history_single_rewrite_borrowed_path_matches_owned() {
+        let thread_id = ThreadId::new();
+        let items = large_rewrite_history(thread_id, /*turns*/ 120);
+
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let owned_turns =
+            build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+        assert!(
+            owned_turns.len() >= 100,
+            "fixture must produce a large turn list, got {}",
+            owned_turns.len()
+        );
+        let borrowed_turns =
+            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+                .expect("a single rewrite must not force the owned fallback");
+        assert_eq!(
+            turns_json(&owned_turns),
+            turns_json(&borrowed_turns),
+            "large-history borrowed projection must equal the owned projection"
+        );
+        // And the probe must agree: no full owned fallback is required.
+        assert!(!display_projection_requires_owned_rewrite(
+            &refs,
+            Some(thread_id)
+        ));
+    }
+
+    /// Reverse guard: a *duplicate* compaction boundary still needs the owned
+    /// fallback (its newest payload moves to the first position), so the probe
+    /// must keep reporting a required fallback there. If the single-rewrite
+    /// fast path were ever broadened to swallow duplicate-boundary collapse, the
+    /// borrowed path would silently diverge from the owned projection and this
+    /// assertion would catch it.
+    #[test]
+    fn duplicate_boundary_still_requires_owned_fallback() {
+        let thread_id = ThreadId::new();
+        let with_turn = |mut item: RolloutItem, turn_id: &str| {
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.turn_id = turn_id.to_string();
+            }
+            item
+        };
+        let items = vec![
+            with_turn(
+                completed_context_for_thread(
+                    thread_id,
+                    "boundary-dup",
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                    Vec::new(),
+                ),
+                "turn-old",
+            ),
+            with_turn(
+                completed_user_for_thread(thread_id, "user-1", "hello"),
+                "turn-middle",
+            ),
+            with_turn(
+                completed_context_for_thread(
+                    thread_id,
+                    "boundary-dup",
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                    vec![protocol::items::InjectedContextSection {
+                        id: Some("boundary-dup:0".to_string()),
+                        kind: "other".to_string(),
+                        channel: Some("developer".to_string()),
+                        placement: Some("compactionBoundary".to_string()),
+                        order: Some(0),
+                        label: "Instructions".to_string(),
+                        text: "newer payload".to_string(),
+                        structured: None,
+                    }],
+                ),
+                "turn-new",
+            ),
+        ];
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        assert!(
+            display_projection_requires_owned_rewrite(&refs, Some(thread_id)),
+            "duplicate boundaries must still require the owned fallback"
+        );
+        assert!(
+            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id)).is_none(),
+            "the borrowed path must decline duplicate-boundary collapse"
+        );
+    }
+
+    /// Both `include_turns` modes must go through the cached projection helper
+    /// with identical full-turn output; `include_turns=false` only clears the
+    /// turns afterwards and must not change any other field.
+    #[test]
+    fn cached_projection_include_turns_modes_match() {
+        use crate::request_processors::thread_processor::turn_projection_cache::populate_projected_display_turns_cached;
+        let thread_id = ThreadId::new();
+        let items = large_rewrite_history(thread_id, /*turns*/ 120);
+        let arc_items: Vec<std::sync::Arc<RolloutItem>> =
+            items.iter().cloned().map(std::sync::Arc::new).collect();
+
+        let mut with_turns = thread_with_turns(Vec::new());
+        populate_projected_display_turns_cached(
+            &mut with_turns,
+            &arc_items,
+            Some(thread_id),
+            /*revision*/ 1,
+            /*include_turns*/ true,
+        );
+        let mut without_turns = thread_with_turns(Vec::new());
+        populate_projected_display_turns_cached(
+            &mut without_turns,
+            &arc_items,
+            Some(thread_id),
+            /*revision*/ 1,
+            /*include_turns*/ false,
+        );
+
+        assert!(
+            with_turns.turns.len() >= 100,
+            "include_turns=true must return the full turn list"
+        );
+        assert!(
+            without_turns.turns.is_empty(),
+            "include_turns=false must clear the turn list"
+        );
+        // Every non-turn field is identical between the two modes.
+        let mut expected_without = with_turns.clone();
+        expected_without.turns.clear();
+        assert_eq!(without_turns, expected_without);
     }
 
     #[test]

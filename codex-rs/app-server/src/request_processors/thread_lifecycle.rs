@@ -2081,6 +2081,50 @@ mod tests {
         assert_eq!(runtime.listener_handle_calls.load(Ordering::SeqCst), 0);
     }
 
+    /// Re-reading an already-attached thread must not start a second listener
+    /// task: the generation (which identifies the running task) stays the same
+    /// and the fast path never resolves a listener handle.
+    #[tokio::test]
+    async fn listener_attach_twice_does_not_restart_task() {
+        let thread_id = ThreadId::new();
+        let session_id = SessionId::new();
+        let connection_id = ConnectionId(21);
+        // Each fast-path attach reads live info once; provide one per attach.
+        let runtime = Arc::new(FakeListenerRuntime::new(vec![
+            live_info(session_id),
+            live_info(session_id),
+            live_info(session_id),
+        ]));
+        let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
+        let thread_state = context.thread_state_manager.thread_state(thread_id).await;
+        let (cancel_tx, _cancel_rx) = oneshot::channel();
+        thread_state
+            .lock()
+            .await
+            .set_listener(cancel_tx, session_id, Default::default());
+        let generation_after_attach = thread_state.lock().await.listener_generation;
+
+        for _ in 0..3 {
+            let result =
+                ensure_conversation_listener(context.clone(), thread_id, connection_id).await;
+            assert!(matches!(
+                result,
+                Ok(EnsureConversationListenerResult::Attached)
+            ));
+        }
+
+        assert_eq!(
+            thread_state.lock().await.listener_generation,
+            generation_after_attach,
+            "repeat attaches must reuse the running listener task"
+        );
+        assert_eq!(
+            runtime.listener_handle_calls.load(Ordering::SeqCst),
+            0,
+            "the fast path must never resolve a listener handle"
+        );
+    }
+
     #[tokio::test]
     async fn listener_attach_second_fence_uses_replacement_session_generation() {
         let thread_id = ThreadId::new();
