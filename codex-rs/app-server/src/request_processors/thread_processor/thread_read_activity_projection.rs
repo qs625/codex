@@ -4788,6 +4788,10 @@ mod restore_persisted_injected_context_turns_tests {
     /// Build a `Thread` by applying both the borrowed (old) and owned (new)
     /// projection paths, and assert every field is identical. Returns the
     /// applied thread from the new path for extra assertions.
+    ///
+    /// Both paths run the same prune step, so this locks the `Owned` vs
+    /// `CloneOnKeep` slot equivalence only; prune/metadata-shell behavior is
+    /// covered by the dedicated prune tests below.
     fn assert_owned_matches_borrowed(thread_id: Option<ThreadId>, items: &[RolloutItem]) -> Thread {
         let mut old_thread = thread_with_turns(Vec::new());
         prepare_persisted_display_projection(thread_id, items).apply(&mut old_thread);
@@ -4909,6 +4913,10 @@ mod restore_persisted_injected_context_turns_tests {
     /// The prune step (which the metadata-shell optimization touches) must
     /// still restore a legacy initialization fact from before the latest
     /// boundary, exactly as before. Mirrors the proven fixture shape.
+    ///
+    /// The source turn's items are all dropped, so it is re-inserted from the
+    /// captured metadata shell. Non-default metadata below is asserted on the
+    /// re-inserted turn, so a shell that stops copying any field fails here.
     #[test]
     fn pruning_metadata_shell_still_restores_legacy_initialization() {
         let turn = |id: &str, items: Vec<ThreadItem>| Turn {
@@ -4930,7 +4938,19 @@ mod restore_persisted_injected_context_turns_tests {
             sections: Vec::new(),
         };
         let mut turns = vec![
-            turn("initialization", vec![init("init-a", "initialization")]),
+            Turn {
+                status: TurnStatus::Interrupted,
+                items_view: TurnItemsView::Summary,
+                error: Some(TurnError {
+                    message: "interrupted during initialization".into(),
+                    codex_error_info: None,
+                    additional_details: Some("shell must preserve this".into()),
+                }),
+                started_at: Some(1_700_000_001),
+                completed_at: Some(1_700_000_002),
+                duration_ms: Some(1_000),
+                ..turn("initialization", vec![init("init-a", "initialization")])
+            },
             turn(
                 "first-compact",
                 vec![
@@ -4983,6 +5003,21 @@ mod restore_persisted_injected_context_turns_tests {
                 .flat_map(|t| t.items.iter())
                 .any(|i| i.id() == "compact-2")
         );
+        let restored = turns
+            .iter()
+            .find(|t| t.items.iter().any(|item| item.id() == "init-a"))
+            .expect("legacy initialization fact must be restored into a turn");
+        assert_eq!(restored.id, "initialization");
+        assert_eq!(restored.items.len(), 1, "only the boundary item is kept");
+        assert_eq!(restored.status, TurnStatus::Interrupted);
+        assert_eq!(restored.items_view, TurnItemsView::Summary);
+        assert_eq!(
+            restored.error.as_ref().map(|error| error.message.as_str()),
+            Some("interrupted during initialization")
+        );
+        assert_eq!(restored.started_at, Some(1_700_000_001));
+        assert_eq!(restored.completed_at, Some(1_700_000_002));
+        assert_eq!(restored.duration_ms, Some(1_000));
     }
 
     /// Reverse-verification anchor: a correct prune must keep the latest

@@ -816,17 +816,28 @@ fn is_compaction_tools_item(item: &ThreadItem) -> bool {
 /// whole `items` vector just to read `source_turn.id`/`status` was a large,
 /// discarded deep copy on long histories. `restore_boundary_fact` always
 /// replaces `items` with the single boundary item, so an empty shell is
-/// equivalent.
+/// equivalent. Destructure exhaustively so adding a `Turn` field fails to
+/// compile instead of silently dropping it here.
 fn turn_metadata_shell(turn: &Turn) -> Turn {
+    let Turn {
+        id,
+        items: _,
+        items_view,
+        status,
+        error,
+        started_at,
+        completed_at,
+        duration_ms,
+    } = turn;
     Turn {
-        id: turn.id.clone(),
+        id: id.clone(),
         items: Vec::new(),
-        items_view: turn.items_view,
-        status: turn.status.clone(),
-        error: turn.error.clone(),
-        started_at: turn.started_at,
-        completed_at: turn.completed_at,
-        duration_ms: turn.duration_ms,
+        items_view: *items_view,
+        status: status.clone(),
+        error: error.clone(),
+        started_at: *started_at,
+        completed_at: *completed_at,
+        duration_ms: *duration_ms,
     }
 }
 
