@@ -10586,8 +10586,11 @@ button.input-fact-content {
   outline-offset: 2px;
 }
 
-/* Project task board (right panel, view 8). */
-.project-task-panel {
+/* Project tasks inside Thread analysis. The status colour tokens live on the
+   list card (which holds the tabs, cards and the task detail) so the detail
+   status pill and decision block resolve them; the flat card itself uses
+   literal values so it reads correctly outside this card too. */
+.project-task-list-card {
   /* Status colours are auxiliary: glyph + label + count always carry the
      meaning too. Light values are the design's verified pairs (todo 6.99:1,
      doing 6.07:1, done 5.73:1, decision 5.59:1); dark values are reserved
@@ -10608,65 +10611,28 @@ button.input-fact-content {
   --ptb-done-bg-dark: #17251c;
   --ptb-decision-fg-dark: #e8c58a;
   --ptb-decision-bg-dark: #2a2216;
+}
+
+/* The analysis task section stacks the create form, the sync note and the
+   list; each child is already spaced, so only the form/note need a gap. */
+.project-task-list-section {
   display: flex;
-  flex: 1;
   min-width: 0;
-  min-height: 0;
   flex-direction: column;
-  container-type: inline-size;
-  container-name: project-task-panel;
+  gap: 8px;
 }
 
-.project-task-new-task {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.project-task-new-task-icon {
-  display: none;
-  font-size: 15px;
-  line-height: 1;
-}
-
-/* At the design's 271px content width the header action collapses to a 28px
-   plus icon; the accessible name comes from aria-label. The threshold stays
-   below the default 31% panel width so the label is still visible there. */
-@container project-task-panel (max-width: 380px) {
-  .project-task-new-task {
-    width: 28px;
-    height: 28px;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .project-task-new-task-label {
-    display: none;
-  }
-
-  .project-task-new-task-icon {
-    display: inline;
-  }
-}
-
-.project-task-header {
-  align-items: flex-start;
-}
-
-.project-task-scope {
-  display: block;
-  margin-top: 3px;
-  overflow: hidden;
-  color: #78716c;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.project-task-header-actions {
+.project-task-list-header-actions {
   display: flex;
   flex: none;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-task-list-empty {
+  margin: 8px 0 0;
+  color: #78716c;
+  font-size: 12px;
 }
 
 .project-task-action {
@@ -10726,98 +10692,6 @@ button.input-fact-content {
 .project-task-note-warn {
   background: rgba(255, 251, 235, 0.8);
   color: #92400e;
-}
-
-.project-task-board {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(210px, 1fr);
-  gap: 10px;
-  flex: 1;
-  min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding: 10px 12px;
-}
-
-.project-task-column {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  min-height: 0;
-  border-radius: 12px;
-  background: rgba(28, 25, 23, 0.03);
-}
-
-/* 2px left edge tinted per status: auxiliary to the glyph and label. */
-.project-task-column.todo {
-  border-left: 2px solid var(--ptb-todo-fg);
-}
-
-.project-task-column.doing {
-  border-left: 2px solid var(--ptb-doing-fg);
-}
-
-.project-task-column.done {
-  border-left: 2px solid var(--ptb-done-fg);
-}
-
-.project-task-column.todo .project-task-column-label,
-.project-task-column.todo .project-task-status-glyph {
-  color: var(--ptb-todo-fg);
-}
-
-.project-task-column.doing .project-task-column-label,
-.project-task-column.doing .project-task-status-glyph {
-  color: var(--ptb-doing-fg);
-}
-
-.project-task-column.done .project-task-column-label,
-.project-task-column.done .project-task-status-glyph {
-  color: var(--ptb-done-fg);
-}
-
-.project-task-column-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.project-task-column-count {
-  color: #78716c;
-  font-weight: 500;
-}
-
-.project-task-column.todo .project-task-column-count {
-  color: var(--ptb-todo-fg);
-}
-
-.project-task-column.doing .project-task-column-count {
-  color: var(--ptb-doing-fg);
-}
-
-.project-task-column.done .project-task-column-count {
-  color: var(--ptb-done-fg);
-}
-
-.project-task-column-empty {
-  margin: 0;
-  padding: 2px 2px 6px;
-  color: #78716c;
-  font-size: 11px;
-}
-
-.project-task-column-body {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  padding: 0 8px 10px;
 }
 
 /* Task list inside Thread analysis: one status at a time behind a tab strip. */
@@ -10945,8 +10819,9 @@ button.input-fact-content {
   justify-content: center;
   border-radius: 999px;
   background: #eef4fa;
-  /* Literal value of the panel's doing token: the card must read correctly
-     outside `.project-task-panel`, so it does not rely on inherited vars. */
+  /* Literal value of the doing token: the card must read correctly outside the
+     `.project-task-list-card` token scope, so it does not rely on inherited
+     vars. */
   color: #2f5f8a;
   font-size: 10px;
   font-weight: 700;
@@ -11003,8 +10878,8 @@ button.input-fact-content {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  /* Literal value of the panel's decision token, for the same reason as the
-     avatar above: the card must read correctly outside `.project-task-panel`. */
+  /* Literal value of the decision token, for the same reason as the avatar
+     above: the card must read correctly outside `.project-task-list-card`. */
   color: #8a5a12;
   font-size: 11px;
 }
@@ -11012,17 +10887,6 @@ button.input-fact-content {
 .project-task-decision-prompt {
   color: #78716c;
   overflow-wrap: anywhere;
-}
-
-.project-task-empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 24px 16px;
-  color: #57534e;
-  font-size: 12px;
 }
 
 .project-task-form {

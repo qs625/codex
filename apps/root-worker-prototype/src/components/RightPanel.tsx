@@ -24,7 +24,6 @@ import {
   PencilIcon,
   RefreshIcon,
   SaveIcon,
-  TaskBoardIcon,
   TerminalIcon,
   XIcon,
 } from "./icons";
@@ -63,10 +62,7 @@ import { buildGitPanelViewModel, isGitGraphCommit } from "../lib/gitPanelView";
 import { filePreviewOpenInBrowserActionVisible } from "../lib/filePreviewBrowser";
 import { MarkdownContent, type OpenUserLink } from "../lib/markdown";
 import { resolveRightPanelTabClick } from "../lib/rightPanelView";
-import {
-  ProjectTaskBoardPanel,
-  ProjectTaskListSection,
-} from "./ProjectTaskBoardPanel";
+import { ProjectTaskListSection } from "./ProjectTaskBoardPanel";
 import type { BrowserAnnotationDraft } from "../lib/browserAnnotation";
 import {
   hasWorkspaceObjectDragData,
@@ -194,7 +190,6 @@ const GIT_COMMIT_FILES_STATE_HEIGHT = 34;
 const GIT_COMMIT_FILES_BLOCK_MARGIN_BOTTOM = 6;
 import { useI18n } from "../i18n/react";
 import { workspaceText } from "../i18n/catalogs/workspace";
-import { projectTasksText } from "../i18n/catalogs/projectTasks";
 import { initText } from "../i18n/catalogs/initContext";
 import { filesText } from "../i18n/catalogs/files";
 import { displayUiError } from "../lib/shared";
@@ -400,20 +395,6 @@ export function RightPanel({
     useState(0);
   const [contextTooltipVisible, setContextTooltipVisible] = useState(false);
   const initContextScrollByThreadRef = useRef<Map<string, number>>(new Map());
-  const [projectTaskCount, setProjectTaskCount] = useState(0);
-  const [projectTaskCreateOpen, setProjectTaskCreateOpen] = useState(false);
-  // The board unmounts when the user switches views, so a count it reported
-  // for one project would otherwise linger on the rail badge for another
-  // thread. Clearing on deactivate keeps the badge honest; opening the board
-  // refetches and reports the real count.
-  const isProjectTaskBoardActive =
-    activeView === "project-task-board" && !isCollapsed;
-  useEffect(() => {
-    if (!isProjectTaskBoardActive) {
-      setProjectTaskCount(0);
-      setProjectTaskCreateOpen(false);
-    }
-  }, [isProjectTaskBoardActive]);
 
   const {
     clearGitDiffPreview,
@@ -603,19 +584,6 @@ export function RightPanel({
               />
             ) : activeView === "workflow" ? (
               <WorkflowPanel model={workflowPanel} />
-            ) : activeView === "project-task-board" ? (
-              <ProjectTaskBoardPanel
-                cwd={threadProjectTaskCwd}
-                active={!isCollapsed}
-                createFormOpen={projectTaskCreateOpen}
-                onRequestCreate={() => setProjectTaskCreateOpen(true)}
-                onCloseCreate={() => setProjectTaskCreateOpen(false)}
-                onTaskCreated={() => {
-                  setProjectTaskCreateOpen(false);
-                }}
-                onTaskCountChange={setProjectTaskCount}
-                onSendTaskMessage={onSendProjectTaskMessage}
-              />
             ) : (
               <FilePreviewPanel
                 expandedTreeDirectories={expandedTreeDirectories}
@@ -708,12 +676,6 @@ export function RightPanel({
                     : workflowPanel.runs.length > 0
                       ? String(workflowPanel.runs.length)
                       : "",
-              },
-              {
-                view: "project-task-board",
-                label: projectTasksText()("view"),
-                icon: <TaskBoardIcon />,
-                badge: projectTaskCount > 0 ? String(projectTaskCount) : "",
               },
             ] satisfies Array<{
               view: RightPanelView;
