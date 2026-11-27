@@ -3007,6 +3007,98 @@ async fn head_scan_filter_stops_after_session_meta_for_rejected_source() {
     );
 }
 
+/// `read_session_meta_line` must decode only the leading record. The cold
+/// resume path calls it several times per `thread/read`; collecting the whole
+/// `HEAD_RECORD_LIMIT` window made each call parse multi-megabyte bodies that
+/// the caller never looks at.
+#[tokio::test]
+async fn read_session_meta_line_stops_after_the_leading_record() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let uuid = Uuid::from_u128(934);
+    let mut lines = Vec::new();
+    for index in 0..9 {
+        lines.push(big_turn_context(&format!("turn-{index}"), 400_000));
+    }
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    crate::list::take_head_bytes_read();
+    crate::list::take_head_records_decoded();
+    let meta_line = crate::list::read_session_meta_line(&path)
+        .await
+        .expect("meta line should be readable");
+    let bytes_read = crate::list::take_head_bytes_read();
+    let records_decoded = crate::list::take_head_records_decoded();
+
+    assert_eq!(meta_line.meta.id.to_string(), uuid.to_string());
+    // Only the tiny `session_meta` line may be read/decoded; the ~3.6MB body
+    // below it must never be decoded. `HEAD_RECORD_LIMIT` decodes would mean the
+    // old whole-window projection came back.
+    assert!(
+        bytes_read < 64 * 1024,
+        "read_session_meta_line must stop after the leading record, read {bytes_read} bytes"
+    );
+    assert!(
+        records_decoded <= 1,
+        "read_session_meta_line decoded {records_decoded} head records, expected at most 1"
+    );
+}
+
+/// Equivalence: the optimized first-record read returns exactly what the old
+/// `read_head_for_summary(..).first()` projection produced, including for
+/// leading non-meta records that must be skipped.
+#[tokio::test]
+async fn read_session_meta_line_matches_head_first_record() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let uuid = Uuid::from_u128(935);
+    let lines = vec![
+        big_turn_context("leading-context", 100),
+        user_message_event("hello"),
+    ];
+    write_head_summary_fixture(&path, summary_meta(uuid), &lines);
+
+    let reference = crate::list::reference_head_for_summary_for_tests(&path)
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .expect("reference head must contain session_meta");
+    let reference: protocol::protocol::SessionMetaLine =
+        serde_json::from_value(reference).expect("reference first record is session_meta");
+    let optimized = crate::list::read_session_meta_line(&path).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(optimized).unwrap(),
+        serde_json::to_value(reference).unwrap(),
+        "optimized first-record read must match the old head projection"
+    );
+}
+
+/// A rollout that does not start with `session_meta` still fails, so the
+/// optimized reader cannot start accepting malformed/legacy heads.
+#[tokio::test]
+async fn read_session_meta_line_rejects_leading_response_item() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let mut file = File::create(&path).unwrap();
+    writeln!(
+        file,
+        r#"{{"timestamp":"2025-01-03T12:00:00Z","type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"no meta here"}}]}}}}"#
+    )
+    .unwrap();
+    drop(file);
+
+    let error = crate::list::read_session_meta_line(&path)
+        .await
+        .expect_err("a rollout without leading session_meta must be rejected");
+    assert!(
+        error
+            .to_string()
+            .contains("does not start with session metadata"),
+        "unexpected error: {error}"
+    );
+}
+
 /// The filter push-down must not change which files are kept: a file whose
 /// source passes the filter still yields the full summary.
 #[tokio::test]

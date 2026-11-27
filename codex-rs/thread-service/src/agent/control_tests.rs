@@ -2086,6 +2086,83 @@ async fn legacy_user_roots_with_shared_cwd_test_body() {
     }
 }
 
+/// The global agent-path scan must skip rows that already persisted a different
+/// path. Those rows can never match `agent_path`
+/// (`persisted_target_matches_agent_path` rejects any non-equal persisted path,
+/// and the legacy-chat materialization only writes rows with no path), so
+/// visiting them only pays the per-row availability and spawn-root queries.
+///
+/// The assertion is on the exact-path metadata reads the scan performs: with
+/// the pre-filter, resolving one chat path out of three persisted threads reads
+/// metadata for at most that one thread. Without it, every row is read.
+#[test]
+fn agent_path_scan_skips_rows_with_a_different_persisted_path() {
+    run_large_resume_test(agent_path_scan_skips_rows_with_a_different_persisted_path_body);
+}
+
+async fn agent_path_scan_skips_rows_with_a_different_persisted_path_body() {
+    let harness = AgentControlHarness::new().await;
+    let mut threads = Vec::new();
+    for name in ["/scan_skip_a", "/scan_skip_b", "/scan_skip_c"] {
+        let started = harness
+            .manager
+            .start_thread_with_options(crate::thread::StartThreadOptions {
+                config: harness.config.clone(),
+                initial_history: InitialHistory::New,
+                session_source: None,
+                agent_metadata: Some(AgentMetadata {
+                    agent_path: Some(AgentPath::try_from(name).expect("agent path")),
+                    ..Default::default()
+                }),
+                thread_source: Some(ThreadSource::User),
+                dynamic_tools: Vec::new(),
+                persist_extended_history: false,
+                metrics_service_name: None,
+                parent_trace: None,
+                environments: Vec::new(),
+            })
+            .await
+            .expect("root should start");
+        persist_thread_for_tree_resume(&started.thread, "scan target persisted").await;
+        emit_turn_complete(&started.thread, "scan target done").await;
+        started
+            .thread
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("rollout should flush");
+        threads.push((started.thread_id, name));
+    }
+
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let target_path = AgentPath::try_from(threads[0].1).expect("target path");
+    let visited_before = restarted_control.agent_path_scan_rows_visited();
+    restarted_control
+        .ensure_persisted_agent_path_materialization(&target_path, Some(threads[0].0))
+        .await
+        .expect("the owning thread must still pass the uniqueness check");
+    let visited_after = restarted_control.agent_path_scan_rows_visited();
+    assert_eq!(
+        visited_after - visited_before,
+        1,
+        "only the row that already owns this path may be visited; rows with a different \
+         persisted path must be skipped before any per-row lookup"
+    );
+
+    let conflicting_path = AgentPath::try_from(threads[1].1).expect("conflicting path");
+    let error = restarted_control
+        .ensure_persisted_agent_path_materialization(&conflicting_path, None)
+        .await
+        .expect_err("a different owner must still be reported");
+    assert!(
+        error
+            .to_string()
+            .contains("already belongs to persisted thread"),
+        "unexpected error: {error}"
+    );
+}
+
 #[test]
 fn untyped_legacy_user_root_does_not_gain_a_generated_chat_path() {
     run_large_resume_test(untyped_legacy_user_root_does_not_gain_a_generated_chat_path_body);
