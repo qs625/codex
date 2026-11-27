@@ -117,7 +117,7 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 
 任务入队、派发、阻塞变化、owner 收尾、merge、交付或队列刷新时使用用户级 `$maintain-project-memory` skill 的进度维护规则，定点更新活跃队列并归档完成记录；无状态变化不重写。
 
-**不要使用 `update_plan`。** 该工具已从工具服务中删除（`bd1f159a5e`），任何调用都会落到 `ToolDomain::Legacy` 并返回 `Fatal: tool domain legacy is not classified`，**直接中断当前 turn**，会丢掉未提交的改动、未完成的验证和未发出的回报。跨 turn 的任务状态一律以任务面板 `manage_project_tasks` 为准；本 turn 内的执行顺序直接在当前回复里说明即可。
+**不要使用已删除的 `update_plan`。** 跨 turn 的任务状态以任务面板 `manage_project_tasks` 为准。本 turn 的执行顺序在当前回复中说明。
 
 ## 标准流程
 

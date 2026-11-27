@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Input 来源标识 + reply tool · 设计 Review</title>
+<style>
+  :root{
+    --bg:#fafaf9; --panel:#fefdfb; --line:rgba(0,0,0,.08); --line-strong:rgba(0,0,0,.14);
+    --text:#1d1d1f; --muted:#6b6b70; --accent:#3b6ef5; --ok:#1f8a4c; --warn:#b23b3b;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"SF Pro Display","Segoe UI",sans-serif;
+    font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  .layout{display:grid; grid-template-columns:232px minmax(0,1fr); min-height:100vh}
+  /* ---------- left nav ---------- */
+  nav.toc{
+    position:sticky; top:0; align-self:start; height:100vh; overflow-y:auto;
+    padding:22px 16px 32px; border-right:1px solid var(--line);
+    background:rgba(250,250,249,.9); backdrop-filter:blur(8px);
+  }
+  nav.toc .brand{font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:14px}
+  nav.toc ol{list-style:none; margin:0; padding:0; counter-reset:s}
+  nav.toc li{margin:0 0 2px}
+  nav.toc a{
+    display:block; padding:6px 10px; border-radius:8px; color:var(--text);
+    text-decoration:none; font-size:13px; line-height:1.4;
+  }
+  nav.toc a:hover{background:rgba(0,0,0,.05)}
+  nav.toc a .n{color:var(--muted); font-variant-numeric:tabular-nums; margin-right:7px}
+  nav.toc .sep{height:1px; background:var(--line); margin:12px 6px}
+  /* ---------- content ---------- */
+  main{padding:34px 40px 96px; max-width:1180px}
+  section{scroll-margin-top:20px; padding-bottom:34px; margin-bottom:34px; border-bottom:1px solid var(--line)}
+  section:last-of-type{border-bottom:0}
+  h1{font-size:21px; line-height:1.35; margin:0 0 6px; font-weight:600; letter-spacing:-.01em}
+  h2{font-size:15px; margin:0 0 4px; font-weight:600}
+  h2 .n{color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; font-weight:500}
+  h3{font-size:13px; margin:18px 0 6px; font-weight:600; color:var(--muted); letter-spacing:.02em}
+  p{margin:6px 0; color:var(--text)}
+  p.sub{color:var(--muted); font-size:13px; margin-bottom:14px}
+  .lead{font-size:13.5px; color:var(--muted)}
+  /* images */
+  figure{margin:14px 0 0}
+  button.shot{
+    display:block; width:100%; padding:0; margin:0; border:1px solid var(--line-strong);
+    border-radius:var(--radius); background:#fff; cursor:zoom-in; overflow:hidden;
+    box-shadow:0 1px 2px rgba(0,0,0,.04);
+  }
+  button.shot:hover{border-color:rgba(0,0,0,.24)}
+  button.shot:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  button.shot img{display:block; width:100%; height:auto}
+  button.shot.narrow img{max-width:360px; margin:0 auto}
+  figcaption{font-size:12px; color:var(--muted); margin-top:7px; display:flex; gap:8px; flex-wrap:wrap}
+  figcaption .src{color:var(--muted)}
+  .pair{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
+  .pair.tight{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+  .label{
+    font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted);
+    margin:0 0 5px;
+  }
+  .note{
+    border-left:2px solid var(--line-strong); padding:2px 0 2px 12px;
+    color:var(--muted); font-size:13px; margin:14px 0;
+  }
+  .note.warn{border-left-color:var(--warn)}
+  ul.tight{margin:6px 0; padding-left:18px}
+  ul.tight li{margin:3px 0}
+  code{
+    font-family:"SF Mono",ui-monospace,Menlo,monospace; font-size:12px;
+    background:rgba(0,0,0,.05); padding:1px 5px; border-radius:4px;
+  }
+  table{border-collapse:collapse; width:100%; font-size:12.5px; margin:10px 0}
+  th,td{text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{color:var(--muted); font-weight:600; font-size:11.5px; letter-spacing:.03em}
+  td code{white-space:nowrap}
+  .tag{display:inline-block; font-size:11px; padding:0 6px; border-radius:5px; border:1px solid var(--line-strong); color:var(--muted)}
+  .tag.ok{color:var(--ok); border-color:rgba(31,138,76,.35)}
+  .tag.bad{color:var(--warn); border-color:rgba(178,59,59,.35)}
+  /* ---------- lightbox ---------- */
+  dialog.review-lightbox{
+    border:0; padding:0; background:transparent; max-width:none; max-height:none;
+    width:100vw; height:100vh; overflow:hidden;
+  }
+  dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+  .review-lightbox__dialog{
+    position:relative; width:96vw; height:94vh; max-width:96vw; max-height:94vh;
+    margin:3vh auto; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  }
+  .review-lightbox__image{
+    max-width:100%; max-height:100%; width:auto; height:auto;
+    object-fit:contain; border-radius:10px; background:#fff;
+  }
+  .review-lightbox__caption{
+    color:rgba(255,255,255,.82); font-size:12.5px; margin-top:10px; text-align:center;
+    max-width:90vw;
+  }
+  .review-lightbox__close{
+    position:absolute; top:-6px; right:-6px; width:34px; height:34px; border-radius:50%;
+    border:1px solid rgba(255,255,255,.28); background:rgba(20,20,22,.72); color:#fff;
+    font-size:17px; line-height:1; cursor:pointer;
+  }
+  .review-lightbox__close:focus-visible{outline:2px solid #fff; outline-offset:2px}
+  body.lb-open{overflow:hidden}
+  /* ---------- responsive ---------- */
+  @media (max-width:860px){
+    .layout{grid-template-columns:1fr}
+    nav.toc{
+      position:sticky; top:0; height:auto; max-height:44vh; border-right:0;
+      border-bottom:1px solid var(--line); padding:12px 14px;
+    }
+    main{padding:20px 16px 72px}
+    .pair,.pair.tight{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="设计步骤目录">
+    <div class="brand">Input 来源 · Reply</div>
+    <ol>
+      <li><a href="#overview"><span class="n">00</span>当前 baseline</a></li>
+      <li><a href="#step-1"><span class="n">01</span>来源标识常驻</a></li>
+      <li><a href="#step-2"><span class="n">02</span>展开查看明细</a></li>
+      <li><a href="#step-3"><span class="n">03</span>多来源并存</a></li>
+      <li><a href="#step-4"><span class="n">04</span>reply 定向送达</a></li>
+      <li><a href="#step-5"><span class="n">05</span>来源断开与恢复</a></li>
+      <li><a href="#step-6"><span class="n">06</span>窄屏重排</a></li>
+      <li><a href="#step-7"><span class="n">07</span>客户端来源</a></li>
+    </ol>
+    <div class="sep"></div>
+    <ol>
+      <li><a href="#contract"><span class="n">A</span>交互与 typed 契约</a></li>
+      <li><a href="#brief"><span class="n">B</span>实现 brief</a></li>
+      <li><a href="#accept"><span class="n">C</span>验收矩阵</a></li>
+      <li><a href="#gaps"><span class="n">D</span>证据缺口</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <h1>Input 来源标识 + reply tool + 非回复 item 默认折叠</h1>
+    <p class="lead">每条 input 带稳定 id 与来源；非 reply item 折叠为一行 debug 摘要；只有 <code>reply</code> 工具调用算对外回应。</p>
+
+    <section id="overview">
+      <h2><span class="n">00</span>当前 baseline</h2>
+      <p class="sub">浅色安装态，3456×2234。折叠行、气泡、侧栏与右面板的真实取值作为后续所有状态的底。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/baseline-morpheus-light.png"
+          data-caption="Morpheus 当前安装态全窗 baseline（浅色）"
+          data-source="Morpheus installed app · 3456×2234">
+          <img src="assets/baseline-morpheus-light.png" alt="Morpheus 当前安装态全窗截图，左侧项目列表，中间对话，右侧 Thread 分析面板">
+        </button>
+        <figcaption><span>真实 baseline</span><span class="src">安装态 3456×2234</span></figcaption>
+      </figure>
+
+      <h3>现有折叠行的真实结构（可复用，不另造组件）</h3>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/baseline-collapsed-rows.png"
+          data-caption="现有 tool-v3 折叠行：单行摘要 + 右侧状态徽标"
+          data-source="Morpheus installed app · 裁切">
+          <img src="assets/baseline-collapsed-rows.png" alt="现有折叠行局部截图，显示单行摘要与右侧 N 项已完成徽标">
+        </button>
+        <figcaption><span>真实 baseline 局部</span><span class="src">tool-v3-group</span></figcaption>
+      </figure>
+      <div class="note">
+        DOM 事实：<code>article.tool-row.tool-v3-group</code> 内是 <code>button.tool-v3-header</code>（带 <code>aria-expanded</code> / <code>aria-controls</code>），展开容器 <code>.tool-v3-list</code> 默认 <code>hidden</code> 且 <code>role="group"</code>。本设计沿用这套语义，只增加「来源」这一维。
+      </div>
+    </section>
+
+    <section id="step-1" data-review-step="1">
+      <h2><span class="n">01</span>来源标识常驻，非回复内容压成一行</h2>
+      <p class="sub">用户发出问题 → agent 回应。每条 input 在 byline 上带来源与 id；思考与 Tool 默认折叠为一行。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-collapsed.png"
+          data-caption="步骤 1：客户端输入与 agent 回复各自带来源 chip，思考与 Tool 折叠为一行"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-collapsed.png" alt="Morpheus 对话中用户消息带客户端来源与 id，agent 消息带 Agent 来源与 id，下方思考与 Tool 折叠为一行">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 折叠行密度</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-github-collapsed-activity.png"
+            data-caption="GitHub PR 时间线：非评论活动压缩成细窄单行"
+            data-source="github.com/microsoft/vscode/pull/200000">
+            <img src="assets/ref-github-collapsed-activity.png" alt="GitHub PR 时间线截图，标题变更与指派等系统活动显示为细窄单行">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub PR</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：系统活动与人类内容用密度差区分，单行不抢注意力。</li>
+            <li>拒绝：灰色时间轴竖线与两列布局，Morpheus 保持单列 Conversation。</li>
+          </ul>
+          <h3>为什么来源不能用颜色</h3>
+          <ul class="tight">
+            <li>来源是语义，不是装饰；必须有文本标签与可访问名称。</li>
+            <li>来源 chip 放在 byline，与发送者同一行；折叠行只表达「这里有内部活动」。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-2" data-review-step="2">
+      <h2><span class="n">02</span>展开后逐项查看内部活动</h2>
+      <p class="sub">点击折叠行 → 展开逐项明细，含类型、摘要与耗时；这些都不是对外回应。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-expanded.png"
+          data-caption="步骤 2：展开折叠组，逐项显示类型、摘要与耗时"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-expanded.png" alt="展开后的思考与 Tool 列表，每行显示类型、摘要与耗时">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 紧凑行</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-chatgpt-collapsed-row.png"
+            data-caption="ChatGPT 折叠的思考耗时行"
+            data-source="chatgpt.com">
+            <img src="assets/ref-chatgpt-collapsed-row.png" alt="ChatGPT 界面中显示用时 29s 的折叠思考行">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">ChatGPT</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：耗时 + 折叠箭头合成一个可点击头部。</li>
+            <li>拒绝：把展开项伪装成消息气泡；它们是 debug 信息，密度必须低于正文。</li>
+          </ul>
+          <h3>键盘</h3>
+          <ul class="tight">
+            <li>头部即 button：Enter / Space 切换，<code>aria-expanded</code> 同步。</li>
+            <li>展开后焦点进入第一行，Esc 收起并回到头部。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-3" data-review-step="3">
+      <h2><span class="n">03</span>多来源并存，来源必须可区分</h2>
+      <p class="sub">外部 App 输入与内部 agent 输入同屏时，每条都带自己的来源标识。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-multi.png"
+          data-caption="步骤 3：四条 input 同屏，id 互不相同——客户端 in_01J8K2、Agent in_01J8K5、飞书 in_01J8KD、Agent in_01J8KF"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-multi.png" alt="对话中四条 input 同屏：你 16:20 客户端 in_01J8K2，/self 16:22 Agent in_01J8K5，王倩·设计群 16:31 外部来源·飞书 in_01J8KD，/self 16:32 Agent in_01J8KF">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 常驻归属</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-zulip-recipient-header.png"
+            data-caption="Zulip topic 顶部常驻 recipient header：频道 › 话题"
+            data-source="chat.zulip.org">
+            <img src="assets/ref-zulip-recipient-header.png" alt="Zulip 话题页顶部显示频道与话题归属的 recipient header">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Zulip</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：归属用「层级文本」常驻表达，不靠颜色。</li>
+            <li>拒绝：三栏布局与头像堆叠。</li>
+          </ul>
+          <h3>约束</h3>
+          <ul class="tight">
+            <li>来源名用原始专名（飞书 / Slack / GitHub），不翻译。</li>
+            <li>同一来源多次输入共享来源标识，但每条 input 各自有 id。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-4" data-review-step="4">
+      <h2><span class="n">04</span>reply 按 id 定向送达</h2>
+      <p class="sub">agent 调用 <code>reply</code> → 独立 reply 卡片，目标 chip 与源消息同 id。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-sent.png"
+          data-caption="步骤 4：reply 卡片的目标 chip 与飞书源消息同为 in_01J8KD"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-sent.png" alt="飞书来源消息下方的 Reply 卡片，目标 chip 显示同一 input id，右上角标记已送达">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 回复指向具体目标</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-discourse-quote-reply.png"
+            data-caption="Discourse 引用回复：被回复内容以带作者名的引用块呈现"
+            data-source="discuss.python.org">
+            <img src="assets/ref-discourse-quote-reply.png" alt="Discourse 论坛中回复上方带有被引用原帖与作者的引用块">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Discourse</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：目标归属跟着回复一起出现，不用回滚。</li>
+            <li>拒绝：整段正文引用，只保留一行目标标识 + 可展开原文。</li>
+          </ul>
+          <h3>语义边界</h3>
+          <ul class="tight">
+            <li>reply 是唯一对外回应；其余内容都是内部思考。</li>
+            <li>路由只认 <code>input_id</code>，不按顺序或文本猜测。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-5" data-review-step="5">
+      <h2><span class="n">05</span>来源断开：保留内容，可重试</h2>
+      <p class="sub">另一条飞书输入（in_01J8KE）来源已断开 → reply 标记「未送达」，正文不丢。这是 <code>unavailable</code> 态；<code>expired</code>（来源已过期）复用同一未送达视图，只换提示文案，重试与复制按钮不变。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-failed.png"
+          data-caption="步骤 5：reply 未送达，行内提示来源已断开并提供重试/复制"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-failed.png" alt="飞书来源消息 in_01J8KE 下的 Reply 卡片标记未送达，红色提示来源已断开，附重试发送与复制内容按钮">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 线程内回复形态</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-slack-thread.png"
+            data-caption="Slack 官方 thread 面板示意（mockup，非运行截图）"
+            data-source="Slack 官方产品示意">
+            <img src="assets/ref-slack-thread.png" alt="Slack 官方示意图中的 thread 回复面板">
+          </button>
+          <figcaption><span>官方示意（非实测）</span><span class="src">Slack</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：回复留在原对话流内，按 id 定位目标。</li>
+            <li>拒绝：另开右侧 thread 面板；Morpheus 右侧已有 Thread 分析。</li>
+            <li>这张 Slack 图只支撑「回复归属可见」这一层，不支撑失败重试——失败态本身无对应参考。</li>
+          </ul>
+          <h3>错误恢复</h3>
+          <ul class="tight">
+            <li>失败不弹 modal、不清空草稿、不回退到「最近来源」。</li>
+            <li>重试沿用同一 <code>input_id</code>，保证幂等。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-6" data-review-step="6">
+      <h2><span class="n">06</span>窄屏重排</h2>
+      <p class="sub">430px 视口下隐藏侧栏与分析面板，来源 chip 换行，reply 卡片不横向溢出。</p>
+      <figure>
+        <button type="button" class="shot narrow"
+          data-morpheus-review-image="assets/story-narrow.png"
+          data-caption="步骤 6：430×880 视口下同一对话的完整界面"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-narrow.png" alt="窄屏完整界面：顶栏、对话流与 composer，来源 chip 折行，reply 卡片占满宽度">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 860×1760</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 窄屏阅读</p>
+          <button type="button" class="shot narrow"
+            data-morpheus-review-image="assets/ref-discourse-narrow.png"
+            data-caption="Discourse 移动端帖子页：作者行、正文与操作在窄屏下重排"
+            data-source="discuss.python.org">
+            <img src="assets/ref-discourse-narrow.png" alt="Discourse 手机端帖子页面，作者行与正文在窄屏下纵向排列">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Discourse 移动端</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：作者行与正文上下分离，窄屏不靠横向滚动承载归属。</li>
+            <li>拒绝：移动端顶部导航与浮动分页按钮。</li>
+          </ul>
+          <h3>约束</h3>
+          <ul class="tight">
+            <li>来源 chip 优先折行，不截断、不省略 id。</li>
+            <li>reply 目标行允许折行，正文不截断。</li>
+            <li>折叠行徽标在窄屏下与标题同排，保持单行可点。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-7" data-review-step="7">
+      <h2><span class="n">07</span>客户端来源：输入本身带 id</h2>
+      <p class="sub">用户从客户端输入 → reply 精确回到 <code>in_01J8K2</code>，验证 id 路由闭环。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-client.png"
+          data-caption="步骤 7：reply 目标为客户端 in_01J8K2，与首条用户输入一致"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-client.png" alt="对话中 Reply 卡片目标 chip 为客户端 in_01J8K2，与首条用户输入 id 相同">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 多来源窗口</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-feishu-window.png"
+            data-caption="飞书会话窗口：消息归属与发送者标识"
+            data-source="飞书桌面端">
+            <img src="assets/ref-feishu-window.png" alt="飞书桌面端会话窗口截图">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">飞书</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：来源与发送者在同一行，读一眼就知道谁说的。</li>
+            <li>拒绝：完整 IM 侧栏与群成员列表，Morpheus 只借归属表达。</li>
+          </ul>
+          <h3>id 的位置</h3>
+          <ul class="tight">
+            <li>id 对用户可见但不喧宾夺主，等宽小字，可复制。</li>
+            <li>id 由产生 input 的一侧生成，跨重放稳定。</li>
+            <li>同一个 id 只能对应一条正文与一种投递结果；重试不生成新 id。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="contract">
+      <h2><span class="n">A</span>交互与 typed 契约</h2>
+      <table>
+        <thead><tr><th>对象</th><th>字段 / 行为</th><th>约束</th></tr></thead>
+        <tbody>
+          <tr><td>input source</td><td><code>source.kind</code>: <code>client</code> | <code>agent</code> | <code>event</code> | <code>external_app</code>；<code>source.label</code>；<code>source.ref</code></td><td>扩展既有 <code>InterAgentCommunication</code> 通道，不新建并行路径</td></tr>
+          <tr><td>input id</td><td><code>input_id</code>，稳定、可重放</td><td>由产生方生成；durable；同一 input 重放不变</td></tr>
+          <tr><td>reply tool</td><td>入参 <code>{ input_id, text }</code></td><td>只按 id 路由，禁止顺序/文本猜测</td></tr>
+          <tr><td>reply 返回</td><td><code>delivered</code> | <code>unavailable</code> | <code>expired</code></td><td><code>delivered</code> 送达；<code>unavailable</code> 与 <code>expired</code> 复用同一未送达视图，仅文案区分（来源已断开 / 来源已过期），重试与复制按钮不变</td></tr>
+          <tr><td>折叠行</td><td>默认折叠，一行摘要 + 计数徽标</td><td>沿用 <code>tool-v3-header</code> 语义</td></tr>
+          <tr><td>来源展示位</td><td>消息 byline，与发送者、时间同行</td><td>折叠行不承载来源，避免一处语义两处表达</td></tr>
+          <tr><td>a11y</td><td><code>aria-expanded</code>、可聚焦头部、文本来源标签</td><td>来源不可仅用颜色表达</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="brief">
+      <h2><span class="n">B</span>实现 brief</h2>
+      <ul class="tight">
+        <li>协议：给 <code>UserInput</code> / <code>TurnStartParams</code> 增加 source 与 input id；复用 <code>InterAgentCommunication</code> 的 author/recipient 字段，补 <code>reply_to</code>。</li>
+        <li>工具：新增 <code>reply</code>，返回 typed 三态；失败时保留原文，重试幂等。</li>
+        <li>前端：<code>Conversation.tsx</code> 复用 <code>tool-v3-group</code> 折叠行，新增来源标签与 reply 卡片；沿用 <code>.inter-agent-*</code> 样式。</li>
+        <li>持久化：<code>input_id</code> 随 thread 历史存储，重放不生成新 id。</li>
+      </ul>
+    </section>
+
+    <section id="accept">
+      <h2><span class="n">C</span>验收矩阵</h2>
+      <table>
+        <thead><tr><th>#</th><th>检查</th><th>期望</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>非 reply item 默认态</td><td>折叠为一行，含计数</td></tr>
+          <tr><td>2</td><td>来源可读</td><td>每条 input 有文本来源标签</td></tr>
+          <tr><td>3</td><td>reply 路由</td><td>只回到对应 <code>input_id</code></td></tr>
+          <tr><td>4</td><td>来源断开 / 过期</td><td>返回 <code>unavailable</code> 或 <code>expired</code>，两者共用未送达视图、仅文案不同，内容保留可重试</td></tr>
+          <tr><td>5</td><td>键盘</td><td>折叠行 Enter/Space 切换，Esc 收起并回焦</td></tr>
+          <tr><td>6</td><td>窄屏</td><td>无横向溢出，标签折行</td></tr>
+          <tr><td>7</td><td>id 唯一性</td><td>同一 <code>input_id</code> 不出现两种正文或两种送达结果</td></tr>
+          <tr><td>8</td><td>来源可回复性</td><td>客户端与外部来源都能被 reply 回指</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="gaps">
+      <h2><span class="n">D</span>证据缺口</h2>
+      <ul class="tight">
+        <li><span class="tag bad">缺口</span> <code>story-*</code> 均为 fixture 合成，非安装态实测；未验证真实发送成功/失败行为。fixture 外壳按当前安装态（浅色、tab 栏、<code>6 个项目 · 1 个对话</code>、上下文 96%）复刻，但对话内容与 reply 卡片是设计推导，不是运行结果。</li>
+        <li><span class="tag bad">缺口</span> 无「点击消息 → Reply → 定向 composer」的真实截图；Zulip 匿名菜单无 Reply，Discourse 匿名 reply 不可点，此步为设计推导。</li>
+        <li><span class="tag bad">缺口</span> 「来源断开 → 未送达」这一失败态没有找到可核验的参考 App 截图，当前视觉为设计推导。</li>
+        <li><span class="tag">限定</span> <code>ref-slack-thread.png</code> 是未核验的官方示意图（mockup），只支撑回复归属的信息架构。</li>
+        <li><span class="tag">待定</span> input id 的持久化、重放与幂等策略需后端裁定。</li>
+      </ul>
+    </section>
+  </main>
+</div>
+
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览">
+  <div class="review-lightbox__dialog">
+    <button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button>
+    <img class="review-lightbox__image" src="" alt="">
+    <p class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+
+<script>
+(function(){
+  var dlg = document.getElementById('review-lightbox');
+  var img = dlg.querySelector('.review-lightbox__image');
+  var cap = dlg.querySelector('.review-lightbox__caption');
+  var closeBtn = dlg.querySelector('.review-lightbox__close');
+  var lastTrigger = null;
+
+  function open(btn){
+    var src = btn.getAttribute('data-morpheus-review-image');
+    var inner = btn.querySelector('img');
+    if (inner && inner.getAttribute('src') !== src) { return; }
+    lastTrigger = btn;
+    img.src = src;
+    img.alt = inner ? inner.getAttribute('alt') : '';
+    var caption = btn.getAttribute('data-caption') || '';
+    var source = btn.getAttribute('data-source') || '';
+    cap.textContent = source ? caption + ' · ' + source : caption;
+    document.body.classList.add('lb-open');
+    if (typeof dlg.showModal === 'function') { dlg.showModal(); }
+    else { dlg.setAttribute('open',''); }
+    closeBtn.focus();
+  }
+  function close(){
+    if (typeof dlg.close === 'function' && dlg.open) { dlg.close(); }
+    else { dlg.removeAttribute('open'); }
+    document.body.classList.remove('lb-open');
+    if (lastTrigger) { lastTrigger.focus(); lastTrigger = null; }
+  }
+
+  document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){
+    btn.addEventListener('click', function(e){ e.preventDefault(); open(btn); });
+    btn.addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault(); open(btn);
+      }
+    });
+  });
+
+  closeBtn.addEventListener('click', close);
+  dlg.addEventListener('cancel', function(e){ e.preventDefault(); close(); });
+  dlg.addEventListener('click', function(e){ if (e.target === dlg) { close(); } });
+})();
+</script>
+</body>
+</html>
