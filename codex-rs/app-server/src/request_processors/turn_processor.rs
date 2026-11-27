@@ -11,7 +11,7 @@ use crate::request_processors::thread_processor::merge_persisted_resume_metadata
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
 use crate::request_processors::thread_processor::persist_reconciled_thread_run_config;
 use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
-use crate::request_processors::thread_processor::prepare_persisted_display_projection;
+use crate::request_processors::thread_processor::prepare_persisted_display_projection_owned;
 use crate::request_processors::thread_processor::thread_id_for_display_projection;
 use crate::request_processors::thread_processor::stored_thread_root_agent_metadata_with_persisted;
 use crate::request_processors::thread_processor::stored_thread_session_source_with_agent_metadata;
@@ -1597,9 +1597,11 @@ impl TurnRequestProcessor {
         mark(&mut cold_lap, &mut phases.resume.cold_build_thread);
         apply_thread_cache_usage_from_rollout_items(&mut loaded_thread, &display_input);
         mark(&mut cold_lap, &mut phases.resume.cold_cache_usage);
-        let display_projection = prepare_persisted_display_projection(
+        // `display_input` is not used after this point, so move it into the
+        // owned projection to skip cloning every kept item.
+        let display_projection = prepare_persisted_display_projection_owned(
             thread_id_for_display_projection(&loaded_thread),
-            &display_input,
+            display_input,
         );
         mark(&mut cold_lap, &mut phases.resume.cold_prepare_display);
         display_projection.apply(&mut loaded_thread);

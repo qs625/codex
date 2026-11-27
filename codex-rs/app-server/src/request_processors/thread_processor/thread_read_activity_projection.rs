@@ -80,6 +80,23 @@ pub(crate) fn prepare_persisted_display_projection(
         rollout_items,
         thread_id,
     );
+    prepare_persisted_display_projection_from_items(projection_items)
+}
+
+/// Same as [`prepare_persisted_display_projection`] but consumes the caller's
+/// items. Use this when the caller no longer needs them: it avoids cloning
+/// every kept item in the display projection.
+pub(crate) fn prepare_persisted_display_projection_owned(
+    thread_id: Option<ThreadId>,
+    rollout_items: Vec<RolloutItem>,
+) -> PersistedDisplayProjection {
+    let projection_items = compact_display_projection_owned_rollout_items(rollout_items, thread_id);
+    prepare_persisted_display_projection_from_items(projection_items)
+}
+
+fn prepare_persisted_display_projection_from_items(
+    projection_items: Vec<RolloutItem>,
+) -> PersistedDisplayProjection {
     let mut persisted_turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut persisted_turns);
     for (turn_id, item) in boundary_facts_from_rollout_items(&projection_items) {
@@ -4765,6 +4782,244 @@ mod restore_persisted_injected_context_turns_tests {
                 "call-unsubscribe",
                 "sub-schedule"
             )]
+        );
+    }
+
+    /// Build a `Thread` by applying both the borrowed (old) and owned (new)
+    /// projection paths, and assert every field is identical. Returns the
+    /// applied thread from the new path for extra assertions.
+    fn assert_owned_matches_borrowed(thread_id: Option<ThreadId>, items: &[RolloutItem]) -> Thread {
+        let mut old_thread = thread_with_turns(Vec::new());
+        prepare_persisted_display_projection(thread_id, items).apply(&mut old_thread);
+        let mut new_thread = thread_with_turns(Vec::new());
+        prepare_persisted_display_projection_owned(thread_id, items.to_vec())
+            .apply(&mut new_thread);
+        assert_eq!(old_thread.turns, new_thread.turns, "turns must match");
+        assert_eq!(old_thread.stats, new_thread.stats, "stats must match");
+        assert_eq!(
+            old_thread.active_subscription_items,
+            new_thread.active_subscription_items
+        );
+        assert_eq!(
+            old_thread.active_command_items,
+            new_thread.active_command_items
+        );
+        new_thread
+    }
+
+    fn compacted(message: &str) -> RolloutItem {
+        RolloutItem::Compacted(CompactedItem {
+            message: message.to_string(),
+            replacement_history: None,
+            visible_replacement_history_len: None,
+        })
+    }
+
+    #[test]
+    fn owned_projection_matches_borrowed_across_three_compactions() {
+        let thread_id = ThreadId::new();
+        let mut items = Vec::new();
+        for turn in 0..6 {
+            items.push(completed_user_for_thread(
+                thread_id,
+                &format!("user-{turn}"),
+                &format!("question {turn}"),
+            ));
+            items.push(completed_agent_for_thread(
+                thread_id,
+                &format!("agent-{turn}"),
+                &format!("answer {turn}"),
+            ));
+            if turn % 2 == 0 {
+                items.push(compacted(&format!("summary {turn}")));
+                items.push(completed_context_for_thread(
+                    thread_id,
+                    &format!("boundary-{turn}"),
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                    Vec::new(),
+                ));
+            }
+        }
+        let thread = assert_owned_matches_borrowed(Some(thread_id), &items);
+        // Exactly one compaction boundary survives pruning.
+        let boundaries = thread
+            .turns
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .filter(|item| {
+                matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(boundaries, 1, "only the latest boundary should survive");
+    }
+
+    #[test]
+    fn owned_projection_matches_borrowed_without_compaction() {
+        let thread_id = ThreadId::new();
+        let items = vec![
+            completed_user_for_thread(thread_id, "user-1", "hello"),
+            completed_agent_for_thread(thread_id, "agent-1", "world"),
+            completed_user_for_thread(thread_id, "user-2", "again"),
+            completed_agent_for_thread(thread_id, "agent-2", "reply"),
+        ];
+        let thread = assert_owned_matches_borrowed(Some(thread_id), &items);
+        assert!(
+            thread
+                .turns
+                .iter()
+                .flat_map(|t| t.items.iter())
+                .all(|item| !matches!(item, ThreadItem::ContextCompaction { .. })),
+            "no compaction expected"
+        );
+    }
+
+    #[test]
+    fn owned_projection_matches_borrowed_when_boundary_splits_a_turn() {
+        // A compaction boundary landing in the middle of a turn, immediately
+        // followed by the summary echo, must keep the pair intact.
+        let thread_id = ThreadId::new();
+        let items = vec![
+            completed_user_for_thread(thread_id, "user-1", "early"),
+            completed_agent_for_thread(thread_id, "agent-1", "early reply"),
+            compacted("mid-turn summary"),
+            completed_context_for_thread(
+                thread_id,
+                "boundary-mid",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+            completed_agent_for_thread(thread_id, "agent-after", "after boundary"),
+        ];
+        let thread = assert_owned_matches_borrowed(Some(thread_id), &items);
+        // The latest compaction marker and its summary must both survive.
+        let has_marker = thread
+            .turns
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }));
+        assert!(has_marker, "latest compaction marker must survive");
+    }
+
+    /// The prune step (which the metadata-shell optimization touches) must
+    /// still restore a legacy initialization fact from before the latest
+    /// boundary, exactly as before. Mirrors the proven fixture shape.
+    #[test]
+    fn pruning_metadata_shell_still_restores_legacy_initialization() {
+        let turn = |id: &str, items: Vec<ThreadItem>| Turn {
+            id: id.into(),
+            items,
+            items_view: TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        };
+        let init = |id: &str, reason: &str| ThreadItem::InjectedContext {
+            id: id.into(),
+            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            injection_reason: Some(reason.into()),
+            title: "Initialization".into(),
+            preview: String::new(),
+            sections: Vec::new(),
+        };
+        let mut turns = vec![
+            turn("initialization", vec![init("init-a", "initialization")]),
+            turn(
+                "first-compact",
+                vec![
+                    ThreadItem::ContextCompaction {
+                        id: "compact-1".into(),
+                        summary: None,
+                    },
+                    ThreadItem::AgentMessage {
+                        id: "compact-1:summary".into(),
+                        text: "summary one".into(),
+                        phase: None,
+                        memory_citation: None,
+                    },
+                    init("init-b1", "compaction"),
+                ],
+            ),
+            turn(
+                "latest-compact",
+                vec![
+                    ThreadItem::ContextCompaction {
+                        id: "compact-2".into(),
+                        summary: None,
+                    },
+                    ThreadItem::AgentMessage {
+                        id: "compact-2:summary".into(),
+                        text: "summary two".into(),
+                        phase: None,
+                        memory_citation: None,
+                    },
+                ],
+            ),
+        ];
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+        let init_ids = turns
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .filter_map(|item| match item {
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    ..
+                } => Some(id.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(init_ids, vec!["init-a".to_string()]);
+        assert!(
+            turns
+                .iter()
+                .flat_map(|t| t.items.iter())
+                .any(|i| i.id() == "compact-2")
+        );
+    }
+
+    /// Reverse-verification anchor: a correct prune must keep the latest
+    /// compaction marker *and* its summary echo (the pair). A naive "drop
+    /// everything before the marker" would lose the summary and fail here.
+    #[test]
+    fn prune_keeps_latest_compaction_marker_and_summary_pair() {
+        let thread_id = ThreadId::new();
+        let items = vec![
+            completed_user_for_thread(thread_id, "user-1", "first"),
+            completed_agent_for_thread(thread_id, "agent-1", "reply"),
+            compacted("the surviving summary"),
+            completed_context_for_thread(
+                thread_id,
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+            completed_user_for_thread(thread_id, "user-2", "second"),
+        ];
+        let thread = assert_owned_matches_borrowed(Some(thread_id), &items);
+        let ids: Vec<String> = thread
+            .turns
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .map(|item| item.id().to_string())
+            .collect();
+        let has_marker = thread
+            .turns
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }));
+        let has_summary = ids.iter().any(|id| id.ends_with(":summary"));
+        assert!(has_marker, "latest compaction marker must survive");
+        assert!(
+            has_summary,
+            "compaction summary echo must survive with its marker"
         );
     }
 }
